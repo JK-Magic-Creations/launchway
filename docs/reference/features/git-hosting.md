@@ -7,7 +7,7 @@ question: "Which capabilities of the original Launchway in git hosting does the 
 
 # Feature ledger: Git hosting
 
-**In short.** 115 capabilities of the original in this area: 60 kept, 52 improved, 3 replaced by another capability. Each row carries its own status: this area mixes rows that are built, being built and planned. The outcomes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 115 capabilities of the original in this area: 59 kept, 53 improved, 3 replaced by another capability. Each row carries its own status: this area mixes rows that are built, being built and planned. The outcomes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -31,14 +31,14 @@ question: "Which capabilities of the original Launchway in git hosting does the 
 | Contributors over the last 90 days, computed in the background with pending, done and failed states and a retry | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Activity feed per repository and per owner, covering only repositories the caller may read and never naming unreadable ones | Improved: the owner feed gets a page | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Star a repository, with favorites kept per person and applied at once in the page | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
-| Rename a repository with old-address redirects for Git, web and API until another repository takes the path | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
+| Rename a repository with old-address redirects for Git, web and API until another repository takes the path | Improved: an old address is reserved until it is released or its days set end, so it cannot be taken over, and a change sent to it is refused with the current name | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
 | Old-address notice printed to a Git client that clones a renamed repository | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Transfer a repository to another owner after typing the full path to confirm | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Visibility private, internal or public, with anonymous read of public repositories | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Change the default branch by choosing from existing branches | Improved: the default branch can never be deleted by a push | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Archive and unarchive a repository so it is read-only and refuses pushes | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
 | Delete a repository to a trash with a purge time | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
-| Trash page to restore under a new name or purge for good after typing the path | Improved: restore checks the destination rights and cannot race a purge | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
+| Trash page to restore under a new name or purge for good after typing the path | Improved: restore and purge cannot race each other, and each refuses a stale read; the rights at the destination are checked once repositories sit in Project folders | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
 | Trash retention period, with purge that can restart at any point | Improved: retention is a visible setting | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Typed-path confirmations for archive, delete, transfer and purge, and confirmation prompts for other destructive actions | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Assign a repository to a Project folder, with a preview of what moving changes, assignment rules and organize proposals | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -225,8 +227,9 @@ func TestACreationWithABadNameBranchOrVisibilityWritesNothing(t *testing.T) {
 	}
 }
 
-// The old address keeps leading to the repository until another repository takes it, then leads to that one.
-func TestAnOldNameLeadsToTheRepositoryUntilAnotherTakesIt(t *testing.T) {
+// The old address keeps leading to the repository, and is reserved: no other repository takes it, by creation, rename or
+// restore, while it leads there, so the address cannot be taken over to receive what was meant for the renamed repository.
+func TestAnOldNameLeadsToTheRepositoryAndIsReservedForIt(t *testing.T) {
 	w := newWorld(t)
 	shop := w.mustCreate(t, w.a, "shop")
 	shop, err := w.change(t, w.a, shop, git.Change{Name: ptr("store")})
@@ -244,10 +247,100 @@ func TestAnOldNameLeadsToTheRepositoryUntilAnotherTakesIt(t *testing.T) {
 		t.Errorf("another Organization finds the old name: %v", err)
 	}
 
-	newShop := w.mustCreate(t, w.a, "shop")
-	if got, moved, err = w.find(t, w.a, "shop"); err != nil || moved || got.ID != newShop.ID {
-		t.Errorf("the old name taken: %+v moved=%v %v", got, moved, err)
+	for _, name := range []string{"shop", "SHOP"} {
+		if _, err = w.create(t, w.a, git.NewRepository{Name: name}); !errors.Is(err, git.ErrTaken) || !refusedFor(err, `still leads to the repository "store"`) {
+			t.Errorf("a creation at the old name %s: %v", name, err)
+		}
 	}
+	other := w.mustCreate(t, w.a, "other")
+	if _, err = w.change(t, w.a, other, git.Change{Name: ptr("shop")}); !errors.Is(err, git.ErrTaken) {
+		t.Errorf("a rename onto the old name: %v", err)
+	}
+}
+
+// An old name is reserved against a restore too, and only in its own Organization.
+func TestAnOldNameIsReservedAgainstARestoreAndOnlyInItsOrganization(t *testing.T) {
+	w := newWorld(t)
+	w.mustChange(t, w.a, w.mustCreate(t, w.a, "shop"), git.Change{Name: ptr("store")})
+	gone := w.mustTrash(t, w.a, w.mustCreate(t, w.a, "gone"))
+	if _, err := w.restore(t, w.a, gone, "shop"); !errors.Is(err, git.ErrTaken) || !refusedFor(err, "another name") {
+		t.Errorf("a restore onto the old name: %v", err)
+	}
+	if _, err := w.create(t, w.b, git.NewRepository{Name: "shop"}); err != nil {
+		t.Errorf("another Organization's name: %v", err)
+	}
+}
+
+// An old name ends only when someone who may rename the repository releases it, recorded on that repository, and the release
+// carries the version read; then the name is free and leads nowhere.
+func TestAnOldNameEndsWhenItIsReleasedAndTheReleaseIsRecorded(t *testing.T) {
+	w := newWorld(t)
+	store := w.mustChange(t, w.a, w.mustCreate(t, w.a, "shop"), git.Change{Name: ptr("store")})
+	if _, err := w.release(t, w.a, git.Repository{ID: store.ID, Version: store.Version - 1}, "shop"); !errors.Is(err, git.ErrVersion) {
+		t.Errorf("a release from a stale read: %v", err)
+	}
+	if _, err := w.release(t, w.a, store, "market"); !errors.Is(err, git.ErrInvalid) || !refusedFor(err, "not an old name") {
+		t.Errorf("a release of a name that is no old name: %v", err)
+	}
+	released, err := w.release(t, w.a, store, "SHOP")
+	if err != nil || released.Version != store.Version+1 {
+		t.Fatalf("release: %+v %v", released, err)
+	}
+	if k := w.kinds(); k[len(k)-1] != git.KindOldNameReleased {
+		t.Errorf("entries %v", k)
+	}
+	if f := w.facts(t); f["name"] != "shop" {
+		t.Errorf("facts %v", f)
+	}
+	if rows := w.rec.Entries(); rows[len(rows)-1].Target != (entry.Ref{Kind: git.TargetRepository, ID: store.ID}) {
+		t.Errorf("target %+v", rows[len(rows)-1].Target)
+	}
+	if _, _, err = w.find(t, w.a, "shop"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("a released name leads somewhere: %v", err)
+	}
+	w.mustCreate(t, w.a, "shop")
+}
+
+// With a number of days set, an old name ends that many days after the rename: it leads nowhere, and the repository that takes
+// it records that it ended on the repository it led to.
+func TestAnOldNameEndsAfterTheDaysSetAndItsEndIsRecorded(t *testing.T) {
+	w := newWorld(t)
+	h, err := git.New(git.Config{OldNameDays: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := clock.NewFake(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	w.h, w.units.Clock = h, clk
+	store := w.mustChange(t, w.a, w.mustCreate(t, w.a, "shop"), git.Change{Name: ptr("store")})
+	clk.Advance(29 * 24 * time.Hour)
+	if _, moved, ferr := w.find(t, w.a, "shop"); ferr != nil || !moved {
+		t.Errorf("an old name before its end: moved=%v %v", moved, ferr)
+	}
+	if _, err = w.create(t, w.a, git.NewRepository{Name: "shop"}); !errors.Is(err, git.ErrTaken) {
+		t.Errorf("an old name before its end is taken: %v", err)
+	}
+	clk.Advance(2 * 24 * time.Hour)
+	if _, _, err = w.find(t, w.a, "shop"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("an old name after its end: %v", err)
+	}
+	w.mustCreate(t, w.a, "shop")
+	k := w.kinds()
+	if len(k) < 2 || k[len(k)-2] != git.KindOldNameExpired || k[len(k)-1] != git.KindCreated {
+		t.Errorf("entries %v", k)
+	}
+	if rows := w.rec.Entries(); rows[len(rows)-2].Target != (entry.Ref{Kind: git.TargetRepository, ID: store.ID}) {
+		t.Errorf("target %+v", rows[len(rows)-2].Target)
+	}
+}
+
+func (w *world) release(t *testing.T, scope tenancy.Scope, r git.Repository, name string) (git.Repository, error) {
+	t.Helper()
+	var out git.Repository
+	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+		out, err = w.h.ReleaseOldName(ctx, u, r.ID, r.Version, name)
+		return err
+	})
+	return out, err
 }
 
 // A rename that changes only the case leaves the repository found by its name; a repository in the trash does not answer at an

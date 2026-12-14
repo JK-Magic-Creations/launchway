@@ -268,8 +268,15 @@ func TestTheChangeOperationNeedsTheVersionReadAndKeepsTheOldName(t *testing.T) {
 	}
 	expect(t, "a change at the old version", w.call(t, "PATCH", "/repositories/billing", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key()), 412)
 	expect(t, "the old name", w.call(t, "GET", "/repositories/payments", ""), 200, "name", "billing")
+	// A change addressed by an old name is refused with the current name, so a script cannot change the wrong repository unseen.
+	expect(t, "a change at the old name", w.call(t, "PATCH", "/repositories/payments", `{"visibility":"public"}`, "If-Match", renamed.etag, "Idempotency-Key", key()), 409, "code", "conflict", "detail~", `"billing"`)
+	expect(t, "a deletion at the old name", w.call(t, "DELETE", "/repositories/payments", "", "If-Match", renamed.etag), 409, "detail~", `"billing"`)
+	expect(t, "a creation at the old name", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 409, "detail~", "release")
+	released := w.call(t, "POST", "/repositories/billing/release-old-name", `{"name":"payments"}`, "If-Match", renamed.etag, "Idempotency-Key", key())
+	expect(t, "release the old name", released, 200, "name", "billing")
+	expect(t, "the released name", w.call(t, "GET", "/repositories/payments", ""), 404)
 	expect(t, "no such repository", w.call(t, "GET", "/repositories/nothing", ""), 404)
-	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, entry.CallKind, git.KindRenamed, git.KindArchived, entry.CallKind}
+	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, entry.CallKind, git.KindRenamed, git.KindArchived, entry.CallKind, git.KindOldNameReleased, entry.CallKind}
 	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("entries\n got %v\nwant %v", got, want)
 	}

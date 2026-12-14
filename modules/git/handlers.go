@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -80,6 +81,11 @@ type ChangeBody struct {
 	Archived      *bool   `json:"archived,omitempty"`
 }
 
+// ReleaseBody is the body of gitReleaseOldName.
+type ReleaseBody struct {
+	Name string `json:"name"`
+}
+
 // RestoreBody is the body of gitRestoreRepository.
 type RestoreBody struct {
 	Name string `json:"name,omitempty"`
@@ -123,6 +129,8 @@ func problem(err error) error {
 		return api.NewError("already_exists", sentence(err))
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConfirm), errors.Is(err, ErrNotAvailable):
 		return api.NewError("unprocessable", sentence(err))
+	case errors.Is(err, ErrMoved):
+		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrVersion):
 		return api.NewError("precondition_failed", "The repository changed since it was read. Read it again.")
 	}
@@ -181,9 +189,12 @@ func (h *Hosting) createRepository(ctx context.Context, call *api.OrgCall, in Ne
 
 // current finds the repository of the route and checks If-Match against its version.
 func (h *Hosting) current(ctx context.Context, call *api.OrgCall) (Repository, error) {
-	r, _, err := h.Find(ctx, call.Unit, call.Path("repository"))
+	r, moved, err := h.Find(ctx, call.Unit, call.Path("repository"))
 	if err != nil {
 		return Repository{}, problem(err)
+	}
+	if moved {
+		return Repository{}, problem(refuse(ErrMoved, fmt.Sprintf("the repository is now named %q: address the change to it by that name", r.Name)))
 	}
 	return r, call.CheckIfMatch(etagOf(r))
 }
@@ -237,29 +248,6 @@ func (h *Hosting) deleteRepository(ctx context.Context, call *api.OrgCall, _ api
 	return trashedOf(r), nil
 }
 
-func (h *Hosting) listTrash(ctx context.Context, call *api.OrgCall, _ api.None) (TrashPage, error) {
-	page, err := call.Page()
-	if err != nil {
-		return TrashPage{}, err
-	}
-	after := uuid.Nil
-	if len(page.After) > 0 {
-		if after, err = uuid.Parse(page.After[0]); err != nil {
-			return TrashPage{}, api.ErrCursor
-		}
-	}
-	rows, err := h.ListTrash(ctx, call.Unit, after, page.Fetch())
-	if err != nil {
-		return TrashPage{}, problem(err)
-	}
-	rows, next, err := api.Paginate(page, rows, func(r Repository) []string { return []string{r.ID.String()} })
-	out := TrashPage{Items: make([]TrashedBody, 0, len(rows)), NextCursor: next}
-	for _, r := range rows {
-		out.Items = append(out.Items, trashedOf(r))
-	}
-	return out, err
-}
-
 // trashID is the id of the repository of the route of a form of the trash; the contract holds it to the form of a uuid.
 func trashID(call *api.OrgCall) (uuid.UUID, error) {
 	id, err := uuid.Parse(call.Path("repository_id"))
@@ -302,29 +290,6 @@ func (h *Hosting) purgeRepository(ctx context.Context, call *api.OrgCall, in Pur
 	return api.None{}, nil
 }
 
-func (h *Hosting) listServers(ctx context.Context, call *api.OrgCall, _ api.None) (ServerPage, error) {
-	page, err := call.Page()
-	if err != nil {
-		return ServerPage{}, err
-	}
-	after := uuid.Nil
-	if len(page.After) > 0 {
-		if after, err = uuid.Parse(page.After[0]); err != nil {
-			return ServerPage{}, api.ErrCursor
-		}
-	}
-	rows, err := h.Servers(ctx, call.Unit, after, page.Fetch())
-	if err != nil {
-		return ServerPage{}, problem(err)
-	}
-	rows, next, err := api.Paginate(page, rows, func(v Server) []string { return []string{v.ID.String()} })
-	out := ServerPage{Items: make([]ServerBody, 0, len(rows)), NextCursor: next}
-	for _, v := range rows {
-		out.Items = append(out.Items, serverBodyOf(v))
-	}
-	return out, err
-}
-
 func (h *Hosting) registerServer(ctx context.Context, call *api.OrgCall, in NewServerBody) (ServerBody, error) {
 	v, err := h.RegisterServer(ctx, call.Unit, in.Name)
 	if err != nil {
@@ -332,4 +297,56 @@ func (h *Hosting) registerServer(ctx context.Context, call *api.OrgCall, in NewS
 	}
 	call.SetStatus(201)
 	return serverBodyOf(v), nil
+}
+
+func (h *Hosting) releaseOldName(ctx context.Context, call *api.OrgCall, in ReleaseBody) (RepositoryBody, error) {
+	r, err := h.current(ctx, call)
+	if err != nil {
+		return RepositoryBody{}, err
+	}
+	r, err = h.ReleaseOldName(ctx, call.Unit, r.ID, r.Version, in.Name)
+	if err != nil {
+		return RepositoryBody{}, problem(err)
+	}
+	call.SetETag(etagOf(r))
+	return bodyOf(r), nil
+}
+
+// byID reads a page of a list in the order of ids: the cursor holds the last id seen, read is the module's read of a page after
+// an id, and body is what the API shows of each.
+func byID[T, B any](call *api.OrgCall, read func(after uuid.UUID, size int32) ([]T, error), id func(T) uuid.UUID, body func(T) B) ([]B, *string, error) {
+	page, err := call.Page()
+	if err != nil {
+		return nil, nil, err
+	}
+	after := uuid.Nil
+	if len(page.After) > 0 {
+		if after, err = uuid.Parse(page.After[0]); err != nil {
+			return nil, nil, api.ErrCursor
+		}
+	}
+	rows, err := read(after, page.Fetch())
+	if err != nil {
+		return nil, nil, problem(err)
+	}
+	rows, next, err := api.Paginate(page, rows, func(v T) []string { return []string{id(v).String()} })
+	out := make([]B, 0, len(rows))
+	for _, v := range rows {
+		out = append(out, body(v))
+	}
+	return out, next, err
+}
+
+func (h *Hosting) listTrash(ctx context.Context, call *api.OrgCall, _ api.None) (TrashPage, error) {
+	items, next, err := byID(call, func(after uuid.UUID, size int32) ([]Repository, error) {
+		return h.ListTrash(ctx, call.Unit, after, size)
+	}, func(r Repository) uuid.UUID { return r.ID }, trashedOf)
+	return TrashPage{Items: items, NextCursor: next}, err
+}
+
+func (h *Hosting) listServers(ctx context.Context, call *api.OrgCall, _ api.None) (ServerPage, error) {
+	items, next, err := byID(call, func(after uuid.UUID, size int32) ([]Server, error) {
+		return h.Servers(ctx, call.Unit, after, size)
+	}, func(v Server) uuid.UUID { return v.ID }, serverBodyOf)
+	return ServerPage{Items: items, NextCursor: next}, err
 }

@@ -7,33 +7,66 @@ package gitdb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 const addAlias = `-- name: AddAlias :exec
 INSERT INTO git.aliases (org_id, id, repository_id, name_key, created_at)
-SELECT r.org_id, $1, r.id, $2, now() FROM git.repositories r WHERE r.org_id = $3 AND r.id = $4
-ON CONFLICT (org_id, name_key) DO UPDATE SET repository_id = excluded.repository_id, created_at = excluded.created_at
+SELECT r.org_id, $1, r.id, $2, $3::timestamptz FROM git.repositories r WHERE r.org_id = $4 AND r.id = $5
 `
 
 type AddAliasParams struct {
 	ID           uuid.UUID
 	NameKey      []byte
+	At           time.Time
 	OrgID        uuid.UUID
 	RepositoryID uuid.UUID
 }
 
-// An old name of a repository of the Organization: no row when there is no such repository. A name that was an old name of
-// another repository now leads to this one.
+// An old name of a repository of the Organization, made at a time: no row when there is no such repository. An old name of
+// another repository is never taken over here: the unique index refuses it.
 func (q *Queries) AddAlias(ctx context.Context, arg AddAliasParams) error {
 	_, err := q.db.Exec(ctx, addAlias,
 		arg.ID,
 		arg.NameKey,
+		arg.At,
 		arg.OrgID,
 		arg.RepositoryID,
 	)
 	return err
+}
+
+const aliasByKey = `-- name: AliasByKey :one
+SELECT a.id, a.repository_id, a.created_at, r.name AS repository_name FROM git.aliases a
+JOIN git.repositories r ON r.org_id = a.org_id AND r.id = a.repository_id
+WHERE a.org_id = $1 AND a.name_key = $2
+`
+
+type AliasByKeyParams struct {
+	OrgID   uuid.UUID
+	NameKey []byte
+}
+
+type AliasByKeyRow struct {
+	ID             uuid.UUID
+	RepositoryID   uuid.UUID
+	CreatedAt      time.Time
+	RepositoryName string
+}
+
+// The old name of a key, with the name the repository it leads to has now, whatever the repository's state.
+func (q *Queries) AliasByKey(ctx context.Context, arg AliasByKeyParams) (AliasByKeyRow, error) {
+	row := q.db.QueryRow(ctx, aliasByKey, arg.OrgID, arg.NameKey)
+	var i AliasByKeyRow
+	err := row.Scan(
+		&i.ID,
+		&i.RepositoryID,
+		&i.CreatedAt,
+		&i.RepositoryName,
+	)
+	return i, err
 }
 
 const createRepository = `-- name: CreateRepository :one
@@ -84,18 +117,18 @@ func (q *Queries) CreateRepository(ctx context.Context, arg CreateRepositoryPara
 	return i, err
 }
 
-const dropAlias = `-- name: DropAlias :execrows
-DELETE FROM git.aliases WHERE org_id = $1 AND name_key = $2
+const deleteAlias = `-- name: DeleteAlias :execrows
+DELETE FROM git.aliases WHERE org_id = $1 AND id = $2
 `
 
-type DropAliasParams struct {
-	OrgID   uuid.UUID
-	NameKey []byte
+type DeleteAliasParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
 }
 
-// A name a repository takes stops being an old name of any repository.
-func (q *Queries) DropAlias(ctx context.Context, arg DropAliasParams) (int64, error) {
-	result, err := q.db.Exec(ctx, dropAlias, arg.OrgID, arg.NameKey)
+// An old name ends.
+func (q *Queries) DeleteAlias(ctx context.Context, arg DeleteAliasParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAlias, arg.OrgID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -243,17 +276,18 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Git
 const liveByAlias = `-- name: LiveByAlias :one
 SELECT r.org_id, r.id, r.name, r.name_key, r.visibility, r.default_branch, r.is_archived, r.git_server_id, r.state, r.version, r.trashed_at, r.created_at, r.updated_at FROM git.aliases a
 JOIN git.repositories r ON r.org_id = a.org_id AND r.id = a.repository_id
-WHERE a.org_id = $1 AND a.name_key = $2 AND r.state = 'live'
+WHERE a.org_id = $1 AND a.name_key = $2 AND a.created_at > $3::timestamptz AND r.state = 'live'
 `
 
 type LiveByAliasParams struct {
 	OrgID   uuid.UUID
 	NameKey []byte
+	Cutoff  time.Time
 }
 
-// The live repository an old name leads to.
+// The live repository an old name leads to, when the old name was made after the cutoff (the end of old names made before it).
 func (q *Queries) LiveByAlias(ctx context.Context, arg LiveByAliasParams) (GitRepository, error) {
-	row := q.db.QueryRow(ctx, liveByAlias, arg.OrgID, arg.NameKey)
+	row := q.db.QueryRow(ctx, liveByAlias, arg.OrgID, arg.NameKey, arg.Cutoff)
 	var i GitRepository
 	err := row.Scan(
 		&i.OrgID,
@@ -378,6 +412,25 @@ type PurgeRepositoryParams struct {
 // A repository of the trash removed for good; its old names go with it.
 func (q *Queries) PurgeRepository(ctx context.Context, arg PurgeRepositoryParams) (int64, error) {
 	result, err := q.db.Exec(ctx, purgeRepository, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseAlias = `-- name: ReleaseAlias :execrows
+DELETE FROM git.aliases WHERE org_id = $1 AND repository_id = $2 AND name_key = $3
+`
+
+type ReleaseAliasParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	NameKey      []byte
+}
+
+// An old name of one repository ends; no row when the name is not an old name of that repository.
+func (q *Queries) ReleaseAlias(ctx context.Context, arg ReleaseAliasParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseAlias, arg.OrgID, arg.RepositoryID, arg.NameKey)
 	if err != nil {
 		return 0, err
 	}

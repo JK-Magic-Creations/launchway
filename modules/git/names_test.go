@@ -10,7 +10,7 @@ func TestHostileNamesAreRefused(t *testing.T) {
 	bad := []string{"", ".", "..", "../x", "a/../b", "a/b", "/abs", "x.git", "X.GIT", "x.lock", "x.", ".hidden", "-lead", "_lead", "a..b",
 		"na\x00me", "tab\tname", "new\nline", "sp ace", "back\\slash", "ünï", "а-cyrillic", "name\u202eexe", "emoji😀", "a:b", "a*b",
 		strings.Repeat("a", 5000), strings.Repeat("a", nameBound+1), "con", "NUL", "API", "git", "Settings", "refs", "projects",
-		"Trash", "info", "objects", "HEAD"}
+		"Trash", "info", "objects", "HEAD", "com1", "COM9", "lpt1", "Lpt9"}
 	for _, n := range bad {
 		if err := validName(n, nameBound); !errors.Is(err, ErrBadName) {
 			t.Errorf("%q was accepted (%v)", n, err)

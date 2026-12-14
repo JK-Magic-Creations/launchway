@@ -12,14 +12,15 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DropAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "ReleaseAlias", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
+			{Name: "AliasByKey", Run: runAliasByKey},
 			{Name: "CreateDefaultServer", Run: runCreateDefaultServer},
 			{Name: "CreateRepository", Run: runCreateRepository},
 			{Name: "CreateServer", Run: runCreateServer},
 			{Name: "DefaultServer", Run: runDefaultServer},
-			{Name: "DropAlias", Run: runDropAlias},
+			{Name: "DeleteAlias", Run: runDeleteAlias},
 			{Name: "EraseAliases", Run: runEraseAliases},
 			{Name: "EraseRepositories", Run: runEraseRepositories},
 			{Name: "EraseServers", Run: runEraseServers},
@@ -31,6 +32,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "LockLive", Run: runLockLive},
 			{Name: "LockTrashed", Run: runLockTrashed},
 			{Name: "PurgeRepository", Run: runPurgeRepository},
+			{Name: "ReleaseAlias", Run: runReleaseAlias},
 			{Name: "RestoreRepository", Run: runRestoreRepository},
 			{Name: "SearchLive", Run: runSearchLive},
 			{Name: "ServerByID", Run: runServerByID},
@@ -46,6 +48,17 @@ func runAddAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune cal
 	call.Tune(tune, "AddAlias", &a1)
 	collectgitdbAddAliasParams(&out.Given, a1)
 	out.Err = qr.AddAlias(ctx, a1)
+	return out
+}
+
+func runAliasByKey(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbAliasByKeyParams(v)
+	call.Tune(tune, "AliasByKey", &a1)
+	collectgitdbAliasByKeyParams(&out.Given, a1)
+	r0, err := qr.AliasByKey(ctx, a1)
+	out.Err = err
+	collectgitdbAliasByKeyRow(&out.Returned, r0)
 	return out
 }
 
@@ -93,12 +106,12 @@ func runDefaultServer(ctx context.Context, qr *gitdb.Queries, v call.Values, tun
 	return out
 }
 
-func runDropAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runDeleteAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makegitdbDropAliasParams(v)
-	call.Tune(tune, "DropAlias", &a1)
-	collectgitdbDropAliasParams(&out.Given, a1)
-	r0, err := qr.DropAlias(ctx, a1)
+	a1 := makegitdbDeleteAliasParams(v)
+	call.Tune(tune, "DeleteAlias", &a1)
+	collectgitdbDeleteAliasParams(&out.Given, a1)
+	r0, err := qr.DeleteAlias(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -225,6 +238,17 @@ func runPurgeRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, t
 	return out
 }
 
+func runReleaseAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbReleaseAliasParams(v)
+	call.Tune(tune, "ReleaseAlias", &a1)
+	collectgitdbReleaseAliasParams(&out.Given, a1)
+	r0, err := qr.ReleaseAlias(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runRestoreRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbRestoreRepositoryParams(v)
@@ -294,6 +318,24 @@ func collectgitdbAddAliasParams(dst *[]string, v gitdb.AddAliasParams) {
 	call.Bytes(dst, v.NameKey)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.RepositoryID)
+}
+
+func makegitdbAliasByKeyParams(v call.Values) gitdb.AliasByKeyParams {
+	var out gitdb.AliasByKeyParams
+	out.OrgID = v.OrgID()
+	out.NameKey = []byte(nil)
+	return out
+}
+
+func collectgitdbAliasByKeyParams(dst *[]string, v gitdb.AliasByKeyParams) {
+	call.ID(dst, v.OrgID)
+	call.Bytes(dst, v.NameKey)
+}
+
+func collectgitdbAliasByKeyRow(dst *[]string, v gitdb.AliasByKeyRow) {
+	call.ID(dst, v.ID)
+	call.ID(dst, v.RepositoryID)
+	call.Text(dst, v.RepositoryName)
 }
 
 func makegitdbCreateDefaultServerParams(v call.Values) gitdb.CreateDefaultServerParams {
@@ -374,16 +416,16 @@ func collectgitdbCreateServerParams(dst *[]string, v gitdb.CreateServerParams) {
 	call.Text(dst, v.State)
 }
 
-func makegitdbDropAliasParams(v call.Values) gitdb.DropAliasParams {
-	var out gitdb.DropAliasParams
+func makegitdbDeleteAliasParams(v call.Values) gitdb.DeleteAliasParams {
+	var out gitdb.DeleteAliasParams
 	out.OrgID = v.OrgID()
-	out.NameKey = []byte(nil)
+	out.ID = v.ID()
 	return out
 }
 
-func collectgitdbDropAliasParams(dst *[]string, v gitdb.DropAliasParams) {
+func collectgitdbDeleteAliasParams(dst *[]string, v gitdb.DeleteAliasParams) {
 	call.ID(dst, v.OrgID)
-	call.Bytes(dst, v.NameKey)
+	call.ID(dst, v.ID)
 }
 
 func makegitdbEraseAliasesParams(v call.Values) gitdb.EraseAliasesParams {
@@ -516,6 +558,20 @@ func makegitdbPurgeRepositoryParams(v call.Values) gitdb.PurgeRepositoryParams {
 func collectgitdbPurgeRepositoryParams(dst *[]string, v gitdb.PurgeRepositoryParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbReleaseAliasParams(v call.Values) gitdb.ReleaseAliasParams {
+	var out gitdb.ReleaseAliasParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.NameKey = []byte(nil)
+	return out
+}
+
+func collectgitdbReleaseAliasParams(dst *[]string, v gitdb.ReleaseAliasParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+	call.Bytes(dst, v.NameKey)
 }
 
 func makegitdbRestoreRepositoryParams(v call.Values) gitdb.RestoreRepositoryParams {

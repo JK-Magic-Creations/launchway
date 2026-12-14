@@ -39,6 +39,8 @@ const (
 	KindTrashed              entry.Kind = "git.repository_trashed"
 	KindRestored             entry.Kind = "git.repository_restored"
 	KindPurged               entry.Kind = "git.repository_purged"
+	KindOldNameReleased      entry.Kind = "git.repository_old_name_released"
+	KindOldNameExpired       entry.Kind = "git.repository_old_name_expired"
 	KindServerRegistered     entry.Kind = "git.server_registered"
 )
 
@@ -49,7 +51,7 @@ func kinds() []entry.Spec {
 	return []entry.Spec{
 		{Kind: KindCreated, Explain: "A repository was made.", Fields: []entry.Field{
 			name, {Name: "visibility", Type: entry.FieldString}, {Name: "default_branch", Type: entry.FieldString, Max: branchBound},
-			{Name: "git_server", Type: entry.FieldUUID},
+			{Name: "git_server", Type: entry.FieldString, Max: 36},
 		}},
 		{Kind: KindRenamed, Explain: "A repository was renamed; its old name leads to it until another repository takes it.",
 			Fields: []entry.Field{from(nameBound), to(nameBound)}},
@@ -62,6 +64,10 @@ func kinds() []entry.Spec {
 		{Kind: KindRestored, Explain: "A repository was restored from the trash, under the name given.",
 			Fields: []entry.Field{name, from(nameBound)}},
 		{Kind: KindPurged, Explain: "A repository of the trash was removed for good.", Fields: []entry.Field{name}},
+		{Kind: KindOldNameReleased, Explain: "An old name of a repository was released: it leads nowhere and is free to take.",
+			Fields: []entry.Field{name}},
+		{Kind: KindOldNameExpired, Explain: "An old name of a repository ended after the days set, when another repository took it.",
+			Fields: []entry.Field{name}},
 		{Kind: KindServerRegistered, Explain: "A Git server was registered to hold repositories of the Organization.", Fields: []entry.Field{
 			name, {Name: "run_by", Type: entry.FieldString}, {Name: "state", Type: entry.FieldString}, {Name: "default", Type: entry.FieldBool},
 		}},
@@ -103,6 +109,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "gitListTrash", h.listTrash),
 		api.HandleOrg(r, "gitRestoreRepository", h.restoreRepository),
 		api.HandleOrg(r, "gitPurgeRepository", h.purgeRepository),
+		api.HandleOrg(r, "gitReleaseOldName", h.releaseOldName),
 		api.HandleOrg(r, "gitListServers", h.listServers),
 		api.HandleOrg(r, "gitRegisterServer", h.registerServer),
 	)

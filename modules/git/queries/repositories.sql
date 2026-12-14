@@ -11,10 +11,24 @@ RETURNING *;
 SELECT * FROM git.repositories WHERE org_id = @org_id AND name_key = @name_key AND state = 'live';
 
 -- name: LiveByAlias :one
--- The live repository an old name leads to.
+-- The live repository an old name leads to, when the old name was made after the cutoff (the end of old names made before it).
 SELECT r.* FROM git.aliases a
 JOIN git.repositories r ON r.org_id = a.org_id AND r.id = a.repository_id
-WHERE a.org_id = @org_id AND a.name_key = @name_key AND r.state = 'live';
+WHERE a.org_id = @org_id AND a.name_key = @name_key AND a.created_at > @cutoff::timestamptz AND r.state = 'live';
+
+-- name: AliasByKey :one
+-- The old name of a key, with the name the repository it leads to has now, whatever the repository's state.
+SELECT a.id, a.repository_id, a.created_at, r.name AS repository_name FROM git.aliases a
+JOIN git.repositories r ON r.org_id = a.org_id AND r.id = a.repository_id
+WHERE a.org_id = @org_id AND a.name_key = @name_key;
+
+-- name: DeleteAlias :execrows
+-- An old name ends.
+DELETE FROM git.aliases WHERE org_id = @org_id AND id = @id;
+
+-- name: ReleaseAlias :execrows
+-- An old name of one repository ends; no row when the name is not an old name of that repository.
+DELETE FROM git.aliases WHERE org_id = @org_id AND repository_id = @repository_id AND name_key = @name_key;
 
 -- name: LockLive :one
 -- The live repository of an id, locked for a change: changes of one repository run one after the other.
@@ -50,15 +64,10 @@ RETURNING *;
 DELETE FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed';
 
 -- name: AddAlias :exec
--- An old name of a repository of the Organization: no row when there is no such repository. A name that was an old name of
--- another repository now leads to this one.
+-- An old name of a repository of the Organization, made at a time: no row when there is no such repository. An old name of
+-- another repository is never taken over here: the unique index refuses it.
 INSERT INTO git.aliases (org_id, id, repository_id, name_key, created_at)
-SELECT r.org_id, @id, r.id, @name_key, now() FROM git.repositories r WHERE r.org_id = @org_id AND r.id = @repository_id
-ON CONFLICT (org_id, name_key) DO UPDATE SET repository_id = excluded.repository_id, created_at = excluded.created_at;
-
--- name: DropAlias :execrows
--- A name a repository takes stops being an old name of any repository.
-DELETE FROM git.aliases WHERE org_id = @org_id AND name_key = @name_key;
+SELECT r.org_id, @id, r.id, @name_key, @at::timestamptz FROM git.repositories r WHERE r.org_id = @org_id AND r.id = @repository_id;
 
 -- name: ListLive :many
 -- A page of the live repositories, in name order, after the name of the last one seen (empty for the first page).

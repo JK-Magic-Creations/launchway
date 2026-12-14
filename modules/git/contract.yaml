@@ -92,7 +92,7 @@ paths:
     post:
       operationId: gitCreateRepository
       summary: Make a repository
-      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case. With no visibility it is private, and with no default branch it is main. Send an Idempotency-Key to make a retry safe.
+      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. With no visibility it is private, and with no default branch it is main. Send an Idempotency-Key to make a retry safe.
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -179,7 +179,7 @@ paths:
     patch:
       operationId: gitUpdateRepository
       summary: Change a repository
-      description: Changes the name, visibility, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading to the repository until another repository takes it.
+      description: "Changes the name, visibility, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. If-Match: * skips the version check."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -187,7 +187,7 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
-      x-launchway-error-codes: [already_exists, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [conflict, already_exists, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -242,7 +242,7 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
-      x-launchway-error-codes: [precondition_failed, precondition_required, organization_suspended, not_found]
+      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -270,8 +270,65 @@ paths:
           $ref: "#/components/responses/Suspended"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "412":
           $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/git/repositories/{repository}/release-old-name:
+    post:
+      operationId: gitReleaseOldName
+      summary: Release an old name of a repository
+      description: Ends an old name of a live repository, given in any case, when If-Match holds the ETag of the version that was read. The old name then leads nowhere and is free for another repository; the release is recorded on the repository. Address the repository by its current name. Send an Idempotency-Key to make a retry safe.
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitReleaseOldName"
+            example:
+              name: payments-old
+      responses:
+        "200":
+          description: The old name was released.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepository"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                name: payments
+                visibility: private
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-03T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
   /v1/organizations/{organization}/git/trash:
@@ -778,3 +835,14 @@ components:
         next_cursor:
           type: [string, "null"]
           description: The cursor of the next page, or null on the last page.
+    GitReleaseOldName:
+      type: object
+      description: The old name to release.
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: An old name of the repository, in any case.
+          minLength: 1
+          maxLength: 100
