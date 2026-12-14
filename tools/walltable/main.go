@@ -12,9 +12,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -85,7 +87,32 @@ func judge(args []string, out, errOut *sink.Sink) int {
 			out.Printf("walltable: %s\n", dir)
 		}
 	}
+	for _, msg := range strays(root, targets) {
+		errOut.Println(msg)
+		status = 1
+	}
 	return status
+}
+
+// strays are the files under the directory of the modules' tables that the tool does not write: a table left by a module that is
+// gone, a file beside a table, a table written by hand. Only the tool writes there, so nothing there escapes generation.
+func strays(root *os.Root, targets map[string]string) []string {
+	want := map[string]bool{}
+	for _, dir := range targets {
+		want[path.Join(dir, "calls.go")] = true
+	}
+	var out []string
+	err := fs.WalkDir(root.FS(), moduleCalls, func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || want[name] {
+			return err
+		}
+		out = append(out, fmt.Sprintf("walltable: %s is under %s and the tool did not write it: remove it, or add its queries to sqlc.yaml (run make generate)", name, moduleCalls))
+		return nil
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		out = append(out, "walltable: "+report.Text(err))
+	}
+	return out
 }
 
 // Where the tables go: a module's under the test library, one directory for each module.

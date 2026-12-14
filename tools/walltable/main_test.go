@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -250,5 +251,29 @@ func TestAQueriesPackageOutsideAModuleOrSharingATableIsRefused(t *testing.T) {
 	}
 	if code, _, errOut := runTool(); code != 1 || !strings.Contains(errOut, "share") {
 		t.Fatalf("two packages of one name: %d %q", code, errOut)
+	}
+}
+
+// Under internal/testlib/modulecalls only what the tool writes may be: a file it did not write (a table left by a module that is
+// gone, a file put beside a table, a table written by hand) is refused by the check, so nothing there escapes generation.
+func TestAFileUnderTheModuleTablesThatTheToolDidNotWriteIsRefused(t *testing.T) {
+	for _, stray := range []string{
+		"internal/testlib/modulecalls/gone/gonedbcalls/calls.go",
+		"internal/testlib/modulecalls/notes/notesdbcalls/extra.go",
+		"internal/testlib/modulecalls/notes/handcalls/calls.go",
+		"internal/testlib/modulecalls/readme.go",
+	} {
+		t.Run(stray, func(t *testing.T) {
+			project(t)
+			if code, _, errOut := runTool(); code != 0 {
+				t.Fatalf("write: %d %q", code, errOut)
+			}
+			if err := errors.Join(os.MkdirAll(filepath.Dir(stray), 0o750), overwrite(stray, "package x\n")); err != nil {
+				t.Fatal(err)
+			}
+			if code, _, errOut := runTool("-check"); code != 1 || !strings.Contains(errOut, stray) || !strings.Contains(errOut, "did not write") {
+				t.Fatalf("a stray file: %d %q", code, errOut)
+			}
+		})
 	}
 }
