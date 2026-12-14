@@ -9,10 +9,10 @@ question: "What is a Station, and which parts of its design are decided?"
 
 **Question.** What is a Station, and which parts of its design are decided?
 
-Nothing on this page is built. It states the design's fixed points; the mechanism is not chosen.
+Little on this page is built. It states the design's fixed points. How a Station is identified and how it claims work are being built: see [Stations: identity and claims](../../architecture/access/stations.md).
 
 **Up:** [Product model](../product-model.md)  
-**Down:** [Leases and fencing](../../architecture/jobs/leases-and-fencing.md) · [Streams](../../architecture/api/streams.md)
+**Down:** [Stations: identity and claims](../../architecture/access/stations.md) · [Leases and fencing](../../architecture/jobs/leases-and-fencing.md) · [Streams](../../architecture/api/streams.md)
 
 A **Station** is the program that runs on the customer's side and connects outbound only. It is the one component that reaches the customer's systems.
 
@@ -34,7 +34,7 @@ Delivery work touches systems that sit inside the customer's network: source hos
 
 | Existing part | Why a Station builds on it | Status of the part |
 |---|---|---|
-| Leases and fencing in [the job queue](../job-queue.md) | A Station's claim on work is a claimed job, so a Station that stalls loses its claim and cannot write after another has taken the work. | Exists. |
+| Leases and fencing in [the job queue](../job-queue.md) | A Station's claim follows the same rule as a claimed job, in a queue of its own: a Station that stalls loses its claim and cannot write after another has taken the work. | Exists. |
 | The stream class of [the API](../api.md) ([streams](../../architecture/api/streams.md)) | A Station's long-lived connection is a session of the stream class, with its declared limits and its re-check of the caller. | In development. |
 | Principals in the API ([identity and access](identity-and-access.md)) | A Station is to be a principal of its own, with its own identity. | In development. |
 
@@ -42,4 +42,4 @@ Delivery work touches systems that sit inside the customer's network: source hos
 
 Decided: the fixed points above, and that claimed work and the stream class are the existing parts a Station uses.
 
-Undecided: how a Station connects, how it is identified, the form of its messages, how work is routed to one Station rather than another, and the form of a secret reference. Nothing exists for any of them.
+Being built: how a Station is identified (a key it makes itself, a one-time join code, a signature on every request) and how it claims work (a queue of station items with leases and fences, and waiting by kind). Undecided: the session a Station keeps, the form of its other messages, and the form of a secret reference.

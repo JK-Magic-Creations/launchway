@@ -11,13 +11,13 @@ question: "How does an operator of the installation prove who they are, and how 
 **Question.** How does an operator of the installation prove who they are, and how is that proof held, renewed and taken back?
 
 **Up:** [Operator access](../../concepts/operator-access.md)  
-**Down:** [Operator access reference](../../reference/operator-access.md) · [First run of an installation](../../development/first-run.md) · [People and Organization operations](people.md)
+**Down:** [Operator access reference](../../reference/operator-access.md) · [First run of an installation](../../development/first-run.md) · [People and Organization operations](people.md) · [Stations: identity and claims](stations.md)
 
 ## Problem and scope
 
 In scope: the identity part `kernel/access` for the installation's **operators**. It holds the host's one-time codes, passkey registration and sign-in (WebAuthn, verified by `kernel/access/webauthn`), sessions held in a cookie, step-up, the feed that ends sessions on every server, and the `Authenticator` and `Authorizer` the [API framework](../api/index.md) calls. Its tables are global and reached only through the directory's door, `kernel/tenancy/directory`.
 
-Out of scope: people, Stations and agents inside an Organization, and their permissions. People are on [People and Organization operations](people.md); there the `Authorizer` allows an operator's session only on routes outside every Organization (IAM-24).
+Out of scope: people, Stations and agents inside an Organization, and their permissions. People are on [People and Organization operations](people.md), Stations on [Stations: identity and claims](stations.md); there the `Authorizer` allows an operator's session only on routes outside every Organization (IAM-24).
 
 The callers are the API server, for every request, and the host's commands `setup-code` and `recovery-code` of `cmd/server`.
 

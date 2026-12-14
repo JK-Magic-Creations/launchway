@@ -1,0 +1,85 @@
+---
+title: "Stations: identity and claims"
+level: architecture
+status: in-development
+branch: station1
+question: "How does a Station join an Organization, prove who it is on every request, and claim work without another Station or Organization ever taking or changing it?"
+---
+
+# Stations: identity and claims
+
+**Question.** How does a Station join an Organization, prove who it is on every request, and claim work without another Station or Organization ever taking or changing it?
+
+**Up:** [Stations](../../concepts/next/stations.md) · [Pipeline execution](../pipelines/execution.md)  
+**Down:** [Leases and fencing](../jobs/leases-and-fencing.md) · [Identity and access](index.md)
+
+## Problem and scope
+
+A Station runs on the customer's side and can only call the server. It needs an identity the server can check on every request without holding a secret that could be read back, and a way to take work that holds when Stations pause, die, come back or race each other, and when a million of them share the cell.
+
+In scope: pools, join codes, a Station's key and signed requests, rotation and revocation (the identity part, `kernel/access`), and the queue of **station items** with its long-poll waiting (`kernel/access/stations`). A station item is generic: it names what it is for by a topic and the id of a row of the code that queued it, and holds nothing else of the work.
+
+Out of scope in this slice: the Station program, steps, logs, secrets and pipelines.
+
+Terms used exactly. A **pool** is a named set of an Organization's Stations. A **join code** lets at most a set number of Stations join one pool until it expires. An **assertion** is a request's signature: a compact token the Station signs with its key for one method and path. A **fence** is the number an item's claim gives; every later write of that claim names it.
+
+## Invariants
+
+| Id | Property | Enforced by | Test |
+|---|---|---|---|
+| STN-2 | Every request of a Station carries an assertion signed by its own key, for the request's method and path, valid for at most `AssertionLife` within `MaxSkew` of the server's clock, under its current key version, and naming its own Organization. A server accepts an assertion once. A revoked Station, or an assertion under a key that was rotated away, is refused on every server from its next request. | `authenticateStation` reads the Station's row on every request; `stationkey.Verify`; the replay memory of the server | `TestAStationsSignedRequestIsItsOwnOnceForItsPathAndTime`, `TestARevokedStationIsRefusedOnEveryServer`, `TestAStationsRotationEndsItsOldKey`, `TestAnAssertionIsRefusedForAnotherKeyOperationTimeLifeOrAlgorithm` |
+| STN-4 | A claim holds a lease the Station renews. After it ends another Station may claim the item under a larger fence, and every renewal, finish and hand-back of the old holder is refused. | The claim statement raises the fence; the writes match the fence, the Station and the state, never the time | `TestAStationPausedPastItsLeaseCannotWriteAndAFinishTakesEffectOnce` |
+| STN-18 | A join code joins at most its number of Stations, counted across servers, and only until it expires or is voided. A join must prove the private key of the public key it registers; the code alone joins nothing. Only a sealed verifier of the code is stored. | `UseJoinCode` takes a use under the row's lock; `VerifyJoinProof`; the verifier sealed under the Organization's key | `TestAStationJoinsOnceForEachUseOfItsCodeAcrossServers`, `TestAJoinCodeIsRefusedVoidedExpiredOrOutsideItsLimits`, `TestAMalformedJoinCodeIsRefused` |
+| STN-19 | A rotation is accepted only when the old key signs a request that names the new key and the new key signs that request; the key version then grows by one. | `RotateStationKey`; `VerifyRotateProof`; the update matches the version the request was signed under | `TestAStationsRotationEndsItsOldKey`, `TestTheJoinAndRotationProofsBindTheirKeyAndWhatTheySign` |
+| STN-20 | A Station is allowed only the permission `stations.work`, and only in its own Organization. | `authorizeStation` | `TestAStationIsAllowedOnlyItsOwnWorkInItsOwnOrganization` |
+| STN-21 | A Station is offered only items of its own pool whose labels its own cover, and nothing once it is revoked. Its revocation makes the items it held claimable at once, in the revocation's transaction. | The claim joins the Station's row: same pool, not revoked, `labels <@` the Station's; `ReleaseStation` in `RevokeStation` | `TestAStationIsOfferedOnlyItsPoolsItemsItsLabelsCover` |
+| STN-22 | An item is claimed by one Station at a time: Stations claiming at once never take the same item under the same fence. | One statement takes rows `FOR UPDATE SKIP LOCKED` and raises the fence | `TestEightStationsClaimingAtOnceTakeEachItemOnce` |
+| STN-27 | Every change to an item is recorded in the Organization's ledger in its transaction except a claim (with the expiry and the loss of claims it finds), a renewal and the time a Station was seen, which are the kernel's bookkeeping because each Station makes them all the time: the queuing, the finish, the hand-back, the release of a revoked Station's items and the sweep each write an entry. | The queue's code; `work.KernelBookkeeping` | `TestOnlyClaimsRenewalsAndTheTimeSeenGoUnrecorded` |
+| STN-23 | A finish takes effect once and is recorded once in the Organization's ledger in its transaction. The same finish repeated under the same fence is answered as a replay and changes nothing; another result under that fence is a conflict. | `FinishItem` changes only a leased row under the fence; `finishedBefore` judges a finish that changed nothing | `TestAStationPausedPastItsLeaseCannotWriteAndAFinishTakesEffectOnce`, `TestTheQueueReleasesAStationsItemsFinishesAndSweeps` |
+| STN-24 | An item whose lease ends with no claim left fails with outcome `lost` in the claim that finds it; an item handed back is queued again at once and its claim is not counted. | The claim statement; `ReleaseItem` | `TestAnItemLostTooOftenFailsAndOneHandedBackIsNotCounted` |
+| STN-25 | A Station of one Organization never reads, claims or changes another Organization's pools, codes, Stations or items, by any query of the part, whatever ids it names. | The wall: every table is walled with `org_id` first; every statement is bound to its Organization | `TestTheWallSuitePassesTheStationsTables`, `TestTheWallSuitePassesTheStationItems`, `TestAStationOfOneOrganizationNeverReachesAnothersItems` |
+| STN-26 | A Station that waits for work is woken by an item queued on its server that it may claim, at once, and by the sweep for any other work; the waiters woken are as many as the items, longest-waiting first, and a wake is never lost. | `Waiters`: groups by Organization, pool and labels; a channel of one; a wake passed on when its waiter leaves | `TestAWaitingStationGetsAnItemAtOnceOrAtTheSweep`, `TestOnlyStationsThatMayClaimAreWoken`, `TestWakesAreAsManyAsItemsLongestWaitingFirst`, `TestAWakeBeforeTheWaiterSleepsIsKept`, `TestAWakeOfAWaiterThatLeftGoesToAnother`, `TestTheSweepWakesOneOfEachKind`, `TestAFruitlessWakeIsPassedOnAFewTimesAndItsWaiterGoesLast` |
+
+What STN-2 does not yet hold: a server remembers the assertions it accepted, so an assertion replayed to another server within its life (at most `AssertionLife` plus `MaxSkew`) is accepted there once more. The original design asks for a server nonce; the session of the stream class will carry it.
+
+## Mechanism
+
+### Identity
+
+A member makes a pool and issues a join code for it, with labels, a number of uses and a life. The code is `lwj_` followed by the Organization, the code's id and a random secret; the server stores only a verifier of the secret, sealed under the Organization's key, and records the issue. A Station makes its own Ed25519 key pair and joins with the code, its public key and a proof: its signature over a digest of the code and the key. The join is refused the same way for every cause, and the tries of an address are limited as for every code of the identity part. The join is recorded in the Station's own name.
+
+Every later request carries `Authorization: Station <assertion>`. The assertion is a compact JWS (`EdDSA`) whose issuer and subject are the Station, with its Organization, its key version, the audience `METHOD path`, its times and an id used once. The server reads the Station's row for every request: a revoked Station and an old key version are refused at once on every server. No bearer secret exists: the server stores the public key only.
+
+### Claims
+
+The queue is one table, `kernel.station_items`, with one partial index on `(org_id, pool_id, due_at)` over the rows that are queued or leased. A leased row's `due_at` is the end of its lease, so the one claim statement takes items that are queued and items whose lease ended alike, oldest first, `FOR UPDATE SKIP LOCKED`, raises their fence and counts the claim; an item whose claims are spent fails as `lost` in that statement. No sweeper is needed for expiry. Renewal, finish and hand-back match the fence, the Station and the state; the time does not judge them.
+
+### Waiting
+
+A Station with nothing to claim waits in a registry on its server, not in a loop of claims. Each item queued on that server wakes one waiter that may claim it, before the queuing transaction commits; a waiter that finds nothing waits `Settle` and looks once more, then passes the wake on at most `Hops` times and goes to the back of its group. The sweep, every `SweepEvery`, wakes the longest-waiting waiter of each group, which finds work queued on other servers and leases that ended. The cost of the sweep grows with the kinds of Station, not with the Stations.
+
+### Scale
+
+A claim is one statement on the partial index, bounded by the claim's size; it reads no row of another Organization or pool. Finished items leave the index at once and are removed after `Retention` by the sweep, at most `SweepBatch` a run, from the second partial index on `finished_at`. The last time a Station was seen is in a table of its own, written at most once a `SeenEvery`. Fairness between Organizations: a Station claims only its own Organization's rows, so one Organization's queue costs another's Stations nothing; the request limits of each Organization bound its claims. The claim rate measured with 3,000 Stations is in [Measured](#measured).
+
+The table is not partitioned in this slice: its live part is the partial index, which holds only queued and leased rows. A known cost: an item no Station of its pool has the labels for stays at the head of its pool's index and is passed over by each claim of that pool.
+
+### Measured
+
+`BenchmarkThreeThousandStationsClaimAtOnce`: 3,000 joined Stations of one pool claim 30,000 items through one server's pool of 32 connections to the shared test database, one item to a transaction. On a 20-core workstation under a load average of about 34 from other work, it measured 440 claims a second for claims alone and 1,045 a second for a claim and its finish in one transaction (the second pass claims items whose leases had ended). Both are below the target of thousands a second per cell. The measurement is noisy on a shared machine, and the gap between the two passes is not yet explained; both are open work, not a property of the design.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `JoinCodeLife`, `MaxJoinCodeLife` | 1 hour, 7 days | A join code's life when none is given, and the longest allowed. |
+| `MaxJoinUses` | 1,000 | The most Stations one code may join. |
+| `AssertionLife`, `MaxSkew` | 60 seconds, 2 minutes | The longest an assertion is valid; how far a Station's clock may be off. |
+| `ReplayMemory` | 1,048,576 | Assertion ids a server remembers; full of live ids, it refuses new assertions. |
+| `Lease`, `MaxClaim`, `MaxAttempts` | 90 seconds, 32, 3 | A claim's lease; the most items one claim takes; the claims an item may have. |
+| `Retention`, `SweepBatch`, `SeenEvery` | 7 days, 500, 1 minute | How long a finished item is kept; the most removed a run; how often the time seen is written. |
+| `MaxWait`, `Hops`, `Scan`, `Settle`, `SweepEvery` | 30 seconds, 3, 64, 50 milliseconds, 5 seconds | The waiting registry. |
+
+## Bookkeeping
+
+A unit of work that changes a walled table must record an entry, or the table must be declared bookkeeping. `kernel.station_seen` and `kernel.station_items` are declared, because a claim recorded in the ledger would write an entry for each claim of each Station, thousands a second. The declaration is for the whole table, so the queue's code records every write of it other than a claim and a renewal, and STN-27 pins that.

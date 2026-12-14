@@ -9,10 +9,10 @@ question: "How does a Station claim a step, run it, and send back logs, files an
 
 **Question.** How does a Station claim a step, run it, and send back logs, files and results without exposing a secret?
 
-Nothing on this page is built. It is the specification that the Station and the Stations module are written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+Almost nothing on this page is built. It is the specification that the Station and the Stations module are written against. The identity of Stations and their claims are being built ([Stations: identity and claims](../access/stations.md)); STN-2 and STN-4 are marked Building and are stated exactly as proven there. Every other invariant is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
 
 **Up:** [Pipelines](index.md) · [Stations](../../concepts/next/stations.md)  
-**Down:** [Leases and fencing](../jobs/leases-and-fencing.md) · [Streams](../api/streams.md) · [Blob storage](../blob/index.md)
+**Down:** [Stations: identity and claims](../access/stations.md) · [Leases and fencing](../jobs/leases-and-fencing.md) · [Streams](../api/streams.md) · [Blob storage](../blob/index.md)
 
 ## Problem and scope
 
@@ -30,9 +30,9 @@ In scope: the Station protocol, enrollment and identity, claiming, step executio
 | Id | Property | Will be held by | Test that must fail it | Status |
 |---|---|---|---|---|
 | STN-1 | A Station opens every connection. The server never connects to a Station. | The protocol has only Station-initiated requests and one Station-initiated stream. | A server with no route to the Station still serves it. | Planned |
-| STN-2 | Every Station request is signed with the Station's enrolled key over a server nonce and accepted once. A revoked Station's next request is refused on every server. | Station principal in `kernel/access`; revocation read per request. | Replay a signed request; revoke and call from another server. | Planned |
+| STN-2 | Every Station request is signed with the Station's enrolled key over a server nonce and accepted once. A revoked Station's next request is refused on every server. | Station principal in `kernel/access`; revocation read per request. | Replay a signed request; revoke and call from another server. | Building |
 | STN-3 | A Station is offered only steps of classes (pool and labels) it advertised and its accept rules allow, and it checks the accept rules again before it clones, resolves a secret or starts a container. | Class match on claim; accept rules on the Station. | A step outside the rules is refused before any side effect. | Planned |
-| STN-4 | A claim holds a lease renewed by the Station. After it expires another Station may claim the step, and every write of the old holder is refused by the fence. | Remote claim in `kernel/jobs`; PIPE-6. | Pause a Station past its lease; its finish is refused. | Planned |
+| STN-4 | A claim holds a lease renewed by the Station. After it expires another Station may claim the step, and every write of the old holder is refused by the fence. | The queue of station items in `kernel/access/stations`; PIPE-6. | Pause a Station past its lease; its finish is refused. | Building |
 | STN-5 | A secret value is resolved on the Station from a reference at the moment of use, and is never written to the server, a log, a ledger entry, an artifact, a cache key, an API answer or the database. | The reference type has no value field; the Station has no operation that sends a value. | Search every store and answer after a Flight that used a known value; it is absent. | Planned |
 | STN-6 | Every byte a step sends (log line, output, report, result, error) passes the masker of the values resolved for it first. | The masker wraps every outgoing stream and the result. | A step that prints its secret, also split across lines, shows only the mask. | Planned |
 | STN-7 | An image reference is resolved to a digest when the step starts, and the digest is recorded on the attempt. A re-run uses the recorded digest. | Resolution before the container starts. | Move a tag between two Flights; the re-run runs the first digest. | Planned |
@@ -52,7 +52,9 @@ In scope: the Station protocol, enrollment and identity, claiming, step executio
 | Component | Planned path | Responsibility |
 |---|---|---|
 | Station program | `cmd/station` | Enrollment, the session, claims, executors, spool, masker, secret resolvers. |
-| Stations module | `modules/stations` | Pools, join codes, Station records, claim operations, warm lists, autoscaling decisions. |
+| Station identity | `kernel/access` | Pools, join codes, Station records, signed requests, rotation, revocation. |
+| Station items | `kernel/access/stations` | The generic queue of work for Stations: claims, leases, fences, finishes, waiting. |
+| Stations module | `modules/stations` | Steps on station items, warm lists, autoscaling decisions. |
 | Executors | `cmd/station/executor` | Kubernetes pod per step attempt; container engine; host (trusted only). |
 | Secret resolvers | `cmd/station/secrets` | Kubernetes Secret first; connected secret managers next. |
 | Git client | `cmd/station/git` | The only code that runs Git: no shell, no user configuration, no prompts, safe transports only. |
