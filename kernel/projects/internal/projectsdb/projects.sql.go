@@ -854,37 +854,34 @@ func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (LockP
 }
 
 const moveDescendants = `-- name: MoveDescendants :execrows
-UPDATE kernel.projects SET path = $1::bytea || substring(path, $2::int4 + 1),
-    ancestors = $3::uuid[] || ancestors[$4::int4 : 64], depth = depth + $5::int2,
-    version = version + 1, updated_at = $6::timestamptz
-WHERE org_id = $7 AND path >= $8 AND path < $9
+UPDATE kernel.projects AS p SET path = n.path, ancestors = $1::uuid[] || p.ancestors[$2::int4 : 64],
+    depth = p.depth + $3::int2, version = p.version + 1, updated_at = $4::timestamptz
+FROM (SELECT unnest($6::uuid[]) AS id, unnest($7::bytea[]) AS path) AS n
+WHERE p.org_id = $5 AND p.id = n.id
 `
 
 type MoveDescendantsParams struct {
-	NewPrefix    []byte
-	OldLen       int32
 	NewAncestors []uuid.UUID
 	FirstKept    int32
 	DepthChange  int16
 	Now          time.Time
 	OrgID        uuid.UUID
-	FromPath     []byte
-	ToPath       []byte
+	Ids          []uuid.UUID
+	Paths        [][]byte
 }
 
-// Rewrites the paths and ancestors of every Project below a moved one: the old path prefix (with its slash) becomes the new one,
-// and the ancestors above the moved Project become the new ones. Run after the moved Project itself, in the same transaction.
+// Rewrites the Projects below a moved one, each found by its primary key: its new path (the caller swaps the old prefix for the
+// new one), and its ancestors, the ones above the moved Project replaced by the new ones. Run after the moved Project itself, in
+// the same transaction.
 func (q *Queries) MoveDescendants(ctx context.Context, arg MoveDescendantsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, moveDescendants,
-		arg.NewPrefix,
-		arg.OldLen,
 		arg.NewAncestors,
 		arg.FirstKept,
 		arg.DepthChange,
 		arg.Now,
 		arg.OrgID,
-		arg.FromPath,
-		arg.ToPath,
+		arg.Ids,
+		arg.Paths,
 	)
 	if err != nil {
 		return 0, err

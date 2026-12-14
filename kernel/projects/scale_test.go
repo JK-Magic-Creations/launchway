@@ -108,7 +108,7 @@ func TestEveryStatementOfProjectsReadsByIndexWithAMillionResources(t *testing.T)
 		{"count the old paths, to a bound", "countAliases", 10_001, []string{orgArg, "10001"}},
 		{"drop the oldest old paths", "dropOldestAliases", 2, []string{orgArg, "1"}},
 		{"drop the old paths below a path", "deleteAliasesIn", 2, []string{orgArg, from, to}},
-		{"move a subtree", "moveDescendants", 2 * 101, []string{bytesLit("t8/x"), "2", uuidsLit(top), "2", "0", "now()", orgArg, from, to}},
+		{"move a subtree", "moveDescendants", 2 * 100, []string{uuidsLit(top), "2", "0", "now()", orgArg, uuidsLit(subtree[1:]...), movedPaths()}},
 	}
 	for _, c := range cases {
 		plan := testlib.ExplainGenericBound(t, w.cell.appURL, org.String(), scaleQueries, c.query, c.args...)
@@ -140,6 +140,15 @@ func TestEveryStatementOfProjectsReadsByIndexWithAMillionResources(t *testing.T)
 		_, err := w.svc.Place(ctx, tx, w.a, pingModule, thing, uuid.New(), children[i%len(children)], projects.VisibilityPrivate)
 		return err
 	})
+}
+
+// movedPaths are new paths for the hundred children of the seventh top Project.
+func movedPaths() string {
+	parts := make([]string, scaleChildren)
+	for i := range parts {
+		parts[i] = bytesLit(fmt.Sprintf("moved/c%d", i))
+	}
+	return "ARRAY[" + strings.Join(parts, ", ") + "]"
 }
 
 // measure runs fn scaleRounds times, each in a transaction of its own, and reports how many a second one caller runs.

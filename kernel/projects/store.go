@@ -554,10 +554,7 @@ func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Querie
 		return row{}, ErrVersion
 	}
 	if size.Projects > 0 {
-		if _, err = q.MoveDescendants(ctx, projectsdb.MoveDescendantsParams{
-			NewPrefix: r.Path, OldLen: int32(len(old.Path)), NewAncestors: up.Ancestors, FirstKept: int32(old.Depth), DepthChange: int16(change), //nolint:gosec // bounded by the path's and the depth's limits
-			Now: r.UpdatedAt, OrgID: org, FromPath: lo, ToPath: hi,
-		}); err != nil {
+		if err = moveBelow(ctx, q, org, old, r, up.Ancestors, change, lo, hi, s.lim.SubtreeLimit); err != nil {
 			return row{}, err
 		}
 	}
@@ -678,5 +675,26 @@ func refusedDeletion(err error) error {
 	if tenancy.IsViolation(err) && !tenancy.IsDuplicate(err) && !tenancy.IsRefusedValue(err) {
 		return ErrNotEmpty
 	}
+	return err
+}
+
+// moveBelow rewrites the Projects below a moved one (old as it was, moved as it is now): the old path's prefix becomes the new one
+// and the ancestors above it become those of the new parent (above), each Project read from the range of the old path and
+// written by its id.
+func moveBelow(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, old, moved row, above []uuid.UUID, change int, lo, hi []byte, limit int) error {
+	sub, err := q.SubtreeIDs(ctx, projectsdb.SubtreeIDsParams{OrgID: org, FromPath: lo, ToPath: hi, RowLimit: int32(limit)}) //nolint:gosec // a setting far below the bound
+	if err != nil {
+		return err
+	}
+	ids := make([]uuid.UUID, 0, len(sub))
+	paths := make([][]byte, 0, len(sub))
+	for _, p := range sub {
+		ids = append(ids, p.ID)
+		paths = append(paths, append(slices.Clone(moved.Path), p.Path[len(old.Path):]...))
+	}
+	_, err = q.MoveDescendants(ctx, projectsdb.MoveDescendantsParams{
+		NewAncestors: above, FirstKept: int32(old.Depth), DepthChange: int16(change), //nolint:gosec // bounded by the depth's limits
+		Now: moved.UpdatedAt, Ids: ids, Paths: paths, OrgID: org,
+	})
 	return err
 }

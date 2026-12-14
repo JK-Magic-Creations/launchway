@@ -71,12 +71,13 @@ UPDATE kernel.projects SET parent_id = sqlc.narg(parent_id), name = @name, path 
 WHERE org_id = @org_id AND id = @id AND version = @version;
 
 -- name: MoveDescendants :execrows
--- Rewrites the paths and ancestors of every Project below a moved one: the old path prefix (with its slash) becomes the new one,
--- and the ancestors above the moved Project become the new ones. Run after the moved Project itself, in the same transaction.
-UPDATE kernel.projects SET path = @new_prefix::bytea || substring(path, sqlc.arg(old_len)::int4 + 1),
-    ancestors = @new_ancestors::uuid[] || ancestors[@first_kept::int4 : 64], depth = depth + @depth_change::int2,
-    version = version + 1, updated_at = @now::timestamptz
-WHERE org_id = @org_id AND path >= @from_path AND path < @to_path;
+-- Rewrites the Projects below a moved one, each found by its primary key: its new path (the caller swaps the old prefix for the
+-- new one), and its ancestors, the ones above the moved Project replaced by the new ones. Run after the moved Project itself, in
+-- the same transaction.
+UPDATE kernel.projects AS p SET path = n.path, ancestors = @new_ancestors::uuid[] || p.ancestors[@first_kept::int4 : 64],
+    depth = p.depth + @depth_change::int2, version = p.version + 1, updated_at = @now::timestamptz
+FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@paths::bytea[]) AS path) AS n
+WHERE p.org_id = @org_id AND p.id = n.id;
 
 -- name: SetProjectState :execrows
 -- Archives or restores one Project, from the version read.

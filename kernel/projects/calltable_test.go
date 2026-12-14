@@ -7,6 +7,7 @@ package projects_test
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -805,11 +806,10 @@ func collectprojectsdbLockProjectRow(dst *[]string, v projectsdb.LockProjectRow)
 }
 
 func collectprojectsdbMoveDescendantsParams(dst *[]string, v projectsdb.MoveDescendantsParams) {
-	call.Bytes(dst, v.NewPrefix)
 	call.IDs(dst, v.NewAncestors)
+	call.IDs(dst, v.Ids)
+	call.Each(dst, v.Paths, call.Bytes)
 	call.ID(dst, v.OrgID)
-	call.Bytes(dst, v.FromPath)
-	call.Bytes(dst, v.ToPath)
 }
 
 func makeprojectsdbMoveResourceParams(v call.Values) projectsdb.MoveResourceParams {
@@ -922,8 +922,12 @@ func handInsertProject(v call.Values) projectsdb.InsertProjectParams {
 }
 
 func handMoveDescendants(v call.Values) projectsdb.MoveDescendantsParams {
-	return projectsdb.MoveDescendantsParams{NewPrefix: []byte("moved"), OldLen: 0, NewAncestors: v.IDs(), FirstKept: 1, Now: callTime(), OrgID: v.OrgID(),
-		FromPath: []byte{}, ToPath: []byte{0xff}}
+	ids := v.IDs()
+	paths := make([][]byte, len(ids))
+	for i := range ids {
+		paths[i] = []byte("moved/" + strconv.Itoa(i))
+	}
+	return projectsdb.MoveDescendantsParams{NewAncestors: v.IDs(), FirstKept: 1, Now: callTime(), Ids: ids, Paths: paths, OrgID: v.OrgID()}
 }
 
 func handSetProjectState(v call.Values) projectsdb.SetProjectStateParams {

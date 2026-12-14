@@ -436,10 +436,10 @@ func TestAnArchivedProjectIsFrozenWithEverythingBelow(t *testing.T) {
 		t.Errorf("below an archived Project: %+v", got)
 	}
 	refusals := map[string]func() error{
-		"a rename":     func() error { _, err := w.update(w.a, b.ID, projects.Change{Name: ptr("c")}); return err },
-		"a move in":    func() error { _, err := w.update(w.a, x.ID, projects.Change{Parent: ptr(b.ID)}); return err },
-		"a move out":   func() error { _, err := w.update(w.a, b.ID, projects.Change{Parent: ptr(x.ID)}); return err },
-		"a placement":  func() error { return w.place(w.a, pingModule, thing, uuid.New(), b.ID, projects.VisibilityPrivate) },
+		"a rename":    func() error { _, err := w.update(w.a, b.ID, projects.Change{Name: ptr("c")}); return err },
+		"a move in":   func() error { _, err := w.update(w.a, x.ID, projects.Change{Parent: ptr(b.ID)}); return err },
+		"a move out":  func() error { _, err := w.update(w.a, b.ID, projects.Change{Parent: ptr(x.ID)}); return err },
+		"a placement": func() error { return w.place(w.a, pingModule, thing, uuid.New(), b.ID, projects.VisibilityPrivate) },
 		"a new child": func() error {
 			return w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
 				_, err := w.svc.Create(ctx, tx, w.a, b.ID, "c")
@@ -460,7 +460,9 @@ func TestAnArchivedProjectIsFrozenWithEverythingBelow(t *testing.T) {
 		}
 	}
 	// A module can still take its resource away; restoring unfreezes.
-	if err = w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error { return w.svc.Remove(ctx, tx, w.a, pingModule, thing, res) }); err != nil {
+	if err = w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.svc.Remove(ctx, tx, w.a, pingModule, thing, res)
+	}); err != nil {
 		t.Errorf("a removal from an archived Project: %v", err)
 	}
 	if _, err = w.update(w.a, b.ID, projects.Change{Archived: ptr(false)}); !errors.Is(err, projects.ErrArchived) {
@@ -520,7 +522,9 @@ func TestAProjectIsDeletedOnlyWhenItHoldsNothing(t *testing.T) {
 	if _, err := w.remove(w.a, a.ID, true); !errors.Is(err, projects.ErrNotEmpty) {
 		t.Fatalf("a Project with a resource below: %v", err)
 	}
-	if err := w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error { return w.svc.Remove(ctx, tx, w.a, pingModule, thing, res) }); err != nil {
+	if err := w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.svc.Remove(ctx, tx, w.a, pingModule, thing, res)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	before := len(w.mem.Entries())
@@ -732,10 +736,14 @@ func TestAModulePlacesOnlyItsOwnKindsOfResource(t *testing.T) {
 	if _, err := w.remove(w.a, q.ID, false); !errors.Is(err, projects.ErrNotEmpty) {
 		t.Errorf("a Project that holds a resource: %v", err)
 	}
-	if err := w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error { return w.svc.Remove(ctx, tx, w.a, otherModule, other, id) }); !errors.Is(err, projects.ErrKind) {
+	if err := w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.svc.Remove(ctx, tx, w.a, otherModule, other, id)
+	}); !errors.Is(err, projects.ErrKind) {
 		t.Errorf("another module removed it: %v", err)
 	}
-	if err := w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error { return w.svc.Remove(ctx, tx, w.a, pingModule, thing, id) }); err != nil {
+	if err := w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.svc.Remove(ctx, tx, w.a, pingModule, thing, id)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	want := []entry.Kind{projects.KindResourcePlaced, projects.KindResourceMoved, projects.KindVisibilityChanged, projects.KindResourceRemoved}

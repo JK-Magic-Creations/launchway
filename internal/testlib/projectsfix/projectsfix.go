@@ -78,7 +78,7 @@ func WriteResources(t testing.TB, appURL string, org uuid.UUID, kind string, pro
 			if err := q.BindOrganization(ctx, org.String()); err != nil {
 				return err
 			}
-			return q.SeedResources(ctx, projectsfixdb.SeedResourcesParams{OrgID: org, KindName: kind, ProjectIds: projects, Count: int32(n), Now: at}) //nolint:gosec // a test's small count
+			return q.SeedResources(ctx, projectsfixdb.SeedResourcesParams{OrgID: org, IDPrefix: newPrefix(), KindName: kind, ProjectIds: projects, Count: int32(n), Now: at}) //nolint:gosec // a test's small count
 		})
 	}
 }
@@ -91,6 +91,6 @@ func WriteAliases(t testing.TB, appURL string, org uuid.UUID, projects []uuid.UU
 		if err := q.BindOrganization(ctx, org.String()); err != nil {
 			return err
 		}
-		return q.SeedAliases(ctx, projectsfixdb.SeedAliasesParams{OrgID: org, ProjectIds: projects, Count: int32(count), Now: at}) //nolint:gosec // a test's small count
+		return q.SeedAliases(ctx, projectsfixdb.SeedAliasesParams{OrgID: org, IDPrefix: newPrefix(), ProjectIds: projects, Count: int32(count), Now: at}) //nolint:gosec // a test's small count
 	})
 }

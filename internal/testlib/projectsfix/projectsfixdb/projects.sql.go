@@ -39,23 +39,27 @@ func (q *Queries) FixChildAncestors(ctx context.Context, arg FixChildAncestorsPa
 
 const seedAliases = `-- name: SeedAliases :exec
 INSERT INTO kernel.project_aliases (org_id, id, path, project_id, created_at)
-SELECT p.org_id, gen_random_uuid(), convert_to('old/' || g.n, 'UTF8'), p.project_ids[1 + g.n % cardinality(p.project_ids)],
+SELECT p.org_id, (p.id_prefix || lpad(to_hex(g.n), 12, '0'))::uuid, ('old/' || g.n)::bytea, p.project_ids[1 + g.n % cardinality(p.project_ids)],
        p.at + g.n * interval '1 microsecond'
-FROM (SELECT $1::uuid AS org_id, $2::uuid[] AS project_ids, $3::timestamptz AS at, $4::int AS count) AS p
+FROM (SELECT $1::uuid AS org_id, $2::text AS id_prefix, $3::uuid[] AS project_ids, $4::timestamptz AS at,
+             $5::int AS count) AS p
 CROSS JOIN LATERAL generate_series(0, p.count - 1) AS g (n)
 `
 
 type SeedAliasesParams struct {
 	OrgID      uuid.UUID
+	IDPrefix   string
 	ProjectIds []uuid.UUID
 	Now        time.Time
 	Count      int32
 }
 
-// Writes count old paths of one Organization in one statement, old/<n>, leading to the Projects named in turn, one microsecond apart.
+// Writes count old paths of one Organization in one statement, old/<n>, leading to the Projects named in turn, one microsecond apart,
+// with the ids of a series (as SeedTopProjects).
 func (q *Queries) SeedAliases(ctx context.Context, arg SeedAliasesParams) error {
 	_, err := q.db.Exec(ctx, seedAliases,
 		arg.OrgID,
+		arg.IDPrefix,
 		arg.ProjectIds,
 		arg.Now,
 		arg.Count,
@@ -66,7 +70,7 @@ func (q *Queries) SeedAliases(ctx context.Context, arg SeedAliasesParams) error 
 const seedChildProjects = `-- name: SeedChildProjects :exec
 INSERT INTO kernel.projects (org_id, id, parent_id, name, path, ancestors, depth, created_at, updated_at)
 SELECT up.org_id, (p.child_prefix || lpad(to_hex(row_number() OVER (ORDER BY up.id, g.n) - 1), 12, '0'))::uuid, up.id, 'c' || g.n,
-       up.path || convert_to('/c' || g.n, 'UTF8'), up.ancestors, up.depth + 1, p.at, p.at
+       up.path || ('/c' || g.n)::bytea, up.ancestors, up.depth + 1, p.at, p.at
 FROM (SELECT $1::uuid AS org_id, $2::text AS child_prefix, $3::text AS parent_prefix, $4::timestamptz AS at,
              $5::int AS count) AS p
 JOIN kernel.projects AS up ON up.org_id = p.org_id AND up.id::text LIKE p.parent_prefix || '%'
@@ -96,24 +100,27 @@ func (q *Queries) SeedChildProjects(ctx context.Context, arg SeedChildProjectsPa
 
 const seedResources = `-- name: SeedResources :exec
 INSERT INTO kernel.resources (org_id, id, kind_name, project_id, visibility, created_at, updated_at)
-SELECT p.org_id, gen_random_uuid(), p.kind_name, p.project_ids[1 + g.n % cardinality(p.project_ids)], 'private', p.at, p.at
-FROM (SELECT $1::uuid AS org_id, $2::text AS kind_name, $3::uuid[] AS project_ids, $4::timestamptz AS at,
-             $5::int AS count) AS p
+SELECT p.org_id, (p.id_prefix || lpad(to_hex(g.n), 12, '0'))::uuid, p.kind_name, p.project_ids[1 + g.n % cardinality(p.project_ids)], 'private', p.at, p.at
+FROM (SELECT $1::uuid AS org_id, $2::text AS id_prefix, $3::text AS kind_name, $4::uuid[] AS project_ids, $5::timestamptz AS at,
+             $6::int AS count) AS p
 CROSS JOIN LATERAL generate_series(0, p.count - 1) AS g (n)
 `
 
 type SeedResourcesParams struct {
 	OrgID      uuid.UUID
+	IDPrefix   string
 	KindName   string
 	ProjectIds []uuid.UUID
 	Now        time.Time
 	Count      int32
 }
 
-// Writes count resources of one kind in one Organization in one statement, spread over the Projects named in turn.
+// Writes count resources of one kind in one Organization in one statement, spread over the Projects named in turn, with the ids
+// of a series (as SeedTopProjects).
 func (q *Queries) SeedResources(ctx context.Context, arg SeedResourcesParams) error {
 	_, err := q.db.Exec(ctx, seedResources,
 		arg.OrgID,
+		arg.IDPrefix,
 		arg.KindName,
 		arg.ProjectIds,
 		arg.Now,
@@ -124,7 +131,7 @@ func (q *Queries) SeedResources(ctx context.Context, arg SeedResourcesParams) er
 
 const seedTopProjects = `-- name: SeedTopProjects :exec
 INSERT INTO kernel.projects (org_id, id, parent_id, name, path, ancestors, depth, created_at, updated_at)
-SELECT p.org_id, (p.id_prefix || lpad(to_hex(g.n), 12, '0'))::uuid, NULL, 't' || g.n, convert_to('t' || g.n, 'UTF8'),
+SELECT p.org_id, (p.id_prefix || lpad(to_hex(g.n), 12, '0'))::uuid, NULL, 't' || g.n, ('t' || g.n)::bytea,
        ARRAY[(p.id_prefix || lpad(to_hex(g.n), 12, '0'))::uuid], 1, p.at, p.at
 FROM (SELECT $1::uuid AS org_id, $2::text AS id_prefix, $3::timestamptz AS at, $4::int AS count) AS p
 CROSS JOIN LATERAL generate_series(0, p.count - 1) AS g (n)

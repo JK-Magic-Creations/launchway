@@ -140,13 +140,13 @@ type Config struct {
 
 // The defaults of the limits.
 const (
-	DefaultDepthCeiling   = 16
-	HardDepth             = 64
-	DefaultDepth          = 8
-	DefaultProjectLimit   = 10000
-	DefaultAliasLimit     = 10000
-	DefaultSubtreeLimit   = 1000
-	DefaultPageLimit      = 1000
+	DefaultDepthCeiling = 16
+	HardDepth           = 64
+	DefaultDepth        = 8
+	DefaultProjectLimit = 10000
+	DefaultAliasLimit   = 10000
+	DefaultSubtreeLimit = 1000
+	DefaultPageLimit    = 1000
 )
 
 // Service is the part on one server.

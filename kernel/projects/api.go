@@ -98,7 +98,9 @@ func projectJSON(p Project) ProjectJSON {
 }
 
 // etag is the ETag of a version of a Project.
-func etag(p Project) string { return api.ETagOf("project", p.ID.String(), strconv.FormatInt(p.Version, 10)) }
+func etag(p Project) string {
+	return api.ETagOf("project", p.ID.String(), strconv.FormatInt(p.Version, 10))
+}
 
 // settingsETag is the ETag of a version of the settings.
 func settingsETag(st Settings) string {
