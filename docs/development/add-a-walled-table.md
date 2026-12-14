@@ -34,7 +34,7 @@ The steps use a module named `notes` with a table `notes.notes`. The module `exa
 3. Start every index and unique index on a walled table with `org_id`. A reference to another walled table names `org_id` on both sides.
 4. State the schema for sqlc: add `CREATE SCHEMA notes;` to `sqlc/schemas.sql`.
 5. Write the queries in `modules/notes/queries/notes.sql`, one statement under each `-- name:` line. Every query takes `org_id` from its caller and filters by it. Add an entry for the directory to `sqlc.yaml`, with `schema: [sqlc/schemas.sql, modules/notes/migrations]`.
-6. Run `make generate`. It runs sqlc and then `tools/walltable`, which writes the module's call table (`notesdbcalls`) from the generated queries.
+6. Run `make generate`. It runs sqlc and then `tools/walltable`, which writes the module's call table (`notesdbcalls`) from the generated queries. A module's table is written under the test helpers, to `internal/testlib/modulecalls/notes/notesdbcalls`, so only the module's tests can import it; the `wall-tested` rule accepts only that table in the module's wall test. Add the generated files of the queries package and the table to the `generated-header` rule in `quality/rules.json`.
 7. Hand the migrations to the kernel through `module.Migrations{FS: migrations}` from an embedded directory.
 8. Write the functions of the module so each takes a `tenancy.Scope` as its second parameter and does its work inside `tenancy.InOrg(ctx, scope, opts, fn)`. Import `kernel/tenancy` and `kernel/module`; do not import `kernel/data` or a database driver.
 9. Run the wall suite on the module in a test:

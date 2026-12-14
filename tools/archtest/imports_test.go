@@ -419,6 +419,15 @@ var importFixtures = []treeFixture{
 	{"a test imports the helper that says who is acting", map[string]string{
 		"kernel/a/a.go": "package a\n", "kernel/a/a_test.go": imports(fx + "/internal/testlib/actortest"),
 		"internal/testlib/actortest/a.go": "package actortest\n"},
+		""}, // A module's call table of the wall suite is written under the test helpers (tools/walltable), so the module's own code can
+	// never import it and only its tests do.
+	{"a module's code imports its call table of the wall suite", map[string]string{
+		"modules/notes/n.go": imports(fx + "/internal/testlib/modulecalls/notes/notesdbcalls"),
+		"internal/testlib/modulecalls/notes/notesdbcalls/calls.go": "package notesdbcalls\n"},
+		"test helpers are for test files only"},
+	{"a module's test imports its call table of the wall suite", map[string]string{
+		"modules/notes/n.go": "package notes\n", "modules/notes/n_test.go": imports(fx + "/internal/testlib/modulecalls/notes/notesdbcalls"),
+		"internal/testlib/modulecalls/notes/notesdbcalls/calls.go": "package notesdbcalls\n"},
 		""},
 }
 

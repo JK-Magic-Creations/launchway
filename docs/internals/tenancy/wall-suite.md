@@ -22,7 +22,7 @@ question: "How does the wall suite prove that no query crosses Organizations?"
 | `NewCell` | `internal/testlib/wall/cell.go` | A cell on the application login with the read login's pool |
 | `call.Table[Q]` | `internal/testlib/wall/call` | The call table of a module's generated queries |
 | `walldb.DumpTable` | `internal/testlib/wall/walldb` | Reads a table, bound to an Organization, as one text |
-| `tools/walltable` | `tools/walltable` | Writes each module's call table from the sqlc output |
+| `tools/walltable` | `tools/walltable` | Writes each module's call table from the sqlc output: a module's under `internal/testlib/modulecalls/<module>/`, a test helper's beside its queries |
 | `example`, `leaky` | `internal/testlib/wall/example`, `leaky` | A correct module and a module with every class of leak |
 
 ## Algorithm

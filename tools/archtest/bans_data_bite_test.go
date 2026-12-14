@@ -32,9 +32,10 @@ var tenancyFixture = map[string]string{
 
 // wallFixture is a tree with the type of module migrations and the wall suite's entry points.
 var wallFixture = map[string]string{
-	"kernel/module/m.go":            "package module\n\ntype Migrations struct{ Dir string }\n",
-	"internal/testlib/wall/wall.go": "package wall\n\nimport \"testing\"\n\ntype Module struct{ Calls any }\n\nfunc Run(t *testing.T) { t.Fatal(\"x\") }\n\nfunc Check(t *testing.T) { t.Fatal(\"x\") }\n",
-	"modules/notes/notescalls/c.go": "package notescalls\n\nfunc Calls(...any) []any { return nil }\n",
+	"kernel/module/m.go":                                 "package module\n\ntype Migrations struct{ Dir string }\n",
+	"internal/testlib/wall/wall.go":                      "package wall\n\nimport \"testing\"\n\ntype Module struct{ Calls any }\n\nfunc Run(t *testing.T) { t.Fatal(\"x\") }\n\nfunc Check(t *testing.T) { t.Fatal(\"x\") }\n",
+	"internal/testlib/modulecalls/notes/notescalls/c.go": "package notescalls\n\nfunc Calls(...any) []any { return nil }\n",
+	"modules/notes/owncalls/c.go":                        "package owncalls\n\nfunc Calls(...any) []any { return nil }\n",
 }
 
 // completeBody is the body of a completeness test that reads the queries package, reads the table and fails.
@@ -65,7 +66,7 @@ func wallTest(body string) map[string]string {
 
 // wallModule is a test file that builds a wall.Module with the given fields.
 func wallModule(fields string) string {
-	return head + "import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nvar tbl = 1\n\nfunc cut(x []any) []any { return x }\n\nfunc f() any {\n\t_ = notescalls.Calls\n\treturn wall.Module{" + fields + "}\n}\n"
+	return head + "import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/internal/testlib/modulecalls/notes/notescalls\"\n\t\"example.test/fx/modules/notes/owncalls\"\n)\n\nvar tbl = 1\n\nfunc cut(x []any) []any { return x }\n\nfunc f() any {\n\t_, _ = notescalls.Calls, owncalls.Calls\n\treturn wall.Module{" + fields + "}\n}\n"
 }
 
 func overlay(base map[string]string, more map[string]string) map[string]string {
@@ -166,12 +167,16 @@ var tenancyFixtures = []dataFixture{
 	tf("wall.Run after a return", "modules/notes/notes.go", migLit, "wall-tested", overlay(wallFixture, wallTest("if t == nil {\n\t\treturn\n\t}\n\twall.Run(t)"))),
 	tf("wall.Run in a function that is not a test", "modules/notes/notes.go", migLit, "wall-tested",
 		overlay(wallFixture, map[string]string{"modules/notes/notes_test.go": head + "import (\n\t\"testing\"\n\n\t\"example.test/fx/internal/testlib/wall\"\n)\n\nfunc helper(t *testing.T) { wall.Run(t) }\n"})),
-	tf("a module's table that is the generated call", "modules/m/m_test.go", wallModule("Calls: notescalls.Calls()"), "", wallFixture),
+	tf("a module's table that is the generated call", "modules/notes/m_test.go", wallModule("Calls: notescalls.Calls()"), "", wallFixture),
 	tf("a module's table that is cut", "modules/m/m_test.go", wallModule("Calls: cut(notescalls.Calls())"), "wall-tested", wallFixture),
 	tf("a module's table that is a variable", "modules/m/m_test.go", wallModule("Calls: tbl"), "wall-tested", wallFixture),
 	tf("a module's table that is a literal", "modules/m/m_test.go", wallModule("Calls: []any{}"), "wall-tested", wallFixture),
 	tf("a module's table that is a call with an argument", "modules/m/m_test.go", wallModule("Calls: notescalls.Calls(1)"), "wall-tested", wallFixture),
 	tf("a module with no table", "modules/m/m_test.go", wallModule(""), "wall-tested", wallFixture),
+	// The table a module's suite runs is the one the tool writes for that module, under the test helpers: a package of the module's
+	// own that only has the name of one, or another module's table, is not the generated table of the module's queries.
+	tf("a module's table from a calls package of its own", "modules/notes/m_test.go", wallModule("Calls: owncalls.Calls()"), "wall-tested", wallFixture),
+	tf("a module's table that is another module's", "modules/other/m_test.go", wallModule("Calls: notescalls.Calls()"), "wall-tested", wallFixture),
 	tf("a home whose hand-written table has no completeness test", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested", wallFixture),
 	tf("a home whose hand-written table has its completeness test", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "",
 		overlay(wallFixture, completeTest(completeBody))),
@@ -194,7 +199,7 @@ var tenancyFixtures = []dataFixture{
 	tf("a home whose table entry runs nothing of the package", "kernel/jobs/operate/m_test.go", wallModule("Calls: tbl"), "wall-tested",
 		overlay(wallFixture, overlay(completeTest(completeBody), entries("missing", "runB")))),
 	tf("a module's table assigned later", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()[:0]\n}\n", "wall-tested", wallFixture),
-	tf("a module's table assigned from the generated call", "modules/m/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/modules/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()\n}\n", "", wallFixture),
+	tf("a module's table assigned from the generated call", "modules/notes/m_test.go", head+"import (\n\t\"example.test/fx/internal/testlib/wall\"\n\t\"example.test/fx/internal/testlib/modulecalls/notes/notescalls\"\n)\n\nfunc f() {\n\tvar m wall.Module\n\tm.Calls = notescalls.Calls()\n}\n", "", wallFixture),
 	tf("a door's function that uses the caller's context", "kernel/api/internal/door/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f(ctx context.Context) {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = ctx, inner })\n}\n", "door-context", tenancyFixture),
 	tf("a door's function that makes a root context", "kernel/api/internal/door/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.Background(), inner })\n}\n", "door-context", tenancyFixture),
 	tf("a door's function that makes a todo context", "kernel/api/internal/door/a.go", head+"import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\nfunc f() {\n\ttenancy.InOrg(func(inner context.Context) { _, _ = context.TODO(), inner })\n}\n", "door-context", tenancyFixture),

@@ -1,4 +1,8 @@
-// Command walltable writes the call table of each module's generated query package, to calls.go in a sibling directory named for the package with "calls" added: notesdb gets notesdbcalls.
+// Command walltable writes the call table of each module's generated query package, to calls.go in a directory named for the
+// package with "calls" added: notesdb gets notesdbcalls. The table of a module's queries (modules/<module>/.../<pkg>) is
+// written under the test library, to internal/testlib/modulecalls/<module>/<pkg>calls, so that only tests can import it (the
+// import rule "test helpers are for test files only"); the table of a queries package of the test library itself is written
+// beside it.
 // With -check it writes nothing and fails when a file differs from what it would write, as `make generated` needs.
 // The packages are found, not listed: every output directory of sqlc.yaml that quality/rules.json does not name as a system
 // or fixture query directory (migrations.query_dirs) is a module's, so a module's queries cannot be left out of the check.
@@ -15,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 	"gopkg.in/yaml.v3"
@@ -66,9 +71,14 @@ func judge(args []string, out, errOut *sink.Sink) int {
 		errOut.Println("walltable: sqlc.yaml names no module's queries: a check that sees nothing passes nothing")
 		return 1
 	}
+	targets, msg := tableDirs(dirs)
+	if msg != "" {
+		errOut.Println(msg)
+		return 1
+	}
 	status := 0
 	for _, dir := range dirs {
-		if msg := table(root, dir, *check); msg != "" {
+		if msg := table(root, dir, targets[dir], *check); msg != "" {
 			errOut.Println(msg)
 			status = 1
 		} else {
@@ -78,8 +88,38 @@ func judge(args []string, out, errOut *sink.Sink) int {
 	return status
 }
 
-// table writes (or checks) the table of one package and returns what is wrong, or "".
-func table(root *os.Root, dir string, check bool) string {
+// Where the tables go: a module's under the test library, one directory for each module.
+const (
+	modulesDir  = "modules"
+	testLibrary = "internal/testlib"
+	moduleCalls = "internal/testlib/modulecalls"
+)
+
+// tableDirs is the directory of the table of each queries package, or what is wrong: a package that is neither a module's nor
+// the test library's has no place for its table, and two packages whose tables would be one directory are refused.
+func tableDirs(dirs []string) (map[string]string, string) {
+	out, owner := map[string]string{}, map[string]string{}
+	for _, dir := range dirs {
+		var target string
+		parts := strings.Split(dir, "/")
+		switch {
+		case dir == testLibrary || strings.HasPrefix(dir, testLibrary+"/"):
+			target = dir + "calls"
+		case len(parts) >= 3 && parts[0] == modulesDir:
+			target = path.Join(moduleCalls, parts[1], path.Base(dir)+"calls")
+		default:
+			return nil, fmt.Sprintf("walltable: %s is a queries package of no module: a module's queries are in its directory under %s/<module>/, and the kernel's are named in quality/rules.json (migrations.query_dirs)", dir, modulesDir)
+		}
+		if other, taken := owner[target]; taken {
+			return nil, fmt.Sprintf("walltable: %s and %s would share the table %s: give the packages of one module different names", other, dir, target)
+		}
+		owner[target], out[dir] = dir, target
+	}
+	return out, ""
+}
+
+// table writes (or checks) the table of one package into its directory and returns what is wrong, or "".
+func table(root *os.Root, dir, tableDir string, check bool) string {
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedModule | packages.NeedImports | packages.NeedDeps | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypesInfo, Dir: root.Name()}
 	pkgs, err := packages.Load(cfg, "./"+path.Clean(dir))
 	if err != nil || len(pkgs) != 1 {
@@ -93,7 +133,7 @@ func table(root *os.Root, dir string, check bool) string {
 	if err != nil {
 		return "walltable: " + report.Text(err)
 	}
-	target := filepath.ToSlash(filepath.Join(dir+"calls", "calls.go"))
+	target := filepath.ToSlash(filepath.Join(tableDir, "calls.go"))
 	if check {
 		have, rerr := root.ReadFile(target)
 		if rerr != nil {

@@ -625,7 +625,7 @@ func uncheckedTables(s *source, module string) []wallViolation {
 	return out
 }
 
-const notGenerated = "a wall.Module's Calls must be exactly the call <package>calls.Calls() of a generated table"
+const notGenerated = "a wall.Module's Calls must be exactly the call <package>calls.Calls() of a generated table (a module's is the one under internal/testlib/modulecalls/<module>/)"
 
 func (s *source) checkModuleLiteral(n *ast.CompositeLit, module string, bad func(ast.Node, string)) {
 	if !s.typeIs(s.info.TypeOf(n), module) {
@@ -662,8 +662,14 @@ func isName(e ast.Expr, name string) bool {
 	return ok && id.Name == name
 }
 
+// moduleCallsDir is where tools/walltable writes the call tables of a module's queries: one directory for each module, under the
+// test helpers, so only tests can import them.
+const moduleCallsDir = "internal/testlib/modulecalls"
+
 // isGeneratedTable says whether the expression is the call of a function Calls, with no argument, of a package whose name ends in
-// "calls": the table tools/walltable writes.
+// "calls": the table tools/walltable writes. In a module's file (modules/<module>/...) it must be the table the tool writes for
+// that module, under internal/testlib/modulecalls/<module>/: a package of the module's own with such a name, or another module's
+// table, is not the generated table of its queries.
 func (s *source) isGeneratedTable(e ast.Expr) bool {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok || len(call.Args) != 0 {
@@ -674,7 +680,14 @@ func (s *source) isGeneratedTable(e ast.Expr) bool {
 		return false
 	}
 	fn, ok := s.info.Uses[sel.Sel].(*types.Func)
-	return ok && fn.Signature().Recv() == nil && fn.Pkg() != nil && strings.HasSuffix(fn.Pkg().Name(), "calls")
+	if !ok || fn.Signature().Recv() != nil || fn.Pkg() == nil || !strings.HasSuffix(fn.Pkg().Name(), "calls") {
+		return false
+	}
+	parts := strings.Split(s.rel, "/")
+	if len(parts) < 3 || parts[0] != "modules" {
+		return true
+	}
+	return strings.HasPrefix(s.keyOf(fn), "//"+moduleCallsDir+"/"+parts[1]+"/")
 }
 
 // calleeIdent is the name a call expression calls: the identifier or the selected name.
