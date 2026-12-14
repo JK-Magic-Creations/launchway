@@ -16,7 +16,8 @@ var surfaceFixture = overlay(tenancyFixture, map[string]string{
 		"type Scope = core.Scope\n\ntype Options = core.Options\n\ntype Tx = core.Tx\n\n" +
 		"func InOrg(ctx context.Context, s Scope, o Options, fn func(context.Context, Tx) error) error { return nil }\n\n" +
 		"func WithScope(ctx context.Context, s Scope) context.Context { return ctx }\n\nfunc IsNoRows(err error) bool { return false }\n\n" +
-		"func OrganizationIDFromContext() {}\n",
+		"func OrganizationIDFromContext() {}\n\n" +
+		"func ModuleSetting(ctx context.Context, tx Tx, s Scope, module, name string) (string, bool, error) { return \"\", false, nil }\n",
 	"kernel/records/entry/e.go": "package entry\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\n" +
 		"type Entry struct{}\n\ntype MemoryRecorder struct{}\n\nfunc Memory() *MemoryRecorder { return nil }\n\n" +
 		"func (*MemoryRecorder) InOrg(ctx context.Context, s tenancy.Scope, o tenancy.Options, fn func(context.Context, tenancy.Tx) error) error { return nil }\n",
@@ -24,7 +25,13 @@ var surfaceFixture = overlay(tenancyFixture, map[string]string{
 		"type Unit struct{ scope tenancy.Scope }\n\nfunc (*Unit) Organization() int { return 0 }\n\nfunc (*Unit) Tx() tenancy.Tx { return nil }\n\n" +
 		"type Kernel struct {\n\tScope tenancy.Scope\n\tTx    tenancy.Tx\n}\n\nfunc KernelOf(ctx context.Context, u *Unit) (Kernel, error) { return Kernel{}, nil }\n\n" +
 		"type Ref struct{ scope tenancy.Scope }\n\nfunc (r Ref) Scope() tenancy.Scope { return r.scope }\n\nfunc (Ref) Kind() string { return \"\" }\n\n" +
-		"func RefScope(r Ref) tenancy.Scope { return r.scope }\n",
+		"func RefScope(r Ref) tenancy.Scope { return r.scope }\n\n" +
+		"func OrganizationSetting(ctx context.Context, u *Unit, name string) (string, bool, error) { return \"\", false, nil }\n",
+	"kernel/module/m.go": "package module\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/work\"\n)\n\n" +
+		"type Kit struct{}\n\ntype Settings struct{}\n\nfunc (*Kit) Settings() *Settings { return nil }\n\n" +
+		"func (*Settings) Int(ctx context.Context, u *work.Unit, name string) (int64, error) { return 0, nil }\n\n" +
+		"type Set struct{}\n\nfunc (*Set) Settings(module string) *Settings { return nil }\n\n" +
+		"func (*Set) Configure(values map[string]string) error { return nil }\n",
 	"kernel/blob/b.go": "package blob\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n\t\"example.test/fx/kernel/work\"\n)\n\n" +
 		"type Service struct{}\n\nfunc (*Service) Open(ctx context.Context, s tenancy.Scope) error { return nil }\n\n" +
 		"type Units struct{}\n\nfunc (*Units) CommitIn(ctx context.Context, u *work.Unit) error { return nil }\n",
@@ -32,6 +39,12 @@ var surfaceFixture = overlay(tenancyFixture, map[string]string{
 		"type Queue struct{}\n\nfunc (*Queue) Cancel(ctx context.Context, tx tenancy.Tx, s tenancy.Scope, id int) (bool, error) { return false, nil }\n\n" +
 		"type Units struct{}\n\nfunc (*Units) EnqueueFor(ctx context.Context, u *work.Unit, kind string) error { return nil }\n\nfunc Enqueue(args ...any) {}\n",
 })
+
+// settingsUse is a file of a module that imports the kernel's module and work parts of the surface fixture and declares the code.
+func settingsUse(code string) string {
+	return head + "import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/module\"\n\t\"example.test/fx/kernel/work\"\n)\n\n" +
+		"func uses(context.Context, *work.Unit) {}\n\n" + code + "\n"
+}
 
 // moduleUses is a file of a module that imports the kernel's parts of the surface fixture and declares the given code.
 func moduleUses(code string) string {
@@ -63,6 +76,16 @@ var surfaceFixtures = []dataFixture{
 	tf("a module uses the forms that take its unit", "modules/m/a.go",
 		moduleUses("func f(ctx context.Context, u *work.Unit, r work.Ref, s *blob.Units, q *jobs.Units) error {\n\t_ = u.Organization()\n\t_ = r.Kind()\n\t_ = q.EnqueueFor(ctx, u, \"m.x\")\n\treturn s.CommitIn(ctx, u)\n}"),
 		"", surfaceFixture),
+	tf("a module reads an Organization's setting with the kernel's own read", "modules/m/a.go",
+		moduleUses("func f(ctx context.Context, u *work.Unit) { _, _, _ = work.OrganizationSetting(ctx, u, \"max\") }"), "module-surface", surfaceFixture),
+	tf("a module reads a setting with the tenancy part's read", "modules/m/a.go",
+		moduleUses("func f(ctx context.Context, u *work.Unit) { _, _, _ = tenancy.ModuleSetting(ctx, u.Tx(), tenancy.Scope{}, \"other\", \"max\") }"), "module-surface", surfaceFixture),
+	tf("a module takes the settings of another module from the set", "modules/m/a.go",
+		settingsUse("func f(s *module.Set) { _ = s.Settings(\"other\") }"), "module-surface", surfaceFixture),
+	tf("a module gives the cell its values", "modules/m/a.go",
+		settingsUse("func f(s *module.Set) { _ = s.Configure(nil) }"), "module-surface", surfaceFixture),
+	tf("a module reads its settings through its kit and its unit", "modules/m/a.go",
+		settingsUse("func f(ctx context.Context, k *module.Kit, u *work.Unit) { _, _ = k.Settings().Int(ctx, u, \"max\") }"), "", surfaceFixture),
 	tf("the example module opens the recorder's door", "internal/testlib/examplemodule/a.go", moduleUses("func f() { _ = entry.Memory() }"), "module-surface", surfaceFixture),
 	tf("the example module's notes read the Scope of a job's reference", "internal/testlib/wall/example/a.go", moduleUses("func f(r work.Ref) { _ = r.Scope() }"), "scope-type", surfaceFixture),
 	tf("a kernel part reads the Scope of a job's reference", "kernel/jobs/a.go", moduleUses("func f(r work.Ref) { _ = work.RefScope(r) }"), "ref-scope", surfaceFixture),

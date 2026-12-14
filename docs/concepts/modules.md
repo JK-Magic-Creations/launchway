@@ -28,6 +28,7 @@ A feature wired to the core by separate code touches many places, and a reviewer
 | What a module declares is bound, and nothing else. | Every kind of job and health check has its handler after start; a handler of something undeclared is refused. | [MOD-3](../architecture/modules/index.md#invariants), [MOD-4](../architecture/modules/index.md#invariants) |
 | A change of an Organization's data is recorded, or it does not commit. | At the end of every unit, a transaction that wrote a row behind the wall, outside a declared bookkeeping table, and recorded no entry is rolled back. | [MOD-5](../architecture/modules/index.md#invariants), [MOD-6](../architecture/modules/index.md#invariants) |
 | A unit lives as long as its work. | After the work returns, or its context ends, every use of the unit and of its transaction is refused. | [MOD-9](../architecture/modules/index.md#invariants), [MOD-15](../architecture/modules/index.md#invariants) |
+| A module's limits are settings with visible values. | A setting has a type, bounds and a default; the cell's value is the server's configuration, checked before it starts; an Organization's own value is the operator's, recorded, and read by the next unit with no restart; a module reads only its own. | [MOD-23 to MOD-26](../architecture/modules/index.md#invariants) |
 | A module reaches only its own data. | Its queries name only its own schema, it records only its own kinds, and it cannot open the raw door of an Organization. | [MOD-10](../architecture/modules/index.md#invariants), [MOD-11](../architecture/modules/index.md#invariants), [MOD-14](../architecture/modules/index.md#invariants) |
 
 ## How it fits
@@ -56,7 +57,7 @@ flowchart LR
 
 ## What it is not
 
-- It does not turn a module on or off, remove a module from a database or store a module's settings: the manifest declares settings and the kernel checks them; the rest is not built. The server applies a module's migrations (`server migrate`) and does not start on a database that lacks one.
+- It does not turn a module on or off or remove a module from a database: those are not built. A module's settings have values: the cell's from the server's configuration (a restart), an Organization's own from the operator at run time, read by the module typed and checked. The server applies a module's migrations (`server migrate`) and does not start on a database that lacks one.
 - It does not declare permissions, items, links, subscriptions to events or web packages; those fields are not in the manifest.
 - It does not prove at build time that a unit is never kept past its work in every way: the rule `unit-keep` refuses fields, package variables, channels, goroutines and results that hold one, and the unit refuses every use after its work at run time.
 - It is not the wall: the isolation of one Organization's rows from another's is [Organizations and isolation](tenancy.md).

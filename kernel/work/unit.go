@@ -139,3 +139,13 @@ func KernelOf(ctx context.Context, u *Unit) (context.Context, Kernel, error) {
 	}
 	return entry.WithTally(ctx, u.tally), Kernel{Scope: u.scope, Tx: u.raw}, nil
 }
+
+// OrganizationSetting reads the Organization's own value for a setting of the unit's module, in the unit's transaction (one
+// statement on a unique index): the value and true if the operator gave one, else false. The module is the unit's, so the work of
+// one module never reads another's. It is the kernel's: a module reads its settings typed and checked, through module.Settings.
+func OrganizationSetting(ctx context.Context, u *Unit, name string) (string, bool, error) {
+	if err := u.alive(); err != nil {
+		return "", false, err
+	}
+	return tenancy.ModuleSetting(ctx, u.Tx(), u.scope, u.module, name)
+}

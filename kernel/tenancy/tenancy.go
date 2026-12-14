@@ -200,6 +200,13 @@ func Limit(ctx context.Context, tx Tx, scope Scope, key LimitKey) (int64, error)
 	return core.Limit(ctx, tx, scope, key)
 }
 
+// ModuleSetting reads the Organization's own value for a setting of a module, in the transaction the caller is already in: the
+// value and true if the operator gave one, else false. The kernel's settings of modules read it (module.Settings, through the
+// unit of work); a module does not name it. Errors: ErrNoScope.
+func ModuleSetting(ctx context.Context, tx Tx, scope Scope, module, name string) (string, bool, error) {
+	return core.ModuleSetting(ctx, tx, scope, module, name)
+}
+
 // WithScope returns a context that carries the id of the scope's Organization, for logs and audit only.
 func WithScope(ctx context.Context, scope Scope) context.Context { return core.WithScope(ctx, scope) }
 
@@ -249,8 +256,10 @@ const (
 	ErrNotHere           = core.ErrNotHere
 	ErrWrongOrganization = core.ErrWrongOrganization
 	ErrInvalidLimit      = core.ErrInvalidLimit
-	ErrNested            = core.ErrNested
-	ErrDeletionRefused   = core.ErrDeletionRefused
+	// ErrInvalidSetting is a value for a setting of a module that its declaration refuses.
+	ErrInvalidSetting  = core.ErrInvalidSetting
+	ErrNested          = core.ErrNested
+	ErrDeletionRefused = core.ErrDeletionRefused
 	// ErrNotOperator is a read of the installation's trail, or other work on the installation, asked for by an actor that is not
 	// an operator (or, for work, the system).
 	ErrNotOperator = core.ErrNotOperator

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,31 @@ type moreArgs struct {
 	probeListen string
 	// drain is how long the server keeps serving, not ready, after it is told to stop.
 	drain time.Duration
+	// settings are the cell's values of the settings of modules, "module.name" to the value as written (-setting, repeated).
+	settings settingValues
+}
+
+// errSetting: a -setting that is not module.name=value, or names one setting twice.
+var errSetting = errors.New("server: -setting takes module.name=value, once for each setting")
+
+// settingValues is the flag -setting, given once for each setting of a module the cell has a value for.
+type settingValues map[string]string
+
+func (*settingValues) String() string { return "" }
+
+func (v *settingValues) Set(text string) error {
+	key, value, ok := strings.Cut(text, "=")
+	if !ok || !strings.Contains(key, ".") {
+		return errSetting
+	}
+	if *v == nil {
+		*v = settingValues{}
+	}
+	if _, twice := (*v)[key]; twice {
+		return errSetting
+	}
+	(*v)[key] = value
+	return nil
 }
 
 // storeArgs say where the blob store is: a directory, or a bucket of an S3-compatible object store.
@@ -47,6 +73,7 @@ func (m *moreArgs) register(fs *flag.FlagSet) {
 	fs.BoolVar(&m.check, "check", false, "check the configuration and every connection, report, and exit without serving")
 	fs.DurationVar(&m.drain, "drain", drainDefault, "how long the server keeps serving, saying it is not ready, after it is told to stop")
 	fs.StringVar(&m.probeListen, "probe-listen", "", "the address of the probe port, which tells the installation's monitoring each check, the schema and the ledger's months; never expose it")
+	fs.Var(&m.settings, "setting", "the cell's value of a setting of a module, module.name=value; once for each setting (a change takes a restart)")
 	fs.StringVar(&m.store.dir, "blob-dir", "", "a directory that is the blob store (a volume of its own)")
 	fs.StringVar(&m.store.region, "blob-region", "", "the region the blob store is in, for placement policies")
 	fs.StringVar(&m.store.endpoint, "blob-s3-endpoint", "", "the address of an S3-compatible object store, https://host[:port]")

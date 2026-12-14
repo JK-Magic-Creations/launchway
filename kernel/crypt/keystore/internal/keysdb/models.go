@@ -1301,6 +1301,24 @@ type KernelMembership struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the value an operator gave one Organization for a setting of a module
+type KernelModuleSetting struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Module string
+	// class=operational
+	Name string
+	// class=operational; note=only settings of the operational and public classes have values here
+	Value string
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
+}
+
 // class=personal; about=the operators of the installation, who administer it and are in no Organization
 type KernelOperator struct {
 	// class=operational; note=a random id the identity part gives the operator, never a name or an address

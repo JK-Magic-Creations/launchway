@@ -51,7 +51,10 @@ func (m Module) Manifest() module.Manifest {
 		Records:    example.Kinds(),
 		Jobs:       []module.JobKind{{Kind: KindTidy, Explain: "Reads every note of the Organization once."}},
 		Blobs:      []blob.KindDecl{{Kind: KindAttachment, Class: blob.ClassOperational, LifetimeDays: 30}},
-		Settings:   []module.Setting{{Name: "max_notes", Explain: "How many notes the Organization may keep.", Class: blob.ClassOperational}},
+		Settings: []module.Setting{{
+			Name: "max_notes", Explain: "How many notes the Organization may keep.", Class: blob.ClassOperational,
+			Type: module.SettingInt, Default: "1000", Min: 0, Max: 100000, Organization: true,
+		}},
 		Bookkeeping: []work.Bookkeeping{
 			{Table: "example.reads", Reason: "a count of reads, which changes on every read and is no change of a note"},
 		},

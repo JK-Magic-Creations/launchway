@@ -407,7 +407,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, errNoKeyParticipant
 	}
 	list = append(list, set.Participants(clk)...)
-	cell, err := admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: list, ErasePool: erase})
+	cell, err := admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: list, ErasePool: erase, Settings: set})
 	if err != nil {
 		return nil, fmt.Errorf("the cell: %w", err)
 	}
@@ -517,19 +517,47 @@ const sweepEvery = time.Minute
 // horizonName is the name of the schedule of the daily check of the ledger's months.
 const horizonName = "records.horizon"
 
-// checkedSchema loads the modules the server serves and checks the schema against the kernel's migrations and theirs: the server
+// checkedSchema checks the schema against the kernel's migrations and those of the modules the server serves: the server
 // does not start on a database that lacks one or recorded another file.
-func checkedSchema(ctx context.Context, log *slog.Logger, pool *data.Pool) (*module.Set, *schemaWatch, data.SchemaState, error) {
-	set, err := module.Load(modules()...)
-	if err != nil {
-		return nil, nil, data.SchemaState{}, fmt.Errorf("the modules: %w", err)
-	}
+func checkedSchema(ctx context.Context, log *slog.Logger, pool *data.Pool, set *module.Set) (*schemaWatch, data.SchemaState, error) {
 	schema := &schemaWatch{pool: pool, log: log, sources: sourcesOf(set)}
 	state, err := schema.check(ctx)
 	if err != nil {
-		return nil, nil, state, fmt.Errorf("the schema: %w", err)
+		return nil, state, fmt.Errorf("the schema: %w", err)
 	}
-	return set, schema, state, nil
+	return schema, state, nil
+}
+
+// configuredModules loads the modules the server serves and gives them the cell's values of their settings, from the command
+// line (-setting module.name=value): a module or a setting the server does not have, or a value its declaration does not take,
+// refuses the start before anything is opened.
+func configuredModules(values map[string]string) (*module.Set, error) {
+	set, err := module.Load(modules()...)
+	if err != nil {
+		return nil, fmt.Errorf("the modules: %w", err)
+	}
+	if err = set.Configure(values); err != nil {
+		return nil, fmt.Errorf("the settings of the modules: %w", err)
+	}
+	return set, nil
+}
+
+// loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
+// settings, the web application and the blob stores.
+func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
+	set, err := configuredModules(a.more.settings)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	web, err := loadSite(a.more.webDir, a.more.headersFile, log, clk)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	stores, err := openStores(a.more.store, clk)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return set, web, stores, nil
 }
 
 func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
@@ -537,11 +565,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if clk == nil {
 		clk = clock.Real()
 	}
-	web, err := loadSite(a.more.webDir, a.more.headersFile, log, clk)
-	if err != nil {
-		return err
-	}
-	stores, err := openStores(a.more.store, clk)
+	set, web, stores, err := loadInputs(a, log, clk)
 	if err != nil {
 		return err
 	}
@@ -555,7 +579,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	}
 	defer erase.Close()
 	defer pool.Close()
-	set, schema, state, err := checkedSchema(ctx, log, pool)
+	schema, state, err := checkedSchema(ctx, log, pool, set)
 	if err != nil {
 		return err
 	}

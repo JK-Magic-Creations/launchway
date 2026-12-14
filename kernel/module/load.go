@@ -39,6 +39,8 @@ func reserved() []string {
 type Set struct {
 	mods      []Module
 	manifests []Manifest
+	// cell are the cell's values of the settings, by module and name, in their kept form (Configure).
+	cell map[string]map[string]string
 }
 
 // Load checks the manifests of the modules, one by one and together, and puts them in their order. It refuses (ErrManifest) a
@@ -194,10 +196,8 @@ func checkSettings(m Manifest) error {
 		case strings.TrimSpace(s.Explain) == "":
 			return fmt.Errorf("the setting %s says nothing of what it changes", s.Name)
 		}
-		switch s.Class {
-		case blob.ClassSecret, blob.ClassPersonal, blob.ClassCustomerContent, blob.ClassOperational, blob.ClassPublic:
-		default:
-			return fmt.Errorf("the setting %s has the class %q, which is not one of the five", s.Name, s.Class)
+		if err := checkSetting(s); err != nil {
+			return err
 		}
 		seen[s.Name] = true
 	}

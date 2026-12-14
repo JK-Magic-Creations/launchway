@@ -72,6 +72,8 @@ func TrailKinds() []TrailKind {
 		{reasonEndDeletion, "The deletion of an Organization ended: none of its rows is left."},
 		{reasonReserveSlugs, "Words were reserved that no Organization may take as its address."},
 		{reasonSetLimit, "A limit of an Organization was set."},
+		{reasonSetModuleSetting, "An Organization was given its own value for a setting of a module."},
+		{reasonClearModuleSetting, "An Organization's own value for a setting of a module was taken away."},
 		{reasonTrailRead, "An operator read the installation's trail."},
 	}
 }

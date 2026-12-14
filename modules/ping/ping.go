@@ -4,10 +4,12 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -30,7 +32,10 @@ const KindEchoed entry.Kind = "ping.echoed"
 // TargetEcho is the kind of the target of an entry about an echo.
 const TargetEcho = "ping.echo"
 
-// eraseBatch is how many echoes one call of the module's erasure removes.
+// SettingMaxMessage is the setting of the longest message an echo takes, in characters.
+const SettingMaxMessage = "max_message"
+
+// eraseBatch is how many echoes one call of the module's erasure removes: the size of a statement, not a limit of anyone's.
 const eraseBatch = 500
 
 // Module is the ping module: hand it to the server's set of modules (module.Load).
@@ -40,11 +45,15 @@ type Module struct{}
 // of an Organization.
 func (Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:        Name,
-		Explain:     "Answers the simplest calls, so a client can check it reaches the server, who it is and which Organization it is in.",
-		Migrations:  &module.Migrations{FS: migrations},
-		Contract:    contractYAML,
-		Records:     []entry.Spec{{Kind: KindEchoed, Explain: "A message was echoed; its length is kept, not its text.", Fields: []entry.Field{{Name: "length", Type: entry.FieldInt}}}},
+		Name:       Name,
+		Explain:    "Answers the simplest calls, so a client can check it reaches the server, who it is and which Organization it is in.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		Records:    []entry.Spec{{Kind: KindEchoed, Explain: "A message was echoed; its length is kept, not its text.", Fields: []entry.Field{{Name: "length", Type: entry.FieldInt}}}},
+		Settings: []module.Setting{{
+			Name: SettingMaxMessage, Explain: "The longest message an echo takes, in characters; a longer one is refused.",
+			Class: blob.ClassOperational, Type: module.SettingInt, Default: "200", Min: 1, Max: 200, Organization: true,
+		}},
 		Participant: participant{},
 	}
 }
@@ -82,10 +91,11 @@ type Echo struct {
 // Start binds the handlers to the operations of the contract.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
 	r := kit.API()
+	e := echoer{settings: kit.Settings()}
 	return errors.Join(
 		api.Handle(r, "ping", func(context.Context, *api.Call, api.None) (Pong, error) { return Pong{Message: "pong"}, nil }),
 		api.HandleOrg(r, "whoami", whoami),
-		api.HandleOrg(r, "echo", echo),
+		api.HandleOrg(r, "echo", e.echo),
 		api.HandleOrgStream(r, "watch", watch),
 	)
 }
@@ -131,16 +141,27 @@ func whoami(_ context.Context, call *api.OrgCall, _ api.None) (Whoami, error) {
 	return Whoami{Principal: call.Principal.ID.String(), Organization: Organization{ID: id, Slug: slug}}, nil
 }
 
-// echo keeps the echo (its length and time, not its message) and records it, in the call's unit, so the two commit together.
-func echo(ctx context.Context, call *api.OrgCall, in EchoRequest) (Echo, error) {
+// echoer answers echo with the module's settings.
+type echoer struct{ settings *module.Settings }
+
+// echo refuses a message longer than the Organization's max_message; it keeps the echo (its length and time, not its message)
+// and records it, in the call's unit, so the two commit together.
+func (e echoer) echo(ctx context.Context, call *api.OrgCall, in EchoRequest) (Echo, error) {
 	u := call.Unit
-	id, err := uuid.NewV7()
+	most, err := e.settings.Int(ctx, u, SettingMaxMessage)
 	if err != nil {
 		return Echo{}, err
 	}
-	var length int32 // in characters; the contract holds a message to 200 of them
+	var length int32 // in characters
 	for range in.Message {
 		length++
+	}
+	if int64(length) > most {
+		return Echo{}, api.NewError("unprocessable", fmt.Sprintf("The message has %d characters; this Organization takes at most %d.", length, most))
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Echo{}, err
 	}
 	if err = pingdb.New(u.Tx()).AddEcho(ctx, pingdb.AddEchoParams{OrgID: u.Organization(), ID: id, MessageLength: length}); err != nil {
 		return Echo{}, err

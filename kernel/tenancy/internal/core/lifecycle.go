@@ -22,6 +22,10 @@ const (
 	reasonEndDeletion   = "organization.end_deletion"
 	reasonReserveSlugs  = "organization.reserve_slugs"
 	reasonSetLimit      = "organization.set_limit"
+	// reasonSetModuleSetting and reasonClearModuleSetting are the operator giving an Organization its own value for a setting of
+	// a module, and taking it away.
+	reasonSetModuleSetting   = "organization.set_module_setting"
+	reasonClearModuleSetting = "organization.clear_module_setting"
 )
 
 // CreateKeyTTL is how long an idempotency key is remembered: a retry of the same create within a day returns the first

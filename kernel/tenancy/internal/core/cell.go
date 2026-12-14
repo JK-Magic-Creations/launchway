@@ -41,6 +41,9 @@ type Config struct {
 	// CellRecorder writes the installation's trail of global work. When it is nil the cell writes its own entries to
 	// kernel.cell_entries, in the transaction of the work.
 	CellRecorder CellRecorder
+	// Settings checks a value for a setting of a module before the cell writes one (SetModuleSetting): the program's set of
+	// modules. A cell with none writes no such value (ErrNoSettingRule).
+	Settings SettingRule
 }
 
 // Cell is one cell of the installation as the tenancy part sees it: its name and its database. Its global work is recorded in
@@ -60,6 +63,7 @@ type Cell struct {
 	// next.
 	starting chan struct{}
 	recorder CellRecorder
+	settings SettingRule
 
 	reserved sync.Mutex // guards reservedDone
 	// reservedDone is true once the kernel's reserved words are in the table.
@@ -90,7 +94,7 @@ func New(cfg Config) (*Cell, error) {
 		recorder = cellWriter{newID: uuid.NewV7}
 	}
 	return &Cell{name: cfg.Name, pool: cfg.Pool, readPool: cfg.ReadPool, ledger: ledger, clock: cfg.Clock, participants: slices.Clone(cfg.Participants),
-		starting: make(chan struct{}, 1), recorder: recorder}, nil
+		starting: make(chan struct{}, 1), recorder: recorder, settings: cfg.Settings}, nil
 }
 
 // Name is the name of the cell.

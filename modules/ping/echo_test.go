@@ -34,6 +34,7 @@ type world struct {
 	scope tenancy.Scope
 	rec   *recordtest.MemoryRecorder
 	units worktest.Units
+	echo  echoer
 }
 
 func newWorld(t *testing.T) *world {
@@ -41,14 +42,15 @@ func newWorld(t *testing.T) *world {
 	started := moduletest.Start(t, Module{})
 	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants}, wall.SourceOf(Name, tables()))
+	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: started.Set}, wall.SourceOf(Name, tables()))
 	scope := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, scope)
 	rec := recordtest.Memory()
 	if err := started.Set.DeclareKinds(rec.Registry()); err != nil {
 		t.Fatal(err)
 	}
-	return &world{cell: cell, scope: scope, rec: rec, units: worktest.Units{Module: Name, Recorder: rec, Checker: wall.Checker(t, cell)}}
+	return &world{cell: cell, scope: scope, rec: rec, units: worktest.Units{Module: Name, Recorder: rec, Checker: wall.Checker(t, cell)},
+		echo: echoer{settings: started.Set.Settings(Name)}}
 }
 
 // An echo keeps its length and its time, never its message, and records the change in the same unit: the row and the entry
@@ -57,7 +59,7 @@ func TestAnEchoKeepsItsLengthAndRecordsIt(t *testing.T) {
 	w := newWorld(t)
 	var id uuid.UUID
 	err := w.units.Do(t.Context(), w.scope, false, func(ctx context.Context, u *work.Unit) error {
-		out, echoErr := echo(ctx, &api.OrgCall{Call: &api.Call{Principal: api.Principal{ID: user7}}, Unit: u}, EchoRequest{Message: "héllo"})
+		out, echoErr := w.echo.echo(ctx, &api.OrgCall{Call: &api.Call{Principal: api.Principal{ID: user7}}, Unit: u}, EchoRequest{Message: "héllo"})
 		if echoErr != nil || out.Message != "héllo" {
 			t.Errorf("echo: %+v, %v", out, echoErr)
 		}
@@ -87,12 +89,16 @@ func TestAnEchoKeepsItsLengthAndRecordsIt(t *testing.T) {
 	}
 }
 
-// The module's part in the deletion of an Organization erases its echoes, in batches, and never refuses.
+// The module's part in the deletion of an Organization erases its echoes, in batches, and never refuses; the Organization's own
+// values of the module's settings go with its other rows.
 func TestTheModuleErasesTheEchoesOfADeletedOrganization(t *testing.T) {
 	w := newWorld(t)
+	if err := w.cell.SetModuleSetting(t.Context(), w.scope.Organization(), Name, SettingMaxMessage, "9"); err != nil {
+		t.Fatal(err)
+	}
 	for range 3 {
 		if err := w.units.Do(t.Context(), w.scope, false, func(ctx context.Context, u *work.Unit) error {
-			_, err := echo(ctx, &api.OrgCall{Call: &api.Call{Principal: api.Principal{ID: user7}}, Unit: u}, EchoRequest{Message: "goes"})
+			_, err := w.echo.echo(ctx, &api.OrgCall{Call: &api.Call{Principal: api.Principal{ID: user7}}, Unit: u}, EchoRequest{Message: "goes"})
 			return err
 		}); err != nil {
 			t.Fatal(err)

@@ -62,6 +62,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.jobs` | customer-content | background work: what is to run, for which Organization, and how it is going |
 | `kernel.members` | operational | the members of an Organization, each known to it by its own random id and role only |
 | `kernel.memberships` | operational | which member of which Organization each person is, by random ids only |
+| `kernel.module_settings` | operational | the value an operator gave one Organization for a setting of a module |
 | `kernel.operator_passkeys` | operational | the passkeys of the operators, each a public key and its signature counter |
 | `kernel.operators` | personal | the operators of the installation, who administer it and are in no Organization |
 | `kernel.org_keys` | secret | the wrapped data keys and index keys of each Organization |
@@ -422,6 +423,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.memberships` | `organization_id` | operational | clear | - | - | - |
 | `kernel.memberships` | `member_id` | operational | clear | - | - | - |
 | `kernel.memberships` | `created_at` | operational | clear | - | - | - |
+| `kernel.module_settings` | `org_id` | operational | clear | - | - | - |
+| `kernel.module_settings` | `id` | operational | clear | - | - | - |
+| `kernel.module_settings` | `module` | operational | clear | - | - | - |
+| `kernel.module_settings` | `name` | operational | clear | - | - | - |
+| `kernel.module_settings` | `value` | operational | clear | - | - | only settings of the operational and public classes have values here |
+| `kernel.module_settings` | `created_at` | operational | clear | - | - | - |
+| `kernel.module_settings` | `updated_at` | operational | clear | - | - | - |
 | `kernel.operator_passkeys` | `id` | operational | clear | - | - | - |
 | `kernel.operator_passkeys` | `operator_id` | operational | clear | - | - | - |
 | `kernel.operator_passkeys` | `credential` | operational | clear | - | - | the credential id: the random handle the authenticator gave the key, meaningful to this installation only |

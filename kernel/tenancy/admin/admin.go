@@ -121,4 +121,9 @@ const (
 	// ErrCannotSweep is a sweep refused because a table of Organizations is one the application login may not delete from
 	// and is not a table that only grows.
 	ErrCannotSweep = core.ErrCannotSweep
+	// ErrNoSettingRule is a cell made with no rule for the settings of modules, asked to write one.
+	ErrNoSettingRule = core.ErrNoSettingRule
 )
+
+// SettingRule says whether a value is one an Organization may be given for a setting of a module (module.Set is one).
+type SettingRule = core.SettingRule

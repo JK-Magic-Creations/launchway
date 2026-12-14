@@ -24,7 +24,7 @@ func TestTheHandlersAnswerFromTheCallAndTheUnit(t *testing.T) {
 		if err != nil || who.Principal != user7.String() || who.Organization.Slug != "acme" || who.Organization.ID != scope.Organization().ID().String() {
 			t.Errorf("whoami: %+v, %v", who, err)
 		}
-		echoed, err := echo(ctx, call, EchoRequest{Message: "hi"})
+		echoed, err := w.echo.echo(ctx, call, EchoRequest{Message: "hi"})
 		if err != nil || echoed.Message != "hi" || echoed.Principal != user7.String() || echoed.Organization != "acme" || echoed.ID == "" {
 			t.Errorf("echo: %+v, %v", echoed, err)
 		}

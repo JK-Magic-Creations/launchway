@@ -2362,7 +2362,7 @@ paths:
         - ping
       operationId: echo
       summary: Repeat a message back
-      description: Returns the message that was sent, with the Organization, the caller and the id of the echo. The Organization keeps each echo's length and time, never its message, and the ledger records it. Send an Idempotency-Key and a retry returns the first answer.
+      description: Returns the message that was sent, with the Organization, the caller and the id of the echo. The Organization keeps each echo's length and time, never its message, and the ledger records it. A message longer than the setting max_message (200 characters unless the operator set fewer) is refused. Send an Idempotency-Key and a retry returns the first answer.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -2391,12 +2391,15 @@ paths:
           $ref: '#/components/responses/Suspended'
         "404":
           $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - not_found
         - organization_suspended
+        - unprocessable
       x-launchway-idempotency: optional
       x-launchway-permission: ping.write
       x-launchway-scope: organization

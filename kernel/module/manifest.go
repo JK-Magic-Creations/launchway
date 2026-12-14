@@ -65,12 +65,25 @@ type JobKind struct {
 	Long bool
 }
 
-// Setting is a setting an Organization may give a module. The kernel keeps the declaration; where the values live comes later.
+// Setting is a setting of a module: a value of one type, with a default, that the module reads at run time (Kit.Settings). The
+// operator gives the cell its value in the server's configuration, which takes a restart; where the declaration allows, the
+// operator gives one Organization its own value at run time (the tenancy part's SetModuleSetting), recorded in the
+// installation's trail, and the next unit of work reads it. A limit of a module is a setting, never a constant in its code.
 type Setting struct {
 	// Name is the setting's name: lower-case letters, digits and '_', starting with a letter.
 	Name string
 	// Explain says what the setting changes.
 	Explain string
-	// Class says how sensitive a value is: the classes of stored data (blob.Class).
+	// Class says how sensitive a value is. A value is kept and shown in the clear, so only blob.ClassOperational and
+	// blob.ClassPublic are taken.
 	Class blob.Class
+	// Type is the type of the value: SettingInt, SettingBool or SettingText.
+	Type SettingType
+	// Default is the value until the operator gives another, written as the operator writes one (see SettingType).
+	Default string
+	// Min and Max bound the value of an int setting, and the length in characters of a text one (Max at most MaxSettingText);
+	// a bool has none.
+	Min, Max int64
+	// Organization says the operator may give one Organization its own value, which replaces the cell's for it.
+	Organization bool
 }

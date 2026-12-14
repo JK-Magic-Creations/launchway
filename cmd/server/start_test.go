@@ -19,6 +19,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 // probeSource is a source of migrations from the data layer's test files, which this build does not have: a database migrated
@@ -361,5 +362,25 @@ func TestTheHostsCodeCommandsRefuseASchemaTheBuildDoesNotFit(t *testing.T) {
 				t.Errorf("%s on a schema %s: %v", which, name, err)
 			}
 		}
+	}
+}
+
+// The cell's values of the modules' settings are the command line's: one that names a module or a setting the server does not
+// have, gives a value the declaration does not take, or is not module.name=value, refuses the start before anything is opened;
+// one the declaration takes starts the server.
+func TestTheServerRefusesASettingOfAModuleItCannotTake(t *testing.T) {
+	s := setupOn(t, testlib.DatabaseURL(t, moduleSources(t)...))
+	for _, bad := range []string{"billing.max=1", "ping.nothing=1", "ping.max_message=0", "ping.max_message=201", "ping.max_message=ten"} {
+		if _, err := startWith(t, s, "-check", "-setting", bad); !errors.Is(err, module.ErrSetting) {
+			t.Errorf("-setting %s: %v", bad, err)
+		}
+	}
+	for _, bad := range [][]string{{"-setting", "max_message"}, {"-setting", "ping.max_message=1", "-setting", "ping.max_message=2"}} {
+		if _, err := configure(append(append([]string{}, s.args...), bad...)); !errors.Is(err, errUsage) {
+			t.Errorf("%v: %v", bad, err)
+		}
+	}
+	if _, err := startWith(t, s, "-check", "-setting", "ping.max_message=50"); err != nil {
+		t.Errorf("a value the declaration takes: %v", err)
 	}
 }

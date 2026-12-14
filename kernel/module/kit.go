@@ -27,15 +27,16 @@ var ErrStart = errors.New("module: the module did not start")
 // Kit is what a module is given when it starts: where it binds the handlers of what its manifest declares. It is the module's own
 // (it binds under the module's name), and is of no use once Start has returned.
 type Kit struct {
-	name    string
-	declare Manifest
-	api     *api.Registry
-	jobs    *jobs.Registry
-	clock   clock.Clock
-	logger  *slog.Logger
-	bound   map[string]bool
-	health  map[string]func(ctx context.Context) error
-	closed  bool
+	name     string
+	declare  Manifest
+	api      *api.Registry
+	jobs     *jobs.Registry
+	clock    clock.Clock
+	logger   *slog.Logger
+	bound    map[string]bool
+	health   map[string]func(ctx context.Context) error
+	settings *Settings
+	closed   bool
 }
 
 // API is where the module binds the handlers of its operations, with api.HandleOrg (and api.Handle, api.HandleStream): each is
@@ -87,6 +88,9 @@ func (k *Kit) Health(name string, check func(ctx context.Context) error) error {
 	return nil
 }
 
+// Settings are the module's settings, read at run time in a unit of work of the module. The module keeps them from its start.
+func (k *Kit) Settings() *Settings { return k.settings }
+
 // Clock is the kernel's clock.
 func (k *Kit) Clock() clock.Clock { return k.clock }
 
@@ -133,6 +137,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 		k := &Kit{
 			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, clock: d.Clock,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
+			settings: s.Settings(man.Name),
 		}
 		sctx, cancel := context.WithTimeout(ctx, budget)
 		err := m.Start(sctx, k)
