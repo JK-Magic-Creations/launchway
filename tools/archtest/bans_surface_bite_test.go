@@ -23,6 +23,7 @@ var surfaceFixture = overlay(tenancyFixture, map[string]string{
 		"func (*MemoryRecorder) InOrg(ctx context.Context, s tenancy.Scope, o tenancy.Options, fn func(context.Context, tenancy.Tx) error) error { return nil }\n",
 	"kernel/work/w.go": "package work\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\n" +
 		"type Unit struct{ scope tenancy.Scope }\n\nfunc (*Unit) Organization() int { return 0 }\n\nfunc (*Unit) Tx() tenancy.Tx { return nil }\n\n" +
+		"func AfterCommit(u *Unit, fn func()) error { return nil }\n\n" +
 		"type Kernel struct {\n\tScope tenancy.Scope\n\tTx    tenancy.Tx\n}\n\nfunc KernelOf(ctx context.Context, u *Unit) (Kernel, error) { return Kernel{}, nil }\n\n" +
 		"type Ref struct{ scope tenancy.Scope }\n\nfunc (r Ref) Scope() tenancy.Scope { return r.scope }\n\nfunc (Ref) Kind() string { return \"\" }\n\n" +
 		"func RefScope(r Ref) tenancy.Scope { return r.scope }\n\n" +
@@ -88,6 +89,8 @@ var surfaceFixtures = []dataFixture{
 		settingsUse("func f(ctx context.Context, k *module.Kit, u *work.Unit) { _, _ = k.Settings().Int(ctx, u, \"max\") }"), "", surfaceFixture),
 	tf("the example module opens the recorder's door", "internal/testlib/examplemodule/a.go", moduleUses("func f() { _ = entry.Memory() }"), "module-surface", surfaceFixture),
 	tf("the example module's notes read the Scope of a job's reference", "internal/testlib/wall/example/a.go", moduleUses("func f(r work.Ref) { _ = r.Scope() }"), "scope-type", surfaceFixture),
+	tf("a module registers a function to run after its commit", "modules/m/a.go", moduleUses("func f(u *work.Unit) { _ = work.AfterCommit(u, func() {}) }"), "module-surface", surfaceFixture),
+	tf("a kernel part registers a function to run after its commit", "kernel/jobs/a.go", moduleUses("func f(u *work.Unit) { _ = work.AfterCommit(u, func() {}) }"), "", surfaceFixture),
 	tf("a kernel part reads the Scope of a job's reference", "kernel/jobs/a.go", moduleUses("func f(r work.Ref) { _ = work.RefScope(r) }"), "ref-scope", surfaceFixture),
 	tf("the store of objects reads the Scope of a job's reference", "kernel/blob/a.go", moduleUses("func f(r work.Ref) { _ = work.RefScope(r) }"), "", surfaceFixture),
 }

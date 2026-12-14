@@ -39,6 +39,8 @@ type Unit struct {
 	Module  string
 	Checker *work.Checker
 	Clock   clock.Clock
+	// Report is told of an after-commit function of a unit that failed (work.Start.Report).
+	Report func(error)
 }
 
 // Org runs fn in a transaction bound to the Organization of the scope (read-only when asked), in the caller's name, and hands it
@@ -57,13 +59,15 @@ func Org(ctx context.Context, scope tenancy.Scope, readOnly bool, rec entry.Reco
 	if c != nil {
 		ctx = As(ctx, *c)
 	}
-	return work.AtCommit(inOrg(rec)(ctx, scope, unit.Checker.Unit(tenancy.Options{ReadOnly: readOnly}), func(ctx context.Context, tx tenancy.Tx) error {
+	var last *work.End // the unit of the attempt that committed: an attempt tried again rolled back, and its functions with it
+	err := work.AtCommit(inOrg(rec)(ctx, scope, unit.Checker.Unit(tenancy.Options{ReadOnly: readOnly}), func(ctx context.Context, tx tenancy.Tx) error {
 		uctx, u, end, err := work.Begin(ctx, work.Start{
-			Scope: scope, Tx: tx, Module: unit.Module, ReadOnly: readOnly, Recorder: rec, Checker: unit.Checker, Clock: unit.Clock,
+			Scope: scope, Tx: tx, Module: unit.Module, ReadOnly: readOnly, Recorder: rec, Checker: unit.Checker, Clock: unit.Clock, Report: unit.Report,
 		})
 		if err != nil {
 			return err
 		}
+		last = end
 		replayed, err := fn(uctx, tx, u)
 		end.Close()
 		if err != nil || readOnly {
@@ -75,6 +79,10 @@ func Org(ctx context.Context, scope tenancy.Scope, readOnly bool, rec entry.Reco
 		}
 		return rec.EndCall(ctx, tx, scope)
 	}))
+	if err == nil {
+		last.Committed(ctx)
+	}
+	return err
 }
 
 // Record writes one entry in a transaction of its own, bound to the Organization of the scope, in the caller's name: the record of

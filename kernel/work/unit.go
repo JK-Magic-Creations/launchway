@@ -27,6 +27,9 @@ type Unit struct {
 	call     entry.Call
 	module   string
 	readOnly bool
+	// hooks run after the unit's transaction committed (AfterCommit), at most maxHooks of them.
+	hooks    []func()
+	maxHooks int
 	// gate is open while the unit may be used: from Begin until its end closes it or the context of its work ends (the request is
 	// cancelled, the lease is lost). Every statement through the unit's handle passes it.
 	gate gate
@@ -148,4 +151,21 @@ func OrganizationSetting(ctx context.Context, u *Unit, name string) (string, boo
 		return "", false, err
 	}
 	return tenancy.ModuleSetting(ctx, u.Tx(), u.scope, u.module, name)
+}
+
+// AfterCommit registers fn to run once the unit's transaction has committed: never when it rolls back or its commit is refused,
+// never inside the transaction, and only after the commit returned. It is for a kernel part to tell what is waiting in memory
+// that a change is now visible (a Station waiting for work). A module may not register one: it is a function of the package, not
+// a method of the unit, so a module cannot reach it through the unit, and it is not on the module's surface. fn takes nothing and
+// must not use the unit, which has ended when it runs, nor write to the database. A panic in fn is contained and reported; it
+// cannot change the outcome of the work. A unit takes at most Start.MaxAfterCommit of them (ErrTooManyHooks).
+func AfterCommit(u *Unit, fn func()) error {
+	if err := u.alive(); err != nil {
+		return err
+	}
+	if fn == nil || len(u.hooks) >= u.maxHooks {
+		return ErrTooManyHooks
+	}
+	u.hooks = append(u.hooks, fn)
+	return nil
 }

@@ -135,11 +135,12 @@ func (q *Queue) runOnce(base, handlers context.Context, c *claimed) Outcome {
 // behind the wall and recorded nothing rolls back (work.ErrUnrecorded, from the end check or, past it, from the database at the
 // commit: work.AtCommit) and counts as a failed attempt.
 func (q *Queue) runInTransaction(runCtx context.Context, c *claimed, entry kindEntry, lease Lease) error {
-	return work.AtCommit(tenancy.InOrg(runCtx, c.scope, q.cfg.Units.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
+	var last *work.End
+	err := work.AtCommit(tenancy.InOrg(runCtx, c.scope, q.cfg.Units.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
 		if err := lease.Fenced(ctx, tx); err != nil {
 			return err
 		}
-		herr := q.inUnit(ctx, tx, c, entry.module, func(ctx context.Context, u *work.Unit) error {
+		herr := q.inUnit(ctx, tx, c, entry.module, &last, func(ctx context.Context, u *work.Unit) error {
 			return q.runHandler(ctx, c.kind, func(ctx context.Context) error {
 				if entry.unit != nil {
 					return entry.unit(ctx, u, c.payload)
@@ -153,17 +154,23 @@ func (q *Queue) runInTransaction(runCtx context.Context, c *claimed, entry kindE
 		}
 		return q.complete(ctx, tx, c, entry, stopSchedule)
 	}))
+	if err == nil {
+		last.Committed(runCtx)
+	}
+	return err
 }
 
 // inUnit begins the unit of work of a job in its transaction, runs fn with it, ends it, and checks the transaction (work.End). An
 // error of fn (ErrStopSchedule too) is returned after the check, so a run that stops its schedule still recorded what it changed.
-func (q *Queue) inUnit(ctx context.Context, tx tenancy.Tx, c *claimed, module string, fn func(ctx context.Context, u *work.Unit) error) error {
+func (q *Queue) inUnit(ctx context.Context, tx tenancy.Tx, c *claimed, module string, last **work.End, fn func(ctx context.Context, u *work.Unit) error) error {
 	uctx, u, end, err := work.Begin(ctx, work.Start{
 		Scope: c.scope, Tx: tx, Module: module, Recorder: q.cfg.Recorder, Checker: q.cfg.Units, Clock: q.cfg.Clock,
+		Report: func(err error) { q.obs.Error("after commit", err) },
 	})
 	if err != nil {
 		return err
 	}
+	*last = end
 	herr := fn(uctx, u)
 	end.Close()
 	if herr != nil && !errors.Is(herr, ErrStopSchedule) {
@@ -194,18 +201,23 @@ func (q *Queue) runLong(runCtx, jobCtx context.Context, c *claimed, entry kindEn
 	}
 	recCtx, stop := context.WithTimeout(asJob(jobCtx, c.kind, c.id), RecordTimeout)
 	defer stop()
-	return work.AtCommit(tenancy.InOrg(recCtx, c.scope, q.cfg.Units.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
+	var last *work.End
+	err := work.AtCommit(tenancy.InOrg(recCtx, c.scope, q.cfg.Units.Unit(tenancy.Options{}), func(ctx context.Context, tx tenancy.Tx) error {
 		if err := lease.Fenced(ctx, tx); err != nil {
 			return err
 		}
 		if c.record != nil {
-			rerr := q.inUnit(ctx, tx, c, entry.module, func(ctx context.Context, u *work.Unit) error { return c.record(ctx, tx, u) })
+			rerr := q.inUnit(ctx, tx, c, entry.module, &last, func(ctx context.Context, u *work.Unit) error { return c.record(ctx, tx, u) })
 			if rerr != nil {
 				return rerr
 			}
 		}
 		return q.complete(ctx, tx, c, entry, stopSchedule)
 	}))
+	if err == nil {
+		last.Committed(recCtx)
+	}
+	return err
 }
 
 // callLong runs the slow part of a job of the long form, in whichever form it was registered, and returns its record.

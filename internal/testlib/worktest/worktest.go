@@ -29,6 +29,8 @@ type Units struct {
 	Checker  *work.Checker
 	// Clock is the kernel's clock; nil is a fake one that stands at a fixed time.
 	Clock clock.Clock
+	// Report is told of an after-commit function that failed; nil drops it.
+	Report func(error)
 }
 
 // Do runs fn with a unit of work for the Organization of scope, in a transaction of its own (read-only when asked), in the name
@@ -46,13 +48,15 @@ func (w Units) Do(ctx context.Context, scope tenancy.Scope, readOnly bool, fn fu
 	if _, ok := entry.ActorFrom(ctx); !ok {
 		ctx = actortest.Job(ctx, w.Module+".test", uuid.New()) // no one asked: the system acts, as for a job
 	}
-	return in(ctx, scope, w.Checker.Unit(tenancy.Options{ReadOnly: readOnly}), func(ctx context.Context, tx tenancy.Tx) error {
+	var last *work.End
+	err := in(ctx, scope, w.Checker.Unit(tenancy.Options{ReadOnly: readOnly}), func(ctx context.Context, tx tenancy.Tx) error {
 		uctx, u, end, err := work.Begin(ctx, work.Start{
-			Scope: scope, Tx: tx, Module: w.Module, ReadOnly: readOnly, Recorder: w.Recorder, Checker: w.Checker, Clock: clk,
+			Scope: scope, Tx: tx, Module: w.Module, ReadOnly: readOnly, Recorder: w.Recorder, Checker: w.Checker, Clock: clk, Report: w.Report,
 		})
 		if err != nil {
 			return err
 		}
+		last = end
 		ferr := fn(uctx, u)
 		end.Close()
 		if ferr != nil {
@@ -61,4 +65,8 @@ func (w Units) Do(ctx context.Context, scope tenancy.Scope, readOnly bool, fn fu
 		_, err = end.Check(ctx)
 		return err
 	})
+	if err == nil {
+		last.Committed(ctx)
+	}
+	return err
 }

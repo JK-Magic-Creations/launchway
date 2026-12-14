@@ -286,7 +286,9 @@ func reused() *Error {
 // caller says who asked and through what, in the words of the ledger.
 // unit says which module the route's unit of work is for, and how the door ends it.
 func (p *pipe) unit() door.Unit {
-	return door.Unit{Module: p.rt.bind.module, Checker: p.s.cfg.Units, Clock: p.s.cfg.Clock}
+	return door.Unit{Module: p.rt.bind.module, Checker: p.s.cfg.Units, Clock: p.s.cfg.Clock, Report: func(err error) {
+		p.s.cfg.Logger.Error("an after-commit function failed", "module", p.rt.bind.module, "error", err)
+	}}
 }
 
 func (p *pipe) caller() *door.Caller {

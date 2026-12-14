@@ -23,6 +23,8 @@ const (
 	ErrReadOnly Err = "work: the unit of work is read-only"
 	// ErrNotYourKind means a unit was asked to record an entry of a kind its module did not declare.
 	ErrNotYourKind Err = "work: the kind of the entry is not one the unit's module declares"
+	// ErrTooManyHooks means a unit was given a nil after-commit function, or more than its limit (Start.MaxAfterCommit).
+	ErrTooManyHooks Err = "work: the unit takes no more after-commit functions"
 	// ErrBadStart means a kernel path asked for a unit without what one needs (a transaction bound with the options of a unit, a
 	// scope, a module, a clock, and for a unit that may write a recorder and a checker).
 	ErrBadStart Err = "work: a unit of work cannot be made from this"
