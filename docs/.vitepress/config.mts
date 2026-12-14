@@ -270,6 +270,7 @@ export default defineConfig({
           ] },
           { text: "Blob storage", collapsed: true, items: [
             { text: "Blob storage", link: '/architecture/blob/' },
+            { text: "Growing objects", link: '/architecture/blob/growing' },
           ] },
           { text: "Operator access", collapsed: true, items: [
             { text: "Operator access", link: '/architecture/access/' },
@@ -334,6 +335,7 @@ export default defineConfig({
           ] },
           { text: "Blob storage", collapsed: true, items: [
             { text: "Blob storage mechanisms", link: '/internals/blob/' },
+            { text: "Growing objects: mechanisms", link: '/internals/blob/growing' },
           ] },
           { text: "Expression language", collapsed: true, items: [
             { text: "Expression check", link: '/internals/expressions/check' },

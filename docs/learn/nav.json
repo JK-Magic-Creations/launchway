@@ -212,6 +212,10 @@
           "title": "Blob storage"
         },
         {
+          "slug": "architecture/blob/growing",
+          "title": "Growing objects"
+        },
+        {
           "slug": "architecture/access/index",
           "title": "Operator access"
         },
@@ -360,6 +364,10 @@
         {
           "slug": "internals/blob/index",
           "title": "Blob storage mechanisms"
+        },
+        {
+          "slug": "internals/blob/growing",
+          "title": "Growing objects: mechanisms"
         },
         {
           "slug": "internals/expressions/check",
