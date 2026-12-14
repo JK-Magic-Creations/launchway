@@ -638,7 +638,7 @@ Capabilities the original promised but never finished are listed with the outcom
 | Launch view with overview, details, logs, history, traffic and object tree | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Launches page, release matrix, what-is-where view and Application record | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Clearances page of everything waiting for a decision, with per-person filtering | Improved: Clearances are filtered per person | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
-| Home in one answer: what needs you, Flights running now with the person's first, Repositories by Project with health, and favorites | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
+| Home in one answer: what needs the person, Flights running now with the person's first, Repositories by Project with health, and favorites | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Attention list: what needs a person with why and what to do, items set aside for the caller only with an optional snooze, brought back singly or together, and failures a newer Flight is already retrying | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Attention rule used everywhere: a failed Flight appears only when nothing newer is running, waiting or has succeeded on its branch or pull request | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Activity page and continue list showing each Flight once, including push-started Flights | Improved: no duplicates and no missing Flights | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
@@ -671,7 +671,7 @@ Capabilities the original promised but never finished are listed with the outcom
 | Home layout saved per user, adopt or follow a shared layout, stop following without losing the view, with a widget cap | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Role default dashboards that administrators set and reset, with a person able to reset to the role default, and sharing a Project's layout | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Placeholder for a widget not in this version | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
-| Needs you widget with setup rows and failed, stuck and needs-a-look items, re-run failed steps or see why, set aside and bring back | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
+| Needs-attention widget with setup rows and failed, stuck and needs-a-look items, re-run failed steps or see why, set aside and bring back | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Clearances waiting widget with Project, message, who, expiry, quorum and evidence, with clear and hold | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Flights in the air widget with status, duration and progress, with cancel | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Finished Flights widget with run again as re-run failed steps with a plan and undo | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
@@ -700,7 +700,7 @@ Capabilities the original promised but never finished are listed with the outcom
 | Breadcrumbs with a per-page override of the last crumb | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Action bar opened by slash or a key chord, searching wizards, actions, pages, Projects, see-why-it-failed and decide-what-is-waiting | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Keyboard shortcuts dialog and tree navigation keys, with single-key shortcuts that can be turned off | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
-| Guide rail on each page saying where you are in plain words, what you can do and a learn link, with an optional question to a configured model | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
+| Guide rail on each page saying in plain words where the person is, what they can do and a learn link, with an optional question to a configured model | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | User menu with name and role, search hint, sign out, shortcut toggle, density and theme | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Dark and light theme and density preference, remembered per person | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
 | Skip link, announced page titles, focus management on page change and roles on trees and tabs | Kept | [Pipelines: Interfaces](../architecture/pipelines/index.md#interfaces) | Planned |
@@ -1863,7 +1863,7 @@ Capabilities the original promised but never finished are listed with the outcom
 | Access grants for sessions: who, which environments, which permissions and whether a reason is needed, with the limits shown to administrators | Kept | [Delivery: Launches](../architecture/pipelines/delivery.md#launches) | Planned |
 | Ask for session access through a Clearance, with break-glass and replay | Kept | [Delivery: Launches](../architecture/pipelines/delivery.md#launches) | Planned |
 | List recent pod sessions for the caller, or everyone's for an administrator, and end one's own | Kept | [Delivery: Launches](../architecture/pipelines/delivery.md#launches) | Planned |
-| Host fleet delivery over SSH in rolling batches, with a reachability probe first, drain from a load balancer and undrain | Improved: the server schedules fleets inside a Flight, not only a command on a Station | [Delivery: Launches](../architecture/pipelines/delivery.md#launches) | Planned |
+| Host fleet delivery over SSH in rolling batches, with a reachability probe first, drain from a load balancer and return to service | Improved: the server schedules fleets inside a Flight, not only a command on a Station | [Delivery: Launches](../architecture/pipelines/delivery.md#launches) | Planned |
 | Per-host health check, with return to base and quarantine for touched hosts on a failed check | Kept | [Delivery: Launches](../architecture/pipelines/delivery.md#launches) | Planned |
 | Fleet inventory: hosts of an environment with address, pinned SSH host key, deploy user, group (stable or new) and load balancer member | Kept | [Delivery: Launches](../architecture/pipelines/delivery.md#launches) | Planned |
 | Fleet host inventory derived from configuration-management inputs | Kept | [Delivery: Launches](../architecture/pipelines/delivery.md#launches) | Planned |
@@ -2170,7 +2170,7 @@ Capabilities the original promised but never finished are listed with the outcom
 | Merged common test report export, annotated with flaky and quarantine status | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | One replaceable pull request comment block with a Markdown summary and line annotations, edited in place by later Flights | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Test results explorer with since-Flight compare, filters, ordering, grouping and a per-case view with tries, steps, request and response, and properties | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
-| Test attachments lightbox, HTTP exchange view, steps and tries, with branch history | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
+| Test attachments full-size viewer, HTTP exchange view, steps and tries, with branch history | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Play and seek test attachments (screenshots, video, trace) through range requests, served as downloads and never as pages | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Tests tab with failed tests first, grouped by suite, with a flaky flag and history | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Tests tab with duration regressions and links from a failure to its log excerpt | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
@@ -2195,7 +2195,7 @@ Capabilities the original promised but never finished are listed with the outcom
 | Time, memory and depth bounds on hostile report input, with a cut report saying so | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Test reports read with no XML entities and with credentials in URLs, headers and properties hidden | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Test format: common XML results including reruns and flaky failures | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
-| Test format: compiled-language test JSON with packages, subtests and build failures as errors | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
+| Test format: compiled-language test JSON with packages, nested tests and build failures as errors | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Test format: behavior-driven test JSON with steps and tags | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Test format: API test JSON with HTTP exchanges | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Test format: browser end-to-end JSON with projects as variants, retries and attachments | Kept | [Delivery: Test reports](../architecture/pipelines/delivery.md#test-reports) | Planned |
@@ -2311,8 +2311,8 @@ Capabilities the original promised but never finished are listed with the outcom
 | Policy modes of report and enforce, scoped by Project, pipeline, environment, branch and event | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
 | Policies judged at Flight start, before a step, Launch or rollout promotion, and before an image push, recording policy, input, waivers and time | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
 | Gating before a Launch and before an image push, where a blocked Launch starts no verification and report mode changes nothing | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
-| Policy decisions at Flight and step level recorded on the Flight, with inputs, reproducible and replayable by identifier | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
-| Policy fails closed when its source cannot be loaded, and an unloadable source cannot be waived | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
+| Policy decisions at Flight and step level recorded on the Flight, with inputs, reproducible and able to be replayed by identifier | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
+| Policy fails closed when its source cannot be loaded, and an that cannot be loaded source cannot be waived | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
 | Policies from Git pinned to a tag or commit, with versions and decisions as rows | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
 | Policies are loaded so every server judges from the same policies, showing load time and fetch errors | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
 | Policies set in server settings or from Git | Kept | [Delivery: Policies and standing checks](../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
@@ -2445,7 +2445,7 @@ Capabilities the original promised but never finished are listed with the outcom
 | Standing performance programme with published budgets, scale limits, load tests, queue and lease metrics and alert rules | Kept | [Delivery: Insights and metrics](../architecture/pipelines/delivery.md#insights-and-metrics) | Planned |
 | Roll-ups of Insights and fleet views across cells for the operator | Kept | [Delivery: Insights and metrics](../architecture/pipelines/delivery.md#insights-and-metrics) | Planned |
 | Dashboard views that never disagree, nothing stays stuck, and empty pages say why | Kept | [Delivery: Insights and metrics](../architecture/pipelines/delivery.md#insights-and-metrics) | Planned |
-| Opportunity engine, hosting price catalog and support business tooling | Kept | [Delivery: Insights and metrics](../architecture/pipelines/delivery.md#insights-and-metrics) | Planned |
+| Hosting price list and support tooling for the hosted service | Kept | [Delivery: Insights and metrics](../architecture/pipelines/delivery.md#insights-and-metrics) | Planned |
 
 ### AI assistance
 
