@@ -93,6 +93,10 @@
           "title": "Blob storage"
         },
         {
+          "slug": "concepts/projects",
+          "title": "Projects"
+        },
+        {
           "slug": "concepts/api",
           "title": "API framework"
         },
@@ -230,6 +234,10 @@
         {
           "slug": "architecture/blob/index",
           "title": "Blob storage"
+        },
+        {
+          "slug": "architecture/projects/index",
+          "title": "Projects"
         },
         {
           "slug": "architecture/blob/growing",
@@ -519,6 +527,10 @@
         {
           "slug": "reference/blob",
           "title": "Blob storage reference"
+        },
+        {
+          "slug": "reference/projects",
+          "title": "Projects reference"
         },
         {
           "slug": "reference/api-contract",
