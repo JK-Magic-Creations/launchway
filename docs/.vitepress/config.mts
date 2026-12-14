@@ -37,6 +37,7 @@ const referenceItems = [
   { text: "Operator access reference", link: '/reference/operator-access' },
   { text: "People and Organizations reference", link: '/reference/people-and-organizations' },
   { text: "Expressions reference", link: '/reference/expressions' },
+  { text: "Feature ledger", link: '/reference/feature-ledger' },
 ]
 
 const developingItems = [
@@ -88,6 +89,16 @@ const startItems = [{
     { text: "How to read these docs", link: '/how-to-read' },
     { text: "Glossary", link: '/glossary' },
     { text: "Roadmap", link: '/roadmap' },
+    { text: "Open decisions", link: '/open-decisions' },
+  ],
+}]
+
+const guideItems = [{
+  text: 'Using Launchway',
+  items: [
+    { text: "Using pipelines", link: '/guide/pipelines' },
+    { text: "Using Git hosting", link: '/guide/git-hosting' },
+    { text: "Using the shared library", link: '/guide/library' },
   ],
 }]
 
@@ -180,6 +191,7 @@ export default defineConfig({
       { text: 'Architecture', link: '/architecture/' },
       { text: 'Internals', link: '/internals/' },
       { text: 'Reference', link: '/reference/' },
+      { text: 'Guides', link: '/guide/pipelines' },
       { text: 'Roadmap', link: '/roadmap' },
       { text: 'Glossary', link: '/glossary' },
       { text: 'Security', link: '/contributing/security' },
@@ -217,6 +229,9 @@ export default defineConfig({
             { text: "Storage placement", link: '/concepts/next/storage-placement' },
             { text: "Records", link: '/concepts/next/records' },
             { text: "Identity and access", link: '/concepts/next/identity-and-access' },
+            { text: "Pipelines", link: '/concepts/next/pipelines' },
+            { text: "Git hosting", link: '/concepts/next/git-hosting' },
+            { text: "Shared library and extensions", link: '/concepts/next/library' },
           ] },
         ],
       }],
@@ -267,6 +282,21 @@ export default defineConfig({
           { text: "Web application", collapsed: true, items: [
             { text: "Web application", link: '/architecture/web/' },
             { text: "Web security", link: '/architecture/web/security' },
+          ] },
+          { text: "Pipelines (next)", collapsed: true, items: [
+            { text: "Pipelines", link: '/architecture/pipelines/' },
+            { text: "Pipeline definition", link: '/architecture/pipelines/definition' },
+            { text: "Pipeline execution", link: '/architecture/pipelines/execution' },
+            { text: "Delivery", link: '/architecture/pipelines/delivery' },
+          ] },
+          { text: "Git hosting (next)", collapsed: true, items: [
+            { text: "Git hosting", link: '/architecture/git/' },
+            { text: "Pull requests and review", link: '/architecture/git/review' },
+            { text: "Git access and integration", link: '/architecture/git/access' },
+          ] },
+          { text: "Shared library (next)", collapsed: true, items: [
+            { text: "Shared library", link: '/architecture/library/' },
+            { text: "Extensions", link: '/architecture/library/extensions' },
           ] },
         ],
       }],
@@ -327,6 +357,8 @@ export default defineConfig({
       '/how-to-read': startItems,
       '/glossary': startItems,
       '/roadmap': startItems,
+      '/open-decisions': startItems,
+      '/guide/': guideItems,
     },
     footer: { message: 'Released under AGPL-3.0-only.' },
   },

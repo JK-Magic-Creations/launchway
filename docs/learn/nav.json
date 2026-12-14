@@ -8,6 +8,10 @@
         {
           "slug": "how-to-read",
           "title": "How to read these docs"
+        },
+        {
+          "slug": "open-decisions",
+          "title": "Open decisions"
         }
       ]
     },
@@ -111,6 +115,18 @@
         {
           "slug": "concepts/next/identity-and-access",
           "title": "Identity and access"
+        },
+        {
+          "slug": "concepts/next/pipelines",
+          "title": "Pipelines"
+        },
+        {
+          "slug": "concepts/next/git-hosting",
+          "title": "Git hosting"
+        },
+        {
+          "slug": "concepts/next/library",
+          "title": "Shared library and extensions"
         },
         {
           "slug": "concepts/your-pipeline-is-yours",
@@ -218,6 +234,61 @@
         {
           "slug": "architecture/web/security",
           "title": "Web security"
+        },
+        {
+          "slug": "architecture/pipelines/index",
+          "title": "Pipelines"
+        },
+        {
+          "slug": "architecture/pipelines/definition",
+          "title": "Pipeline definition"
+        },
+        {
+          "slug": "architecture/pipelines/execution",
+          "title": "Pipeline execution"
+        },
+        {
+          "slug": "architecture/pipelines/delivery",
+          "title": "Delivery"
+        },
+        {
+          "slug": "architecture/git/index",
+          "title": "Git hosting"
+        },
+        {
+          "slug": "architecture/git/review",
+          "title": "Pull requests and review"
+        },
+        {
+          "slug": "architecture/git/access",
+          "title": "Git access and integration"
+        },
+        {
+          "slug": "architecture/library/index",
+          "title": "Shared library"
+        },
+        {
+          "slug": "architecture/library/extensions",
+          "title": "Extensions"
+        }
+      ]
+    },
+    {
+      "id": "guides",
+      "title": "Using Launchway",
+      "blurb": "What a person will do with pipelines, Git hosting and the shared library.",
+      "items": [
+        {
+          "slug": "guide/pipelines",
+          "title": "Using pipelines"
+        },
+        {
+          "slug": "guide/git-hosting",
+          "title": "Using Git hosting"
+        },
+        {
+          "slug": "guide/library",
+          "title": "Using the shared library"
         }
       ]
     },
@@ -392,6 +463,10 @@
         {
           "slug": "reference/expressions",
           "title": "Expressions reference"
+        },
+        {
+          "slug": "reference/feature-ledger",
+          "title": "Feature ledger"
         }
       ]
     },

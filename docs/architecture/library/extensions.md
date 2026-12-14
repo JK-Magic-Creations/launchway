@@ -11,7 +11,7 @@ question: "In which ways can a developer extend the platform, and what is never 
 
 Nothing on this page is built except where a row says so. It is the specification that extension points are written against. Every invariant on it is planned, and a name in a code span is a planned spelling unless it names a built part.
 
-**Up:** [Shared library](index.md) · [Modules](../../concepts/next/modules.md)  
+**Up:** [Shared library](index.md) · [Modules](../../concepts/modules.md)  
 **Down:** [Add an API operation](../../development/add-an-api-operation.md)
 
 ## Problem and scope
@@ -28,7 +28,7 @@ A platform that cannot be extended forces forks; a platform that runs whatever i
 | Id | Property | Will be held by | Test that must fail it | Status |
 |---|---|---|---|---|
 | EXT-1 | Nothing is downloaded at run time to extend the platform; every extension's code was pulled in, scanned, approved and stored before it runs. | Intake; no fetch path in the server or Station. | Start an extension with outside network refused. | Planned |
-| EXT-2 | A compiled module attaches through the module interface only and depends on the kernel only. | The import rules of this project (see [layers](../../development/layers.md)). | A module that imports another module fails the build. | Building |
+| EXT-2 | A compiled module attaches through the module interface only and depends on the kernel only. | The manifest and the import rules of this project (see [layers](../../development/layers.md)). | A module that imports another module fails the build. | Built |
 | EXT-3 | An out-of-process extension runs as its own principal with declared permissions and talks to the platform only through the API. | Extension principals in `kernel/access`. | An extension calls an operation outside its permissions. | Planned |
 | EXT-4 | No extension code runs in the browser and no page embeds another origin's frame; widgets are data the web application renders. | Widget schema; the web application's content policy. | A widget definition with script is refused. | Planned |
 | EXT-5 | Every outbound destination of webhooks and extensions is visible to the Organization and switched on by it. | Destination list per Organization. | A hook to an unlisted destination is refused. | Planned |
@@ -39,7 +39,7 @@ A platform that cannot be extended forces forks; a platform that runs whatever i
 
 | Component | Path | Responsibility | Status |
 |---|---|---|---|
-| Module interface | `kernel/module`, `kernel/api` | Migrations, contract fragments, handlers; later record kinds, cards, docs. | Migrations exist; the contract fragment is in development. |
+| Module interface | see [Modules](../../concepts/modules.md) | The manifest and the unit of work. | Built; see [the unit of work](../../internals/modules/unit-of-work.md). |
 | Extension host | `modules/extensions` | Registers out-of-process extensions, their principals and permissions. | Planned |
 | Webhooks | `modules/hooks` | Signed outbound events. | Planned |
 | MCP server | `cmd/server` | Every contract operation as an MCP tool. | Planned |
@@ -67,7 +67,7 @@ flowchart LR
 
 ### Compiled modules
 
-A product feature is a module in `modules/<name>` built with the platform (see [modules](../../concepts/next/modules.md)). It contributes migrations, contract fragments and handlers, and later record kinds, interface cards and documentation pages, through one interface. A module can be turned on and off per installation; pipelines and Git hosting are never off.
+A product feature is a module in `modules/<name>` built with the platform. It declares what it adds in one manifest and changes data through a unit of work, as [Modules](../../concepts/modules.md) describes; later record kinds, interface cards and documentation pages attach the same way. A module can be turned on and off per installation; pipelines and Git hosting are never off.
 
 ### Out-of-process extensions
 

@@ -46,8 +46,11 @@ Each part of the platform has one Concepts page: what the part is for, its model
 | [Storage placement](next/storage-placement.md) | Next | One interface for stored bytes, with a placement chosen per Organization. |
 | [Records](next/records.md) | Next | One record store seen as a dependency graph, an inventory and a change ledger. |
 | [Identity and access](next/identity-and-access.md) | Next | People, Stations and automated agents under one permission system. |
+| [Pipelines](next/pipelines.md) | Next | Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches. |
+| [Git hosting](next/git-hosting.md) | Next | Built-in repositories and pull requests, or a connection to an outside Git host. |
+| [Shared library and extensions](next/library.md) | Next | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 
-Two further parts are named and have no page of their own: **pipelines and Flights**, and **delivery** (Launches and Clearances). The [product model](product-model.md#delivery) defines their terms, and nothing of either is built.
+Pipelines, Git hosting and the shared library are specified for the code to be written against, and nothing of them is built. What the rebuild keeps from the original Launchway is listed on the [feature ledger](../reference/feature-ledger.md); undecided questions are on [open decisions](../open-decisions.md).
 
 ## Your pipeline
 

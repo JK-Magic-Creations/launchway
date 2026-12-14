@@ -67,6 +67,12 @@ An approval the platform requires before something proceeds: a Flight step, a La
 
 See [Product model](concepts/product-model.md)
 
+### Connection
+
+The object that links an Organization to an outside system, such as an outside Git host; the outside system stays the source of truth. Next: not built.
+
+See [Git access and integration](architecture/git/access.md#connecting-outside-hosts)
+
 ### Contract
 
 The OpenAPI 3.1 document built from the core and the module fragments (`api/openapi.yaml`); the server is checked against it.
@@ -78,6 +84,12 @@ See [API framework](architecture/api/index.md)
 The one function through which code reaches Organization rows: `tenancy.InOrg`. The API framework calls it in one place, `kernel/api/internal/door`, for a request.
 
 See [The wall](architecture/tenancy/wall.md)
+
+### Environment
+
+A named target of a [Launch](#launch) with its own services, lock, windows, checks and history. Next: not built.
+
+See [Delivery](architecture/pipelines/delivery.md#environments)
 
 ### Fence
 
@@ -109,6 +121,12 @@ A link an operator issues for an Organization's first Owner: it works once, for 
 
 See [People and Organization operations](architecture/access/people.md)
 
+### Lane
+
+A named group of Flights of which at most one runs at a time; a newcomer waits, replaces the holder or is skipped. Next: not built.
+
+See [Pipelines](architecture/pipelines/index.md#lanes-and-queues)
+
 ### Launch
 
 A deployment of a built version to an environment. Named in the web application; no server code exists for it.
@@ -120,6 +138,12 @@ See [Product model](concepts/product-model.md)
 The time until which a claimed job belongs to its claimant (`lease_expires_at`), renewed every third of `Config.Lease`.
 
 See [Leases and fencing](architecture/jobs/leases-and-fencing.md)
+
+### Library
+
+A Git repository that holds steps, shared libraries and templates as one unit; a Git tag publishes an immutable, checked and tested version that the platform stores. Next: not built.
+
+See [Shared library](architecture/library/index.md)
 
 ### Manifest
 
@@ -235,6 +259,12 @@ Next. The program that runs on the customer's side and connects outbound only. S
 
 See [Stations](concepts/next/stations.md)
 
+### Step
+
+A unit of a [pipeline](#pipeline): a container image plus the commands run in it, or a step of another kind such as a Clearance or a Launch. Next: not built.
+
+See [Pipeline definition](architecture/pipelines/definition.md#steps)
+
 ### Stream
 
 An API operation that holds a server-sent-events session with declared heartbeat, idle, re-check and buffer limits.
@@ -252,6 +282,12 @@ See [Expression language](architecture/expressions.md)
 The batched deletion of the rows of an Organization in state `deleting`, table by table, with its own row moved to `deleted` last.
 
 See [Organization lifecycle](architecture/tenancy/lifecycle.md)
+
+### Template
+
+A reusable part of a pipeline, published in a [library](#library), with typed inputs and outputs and tests beside it. Next: not built.
+
+See [Shared library](architecture/library/index.md#templates-as-contracts)
 
 ### Unit of work
 
