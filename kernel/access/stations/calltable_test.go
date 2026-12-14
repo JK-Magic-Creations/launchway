@@ -2,7 +2,7 @@ package stations_test
 
 // The call table of the wall suite for the queue of station items, kept by hand in a test file as tools/walltable writes it for a module's
 // queries: the queries are in a package internal to this part, so a generated table package would sit beside them in code that
-// ships. TestTheStationCallTablesNameEveryQuery fails when a query is added and not to the table.
+// ships. TestTheCallTableNamesEveryQuery fails when a query is added and not to the table.
 
 import (
 	"context"

@@ -116,8 +116,20 @@ var (
 	ErrOutcome = errors.New("stations: the outcome is not valid")
 )
 
-// KindItemFinished is the kind of the entry a Station's finish of an item records.
-const KindItemFinished entry.Kind = "access.station_item.finished"
+// The kinds of the entries the queue records. Every change to an item is recorded except a claim (with the expiry and the loss
+// it finds), a renewal and the time a Station was seen: those are the kernel's bookkeeping (work.KernelBookkeeping).
+const (
+	// KindItemQueued: an item was queued.
+	KindItemQueued entry.Kind = "access.station_item.queued"
+	// KindItemFinished: a Station finished an item it held.
+	KindItemFinished entry.Kind = "access.station_item.finished"
+	// KindItemReleased: a Station handed back an item it held.
+	KindItemReleased entry.Kind = "access.station_item.released"
+	// KindItemsReleased: the items a Station held were made claimable, as its revocation does.
+	KindItemsReleased entry.Kind = "access.station_items.released"
+	// KindItemsSwept: finished items past their retention were removed.
+	KindItemsSwept entry.Kind = "access.station_items.swept"
+)
 
 // LedgerKinds are the kinds the queue records.
 func LedgerKinds() []entry.Spec {
@@ -127,6 +139,21 @@ func LedgerKinds() []entry.Spec {
 			{Name: "item", Type: entry.FieldUUID}, {Name: "item_kind", Type: entry.FieldString, Max: 64}, {Name: "item_subject", Type: entry.FieldUUID},
 			{Name: "result", Type: entry.FieldString, Max: 16}, {Name: "result_code", Type: entry.FieldString, Max: 64}, {Name: "fence", Type: entry.FieldInt},
 		},
+	}, {
+		Kind: KindItemQueued, Explain: "An item was queued for a pool, for the Stations whose labels cover its own.",
+		Fields: []entry.Field{
+			{Name: "item", Type: entry.FieldUUID}, {Name: "pool", Type: entry.FieldUUID}, {Name: "item_kind", Type: entry.FieldString, Max: 64},
+			{Name: "item_subject", Type: entry.FieldUUID}, {Name: "labels", Type: entry.FieldInt},
+		},
+	}, {
+		Kind: KindItemReleased, Explain: "A Station handed back an item it held: it is queued again at once, its claim not counted.",
+		Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "fence", Type: entry.FieldInt}},
+	}, {
+		Kind: KindItemsReleased, Explain: "The items a Station held were made claimable at once, as its revocation does; the next claim of each raises its fence.",
+		Fields: []entry.Field{{Name: "station", Type: entry.FieldUUID}, {Name: "items", Type: entry.FieldInt}},
+	}, {
+		Kind: KindItemsSwept, Explain: "Finished items past their retention were removed.",
+		Fields: []entry.Field{{Name: "items", Type: entry.FieldInt}},
 	}}
 }
 
@@ -199,6 +226,11 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	if err = itemdb.New(tx).EnqueueItem(ctx, itemdb.EnqueueItemParams{
 		OrgID: org, ID: id, PoolID: it.Pool, Topic: it.Kind, Subject: it.Subject, Labels: labels, Now: q.clock.Now(), MaxAttempts: clamp32(attempts),
 	}); err != nil {
+		return uuid.Nil, err
+	}
+	if err = q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemQueued, Target: entry.Ref{Kind: "station_item", ID: id}, Facts: map[string]any{
+		"item": id, "pool": it.Pool, "item_kind": it.Kind, "item_subject": it.Subject, "labels": int64(len(labels)),
+	}}); err != nil {
 		return uuid.Nil, err
 	}
 	if q.wake != nil {
@@ -319,13 +351,17 @@ func (q *Queue) Release(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	if n == 0 {
 		return ErrFence
 	}
-	return nil
+	return q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemReleased, Target: entry.Ref{Kind: "station_item", ID: item}, Facts: map[string]any{"item": item, "fence": fence}})
 }
 
 // ReleaseStation makes every item the Station holds claimable now, as its revocation does. Each claim counts; the next claim raises
 // the fence, so the Station's later writes are refused.
 func (q *Queue) ReleaseStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID) (int64, error) {
-	return itemdb.New(tx).ReleaseStationItems(ctx, itemdb.ReleaseStationItemsParams{OrgID: scope.Organization().ID(), StationID: &station, Now: q.clock.Now()})
+	n, err := itemdb.New(tx).ReleaseStationItems(ctx, itemdb.ReleaseStationItemsParams{OrgID: scope.Organization().ID(), StationID: &station, Now: q.clock.Now()})
+	if err != nil || n == 0 {
+		return n, err
+	}
+	return n, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsReleased, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"station": station, "items": n}})
 }
 
 // State is an item as the code that queued it reads it.
@@ -362,9 +398,13 @@ func (*Queue) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, item 
 
 // Sweep removes a batch of the Organization's items that finished longer than Retention ago and says how many it removed.
 func (q *Queue) Sweep(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (int64, error) {
-	return itemdb.New(tx).SweepFinished(ctx, itemdb.SweepFinishedParams{
+	n, err := itemdb.New(tx).SweepFinished(ctx, itemdb.SweepFinishedParams{
 		OrgID: scope.Organization().ID(), Before: ptr(q.clock.Now().Add(-q.limits.Retention)), Batch: clamp32(q.limits.SweepBatch),
 	})
+	if err != nil || n == 0 {
+		return n, err
+	}
+	return n, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsSwept, Target: entry.Ref{Kind: "organization", ID: scope.Organization().ID()}, Facts: map[string]any{"items": n}})
 }
 
 // Seen notes that the Station was seen now, writing at most once each SeenEvery.

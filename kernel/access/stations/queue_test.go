@@ -122,7 +122,7 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 }
 
 // The call tables are kept by hand in a test file; this test fails when a query is added to a package and left out of its table.
-func TestTheStationCallTablesNameEveryQuery(t *testing.T) {
+func TestTheCallTableNamesEveryQuery(t *testing.T) {
 	for dir, table := range map[string][]string{"internal/itemdb": names(itemCalls().Calls), "../internal/stationdb": names(stationCalls().Calls)} {
 		methods := queryMethods(t, dir)
 		slices.Sort(table)
@@ -336,7 +336,7 @@ func TestTheQueueReleasesAStationsItemsFinishesAndSweeps(t *testing.T) {
 		_, err := f.q.Finish(ctx, tx, f.scope, other, item, got[0].Fence, stations.OutcomeFailed, "exit.1")
 		return err
 	})
-	if len(f.rec.entries) != 1 || f.rec.entries[0].Kind != stations.KindItemFinished {
+	if n := len(f.rec.entries); n != 3 || f.rec.entries[n-1].Kind != stations.KindItemFinished {
 		t.Fatalf("entries %+v", f.rec.entries)
 	}
 	for name, c := range map[string]struct {
@@ -471,4 +471,67 @@ func TestAWaitEndsEmptyAfterItsTimeOrWhenItsCallerLeaves(t *testing.T) {
 	if _, err := w.Wait(t.Context(), stations.Want{}, 0, f.claimFor(f.q, st)); !errors.Is(err, stations.ErrWaiting) {
 		t.Fatalf("a wait for nobody: %v", err)
 	}
+}
+
+// Every change to an item is recorded in the Organization's ledger in its transaction, except the three the kernel keeps as
+// bookkeeping because each Station makes them all the time: a claim (with the expiry and the loss it finds), a renewal, and the
+// time a Station was seen. The queuing, the finish, the hand-back, the release of a revoked Station's items and the sweep of
+// finished items each write their entry.
+func TestOnlyClaimsRenewalsAndTheTimeSeenGoUnrecorded(t *testing.T) {
+	f := newFixture(t)
+	st := f.station("linux")
+	recorded := func(name string, want entry.Kind, fn func(ctx context.Context, tx tenancy.Tx) error) {
+		t.Helper()
+		before := len(f.rec.entries)
+		f.do(fn)
+		got := f.rec.entries[before:]
+		switch {
+		case want == "" && len(got) != 0:
+			t.Errorf("%s recorded %+v, and is bookkeeping", name, got)
+		case want != "" && (len(got) != 1 || got[0].Kind != want):
+			t.Errorf("%s recorded %+v, want one entry %s", name, got, want)
+		}
+	}
+	var item uuid.UUID
+	var fence int64
+	recorded("a queuing", stations.KindItemQueued, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		item, err = f.q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New()})
+		return err
+	})
+	claim := func(ctx context.Context, tx tenancy.Tx) error {
+		got, err := f.q.Claim(ctx, tx, f.scope, st, 1)
+		if len(got) == 1 {
+			fence = got[0].Fence
+		}
+		return err
+	}
+	recorded("a claim", "", claim)
+	recorded("a renewal", "", func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.q.Renew(ctx, tx, f.scope, st, item, fence)
+		return err
+	})
+	recorded("the time seen", "", func(ctx context.Context, tx tenancy.Tx) error { return f.q.Seen(ctx, tx, f.scope, st) })
+	recorded("a hand-back", stations.KindItemReleased, func(ctx context.Context, tx tenancy.Tx) error {
+		return f.q.Release(ctx, tx, f.scope, st, item, fence)
+	})
+	recorded("a claim after the hand-back", "", claim)
+	recorded("the release of a revoked Station's items", stations.KindItemsReleased, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.q.ReleaseStation(ctx, tx, f.scope, st)
+		return err
+	})
+	recorded("the claim again", "", claim)
+	recorded("a finish", stations.KindItemFinished, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.q.Finish(ctx, tx, f.scope, st, item, fence, stations.OutcomeSucceeded, "ok")
+		return err
+	})
+	f.clk.Advance(stations.Defaults().Retention + time.Hour)
+	recorded("a sweep", stations.KindItemsSwept, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.q.Sweep(ctx, tx, f.scope)
+		return err
+	})
+	recorded("a sweep with nothing to remove", "", func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.q.Sweep(ctx, tx, f.scope)
+		return err
+	})
 }
