@@ -1,0 +1,184 @@
+---
+title: "Git access and integration"
+level: architecture
+status: next
+question: "How do people, machines and outside hosts reach repositories, and how are files browsed, searched, mirrored and imported?"
+---
+
+# Git access and integration
+
+**Question.** How do people, machines and outside hosts reach repositories, and how are files browsed, searched, mirrored and imported?
+
+Nothing on this page is built. It is the specification that the transport, credential, webhook, mirror, connection and browsing parts are written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+
+**Up:** [Git hosting](index.md)  
+**Down:** [Pull requests and review](review.md) · [Identity and access](../../concepts/next/identity-and-access.md)
+
+## Problem and scope
+
+A repository is reached by Git clients, by machines with narrow credentials, by pipelines, by agents, and by other systems through webhooks and mirrors. An Organization may also keep its code on an outside Git host and still get the platform's features through a connection, with the outside host remaining the source of truth.
+
+In scope: clone protocols, keys and tokens, service accounts and agents, webhooks, mirroring, connecting outside hosts, large files and locking, browsing and rendering, search, import and export, secret scanning at push, and the question of a compatible API.
+
+| Who | What they get |
+|---|---|
+| One developer | HTTPS clone with a credential helper and browser sign-in from the command line, an SSH key, a token for a script; or a connection to the Git host they already use. |
+| An enterprise | SSH certificates from their own authority, repository-limited and expiring tokens, service accounts, agent identities that narrow a person's rights, push and pull mirrors, audited reads, and an indexed search across the Organization filtered by permission. |
+
+## Invariants
+
+| Id | Property | Will be held by | Test that must fail it | Status |
+|---|---|---|---|---|
+| GIT-41 | Every credential that reaches Git has an expiry, a scope and an owner, is shown once at creation, and is recorded when used. | Credential types require all three. | Create a token without expiry. | Planned |
+| GIT-42 | A Flight's clone token is read-only, valid for one repository and one Flight, and expires with it. | Minted per attempt; see STN-10. | Use the token after the Flight or on another repository. | Planned |
+| GIT-43 | A webhook delivery is always signed with the hook's secret; a delivery whose secret cannot be read is not sent and is recorded as failed. | Signing before send. | Break the secret; nothing unsigned leaves. | Planned |
+| GIT-44 | A mirror's or connection's credential is a reference resolved where it is used; the platform stores no value. | Reference types. | Search stores for the value. | Planned |
+| GIT-45 | An action on an outside host through a connection never exceeds what the person behind it may do on that host, and is attributed to that person. | The connection acts as its identity with the person recorded; outside permission checked. | A person without write access on the outside host asks for a write-back. | Planned |
+| GIT-46 | Search results are filtered by read permission when the query runs; a repository the person cannot read contributes nothing, not even a count. | Permission filter in the query. | Search a term that exists only in an unreadable repository. | Planned |
+| GIT-47 | A locked large file can be pushed only by the lock holder; a lock can be broken only by a person with the right, and the break is recorded. | Lock rows checked in the policy stage. | Another person pushes a locked path. | Planned |
+| GIT-48 | Every read of repository content over Git and the API is recorded in the ledger with a retention the Organization chooses. | Read entries. | Clone and check the entry. | Planned |
+| GIT-49 | An outside address the server must contact (for a pull mirror on a hosted installation) passes the egress guard: loopback, link-local, metadata and private ranges are refused unless allowed, checked again after name resolution. | Egress guard. | A mirror of a loopback address is refused. | Planned |
+
+## Components
+
+| Component | Planned path | Responsibility |
+|---|---|---|
+| Transport | `modules/git/transport` | HTTPS and SSH, protocol version 2, partial clone, shallow fetch, archive. |
+| Credentials | `kernel/access` | Keys, tokens, certificates, service accounts, agents. |
+| Webhooks | `modules/git/hooks` | Repository and owner hooks, delivery, redelivery. |
+| Mirrors | `modules/git/mirror` | Pull and push mirrors. |
+| Git connection | `modules/gitconnect` | Outside hosts as connections. |
+| Large files | `modules/git/lfs` | The large-file protocol and locks, bytes in blob storage. |
+| Browse and search | `modules/git/browse`, `modules/git/search` | Tree, file, blame, history, compare, rendering, indexed search. |
+
+```mermaid
+%% alt: A connection to an outside host receives its webhooks through the server, while every call to the host, including write-back, goes through a Station.
+sequenceDiagram
+  participant H as outside Git host
+  participant S as server
+  participant T as Station
+  H->>S: webhook: push to main
+  S->>S: record event, plan from definition
+  S->>T: task: read definition at commit
+  T->>H: fetch file with resolved credential
+  T-->>S: definition bytes
+  S->>T: Flight steps
+  T->>H: commit status and comment
+```
+
+*Figure: the outside host stays the source of truth, and only the Station, holding the credential, calls it.*
+
+## Mechanism
+
+### Clone protocols
+
+Smart HTTP and SSH. Protocol version 2, partial clone, shallow fetch, deepen and unshallow, archive download (tar and zip, size bounded, recorded). The SSH server runs only the Git services, with no shell, terminal, agent or forwarding, modern algorithms only, connection and failure limits and a ban after repeated failures. The SSH host keys and their fingerprints are shown on a page. The clone address is an [open decision](../../open-decisions.md); old addresses keep working after a rename (GIT-11).
+
+### Keys and tokens
+
+| Credential | Scope |
+|---|---|
+| Personal SSH key | A person; optional expiry; last use shown. Weak key types refused. |
+| Deploy key | One repository; read-only unless push is allowed. |
+| SSH certificate | Issued by the Organization's trusted authority; principals map to people. |
+| Personal token | Mandatory expiry, a role ceiling, Project patterns, a repository list (read or write), allowed source address ranges; created only from a browser session; shown once. |
+| Repository credential | Minted by a repository administrator for one repository, read or write. |
+| Flight clone token | GIT-42. |
+| Launch write-back credential | The Launch's branch or a work branch; judged by every rule (GIT-6). |
+| Agent credential | An agent identity narrowing a person's rights. |
+
+Administrators list and revoke every token. A credential helper and browser sign-in let the command line obtain short-lived tokens. A page lists who can reach a repository: people with roles, deploy keys, tokens, mirrors.
+
+### Service accounts and agents
+
+A service account is a non-person principal with its own tokens, created, disabled and deleted with them. An agent is a principal acting for a person with narrower rights, per-agent limits and quotas, and every commit, comment and pull request it makes is marked (GIT-30). See [identity and access](../../concepts/next/identity-and-access.md).
+
+### Webhooks
+
+Repository and owner hooks have a name, address, secret (shown once), events and an active flag. Events: push, branch and tag create and delete, repository, pull request (opened, edited, synchronized with the forced flag, closed, reopened, merged, ready, back to draft, review requested, auto-merge on and off), review, work item, release, check status, fork, and ping; pull-request events carry the changed file list. Deliveries are signed (GIT-43) with SHA-256, retried with backoff, disabled after repeated failures with the reason shown, and kept for redelivery and inspection. Chat-format deliveries are available.
+
+### Mirroring
+
+A pull mirror keeps a repository equal to an outside one and refuses pushes (GIT-13); stopping the mirror makes it a normal repository after a final sync. Push mirrors copy every push outward. Each has an interval, backoff, prune, lag and "fallen behind" state, sync now, pause, resume and remove. Releases may be published to a mirror's host. Credentials are references (GIT-44). A page lists every mirror.
+
+### Connecting outside hosts
+
+A **connection** is one object that links an Organization to an outside Git host. The outside host stays the source of truth; the platform indexes and caches. Through a connection the platform receives webhooks (with set-up and re-keying), starts Flights, and writes commit statuses, pull-request comments and releases back, all through a Station (PIPE-16) and never beyond the person's rights (GIT-45). A capability matrix shows what each kind of host supports and states limits when the connection is set up. A poll is the fallback when no webhook arrives. Every major hosted and self-managed Git product, and plain Git over HTTPS or SSH, can be connected. Pipelines name the capability, never the product.
+
+### Large files and locking
+
+The large-file protocol (batch, objects, locks) stores bytes in blob storage under the Organization's quota, with no size cap as a code constant. Locks follow GIT-47, and the browser shows lock holders.
+
+### Browsing and rendering
+
+A tree view with last commit per entry; a ref switcher that finds branches, tags and commits; a file view with line ranges, jump to line, permalink, raw, blame and history; history with filters by author, time and path, and no fixed cap; a commit page with signature, Flights and diff; unified and split diffs with patch download; compare with commit subjects and a button to open a pull request; blame with ignored revisions. Rendering covers Markdown with diagrams and math, tables, CSV, PDF and notebooks, with rendered differences, never by building raw HTML from content. A web editor edits, uploads and deletes files and commits to the branch or to a new branch with a pull request, with a check that the file did not change meanwhile; a multi-file editor with live preview. Keyboard shortcuts can be turned off.
+
+### Search
+
+An index across every repository and branch of an Organization, with text and regular expressions, filters by path, language and repository, and definitions and references; results filtered by permission (GIT-46). The top bar and command palette find Projects, repositories, folders, Flights, pull requests, people and documentation by name.
+
+### Import and export
+
+Bulk import from another host or plain Git, with a dry-run preview, a mirror option and verification of every ref. Issues, pull requests, comments, labels, milestones and releases are imported as live objects, and review threads are kept. A repository, with its review history, can be exported in a documented format, and a restore drill proves an export restores.
+
+### Secret scanning at push
+
+New objects are scanned in quarantine before refs commit (GIT-12). A refused push names the file, line and kind of secret, and the person can bypass with a recorded reason or follow a purge flow.
+
+### API compatibility
+
+The original offered part of another host's API so existing tools kept working. Whether the rebuild offers any compatible API is an [open decision](../../open-decisions.md); the recommendation is to drop it and keep old addresses redirecting.
+
+## Data model
+
+```mermaid
+%% alt: Credentials, hooks, mirrors, connections and locks each belong to an Organization and point at repositories; all tables are walled.
+erDiagram
+  REPOSITORIES ||--o{ WEBHOOKS : "deliveries"
+  REPOSITORIES ||--o{ MIRRORS : "pull or push"
+  REPOSITORIES ||--o{ LFS_LOCKS : "one holder per path"
+  CONNECTIONS ||--o{ CONNECTED_REPOSITORIES : "outside host"
+  PRINCIPALS ||--o{ CREDENTIALS : "expiring"
+```
+
+*Figure: an outside repository is a row that points at its host through a connection; the platform keeps an index and a cache of it, never the authority.*
+
+| Planned table | Notes |
+|---|---|
+| `git.webhooks`, `git.webhook_deliveries` | Secret sealed; deliveries kept for a visible count. |
+| `git.mirrors` | Direction, interval, credential reference, lag. |
+| `git.lfs_objects`, `git.lfs_locks` | Bytes are blob objects. |
+| `gitconnect.connections`, `gitconnect.repositories` | Host kind, capability set, credential reference. |
+
+## Failure modes
+
+| Situation | What happens |
+|---|---|
+| Outside host unreachable | The poll backs off; write-back is retried; Flights show the reason. |
+| Webhook endpoint failing | Retries with backoff, then the hook is disabled with the reason (recorded). |
+| Mirror behind | Shown as fallen behind with the last error. |
+
+## Limits
+
+| Limit | Planned default |
+|---|---|
+| Token lifetime | 90 days default, 365 maximum, visible settings |
+| Failed credentials per source | 20 a minute |
+| Webhook attempts | 5 |
+| Mirror interval | 60 seconds to 30 days |
+| Archive size | 512 MiB |
+
+## Trade-offs
+
+| Decision | Rejected | Why | Cost accepted |
+|---|---|---|---|
+| Outside hosts stay the source of truth. | Importing everything into the platform. | Hosting with the platform is a choice, not a requirement. | Features on an outside repository depend on that host's API. |
+| Every call to an outside host through a Station. | Server-side calls. | The server never reaches the customer's systems. | A connection needs a Station. |
+
+## Verification
+
+Not built. Planned tests per invariant, a search permission test across two people, and a webhook signature test against a receiver that verifies.
+
+## Known limits
+
+Wiki pages, static pages with previews per pull request, discussions and snippets are listed in the [feature ledger](../../reference/feature-ledger.md) as planned without a design on this page.

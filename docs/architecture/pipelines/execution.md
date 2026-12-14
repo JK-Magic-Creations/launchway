@@ -1,0 +1,240 @@
+---
+title: "Pipeline execution"
+level: architecture
+status: next
+question: "How does a Station claim a step, run it, and send back logs, files and results without exposing a secret?"
+---
+
+# Pipeline execution
+
+**Question.** How does a Station claim a step, run it, and send back logs, files and results without exposing a secret?
+
+Nothing on this page is built. It is the specification that the Station and the Stations module are written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+
+**Up:** [Pipelines](index.md) · [Stations](../../concepts/next/stations.md)  
+**Down:** [Leases and fencing](../jobs/leases-and-fencing.md) · [Streams](../api/streams.md) · [Blob storage](../blob/index.md)
+
+## Problem and scope
+
+A **Station** is the program on the customer's side that connects outbound only. It is the only part that touches the customer's systems: their Git hosts, registries, clusters and secret stores. It must claim work from a server it can only call, run steps for hours, survive the loss of the server or of itself, and keep secret values on the customer's side. Capacity is added by adding Stations.
+
+In scope: the Station protocol, enrollment and identity, claiming, step execution, checkout, the workspace, images, services, logs, artifacts, caches, secrets, isolation and egress, capacity, and local runs. Out of scope: what is planned ([Pipelines](index.md)) and the deployment Station's Launch work ([Delivery](delivery.md#launches)).
+
+| Who | What they do |
+|---|---|
+| One developer | Runs one command with a one-time join code; the Station uses a Kubernetes namespace or the local container engine, a Kubernetes Secret as its secret store, and accepts every repository of the Organization. |
+| An enterprise | Runs pools of Stations per team or network zone, scaled by the queue, with accept rules, connected secret managers, egress allow-lists and quotas. |
+
+## Invariants
+
+| Id | Property | Will be held by | Test that must fail it | Status |
+|---|---|---|---|---|
+| STN-1 | A Station opens every connection. The server never connects to a Station. | The protocol has only Station-initiated requests and one Station-initiated stream. | A server with no route to the Station still serves it. | Planned |
+| STN-2 | Every Station request is signed with the Station's enrolled key over a server nonce and accepted once. A revoked Station's next request is refused on every server. | Station principal in `kernel/access`; revocation read per request. | Replay a signed request; revoke and call from another server. | Planned |
+| STN-3 | A Station is offered only steps of classes (pool and labels) it advertised and its accept rules allow, and it checks the accept rules again before it clones, resolves a secret or starts a container. | Class match on claim; accept rules on the Station. | A step outside the rules is refused before any side effect. | Planned |
+| STN-4 | A claim holds a lease renewed by the Station. After it expires another Station may claim the step, and every write of the old holder is refused by the fence. | Remote claim in `kernel/jobs`; PIPE-6. | Pause a Station past its lease; its finish is refused. | Planned |
+| STN-5 | A secret value is resolved on the Station from a reference at the moment of use, and is never written to the server, a log, a ledger entry, an artifact, a cache key, an API answer or the database. | The reference type has no value field; the Station has no operation that sends a value. | Search every store and answer after a Flight that used a known value; it is absent. | Planned |
+| STN-6 | Every byte a step sends (log line, output, report, result, error) passes the masker of the values resolved for it first. | The masker wraps every outgoing stream and the result. | A step that prints its secret, also split across lines, shows only the mask. | Planned |
+| STN-7 | An image reference is resolved to a digest when the step starts, and the digest is recorded on the attempt. A re-run uses the recorded digest. | Resolution before the container starts. | Move a tag between two Flights; the re-run runs the first digest. | Planned |
+| STN-8 | A step attempt has one log object, written in parts while the step runs, readable before it is committed, committed once at the end. | Growing log objects in `kernel/blob`. | Read a running step's log; commit; count one object and one entry. | Planned |
+| STN-9 | A Station that cannot reach the server keeps the step running, spools logs and the result to disk, and delivers them in order when it can. Every write is idempotent, so nothing is stored twice. | Offsets on log parts; idempotent finish. | Cut the network for a minute mid-step; the stored log is complete and has no duplicate. | Planned |
+| STN-10 | A run-only credential (a clone token for a hosted repository, a registry credential) is given to the step that needs it, is usable only for that repository or registry, and expires with the Flight. | Credentials minted per attempt; mounted into one container. | A later step of the same Flight, and a later Flight, cannot use it. | Planned |
+| STN-11 | A cache written by a Flight of a change (pull request, fork, draft) is never restored into a Flight of a protected branch. A sensitive cache is read only in its own scope. | Trust scope on every cache entry. | A pull request saves a cache; the main Flight misses it. | Planned |
+| STN-12 | Artifact deduplication never crosses a repository scope or an Organization. | Content lookup by scope ([BLOB-11](../blob/index.md#invariants)). | Same bytes in two repositories are two objects. | Planned |
+| STN-13 | A library version is fetched at most once per Station and once per Flight, from the platform's store, never from its Git repository and never per step. | A content-addressed cache on the Station. | Ten steps using one library cause one download. | Planned |
+| STN-14 | The platform fetches nothing from a third party at run time: library versions, tool images, scanner images and their data come from the platform's store. | Intake: pulled in, scanned, approved, stored. | A Station with outside network refused still runs the native library. | Planned |
+| STN-15 | A restricted Flight (a fork, a first-time contributor, an automation account) gets no secret, no Launch, no cache save and no push until a person grants "run with secrets", which is recorded. | Restriction flag on the Flight; Station refuses secret resolution for it. | A fork pull request's step with a secret is skipped as `restricted`. | Planned |
+| STN-16 | A Flight's steps run on the Station that holds its workspace. Another Station takes over only after the holder is gone, and the step is told that earlier files are gone. | Workspace lease on the Flight. | Kill the holder; the next step runs elsewhere with a takeover notice. | Planned |
+| STN-17 | A step lost with its Station is queued again at most the visible number of times, counted apart from `retry`. | Loss budget on the attempt. | Lose a Station repeatedly; the step fails with cause `infrastructure`. | Planned |
+
+## Components
+
+| Component | Planned path | Responsibility |
+|---|---|---|
+| Station program | `cmd/station` | Enrollment, the session, claims, executors, spool, masker, secret resolvers. |
+| Stations module | `modules/stations` | Pools, join codes, Station records, claim operations, warm lists, autoscaling decisions. |
+| Executors | `cmd/station/executor` | Kubernetes pod per step attempt; container engine; host (trusted only). |
+| Secret resolvers | `cmd/station/secrets` | Kubernetes Secret first; connected secret managers next. |
+| Git client | `cmd/station/git` | The only code that runs Git: no shell, no user configuration, no prompts, safe transports only. |
+
+```mermaid
+%% alt: The Station holds a signed session to the server, reads secrets and Git from the customer's side, runs a pod per step, and writes log parts and files to object storage through the server.
+flowchart LR
+  SRV["server: modules/stations"]
+  ST["Station"]
+  SEC["customer secret store"]
+  GIT["customer Git host"]
+  POD["step pod"]
+  OBJ["object storage"]
+  ST -- "signed session, claims, results" --> SRV
+  ST -- "resolve reference at use" --> SEC
+  ST -- "clone with run-only credential" --> GIT
+  ST -- "start, stop, read output" --> POD
+  ST -- "log parts, files (through the server first)" --> OBJ
+```
+
+*Figure: every arrow starts at the Station, so the customer opens no inbound path, and secret values never cross toward the server.*
+
+## Mechanism
+
+### Station protocol
+
+The Station keeps one signed session of the API's stream class ([streams](../api/streams.md)) and makes signed requests. Every request is idempotent by key.
+
+| Operation (planned) | Purpose |
+|---|---|
+| `join` | Exchange a one-time join code and a new public key for a Station identity in a pool. |
+| `session` | The long-lived stream on which the server offers work for the classes the Station advertised and tells it to cancel. |
+| `claim` | Take a step of a class; returns the step, the lease and the fence. |
+| `renew` | Renew every lease the Station holds in one call, only past half of their life. |
+| `start`, `finish` | Mark the attempt running; report the result with the fence. |
+| `log_part` | Write the next part of the attempt's log object at an offset. |
+| `artifact_begin`, `artifact_part`, `artifact_commit`, `artifact_read` | Resumable, checked file transfer. |
+| `cache_lookup`, `cache_begin`, `cache_part`, `cache_commit`, `cache_read`, `cache_discard` | The same for caches. |
+| `definition` | Send a pipeline file read at a commit of an outside repository, for planning. |
+| `warm` | Ask which images and libraries waiting steps will need. |
+| `leave` | Hand back held work and end the identity of a short-lived Station. |
+| `rotate` | Replace the Station's key. |
+
+A server that runs an older version than a Flight needs leaves the Flight to a newer server (PIPE-14). An idle Station writes nothing to the database.
+
+### Enrollment and identity
+
+A join code names a pool, labels, a number of uses, an expiry and whether the Station is short-lived. The Station creates its key pair, keeps the private key readable by itself only, and receives an identity. Requests are signed with a short validity and a server nonce, and the server corrects for clock skew. Keys rotate on a schedule and on request. A step attempt acts as a workload principal whose writes count only under its live lease (PIPE-6).
+
+**Accept rules** on the Station list the Projects, repositories, images (or digests only), executors, environments, event kinds (pull requests, drafts), longest timeout and denied variable names it will take. The Station sends a summary so the server offers nothing it would refuse, and refuses with outcome `refused` anything that slips through.
+
+### Claiming work
+
+A step's class is its pool plus its canonical label set. A claim is one indexed statement over queued steps of one class in the kernel's round of Organizations, so fairness between Organizations holds from the first Station, and twenty thousand queued steps cost the same claim as twenty. Steps of a Flight prefer the Station that holds its workspace (STN-16). Release steps (Launches, rollouts, steps after a Clearance) may be ordered ahead of builds in a pool that says so.
+
+### Step execution
+
+| Executor | Isolation |
+|---|---|
+| Kubernetes, one pod per step attempt (the default) | Restricted pod security: non-root user, no privilege escalation, all capabilities dropped, default seccomp profile; service containers do not mount the step's secret volume; the service account token is mounted only when asked. |
+| Container engine | One container per step, an init process, capabilities dropped, no new privileges, a process limit, tools mounted read-only. |
+| Host | A process group of the Station user; for trusted pipelines only; refuses services, resource requests and custom steps. |
+
+Cancel stops the step (terminate, a grace period, then kill) and reports `canceled`. An out-of-memory kill is detected and reported as such. The Station measures CPU and memory use for automatic sizing. A Station shutting down lets running steps finish within a grace period, then hands the rest back.
+
+### Checkout
+
+Cloning is an ordinary step, named `checkout`, inserted by the planner unless the author removes it (PIPE-26). It is a step of the native library, so it is versioned and tested like any other.
+
+| Option | Default |
+|---|---|
+| Depth | 1 (shallow) for Flights; `0` for full history |
+| Sparse paths | none |
+| Submodules | off; on, or recursive, with safe transports only |
+| Large files | off; on fetches them |
+| Ref | the Flight's commit, detached |
+
+The original cloned in full only; shallow, sparse, submodule and large-file options are added. The credential is the run-only token for a hosted repository (STN-10) or a reference resolved on the Station for an outside host. It is passed to Git for that process only, scoped to the host, never written to the workspace's configuration, and removed from any error text.
+
+### Workspace
+
+A Flight's workspace is carried between its steps (STN-16): on the Station's disk, copied into each step pod and only changed files copied back, with `workspace.exclude` left out. A step with its own `station` gets its own workspace. Resume keeps the workspace for a visible period. Workspaces untouched for a day are removed.
+
+### Images
+
+A step names any image the Organization's image policy allows. The image is resolved to a digest at start (STN-7). Which sources are allowed by default is an [open decision](../../open-decisions.md); the recommendation is a connected registry pinned to a digest from day one, with intake (pull in, scan, approve, store) as the default once the platform's registry exists.
+
+The `image` step kind builds with a container image builder the Station connects to, never inside the step pod: build context from the workspace, multi-platform output, layer cache per trust scope, a bill of materials, provenance written by the Station, signing with a key the step never sees, a scan before push. Pull requests and drafts never push. Pushing to the platform's registry or to a connected registry uses a run-only credential (STN-10). The native library ships supported tool images, and a starter pipeline builds a person's own tool image.
+
+### Services
+
+Service containers run in the step pod (or the container engine's pod) beside the step, started fresh per step, with readiness checks. A step lists the services it needs.
+
+### Logs
+
+Lines from standard output and error are masked whole before they are split, cut at a visible line length, and written as parts of the attempt's log object (STN-8). The first slice writes a part every few seconds and the live view reads stored parts; at scale, parts are larger and a relay between servers carries live lines. The Flight page offers search within a step and across Flights, line permalinks, a warning when a step has printed nothing for five minutes, the structured failure cause and the last lines of a failure.
+
+### Artifacts
+
+A step's `artifacts` are staged, hashed and uploaded with resumable, checked transfers into blob objects of the kind `artifact`, under the Organization's quota and retention. `fetch` places earlier steps' files before a step runs. Keeping a file never changes a step's outcome; failing to fetch one fails the step. HTML report folders are published per Flight and served sandboxed. In the first slice bytes pass through the server; before the scale targets, the Station writes directly to object storage under a key the platform derives.
+
+### Caches
+
+A cache entry is keyed by the author's key, the image identity, the tool versions and the platform. Scopes are the default branch, the ref and the pull request; a Flight reads its own scope then the default, and writes only its own (STN-11). Entries have generations, a maximum age (visible default seven days since last use), a quota with eviction of the least recently used, and never change a step's outcome.
+
+### Secrets
+
+| Part | Design |
+|---|---|
+| Reference | `store`, `key`, `field`. No value field exists in the type. |
+| Store | Configured on the Station: a Kubernetes Secret in its namespace first, connected secret managers next. A store may limit Projects, branches and events; pull requests are refused by a limited store. |
+| Resolution | At the moment of use, retried for a short window when the store is unavailable. |
+| Masking | Every resolved value, in every outgoing byte (STN-6); short values are reported as not maskable. |
+| Cloud identity | A step may exchange a short-lived identity token of its attempt for cloud credentials, with no stored secret. |
+
+The original sent credential values from the server to the Station; the rebuild never does (STN-5).
+
+### Isolation and egress
+
+The Station records every network destination a step reaches. An Organization may turn on an allow-list per step or pipeline, enforced by the Station; the default is "record" first. Fork and first-time Flights are restricted (STN-15).
+
+### Capacity and autoscaling
+
+A pool's autoscaler sets the Station count from queued and running steps, scales up at once, scales down after a stable window, and never removes a busy Station. Stations pre-pull images waiting steps will need and may keep warm pods for the most frequent kinds of step. Per-Organization execution quotas apply to hosted Stations.
+
+### Local runs and CLI
+
+`launchway run` runs a pipeline on a laptop with the same parser, planner and executors, answering Clearances and input steps in the terminal; `launchway validate` checks a file offline. The command line also enrolls and manages Stations and shows Flights.
+
+## Data model
+
+```mermaid
+%% alt: A pool has Stations and join codes; a Station claims queued steps; each claim is a lease with a fence on the queue row.
+erDiagram
+  STATION_POOLS ||--o{ STATIONS : "has"
+  STATION_POOLS ||--o{ JOIN_CODES : "issues"
+  STATIONS ||--o{ QUEUE_ROWS : "claims with lease and fence"
+```
+
+*Figure: Station identity and claims are walled rows; a queued step exists only until its claim ends.*
+
+| Planned table | Notes |
+|---|---|
+| `access.station_pools` | Pool, kind (build or deploy), Projects and events it serves. |
+| `access.stations` | Identity, public key, labels, last seen, revoked. |
+| `access.station_join_codes` | Code hash, pool, labels, uses, expiry, short-lived. |
+| kernel queue rows | Class, priority, queued time, lease expiry, fence. |
+
+## Failure modes
+
+| Situation | What happens |
+|---|---|
+| Lease lost | The Station stops the step, discards its result and frees its pods. |
+| Server unreachable | The step runs on; spool up to a visible size and age; the result is never dropped. |
+| Secret store unavailable | Retried briefly, then the attempt is lost and queued again. |
+| Image not allowed by policy or accept rules | Refused before the container starts. |
+| Quota or cluster full | The step waits for room with the reason, up to a visible maximum wait. |
+| Too big for the Station | Failed at once with both sizes named. |
+
+## Limits
+
+| Limit | Planned default |
+|---|---|
+| Lease life | 90 seconds, renewed past half |
+| Station-loss budget | 3 |
+| Log line length | 64 KiB |
+| Spool | 256 MiB and 15 minutes per step |
+| Workspace in a pod | 4 GiB |
+| Image build context | 2 GiB |
+
+## Trade-offs
+
+| Decision | Rejected | Why | Cost accepted |
+|---|---|---|---|
+| Secret values stay on the Station. | Values stored by the platform and sent per step. | The customer keeps custody; a platform breach exposes no value. | The customer runs a secret store the Station can read. |
+| Signed requests over one session. | Long-lived bearer tokens; a second transport before measurement. | Revocable per Station; no token to leak. | Clock skew handling and key rotation on the Station. |
+| Pod per step attempt. | Pod per Flight. | Isolation per step; services fresh per step. | Workspace copy in and out of each pod. |
+
+## Verification
+
+Not built. Planned: an end-to-end test of a Station against a Kubernetes cluster covering lease loss, Station loss, network loss with spool, masking of a secret in every output, and two Organizations isolated; a search of every store for a known secret value after a Flight (STN-5).
+
+## Known limits
+
+Hosted Stations for trying the platform, direct object-storage transfer from a Station, and the live relay between servers are specified as later slices on the [roadmap](../../roadmap.md).

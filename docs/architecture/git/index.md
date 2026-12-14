@@ -1,0 +1,186 @@
+---
+title: "Git hosting"
+level: architecture
+status: next
+question: "How are repositories stored, and how does a push become committed refs under one set of rules for every writer?"
+---
+
+# Git hosting
+
+**Question.** How are repositories stored, and how does a push become committed refs under one set of rules for every writer?
+
+Nothing on this page is built. It is the specification that the Git hosting module is written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+
+**Up:** [Git hosting](../../concepts/next/git-hosting.md) · [Architecture](../index.md)  
+**Down:** [Pull requests and review](review.md) · [Git access and integration](access.md) · [Using Git hosting](../../guide/git-hosting.md)
+
+## Problem and scope
+
+The platform hosts Git repositories as a built-in choice, and connects to outside Git hosts as an equal choice (see [connecting outside hosts](access.md#connecting-outside-hosts)). A hosted repository must take any push on any server, with no shared disk and no manual failover, at the largest size class: tens of thousands of repositories in one Organization and many pushes a second. Every writer, whether a person, a token, a pipeline, an agent or the server itself merging a pull request, must be judged by the same rules.
+
+In scope: repositories and their lifecycle, storage, the push path, ref rules, branch and tag protection, signed commits and forks. Pull requests and review are on [Pull requests and review](review.md). Transport, credentials, webhooks, mirrors, outside hosts, large files, browsing, search, import and the compatibility question are on [Git access and integration](access.md).
+
+| Who | What they get |
+|---|---|
+| One developer | Create a repository, push over HTTPS or SSH, and the default branch is already protected against force push and deletion; no rules to write. |
+| An enterprise | Organization-wide rules with an evaluate-only mode, bypass lists that are recorded, signed-commit requirements, push size and path rules, secret refusal at push, and audit of reads as well as writes. |
+
+### Defects of the original designed out
+
+The original Launchway had six defects in Git hosting. Each becomes an invariant with a test.
+
+| Defect in the original | In the rebuild |
+|---|---|
+| Force push was never refused, although a comment said it was. | Refused on every branch by default (GIT-2). |
+| The default branch could be deleted by a push. | Never deletable by a push (GIT-3). |
+| Deploy and pipeline tokens bypassed branch protection and the verified-only rule. | One judge for every writer (GIT-6). |
+| The repository settings help named the wrong owners file. | One owners file name, and help generated from the code (GIT-23 on [review](review.md#invariants)). |
+| A push of several refs without the atomic option could commit some refs and not others. | Every push is one transaction (GIT-1). |
+| With sign-in off, every Git caller became the server. | No such mode exists (GIT-7). |
+
+## Invariants
+
+| Id | Property | Will be held by | Test that must fail it | Status |
+|---|---|---|---|---|
+| GIT-1 | A push is acknowledged only after every ref update in it commits in one database transaction; either all of its refs move or none does, whether or not the client asked for an atomic push. | The ref ledger commits all updates of a push together. | A two-ref push where the second update loses a race moves neither ref. | Planned |
+| GIT-2 | A non-fast-forward update of a branch is refused unless a rule for that branch pattern allows it; the allowance and every use of it are recorded. | Ancestry check in the policy stage. | A force push to any unprotected branch is refused. | Planned |
+| GIT-3 | No push deletes the repository's default branch. | Policy compares each deleted ref with the default branch. | Delete the default branch by push. | Planned |
+| GIT-4 | Only `refs/heads/` and `refs/tags/` are writable by a push. `refs/pull/` and `refs/imported/` are written by the server only. Any other namespace is refused. | A closed list in the policy stage. | Push `refs/notes/x` and `refs/foo`. | Planned |
+| GIT-5 | A tag cannot be moved or deleted unless a tag rule allows it. | Policy for tags. | Move an existing tag by push. | Planned |
+| GIT-6 | Every writer is judged by the same policy: people, tokens of every kind, deploy keys, pipelines, agents, and moves the server makes (merge, auto-merge, merge queue, web edits, suggestion apply, branch update). No credential kind skips a rule. | One `judge` function called by the push path and by every server-made move. | A pipeline credential pushes to a protected branch; a web edit lands an unsigned commit on a verified-only branch. | Planned |
+| GIT-7 | There is no configuration in which Git requests are served without authentication as a privileged actor. A request with no credential is anonymous and reads only public repositories. | The authenticator has no "off" branch. | Start the server with every sign-in setting off; a push is refused. | Planned |
+| GIT-8 | A ref update compares and swaps against the pusher's old value. A push that lost a race changes nothing and says so. | Ledger statement with the expected old value. | Two concurrent pushes to one branch: one wins, one is told. | Planned |
+| GIT-9 | A pack is stored in object storage and verified by its digest before any ref that needs it commits. No server's disk is the only copy of anything. | Pack upload before the ref transaction. | Kill a server after acknowledgement; another server serves the commit. | Planned |
+| GIT-10 | Every Git table, including signing keys, notices, releases, pull-request checks and the ref ledger, is walled per Organization. | `kernel.wall` on every table. | The wall suite over every table of the module. | Planned |
+| GIT-11 | After a rename or transfer, the old address keeps working for clone, fetch, push, the web and the API, with a notice, until another repository takes the name. | Alias rows. | Clone the old address after a rename. | Planned |
+| GIT-12 | A push that adds a detected secret is refused, naming the file and line, unless a person with the right bypasses it with a recorded reason. | Secret scan of new objects in quarantine. | Push a known token pattern. | Planned |
+| GIT-13 | An archived repository and a pull mirror refuse every push. | Policy stage. | Push to each. | Planned |
+| GIT-14 | When rules cannot be read, the push is refused. | Fail closed. | Make the rule read fail. | Planned |
+
+## Components
+
+| Component | Planned path | Responsibility |
+|---|---|---|
+| Git module | `modules/git` | Repositories, refs, packs, rules, the push path, housekeeping. |
+| Transport | `modules/git/transport` | Smart HTTP and the SSH server; protocol version 2. |
+| Policy | `modules/git/policy` | The one `judge` for every writer. |
+| Storage | `modules/git/storage` | Packs in blob storage, refs in a database ledger, a disposable cache per server. |
+| Pull requests | `modules/git/pulls` | See [Pull requests and review](review.md). |
+
+```mermaid
+%% alt: A push passes connect, authenticate, authorize, policy, pack storage and one ref transaction, then the after-commit work.
+flowchart LR
+  C["connect: HTTPS or SSH"]
+  A["authenticate"]
+  Z["authorize: role, archive, mirror"]
+  P["policy: judge"]
+  S["store pack, verified"]
+  R["commit refs, one transaction"]
+  AF["after commit: ledger, hooks, Flights"]
+  C -- "credential" --> A
+  A -- "principal" --> Z
+  Z -- "allowed to write" --> P
+  P -- "every ref update allowed" --> S
+  S -- "pack live" --> R
+  R -- "acknowledged" --> AF
+```
+
+*Figure: a push is acknowledged only after its single ref transaction commits, and the policy stage judges every writer with one function.*
+
+## Mechanism
+
+### Repositories
+
+A repository belongs to an Organization and sits in a Project, which is a folder of repositories. It has a name, a description, topics, an avatar, a website, a visibility (private, internal or public), a default branch, and a template flag. A repository can be created empty, from a template, or with a first README; renamed and transferred with old addresses kept (GIT-11); archived; and deleted to a trash with a visible retention, from which it can be restored (under a new name if needed) or purged after typing its path. The overview shows the README, languages, contributors, activity, latest Flight, open pull requests, releases, tests, findings and Launches. People can star and watch a repository. Limits on repository count and size are visible settings per Organization, with no size cap as a code constant.
+
+### Storage
+
+Refs and the pack manifest are rows in a database ledger; packs are immutable objects in blob storage; each server keeps a disposable cache it rebuilds from the ledger. Any server can take any push (GIT-9). Housekeeping consolidates packs, collects retired ones after a grace period, verifies packs and runs a consistency check on a schedule, and evicts caches by least recent use. A store marker refuses to host on the wrong store. Reachability bitmaps, commit graphs and bundle addresses for large clones are part of the scale design. The design keeps SHA-256 object format support in view, so repositories can move to it when clients do.
+
+### Push path
+
+1. **Connect.** Smart HTTP or SSH. The plain-HTTP "dumb" protocol is refused. A token in a URL is refused. Basic authentication over plain HTTP is refused except on loopback.
+2. **Authenticate.** A failure limiter goes first. The credential kinds are on [keys and tokens](access.md#keys-and-tokens). No credential means anonymous (GIT-7).
+3. **Authorize.** Not found and not readable answer the same. Pushing needs a write role. Archived repositories and pull mirrors refuse pushes (GIT-13). Repository-limited tokens are checked by repository id. A refusal is a ledger entry.
+4. **Admit.** A concurrency slot per server and per caller, time limits and the visible push size limit; large pushes stream to object storage.
+5. **Receive.** The cache is made current from the ledger; Git receives the pack into quarantine with push options.
+6. **Judge.** One call with every ref update: the namespace list (GIT-4), fast-forward (GIT-2), default branch (GIT-3), tags (GIT-5), branch rules, signed commits, path and size rules, and the secret scan (GIT-12). Unreadable rules refuse (GIT-14).
+7. **Store.** The pack is uploaded and verified (GIT-9).
+8. **Commit.** One transaction locks the repository's generation, compares and swaps every ref (GIT-8), makes the pack live and writes the ledger entry. The push is acknowledged after this (GIT-1).
+9. **After commit.** Webhooks, pull-request heads and revisions, mirrors, work-item links, the software graph, Flights to start, and pull requests asked for by push options. Moves the server makes run the same after-commit work.
+
+Push options open a pull request from the terminal (`pr.create`, `pr.title`, `pr.target`), and the push prints the address of a pull request.
+
+### Ref rules
+
+The closed list of namespaces (GIT-4), the fast-forward rule (GIT-2), the default branch guard (GIT-3) and immutable tags by default (GIT-5) apply to every repository with no setup. The server-only `refs/pull/<n>/head` and `refs/pull/<n>/rev/<k>` let anyone with read access fetch a pull request and each of its revisions.
+
+### Branch and tag protection
+
+A branch rule matches a pattern and may: forbid deletion, restrict direct pushes, allow force push (recorded), require signed commits, require linear history, limit push size, file types and paths, require the author to match the pusher, and carry the merge rules of [review](review.md#merging). A tag rule says who may create and change matching tags, and which pipelines may create them. Writer rules limit a pipeline's credential to a branch and to file globs. Organization rules apply across repositories, may run in evaluate-only mode (record what would be refused), and have bypass lists whose every use is recorded. Rules may also be kept in a reviewed file in the repository.
+
+### Signed commits
+
+People register SSH and OpenPGP signing keys; revoking a key marks later reads of its commits as signed by a revoked key. Commits show their verification with an explanation. A verified-only rule refuses unverified commits from every writer, administrators included (GIT-6). Commits the platform makes (merges, web edits) are signed with a key of the Organization, published for verification.
+
+### Forks
+
+A fork shares packs through the ledger with no copy. Forking is allowed per owner and per repository. A pull request from a fork runs restricted Flights with the target branch's definition, and a first-time contributor's Flight waits for a person (see [isolation and egress](../pipelines/execution.md#isolation-and-egress)). Maintainers may be allowed to edit a fork's branch. A fork can be synced with its parent.
+
+## Data model
+
+```mermaid
+%% alt: A repository has refs and a generation in the ledger, packs as blob objects, aliases for old names and rules; all tables are walled.
+erDiagram
+  REPOSITORIES ||--o{ REFS : "current values"
+  REPOSITORIES ||--|| GENERATIONS : "one row locked per push"
+  REPOSITORIES ||--o{ PACKS : "manifest"
+  PACKS ||--|| BLOB_OBJECTS : "bytes"
+  REPOSITORIES ||--o{ ALIASES : "old names"
+  REPOSITORIES ||--o{ RULES : "branch and tag"
+```
+
+*Figure: one generation row per repository serializes ref transactions, so two pushes to one repository commit one after the other and never interleave.*
+
+| Planned table | Notes |
+|---|---|
+| `git.repositories` | `org_id`, `id`, `project_id`, `name`, `visibility`, `default_branch`, `archived`, `parent_id` |
+| `git.refs` | `org_id`, `repository_id`, `name`, `target` |
+| `git.generations` | `org_id`, `repository_id`, `generation` |
+| `git.packs` | `org_id`, `repository_id`, `object_id`, `state` (`pending`, `live`, `retired`, `orphan`) |
+| `git.aliases`, `git.branch_rules`, `git.tag_rules`, `git.org_rules`, `git.signing_keys` | |
+
+## Failure modes
+
+| Situation | What happens | Planned message |
+|---|---|---|
+| Lost race | Nothing changes; the client is told the ref moved. | `ref changed while pushing` |
+| Database timeout at commit | The outcome is reported as unknown; the ledger decides on recovery. | `outcome unknown` |
+| Policy refusal | The ref and the rule are named. | `refused by rule <name>` |
+| Store unavailable | The push is refused before any ref moves. | `storage unavailable` |
+
+## Limits
+
+| Limit | Planned default |
+|---|---|
+| Push size | a visible setting; streamed, no code constant |
+| Git processes per server, per caller | 32, half |
+| SSH connections, per address, auth tries | 256, 20, 6 |
+| Trash retention | 30 days |
+| Stale branch age | 90 days |
+
+## Trade-offs
+
+| Decision | Rejected | Why | Cost accepted |
+|---|---|---|---|
+| Refs in the database, packs in object storage. | A shared file system; replicated disks with failover. | Any server takes any push; no manual failover. | Each push writes a pack object; housekeeping consolidates. |
+| Defaults protect every repository. | No protection until a rule is written. | The original's defaults allowed history loss. | A developer who wants force push writes one rule. |
+| One judge for every writer. | Separate policies per credential kind. | Separate paths drifted and let pipeline tokens skip rules. | Server-made moves pay the policy cost. |
+
+## Verification
+
+Not built. Each invariant above has a planned test in `modules/git`; the six defects each have a test that reproduces the original's behavior and expects a refusal.
+
+## Known limits
+
+The packaging of package stores, a wiki and static pages beside repositories are listed in the [feature ledger](../../reference/feature-ledger.md) and are not specified on this page.

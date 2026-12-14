@@ -1,0 +1,229 @@
+---
+title: "Delivery"
+level: architecture
+status: next
+question: "How do triggers start Flights, and how do Clearances, environments, Launches, reports, scans and policies govern what reaches production?"
+---
+
+# Delivery
+
+**Question.** How do triggers start Flights, and how do Clearances, environments, Launches, reports, scans and policies govern what reaches production?
+
+Nothing on this page is built. It is the specification that the trigger intake and the delivery modules are written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+
+**Up:** [Pipelines](index.md)  
+**Down:** [Pipeline definition](definition.md) · [Protected pipeline definitions](../../concepts/protected-pipeline-definitions.md) · [Records](../../concepts/next/records.md)
+
+## Problem and scope
+
+Building is half of delivery. The other half decides when a Flight starts, who must agree before something proceeds, where a built version goes, how its health is judged, and what evidence is kept. A **Launch** is a deployment of a built version to an environment. A **Clearance** is an approval the platform requires before a Flight step, a Launch or a change to a protected definition proceeds. An **environment** is a named target with its own rules, lock and history.
+
+In scope: triggers, event sources, schedules, status back to Git hosts, Clearances, environments, Launches, verification and rollback, releases and change records, infrastructure-as-code state, test reports, security scans and findings, policies and standing checks, notifications, insights and AI assistance. Delivery is steps, not modes: a Launch tool is something a step does.
+
+| Who | What they get |
+|---|---|
+| One developer | A push starts a Flight; Clearances default to self-approval, recorded; one environment named `production` with no lock policy beyond one Launch at a time; test results and scan findings shown on the Flight. |
+| An enterprise | Separation of duties, quorum, change windows and freezes, protected environments whose checks authors cannot remove, standing checks injected into every Flight, policies on save and on run, approvals from chat, verification with automatic rollback. |
+
+## Invariants
+
+| Id | Property | Will be held by | Test that must fail it | Status |
+|---|---|---|---|---|
+| DLV-1 | Every trigger event yields, for each pipeline it could start, one Flight or one recorded reason it did not. | One event record per delivery; reason codes. | A filtered push records the filter that refused it. | Planned |
+| DLV-2 | Deliveries are deduplicated by their delivery id; a repeated delivery starts nothing new. | Unique delivery key per source. | Deliver the same webhook twice. | Planned |
+| DLV-3 | A schedule fires at its time. If no slot is free the Flight queues; a firing is never dropped; a late start records why. | Due-time rows with a next-fire index. | Stop every server across a fire time; on restart the Flight starts and records the delay. | Planned |
+| DLV-4 | A Clearance is decided only by a principal its rule allows. Where separation of duties is on, the person who started the Flight or authored the change cannot clear it. A solo developer's self-approval is the default and is recorded as such. | Change control evaluated by the core for the operation. | The author approves under separation of duties and is refused. | Planned |
+| DLV-5 | A quorum of N needs N distinct approvers; any allowed person may reject, which ends the wait. | Distinct principal check. | One person approves twice; the count stays one. | Planned |
+| DLV-6 | Abort, return and rollback are never blocked by a policy, a lock, a freeze or a Clearance requirement. | The delivery paths skip those gates for these actions and record them. | Roll back during a freeze. | Planned |
+| DLV-7 | An environment lock admits one Launch per environment and service at a time. | A unique lock row. | Two Launches at once: one waits. | Planned |
+| DLV-8 | A Launch outside its window or inside a freeze waits; an emergency Launch proceeds only with a recorded reason and is reviewed afterwards. | Window and freeze checks on the Launch. | Launch in a freeze without a reason is held. | Planned |
+| DLV-9 | In verification, a model may only make a verdict worse, never better. | The statistical verdict is computed first; a model input can only lower it. | A model says pass on a failing window; the verdict stays fail. | Planned |
+| DLV-10 | A scan that could not run counts as "not run", never as passed. Missing data is never a pass in a policy. | Three-valued results. | Remove the scanner; the gate reports not run and blocks where required. | Planned |
+| DLV-11 | A quarantined flaky test has an owner and an expiry; after the expiry it fails Flights again. | Quarantine rows with both columns not null. | An expired entry stops masking its failure. | Planned |
+| DLV-12 | Status written back to a Git host is one status per pipeline and per failed step, and at most one comment per pull request, edited in place. | Write-back keyed by commit and pipeline. | Five Flights on one pull request leave one comment. | Planned |
+| DLV-13 | An approval given in chat is a Clearance with the same rules and the same record as one given on the page. | Chat replies go through the same operation. | A chat approval by a person the rule refuses is refused. | Planned |
+| DLV-14 | Notification channels hold references for their addresses and secrets; a notification never carries a secret value. | Reference types. | Search sent notifications for a known value. | Planned |
+| DLV-15 | Infrastructure state is sealed at rest, locked while a plan or apply holds it, and a stale holder's write is refused by its fence. | State objects with a lock and fence. | A second apply during the first is refused. | Planned |
+| DLV-16 | Standing checks added by the Organization are shown in the plan and cannot be removed by the change they judge. | The server adds them after expansion; the definition cannot address them. | A change that deletes the check from its file still runs it. | Planned |
+| DLV-17 | A required input, an environment's checks and a protected definition's Clearance are evaluated with resolved values, on every path that reaches production (page, API, Git, MCP, command line). | One evaluation in the core operation. | Each path is tried; each is checked. | Planned |
+
+## Components
+
+| Component | Planned path | Responsibility |
+|---|---|---|
+| Trigger intake | `modules/pipelines/triggers` | Push, pull request, tag, manual, API, named webhooks, result triggers; event record and replay. |
+| Event sources | `modules/pipelines/sources` | Schedules, inbound webhooks, queues and streams read by a Station. |
+| Git connection | `modules/gitconnect` | Webhooks from outside hosts, status and comment write-back through a Station. |
+| Launches | `modules/launches` | Environments, locks, windows, Launches, verification, rollback, releases, change records. |
+| Test reports | `modules/tests` | Parsed reports, coverage, flaky tests, shards, the debrief. |
+| Findings | `modules/findings` | Scan results, bills of materials, provenance, policies, standing checks. |
+| Change control | `kernel/records` | Risk tier, Clearance, separation of duties, freeze, evaluated by the core. |
+
+```mermaid
+%% alt: Events from Git hosts, schedules and sources reach the intake, which starts Flights or records why not; Launch steps pass change control and environment locks before a deployment Station acts.
+flowchart LR
+  EV["push, pull request, webhook, schedule, source"]
+  IN["trigger intake"]
+  FL["Flight"]
+  CC["change control: Clearance, freeze, separation of duties"]
+  ENV["environment lock and checks"]
+  DS["deployment Station"]
+  EV -- "event with delivery id" --> IN
+  IN -- "start, or a recorded reason" --> FL
+  FL -- "Launch step" --> CC
+  CC -- "cleared" --> ENV
+  ENV -- "lock held" --> DS
+```
+
+*Figure: a Launch reaches a deployment Station only after change control and the environment's lock, and rollback skips both.*
+
+## Mechanism
+
+### Triggers
+
+| Trigger | Keys | Notes |
+|---|---|---|
+| Push | `on.push.branches`, `on.push.tags`, `paths`, `paths_ignore` | Acts on the tip of each moved ref; a deletion starts nothing; skip markers in the tip commit's subject skip push Flights. |
+| Pull request | `on.pull_request`, `into`, `paths`, `paths_ignore` | Runs only if the target branch's pipeline of the same key has `on.pull_request` (PIPE-9). A fork's Flight is restricted. |
+| Manual, API, MCP | inputs | The same checks on every path. |
+| Named webhook | `on.webhook[].name`, `ref`, `inputs` (body paths to inputs) | Authentication is set in the platform, never in the repository; bearer or signed body, a time window, an idempotency key. |
+| Result trigger | a CEL filter over the finished Flight, an allow-list of pipelines | One pipeline's finish starts another. |
+| Merge queue | the queue's candidate commit | See [merge queue](../git/review.md#merge-queue). |
+
+Tiers are the author's choice and a starter's default: a branch push runs the affected steps (path rules against each step's last covered commit); a pull request runs everything on the branch merged with the target; the target does not run again for a tree that was already tested.
+
+### Event sources
+
+Sources are schedules, inbound webhooks, object-store notifications, message brokers and streams. Brokers and streams are read by a Station, never by the server (PIPE-16). Each source has a CEL filter, a deduplication key, windows that group events, a replay of a past event, and a dry-run tester that shows what an event would start. Every event is kept with its decision (DLV-1).
+
+### Schedules
+
+`on.schedule[]` takes `cron` (five fields or a named period), `timezone` (daylight-saving gaps skipped, folds fired once), `ref` and `inputs`. Schedules are read from the default branch's definition. They fire on time and queue when there is no slot (DLV-3). Jitter and coalescing are not policy.
+
+### Status back to Git hosts
+
+For a hosted repository, Flights are checks of the pull request. For an outside host, the connection writes a commit status per pipeline and per failed step, one pull-request comment edited in place, and releases, through a Station (DLV-12). Outside tools may post results that a branch rule can require (see [required checks](../git/review.md#required-checks)). A badge shows a pipeline's or a release's status.
+
+### Clearances
+
+| Part | Design |
+|---|---|
+| Rule | `approvers` (groups, people, count), a message, a timeout and, for a Launch, the linked deployment. |
+| Defaults | A solo developer may clear their own work, recorded (DLV-4). Setup asks once whether to require separation of duties. |
+| Quorum | Distinct approvers (DLV-5); rejection by any allowed person. |
+| Expiry | "Nobody decided within the time" rejects; an input step may take its defaults instead. |
+| Where | The Flight page, the approvals list, the API, MCP, and chat replies (DLV-13). |
+| Change Clearance | A change record with a risk tier needs its Clearance before the Launch; standard changes that match a CEL rule are pre-cleared. |
+| Re-run | A Clearance before the re-run's start is kept with its approvers; one after it is asked again. |
+
+### Environments
+
+An environment has a name, services, a lock per service (DLV-7) with a queue that takes the newest or all, a minimum number of approvals, windows and freezes (DLV-8), checks that live on the environment so pipeline authors cannot remove them, and a history of what ran there and its state. Preview environments for pull requests have an address shown on the pull request and are removed when it closes.
+
+### Launches
+
+A `deploy` step records the version, the service and the address, takes the environment lock, and hands the work to a deployment Station of a pool that serves the target. Kinds of work a deployment Station does:
+
+| Work | Design |
+|---|---|
+| GitOps write-back | Commit the new version into a configuration repository (image tag, digest, or a path in a YAML file), directly or by pull request; the write is judged by the same branch rules as any writer (see [GIT-6](../git/index.md#invariants)). |
+| Sync and watch | Ask the GitOps controller to sync (automatic, always or never; selected resources; prune), respect its windows, watch application and rollout health, and report phases. |
+| Progressive rollout | Watch, promote, promote fully, abort or retry, applied only if the rollout is still in the expected state. |
+| Fleet delivery | Hosts over SSH in rolling batches or weighted traffic steps, drained from the load balancer, with health checks and return to the previous version on failure. |
+| Configuration delivery | Owned configuration objects with a restart on change and a drift report. |
+| Inspection | Read the object tree, manifests and logs (masked); pause, resume, restart, scale within a bound; recorded shell, port-forward and debug sessions. |
+
+A Launch ends as `deployed`, `failed`, `rolled_back`, `rollback_failed` or `abandoned`. "Abort on cancel" aborts it when its Flight is canceled.
+
+### Verification and rollback
+
+A `verify` step watches metrics, logs and checks from connected sources for a window, compares with earlier passing verifications, and gives `pass`, `fail` or `inconclusive` by statistics; log lines are clustered and new clusters flagged; a model may lower the verdict (DLV-9). On failure it fails, aborts or rolls back; on inconclusive it fails, passes or waits for a person. A `rollback` step reverts a Launch when a guarding step did not succeed; rollback is never blocked (DLV-6). Promotion carries one built artifact from environment to environment, each with its recorded verification, for containers and for virtual machines.
+
+### Releases and change
+
+A release names versions of services, is cut from a Flight, notes its changes, and is published to connected hosts. A change record links a Launch to its risk tier, Clearance and outcome. Feature toggles are served to running applications through a standard evaluation protocol, with targeting rules and a history. A dependency updater proposes update pull requests with a preview of which pipelines they affect.
+
+### Infrastructure as code
+
+The platform stores infrastructure-as-code state with locks and fencing over the standard HTTP state protocol (DLV-15), sealed and classified as secret. Plan output is parsed into a report of what would change, with a risk gate that fails closed. Configuration-management runs report changed, failed and unreachable hosts.
+
+### Test reports
+
+`reports.tests` reads the common XML test report formats and structured test output; `reports.coverage` reads the common coverage formats, with a floor that fails the step. The platform keeps each test's history, detects flaky tests by a rule, keeps a quarantine file with owner and expiry (DLV-11), plans shards by recorded timings, offers failed-tests-only re-runs, exports results, and keeps one pull-request comment up to date. Attachments are kept as artifacts.
+
+### Security scans and findings
+
+`reports.findings` reads the standard static-analysis result format; `reports.sbom` reads a standard bill-of-materials format; the `image` step scans before push. Findings are deduplicated across Flights, shown on the diff of a pull request, assigned and tracked to a fix. Provenance and signatures are made with no setup and verified at Launch. The scanner images and their databases are pulled in, scanned and stored by the platform (STN-14).
+
+### Policies and standing checks
+
+An Organization may require **standing checks**: security and quality steps the server adds to every Flight of the Projects it names, plus a gate that combines their verdicts (DLV-16). Policies are CEL rules evaluated on save, on start and before a step or a Launch proceeds, with resolved values (DLV-17), and with an evaluate-only mode that records what would be blocked. A policy never blocks rollback (DLV-6). Protected definitions are on [protected pipeline definitions](../../concepts/protected-pipeline-definitions.md).
+
+### Notifications
+
+Rules select events (Flight finished, failed, waiting for a Clearance, Launch outcome, finding) and send them to channels: signed webhooks, e-mail, the inbox, and chat channels with approve and reject replies (DLV-13). A person sets channels per kind, watch levels, quiet hours and a daily digest.
+
+### Insights and metrics
+
+Duration, success rate, queue time, step usage, flaky tests, the four delivery metrics, and an attention list of what needs a person. They are read from rollups, never from a scan of all Flights. Metrics are exported in a standard format.
+
+### AI assistance
+
+An `ai` step makes one model call with typed outputs, with the key from the Station's own secret store. The platform can explain a failed step and propose a fix as a pull request. AI is off until an Organization turns it on, with a budget that refuses when spent; agents act as principals with their own identity and limits.
+
+## Data model
+
+```mermaid
+%% alt: An environment has locks, windows and Launches; a Launch belongs to a Flight step and may have verifications and a rollback; all tables are walled.
+erDiagram
+  ENVIRONMENTS ||--o{ ENVIRONMENT_LOCKS : "one per service"
+  ENVIRONMENTS ||--o{ LAUNCHES : "history"
+  LAUNCHES ||--o{ VERIFICATIONS : "windows"
+  LAUNCHES ||--o| CHANGE_RECORDS : "risk and Clearance"
+  FLIGHTS ||--o{ LAUNCHES : "made by a step"
+```
+
+*Figure: a Launch always names the Flight step that made it, so every version in an environment traces back to a commit.*
+
+| Planned schema | Tables |
+|---|---|
+| `launches` | `environments`, `environment_locks`, `windows`, `launches`, `verifications`, `change_records`, `releases`, `toggles` |
+| `pipelines` | `events`, `event_dedupe`, `schedules` (with `next_fire_at`), `result_triggers` |
+| `tests` | `test_results`, `test_history`, `quarantine`, `coverage` |
+| `findings` | `findings`, `sboms`, `policies`, `policy_decisions` |
+
+## Failure modes
+
+| Situation | What happens |
+|---|---|
+| No deployment Station picks up a Launch | It waits with the reason up to a visible pickup time, then fails with cause `no_station`. |
+| The GitOps controller refuses to sync in its window | The step waits or fails as `sync.windows` says; windows are never overridden. |
+| A verification source is unreachable | The interval is inconclusive, never a pass (DLV-10). |
+| A schedule's server set is down at fire time | The schedule fires on recovery and records the delay (DLV-3). |
+
+## Limits
+
+| Limit | Planned default |
+|---|---|
+| Schedules per pipeline | 20 |
+| Named webhooks per pipeline | 20 |
+| Approvers needed | 1 to 5 |
+| Clearance timeout | 24 hours, at most 30 days |
+| Verification window | 10 minutes, at most 6 hours |
+| HTML reports per step | 5 |
+
+## Trade-offs
+
+| Decision | Rejected | Why | Cost accepted |
+|---|---|---|---|
+| Rollback is never blocked. | Freezes and policies that block every action. | A freeze that stops a rollback makes an outage longer. | A rollback in a freeze is recorded and reviewed, not prevented. |
+| Statistics decide verification. | A model decides. | A model may be wrong in either direction; a false pass reaches users. | A model can only add caution. |
+| Write-back through a Station. | The server calls outside hosts. | The server does not reach the customer's systems. | A connection needs a Station that can reach its host. |
+
+## Verification
+
+Not built. Each delivery module carries its wall suite and integration tests for its invariants; DLV-6 is held by a test that tries every blocking mechanism against a rollback.
+
+## Known limits
+
+Package stores for every protocol, the platform's own container registry, and intake of upstream images are specified on [Shared library](../library/index.md#native-library) and the [roadmap](../../roadmap.md), not here.

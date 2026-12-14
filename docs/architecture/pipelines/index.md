@@ -1,0 +1,282 @@
+---
+title: "Pipelines"
+level: architecture
+status: next
+question: "How is a pipeline planned, run and recorded, from the start of a Flight to its last step?"
+---
+
+# Pipelines
+
+**Question.** How is a pipeline planned, run and recorded, from the start of a Flight to its last step?
+
+Nothing on this page is built. It is the specification that the pipeline code is written against. Every invariant on it is planned, and a name in a code span is the planned spelling of a key, a table or a message, not an identifier that exists in the repository.
+
+**Up:** [Pipelines](../../concepts/next/pipelines.md) · [Architecture](../index.md)  
+**Down:** [Pipeline definition](definition.md) · [Pipeline execution](execution.md) · [Delivery](delivery.md) · [Using pipelines](../../guide/pipelines.md)
+
+## Problem and scope
+
+A **pipeline** is the set of steps a person defines to build, test and deliver the code of a repository. A **Flight** is one run of it. A **step** is a container image plus the commands run in it. The platform has to turn a definition that lives in Git into Flights that run on the customer's side, at a scale of a million pipelines and thousands of Flights at once, and keep a record of what ran.
+
+In scope: where a definition comes from, planning, the life of a Flight and of each step attempt, waits and their reasons, retries, cancel and re-run, lanes and queues, history, the records each action leaves, and the interfaces (web, API, MCP, command line). The definition format is on [Pipeline definition](definition.md). The Station side (claiming, running a step, logs, files, caches, secrets) is on [Pipeline execution](execution.md). Triggers, Clearances, environments, Launches, reports, scans and policies are on [Delivery](delivery.md).
+
+Out of scope: the Git host (on [Git hosting](../git/index.md)), the shared library (on [Shared library](../library/index.md)), and what a step's commands do. The platform runs what the Organization defines; see [your pipeline is yours](../../concepts/your-pipeline-is-yours.md).
+
+The callers are people in the browser, the API and MCP clients, automated agents acting as principals, the trigger intake, and Stations.
+
+### One developer and an enterprise
+
+| Who | What they get |
+|---|---|
+| One developer | A starter definition chosen from the repository's files, no setup, a Station started from one command, self-approval on by default, every limit at a visible default. |
+| An enterprise | The same definition format, with templates from the Organization's library, Organization rules, protected definitions, separation of duties on Clearances, pools of Stations per team, and quotas per Project. |
+
+Nothing an enterprise adds changes the format a developer writes. An enterprise rule is a layer on top of the same pipeline.
+
+## Invariants
+
+Every invariant is planned. The "Will be held by" column names the mechanism the code must use; the test column states the test that must fail when the property breaks.
+
+| Id | Property | Will be held by | Test that must fail it | Status |
+|---|---|---|---|---|
+| PIPE-1 | A Flight runs the definition at the commit it was started for. The definition body is stored once by its content hash, and the Flight records the hash, the commit and every library version and image digest it used. | The planner reads the file at the commit; the hash is a column of the Flight. | Start a Flight, move the branch, check that every step ran the first commit's definition. | Planned |
+| PIPE-2 | A definition lives in Git. A browser edit is a commit to the repository. No copy held outside Git starts a Flight, except a draft Flight, which never launches, publishes or writes a shared cache. | The planner accepts only a file read at a commit, or draft text marked as a draft. | Edit in the browser and check that a commit exists; start a draft and check that a Launch step is refused. | Planned |
+| PIPE-3 | Planning is bounded. The planner refuses a definition whose expanded steps, matrix members, template depth or expression cost exceed the visible limits, before it writes a row. | Limits checked during expansion; CEL cost checked by [the expression language](../expressions.md). | A definition one over each limit is refused and no row is written. | Planned |
+| PIPE-4 | Starting a Flight writes the Flight row, one attempt row for each planned step, the queued ready steps and the ledger entry in one transaction, or none of them. | One unit of work in the module; the kernel's check at commit. | A failure injected after each write leaves no Flight. | Planned |
+| PIPE-5 | An event that starts no Flight, a Flight that waits, and a step that waits each carry a recorded reason that the API returns. | A reason column on every waiting state; one event record per trigger. | Each wait kind of [waits and reasons](#waits-and-reasons) returns its reason code. | Planned |
+| PIPE-6 | A step's result counts only when it arrives with the live lease and fence of its attempt. | The kernel's fence (see [leases and fencing](../jobs/leases-and-fencing.md)). | A Station whose lease was taken reports and is refused. | Planned |
+| PIPE-7 | A value reaches a step's commands only as an environment variable or a file. No input, output or expression result is pasted into the commands text. | The definition has no substitution syntax inside `run`. | A definition that places `${...}` text in `run` gets it verbatim, unexpanded. | Planned |
+| PIPE-8 | A re-run uses the recorded commit, definition hash, library versions and image digests of the Flight it re-runs. | The re-run copies them from the earlier Flight. | Publish a new library tag, re-run, check that the old version ran. | Planned |
+| PIPE-9 | A pull-request Flight takes its definition from the target branch. A cache written by a Flight of a change is never restored into a Flight of the target branch. | The planner reads the target branch for pull-request events; caches carry a trust scope. | A pull request that edits its own definition runs the target's; a cache it saves is absent from the next main Flight. | Planned |
+| PIPE-10 | Each Flight start, Flight finish, Clearance decision, secret use, cancel and Launch is an entry in the Organization's [ledger](../ledger/index.md), written in the transaction of the change. | The module's records declaration and the kernel's check at commit. | A change whose entry cannot be written does not happen. | Planned |
+| PIPE-11 | Flights, steps, logs and files of one Organization cannot be read by another. | The [wall](../tenancy/wall.md) on every table; blob keys per Organization. | The wall suite over every pipeline table. | Planned |
+| PIPE-12 | At most one Flight holds a lane key at a time. | A unique row per lane key. | Two Flights started at once for one key: one holds, one waits, is replaced or is skipped. | Planned |
+| PIPE-13 | Supersede and lane replacement never cancel a Flight that holds an open Launch; the newer Flight waits. | The cancel path checks open Launches. | Supersede a Flight that is launching; it finishes. | Planned |
+| PIPE-14 | A server never acts on a Flight whose definition needs a newer format than it understands. It shows the Flight and leaves it alone. | A minimum format version on the Flight row, in every claim and sweep filter. | An older server during a rolling upgrade does not advance a newer Flight. | Planned |
+| PIPE-15 | A Flight that a Launch or a release refers to, or that a person kept, is never pruned. Pruning can show what it would remove before it removes anything. | A hold on the Flight's rows and objects. | Prune with a kept Flight present; it stays. | Planned |
+| PIPE-16 | A server never reaches the customer's Git host. Only a Station reads a repository outside the platform. | The server has no outbound Git client; reading a definition is a Station task. | The server process with outbound network refused still plans a Flight of an outside repository. | Planned |
+
+## Components
+
+| Component | Planned path | Responsibility |
+|---|---|---|
+| Pipelines module | `modules/pipelines` | Pipelines, definitions, planning, Flights, step attempts, lanes, re-runs, history. |
+| Stations module | `modules/stations` | Station pools, enrollment, claims, the Station's operations; see [Pipeline execution](execution.md). |
+| Remote claim | `kernel/jobs` | A mode of the job queue in which a Station outside the server claims a job of a class and holds it for hours with fenced renewals. |
+| Station and workload principals | `kernel/access` | A Station as a principal with its own key; a step attempt as a workload principal whose writes count only under its live lease. |
+| Growing log objects | `kernel/blob` | A blob object of unknown final size, written in parts, readable before it is committed. |
+| Secret references | `kernel/keys` | A reference type with no value field. |
+| Partition upkeep | `kernel/data` | A job that adds and drops the monthly partitions of module tables. |
+| The Station | `cmd/station` | The program on the customer's side. |
+| Delivery modules | `modules/launches`, `modules/tests`, `modules/findings` | Clearances, environments and Launches; test reports; scans and policies. See [Delivery](delivery.md). |
+
+```mermaid
+%% alt: The pipelines module plans and stores Flights through kernel parts, and the Station claims work and sends results back over its own signed session.
+flowchart LR
+  API["kernel/api"]
+  PIPE["modules/pipelines"]
+  STN["modules/stations"]
+  JOBS["kernel/jobs (remote claim)"]
+  BLOB["kernel/blob"]
+  LED["kernel/records"]
+  ACC["kernel/access"]
+  ST["cmd/station"]
+  API -- "startFlight, cancel, rerun" --> PIPE
+  PIPE -- "enqueue ready steps" --> JOBS
+  PIPE -- "ledger entries" --> LED
+  STN -- "claim, renew, finish with fence" --> JOBS
+  ST -- "signed requests, outbound only" --> STN
+  STN -- "Station and workload identity" --> ACC
+  ST -- "log parts, files" --> BLOB
+```
+
+*Figure: the server plans and records, the queue hands work to Stations by class, and every write a Station makes passes its identity and fence.*
+
+## Mechanism
+
+```mermaid
+%% alt: A person starts a Flight; the server plans it in one transaction; a Station claims a step, runs it, streams log parts and finishes with its fence; the server advances the graph.
+sequenceDiagram
+  participant P as person or trigger
+  participant S as server
+  participant Q as queue
+  participant T as Station
+  participant B as object storage
+  P->>S: startFlight(pipeline, ref)
+  S->>S: plan: expand, check limits
+  S->>Q: Flight, attempts, ready steps, entry (one transaction)
+  T->>S: claim(class) signed
+  S-->>T: step, lease, fence
+  T->>T: resolve secret references, run image and commands
+  T->>B: log parts while the step runs
+  T->>S: finish(result, fence)
+  S->>Q: attempt final, entry, next steps queued
+```
+
+*Figure: the Flight's state changes only in server transactions, and a Station's report changes it only while its fence is current.*
+
+1. A person, a trigger or an agent calls `startFlight` with a pipeline and a ref. The call is idempotent by key.
+2. The planner obtains the definition at the commit: from the platform's own storage for a repository it hosts, or from a Station task for a repository on an outside host (PIPE-16).
+3. The planner expands templates from stored library versions, matrices and conditions, checks every limit and expression cost, and resolves no secret (PIPE-3).
+4. In one transaction the server writes the Flight, one attempt per step, the queued ready steps and the ledger entry (PIPE-4).
+5. A Station that advertised the step's class claims it with a signed request and receives the step, a lease and a fence ([Pipeline execution](execution.md#claiming-work)).
+6. The Station resolves secret references locally, runs the step and writes log parts as it runs.
+7. The Station reports the result with its fence. In one transaction the server records the attempt, writes the entry, queues the steps whose needs are now met and, when nothing is left, finishes the Flight.
+
+### Planning
+
+The planner is a pure function of the definition, the library versions, the trigger record and the Organization's rules. It produces a step graph with one node per step and matrix member, the skip decisions known at plan time, and the plan of each wait. The same function runs on the server, in the command line's offline `validate`, and for a "plan only" re-run, so a person can see what a Flight will do before it does it.
+
+Each Flight gets a number from a counter row of its pipeline, not of its repository, so Flights of different pipelines never wait on one lock. The planner stores the definition body once by content hash.
+
+### Flight lifecycle
+
+```mermaid
+%% alt: A Flight is queued, then running, then succeeded, failed or canceled; resume returns a failed or canceled Flight to running.
+stateDiagram-v2
+  [*] --> queued: startFlight
+  queued --> running: first step claimed or waiting
+  running --> succeeded: every step done, none failed
+  running --> failed: a step failed and was not allowed to
+  queued --> canceled: cancel, supersede, lane replace, timeout
+  running --> canceled: cancel, supersede, lane replace, timeout
+  failed --> running: resume
+  canceled --> running: resume
+  succeeded --> [*]
+```
+
+*Figure: a Flight has five statuses, and only resume leaves a final status.*
+
+| Object | Statuses (planned) |
+|---|---|
+| Flight | `queued`, `running`, `succeeded`, `failed`, `canceled`. Shown beside the status: cancel requested and why, superseded by which Flight, lane state, queue hold, restriction, review of an emergency rollback. |
+| Step attempt | `pending`, `queued`, `claimed`, `running`, `waiting`, `succeeded`, `failed`, `skipped`, `canceled`. |
+| Skip kind | `condition`, `upstream`, `not_needed`, `superseded`, `paths`, `restricted`. |
+| Failure cause | `exit`, `timeout`, `infrastructure`, with a structured cause shown to people (script exit, refused by the Station, Station lost, no Station, could not run, and the delivery causes on [Delivery](delivery.md)). |
+
+A step attempt is one row. The current state of a step is its latest attempt. State lives in rows, never in an event log that is folded on read.
+
+### Waits and reasons
+
+Every way a Flight or a step can sit idle has a reason code and a sentence (PIPE-5).
+
+| Wait | Reason shown |
+|---|---|
+| No Station of the class is connected | which pool and labels are needed, and which Stations of the pool exist |
+| Stations busy | the position in the queue and the Stations serving the class |
+| Retry pause | the cause and the time of the next attempt |
+| Station capacity (quota or cluster full) | which limit the Station reported |
+| Queue hold | the limit that held it (Project, pipeline, event kind, automation) or the operator who held it |
+| Lane | the Flight that holds the lane |
+| Matrix turn | how many members run and the bound |
+| Clearance, input step | who may decide and the deadline |
+| Environment lock, change Clearance, freeze or window | the holder, the change, the window |
+| Restricted Flight | that a person must grant "run with secrets" |
+| An event that started nothing | the filter, rule or limit that refused it, with replay |
+
+### Retries, timeouts, cancel and re-run
+
+| Action | Behavior |
+|---|---|
+| Retry | `retry` gives extra attempts, with a pause, a backoff and the causes that retry (`exit`, `timeout`, `infrastructure`). Station loss has its own budget. An automatic memory size is doubled once after an out-of-memory kill. |
+| Step timeout | Per attempt; enforced by the Station, which stops the step and reports `timeout`. |
+| Flight timeout | Counts from creation; time spent waiting for a person, a lane or a hold is excluded. A visible installation ceiling applies. |
+| Cancel | Idempotent. Pending, queued and waiting steps are canceled at once; running steps are told on the Station's next renewal; open Launches with "abort on cancel" are aborted. |
+| Resume | A failed or canceled Flight runs its failed, canceled and upstream-skipped steps again in the same workspace while it is kept; succeeded steps keep their results. |
+| Re-run | A new Flight with the same commit, definition, libraries and image digests (PIPE-8): from chosen steps, failed steps only, or as a plan only. Steps before the start reuse their outcome, outputs and Clearances; Clearances after it are asked again. |
+| Supersede | A new push or pull-request Flight cancels older ones of the same ref and pipeline, never one holding a Launch (PIPE-13). |
+
+### Lanes and queues
+
+A **lane** is a named group in which at most one Flight runs at a time (PIPE-12). `lane.per` splits it by ref, pull request or input. When the lane is busy a Flight waits (newest only, or all in order), replaces the holder, or is skipped. Queues apply visible limits per Project, pipeline, event kind and automation account; a push to a protected branch or tag is never held by a queue limit. Operators can move a Flight to the front, hold it and release it. Fairness between Organizations is the queue's (see [fairness](../jobs/fairness.md)); fairness inside an Organization, by Project, repository and pipeline, is planned with ceilings and a separate lane for Launches.
+
+### History and retention
+
+Flights, attempts and log objects are kept for the Organization's retention, with a visible default. A person may keep a Flight. A Flight used by a Launch or a release is kept as long as that record (PIPE-15). Retention drops whole monthly partitions and expires objects by kind; it never deletes row by row. Before a policy change takes effect, the page shows what it would remove.
+
+### Records
+
+Each action fills records as a side effect, in the transaction of the action (PIPE-10):
+
+| Record | Written when |
+|---|---|
+| Ledger entry | Flight start and finish, Clearance decision, secret use (the reference, never the value), cancel, Launch, policy decision. Step attempts are rows of the module's own partitioned tables, not ledger entries; the granularity is an [open decision](../../open-decisions.md). |
+| Software graph | A built artifact or image becomes an item linked to the commit, the Flight and the pipeline that made it. |
+| Inventory | Environments, services and their running versions. |
+| Delivery metrics | Lead time, deployment frequency, change failure rate and time to restore, from Flights and Launches. |
+
+See [records](../../concepts/next/records.md).
+
+### Interfaces
+
+Every operation is in the [API contract](../../concepts/api.md), so the same operation is reachable from the web application, the command line and the MCP server, with the same permission check. The web pages planned for pipelines are: the pipelines finder (Projects as folders, never one flat list), one pipeline, the definition editor with preview, the Flight page (graph, steps, logs, files, tests, findings, Clearances), the queue, Stations and pools, caches, schedules, and triggers with the events that did or did not start a Flight. Status badges and Home widgets are defined as data.
+
+## Data model
+
+```mermaid
+%% alt: A pipeline has definitions by hash and Flights; a Flight has step attempts, each with one log object and its files; all tables are walled.
+erDiagram
+  PIPELINES ||--o{ DEFINITIONS : "body by hash"
+  PIPELINES ||--o{ FLIGHTS : "runs"
+  FLIGHTS ||--o{ STEP_ATTEMPTS : "one per attempt"
+  STEP_ATTEMPTS ||--o| LOG_OBJECT : "one growing object"
+  STEP_ATTEMPTS ||--o{ ARTIFACTS : "uploads"
+  PIPELINES ||--|| FLIGHT_COUNTERS : "numbers"
+```
+
+*Figure: every table carries the Organization and is walled; Flights, attempts and files are partitioned by month and dropped by partition.*
+
+| Planned table | Key columns | Partitioned | Notes |
+|---|---|---|---|
+| `pipelines.pipelines` | `org_id`, `id`, `repository_id`, `key` | no | One row per pipeline file of a repository. |
+| `pipelines.definitions` | `org_id`, `hash` | no | The body, stored once. |
+| `pipelines.flights` | `org_id`, `id`, `created_at`, `pipeline_id`, `number`, `status`, `ref`, `commit`, `definition_hash`, `started_by` | monthly | |
+| `pipelines.step_attempts` | `org_id`, `id`, `flight_id`, `step`, `attempt`, `status`, `image_digest`, `exit_code`, `cause`, `log_object_id` | monthly | Current state is the latest attempt. |
+| `pipelines.flight_counters` | `org_id`, `pipeline_id`, `next_number` | no | One row lock per pipeline. |
+| `pipelines.artifacts` | `org_id`, `flight_id`, `name`, `object_id` | monthly | Bytes are blob objects. |
+
+Queued steps are rows of the kernel queue in its remote-claim mode, deleted when the claim ends. Logs are blob objects, never rows.
+
+## Failure modes
+
+| Situation | What happens | Planned error or reason |
+|---|---|---|
+| The definition does not parse | No Flight; the event records the problems with file, line and column. | `definition_invalid` |
+| A limit is exceeded at planning | No Flight; the limit and the value are named. | `limit_exceeded` |
+| No Station of the class exists | The step waits with the reason. | `no_station` |
+| A Station stops renewing | The lease expires; the step is queued again as a new attempt within the Station-loss budget; a late report is refused. | `station_lost`, `lease_lost` |
+| The server is unreachable from a Station | The step keeps running; the Station spools and delivers later. | none |
+| A secret reference cannot be resolved | Retried for a short window, then the attempt is lost (unavailable) or failed (missing or denied). | `secret_unavailable`, `secret_denied` |
+| A newer definition format during an upgrade | The older server shows the Flight and does not act on it. | `needs_newer_server` |
+
+## Limits
+
+Every limit is a visible setting with a default; none is a code constant. The defaults below are the original product's values, carried as the starting point.
+
+| Limit | Planned default |
+|---|---|
+| Definition file size | 256 KiB |
+| Steps written in a file, and steps after expansion | 500 each |
+| Template nesting depth | 4 |
+| Matrix members per step | 64, raisable to 500 |
+| Step timeout | 1 hour, at most 24 hours |
+| Flight timeout | at most 30 days, waits excluded |
+| Retries per step | 10 |
+| Pipelines per repository | 50 |
+
+## Trade-offs
+
+| Decision | Rejected | Why | Cost accepted |
+|---|---|---|---|
+| State in rows; one row per attempt. | An event log folded on every command. | Folding cost grows with the Flight and serialized every write. | History of a Flight is read from attempts and ledger entries, not replayed. |
+| Definitions only from Git. | Definitions held by the platform first, then synced. | Two homes drift; a sync engine is a second source of truth. | The first slice needs a repository even for a one-step pipeline. |
+| The server never reaches the customer's Git. | The server fetches from outside hosts. | The customer opens no path to the server; credentials stay on the customer's side. | Reading a definition from an outside host costs a Station task before planning. |
+| Logs as objects in parts. | A row per log line. | Row-per-line logging does not survive thousands of running steps. | Live view lags by the part interval until the live relay exists. |
+
+## Verification
+
+None of this is built, so no test exists. When it is built, the invariants above are held by integration tests against PostgreSQL in `modules/pipelines` and `modules/stations`, by the wall suite over their tables, and by an end-to-end test that runs a Station against a Kubernetes cluster. Plan tests at the scale targets must show that claiming costs the same with twenty or twenty thousand queued steps.
+
+## Known limits
+
+The design does not yet fix the granularity of ledger entries for step attempts, the live relay between servers, fairness inside an Organization, or direct transfer of bytes from a Station to object storage; each is listed on the [roadmap](../../roadmap.md) or the [open decisions](../../open-decisions.md).

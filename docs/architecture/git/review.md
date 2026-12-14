@@ -1,0 +1,159 @@
+---
+title: "Pull requests and review"
+level: architecture
+status: next
+question: "How is a pull request opened, reviewed, checked and merged, and what must hold before it lands?"
+---
+
+# Pull requests and review
+
+**Question.** How is a pull request opened, reviewed, checked and merged, and what must hold before it lands?
+
+Nothing on this page is built. It is the specification that the pull-request part of the Git module is written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+
+**Up:** [Git hosting](index.md)  
+**Down:** [Git access and integration](access.md) · [Delivery](../pipelines/delivery.md)
+
+## Problem and scope
+
+A **pull request** is a proposed change to a repository, reviewed before it is merged. The review has to survive force pushes and rebases, handle diffs of any size, and say whose turn it is. The merge has to land exactly what was checked, under rules a change cannot loosen, including when an agent wrote the change.
+
+In scope: pull requests, review, owners files, required checks, merging, the merge queue, stacked pull requests, the inbox and notifications, work items and releases. Out of scope: the push path ([Git hosting](index.md)).
+
+| Who | What they get |
+|---|---|
+| One developer | Open from the terminal with a push option, merge their own pull request after its Flight passes; self-approval allowed by default and recorded. |
+| An enterprise | Required approvals by role, owner approval, dismissal of stale approvals, the last pusher cannot approve, required checks from pipelines and outside tools, a merge queue with batches, agent authorship marked and routed. |
+
+## Invariants
+
+| Id | Property | Will be held by | Test that must fail it | Status |
+|---|---|---|---|---|
+| GIT-21 | A merge lands only if the target branch's merge rule holds for the exact head commit being merged; a head that moved since the check refuses the merge. | Merge with an expected head; the gate evaluated in the merge transaction. | Push to the head between check and merge. | Planned |
+| GIT-22 | Where the rule says so, approvals given before a new commit are dismissed, and the person who pushed the latest commit cannot approve it. | Approvals recorded against a revision. | Approve, push, merge. | Planned |
+| GIT-23 | Owners are read from one file, `.launchway/owners`, at the base commit. The settings help, the linter and the docs name that file, generated from one constant. Owner approval, where required, is never skipped by the size of the change. | One constant; help generated from it. | A change of more files than any bound still needs owner approval. | Planned |
+| GIT-24 | A required check is satisfied only by a passing result or by an explicit "not applicable" from the pipeline's path rules. A missing result is pending, never a pass. | Three states for each required check. | A check whose pipeline never ran blocks the merge. | Planned |
+| GIT-25 | When the merge rule cannot be read, the merge is refused. | Fail closed. | Make the rule read fail. | Planned |
+| GIT-26 | A merge past the rules ("bypass") needs the bypass right, records the reason and the rule bypassed, and is still judged by every branch rule that is not part of the merge gate. | The landing goes through GIT-6's judge. | Bypass a review rule on a verified-only branch with an unsigned commit. | Planned |
+| GIT-27 | The merge queue lands exactly the commit it tested: a candidate that changes after testing is tested again. | Queue entries hold the tested commit. | Push to a queued pull request. | Planned |
+| GIT-28 | Comments and approvals are attached to a revision and carried to later revisions with a view of what changed between them; a force push creates a revision, never erases one. | Revisions table. | Force push; the earlier comments remain at their revision. | Planned |
+| GIT-29 | The merge-queue lock and every pull-request sweep are held in the database, so several servers never merge the same entry twice. | Queue rows with a lease. | Two servers sweep at once. | Planned |
+| GIT-30 | A pull request, comment or review written by an agent is marked as written by an agent, naming the person whose rights it narrows. | Agent principals. | An agent's comment shows the mark in the API. | Planned |
+
+## Components
+
+| Component | Planned path | Responsibility |
+|---|---|---|
+| Pull requests | `modules/git/pulls` | Pull requests, revisions, reviews, comments, merge, queue. |
+| Owners | `modules/git/owners` | Parse the owners file, resolve owners per file, offer them by API. |
+| Checks | `modules/git/checks` | Required checks from Flights and outside tools. |
+
+```mermaid
+%% alt: A pull request opens, becomes ready, gathers reviews and checks, and merges directly, by auto-merge or through the queue, or closes.
+stateDiagram-v2
+  [*] --> draft: open as draft
+  [*] --> open: open
+  draft --> open: ready for review
+  open --> draft: back to draft
+  open --> queued: add to merge queue
+  queued --> open: removed with a reason
+  open --> merged: merge when the gate holds
+  queued --> merged: tested commit lands
+  open --> closed: close
+  closed --> open: reopen
+  merged --> [*]
+```
+
+*Figure: every path to merged passes the same gate, evaluated for the exact head commit.*
+
+## Mechanism
+
+### Pull requests
+
+A pull request is opened from a branch, from a fork, from the terminal by push option, by a Launch's write-back, by the dependency updater or by an agent. The compare view updates as the person types; the title comes from a single commit; a template fills the body; Markdown has a preview. A pull request can be a draft, edited, closed and reopened, labeled (from a label catalog), assigned, and given reviewers and reviewer groups. Reviewers can be assigned automatically by owners, round robin or least load. Every push adds a revision (GIT-28). A revert opens a new pull request linked to the original.
+
+### Review
+
+A review approves, requests changes or comments, and can be batched as pending comments before it is sent. Comments sit on a line, a range of lines or a file, form threads that are resolved and reopened, are edited and deleted (shown as deleted), and are marked outdated when the code moves. A suggestion is applied as a commit, alone or in a batch. Viewed marks are kept per person, file and revision and reset when the file changes. The files view shows unified or split diffs, owner chips per file, and loads very large diffs by file and by hunk with no fixed cap. Findings from scans appear on the lines they concern. Reviews may be dismissed with a reason. Keyboard shortcuts move between files and comments.
+
+### Owners files
+
+The owners file maps path patterns to people and groups (GIT-23). Owners per file are shown on the files view and offered by the API. A linter checks the file and reports unknown owners. A rule may require an owner's approval.
+
+### Required checks
+
+A branch rule lists required checks by name: a pipeline, a pipeline step, or a matrix base name, where the worst member wins. Results come from Flights of the platform, from Flights on outside hosts through a connection, and from outside tools that post a result through the API. Path-skipped work reports "not applicable" explicitly (GIT-24). Checks of a pull request show tests, coverage, new findings, policy decisions and Launches, with detail only for people who can read the Project.
+
+### Merging
+
+Methods: merge commit, squash, rebase and fast-forward only; a repository sets the allowed set and the default, message templates for merge and squash, and whether to delete the branch afterwards. Merge commits are signed by the Organization's key. The merge gate per branch rule: not a draft, no conflicts, up to date where required, enough approvals of the required role with no self-approval where required and stale approvals dismissed (GIT-22), owner approval, latest push approved by someone else, no changes requested, threads resolved, required checks satisfied (GIT-24), signed commits where required, an allowed method. The page states the blockers as a sentence. Auto-merge merges when the gate holds. A branch can be updated from its base. Conflicts can be resolved in the browser. Cherry-pick and revert of a single commit are available in the browser.
+
+### Merge queue
+
+Entries are ordered by priority and time. The queue tests each candidate on top of the ones ahead of it, in batches, and lands exactly what it tested (GIT-27). A page shows what is being tested with what, and why an entry was removed. A flaky test in quarantine does not remove an entry.
+
+### Stacked pull requests
+
+A pull request can target another pull request's branch. The stack is shown as one chain, rebased together when a lower entry changes, and merged bottom up; approvals stay with their revisions (GIT-28).
+
+### Inbox and notifications
+
+Every open pull request names whom it is waiting on: the author, a reviewer or an owner. The inbox lists review requests, changes asked, queue failures and notices, with open, unread, done and all views and a count in the top bar. Notification settings set a channel per kind, watch levels per repository or Project, quiet hours and a daily digest. A Home widget lists open pull requests.
+
+### Work items and releases
+
+Work items (with labels, milestones and a board) link to branches, commits and pull requests and close when a pull request merges; a branch can be created from a work item. Releases are cut per repository or per Project, carry notes and files, and can be published to a connected host.
+
+## Data model
+
+```mermaid
+%% alt: A pull request has revisions, reviews, comments on revisions, viewed marks and queue entries; all tables are walled.
+erDiagram
+  PULL_REQUESTS ||--o{ REVISIONS : "one per push"
+  REVISIONS ||--o{ COMMENTS : "anchored"
+  PULL_REQUESTS ||--o{ REVIEWS : "against a revision"
+  PULL_REQUESTS ||--o{ QUEUE_ENTRIES : "tested commit"
+  PULL_REQUESTS ||--o{ CHECK_RESULTS : "required checks"
+```
+
+*Figure: reviews and comments point at revisions, so a force push adds history and never rewrites it.*
+
+| Planned table | Notes |
+|---|---|
+| `git.pull_requests` | `org_id`, `repository_id`, `number`, `state`, `draft`, `head`, `base`, `author_principal` |
+| `git.revisions`, `git.reviews`, `git.comments`, `git.viewed` | |
+| `git.queue_entries` | `tested_commit`, lease, removal reason |
+| `git.check_results` | source (Flight, outside tool), state (`pending`, `passed`, `failed`, `not_applicable`) |
+
+## Failure modes
+
+| Situation | What happens |
+|---|---|
+| Head moved during merge | Refused; checks run again (GIT-21). |
+| Rule unreadable | Merge refused (GIT-25). |
+| Queue candidate fails | Removed with the reason; the next candidates are retested without it. |
+| Outside check never reports | Pending until a visible timeout, then reported missing. |
+
+## Limits
+
+| Limit | Planned default |
+|---|---|
+| Required checks per rule | 50 |
+| Branch rule patterns per repository | 100 |
+| Queue batch size | a visible setting |
+| Diff size | no fixed cap; loaded by file and hunk |
+
+## Trade-offs
+
+| Decision | Rejected | Why | Cost accepted |
+|---|---|---|---|
+| "Not applicable" as a state. | Counting a path-skipped check as passed silently. | A silent pass was a real security hole on another host. | Pipelines report applicability. |
+| Revisions kept on force push. | Rewriting the review with the branch. | Review must survive rebases. | Storage of every revision's comment anchors. |
+
+## Verification
+
+Not built. Planned tests per invariant in `modules/git/pulls`, and a multi-server test of the queue (GIT-29).
+
+## Known limits
+
+AI review that can be required, and review nudges, are recorded in the [feature ledger](../../reference/feature-ledger.md) as planned; their rules are not specified on this page.
