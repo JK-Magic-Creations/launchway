@@ -16,8 +16,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
@@ -291,7 +291,9 @@ func TestTheQueueClaimsRenewsHandsBackAndSweeps(t *testing.T) {
 		}
 		return err
 	})
-	f.do(func(ctx context.Context, tx tenancy.Tx) error { return f.q.Release(ctx, tx, f.scope, st, item, claims[0].Fence) })
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		return f.q.Release(ctx, tx, f.scope, st, item, claims[0].Fence)
+	})
 	if s := f.get(item); s.State != "queued" || s.Attempts != 0 {
 		t.Fatalf("handed back %+v", s)
 	}
@@ -363,4 +365,3 @@ func (f *fixture) get(item uuid.UUID) stations.State {
 	})
 	return out
 }
-
