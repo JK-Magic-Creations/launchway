@@ -1,0 +1,345 @@
+package stations_test
+
+// The call table of the wall suite for the Stations of the identity part, kept by hand in a test file as tools/walltable writes it for a module's
+// queries: the queries are in a package internal to this part, so a generated table package would sit beside them in code that
+// ships. TestTheStationCallTablesNameEveryQuery fails when a query is added and not to the table.
+
+import (
+	"context"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
+)
+
+// stationCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb.
+func stationCalls() call.Table[stationdb.Queries] {
+	return call.Table[stationdb.Queries]{
+		Names: []string{"GetPool", "GetStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListStations", "ReadJoinCode", "RevokeStation", "RotateStationKey", "UseJoinCode", "VoidJoinCode"},
+		Calls: []call.Call[stationdb.Queries]{
+			{Name: "GetPool", Run: runGetPool},
+			{Name: "GetStation", Run: runGetStation},
+			{Name: "InsertJoinCode", Run: runInsertJoinCode},
+			{Name: "InsertPool", Run: runInsertPool},
+			{Name: "InsertStation", Run: runInsertStation},
+			{Name: "ListPools", Run: runListPools},
+			{Name: "ListStations", Run: runListStations},
+			{Name: "ReadJoinCode", Run: runReadJoinCode},
+			{Name: "RevokeStation", Run: runRevokeStation},
+			{Name: "RotateStationKey", Run: runRotateStationKey},
+			{Name: "UseJoinCode", Run: runUseJoinCode},
+			{Name: "VoidJoinCode", Run: runVoidJoinCode},
+		},
+	}
+}
+
+func runGetPool(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbGetPoolParams(v)
+	call.Tune(tune, "GetPool", &a1)
+	collectstationdbGetPoolParams(&out.Given, a1)
+	r0, err := qr.GetPool(ctx, a1)
+	out.Err = err
+	collectstationdbGetPoolRow(&out.Returned, r0)
+	return out
+}
+
+func runGetStation(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbGetStationParams(v)
+	call.Tune(tune, "GetStation", &a1)
+	collectstationdbGetStationParams(&out.Given, a1)
+	r0, err := qr.GetStation(ctx, a1)
+	out.Err = err
+	collectstationdbGetStationRow(&out.Returned, r0)
+	return out
+}
+
+func runInsertJoinCode(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	// The sealed verifier is the one field the suite cannot make; the test's Tune gives it, and every other field is made here.
+	a1 := stationdb.InsertJoinCodeParams{OrgID: v.OrgID(), ID: v.ID(), PoolID: v.ID(), Labels: v.Texts()}
+	call.Tune(tune, "InsertJoinCode", &a1)
+	collectstationdbInsertJoinCodeParams(&out.Given, a1)
+	out.Err = qr.InsertJoinCode(ctx, a1)
+	return out
+}
+
+func runInsertPool(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbInsertPoolParams(v)
+	call.Tune(tune, "InsertPool", &a1)
+	collectstationdbInsertPoolParams(&out.Given, a1)
+	out.Err = qr.InsertPool(ctx, a1)
+	return out
+}
+
+func runInsertStation(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbInsertStationParams(v)
+	call.Tune(tune, "InsertStation", &a1)
+	collectstationdbInsertStationParams(&out.Given, a1)
+	out.Err = qr.InsertStation(ctx, a1)
+	return out
+}
+
+func runListPools(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbListPoolsParams(v)
+	call.Tune(tune, "ListPools", &a1)
+	collectstationdbListPoolsParams(&out.Given, a1)
+	r0, err := qr.ListPools(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectstationdbListPoolsRow)
+	return out
+}
+
+func runListStations(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbListStationsParams(v)
+	call.Tune(tune, "ListStations", &a1)
+	collectstationdbListStationsParams(&out.Given, a1)
+	r0, err := qr.ListStations(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectstationdbListStationsRow)
+	return out
+}
+
+func runReadJoinCode(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbReadJoinCodeParams(v)
+	call.Tune(tune, "ReadJoinCode", &a1)
+	collectstationdbReadJoinCodeParams(&out.Given, a1)
+	r0, err := qr.ReadJoinCode(ctx, a1)
+	out.Err = err
+	collectstationdbReadJoinCodeRow(&out.Returned, r0)
+	return out
+}
+
+func runRevokeStation(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbRevokeStationParams(v)
+	call.Tune(tune, "RevokeStation", &a1)
+	collectstationdbRevokeStationParams(&out.Given, a1)
+	r0, err := qr.RevokeStation(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runRotateStationKey(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbRotateStationKeyParams(v)
+	call.Tune(tune, "RotateStationKey", &a1)
+	collectstationdbRotateStationKeyParams(&out.Given, a1)
+	r0, err := qr.RotateStationKey(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = int64(r0), true
+	return out
+}
+
+func runUseJoinCode(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbUseJoinCodeParams(v)
+	call.Tune(tune, "UseJoinCode", &a1)
+	collectstationdbUseJoinCodeParams(&out.Given, a1)
+	r0, err := qr.UseJoinCode(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runVoidJoinCode(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbVoidJoinCodeParams(v)
+	call.Tune(tune, "VoidJoinCode", &a1)
+	collectstationdbVoidJoinCodeParams(&out.Given, a1)
+	r0, err := qr.VoidJoinCode(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func makestationdbGetPoolParams(v call.Values) stationdb.GetPoolParams {
+	var out stationdb.GetPoolParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectstationdbGetPoolParams(dst *[]string, v stationdb.GetPoolParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectstationdbGetPoolRow(dst *[]string, v stationdb.GetPoolRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+}
+
+func makestationdbGetStationParams(v call.Values) stationdb.GetStationParams {
+	var out stationdb.GetStationParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectstationdbGetStationParams(dst *[]string, v stationdb.GetStationParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectstationdbGetStationRow(dst *[]string, v stationdb.GetStationRow) {
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PoolID)
+	call.Bytes(dst, v.PublicKey)
+	call.Texts(dst, v.Labels)
+}
+
+func collectstationdbInsertJoinCodeParams(dst *[]string, v stationdb.InsertJoinCodeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PoolID)
+	call.Texts(dst, v.Labels)
+}
+
+func makestationdbInsertPoolParams(v call.Values) stationdb.InsertPoolParams {
+	var out stationdb.InsertPoolParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Name = v.Text()
+	return out
+}
+
+func collectstationdbInsertPoolParams(dst *[]string, v stationdb.InsertPoolParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+}
+
+func makestationdbInsertStationParams(v call.Values) stationdb.InsertStationParams {
+	var out stationdb.InsertStationParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.PoolID = v.ID()
+	out.JoinCodeID = v.ID()
+	out.PublicKey = []byte(nil)
+	out.Labels = v.Texts()
+	return out
+}
+
+func collectstationdbInsertStationParams(dst *[]string, v stationdb.InsertStationParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PoolID)
+	call.ID(dst, v.JoinCodeID)
+	call.Bytes(dst, v.PublicKey)
+	call.Texts(dst, v.Labels)
+}
+
+func makestationdbListPoolsParams(v call.Values) stationdb.ListPoolsParams {
+	var out stationdb.ListPoolsParams
+	out.OrgID = v.OrgID()
+	out.After = v.ID()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectstationdbListPoolsParams(dst *[]string, v stationdb.ListPoolsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.After)
+}
+
+func collectstationdbListPoolsRow(dst *[]string, v stationdb.ListPoolsRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+}
+
+func makestationdbListStationsParams(v call.Values) stationdb.ListStationsParams {
+	var out stationdb.ListStationsParams
+	out.OrgID = v.OrgID()
+	out.PoolID = v.ID()
+	out.After = v.ID()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectstationdbListStationsParams(dst *[]string, v stationdb.ListStationsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.PoolID)
+	call.ID(dst, v.After)
+}
+
+func collectstationdbListStationsRow(dst *[]string, v stationdb.ListStationsRow) {
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PoolID)
+	call.Texts(dst, v.Labels)
+}
+
+func makestationdbReadJoinCodeParams(v call.Values) stationdb.ReadJoinCodeParams {
+	var out stationdb.ReadJoinCodeParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectstationdbReadJoinCodeParams(dst *[]string, v stationdb.ReadJoinCodeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectstationdbReadJoinCodeRow(dst *[]string, v stationdb.ReadJoinCodeRow) {
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PoolID)
+	call.Texts(dst, v.Labels)
+}
+
+func makestationdbRevokeStationParams(v call.Values) stationdb.RevokeStationParams {
+	var out stationdb.RevokeStationParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectstationdbRevokeStationParams(dst *[]string, v stationdb.RevokeStationParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makestationdbRotateStationKeyParams(v call.Values) stationdb.RotateStationKeyParams {
+	var out stationdb.RotateStationKeyParams
+	out.PublicKey = []byte(nil)
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.KeyVersion = int32(100)
+	return out
+}
+
+func collectstationdbRotateStationKeyParams(dst *[]string, v stationdb.RotateStationKeyParams) {
+	call.Bytes(dst, v.PublicKey)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makestationdbUseJoinCodeParams(v call.Values) stationdb.UseJoinCodeParams {
+	var out stationdb.UseJoinCodeParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectstationdbUseJoinCodeParams(dst *[]string, v stationdb.UseJoinCodeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makestationdbVoidJoinCodeParams(v call.Values) stationdb.VoidJoinCodeParams {
+	var out stationdb.VoidJoinCodeParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectstationdbVoidJoinCodeParams(dst *[]string, v stationdb.VoidJoinCodeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}

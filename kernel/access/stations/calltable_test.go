@@ -1,0 +1,266 @@
+package stations_test
+
+// The call table of the wall suite for the queue of station items, kept by hand in a test file as tools/walltable writes it for a module's
+// queries: the queries are in a package internal to this part, so a generated table package would sit beside them in code that
+// ships. TestTheStationCallTablesNameEveryQuery fails when a query is added and not to the table.
+
+import (
+	"context"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
+)
+
+// itemCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb.
+func itemCalls() call.Table[itemdb.Queries] {
+	return call.Table[itemdb.Queries]{
+		Names: []string{"ClaimItems", "EnqueueItem", "FinishItem", "GetItem", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
+		Calls: []call.Call[itemdb.Queries]{
+			{Name: "ClaimItems", Run: runClaimItems},
+			{Name: "EnqueueItem", Run: runEnqueueItem},
+			{Name: "FinishItem", Run: runFinishItem},
+			{Name: "GetItem", Run: runGetItem},
+			{Name: "ReleaseItem", Run: runReleaseItem},
+			{Name: "ReleaseStationItems", Run: runReleaseStationItems},
+			{Name: "RenewLease", Run: runRenewLease},
+			{Name: "SweepFinished", Run: runSweepFinished},
+			{Name: "TouchSeen", Run: runTouchSeen},
+		},
+	}
+}
+
+func runClaimItems(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbClaimItemsParams(v)
+	call.Tune(tune, "ClaimItems", &a1)
+	collectitemdbClaimItemsParams(&out.Given, a1)
+	r0, err := qr.ClaimItems(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectitemdbClaimItemsRow)
+	return out
+}
+
+func runEnqueueItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbEnqueueItemParams(v)
+	call.Tune(tune, "EnqueueItem", &a1)
+	collectitemdbEnqueueItemParams(&out.Given, a1)
+	out.Err = qr.EnqueueItem(ctx, a1)
+	return out
+}
+
+func runFinishItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbFinishItemParams(v)
+	call.Tune(tune, "FinishItem", &a1)
+	collectitemdbFinishItemParams(&out.Given, a1)
+	r0, err := qr.FinishItem(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runGetItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbGetItemParams(v)
+	call.Tune(tune, "GetItem", &a1)
+	collectitemdbGetItemParams(&out.Given, a1)
+	r0, err := qr.GetItem(ctx, a1)
+	out.Err = err
+	collectitemdbGetItemRow(&out.Returned, r0)
+	return out
+}
+
+func runReleaseItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbReleaseItemParams(v)
+	call.Tune(tune, "ReleaseItem", &a1)
+	collectitemdbReleaseItemParams(&out.Given, a1)
+	r0, err := qr.ReleaseItem(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runReleaseStationItems(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbReleaseStationItemsParams(v)
+	call.Tune(tune, "ReleaseStationItems", &a1)
+	collectitemdbReleaseStationItemsParams(&out.Given, a1)
+	r0, err := qr.ReleaseStationItems(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runRenewLease(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbRenewLeaseParams(v)
+	call.Tune(tune, "RenewLease", &a1)
+	collectitemdbRenewLeaseParams(&out.Given, a1)
+	_, err := qr.RenewLease(ctx, a1) // a time holds nothing of another Organization
+	out.Err = err
+	return out
+}
+
+func runSweepFinished(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	// The time is the one field the suite cannot make; the test's Tune gives it, and the Organization is made here.
+	a1 := itemdb.SweepFinishedParams{OrgID: v.OrgID()}
+	call.Tune(tune, "SweepFinished", &a1)
+	collectitemdbSweepFinishedParams(&out.Given, a1)
+	r0, err := qr.SweepFinished(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runTouchSeen(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbTouchSeenParams(v)
+	call.Tune(tune, "TouchSeen", &a1)
+	collectitemdbTouchSeenParams(&out.Given, a1)
+	out.Err = qr.TouchSeen(ctx, a1)
+	return out
+}
+
+func makeitemdbClaimItemsParams(v call.Values) itemdb.ClaimItemsParams {
+	var out itemdb.ClaimItemsParams
+	out.StationID = v.ID()
+	out.OrgID = v.OrgID()
+	out.Want = int32(100)
+	return out
+}
+
+func collectitemdbClaimItemsParams(dst *[]string, v itemdb.ClaimItemsParams) {
+	call.ID(dst, v.StationID)
+	call.ID(dst, v.OrgID)
+}
+
+func collectitemdbClaimItemsRow(dst *[]string, v itemdb.ClaimItemsRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Topic)
+	call.ID(dst, v.Subject)
+	call.Text(dst, v.State)
+}
+
+func makeitemdbEnqueueItemParams(v call.Values) itemdb.EnqueueItemParams {
+	var out itemdb.EnqueueItemParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.PoolID = v.ID()
+	out.Topic = v.Text()
+	out.Subject = v.ID()
+	out.Labels = v.Texts()
+	out.MaxAttempts = int32(100)
+	return out
+}
+
+func collectitemdbEnqueueItemParams(dst *[]string, v itemdb.EnqueueItemParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PoolID)
+	call.Text(dst, v.Topic)
+	call.ID(dst, v.Subject)
+	call.Texts(dst, v.Labels)
+}
+
+func makeitemdbFinishItemParams(v call.Values) itemdb.FinishItemParams {
+	var out itemdb.FinishItemParams
+	out.Outcome = v.Text()
+	out.ResultCode = call.Ptr(v.Text())
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Fence = int64(100)
+	out.StationID = call.Ptr(v.ID())
+	return out
+}
+
+func collectitemdbFinishItemParams(dst *[]string, v itemdb.FinishItemParams) {
+	call.Text(dst, v.Outcome)
+	call.TextPtr(dst, v.ResultCode)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.StationID)
+}
+
+func makeitemdbGetItemParams(v call.Values) itemdb.GetItemParams {
+	var out itemdb.GetItemParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectitemdbGetItemParams(dst *[]string, v itemdb.GetItemParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectitemdbGetItemRow(dst *[]string, v itemdb.GetItemRow) {
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PoolID)
+	call.Text(dst, v.Topic)
+	call.ID(dst, v.Subject)
+	call.Text(dst, v.State)
+	call.IDPtr(dst, v.StationID)
+	call.TextPtr(dst, v.Outcome)
+	call.TextPtr(dst, v.ResultCode)
+}
+
+func makeitemdbReleaseItemParams(v call.Values) itemdb.ReleaseItemParams {
+	var out itemdb.ReleaseItemParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Fence = int64(100)
+	out.StationID = call.Ptr(v.ID())
+	return out
+}
+
+func collectitemdbReleaseItemParams(dst *[]string, v itemdb.ReleaseItemParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.StationID)
+}
+
+func makeitemdbReleaseStationItemsParams(v call.Values) itemdb.ReleaseStationItemsParams {
+	var out itemdb.ReleaseStationItemsParams
+	out.OrgID = v.OrgID()
+	out.StationID = call.Ptr(v.ID())
+	return out
+}
+
+func collectitemdbReleaseStationItemsParams(dst *[]string, v itemdb.ReleaseStationItemsParams) {
+	call.ID(dst, v.OrgID)
+	call.IDPtr(dst, v.StationID)
+}
+
+func makeitemdbRenewLeaseParams(v call.Values) itemdb.RenewLeaseParams {
+	var out itemdb.RenewLeaseParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Fence = int64(100)
+	out.StationID = call.Ptr(v.ID())
+	return out
+}
+
+func collectitemdbRenewLeaseParams(dst *[]string, v itemdb.RenewLeaseParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.StationID)
+}
+
+func collectitemdbSweepFinishedParams(dst *[]string, v itemdb.SweepFinishedParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makeitemdbTouchSeenParams(v call.Values) itemdb.TouchSeenParams {
+	var out itemdb.TouchSeenParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectitemdbTouchSeenParams(dst *[]string, v itemdb.TouchSeenParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}

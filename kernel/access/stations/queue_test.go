@@ -1,0 +1,366 @@
+package stations_test
+
+import (
+	"context"
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+var wallStart = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// The queue's tables are behind the wall: the suite runs every query of the queue in the transaction of one Organization against
+// the rows of the other, and none may see or change them. An item needs a pool and a Station needs a pool, which the identity
+// part's queries write: the seed reaches them through the transaction the suite hands to New.
+func TestTheWallSuitePassesTheStationItems(t *testing.T) {
+	var seedTx tenancy.Tx
+	seeded := map[uuid.UUID]uuid.UUID{} // the Station seeded for each Organization
+	wall.Run(t, wall.Module[itemdb.Queries]{
+		Name:   "kernel",
+		Tables: []string{"station_items", "station_seen"},
+		New: func(tx tenancy.Tx) *itemdb.Queries {
+			seedTx = tx
+			return itemdb.New(tx)
+		},
+		Calls: itemCalls(),
+		Seed: func(ctx context.Context, q *itemdb.Queries, org uuid.UUID, tag string) error {
+			pool, station := uuid.New(), uuid.New()
+			sq := stationdb.New(seedTx)
+			if err := sq.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: pool, Name: "pool-" + tag}); err != nil {
+				return err
+			}
+			if err := sq.InsertStation(ctx, stationdb.InsertStationParams{
+				OrgID: org, ID: station, PoolID: pool, JoinCodeID: uuid.New(), PublicKey: make([]byte, 32), Labels: []string{tag}, Now: wallStart,
+			}); err != nil {
+				return err
+			}
+			seeded[org] = station
+			if err := q.TouchSeen(ctx, itemdb.TouchSeenParams{OrgID: org, ID: station, Now: wallStart, StaleBefore: wallStart}); err != nil {
+				return err
+			}
+			return q.EnqueueItem(ctx, itemdb.EnqueueItemParams{
+				OrgID: org, ID: uuid.New(), PoolID: pool, Topic: "topic-" + tag, Subject: uuid.New(), Labels: []string{tag}, Now: wallStart, MaxAttempts: 3,
+			})
+		},
+		Tune: func(_ string, params any) {
+			switch p := params.(type) {
+			case *itemdb.EnqueueItemParams:
+				p.Topic, p.Labels, p.MaxAttempts = "probe", []string{}, 3
+			case *itemdb.FinishItemParams:
+				p.Outcome = stations.OutcomeSucceeded
+			case *itemdb.SweepFinishedParams:
+				p.Before, p.Batch = ptr(wallStart.AddDate(1, 0, 0)), 100
+			case *itemdb.ClaimItemsParams:
+				p.Want = 10
+			case *itemdb.TouchSeenParams:
+				p.ID = seeded[p.OrgID]
+			}
+		},
+	})
+}
+
+// The identity part's Station tables are behind the wall alike.
+func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
+	pools := map[uuid.UUID]uuid.UUID{} // the pool seeded for each Organization
+	wall.Run(t, wall.Module[stationdb.Queries]{
+		Name:   "kernel",
+		Tables: []string{"station_pools", "station_join_codes", "stations"},
+		New:    func(tx tenancy.Tx) *stationdb.Queries { return stationdb.New(tx) },
+		Calls:  stationCalls(),
+		Seed: func(ctx context.Context, q *stationdb.Queries, org uuid.UUID, tag string) error {
+			pool, code := uuid.New(), uuid.New()
+			if err := q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: pool, Name: "pool-" + tag}); err != nil {
+				return err
+			}
+			pools[org] = pool
+			if err := q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{
+				OrgID: org, ID: code, PoolID: pool, VerifierSealed: crypttest.Envelope(), Labels: []string{tag}, UsesLeft: 5, ExpiresAt: wallStart.Add(time.Hour),
+			}); err != nil {
+				return err
+			}
+			return q.InsertStation(ctx, stationdb.InsertStationParams{
+				OrgID: org, ID: uuid.New(), PoolID: pool, JoinCodeID: code, PublicKey: make([]byte, 32), Labels: []string{tag}, Now: wallStart,
+			})
+		},
+		Tune: func(_ string, params any) {
+			switch p := params.(type) {
+			case *stationdb.InsertJoinCodeParams:
+				p.PoolID, p.VerifierSealed, p.Labels, p.UsesLeft, p.ExpiresAt = pools[p.OrgID], crypttest.Envelope(), []string{}, 1, wallStart.Add(time.Hour)
+			case *stationdb.InsertPoolParams:
+				p.Name = "probe"
+			case *stationdb.InsertStationParams:
+				p.PoolID, p.PublicKey, p.Labels = pools[p.OrgID], make([]byte, 32), []string{}
+			case *stationdb.RotateStationKeyParams:
+				p.PublicKey = make([]byte, 32)
+			case *stationdb.ListPoolsParams:
+				p.RowLimit = 100
+			case *stationdb.ListStationsParams:
+				p.RowLimit = 100
+			}
+		},
+	})
+}
+
+// The call tables are kept by hand in a test file; this test fails when a query is added to a package and left out of its table.
+func TestTheStationCallTablesNameEveryQuery(t *testing.T) {
+	for dir, table := range map[string][]string{"internal/itemdb": names(itemCalls().Calls), "../internal/stationdb": names(stationCalls().Calls)} {
+		methods := queryMethods(t, dir)
+		slices.Sort(table)
+		if len(methods) == 0 || !slices.Equal(methods, table) {
+			t.Errorf("%s has the queries %v, its table names %v", dir, methods, table)
+		}
+	}
+}
+
+func names[Q any](calls []call.Call[Q]) []string {
+	var out []string
+	for _, c := range calls {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+// queryMethods are the exported methods of the generated package in dir, in order.
+func queryMethods(t *testing.T, dir string) []string {
+	t.Helper()
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	var methods []string
+	for _, f := range files {
+		if !strings.HasSuffix(f.Name(), ".go") {
+			continue
+		}
+		parsed, perr := parser.ParseFile(fset, dir+"/"+f.Name(), nil, 0)
+		if perr != nil {
+			t.Fatal(perr)
+		}
+		for _, d := range parsed.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv != nil && fn.Name.IsExported() && fn.Name.Name != "WithTx" {
+				methods = append(methods, fn.Name.Name)
+			}
+		}
+	}
+	slices.Sort(methods)
+	return methods
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// recorder keeps the entries a queue records.
+type recorder struct {
+	mu      sync.Mutex
+	entries []entry.Entry
+}
+
+func (r *recorder) Record(_ context.Context, _ tenancy.Tx, _ tenancy.Scope, e entry.Entry) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entries = append(r.entries, e)
+	return nil
+}
+
+type fixture struct {
+	t     *testing.T
+	scope tenancy.Scope
+	q     *stations.Queue
+	clk   *clock.Fake
+	rec   *recorder
+	pool  uuid.UUID
+	woken int
+}
+
+// newFixture makes an Organization with a pool and the queue of one server.
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	cell, _ := wall.NewCellWith(t, wall.Pool{})
+	scope := wall.NewOrganization(t, cell, "acme")
+	f := &fixture{t: t, scope: scope, clk: clock.NewFake(wallStart), rec: &recorder{}, pool: uuid.New()}
+	q, err := stations.New(stations.Config{Clock: f.clk, Recorder: f.rec, Wake: func(uuid.UUID, uuid.UUID, []string) { f.woken++ }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.q = q
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		return stationdb.New(tx).InsertPool(ctx, stationdb.InsertPoolParams{OrgID: scope.Organization().ID(), ID: f.pool, Name: "builders"})
+	})
+	return f
+}
+
+func (f *fixture) do(fn func(ctx context.Context, tx tenancy.Tx) error) {
+	f.t.Helper()
+	if err := f.try(fn); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) try(fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	return wall.InOrg(f.t.Context(), f.scope, tenancy.Options{}, fn)
+}
+
+// station adds a Station of the pool with the labels given.
+func (f *fixture) station(labels ...string) uuid.UUID {
+	f.t.Helper()
+	id := uuid.New()
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		return stationdb.New(tx).InsertStation(ctx, stationdb.InsertStationParams{
+			OrgID: f.scope.Organization().ID(), ID: id, PoolID: f.pool, JoinCodeID: uuid.New(), PublicKey: make([]byte, 32), Labels: labels, Now: f.clk.Now(),
+		})
+	})
+	return id
+}
+
+func TestTheQueueTakesItsSettingsAndRefusesWhatIsNotValid(t *testing.T) {
+	if _, err := stations.New(stations.Config{}); !errors.Is(err, stations.ErrConfig) {
+		t.Fatalf("a queue without a clock: %v", err)
+	}
+	q, err := stations.New(stations.Config{Clock: clock.NewFake(wallStart), Recorder: &recorder{}, Limits: stations.Limits{Lease: time.Minute, MaxLabels: 99}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := q.Limits(); l.Lease != time.Minute || l.MaxLabels != 32 || l.MaxClaim != stations.Defaults().MaxClaim || l.Retention != stations.Defaults().Retention {
+		t.Fatalf("limits %+v", l)
+	}
+	for _, c := range []struct {
+		in   []string
+		want []string
+		ok   bool
+	}{
+		{nil, []string{}, true}, {[]string{"x64", "linux", "x64"}, []string{"linux", "x64"}, true}, {[]string{"os=linux"}, []string{"os=linux"}, true},
+		{[]string{"Linux"}, nil, false}, {[]string{"a", "b", "c"}, nil, false},
+	} {
+		got, ok := stations.Labels(c.in, 2)
+		if ok != c.ok || !slices.Equal(got, c.want) {
+			t.Errorf("%v: %v %v", c.in, got, ok)
+		}
+	}
+}
+
+// The queue's operations end to end in one Organization: a claim with nothing to want, a renewal, a hand-back, a Station's items
+// made claimable at once, the last time a Station was seen written once a period, and the sweep of finished items.
+func TestTheQueueClaimsRenewsHandsBackAndSweeps(t *testing.T) {
+	f := newFixture(t)
+	st := f.station("linux")
+	var item uuid.UUID
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		item, err = f.q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New(), Labels: []string{"linux"}})
+		return err
+	})
+	if f.woken != 1 {
+		t.Fatalf("woken %d", f.woken)
+	}
+	var claims []stations.Claim
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		none, err := f.q.Claim(ctx, tx, f.scope, st, 0)
+		if err != nil || len(none) != 0 {
+			t.Errorf("a claim of none: %v %v", none, err)
+		}
+		claims, err = f.q.Claim(ctx, tx, f.scope, st, 1000)
+		return err
+	})
+	if len(claims) != 1 || claims[0].Item != item || claims[0].Kind != "test.step" || !claims[0].LeaseExpires.Equal(wallStart.Add(stations.Defaults().Lease)) {
+		t.Fatalf("claims %+v", claims)
+	}
+	f.clk.Advance(time.Minute)
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		until, err := f.q.Renew(ctx, tx, f.scope, st, item, claims[0].Fence)
+		if err == nil && !until.Equal(f.clk.Now().Add(stations.Defaults().Lease)) {
+			t.Errorf("renewed to %v", until)
+		}
+		return err
+	})
+	f.do(func(ctx context.Context, tx tenancy.Tx) error { return f.q.Release(ctx, tx, f.scope, st, item, claims[0].Fence) })
+	if s := f.get(item); s.State != "queued" || s.Attempts != 0 {
+		t.Fatalf("handed back %+v", s)
+	}
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		claims, err = f.q.Claim(ctx, tx, f.scope, st, 1)
+		return err
+	})
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		n, err := f.q.ReleaseStation(ctx, tx, f.scope, st)
+		if n != 1 {
+			t.Errorf("released %d", n)
+		}
+		return err
+	})
+	other := f.station("linux")
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		got, err := f.q.Claim(ctx, tx, f.scope, other, 1)
+		if len(got) != 1 || got[0].Fence != claims[0].Fence+1 {
+			t.Errorf("after the release %+v", got)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = f.q.Finish(ctx, tx, f.scope, other, item, got[0].Fence, stations.OutcomeFailed, "exit.1")
+		return err
+	})
+	if len(f.rec.entries) != 1 || f.rec.entries[0].Kind != stations.KindItemFinished {
+		t.Fatalf("entries %+v", f.rec.entries)
+	}
+	if err := f.try(func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.q.Renew(ctx, tx, f.scope, other, item, 99)
+		return err
+	}); !errors.Is(err, stations.ErrFence) {
+		t.Fatalf("a renewal under no fence: %v", err)
+	}
+	if err := f.try(func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.q.Finish(ctx, tx, f.scope, other, uuid.New(), 1, stations.OutcomeFailed, "x")
+		return err
+	}); !errors.Is(err, stations.ErrFence) {
+		t.Fatalf("a finish of no item: %v", err)
+	}
+	if err := f.try(func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.q.Get(ctx, tx, f.scope, uuid.New())
+		return err
+	}); !errors.Is(err, stations.ErrNotFound) {
+		t.Fatalf("no item: %v", err)
+	}
+	for range 2 {
+		f.do(func(ctx context.Context, tx tenancy.Tx) error { return f.q.Seen(ctx, tx, f.scope, other) })
+	}
+	f.clk.Advance(stations.Defaults().Retention + time.Hour)
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		n, err := f.q.Sweep(ctx, tx, f.scope)
+		if n != 1 {
+			t.Errorf("swept %d", n)
+		}
+		return err
+	})
+}
+
+func (f *fixture) get(item uuid.UUID) stations.State {
+	f.t.Helper()
+	var out stations.State
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		out, err = f.q.Get(ctx, tx, f.scope, item)
+		return err
+	})
+	return out
+}
+
