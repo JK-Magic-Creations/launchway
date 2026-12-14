@@ -1531,7 +1531,7 @@ Capabilities the original promised but never finished are listed with the outcom
 
 | Capability | Outcome | Specified in | Status |
 |---|---|---|---|
-| Every module has a built-in face and a connected face behind one contract | Kept | [Modules](../concepts/next/modules.md) | Building |
+| Every module has a built-in face and a connected face behind one contract | Kept | [Modules](../concepts/modules.md) | Building |
 
 ## Git hosting
 
