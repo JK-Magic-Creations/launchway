@@ -420,5 +420,9 @@ func providerError(err error) error {
 // CachedOrganizations is how many Organizations' keys are in memory, for a test of the bound.
 func (s *Service) CachedOrganizations() int { return s.cache.size() }
 
+// ShredBound is how long after a shred commits another server may still seal with the Organization's keys: its CacheTTL. A part
+// that keeps keys derived from them longer would stretch it, so it keeps them no longer than this.
+func (s *Service) ShredBound() time.Duration { return s.cache.ttl }
+
 // Forget drops the Organization's keys from memory (clearing them). The next call reads them again.
 func (s *Service) Forget(org uuid.UUID) { s.cache.drop(org) }
