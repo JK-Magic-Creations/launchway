@@ -318,13 +318,13 @@ func unlistedObject(o catq.ListObjectsRow, schemas []string) (Finding, bool) {
 // door for writers, the sweep's one statement, the guard of the table of Organizations, the guard of the table of the job
 // queue's round (a transaction bound to one Organization writes only its own row of it) the guard of the ledger's erasure
 // (a row is deleted only while its Organization is being deleted) and the guard of the door that records nothing (no change that
-// must be recorded is made under the mark of housekeeping, on the tables of Organizations, of operators and of people). A new one is a
+// must be recorded is made under the mark of housekeeping, on the tables of Organizations, of their settings, of operators and of people). A new one is a
 // design decision.
 func kernelFunctions() []string {
 	return []string{"wall", "bind_for_write", "sweep_batch", "organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_inserted", "job_counts_deleted", "job_counts_updated", "ledger_erasable", "refuse_unrecorded", "unit_written", "unit_recorded", "unit_commit"}
 }
 func kernelTriggers() []string {
-	return []string{"organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_bound", "job_count_changes_bound", "job_wakes_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete", "record_entries_erasable", "record_private_erasable", "organizations_recorded", "organization_limits_recorded", "reserved_slugs_recorded", "directory_keys_recorded", "operators_recorded", "operator_passkeys_recorded", "people_recorded", "person_passkeys_recorded", "memberships_recorded", "unit_recorded"}
+	return []string{"organizations_guard", "org_keys_destroyed_stay", "job_orgs_bound", "job_counts_bound", "job_count_changes_bound", "job_wakes_bound", "jobs_counted_on_insert", "jobs_counted_on_update", "jobs_counted_on_delete", "record_entries_erasable", "record_private_erasable", "organizations_recorded", "organization_limits_recorded", "reserved_slugs_recorded", "directory_keys_recorded", "operators_recorded", "operator_passkeys_recorded", "people_recorded", "person_passkeys_recorded", "memberships_recorded", "module_settings_recorded", "unit_recorded"}
 }
 
 func snake() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]*$`) }

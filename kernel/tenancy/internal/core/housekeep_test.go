@@ -11,7 +11,7 @@ import (
 )
 
 // Nothing but bookkeeping passes through the door that records nothing: a real change attempted through Housekeep (moving an
-// Organization to another state, reserving a word, setting a limit) is refused by the database, while the bookkeeping it is for (clearing
+// Organization to another state, reserving a word, setting a limit, giving it a value of a setting of a module) is refused by the database, while the bookkeeping it is for (clearing
 // expired keys) still runs. The same changes through their own recorded doors are allowed.
 func TestHousekeepRefusesEveryChangeThatMustBeRecorded(t *testing.T) {
 	c := newCell(t)
@@ -29,6 +29,13 @@ func TestHousekeepRefusesEveryChangeThatMustBeRecorded(t *testing.T) {
 				return err
 			}
 			_, err := q.SetLimit(ctx, tenancydb.SetLimitParams{OrgID: o.ID(), ID: uuid.Must(uuid.NewV7()), LimitKey: string(LimitRunningJobs), Amount: 7})
+			return err
+		},
+		"a setting of a module": func(ctx context.Context, q *tenancydb.Queries) error {
+			if _, err := q.BindOrganization(ctx, tenancydb.BindOrganizationParams{ID: o.ID()}); err != nil {
+				return err
+			}
+			_, err := q.SetModuleSetting(ctx, tenancydb.SetModuleSettingParams{OrgID: o.ID(), ID: uuid.Must(uuid.NewV7()), Module: "notes", Name: "max", Value: "7"})
 			return err
 		},
 	} {

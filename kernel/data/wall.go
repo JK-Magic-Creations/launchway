@@ -119,6 +119,7 @@ func KernelTriggers() []string {
 		"O CREATE TRIGGER jobs_counted_on_insert AFTER INSERT ON kernel.jobs REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_inserted()",
 		"O CREATE TRIGGER jobs_counted_on_update AFTER UPDATE ON kernel.jobs REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_updated()",
 		row("memberships_recorded", all, "memberships", "refuse_unrecorded"),
+		row("module_settings_recorded", all, "module_settings", "refuse_unrecorded"),
 		row("operator_passkeys_recorded", all, "operator_passkeys", "refuse_unrecorded"),
 		row("operators_recorded", all, "operators", "refuse_unrecorded"),
 		row("org_keys_destroyed_stay", "UPDATE", "org_keys", "org_keys_destroyed_stay"),
