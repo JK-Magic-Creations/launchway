@@ -12,16 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const bindOrganization = `-- name: BindOrganization :exec
-SELECT set_config('launchway.org', $1::text, true)
-`
-
-// Binds the owner's transaction to one Organization, as the tenancy part binds the application's, so the wall lets the rows below in.
-func (q *Queries) BindOrganization(ctx context.Context, orgID string) error {
-	_, err := q.db.Exec(ctx, bindOrganization, orgID)
-	return err
-}
-
 const fixChildAncestors = `-- name: FixChildAncestors :exec
 UPDATE kernel.projects SET ancestors = ancestors || id WHERE org_id = $1 AND id::text LIKE $2::text || '%'
 `

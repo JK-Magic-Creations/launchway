@@ -146,7 +146,7 @@ func (s *Service) limit(n int) int32 {
 	if n < 1 || n > s.lim.PageLimit {
 		n = s.lim.PageLimit
 	}
-	return int32(n) //nolint:gosec // bounded by PageLimit, a small setting
+	return clamp32(n)
 }
 
 // settings are the Organization's settings, the installation's defaults where it set none.
@@ -312,7 +312,7 @@ func (s *Service) Create(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		return Project{}, err
 	}
 	org := scope.Organization().ID()
-	n, err := q.CountProjects(ctx, projectsdb.CountProjectsParams{OrgID: org, Bound: int32(s.lim.ProjectLimit)}) //nolint:gosec // a setting far below the bound
+	n, err := q.CountProjects(ctx, projectsdb.CountProjectsParams{OrgID: org, Bound: clamp32(s.lim.ProjectLimit)})
 	if err != nil {
 		return Project{}, err
 	}
@@ -347,7 +347,7 @@ func (s *Service) Create(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if err = s.take(ctx, q, org, []byte(path)); err != nil {
 		return Project{}, err
 	}
-	r := row{ID: id, Name: name, Path: []byte(path), Ancestors: append(slices.Clone(up.Ancestors), id), Depth: int16(depth), //nolint:gosec // depth is at most HardDepth
+	r := row{ID: id, Name: name, Path: []byte(path), Ancestors: append(slices.Clone(up.Ancestors), id), Depth: clamp16(depth),
 		State: StateActive, Version: 1, CreatedAt: s.now(), UpdatedAt: s.now()}
 	var parentID *uuid.UUID
 	if parent != uuid.Nil {
@@ -514,7 +514,7 @@ func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Querie
 		}
 	}
 	lo, hi := below(r.Path)
-	size, err := q.SubtreeSize(ctx, projectsdb.SubtreeSizeParams{OrgID: org, FromPath: lo, ToPath: hi, Bound: int32(s.lim.SubtreeLimit)}) //nolint:gosec // a setting far below the bound
+	size, err := q.SubtreeSize(ctx, projectsdb.SubtreeSizeParams{OrgID: org, FromPath: lo, ToPath: hi, Bound: clamp32(s.lim.SubtreeLimit)})
 	if err != nil {
 		return row{}, err
 	}
@@ -538,7 +538,7 @@ func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Querie
 		return row{}, err
 	}
 	old := r
-	r.Name, r.Path, r.Ancestors, r.Depth, r.Version, r.UpdatedAt = name, []byte(path), append(slices.Clone(up.Ancestors), r.ID), int16(depth), r.Version+1, s.now() //nolint:gosec // depth is at most HardDepth
+	r.Name, r.Path, r.Ancestors, r.Depth, r.Version, r.UpdatedAt = name, []byte(path), append(slices.Clone(up.Ancestors), r.ID), clamp16(depth), r.Version+1, s.now()
 	r.ParentID = nil
 	if parent != uuid.Nil {
 		r.ParentID = &parent
@@ -586,11 +586,11 @@ func (s *Service) alias(ctx context.Context, q *projectsdb.Queries, org uuid.UUI
 	if err = q.InsertAlias(ctx, projectsdb.InsertAliasParams{OrgID: org, ID: id, Path: path, ProjectID: to, Now: s.now()}); err != nil {
 		return 0, err
 	}
-	n, err := q.CountAliases(ctx, projectsdb.CountAliasesParams{OrgID: org, Bound: int32(s.lim.AliasLimit + 1)}) //nolint:gosec // a setting far below the bound
+	n, err := q.CountAliases(ctx, projectsdb.CountAliasesParams{OrgID: org, Bound: clamp32(s.lim.AliasLimit + 1)})
 	if err != nil || n <= int64(s.lim.AliasLimit) {
 		return 0, err
 	}
-	gone, err := q.DropOldestAliases(ctx, projectsdb.DropOldestAliasesParams{OrgID: org, RowLimit: int32(n - int64(s.lim.AliasLimit))}) //nolint:gosec // at most one over the limit
+	gone, err := q.DropOldestAliases(ctx, projectsdb.DropOldestAliasesParams{OrgID: org, RowLimit: clamp32(n - int64(s.lim.AliasLimit))})
 	return len(gone), err
 }
 
@@ -625,7 +625,7 @@ func (s *Service) Delete(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	ids := []uuid.UUID{r.ID}
 	if recursive {
 		lo, hi := below(r.Path)
-		sub, serr := q.SubtreeIDs(ctx, projectsdb.SubtreeIDsParams{OrgID: org, FromPath: lo, ToPath: hi, RowLimit: int32(s.lim.SubtreeLimit)}) //nolint:gosec // a setting far below the bound
+		sub, serr := q.SubtreeIDs(ctx, projectsdb.SubtreeIDsParams{OrgID: org, FromPath: lo, ToPath: hi, RowLimit: clamp32(s.lim.SubtreeLimit)})
 		if serr != nil {
 			return 0, serr
 		}
@@ -682,7 +682,7 @@ func refusedDeletion(err error) error {
 // and the ancestors above it become those of the new parent (above), each Project read from the range of the old path and
 // written by its id.
 func moveBelow(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, old, moved row, above []uuid.UUID, change int, lo, hi []byte, limit int) error {
-	sub, err := q.SubtreeIDs(ctx, projectsdb.SubtreeIDsParams{OrgID: org, FromPath: lo, ToPath: hi, RowLimit: int32(limit)}) //nolint:gosec // a setting far below the bound
+	sub, err := q.SubtreeIDs(ctx, projectsdb.SubtreeIDsParams{OrgID: org, FromPath: lo, ToPath: hi, RowLimit: clamp32(limit)})
 	if err != nil {
 		return err
 	}
@@ -693,7 +693,7 @@ func moveBelow(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, old, m
 		paths = append(paths, append(slices.Clone(moved.Path), p.Path[len(old.Path):]...))
 	}
 	_, err = q.MoveDescendants(ctx, projectsdb.MoveDescendantsParams{
-		NewAncestors: above, FirstKept: int32(old.Depth), DepthChange: int16(change), //nolint:gosec // bounded by the depth's limits
+		NewAncestors: above, FirstKept: clamp32(old.Depth), DepthChange: clamp16(change),
 		Now: moved.UpdatedAt, Ids: ids, Paths: paths, OrgID: org,
 	})
 	return err

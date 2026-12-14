@@ -52,7 +52,7 @@ func (s *Service) SetSettings(ctx context.Context, tx tenancy.Tx, scope tenancy.
 	if err != nil {
 		return Settings{}, err
 	}
-	n, err := q.UpsertSettings(ctx, projectsdb.UpsertSettingsParams{OrgID: org, ID: id, MaxDepth: int16(next.MaxDepth), AllowPublic: next.AllowPublic, Now: s.now(), Version: cur.Version}) //nolint:gosec // at most HardDepth
+	n, err := q.UpsertSettings(ctx, projectsdb.UpsertSettingsParams{OrgID: org, ID: id, MaxDepth: clamp16(next.MaxDepth), AllowPublic: next.AllowPublic, Now: s.now(), Version: cur.Version})
 	if err != nil {
 		return Settings{}, err
 	}

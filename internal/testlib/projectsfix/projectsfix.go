@@ -5,12 +5,14 @@ package projectsfix
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix/ledgerfixdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/projectsfix/projectsfixdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
@@ -41,6 +43,9 @@ func hex12(n int) string {
 	return string(out)
 }
 
+// count32 is a test's count of rows, held to what an int32 carries.
+func count32(n int) int32 { return int32(max(min(n, math.MaxInt32), 0)) }
+
 // newPrefix draws a series: the first 24 characters of a new UUID's text, the hyphens included.
 func newPrefix() string { return uuid.New().String()[:24] }
 
@@ -50,16 +55,16 @@ func WriteTree(t testing.TB, appURL string, org uuid.UUID, tree Tree, at time.Ti
 	p := Prefixes{Top: newPrefix(), Child: newPrefix()}
 	testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
 		q := projectsfixdb.New(tx)
-		if err := q.BindOrganization(ctx, org.String()); err != nil {
+		if err := ledgerfixdb.New(tx).BindOrganization(ctx, org.String()); err != nil {
 			return err
 		}
-		if err := q.SeedTopProjects(ctx, projectsfixdb.SeedTopProjectsParams{OrgID: org, IDPrefix: p.Top, Count: int32(tree.Tops), Now: at}); err != nil { //nolint:gosec // a test's small count
+		if err := q.SeedTopProjects(ctx, projectsfixdb.SeedTopProjectsParams{OrgID: org, IDPrefix: p.Top, Count: count32(tree.Tops), Now: at}); err != nil {
 			return err
 		}
 		if tree.Children == 0 {
 			return nil
 		}
-		if err := q.SeedChildProjects(ctx, projectsfixdb.SeedChildProjectsParams{OrgID: org, ChildPrefix: p.Child, ParentPrefix: p.Top, Count: int32(tree.Children), Now: at}); err != nil { //nolint:gosec // a test's small count
+		if err := q.SeedChildProjects(ctx, projectsfixdb.SeedChildProjectsParams{OrgID: org, ChildPrefix: p.Child, ParentPrefix: p.Top, Count: count32(tree.Children), Now: at}); err != nil {
 			return err
 		}
 		return q.FixChildAncestors(ctx, projectsfixdb.FixChildAncestorsParams{OrgID: org, Prefix: p.Child})
@@ -75,10 +80,10 @@ func WriteResources(t testing.TB, appURL string, org uuid.UUID, kind string, pro
 		n := min(batch, count-done)
 		testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
 			q := projectsfixdb.New(tx)
-			if err := q.BindOrganization(ctx, org.String()); err != nil {
+			if err := ledgerfixdb.New(tx).BindOrganization(ctx, org.String()); err != nil {
 				return err
 			}
-			return q.SeedResources(ctx, projectsfixdb.SeedResourcesParams{OrgID: org, IDPrefix: newPrefix(), KindName: kind, ProjectIds: projects, Count: int32(n), Now: at}) //nolint:gosec // a test's small count
+			return q.SeedResources(ctx, projectsfixdb.SeedResourcesParams{OrgID: org, IDPrefix: newPrefix(), KindName: kind, ProjectIds: projects, Count: count32(n), Now: at})
 		})
 	}
 }
@@ -88,9 +93,9 @@ func WriteAliases(t testing.TB, appURL string, org uuid.UUID, projects []uuid.UU
 	t.Helper()
 	testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
 		q := projectsfixdb.New(tx)
-		if err := q.BindOrganization(ctx, org.String()); err != nil {
+		if err := ledgerfixdb.New(tx).BindOrganization(ctx, org.String()); err != nil {
 			return err
 		}
-		return q.SeedAliases(ctx, projectsfixdb.SeedAliasesParams{OrgID: org, IDPrefix: newPrefix(), ProjectIds: projects, Count: int32(count), Now: at}) //nolint:gosec // a test's small count
+		return q.SeedAliases(ctx, projectsfixdb.SeedAliasesParams{OrgID: org, IDPrefix: newPrefix(), ProjectIds: projects, Count: count32(count), Now: at})
 	})
 }

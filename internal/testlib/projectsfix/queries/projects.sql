@@ -1,7 +1,3 @@
--- name: BindOrganization :exec
--- Binds the owner's transaction to one Organization, as the tenancy part binds the application's, so the wall lets the rows below in.
-SELECT set_config('launchway.org', @org_id::text, true);
-
 -- name: SeedTopProjects :exec
 -- Writes count Projects at the top of one Organization in one statement, named t<n> (n from 0), each with the n-th id of a series:
 -- a prefix the caller draws (the first 24 characters of a UUID's text) and n in twelve hexadecimal digits.

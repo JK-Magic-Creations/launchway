@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"math"
 	"regexp"
 	"strings"
 
@@ -84,4 +85,14 @@ const defaultSpace = "6f7c1e0a-3b5d-4c2e-9a8f-1d2e3f4a5b6c"
 // DefaultID is the id of the default Project of the Organization org.
 func DefaultID(org uuid.UUID) uuid.UUID {
 	return uuid.NewSHA1(uuid.MustParse(defaultSpace), org[:])
+}
+
+// clamp32 is n held to what an int32 carries; the part's numbers (limits, depths, lengths) are far inside it.
+func clamp32[T int | int16 | int64](n T) int32 {
+	return int32(max(min(int64(n), math.MaxInt32), math.MinInt32))
+}
+
+// clamp16 is n held to what an int16 carries; a depth is at most HardDepth.
+func clamp16(n int) int16 {
+	return int16(max(min(n, math.MaxInt16), math.MinInt16))
 }

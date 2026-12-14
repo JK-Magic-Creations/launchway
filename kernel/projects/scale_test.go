@@ -45,9 +45,6 @@ func uuidsLit(ids ...uuid.UUID) string {
 // bound by the Organization, and no more rows read than the answer needs. It then measures the part's reads and placements a
 // second. The test database is dropped when the test ends.
 func TestEveryStatementOfProjectsReadsByIndexWithAMillionResources(t *testing.T) {
-	if testing.Short() {
-		t.Skip("the measurement writes a million rows")
-	}
 	w := newWorld(t, func(c *projects.Config) { c.ProjectLimit = 2 * scaleTops * scaleChildren })
 	kind := projects.FullKind(pingModule, thing)
 	org, noise := w.a.Organization().ID(), w.b.Organization().ID()
