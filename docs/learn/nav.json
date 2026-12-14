@@ -487,6 +487,46 @@
         {
           "slug": "reference/feature-ledger",
           "title": "Feature ledger"
+        },
+        {
+          "slug": "reference/features/pipeline-definition",
+          "title": "Feature ledger: Pipeline definition"
+        },
+        {
+          "slug": "reference/features/pipelines",
+          "title": "Feature ledger: Pipelines"
+        },
+        {
+          "slug": "reference/features/pipeline-execution",
+          "title": "Feature ledger: Pipeline execution"
+        },
+        {
+          "slug": "reference/features/shared-library",
+          "title": "Feature ledger: Shared library"
+        },
+        {
+          "slug": "reference/features/extensions",
+          "title": "Feature ledger: Extensions"
+        },
+        {
+          "slug": "reference/features/kernel-parts",
+          "title": "Feature ledger: Kernel parts"
+        },
+        {
+          "slug": "reference/features/delivery",
+          "title": "Feature ledger: Delivery"
+        },
+        {
+          "slug": "reference/features/git-hosting",
+          "title": "Feature ledger: Git hosting"
+        },
+        {
+          "slug": "reference/features/pull-requests-and-review",
+          "title": "Feature ledger: Pull requests and review"
+        },
+        {
+          "slug": "reference/features/git-access-and-integration",
+          "title": "Feature ledger: Git access and integration"
         }
       ]
     },
