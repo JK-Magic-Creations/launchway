@@ -23,7 +23,9 @@ var (
 	jobKindName = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_-]{0,63}$`)
 	settingName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	healthName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
-	migration   = regexp.MustCompile(`^([0-9]{4})_[a-z0-9_]+\.sql$`)
+	// migration is the name of a migration file as the data layer's runner reads it: the plain form, the one that runs outside a
+	// transaction (.notx.sql) and the index built partition by partition (.partitioned.sql). A test holds the two to one list.
+	migration = regexp.MustCompile(`^([0-9]{4})_[a-z][a-z0-9_]*?(\.notx|\.partitioned)?\.sql$`)
 )
 
 // reserved are the names a module cannot take: the kernel's own parts, its database schema and the database's own.
@@ -113,8 +115,8 @@ func checkNeeds(m Manifest) error {
 	return nil
 }
 
-// checkMigrations reads the directory of migrations: plain NNNN_name.sql files, numbered from 0001 with no gap and no number twice,
-// and nothing else in it.
+// checkMigrations reads the directory of migrations: NNNN_name.sql files (or NNNN_name.notx.sql, NNNN_name.partitioned.sql),
+// numbered from 0001 with no gap and no number twice, and nothing else in it.
 func checkMigrations(m Manifest) error {
 	if m.Migrations == nil {
 		return nil
@@ -136,7 +138,7 @@ func checkMigrations(m Manifest) error {
 	for i, e := range list {
 		match := migration.FindStringSubmatch(e.Name())
 		if e.IsDir() || match == nil {
-			return fmt.Errorf("its migrations hold %s, which is not a NNNN_name.sql file", e.Name())
+			return fmt.Errorf("its migrations hold %s, which is not a NNNN_name.sql, NNNN_name.notx.sql or NNNN_name.partitioned.sql file", e.Name())
 		}
 		if n, err := strconv.Atoi(match[1]); err != nil || n != i+1 {
 			return fmt.Errorf("its migration %s is not number %04d: they are numbered from 0001 with no gap", e.Name(), i+1)
