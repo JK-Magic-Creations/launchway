@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 )
 
 // The configuration the server cannot start without, beyond the database, the keys and the cursor key (serve.go). Each names
@@ -20,6 +22,8 @@ var (
 	errTwoStores = errors.New("server: two blob stores: name -blob-dir or the -blob-s3 flags, not both")
 	// errSecretFile: a file of a secret (an address, a key, an access key) is not a plain file readable by its owner only.
 	errSecretFile = errors.New("server: a secret file must be a plain file readable by its owner only")
+	// errProjectLimits: a limit of the Projects part is below zero, or the default depth is above its ceiling.
+	errProjectLimits = errors.New("server: the limits of Projects: none below zero, -project-depth at most -project-depth-ceiling, the ceiling at most 64")
 )
 
 // moreArgs is the part of the command line added with the web application, the blob store and the check mode.
@@ -34,6 +38,8 @@ type moreArgs struct {
 	drain time.Duration
 	// settings are the cell's values of the settings of modules, "module.name" to the value as written (-setting, repeated).
 	settings settingValues
+	// projects are the installation's limits of the Projects part; zero takes the part's default.
+	projects projectArgs
 }
 
 // errSetting: a -setting that is not module.name=value, or names one setting twice.
@@ -59,6 +65,11 @@ func (v *settingValues) Set(text string) error {
 	return nil
 }
 
+// projectArgs are the installation's limits of the Projects of every Organization.
+type projectArgs struct {
+	depthCeiling, depth, limit, aliases, subtree int
+}
+
 // storeArgs say where the blob store is: a directory, or a bucket of an S3-compatible object store.
 type storeArgs struct {
 	dir, region                    string
@@ -82,6 +93,11 @@ func (m *moreArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&m.store.prefix, "blob-s3-prefix", "", "a prefix put before every key in the bucket")
 	fs.StringVar(&m.store.credentialsFile, "blob-s3-credentials-file", "", "a file that holds the object store's access key (JSON)")
 	fs.StringVar(&m.store.allow, "blob-s3-allow-networks", "", "private networks (CIDR, separated by commas) the object store may be reached in")
+	fs.IntVar(&m.projects.depthCeiling, "project-depth-ceiling", 0, "the deepest an Organization may let its Projects nest; 0 is 16")
+	fs.IntVar(&m.projects.depth, "project-depth", 0, "how deep Projects nest in an Organization that set nothing; 0 is 8")
+	fs.IntVar(&m.projects.limit, "project-limit", 0, "how many Projects one Organization may have; 0 is 10000")
+	fs.IntVar(&m.projects.aliases, "project-alias-limit", 0, "how many old paths of Projects one Organization keeps, the oldest dropped past it; 0 is 10000")
+	fs.IntVar(&m.projects.subtree, "project-subtree-limit", 0, "the most Projects one move rewrites or one recursive deletion removes; 0 is 1000")
 }
 
 // validate refuses a command line that leaves out what the server cannot run without.
@@ -96,10 +112,42 @@ func (m *moreArgs) validate() error {
 	case m.store.dir == "" && (m.store.endpoint == "" || m.store.bucket == "" || m.store.credentialsFile == ""):
 		return errNoStore
 	}
+	if err := m.projects.validate(); err != nil {
+		return err
+	}
 	allowed, err := parseProxies(m.store.allow)
 	if err != nil {
 		return fmt.Errorf("the networks of the object store: %w", err)
 	}
 	m.store.allowed = allowed
 	return nil
+}
+
+// validate refuses a limit below zero and a default depth above its ceiling; the part checks the rest when it is made.
+func (p projectArgs) validate() error {
+	ceiling, depth := p.depthCeiling, p.depth
+	if ceiling == 0 {
+		ceiling = projects.DefaultDepthCeiling
+	}
+	if depth == 0 {
+		depth = min(projects.DefaultDepth, ceiling)
+	}
+	for _, v := range []int{p.depthCeiling, p.depth, p.limit, p.aliases, p.subtree} {
+		if v < 0 {
+			return errProjectLimits
+		}
+	}
+	if depth > ceiling || ceiling > projects.HardDepth {
+		return errProjectLimits
+	}
+	return nil
+}
+
+// config is the part's configuration with these limits.
+func (p projectArgs) config(cfg projects.Config) projects.Config {
+	cfg.DepthCeiling, cfg.Depth, cfg.ProjectLimit, cfg.AliasLimit, cfg.SubtreeLimit = p.depthCeiling, p.depth, p.limit, p.aliases, p.subtree
+	if cfg.Depth == 0 && cfg.DepthCeiling != 0 {
+		cfg.Depth = min(projects.DefaultDepth, cfg.DepthCeiling)
+	}
+	return cfg
 }

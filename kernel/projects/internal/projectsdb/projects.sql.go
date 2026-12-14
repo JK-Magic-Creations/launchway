@@ -77,7 +77,7 @@ func (q *Queries) ArchivedIn(ctx context.Context, arg ArchivedInParams) ([]uuid.
 }
 
 const countAliases = `-- name: CountAliases :one
-SELECT count(*) FROM (SELECT 1 FROM kernel.project_aliases WHERE org_id = $1 LIMIT $2) AS counted
+SELECT count(*) FROM (SELECT 1 FROM kernel.project_aliases WHERE org_id = $1 ORDER BY org_id, id LIMIT $2) AS counted
 `
 
 type CountAliasesParams struct {
@@ -85,7 +85,7 @@ type CountAliasesParams struct {
 	Bound int32
 }
 
-// How many aliases the Organization has, counted up to a bound.
+// How many aliases the Organization has, counted up to a bound, from the primary key in its order (as CountProjects).
 func (q *Queries) CountAliases(ctx context.Context, arg CountAliasesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countAliases, arg.OrgID, arg.Bound)
 	var count int64
@@ -94,7 +94,7 @@ func (q *Queries) CountAliases(ctx context.Context, arg CountAliasesParams) (int
 }
 
 const countProjects = `-- name: CountProjects :one
-SELECT count(*) FROM (SELECT 1 FROM kernel.projects WHERE org_id = $1 LIMIT $2) AS counted
+SELECT count(*) FROM (SELECT 1 FROM kernel.projects WHERE org_id = $1 ORDER BY org_id, id LIMIT $2) AS counted
 `
 
 type CountProjectsParams struct {
@@ -102,7 +102,8 @@ type CountProjectsParams struct {
 	Bound int32
 }
 
-// How many Projects the Organization has, counted up to a bound: the limit is checked by reading at most bound + 1 entries.
+// How many Projects the Organization has, counted up to a bound: the limit is checked by reading at most bound entries of the
+// primary key, in its order, so the count is read from the index even where one Organization holds most of the table.
 func (q *Queries) CountProjects(ctx context.Context, arg CountProjectsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countProjects, arg.OrgID, arg.Bound)
 	var count int64
@@ -185,8 +186,8 @@ func (q *Queries) DeleteResource(ctx context.Context, arg DeleteResourceParams) 
 }
 
 const dropOldestAliases = `-- name: DropOldestAliases :many
-DELETE FROM kernel.project_aliases AS a WHERE a.org_id = $1 AND a.id IN (
-    SELECT o.id FROM kernel.project_aliases AS o WHERE o.org_id = $1 ORDER BY o.created_at, o.id LIMIT $2)
+DELETE FROM kernel.project_aliases AS a WHERE a.org_id = $1 AND a.id = ANY (ARRAY(
+    SELECT o.id FROM kernel.project_aliases AS o WHERE o.org_id = $1 ORDER BY o.created_at, o.id LIMIT $2))
 RETURNING a.path
 `
 
@@ -195,7 +196,8 @@ type DropOldestAliasesParams struct {
 	RowLimit int32
 }
 
-// Removes the oldest aliases of the Organization, at most row_limit, and returns their paths.
+// Removes the oldest aliases of the Organization, at most row_limit, and returns their paths: the ids are read from the index of
+// their age and each row is then found by its primary key.
 func (q *Queries) DropOldestAliases(ctx context.Context, arg DropOldestAliasesParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, dropOldestAliases, arg.OrgID, arg.RowLimit)
 	if err != nil {

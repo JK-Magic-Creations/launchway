@@ -310,6 +310,8 @@ func TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds(t *testing.T) {
 		"two blob stores":      {append(s.args, "-blob-s3-endpoint", "https://store.test", "-blob-s3-bucket", "b", "-blob-s3-credentials-file", "c"), errTwoStores},
 		"half an object store": {append(s.without("-blob-dir"), "-blob-s3-endpoint", "https://store.test", "-blob-s3-bucket", "b"), errNoStore},
 		"a bad store network":  {append(s.args, "-blob-s3-allow-networks", "10.0.0.1"), nil},
+		"a negative limit of Projects": {append(s.args, "-project-limit", "-1"), errProjectLimits},
+		"a depth above its ceiling":    {append(s.args, "-project-depth", "20", "-project-depth-ceiling", "10"), errProjectLimits},
 		"an argument":          {append(s.args, "x"), errUsage},
 		"an unknown flag":      {append(s.args, "-nope"), errUsage},
 	}

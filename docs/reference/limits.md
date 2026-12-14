@@ -156,3 +156,17 @@ Each limit has a default (`DefaultLimits`) and a highest value (`MaxLimits`) in 
 | Lifetime of a cached key | 5 min | `service.go`, `DefaultCacheTTL` | `main` |
 | One call to the key service | 10 s | `service.go`, `DefaultProviderTimeout` | `main` |
 | Length of a declaration value in a migration comment | 300 bytes | `tools/migcheck/class.go` | `main` |
+
+### Projects
+
+Each is a server flag as well; see [Projects reference](projects.md#limits).
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Deepest an Organization may set | 16 | `kernel/projects/projects.go`, `DefaultDepthCeiling` | `perm1` |
+| Depth no setting can pass | 64 | `kernel/projects/projects.go`, `HardDepth` | `perm1` |
+| Depth of an Organization that set none | 8 | `kernel/projects/projects.go`, `DefaultDepth` | `perm1` |
+| Projects of one Organization | 10,000 | `kernel/projects/projects.go`, `DefaultProjectLimit` | `perm1` |
+| Old paths kept by one Organization | 10,000 | `kernel/projects/projects.go`, `DefaultAliasLimit` | `perm1` |
+| Projects one move or recursive deletion touches | 1,000 | `kernel/projects/projects.go`, `DefaultSubtreeLimit` | `perm1` |
+| Length of a path | 4,096 bytes | `kernel/projects/paths.go`, `maxPathBytes` | `perm1` |

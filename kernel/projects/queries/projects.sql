@@ -41,8 +41,9 @@ SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, 
 FROM kernel.projects WHERE org_id = @org_id AND path >= @from_path AND path < @to_path AND path > @after ORDER BY path LIMIT @row_limit;
 
 -- name: CountProjects :one
--- How many Projects the Organization has, counted up to a bound: the limit is checked by reading at most bound + 1 entries.
-SELECT count(*) FROM (SELECT 1 FROM kernel.projects WHERE org_id = @org_id LIMIT @bound) AS counted;
+-- How many Projects the Organization has, counted up to a bound: the limit is checked by reading at most bound entries of the
+-- primary key, in its order, so the count is read from the index even where one Organization holds most of the table.
+SELECT count(*) FROM (SELECT 1 FROM kernel.projects WHERE org_id = @org_id ORDER BY org_id, id LIMIT @bound) AS counted;
 
 -- name: SubtreeSize :one
 -- How many Projects are in [from_path, to_path), the Projects below one, counted up to a bound, the deepest of them and the
@@ -108,13 +109,14 @@ DELETE FROM kernel.project_aliases WHERE org_id = @org_id AND path >= @from_path
 SELECT path, project_id FROM kernel.project_aliases WHERE org_id = @org_id AND path = ANY (@paths::bytea[]) ORDER BY octet_length(path) DESC;
 
 -- name: CountAliases :one
--- How many aliases the Organization has, counted up to a bound.
-SELECT count(*) FROM (SELECT 1 FROM kernel.project_aliases WHERE org_id = @org_id LIMIT @bound) AS counted;
+-- How many aliases the Organization has, counted up to a bound, from the primary key in its order (as CountProjects).
+SELECT count(*) FROM (SELECT 1 FROM kernel.project_aliases WHERE org_id = @org_id ORDER BY org_id, id LIMIT @bound) AS counted;
 
 -- name: DropOldestAliases :many
--- Removes the oldest aliases of the Organization, at most row_limit, and returns their paths.
-DELETE FROM kernel.project_aliases AS a WHERE a.org_id = @org_id AND a.id IN (
-    SELECT o.id FROM kernel.project_aliases AS o WHERE o.org_id = @org_id ORDER BY o.created_at, o.id LIMIT @row_limit)
+-- Removes the oldest aliases of the Organization, at most row_limit, and returns their paths: the ids are read from the index of
+-- their age and each row is then found by its primary key.
+DELETE FROM kernel.project_aliases AS a WHERE a.org_id = @org_id AND a.id = ANY (ARRAY(
+    SELECT o.id FROM kernel.project_aliases AS o WHERE o.org_id = @org_id ORDER BY o.created_at, o.id LIMIT @row_limit))
 RETURNING a.path;
 
 -- name: GetSettings :one

@@ -26,6 +26,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/orgs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/profile"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -295,7 +296,7 @@ func fail(errOut io.Writer, msg string, err error) int {
 
 // fragments are the contract's fragments besides the core: the modules', the identity part's and the operators' Organizations.
 func fragments(set *module.Set) []contract.Fragment {
-	return append(set.Fragments(), trail.Module{}.Contract(), access.Fragment(), orgs.Fragment())
+	return append(set.Fragments(), trail.Module{}.Contract(), access.Fragment(), orgs.Fragment(), projects.Fragment())
 }
 
 // servedContract is the contract the server serves: the core and the fragments.
@@ -379,13 +380,14 @@ type parts struct {
 	// stations is the queue of station items of this server, its waiting Stations and the notifier that tells the other servers of
 	// work queued.
 	stations stationParts
+	places  *projects.Service
 }
 
 // ledger builds the registry of kinds and the ledger with the kinds of every part and module (refused when fewer than three months of it are left ahead,
 // warned when few are) and the end check of units of work, read from the cell's catalogue.
 func ledger(ctx context.Context, log *slog.Logger, clk clock.Clock, cell *admin.Cell, set *module.Set) (*entry.Registry, *records.Recorder, *work.Checker, error) {
 	reg := entry.NewRegistry()
-	if err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), set.DeclareKinds(reg)); err != nil {
+	if err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), projects.DeclareKinds(reg), set.DeclareKinds(reg)); err != nil {
 		return nil, nil, nil, fmt.Errorf("the kinds of the ledger: %w", err)
 	}
 	rec, err := records.New(ctx, reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
@@ -449,7 +451,11 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err = w.moreJobs(jobReg); err != nil {
 		return nil, err
 	}
-	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Clock: clk, Logger: log})
+	places, err := projects.New(a.more.projects.config(projects.Config{Recorder: rec, Clock: clk, Kinds: set.ResourceKinds()}))
+	if err != nil {
+		return nil, fmt.Errorf("the Projects part: %w", err)
+	}
+	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Clock: clk, Logger: log, Projects: places.Units()})
 	if err != nil {
 		return nil, err
 	}
@@ -471,7 +477,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, err
 	}
 	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, reg: reg, queue: queue, blob: svc, units: units, set: set,
-		started: started, access: ids, orgs: ops, stations: sp}, nil
+		started: started, access: ids, orgs: ops, stations: sp, places: places}, nil
 }
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
@@ -627,7 +633,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
 	authn, authz := w.hooks(p.access)
 	srv, err := api.NewServer(base, api.Config{
-		Modules: append(p.started.API(), trailModule, p.orgs), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
+		Modules: append(p.started.API(), trailModule, p.orgs, p.places), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web,
 		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
 	})

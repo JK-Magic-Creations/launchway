@@ -182,6 +182,11 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-blob-region` | empty | The region of the blob store, for placement policies. |
 | `-trusted-proxies` | empty | Networks in CIDR form, separated by commas, whose `X-Forwarded-For` is believed. |
 | `-check` | false | Check the configuration and every connection, print the schema, whether the first operator is set up, the ledger's months ahead and each readiness check (including that the listen addresses are free), and exit: 0 when all pass, non-zero on any failure. |
+| `-project-depth-ceiling` | `0` (16) | The deepest an Organization may let its Projects nest, at most 64. |
+| `-project-depth` | `0` (8, or the ceiling when lower) | How deep Projects nest in an Organization that set nothing; at most the ceiling. |
+| `-project-limit` | `0` (10,000) | How many Projects one Organization may have. |
+| `-project-alias-limit` | `0` (10,000) | How many old paths of Projects one Organization keeps; the oldest go past it. |
+| `-project-subtree-limit` | `0` (1,000) | The most Projects one move rewrites or one recursive deletion removes. |
 | `-drain` | `10s` | How long the server goes on serving after it is told to stop, its readiness check failing, before it stops taking connections: the time the load balancer needs to stop sending it requests. `0s` is none. |
 | `-probe-listen` | none | The address of the probe port, for the installation's monitoring only (see [Run the server](run-the-server.md)). |
 | `-setting` | none | The cell's value of a setting of a module, `module.name=value`, given once for each setting. A module or a setting the server does not have, a value the declaration does not take, or a setting given twice refuses the start. A change takes a restart; an Organization's own value is the operator's at run time (see [Modules](../architecture/modules/index.md#settings)). |

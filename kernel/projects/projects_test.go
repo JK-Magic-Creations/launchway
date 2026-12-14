@@ -639,6 +639,23 @@ func TestTheOrganizationsProjectsAreBounded(t *testing.T) {
 	w.create(w.b, uuid.Nil, "one")
 }
 
+func TestAMoveRewritesAtMostTheSubtreeLimit(t *testing.T) {
+	w := newWorld(t, func(c *projects.Config) { c.SubtreeLimit = 2 })
+	big := w.create(w.a, uuid.Nil, "big")
+	mid := w.create(w.a, big.ID, "mid")
+	w.create(w.a, mid.ID, "leaf")
+	to := w.create(w.a, uuid.Nil, "to")
+	if _, err := w.update(w.a, big.ID, projects.Change{Parent: &to.ID}); !errors.Is(err, projects.ErrLimit) {
+		t.Fatalf("a move of three Projects past a limit of two: %v", err)
+	}
+	if _, err := w.resolve(w.a, "big/mid/leaf"); err != nil {
+		t.Fatalf("a refused move changed something: %v", err)
+	}
+	if _, err := w.update(w.a, mid.ID, projects.Change{Parent: &to.ID}); err != nil {
+		t.Fatalf("a move of two Projects within the limit: %v", err)
+	}
+}
+
 func TestTheOldestAliasesGoPastTheLimit(t *testing.T) {
 	w := newWorld(t, func(c *projects.Config) { c.AliasLimit = 2 })
 	p := w.create(w.a, uuid.Nil, "n0")

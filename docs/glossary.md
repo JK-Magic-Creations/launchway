@@ -243,9 +243,9 @@ See [Server roles and placement](architecture/server-roles.md)
 
 ### Project
 
-A folder of repositories inside an Organization. Named in the web application; no server code exists for it.
+A folder of an Organization. Projects nest; each has a path of names from the top, and every resource a module keeps lives in exactly one. Every Organization has a default Project.
 
-See [Product model](concepts/product-model.md)
+See [Projects](concepts/projects.md)
 
 ### Protected pipeline definition
 

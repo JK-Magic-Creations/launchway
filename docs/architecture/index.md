@@ -57,6 +57,7 @@ The status of each part is the status of its area page. A part that is in develo
 | `kernel/expression` | Exists | `main` | The expression language. |
 | `kernel/jobs` | Exists | `main` | The job queue. |
 | `kernel/api`, `modules/ping`, `cmd/server` | Exists | `main` | The contract, the server, one module, the serving command. |
+| `kernel/projects` | In development | `perm1` | The folders of each Organization: nesting, paths, moves with old paths, archive, deletion, settings, and the register of modules' resources. |
 | `kernel/blob` | In development | `blob` | Objects in stores: uploads, sealing, references, holds, lifetimes, quota and the erasure of a deleted Organization's bytes. |
 | `kernel/records` | In development | `records` | The ledger of each Organization and the installation's trail, insert only, written in the transaction of the change. |
 | Web application | Exists | `main` | The frame, the page registry, the generated client and the pages that show the server's state and contract. |

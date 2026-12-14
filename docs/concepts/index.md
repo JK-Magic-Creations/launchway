@@ -39,6 +39,7 @@ The Status column uses the words of the [roadmap](../roadmap.md): **Exists** is 
 | [Operator access](operator-access.md) | In development | The installation's operators sign in with passkeys, starting from a one-time code the host prints. |
 | [Organizations and their people](organization-people.md) | In development | An operator creates an Organization and invites its first Owner; people sign in to it with passkeys as members with roles. |
 | [Modules](modules.md) | In development | A feature declares what it adds in one manifest, and changes an Organization's data only through a unit of work that refuses a change with no entry. |
+| [Projects](projects.md) | In development | The folders of an Organization, nested, moved with their old paths still leading to them, frozen when archived, and the one place each resource of a module lives. |
 | [API explorer](api-explorer.md) | In development | Every operation of the served contract, each at its own address, and a form that sends it with the browser's session. |
 
 ### Next

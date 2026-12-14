@@ -1,0 +1,293 @@
+package projects
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+)
+
+//go:embed contract.yaml
+var contractYAML []byte
+
+// Fragment is the part's fragment of the contract.
+func Fragment() contract.Fragment { return contract.Fragment{Name: part, Data: contractYAML} }
+
+// Name is the part's name.
+func (*Service) Name() string { return part }
+
+// Contract is the part's fragment of the contract.
+func (*Service) Contract() contract.Fragment { return Fragment() }
+
+// Register binds the handlers of the part's operations.
+func (s *Service) Register(r *api.Registry) error {
+	return errors.Join(
+		api.HandlePart(r, "listProjects", s.listProjects),
+		api.HandlePart(r, "createProject", s.createProject),
+		api.HandlePart(r, "getProject", s.getProject),
+		api.HandlePart(r, "updateProject", s.updateProject),
+		api.HandlePart(r, "deleteProject", s.deleteProject),
+		api.HandlePart(r, "resolveProjectPath", s.resolveProjectPath),
+		api.HandlePart(r, "getProjectSettings", s.getSettings),
+		api.HandlePart(r, "updateProjectSettings", s.updateSettings),
+	)
+}
+
+// ProjectJSON is a Project in an answer.
+type ProjectJSON struct {
+	ID        uuid.UUID   `json:"id"`
+	Parent    *uuid.UUID  `json:"parent,omitempty"`
+	Name      string      `json:"name"`
+	Path      string      `json:"path"`
+	Depth     int         `json:"depth"`
+	Ancestors []uuid.UUID `json:"ancestors"`
+	Default   bool        `json:"default"`
+	State     string      `json:"state"`
+	Frozen    bool        `json:"frozen"`
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
+}
+
+// ProjectPage is a page of Projects.
+type ProjectPage struct {
+	Items      []ProjectJSON `json:"items"`
+	NextCursor *string       `json:"next_cursor,omitempty"`
+}
+
+// NewProject is the body of a creation.
+type NewProject struct {
+	Name   string     `json:"name"`
+	Parent *uuid.UUID `json:"parent,omitempty"`
+}
+
+// ProjectChange is the body of a change.
+type ProjectChange struct {
+	Name     *string    `json:"name,omitempty"`
+	Parent   *uuid.UUID `json:"parent,omitempty"`
+	Top      *bool      `json:"top,omitempty"`
+	Archived *bool      `json:"archived,omitempty"`
+}
+
+// SettingsJSON is the Organization's settings in an answer.
+type SettingsJSON struct {
+	MaxDepth     int  `json:"max_depth"`
+	DepthCeiling int  `json:"depth_ceiling"`
+	AllowPublic  bool `json:"allow_public"`
+}
+
+// SettingsChange is the body of a change of the settings.
+type SettingsChange struct {
+	MaxDepth    int  `json:"max_depth"`
+	AllowPublic bool `json:"allow_public"`
+}
+
+func projectJSON(p Project) ProjectJSON {
+	out := ProjectJSON{ID: p.ID, Name: p.Name, Path: p.Path, Depth: p.Depth, Ancestors: p.Ancestors, Default: p.Default, State: p.State,
+		Frozen: p.Frozen, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+	if p.Parent != uuid.Nil {
+		parent := p.Parent
+		out.Parent = &parent
+	}
+	return out
+}
+
+// etag is the ETag of a version of a Project.
+func etag(p Project) string { return api.ETagOf("project", p.ID.String(), strconv.FormatInt(p.Version, 10)) }
+
+// settingsETag is the ETag of a version of the settings.
+func settingsETag(st Settings) string {
+	return api.ETagOf("project-settings", strconv.FormatInt(st.Version, 10))
+}
+
+// answer turns an error of the part into the API's; nothing of another Organization is told.
+func answer(err error) error {
+	var known *api.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &known):
+		return err
+	case errors.Is(err, ErrNotFound):
+		return api.NewError("not_found", "There is no such Project.")
+	case errors.Is(err, ErrTaken):
+		return api.NewError("already_exists", "Another Project has the path.")
+	case errors.Is(err, ErrName):
+		return api.NewError("unprocessable", "The name or the path is not in the grammar: lower-case letters, digits and dashes, joined by slashes.")
+	case errors.Is(err, ErrDepth):
+		return api.NewError("unprocessable", "The Project would nest deeper than the Organization allows.").WithCause(err)
+	case errors.Is(err, ErrCycle):
+		return api.NewError("unprocessable", "A Project cannot be moved below itself.")
+	case errors.Is(err, ErrSetting), errors.Is(err, ErrVisibility):
+		return api.NewError("unprocessable", "The setting is outside what the installation allows.")
+	case errors.Is(err, ErrLimit):
+		return api.NewError("project_limit", "The change is past a limit of Projects.").WithCause(err)
+	case errors.Is(err, ErrNotEmpty):
+		return api.NewError("project_not_empty", "The Project holds a resource or a Project.")
+	case errors.Is(err, ErrArchived):
+		return api.NewError("project_archived", "The Project, or one above it, is archived.")
+	case errors.Is(err, ErrDefault):
+		return api.NewError("default_project", "The default Project cannot be deleted, archived or moved below another.")
+	case errors.Is(err, ErrVersion):
+		return api.NewError("precondition_failed", "The Project changed since it was read. Read it again.")
+	}
+	return err
+}
+
+func (s *Service) listProjects(ctx context.Context, call *api.PartCall, _ api.None) (ProjectPage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return ProjectPage{}, err
+	}
+	after := ""
+	if len(page.After) == 1 {
+		after = page.After[0]
+	}
+	parentText, hasParent := call.Query("parent")
+	prefix, hasPrefix := call.Query("prefix")
+	var rows []Project
+	switch {
+	case hasParent && hasPrefix:
+		return ProjectPage{}, api.NewError("unprocessable", "Ask for the children of a Project or for a prefix, not both.")
+	case hasPrefix:
+		rows, err = s.Search(ctx, call.Tx, call.Scope, prefix, after, int(page.Fetch()))
+	default:
+		parent := uuid.Nil
+		if hasParent {
+			if parent, err = uuid.Parse(parentText); err != nil {
+				return ProjectPage{}, answer(ErrNotFound)
+			}
+		}
+		rows, err = s.Children(ctx, call.Tx, call.Scope, parent, after, int(page.Fetch()))
+	}
+	if err != nil {
+		return ProjectPage{}, answer(err)
+	}
+	items, next, err := api.Paginate(page, rows, func(p Project) []string { return []string{p.Path} })
+	if err != nil {
+		return ProjectPage{}, err
+	}
+	out := ProjectPage{Items: make([]ProjectJSON, 0, len(items)), NextCursor: next}
+	for _, p := range items {
+		out.Items = append(out.Items, projectJSON(p))
+	}
+	return out, nil
+}
+
+func (s *Service) createProject(ctx context.Context, call *api.PartCall, in NewProject) (ProjectJSON, error) {
+	parent := uuid.Nil
+	if in.Parent != nil {
+		parent = *in.Parent
+	}
+	p, err := s.Create(ctx, call.Tx, call.Scope, parent, in.Name)
+	if err != nil {
+		return ProjectJSON{}, answer(err)
+	}
+	call.SetStatus(201)
+	call.SetETag(etag(p))
+	call.SetLocation("/v1/organizations/" + call.Scope.Organization().Slug() + "/projects/" + p.ID.String())
+	return projectJSON(p), nil
+}
+
+// projectOf reads the id of the route.
+func projectOf(call *api.PartCall) (uuid.UUID, error) {
+	id, err := uuid.Parse(call.Path("project"))
+	if err != nil {
+		return uuid.Nil, answer(ErrNotFound)
+	}
+	return id, nil
+}
+
+func (s *Service) getProject(ctx context.Context, call *api.PartCall, _ api.None) (ProjectJSON, error) {
+	id, err := projectOf(call)
+	if err != nil {
+		return ProjectJSON{}, err
+	}
+	p, err := s.Get(ctx, call.Tx, call.Scope, id)
+	if err != nil {
+		return ProjectJSON{}, answer(err)
+	}
+	call.SetETag(etag(p))
+	return projectJSON(p), nil
+}
+
+func (s *Service) updateProject(ctx context.Context, call *api.PartCall, in ProjectChange) (ProjectJSON, error) {
+	id, err := projectOf(call)
+	if err != nil {
+		return ProjectJSON{}, err
+	}
+	c := Change{Name: in.Name, Archived: in.Archived, Parent: in.Parent}
+	switch {
+	case in.Top != nil && in.Parent != nil:
+		return ProjectJSON{}, api.NewError("unprocessable", "Name a new parent or move to the top, not both.")
+	case in.Top != nil && *in.Top:
+		top := uuid.Nil
+		c.Parent = &top
+	}
+	p, err := s.Update(ctx, call.Tx, call.Scope, id, c, func(cur Project) error { return call.CheckIfMatch(etag(cur)) })
+	if err != nil {
+		return ProjectJSON{}, answer(err)
+	}
+	call.SetETag(etag(p))
+	return projectJSON(p), nil
+}
+
+func (s *Service) deleteProject(ctx context.Context, call *api.PartCall, _ api.None) (api.None, error) {
+	id, err := projectOf(call)
+	if err != nil {
+		return api.None{}, err
+	}
+	recursive := false
+	if v, ok := call.Query("recursive"); ok {
+		recursive = v == "true"
+	}
+	if _, err = s.Delete(ctx, call.Tx, call.Scope, id, recursive, func(cur Project) error { return call.CheckIfMatch(etag(cur)) }); err != nil {
+		return api.None{}, answer(err)
+	}
+	call.SetStatus(204)
+	return api.None{}, nil
+}
+
+func (s *Service) resolveProjectPath(ctx context.Context, call *api.PartCall, _ api.None) (ProjectJSON, error) {
+	path, _ := call.Query("path")
+	p, err := s.Resolve(ctx, call.Tx, call.Scope, path)
+	if err != nil {
+		return ProjectJSON{}, answer(err)
+	}
+	call.SetETag(etag(p))
+	return projectJSON(p), nil
+}
+
+func (s *Service) settingsJSON(st Settings) SettingsJSON {
+	return SettingsJSON{MaxDepth: st.MaxDepth, DepthCeiling: s.lim.DepthCeiling, AllowPublic: st.AllowPublic}
+}
+
+func (s *Service) getSettings(ctx context.Context, call *api.PartCall, _ api.None) (SettingsJSON, error) {
+	st, err := s.Settings(ctx, call.Tx, call.Scope)
+	if err != nil {
+		return SettingsJSON{}, answer(err)
+	}
+	call.SetETag(settingsETag(st))
+	return s.settingsJSON(st), nil
+}
+
+func (s *Service) updateSettings(ctx context.Context, call *api.PartCall, in SettingsChange) (SettingsJSON, error) {
+	cur, err := s.Settings(ctx, call.Tx, call.Scope)
+	if err != nil {
+		return SettingsJSON{}, answer(err)
+	}
+	if err = call.CheckIfMatch(settingsETag(cur)); err != nil {
+		return SettingsJSON{}, err
+	}
+	st, err := s.SetSettings(ctx, call.Tx, call.Scope, Settings{MaxDepth: in.MaxDepth, AllowPublic: in.AllowPublic, Version: cur.Version}, nil)
+	if err != nil {
+		return SettingsJSON{}, answer(err)
+	}
+	call.SetETag(settingsETag(st))
+	return s.settingsJSON(st), nil
+}
