@@ -50,6 +50,7 @@ const referenceItems = [
     { text: "Git hosting", link: '/reference/features/git-hosting' },
     { text: "Pull requests and review", link: '/reference/features/pull-requests-and-review' },
     { text: "Git access and integration", link: '/reference/features/git-access-and-integration' },
+    { text: "Machines and images", link: '/reference/features/machines-and-images' },
   ] },
   { text: "Glossary", link: '/glossary' },
   { text: "Decisions", link: '/open-decisions' },
@@ -122,6 +123,7 @@ const guideItems = [{
     { text: "Using pipelines", link: '/guide/pipelines' },
     { text: "Using the shared library", link: '/guide/library' },
     { text: "Using Git hosting", link: '/guide/git-hosting' },
+    { text: "Roll out an image to a fleet", link: '/guide/fleet-rollout' },
   ],
 }]
 
@@ -269,6 +271,7 @@ export default defineConfig({
             { text: "Pipelines", link: '/concepts/next/pipelines' },
             { text: "Git hosting", link: '/concepts/next/git-hosting' },
             { text: "Shared library and extensions", link: '/concepts/next/library' },
+            { text: "Machines and images", link: '/concepts/next/machines' },
           ] },
         ],
       }],
@@ -335,6 +338,11 @@ export default defineConfig({
           { text: "Shared library (next)", collapsed: true, items: [
             { text: "Shared library", link: '/architecture/library/' },
             { text: "Extensions", link: '/architecture/library/extensions' },
+          ] },
+          { text: "Machines and images (next)", collapsed: true, items: [
+            { text: "Machines and fleets", link: '/architecture/machines/' },
+            { text: "Images", link: '/architecture/machines/images' },
+            { text: "Adopt and convert machines", link: '/architecture/machines/adopt' },
           ] },
         ],
       }],

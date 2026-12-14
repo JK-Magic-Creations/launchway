@@ -24,6 +24,7 @@ Most of the product's tasks belong to parts that are planned. Their guides are w
 | [Using pipelines](pipelines.md) | Connect a Station, add a pipeline that clones, runs a script in a container image and uploads the result, then watch, approve and re-run it. | Planned |
 | [Using the shared library](library.md) | Write a template with typed inputs, publish it by tag, pin it from a pipeline and take an upgrade. | Planned |
 | [Using Git hosting](git-hosting.md) | Create or connect a repository, push, open a pull request, review and merge. | Planned |
+| [Roll out an image to a fleet](fleet-rollout.md) | Build an image-based operating system image, boot-test it and roll it out to six servers, canary first, then roll back. | Planned |
 
 ## Read in this order
 

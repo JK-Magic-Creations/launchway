@@ -141,6 +141,10 @@
           "title": "Shared library and extensions"
         },
         {
+          "slug": "concepts/next/machines",
+          "title": "Machines and images"
+        },
+        {
           "slug": "concepts/your-pipeline-is-yours",
           "title": "Your pipeline is yours"
         },
@@ -286,6 +290,18 @@
         {
           "slug": "architecture/library/extensions",
           "title": "Extensions"
+        },
+        {
+          "slug": "architecture/machines/index",
+          "title": "Machines and fleets"
+        },
+        {
+          "slug": "architecture/machines/images",
+          "title": "Images"
+        },
+        {
+          "slug": "architecture/machines/adopt",
+          "title": "Adopt and convert machines"
         }
       ]
     },
@@ -309,6 +325,10 @@
         {
           "slug": "guide/library",
           "title": "Using the shared library"
+        },
+        {
+          "slug": "guide/fleet-rollout",
+          "title": "Roll out an image to a fleet"
         }
       ]
     },
@@ -535,6 +555,10 @@
         {
           "slug": "reference/features/git-access-and-integration",
           "title": "Feature ledger: Git access and integration"
+        },
+        {
+          "slug": "reference/features/machines-and-images",
+          "title": "Feature ledger: Machines and images"
         }
       ]
     },

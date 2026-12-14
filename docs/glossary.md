@@ -103,6 +103,12 @@ See [Delivery](architecture/pipelines/delivery.md#environments)
 
 See [Leases and fencing](architecture/jobs/leases-and-fencing.md)
 
+### Fleet
+
+A named set of virtual machines or physical servers in an [environment](#environment), with groups, a load balancer membership and facts per machine. Next: not built.
+
+See [Machines and fleets](architecture/machines/index.md)
+
 ### Flight
 
 One run of a pipeline. Named in the web application; no server code exists for it.
@@ -120,6 +126,12 @@ See [Fairness](architecture/jobs/fairness.md)
 A caller-chosen key of 8 to 128 characters that makes a repeated unsafe request return the first answer; stored in `kernel.idempotency_keys` in the effect's transaction.
 
 See [API framework](architecture/api/index.md)
+
+### Image-based operating system
+
+A whole operating system shipped as a container image a machine boots from, which a machine stages, reboots into and can return from, following it by digest. Next: not built.
+
+See [Images](architecture/machines/images.md)
 
 ### Invitation
 
@@ -150,6 +162,12 @@ See [Leases and fencing](architecture/jobs/leases-and-fencing.md)
 A Git repository that holds steps, shared libraries and templates as one unit; a Git tag publishes an immutable, checked and tested version that the platform stores. Next: not built.
 
 See [Shared library](architecture/library/index.md)
+
+### Machine image
+
+A disk image for a hypervisor, a cloud or bare metal, built by a step, scanned, signed and stored by digest. Next: not built.
+
+See [Images](architecture/machines/images.md)
 
 ### Manifest
 
