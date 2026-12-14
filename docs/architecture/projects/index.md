@@ -70,7 +70,7 @@ flowchart LR
 
 ## Mechanism
 
-### The materialised path
+### The materialized path
 
 Each Project row keeps its `path` as the bytes of its text, its `ancestors` (an array of ids, top first, ending with itself) and its `depth`. Three reads follow from that, each one index probe:
 
@@ -162,5 +162,5 @@ erDiagram
 ## Trade-offs
 
 - A move rewrites every Project of the subtree; the subtree limit bounds the work of one transaction. A closure table would rewrite more rows for the same move.
-- Changes of structure in one Organization are serialised. They are rare beside reads and placements, which take no structure lock.
+- Changes of structure in one Organization are serialized. They are rare beside reads and placements, which take no structure lock.
 - An old path is kept until another Project takes it or the limit drops it: a link to a renamed folder keeps working, and an Organization's own new folder wins over an old link.

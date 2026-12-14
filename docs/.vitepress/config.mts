@@ -313,8 +313,10 @@ export default defineConfig({
           ] },
           { text: "Blob storage", collapsed: true, items: [
             { text: "Blob storage", link: '/architecture/blob/' },
-            { text: "Projects", link: '/architecture/projects/' },
             { text: "Growing objects", link: '/architecture/blob/growing' },
+          ] },
+          { text: "Projects", collapsed: true, items: [
+            { text: "Projects", link: '/architecture/projects/' },
           ] },
           { text: "Operator access", collapsed: true, items: [
             { text: "Operator access", link: '/architecture/access/' },
