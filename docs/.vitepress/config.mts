@@ -38,10 +38,12 @@ const referenceItems = [
   { text: "People and Organizations reference", link: '/reference/people-and-organizations' },
   { text: "Expressions reference", link: '/reference/expressions' },
   { text: "Feature ledger", link: '/reference/feature-ledger' },
+  { text: "Glossary", link: '/glossary' },
+  { text: "Decisions", link: '/open-decisions' },
 ]
 
 const developingItems = [
-  { text: "Developing Launchway", link: '/development/' },
+  { text: "Contributing: start here", link: '/development/' },
   { text: "Build and check", link: '/development/build-and-check' },
   { text: "Make targets", link: '/development/make-targets' },
   { text: "Repository layout", link: '/development/repository-layout' },
@@ -75,7 +77,7 @@ const developingItems = [
     { text: "Commit conventions", link: '/development/commits' },
     { text: "This documentation site", link: '/development/this-site' },
   ] },
-  { text: "Contributing", collapsed: false, items: [
+  { text: "How to contribute", collapsed: false, items: [
     { text: "How to contribute", link: '/contributing/' },
     { text: "License and the contributor agreement", link: '/contributing/licensing' },
     { text: "Writing documentation pages", link: '/contributing/writing-pages' },
@@ -83,24 +85,43 @@ const developingItems = [
   ] },
 ]
 
-const startItems = [{
-  text: 'Start',
+const overviewItems = [{
+  text: 'Overview',
   items: [
-    { text: "How to read these docs", link: '/how-to-read' },
-    { text: "Glossary", link: '/glossary' },
+    { text: "Overview", link: '/overview/' },
+    { text: "Product model", link: '/concepts/product-model' },
+    { text: "Design principles", link: '/concepts/principles' },
+    { text: "Security model", link: '/concepts/security-model' },
+    { text: "Scale model", link: '/concepts/scale-model' },
+    { text: "Your pipeline is yours", link: '/concepts/your-pipeline-is-yours' },
     { text: "Roadmap", link: '/roadmap' },
-    { text: "Open decisions", link: '/open-decisions' },
+    { text: "Decisions", link: '/open-decisions' },
+    { text: "Glossary", link: '/glossary' },
+    { text: "How to read these docs", link: '/how-to-read' },
   ],
 }]
 
 const guideItems = [{
-  text: 'Using Launchway',
+  text: 'Guides',
   items: [
+    { text: "Guides", link: '/guide/' },
+    { text: "Run the server", link: '/reference/run-the-server' },
     { text: "Using pipelines", link: '/guide/pipelines' },
-    { text: "Using Git hosting", link: '/guide/git-hosting' },
     { text: "Using the shared library", link: '/guide/library' },
+    { text: "Using Git hosting", link: '/guide/git-hosting' },
   ],
 }]
+
+// The top of the sidebar of every design section: the three depths of the same parts.
+const designItems = {
+  text: 'Design',
+  items: [
+    { text: "Design: start here", link: '/design/' },
+    { text: "Concepts", link: '/concepts/' },
+    { text: "Architecture", link: '/architecture/' },
+    { text: "Internals", link: '/internals/' },
+  ],
+}
 
 // A diagram is drawn once in light and once in dark by tools/render-diagrams.mjs, named by a hash of its source, and
 // the page shows the drawing that fits the reader's theme. Nothing is drawn in the browser. A diagram without a drawing
@@ -187,19 +208,21 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: { level: [2, 3] },
     nav: [
-      { text: 'Concepts', link: '/concepts/' },
-      { text: 'Architecture', link: '/architecture/' },
-      { text: 'Internals', link: '/internals/' },
-      { text: 'Reference', link: '/reference/' },
-      { text: 'Guides', link: '/guide/pipelines' },
-      { text: 'Roadmap', link: '/roadmap' },
-      { text: 'Glossary', link: '/glossary' },
-      { text: 'Security', link: '/contributing/security' },
-      { text: 'Developing Launchway', link: '/development/' },
+      { text: 'Overview', link: '/overview/', activeMatch: '^/(overview/|roadmap)' },
+      { text: 'Guides', link: '/guide/', activeMatch: '^/guide/' },
+      { text: 'Design', activeMatch: '^/(design|concepts|architecture|internals)/', items: [
+        { text: 'Start here', link: '/design/' },
+        { text: 'Concepts', link: '/concepts/' },
+        { text: 'Architecture', link: '/architecture/' },
+        { text: 'Internals', link: '/internals/' },
+      ] },
+      { text: 'Reference', link: '/reference/', activeMatch: '^/(reference/|glossary|open-decisions)' },
+      { text: 'Contributing', link: '/development/', activeMatch: '^/(development|contributing)/|^/gates' },
     ],
     socialLinks: [{ icon: 'github', link: 'https://github.com/JK-Magic-Creations/launchway' }],
     sidebar: {
-      '/concepts/': [{
+      '/design/': [designItems],
+      '/concepts/': [designItems, {
         text: 'Concepts',
         items: [
           { text: "Concepts", link: '/concepts/' },
@@ -235,7 +258,7 @@ export default defineConfig({
           ] },
         ],
       }],
-      '/architecture/': [{
+      '/architecture/': [designItems, {
         text: 'Architecture',
         items: [
           { text: "Architecture", link: '/architecture/' },
@@ -301,7 +324,7 @@ export default defineConfig({
           ] },
         ],
       }],
-      '/internals/': [{
+      '/internals/': [designItems, {
         text: 'Internals',
         items: [
           { text: "Internals", link: '/internals/' },
@@ -353,13 +376,14 @@ export default defineConfig({
         ],
       }],
       '/reference/': [{ text: 'Reference', items: referenceItems }],
-      '/development/': [{ text: 'Developing Launchway', items: developingItems }],
-      '/contributing/': [{ text: 'Developing Launchway', items: developingItems }],
-      '/gates': [{ text: 'Developing Launchway', items: developingItems }],
-      '/how-to-read': startItems,
-      '/glossary': startItems,
-      '/roadmap': startItems,
-      '/open-decisions': startItems,
+      '/development/': [{ text: 'Contributing', items: developingItems }],
+      '/contributing/': [{ text: 'Contributing', items: developingItems }],
+      '/gates': [{ text: 'Contributing', items: developingItems }],
+      '/overview/': overviewItems,
+      '/how-to-read': overviewItems,
+      '/roadmap': overviewItems,
+      '/glossary': [{ text: 'Reference', items: referenceItems }],
+      '/open-decisions': [{ text: 'Reference', items: referenceItems }],
       '/guide/': guideItems,
     },
     footer: { message: 'Released under AGPL-3.0-only.' },

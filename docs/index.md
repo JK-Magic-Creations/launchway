@@ -36,29 +36,15 @@ One developer starts with no setup. An enterprise adds rules, Clearances and aud
 ## How it fits together
 
 ```mermaid
-%% alt: People, agents and Git events reach the Launchway server, where each Organization is walled off; a Station on the customer's side connects outbound, claims work and reaches the customer's secrets, registries and environments.
+%% alt: People, AI agents and Git events reach the Launchway server, which holds Git hosting, pipelines, the shared library and records; a Station on the customer's side connects out to it, claims steps and reaches the customer's secrets, registries and environments.
 flowchart LR
-  subgraph who["Who acts"]
-    P["people: web, API, command line"]
-    A["AI agents: MCP"]
-    E["Git pushes and triggers"]
-  end
-  subgraph lw["Launchway server: self-hosted or hosted"]
-    G["Git hosting"]
-    PL["pipelines and delivery"]
-    LB["shared library"]
-    R["records: ledger and audit trail"]
-    W["each Organization walled off"]
-  end
-  subgraph cust["Customer side"]
-    S["Station"]
-    X["secrets, registries, environments"]
-  end
-  P --> G
-  A --> PL
-  E --> PL
-  S -- "outbound only: claims steps, returns logs and results" --> PL
-  S -- "resolves secrets, pushes images, deploys" --> X
+  P["people, AI agents,<br/>Git pushes and triggers"]
+  S["<b>Launchway server</b><br/>Git hosting, pipelines and delivery,<br/>shared library, records<br/><i>every Organization walled off</i>"]
+  T["<b>Station</b><br/>on the customer side"]
+  X["customer secrets,<br/>registries, environments"]
+  P -- "web, API,<br/>command line, MCP" --> S
+  S --- |"Station connects out,<br/>claims steps, returns<br/>logs and results"| T
+  T -- "resolves secrets,<br/>pushes images, deploys" --> X
 ```
 
 *Figure: the server plans, stores and records; only the Station touches the customer's systems.*
@@ -69,10 +55,10 @@ The status of every part is on [Concepts](concepts/index.md#areas) and the order
 
 ## Start here
 
-- **Understand it:** [Concepts](concepts/index.md)
-- **Use it:** [Using pipelines](guide/pipelines.md)
-- **Read the design:** [Architecture](architecture/index.md)
-- **Contribute:** [Developing Launchway](development/index.md)
+- **Understand it:** [Overview](overview/index.md)
+- **Use it:** [Guides](guide/index.md)
+- **Read the design:** [Design](design/index.md)
+- **Contribute:** [Contributing](development/index.md)
 
 </div>
 

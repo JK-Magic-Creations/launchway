@@ -6,7 +6,7 @@ const page = (path: string) => (path.endsWith('/') ? withBase(path) : withBase(p
 
 // The platform diagram is the one drawn on index.md (inside the repository-host fallback) and on the Overview page; the
 // key is the hash of its source (tools/pages.mjs diagramKey). Change the source there and update the key here.
-const platformDiagram = 'eaff3a254f876f69'
+const platformDiagram = 'c1202bce7f889e6e'
 const diagram = (theme: string) => withBase(`/diagrams/${platformDiagram}.${theme}.svg`)
 
 // The words shown for the status of an area (the gate's table words are Exists, In development and Next).
@@ -39,9 +39,9 @@ const chipOf = (s: string) => chip[s] ?? 'review'
 const labelOf = (s: string) => label[s] ?? s
 
 const doors = [
-  { title: 'Understand it', text: 'What Launchway is, how it is different, and where it stands.', link: '/concepts/' },
-  { title: 'Use it', text: 'Task-first guides: pipelines, Git hosting and the shared library.', link: '/guide/pipelines' },
-  { title: 'Read the design', text: 'Invariants, mechanisms, failure modes and trade-offs, part by part.', link: '/architecture/' },
+  { title: 'Understand it', text: 'What Launchway is, how it is different, and where it stands.', link: '/overview/' },
+  { title: 'Use it', text: 'Task-first guides: run the server, pipelines, the shared library and Git hosting.', link: '/guide/' },
+  { title: 'Read the design', text: 'Invariants, mechanisms, failure modes and trade-offs, part by part.', link: '/design/' },
   { title: 'Contribute', text: 'Build and check this repository, and the rules a change must pass.', link: '/development/' },
 ]
 </script>
@@ -75,8 +75,8 @@ const doors = [
       <h2 id="lw-shape">How it fits together</h2>
       <p class="lw-note">The server plans, stores and records. Only your Station touches your systems, and it opens every connection itself.</p>
       <figure class="diagram">
-        <img class="dia-light" :src="diagram('light')" alt="People, agents and Git events reach the Launchway server, where each Organization is walled off; a Station on the customer's side connects outbound, claims work and reaches the customer's secrets, registries and environments." loading="lazy">
-        <img class="dia-dark" :src="diagram('dark')" alt="People, agents and Git events reach the Launchway server, where each Organization is walled off; a Station on the customer's side connects outbound, claims work and reaches the customer's secrets, registries and environments." loading="lazy">
+        <img class="dia-light" :src="diagram('light')" alt="People, AI agents and Git events reach the Launchway server, which holds Git hosting, pipelines, the shared library and records; a Station on the customer's side connects out to it, claims steps and reaches the customer's secrets, registries and environments." loading="lazy">
+        <img class="dia-dark" :src="diagram('dark')" alt="People, AI agents and Git events reach the Launchway server, which holds Git hosting, pipelines, the shared library and records; a Station on the customer's side connects out to it, claims steps and reaches the customer's secrets, registries and environments." loading="lazy">
       </figure>
     </section>
 
@@ -92,7 +92,7 @@ const doors = [
           </ul>
         </div>
       </div>
-      <p><a :href="page('/roadmap')">Read the roadmap</a>: this week's work and the order of what comes next.</p>
+      <p class="lw-more"><a :href="page('/roadmap')">Read the roadmap</a>: this week's work and the order of what comes next.</p>
     </section>
 
     <section class="lw-section" aria-labelledby="lw-start">
@@ -126,6 +126,8 @@ const doors = [
 .lw-tile:hover { border-color: var(--vp-c-brand-1); }
 .lw-tile h3 { margin: 8px 0 6px; font-size: 17px; font-weight: 600; color: var(--vp-c-text-1); }
 .lw-tile p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--vp-c-text-2); }
+@media (min-width: 961px) { .lw-tiles:not(.four) > .lw-tile:last-child:nth-child(3n+1) { grid-column: 1 / -1; } }
+.lw-more { margin-top: 16px; }
 .lw-status { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .lw-col { padding: 16px 18px; border: 1px solid var(--vp-c-divider); border-radius: 12px; }
 .lw-col h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; color: var(--vp-c-text-1); display: flex; gap: 8px; align-items: baseline; }

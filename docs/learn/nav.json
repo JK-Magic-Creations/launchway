@@ -6,6 +6,14 @@
       "blurb": "How the pages are organized, and what the words mean.",
       "items": [
         {
+          "slug": "overview/index",
+          "title": "Overview"
+        },
+        {
+          "slug": "design/index",
+          "title": "Design"
+        },
+        {
           "slug": "how-to-read",
           "title": "How to read these docs"
         },
@@ -279,9 +287,13 @@
     },
     {
       "id": "guides",
-      "title": "Using Launchway",
+      "title": "Guides",
       "blurb": "What a person will do with pipelines, Git hosting and the shared library.",
       "items": [
+        {
+          "slug": "guide/index",
+          "title": "Guides"
+        },
         {
           "slug": "guide/pipelines",
           "title": "Using pipelines"
@@ -496,6 +508,7 @@
       "title": "Understand the platform",
       "who": "Engineers and technical decision makers who want the shape of the system.",
       "steps": [
+        "overview/index",
         "how-to-read",
         "concepts/index",
         "concepts/product-model",

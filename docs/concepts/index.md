@@ -73,7 +73,6 @@ Two pages state what the platform does and does not control in a pipeline: [your
 | 2 | [Architecture](../architecture/index.md) | How does it work? Invariants, components, mechanism, failure modes, limits, trade-offs. |
 | 3 | [Internals](../internals/index.md) | How does it work exactly? Algorithm, state, locks, races, constants, tests. |
 | R | [Reference](../reference/index.md) | Which value? Tables, one row per identifier. |
-| Last section | [Developing Launchway](../development/index.md) | How is this project's own code built and checked? It binds no one who uses the platform. |
 
 **Up:** [How to read these docs](../how-to-read.md)  
 **Down:** [Architecture](../architecture/index.md)

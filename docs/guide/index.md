@@ -1,0 +1,32 @@
+---
+title: "Guides"
+level: how-to
+status: exists
+question: "How do I do one task with Launchway, step by step?"
+---
+
+# Guides
+
+A guide walks through one task from start to finish: the goal, what you need first, numbered steps with a real file or command, what you should see, and what can go wrong.
+
+Most of the product's tasks belong to parts that are planned. Their guides are written now, in the future tense and marked **Planned**, because the product is built to match them: each one is the worked example its part is designed against. A planned guide never describes working software.
+
+## Run the platform
+
+| Guide | Task | Status |
+|---|---|---|
+| [Run the server](../reference/run-the-server.md) | Prepare PostgreSQL and the secrets, run the migrations and start the server on Kubernetes. | Built |
+
+## Build and deliver
+
+| Guide | Task | Status |
+|---|---|---|
+| [Using pipelines](pipelines.md) | Connect a Station, add a pipeline that clones, runs a script in a container image and uploads the result, then watch, approve and re-run it. | Planned |
+| [Using the shared library](library.md) | Write a template with typed inputs, publish it by tag, pin it from a pipeline and take an upgrade. | Planned |
+| [Using Git hosting](git-hosting.md) | Create or connect a repository, push, open a pull request, review and merge. | Planned |
+
+## Read in this order
+
+Start with [Using pipelines](pipelines.md): it is the first ability the platform delivers. Then [Using the shared library](library.md), which reuses the same pipeline file. [Using Git hosting](git-hosting.md) is independent: a pipeline works with a repository on the platform or on an outside Git host.
+
+Each guide links up to the concepts page of its part and down to its design pages. The words used here (Flight, Station, Clearance, Launch) are defined in the [glossary](../glossary.md).
