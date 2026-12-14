@@ -9,7 +9,8 @@
 --   deleted (its erasure). Only a binding that says the transaction is a unit of work's (launchway.unit = 'on') is checked: the
 --   kernel's own work records what it records itself, and a unit of work begins only on a transaction bound so;
 -- * the mark of the record (launchway.unit_recorded): set when a statement writes an entry of the ledger that is not the entry
---   that ends a call;
+--   that ends a call (api.call) nor the entry of a recorded read (api.read): neither is the record of a write, so neither clears
+--   the check of a row the transaction wrote;
 -- * the mark of the queued check (launchway.unit_queued): 'on' while a check is queued and has not run.
 --
 -- The check: every table behind the wall that holds rows carries a deferred constraint trigger (kernel.unit_commit). Its WHEN
@@ -77,7 +78,7 @@ SECURITY INVOKER
 SET search_path = pg_catalog
 AS $recorded$
 BEGIN
-    IF EXISTS (SELECT FROM recorded r WHERE r.topic <> 'api.call') THEN
+    IF EXISTS (SELECT FROM recorded r WHERE r.topic NOT IN ('api.call', 'api.read')) THEN
         PERFORM pg_catalog.set_config('launchway.unit_recorded', 'on', true);
     END IF;
     RETURN NULL;

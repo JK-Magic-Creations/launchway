@@ -26,6 +26,7 @@ VALUES ($1, gen_random_uuid(), now(), $2, 'succeeded', 'system', 'job', 'x', gen
 	countNote     = "SELECT count(*) FROM probe.notes WHERE id = $1"
 	makeOrgIn     = `INSERT INTO kernel.organizations (id, slug, home_cell) VALUES ($1::text::uuid, 'o' || replace($1::text, '-', ''), 'c1')`
 	stepOrgTo     = `UPDATE kernel.organizations SET state = $2::text WHERE id = $1::text::uuid`
+	clearWritten  = "SELECT set_config('launchway.unit_written', '', true)"
 	unitOn        = "on"
 	unitOff       = ""
 	noBookkeeping = ""
@@ -91,6 +92,17 @@ func TestTheDatabaseRefusesTheCommitOfAnUnrecordedWrite(t *testing.T) {
 			must(t, tx, addNote, org, note)
 			must(t, tx, recordEntry, org, "api.call")
 		}, false},
+		{"a write and only the entry of a read", checked, func(tx pgx.Tx, note uuid.UUID) {
+			must(t, tx, addNote, org, note)
+			must(t, tx, recordEntry, org, "api.read")
+		}, false},
+		{"a write, its mark cleared by hand, and the entry of a read", checked, func(tx pgx.Tx, note uuid.UUID) {
+			must(t, tx, addNote, org, note)
+			must(t, tx, clearWritten)
+			must(t, tx, recordEntry, org, "api.read")
+		}, false},
+		{"the entry of a read and no write", checked, func(tx pgx.Tx, _ uuid.UUID) { must(t, tx, recordEntry, org, "api.read") }, true},
+		{"no write and no entry", checked, func(pgx.Tx, uuid.UUID) {}, true},
 		{"a write of the unit's bookkeeping", binding{unit: unitOn, kept: "probe.events,probe.notes"}, func(tx pgx.Tx, note uuid.UUID) { must(t, tx, addNote, org, note) }, true},
 		{"a write of another table than the bookkeeping", binding{unit: unitOn, kept: "probe.events"}, func(tx pgx.Tx, note uuid.UUID) { must(t, tx, addNote, org, note) }, false},
 		{"a write of the kernel's own unrecorded work", binding{unit: unitOff}, func(tx pgx.Tx, note uuid.UUID) { must(t, tx, addNote, org, note) }, true},
