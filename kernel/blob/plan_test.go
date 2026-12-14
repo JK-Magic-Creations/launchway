@@ -84,7 +84,7 @@ func seedForPlans(t *testing.T, w *testWorld) (object, session, growing uuid.UUI
 // growingSegments is how many segments the long-growing object of the plan data has: a day at a flush of a minute.
 const growingSegments = 1440
 
-// seedGrowing writes rows growing objects, a quarter in each state, each with one segment, and one object that has grown for a long
+// seedGrowing writes rows growing objects, a fifth in each state, each with one segment, and one object that has grown for a long
 // time, whose id it returns: a read of its segments must not read the segments of other objects, nor the ones before the place.
 func seedGrowing(ctx context.Context, q *blobdb.Queries, org uuid.UUID, rows int, now time.Time) (uuid.UUID, error) {
 	big := uuid.New()
@@ -98,7 +98,7 @@ func seedGrowing(ctx context.Context, q *blobdb.Queries, org uuid.UUID, rows int
 			return uuid.Nil, err
 		}
 		var err error
-		switch i % 4 {
+		switch i % 5 {
 		case 1:
 			_, err = q.CommitGrowing(ctx, blobdb.CommitGrowingParams{Now: &at, ContentCheck: "none", OrgID: org, ID: id, Token: 1, PlainSize: 10})
 		case 2:
@@ -106,7 +106,11 @@ func seedGrowing(ctx context.Context, q *blobdb.Queries, org uuid.UUID, rows int
 				_, err = q.MarkComposed(ctx, blobdb.MarkComposedParams{Now: &at, OrgID: org, ID: id})
 			}
 		case 3:
-			_, err = q.AbandonGrowing(ctx, blobdb.AbandonGrowingParams{OrgID: org, ID: id, Token: call.Ptr(int64(1)), IdleBefore: at, Now: at})
+			_, err = q.AbandonGrowing(ctx, blobdb.AbandonGrowingParams{OrgID: org, ID: id, Token: call.Ptr(int64(1)), IdleBefore: at})
+		case 4:
+			if _, err = q.CommitGrowing(ctx, blobdb.CommitGrowingParams{Now: &at, ContentCheck: "none", OrgID: org, ID: id, Token: 1, PlainSize: 10}); err == nil {
+				_, err = q.QuarantineGrowing(ctx, blobdb.QuarantineGrowingParams{Now: &at, OrgID: org, ID: id})
+			}
 		}
 		if err != nil {
 			return uuid.Nil, err
@@ -315,8 +319,10 @@ func growPlanCases(org, session, growing uuid.UUID, now time.Time) []planCase {
 		{"nextCommittedGrowing", "nextCommittedGrowing", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
 		{"nextEndedGrowing", "nextEndedGrowing", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
 		{"nextGrowing", "nextGrowing", []string{o, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"nextQuarantinedGrowing", "nextQuarantinedGrowing", []string{o, fmt.Sprint(planBatch)}, planBatch, 500},
+		{"quarantineGrowing", "quarantineGrowing", []string{at, o, gr}, 0, 0},
 		{"appendSegment", "appendSegment", []string{"gen_random_uuid()", "14400", "10", "74", zeros, envelope(), at, late, o, gr, "1", "100000", "1099511627776"}, 0, 5},
-		{"abandonGrowing", "abandonGrowing", []string{o, gr, "99", at, at}, 0, 0},
+		{"abandonGrowing", "abandonGrowing", []string{o, gr, "99", at}, 0, 0},
 		{"commitGrowing", "commitGrowing", []string{at, zeros, "'none'", o, gr, "99", "1"}, 0, 0},
 		{"deleteGrowing", "deleteGrowing", []string{o, lit(uuid.Nil)}, 0, 0},
 		{"deleteSegments", "deleteSegments", []string{o, "ARRAY[" + lit(uuid.Nil) + "]"}, 0, 5},

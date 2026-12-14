@@ -9,6 +9,7 @@ import (
 	"hash"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,17 +17,14 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
-// segmentPage is how many parts one read of the index gives a reader of a growing object; a reader that needs more reads the next
-// page when it reaches the end of this one.
-const segmentPage = 200
-
 // OpenGrowing reads the content of an object that grows, or grew: length bytes from offset (a negative length reads to what is
 // durable). While the object grows, or is committed and not yet made an ordinary object, the bytes come from its parts, up to what
 // was durable when the read began; once the ordinary object is committed they come from it (Open). The answer says what the object
 // was when the read began. A sealed part is opened chunk by chunk: a read touches the chunks of the parts it covers, each
 // authenticated under the key of its part, bound to its object and its place.
 //
-// It is read through the same door and wall as any object of the Organization. An object that was abandoned is ErrNotFound.
+// It is read through the same door and wall as any object of the Organization. An object that was abandoned is ErrNotFound; one
+// that was quarantined is ErrQuarantined, as an ordinary object is.
 func (s *Service) OpenGrowing(ctx context.Context, scope tenancy.Scope, id uuid.UUID, offset, length int64) (io.ReadCloser, Growing, error) {
 	if offset < 0 {
 		return nil, Growing{}, fmt.Errorf("%w: a negative offset", ErrInvalid)
@@ -46,6 +44,8 @@ func (s *Service) OpenGrowing(ctx context.Context, scope tenancy.Scope, id uuid.
 		switch r.State {
 		case GrowingAbandoned:
 			return ErrNotFound
+		case GrowingQuarantined:
+			return quarantinedSince(r)
 		case GrowingComposed:
 			return nil
 		}
@@ -96,6 +96,8 @@ func (s *Service) GrowingState(ctx context.Context, scope tenancy.Scope, id uuid
 			return err
 		case r.State == GrowingAbandoned:
 			return ErrNotFound
+		case r.State == GrowingQuarantined:
+			return quarantinedSince(r)
 		}
 		out, composed = growingOf(r), r.State == GrowingComposed
 		return nil
@@ -231,7 +233,7 @@ func (r *segmentReader) next() error {
 		err := r.s.tx(r.ctx, r.scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
 			var qerr error
 			r.page, qerr = q.SegmentsFrom(ctx, blobdb.SegmentsFromParams{OrgID: r.scope.Organization().ID(), ObjectID: r.id, FromOffset: r.pos,
-				UntilOffset: r.end, Batch: segmentPage})
+				UntilOffset: r.end, Batch: r.s.cfg.Grow.ReadPage})
 			return qerr
 		})
 		if err != nil {
@@ -326,3 +328,8 @@ func (c *checkedReader) Read(p []byte) (int, error) {
 }
 
 func (c *checkedReader) Close() error { return c.src.Close() }
+
+// quarantinedSince is the error of a read of a quarantined growing object.
+func quarantinedSince(g blobdb.KernelBlobGrowing) error {
+	return fmt.Errorf("%w: since %s", ErrQuarantined, g.QuarantinedAt.UTC().Format(time.RFC3339))
+}

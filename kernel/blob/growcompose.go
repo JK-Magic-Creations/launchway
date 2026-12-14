@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,7 +29,41 @@ import (
 // the parts the store already holds for it, and sends the others) or composed (there is nothing left to do but the removal).
 
 // compose is the job.
+//
+// Runs of it for the same object at once end in one object: a run that finds the object made by another is done, and one that met
+// another run on its way is ErrBusy (the job comes again, and finds it made).
 func (s *Service) compose(ctx context.Context, scope tenancy.Scope, id uuid.UUID) error {
+	err := s.composeOnce(ctx, scope, id)
+	if err == nil || errors.Is(err, ErrIntegrity) || errors.Is(err, ErrSealMode) {
+		return err
+	}
+	state, serr := s.growingStateOf(ctx, scope, id)
+	switch {
+	case serr != nil:
+		return errors.Join(err, serr)
+	case state == GrowingComposed || state == "":
+		return nil // another run made it
+	case tenancy.IsDuplicate(err) || errors.Is(err, ErrSessionClosed):
+		return fmt.Errorf("%w: another run is making the object: %w", ErrBusy, err)
+	}
+	return err
+}
+
+// growingStateOf is the state of a growing object; "" when its row is gone.
+func (s *Service) growingStateOf(ctx context.Context, scope tenancy.Scope, id uuid.UUID) (string, error) {
+	var state string
+	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
+		r, err := q.GetGrowing(ctx, blobdb.GetGrowingParams{OrgID: scope.Organization().ID(), ID: id})
+		if tenancy.IsNoRows(err) {
+			return nil
+		}
+		state = r.State
+		return err
+	})
+	return state, err
+}
+
+func (s *Service) composeOnce(ctx context.Context, scope tenancy.Scope, id uuid.UUID) error {
 	g, facts, err := s.composable(ctx, scope, id)
 	if err != nil || g == nil {
 		return err
@@ -325,7 +360,7 @@ func (s *Service) removeGrowing(ctx context.Context, scope tenancy.Scope, id uui
 				return err
 			}
 			g = r
-			page, err = q.SegmentsFrom(ctx, blobdb.SegmentsFromParams{OrgID: scope.Organization().ID(), ObjectID: id, FromOffset: 0, UntilOffset: r.PlainSize + 1, Batch: segmentPage})
+			page, err = q.SegmentsFrom(ctx, blobdb.SegmentsFromParams{OrgID: scope.Organization().ID(), ObjectID: id, FromOffset: 0, UntilOffset: r.PlainSize + 1, Batch: s.cfg.Grow.ReadPage})
 			return err
 		})
 		if tenancy.IsNoRows(err) {
@@ -417,26 +452,82 @@ func (s *Service) growSweep(ctx context.Context, scope tenancy.Scope) (bool, err
 	if err != nil {
 		return false, err
 	}
+	// Each object is worked on alone: one that fails is logged and comes again at the next sweep, and the others go on.
 	for _, id := range idle {
 		claimed, cerr := s.claimAbandoned(ctx, scope, id, nil)
 		if cerr == nil && claimed {
 			cerr = s.removeGrowing(ctx, scope, id)
 		}
-		if cerr != nil {
-			return false, fmt.Errorf("abandoning %s: %w", id, cerr)
-		}
+		s.logGrowing(ctx, scope, id, "abandoning", cerr)
 	}
 	for _, id := range committed {
-		if err = s.compose(ctx, scope, id); err != nil {
-			return false, fmt.Errorf("making the object %s: %w", id, err)
-		}
+		s.logGrowing(ctx, scope, id, "making the object", s.composeOrQuarantine(ctx, scope, id))
 	}
 	for _, id := range ended {
-		if err = s.removeGrowing(ctx, scope, id); err != nil {
-			return false, fmt.Errorf("removing the parts of %s: %w", id, err)
-		}
+		s.logGrowing(ctx, scope, id, "removing the parts", s.removeGrowing(ctx, scope, id))
+	}
+	if err = s.nameQuarantined(ctx, scope); err != nil {
+		return false, err
 	}
 	return len(idle) == sweepBatch || len(committed) == sweepBatch || len(ended) == sweepBatch, nil
+}
+
+// logGrowing logs what the sweep could not do to one growing object; the next sweep tries again.
+func (s *Service) logGrowing(ctx context.Context, scope tenancy.Scope, id uuid.UUID, what string, err error) {
+	if err == nil {
+		return
+	}
+	s.cfg.Logger.LogAttrs(ctx, slog.LevelError, "blob: the sweep could not finish with a growing object; the next sweep tries again",
+		slog.String("organization", scope.Organization().ID().String()), slog.String("object", id.String()), slog.String("step", what),
+		slog.String("error", err.Error()))
+}
+
+// composeOrQuarantine makes the ordinary object of a committed growing object. One that can never be made (a part's bytes are not
+// what was written, or its kind is now sealed by the uploader) is quarantined: it is kept with its parts, an entry says why, and each
+// sweep names it until an operator acts.
+func (s *Service) composeOrQuarantine(ctx context.Context, scope tenancy.Scope, id uuid.UUID) error {
+	err := s.compose(ctx, scope, id)
+	var why string
+	switch {
+	case errors.Is(err, ErrIntegrity):
+		why = reasonDoesNotOpen
+	case errors.Is(err, ErrSealMode):
+		why = reasonSealedByUploader
+	default:
+		return err
+	}
+	s.cfg.Logger.LogAttrs(ctx, slog.LevelError, "blob: a growing object cannot be made an object and is quarantined",
+		slog.String("organization", scope.Organization().ID().String()), slog.String("object", id.String()), slog.String("reason", why),
+		slog.String("error", err.Error()))
+	return s.quarantineGrowing(ctx, scope, id, why)
+}
+
+// quarantineGrowing sets a committed growing object apart and records why.
+func (s *Service) quarantineGrowing(ctx context.Context, scope tenancy.Scope, id uuid.UUID, why string) error {
+	return s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
+		n, err := q.QuarantineGrowing(ctx, blobdb.QuarantineGrowingParams{OrgID: scope.Organization().ID(), ID: id, Now: ptr(s.now())})
+		if err != nil || n == 0 {
+			return err
+		}
+		return s.record(ctx, tx, scope, event{kind: KindObjectQuarantined, object: id, reason: why})
+	})
+}
+
+// nameQuarantined logs, at the error level, the quarantined growing objects of the Organization: they hold their room and their
+// parts until an operator acts, so each sweep says so again.
+func (s *Service) nameQuarantined(ctx context.Context, scope tenancy.Scope) error {
+	var rows []blobdb.NextQuarantinedGrowingRow
+	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
+		var qerr error
+		rows, qerr = q.NextQuarantinedGrowing(ctx, blobdb.NextQuarantinedGrowingParams{OrgID: scope.Organization().ID(), Batch: sweepBatch})
+		return qerr
+	})
+	for _, r := range rows {
+		s.cfg.Logger.LogAttrs(ctx, slog.LevelError, "blob: a growing object is quarantined: it could not be made an object and is kept until an operator acts",
+			slog.String("organization", scope.Organization().ID().String()), slog.String("object", r.ID.String()),
+			slog.Time("quarantined_at", *r.QuarantinedAt))
+	}
+	return err
 }
 
 // eraseGrowing is the erasure of one growing object of an Organization being deleted: its parts' bytes, then its rows. Nothing is
@@ -453,7 +544,7 @@ func (s *Service) eraseGrowing(ctx context.Context, e *tenancy.Erasure, id uuid.
 				return err
 			}
 			g = r
-			page, err = q.SegmentsFrom(ctx, blobdb.SegmentsFromParams{OrgID: org, ObjectID: id, FromOffset: 0, UntilOffset: r.PlainSize + 1, Batch: segmentPage})
+			page, err = q.SegmentsFrom(ctx, blobdb.SegmentsFromParams{OrgID: org, ObjectID: id, FromOffset: 0, UntilOffset: r.PlainSize + 1, Batch: s.cfg.Grow.ReadPage})
 			return err
 		})
 		if tenancy.IsNoRows(err) {

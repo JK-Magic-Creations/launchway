@@ -43,6 +43,8 @@ const (
 	GrowingCommitted = "committed"
 	GrowingComposed  = "composed"
 	GrowingAbandoned = "abandoned"
+	// GrowingQuarantined: committed, but it cannot be made an object; it is kept, unreadable, until an operator acts.
+	GrowingQuarantined = "quarantined"
 )
 
 // ErrFenced says the lease of a growing object is not the caller's: another writer took it, or the token was never its.
@@ -109,6 +111,7 @@ func growingOf(r blobdb.KernelBlobGrowing) Growing {
 // could not read them.
 func (s *Service) CreateGrowing(ctx context.Context, scope tenancy.Scope, p GrowParams) (Growing, Lease, error) {
 	sp := SessionParams{Kind: p.Kind, Holder: p.Holder}
+	from := s.now()
 	id, err := newID()
 	if err != nil {
 		return Growing{}, Lease{}, err
@@ -132,7 +135,7 @@ func (s *Service) CreateGrowing(ctx context.Context, scope tenancy.Scope, p Grow
 	if err != nil {
 		return Growing{}, Lease{}, err
 	}
-	s.grow.put(scope.Organization().ID(), id, growFacts{kind: p.Kind, store: first.spec.ID, seal: first.seal, family: family, generation: first.pl.Generation}, s.now())
+	s.grow.put(scope.Organization().ID(), id, growFacts{kind: p.Kind, store: first.spec.ID, seal: first.seal, family: family, generation: first.pl.Generation}, from)
 	return Growing{ID: id, Kind: p.Kind, State: GrowingOpen}, lease, nil
 }
 
@@ -259,7 +262,9 @@ func (s *Service) TakeLease(ctx context.Context, scope tenancy.Scope, id uuid.UU
 // A part of no bytes stores nothing and keeps the lease: what a writer with nothing to say sends to stay the writer.
 //
 // On a server that has the object in memory (GrowConfig.CacheTTL), an append is the store write and one transaction of one statement.
-// The bytes of a part that is refused are deleted from the store before the answer.
+// The bytes of a part that is refused are deleted from the store before the answer. A server takes one part of an object at a time:
+// a second sent while one is under way is ErrBusy, so the bytes at the store not yet counted in the quota are at most one part per
+// object on each server.
 func (s *Service) Append(ctx context.Context, scope tenancy.Scope, id uuid.UUID, token, offset int64, body io.Reader, size int64, sha256hex string) (Appended, error) {
 	if err := store.CheckDeclared(size, sha256hex); err != nil {
 		return Appended{}, fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -270,6 +275,11 @@ func (s *Service) Append(ctx context.Context, scope tenancy.Scope, id uuid.UUID,
 	if size == 0 {
 		return s.renew(ctx, scope, id, token)
 	}
+	org := scope.Organization().ID()
+	if !s.grow.begin(org, id) {
+		return Appended{}, fmt.Errorf("%w: another part of the object is being appended on this server", ErrBusy)
+	}
+	defer s.grow.end(org, id)
 	facts, early, err := s.growFactsFor(ctx, scope, id, token, offset, size, sha256hex)
 	if err != nil || early != nil {
 		return orZero(early), err
@@ -278,7 +288,6 @@ func (s *Service) Append(ctx context.Context, scope tenancy.Scope, id uuid.UUID,
 	if err != nil {
 		return Appended{}, err
 	}
-	org := scope.Organization().ID()
 	stored, sum, err := s.writeSegment(ctx, scope, facts, id, seg, offset, body, size, sha256hex)
 	if err != nil {
 		return Appended{}, err
@@ -288,8 +297,10 @@ func (s *Service) Append(ctx context.Context, scope tenancy.Scope, id uuid.UUID,
 	if errors.Is(err, errStalePlacement) {
 		// The placement changed since this server learned the object: learn it again (the store must still be allowed) and make the
 		// bytes already written durable.
+		// The facts learned again are only checked: they name the object's own store, where the bytes are, and the facts kept say
+		// where to delete them if the part is still refused (a refused refresh has no facts to say it).
 		s.grow.forget(org, id)
-		if facts, err = s.refreshFacts(ctx, scope, id); err == nil {
+		if _, err = s.refreshFacts(ctx, scope, id); err == nil {
 			out, err = s.makeDurable(ctx, scope, id, token, row)
 		}
 	}
@@ -618,13 +629,13 @@ func (s *Service) AbandonGrowing(ctx context.Context, scope tenancy.Scope, id uu
 	return s.removeGrowing(ctx, scope, id)
 }
 
-// claimAbandoned moves a growing object to abandoned: by its writer (token), or, with no token, when it has been idle for
-// GrowConfig.IdleAfter and its lease has run out.
+// claimAbandoned moves a growing object to abandoned: by its writer (token), or, with no token, when no part was appended to it for
+// GrowConfig.IdleAfter, whether or not its writer still renews the lease.
 func (s *Service) claimAbandoned(ctx context.Context, scope tenancy.Scope, id uuid.UUID, token *int64) (bool, error) {
 	claimed := false
 	err := s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
 		now := s.now()
-		n, err := q.AbandonGrowing(ctx, blobdb.AbandonGrowingParams{OrgID: scope.Organization().ID(), ID: id, Token: token, IdleBefore: now.Add(-s.cfg.Grow.IdleAfter), Now: now})
+		n, err := q.AbandonGrowing(ctx, blobdb.AbandonGrowingParams{OrgID: scope.Organization().ID(), ID: id, Token: token, IdleBefore: now.Add(-s.cfg.Grow.IdleAfter)})
 		if err != nil || n == 0 {
 			return err
 		}

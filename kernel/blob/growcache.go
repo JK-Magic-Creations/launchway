@@ -27,64 +27,129 @@ type growEntry struct {
 	until time.Time
 }
 
-type growKey struct{ org, id uuid.UUID }
-
-// growCache keeps the facts of growing objects on this server for GrowConfig.CacheTTL, at most GrowConfig.CacheEntries of them, so
-// an append on a server that has its object warm writes its bytes and then runs one transaction. When it is full, an entry whose time
-// is up goes, or any one.
+// growCache keeps the facts of growing objects on this server for GrowConfig.CacheTTL, so an append on a server that has its object
+// warm writes its bytes and then runs one transaction. It holds at most GrowConfig.CacheEntries, and one Organization at most
+// GrowConfig.CacheEntriesPerOrg of them. An Organization at its share makes room among its own entries; when the whole is full, room
+// is made in the Organization that holds the most. So an Organization that starts many objects churns its own entries, never those of
+// one that holds fewer. Room is made by dropping an entry whose time is up, or else any one.
 type growCache struct {
-	mu      sync.Mutex
-	entries map[growKey]growEntry
-	ttl     time.Duration
-	max     int
+	mu       sync.Mutex
+	byOrg    map[uuid.UUID]map[uuid.UUID]growEntry
+	total    int
+	ttl      time.Duration
+	max      int
+	perOrg   int
+	inflight map[growKey]struct{}
 }
 
-func newGrowCache(ttl time.Duration, maxEntries int) *growCache {
-	return &growCache{entries: map[growKey]growEntry{}, ttl: ttl, max: maxEntries}
+type growKey struct{ org, id uuid.UUID }
+
+func newGrowCache(ttl time.Duration, maxEntries, perOrg int) *growCache {
+	return &growCache{byOrg: map[uuid.UUID]map[uuid.UUID]growEntry{}, ttl: ttl, max: maxEntries, perOrg: perOrg, inflight: map[growKey]struct{}{}}
 }
 
 func (c *growCache) get(org, id uuid.UUID, now time.Time) (growFacts, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e, ok := c.entries[growKey{org, id}]
+	e, ok := c.byOrg[org][id]
 	if !ok || !now.Before(e.until) {
 		return growFacts{}, false
 	}
 	return e.facts, true
 }
 
-func (c *growCache) put(org, id uuid.UUID, f growFacts, now time.Time) {
+// put keeps the facts read at from: their life is counted from before the read, so no entry outlives CacheTTL after what it says
+// was true.
+func (c *growCache) put(org, id uuid.UUID, f growFacts, from time.Time) {
 	if c.ttl <= 0 {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.entries) >= c.max {
-		c.evict(now)
+	mine := c.byOrg[org]
+	if _, ok := mine[id]; !ok {
+		switch {
+		case len(mine) >= c.perOrg:
+			c.evict(org, from)
+		case c.total >= c.max:
+			c.evict(c.largest(), from)
+		}
+		mine = c.byOrg[org]
+		if mine == nil {
+			mine = map[uuid.UUID]growEntry{}
+			c.byOrg[org] = mine
+		}
+		c.total++
 	}
-	c.entries[growKey{org, id}] = growEntry{facts: f, until: now.Add(c.ttl)}
+	mine[id] = growEntry{facts: f, until: from.Add(c.ttl)}
 }
 
-// evict makes room for one entry: the first whose time is up, else the first the map gives.
-func (c *growCache) evict(now time.Time) {
-	var first growKey
-	found := false
-	for k, e := range c.entries {
-		if !now.Before(e.until) {
-			delete(c.entries, k)
-			return
-		}
-		if !found {
-			first, found = k, true
+// largest is the Organization that holds the most entries.
+func (c *growCache) largest() uuid.UUID {
+	var most uuid.UUID
+	n := -1
+	for org, m := range c.byOrg {
+		if len(m) > n {
+			most, n = org, len(m)
 		}
 	}
-	delete(c.entries, first)
+	return most
+}
+
+// evict drops one entry of the Organization: the first whose time is up, else the first the map gives.
+func (c *growCache) evict(org uuid.UUID, now time.Time) {
+	m := c.byOrg[org]
+	var first uuid.UUID
+	found := false
+	for id, e := range m {
+		if !now.Before(e.until) {
+			first, found = id, true
+			break
+		}
+		if !found {
+			first, found = id, true
+		}
+	}
+	if found {
+		c.drop(org, first)
+	}
+}
+
+func (c *growCache) drop(org, id uuid.UUID) {
+	m := c.byOrg[org]
+	if _, ok := m[id]; !ok {
+		return
+	}
+	delete(m, id)
+	c.total--
+	if len(m) == 0 {
+		delete(c.byOrg, org)
+	}
 }
 
 func (c *growCache) forget(org, id uuid.UUID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.entries, growKey{org, id})
+	c.drop(org, id)
+}
+
+// begin marks an append to the object as under way on this server, and says false when one already is: the bytes a part has at
+// the store before its statement runs are not yet counted in the quota, and this keeps them to one part per object.
+func (c *growCache) begin(org, id uuid.UUID) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := growKey{org, id}
+	if _, busy := c.inflight[k]; busy {
+		return false
+	}
+	c.inflight[k] = struct{}{}
+	return true
+}
+
+func (c *growCache) end(org, id uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.inflight, growKey{org, id})
 }
 
 // growFactsFor gives the facts of a growing object for an append. On a server that has them warm it asks nothing. Otherwise it reads
@@ -93,7 +158,8 @@ func (c *growCache) forget(org, id uuid.UUID) {
 // part the object already holds, a writer that is not the holder, a part that does not start where the object ends.
 func (s *Service) growFactsFor(ctx context.Context, scope tenancy.Scope, id uuid.UUID, token, offset, size int64, sha256hex string) (growFacts, *Appended, error) {
 	org := scope.Organization().ID()
-	if f, ok := s.grow.get(org, id, s.now()); ok {
+	from := s.now()
+	if f, ok := s.grow.get(org, id, from); ok {
 		return f, nil, nil
 	}
 	var f growFacts
@@ -128,12 +194,13 @@ func (s *Service) growFactsFor(ctx context.Context, scope tenancy.Scope, id uuid
 			return growFacts{}, nil, err
 		}
 	}
-	s.grow.put(org, id, f, s.now())
+	s.grow.put(org, id, f, from)
 	return f, nil, nil
 }
 
 // refreshFacts learns a growing object again after its placement changed, and tells the row the generation it now holds.
 func (s *Service) refreshFacts(ctx context.Context, scope tenancy.Scope, id uuid.UUID) (growFacts, error) {
+	from := s.now()
 	var f growFacts
 	var row blobdb.KernelBlobGrowing
 	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
@@ -153,7 +220,7 @@ func (s *Service) refreshFacts(ctx context.Context, scope tenancy.Scope, id uuid
 			return growFacts{}, err
 		}
 	}
-	s.grow.put(scope.Organization().ID(), id, f, s.now())
+	s.grow.put(scope.Organization().ID(), id, f, from)
 	return f, nil
 }
 

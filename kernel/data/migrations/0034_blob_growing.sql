@@ -10,7 +10,8 @@
 -- A growing object. Its id is the id of the object it becomes. States: growing (appends are taken from the holder of the lease),
 -- committed (its final size and digest are fixed; it is being made an ordinary object), composed (the ordinary object exists; the
 -- segments wait out a grace period before they are removed), abandoned (claimed for removal: nobody wrote for too long, or the
--- writer gave up). plain_size is how many bytes of content are durable; size is what the segments hold at the store. The lease is
+-- writer gave up), quarantined (committed, but it cannot be made an object: a part's bytes are not what was written, or its kind
+-- is now sealed by the uploader; it is kept, as a quarantined object is, until an operator acts). plain_size is how many bytes of content are durable; size is what the segments hold at the store. The lease is
 -- a token that grows by one at each takeover, so a writer whose lease was taken can never append again. The reservation of the
 -- quota is kept as on a session, as parallel arrays; reserved_bytes is their sum. The SHA-256 of the whole plaintext a writer
 -- declares at the commit is sealed under the Organization's key, as on a session.
@@ -40,9 +41,10 @@ CREATE TABLE kernel.blob_growing (
     written_at timestamptz NOT NULL,
     committed_at timestamptz,
     composed_at timestamptz,
+    quarantined_at timestamptz,
     CONSTRAINT blob_growing_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT blob_growing_kind_name_check CHECK (length(kind_name) BETWEEN 1 AND 32),
-    CONSTRAINT blob_growing_state_check CHECK (state IN ('growing', 'committed', 'composed', 'abandoned')),
+    CONSTRAINT blob_growing_state_check CHECK (state IN ('growing', 'committed', 'composed', 'abandoned', 'quarantined')),
     CONSTRAINT blob_growing_store_check CHECK (length(store) BETWEEN 1 AND 64),
     CONSTRAINT blob_growing_seal_mode_check CHECK (seal_mode IN ('none', 'hosted')),
     CONSTRAINT blob_growing_key_version_check CHECK ((seal_mode = 'hosted') = (key_version IS NOT NULL) AND (key_version IS NULL OR key_version >= 1)),
@@ -54,15 +56,17 @@ CREATE TABLE kernel.blob_growing (
     CONSTRAINT blob_growing_content_check_check CHECK (content_check IN ('none', 'asserted')),
     CONSTRAINT blob_growing_content_digest_check CHECK ((content_check = 'none') = (content_digest_sealed IS NULL)),
     CONSTRAINT blob_growing_committed_check CHECK ((state IN ('growing', 'abandoned')) = (committed_at IS NULL)),
-    CONSTRAINT blob_growing_composed_check CHECK ((state = 'composed') = (composed_at IS NOT NULL))
+    CONSTRAINT blob_growing_composed_check CHECK ((state = 'composed') = (composed_at IS NOT NULL)),
+    CONSTRAINT blob_growing_quarantined_check CHECK ((state = 'quarantined') = (quarantined_at IS NOT NULL))
 );
 
 -- The growing objects nobody has written for longest, for the sweep of abandoned ones; the committed ones, oldest first, for the
 -- sweep that makes them ordinary objects when their job was lost; the composed and the abandoned ones, for the removal of their
--- segments.
+-- segments; the quarantined ones, which each sweep names until an operator acts.
 CREATE INDEX blob_growing_org_id_written_at_idx ON kernel.blob_growing (org_id, written_at, id) WHERE state = 'growing';
 CREATE INDEX blob_growing_org_id_committed_at_idx ON kernel.blob_growing (org_id, committed_at, id) WHERE state = 'committed';
 CREATE INDEX blob_growing_org_id_ended_idx ON kernel.blob_growing (org_id, composed_at, id) WHERE state IN ('composed', 'abandoned');
+CREATE INDEX blob_growing_org_id_quarantined_at_idx ON kernel.blob_growing (org_id, quarantined_at, id) WHERE state = 'quarantined';
 
 SELECT kernel.wall('kernel.blob_growing');
 
@@ -92,6 +96,7 @@ COMMENT ON COLUMN kernel.blob_growing.created_at IS 'class=operational';
 COMMENT ON COLUMN kernel.blob_growing.written_at IS 'class=operational';
 COMMENT ON COLUMN kernel.blob_growing.committed_at IS 'class=operational';
 COMMENT ON COLUMN kernel.blob_growing.composed_at IS 'class=operational';
+COMMENT ON COLUMN kernel.blob_growing.quarantined_at IS 'class=operational';
 
 -- A segment of a growing object: where its content starts and how long it is, the size and SHA-256 of its stored bytes (the
 -- ciphertext of a sealed segment), and the SHA-256 of its plaintext, sealed for its row, which tells a repeated append from another

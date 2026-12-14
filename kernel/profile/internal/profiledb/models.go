@@ -109,6 +109,8 @@ type KernelBlobGrowing struct {
 	CommittedAt pgtype.Timestamptz
 	// class=operational
 	ComposedAt pgtype.Timestamptz
+	// class=operational
+	QuarantinedAt pgtype.Timestamptz
 }
 
 // class=customer-content; about=the parts of growing objects, in order

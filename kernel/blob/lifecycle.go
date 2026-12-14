@@ -412,6 +412,8 @@ func (s *Service) plaintextDigest(ctx context.Context, scope tenancy.Scope, o Ob
 const (
 	reasonNotDeclared = "not-the-declared-content"
 	reasonDoesNotOpen = "does-not-open"
+	// reasonSealedByUploader: a growing object whose kind is now sealed by the uploader cannot be made an object by the platform.
+	reasonSealedByUploader = "sealed-by-the-uploader"
 )
 
 // settleDigest records the outcome of a verification.

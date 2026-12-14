@@ -100,8 +100,8 @@ type GrowConfig struct {
 	// LeaseTTL is how long a writer's lease lasts after its last append; another writer may take the lease after that. Zero means
 	// DefaultLeaseTTL.
 	LeaseTTL time.Duration
-	// IdleAfter is how long a growing object may go without an append, its lease run out, before the sweep removes it as abandoned.
-	// Zero means DefaultIdleAfter.
+	// IdleAfter is how long a growing object may go without a part appended before the sweep removes it as abandoned, whether or not
+	// its writer still renews the lease. Zero means DefaultIdleAfter.
 	IdleAfter time.Duration
 	// ReserveStep is how much room in the quota a growing object takes at a time: when it starts, and whenever an append would pass
 	// what it holds. Zero means DefaultReserveStep.
@@ -116,10 +116,23 @@ type GrowConfig struct {
 	ComposeGrace time.Duration
 	// CacheTTL is how long a server keeps what it learned about a growing object (its kind, store, seal and the key its parts are sealed
 	// under) before it reads it again; an append on a server that has it in memory is one transaction. A placement changed meanwhile is
-	// seen by the append's statement, which refuses to make the part durable. Zero means DefaultGrowCacheTTL; at most MaxGrantTTL.
+	// seen by the append's statement, which refuses to make the part durable. Zero means DefaultGrowCacheTTL; at most MaxGrantTTL, and
+	// when Keys is set at most the key service's ShredBound, since what is kept includes a key derived from the Organization's keys.
 	CacheTTL time.Duration
 	// CacheEntries is how many growing objects a server keeps in memory. Zero means DefaultGrowCacheEntries.
 	CacheEntries int
+	// CacheEntriesPerOrg is how many of them one Organization may hold: an Organization at its share makes room among its own, so one
+	// that starts many objects cannot push another's out. Zero means DefaultGrowCacheEntriesPerOrg; at most CacheEntries.
+	CacheEntriesPerOrg int
+	// ReadPage is how many parts one read of the index gives a reader of a growing object; a reader that needs more reads the next page
+	// when it reaches the end of this one. Zero means DefaultGrowReadPage.
+	ReadPage int32
+	// ComposeTimeout is how long one run of the job that makes the ordinary object may take; a run cut short is resumed by the next.
+	// Zero means DefaultComposeTimeout; at most the longest a job may run.
+	ComposeTimeout time.Duration
+	// RemoveTimeout is how long one run of the job that removes the parts of a growing object may take. Zero means
+	// DefaultGrowRemoveTimeout; at most the longest a job may run.
+	RemoveTimeout time.Duration
 	// FollowRecheck is how often a follower waiting for more reads the row again when no signal came: the bound on how late a follower
 	// on a server the signal does not reach learns of an append. Zero means DefaultFollowRecheck.
 	FollowRecheck time.Duration
@@ -139,6 +152,11 @@ const (
 	DefaultGrowCacheTTL     = time.Minute
 	DefaultGrowCacheEntries = 10_000
 	DefaultFollowRecheck    = 2 * time.Second
+	// DefaultGrowCacheEntriesPerOrg is an Organization's share of the facts a server keeps of growing objects.
+	DefaultGrowCacheEntriesPerOrg = 1_000
+	DefaultGrowReadPage           = 200
+	DefaultComposeTimeout         = time.Hour
+	DefaultGrowRemoveTimeout      = 10 * time.Minute
 )
 
 func (g *GrowConfig) defaults(c *Config) {
@@ -152,6 +170,14 @@ func (g *GrowConfig) defaults(c *Config) {
 	set(&g.ComposeGrace, DefaultComposeGrace)
 	set(&g.CacheTTL, DefaultGrowCacheTTL)
 	set(&g.FollowRecheck, DefaultFollowRecheck)
+	set(&g.ComposeTimeout, DefaultComposeTimeout)
+	set(&g.RemoveTimeout, DefaultGrowRemoveTimeout)
+	if g.CacheEntriesPerOrg == 0 {
+		g.CacheEntriesPerOrg = DefaultGrowCacheEntriesPerOrg
+	}
+	if g.ReadPage == 0 {
+		g.ReadPage = DefaultGrowReadPage
+	}
 	if g.ReserveStep == 0 {
 		g.ReserveStep = DefaultReserveStep
 	}
@@ -177,10 +203,29 @@ func (g *GrowConfig) validate(c *Config) error {
 	switch {
 	case g.LeaseTTL < time.Second || g.IdleAfter < g.LeaseTTL || g.ComposeGrace < 0 || g.FollowRecheck < 10*time.Millisecond:
 		return fmt.Errorf("%w: a growing object's lease is at least a second, its idle limit at least its lease, and a follower rechecks at most a hundred times a second", ErrInvalid)
-	case g.CacheTTL < 0 || g.CacheTTL > MaxGrantTTL || g.CacheEntries < 1:
-		return fmt.Errorf("%w: what a server keeps of a growing object lasts at most %v (the erasure fence counts on it) and holds at least one", ErrInvalid, MaxGrantTTL)
 	case g.ReserveStep < sealedSize(0) || g.MaxSegments < 1 || g.MaxSegmentSize < 1 || g.MaxSegmentSize > c.MaxHostedPartSize:
 		return fmt.Errorf("%w: a growing object reserves at least %d bytes at a time and has parts of at most the hosted part limit", ErrInvalid, sealedSize(0))
+	}
+	return cmp.Or(g.validateWork(), g.validateKeys(c))
+}
+
+// validateWork checks what a server keeps of growing objects, the read page and the time of their jobs.
+func (g *GrowConfig) validateWork() error {
+	inJob := func(d time.Duration) bool { return d >= time.Minute && d <= jobs.MaxLongTimeout }
+	switch {
+	case g.CacheTTL < 0 || g.CacheTTL > MaxGrantTTL || g.CacheEntries < 1 || g.CacheEntriesPerOrg < 1 || g.CacheEntriesPerOrg > g.CacheEntries:
+		return fmt.Errorf("%w: what a server keeps of growing objects lasts at most %v (the erasure fence counts on it), holds at least one, and an Organization's share is at most the whole", ErrInvalid, MaxGrantTTL)
+	case g.ReadPage < 1 || !inJob(g.ComposeTimeout) || !inJob(g.RemoveTimeout):
+		return fmt.Errorf("%w: a read of parts takes at least one, and the jobs of growing objects run at least a minute and at most %v", ErrInvalid, jobs.MaxLongTimeout)
+	}
+	return nil
+}
+
+// validateKeys holds what a server keeps of a growing object to the key service's shred bound: it includes the key its parts are
+// sealed under, derived from the Organization's keys.
+func (g *GrowConfig) validateKeys(c *Config) error {
+	if c.Keys != nil && g.CacheTTL > c.Keys.ShredBound() {
+		return fmt.Errorf("%w: what a server keeps of a growing object (%v) includes the key its parts are sealed under, so it lasts no longer than the key service keeps an Organization's keys (%v): a shredded Organization's keys would otherwise seal parts past that bound", ErrInvalid, g.CacheTTL, c.Keys.ShredBound())
 	}
 	return nil
 }

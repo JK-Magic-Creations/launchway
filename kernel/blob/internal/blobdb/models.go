@@ -64,6 +64,8 @@ type KernelBlobGrowing struct {
 	CommittedAt *time.Time
 	// class=operational
 	ComposedAt *time.Time
+	// class=operational
+	QuarantinedAt *time.Time
 }
 
 // class=customer-content; about=the objects whose bytes are in a store: where they are, their sizes and checksums, and their life

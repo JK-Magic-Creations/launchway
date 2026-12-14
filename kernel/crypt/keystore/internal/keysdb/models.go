@@ -109,6 +109,8 @@ type KernelBlobGrowing struct {
 	CommittedAt *time.Time
 	// class=operational
 	ComposedAt *time.Time
+	// class=operational
+	QuarantinedAt *time.Time
 }
 
 // class=customer-content; about=the parts of growing objects, in order

@@ -217,3 +217,17 @@ func TestThePartDoesNotStartWithAnErasureDeadlineNotPastTheFence(t *testing.T) {
 		}
 	}
 }
+
+// What a server keeps of a growing object includes a key derived from the Organization's keys, so it is kept no longer than the
+// key service keeps those: a part configured to keep it longer does not start.
+func TestThePartDoesNotStartKeepingAGrowingObjectLongerThanTheKeysAreKept(t *testing.T) {
+	w := buildWorld(t, worldOptions{NoCheck: true})
+	bound := w.Keys.ShredBound()
+	for ttl, ok := range map[time.Duration]bool{bound: true, bound - time.Second: true, bound + time.Second: false} {
+		cfg := w.validConfig()
+		cfg.Grow.CacheTTL = ttl
+		if _, err := blob.New(&cfg); ok != (err == nil) || err != nil && !errors.Is(err, blob.ErrInvalid) {
+			t.Errorf("a growing object kept %v against keys kept %v: %v", ttl, bound, err)
+		}
+	}
+}

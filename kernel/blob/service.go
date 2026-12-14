@@ -44,7 +44,7 @@ func New(cfg *Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: c, kinds: k, grow: newGrowCache(c.Grow.CacheTTL, c.Grow.CacheEntries)}, nil
+	return &Service{cfg: c, kinds: k, grow: newGrowCache(c.Grow.CacheTTL, c.Grow.CacheEntries, c.Grow.CacheEntriesPerOrg)}, nil
 }
 
 // ErasureFence is how long after the erasure of an Organization begins a store write that began before it can still land under its

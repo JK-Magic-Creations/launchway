@@ -88,7 +88,7 @@ func Kinds() []entry.Spec {
 		KindObjectExpired:      "An object reached the end of its lifetime and was deleted.",
 		KindObjectRestored:     "A deleted object was taken back within its undo window.",
 		KindObjectVerified:     "The content of an object was read and found to be what its uploader declared.",
-		KindObjectQuarantined:  "The content of an object was not what its uploader declared, and it was set apart.",
+		KindObjectQuarantined:  "An object was set apart: its content was not what its uploader declared, or it could not be made from the parts it was written in.",
 		KindHoldPlaced:         "A hold was placed on an object: it cannot be deleted while the hold is on.",
 		KindHoldReleased:       "A hold on an object was released.",
 		KindSuspended:          "The platform placed a hold on the Organization: its storage can be read and not written.",

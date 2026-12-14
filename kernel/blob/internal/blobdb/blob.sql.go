@@ -17,7 +17,7 @@ import (
 const abandonGrowing = `-- name: AbandonGrowing :execrows
 UPDATE kernel.blob_growing SET state = 'abandoned'
 WHERE org_id = $1 AND id = $2 AND state = 'growing'
-  AND (lease_token = $3::bigint OR (written_at <= $4 AND lease_expires_at <= $5))
+  AND (lease_token = $3::bigint OR written_at <= $4)
 `
 
 type AbandonGrowingParams struct {
@@ -25,18 +25,16 @@ type AbandonGrowingParams struct {
 	ID         uuid.UUID
 	Token      *int64
 	IdleBefore time.Time
-	Now        time.Time
 }
 
-// Claims a growing object for removal: the writer gives up (with its token), or nobody wrote for longer than the idle limit and the lease
-// has run out.
+// Claims a growing object for removal: the writer gives up (with its token), or nobody wrote for longer than the idle limit. A lease
+// kept alive by renewals alone does not keep an object that takes no parts.
 func (q *Queries) AbandonGrowing(ctx context.Context, arg AbandonGrowingParams) (int64, error) {
 	result, err := q.db.Exec(ctx, abandonGrowing,
 		arg.OrgID,
 		arg.ID,
 		arg.Token,
 		arg.IdleBefore,
-		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -712,7 +710,7 @@ func (q *Queries) FinishSession(ctx context.Context, arg FinishSessionParams) (i
 }
 
 const getGrowing = `-- name: GetGrowing :one
-SELECT org_id, id, kind_name, state, store, seal_mode, key_version, placement_generation, holder_name, holder_id, lease_token, lease_expires_at, plain_size, size, segments, reserved_bytes, slices, slice_bytes, slice_objects, content_digest_sealed, content_check, created_at, written_at, committed_at, composed_at FROM kernel.blob_growing WHERE org_id = $1 AND id = $2
+SELECT org_id, id, kind_name, state, store, seal_mode, key_version, placement_generation, holder_name, holder_id, lease_token, lease_expires_at, plain_size, size, segments, reserved_bytes, slices, slice_bytes, slice_objects, content_digest_sealed, content_check, created_at, written_at, committed_at, composed_at, quarantined_at FROM kernel.blob_growing WHERE org_id = $1 AND id = $2
 `
 
 type GetGrowingParams struct {
@@ -749,6 +747,7 @@ func (q *Queries) GetGrowing(ctx context.Context, arg GetGrowingParams) (KernelB
 		&i.WrittenAt,
 		&i.CommittedAt,
 		&i.ComposedAt,
+		&i.QuarantinedAt,
 	)
 	return i, err
 }
@@ -1904,6 +1903,41 @@ func (q *Queries) NextObjects(ctx context.Context, arg NextObjectsParams) ([]Nex
 	return items, nil
 }
 
+const nextQuarantinedGrowing = `-- name: NextQuarantinedGrowing :many
+SELECT id, quarantined_at FROM kernel.blob_growing WHERE org_id = $1 AND state = 'quarantined' ORDER BY quarantined_at, id LIMIT $2
+`
+
+type NextQuarantinedGrowingParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+type NextQuarantinedGrowingRow struct {
+	ID            uuid.UUID
+	QuarantinedAt *time.Time
+}
+
+// The quarantined growing objects, oldest first: what each sweep names until an operator acts.
+func (q *Queries) NextQuarantinedGrowing(ctx context.Context, arg NextQuarantinedGrowingParams) ([]NextQuarantinedGrowingRow, error) {
+	rows, err := q.db.Query(ctx, nextQuarantinedGrowing, arg.OrgID, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NextQuarantinedGrowingRow{}
+	for rows.Next() {
+		var i NextQuarantinedGrowingRow
+		if err := rows.Scan(&i.ID, &i.QuarantinedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextSessions = `-- name: NextSessions :many
 SELECT id, state FROM kernel.blob_sessions WHERE org_id = $1 AND expires_at <= $2 ORDER BY expires_at, id LIMIT $3
 `
@@ -2010,6 +2044,25 @@ func (q *Queries) PendingChanges(ctx context.Context, orgID uuid.UUID) (PendingC
 		&i.Changes,
 	)
 	return i, err
+}
+
+const quarantineGrowing = `-- name: QuarantineGrowing :execrows
+UPDATE kernel.blob_growing SET state = 'quarantined', quarantined_at = $1 WHERE org_id = $2 AND id = $3 AND state = 'committed'
+`
+
+type QuarantineGrowingParams struct {
+	Now   *time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A committed growing object that cannot be made an object is set apart: it is kept, and no job removes its parts.
+func (q *Queries) QuarantineGrowing(ctx context.Context, arg QuarantineGrowingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, quarantineGrowing, arg.Now, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const quarantineObject = `-- name: QuarantineObject :execrows

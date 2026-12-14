@@ -439,11 +439,11 @@ WHERE org_id = @org_id AND id = @id AND state = 'growing' AND lease_token = @tok
 UPDATE kernel.blob_growing SET state = 'composed', composed_at = @now WHERE org_id = @org_id AND id = @id AND state = 'committed';
 
 -- name: AbandonGrowing :execrows
--- Claims a growing object for removal: the writer gives up (with its token), or nobody wrote for longer than the idle limit and the lease
--- has run out.
+-- Claims a growing object for removal: the writer gives up (with its token), or nobody wrote for longer than the idle limit. A lease
+-- kept alive by renewals alone does not keep an object that takes no parts.
 UPDATE kernel.blob_growing SET state = 'abandoned'
 WHERE org_id = @org_id AND id = @id AND state = 'growing'
-  AND (lease_token = sqlc.narg('token')::bigint OR (written_at <= @idle_before AND lease_expires_at <= @now));
+  AND (lease_token = sqlc.narg('token')::bigint OR written_at <= @idle_before);
 
 -- name: GetSegmentAt :one
 SELECT id, plain_offset, plain_size, size, checksum, content_digest_sealed FROM kernel.blob_growing_parts
@@ -486,6 +486,14 @@ SELECT id FROM kernel.blob_growing WHERE org_id = @org_id AND state = 'committed
 -- The growing objects whose segments may go: abandoned ones, and composed ones past the grace.
 SELECT id FROM kernel.blob_growing WHERE org_id = @org_id AND state IN ('composed', 'abandoned') AND (state = 'abandoned' OR composed_at <= @before)
 ORDER BY composed_at, id LIMIT @batch;
+
+-- name: QuarantineGrowing :execrows
+-- A committed growing object that cannot be made an object is set apart: it is kept, and no job removes its parts.
+UPDATE kernel.blob_growing SET state = 'quarantined', quarantined_at = @now WHERE org_id = @org_id AND id = @id AND state = 'committed';
+
+-- name: NextQuarantinedGrowing :many
+-- The quarantined growing objects, oldest first: what each sweep names until an operator acts.
+SELECT id, quarantined_at FROM kernel.blob_growing WHERE org_id = @org_id AND state = 'quarantined' ORDER BY quarantined_at, id LIMIT @batch;
 
 -- name: NextGrowing :many
 -- Every growing object, whatever its state: what the erasure of the Organization works through.

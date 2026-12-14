@@ -574,11 +574,15 @@ func TestAStoreThePlacementNoLongerAllowsGetsNoDurablePart(t *testing.T) {
 	w := newWorld(t)
 	gr := w.startGrowing(w.A)
 	gr.add(content(10))
+	before := countFiles(t, w.FSDir)
 	if _, err := w.Svc.SetPlacement(w.Ctx(), w.A, blob.Placement{Kind: blob.KindLog, Store: SecondFS, SealMode: blob.SealHosted}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gr.appendAt(gr.lease.Token, 10, content(10)); !errors.Is(err, blob.ErrForbiddenStore) {
 		t.Errorf("an append after the placement left the object's store: %v, want ErrForbiddenStore", err)
+	}
+	if after := countFiles(t, w.FSDir); after != before {
+		t.Errorf("the refused part's bytes stayed at the store the placement left: %d files, want %d", after, before)
 	}
 	if got, g, err := gr.read(0, -1); err != nil || len(got) != 10 || g.Segments != 1 {
 		t.Errorf("after the refused append the object is %d bytes in %d parts, %v", len(got), g.Segments, err)

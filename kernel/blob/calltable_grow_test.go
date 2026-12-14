@@ -13,7 +13,7 @@ import (
 // growNames are the queries of growing objects.
 var growNames = []string{"AbandonGrowing", "AppendSegment", "CommitGrowing", "DeleteGrowing", "DeleteSegments", "EraseGrowing", "ExtendReservation",
 	"GetGrowing", "GetSegmentAt", "InsertGrowing", "MarkComposed", "NextCommittedGrowing", "NextEndedGrowing", "NextGrowing", "NextIdleGrowing",
-	"RenewLease", "SegmentsFrom", "SetGrowingGeneration", "SetSessionDigest", "TakeLease"}
+	"NextQuarantinedGrowing", "QuarantineGrowing", "RenewLease", "SegmentsFrom", "SetGrowingGeneration", "SetSessionDigest", "TakeLease"}
 
 func orgAndID(d *[]string, org, id uuid.UUID) { call.ID(d, org); call.ID(d, id) }
 
@@ -41,7 +41,7 @@ func growWrites() []call.Call[blobdb.Queries] {
 		}, func(d *[]string, p blobdb.AppendSegmentParams) { orgAndID(d, p.OrgID, p.ObjectID) },
 			viaQ((*blobdb.Queries).AppendSegment)),
 		rowsCall("AbandonGrowing", func(v call.Values) blobdb.AbandonGrowingParams {
-			return blobdb.AbandonGrowingParams{OrgID: v.OrgID(), ID: v.ID(), Token: &token, IdleBefore: at, Now: at}
+			return blobdb.AbandonGrowingParams{OrgID: v.OrgID(), ID: v.ID(), Token: &token, IdleBefore: at}
 		}, func(d *[]string, p blobdb.AbandonGrowingParams) { orgAndID(d, p.OrgID, p.ID) },
 			viaQ((*blobdb.Queries).AbandonGrowing)),
 		rowsCall("CommitGrowing", func(v call.Values) blobdb.CommitGrowingParams {
@@ -80,6 +80,10 @@ func growWrites() []call.Call[blobdb.Queries] {
 			return blobdb.RenewLeaseParams{OrgID: v.OrgID(), ID: v.ID(), Token: token, LeaseUntil: at}
 		}, func(d *[]string, p blobdb.RenewLeaseParams) { orgAndID(d, p.OrgID, p.ID) },
 			viaQ((*blobdb.Queries).RenewLease), func(*[]string, int64) {}),
+		rowsCall("QuarantineGrowing", func(v call.Values) blobdb.QuarantineGrowingParams {
+			return blobdb.QuarantineGrowingParams{OrgID: v.OrgID(), ID: v.ID(), Now: &at}
+		}, func(d *[]string, p blobdb.QuarantineGrowingParams) { orgAndID(d, p.OrgID, p.ID) },
+			viaQ((*blobdb.Queries).QuarantineGrowing)),
 		oneCall("TakeLease", func(v call.Values) blobdb.TakeLeaseParams {
 			return blobdb.TakeLeaseParams{OrgID: v.OrgID(), ID: v.ID(), LeaseUntil: at, Now: at}
 		}, func(d *[]string, p blobdb.TakeLeaseParams) { orgAndID(d, p.OrgID, p.ID) },
@@ -118,5 +122,9 @@ func growReads() []call.Call[blobdb.Queries] {
 			return blobdb.NextIdleGrowingParams{OrgID: v.OrgID(), IdleBefore: at, Batch: 10}
 		}, func(d *[]string, p blobdb.NextIdleGrowingParams) { call.ID(d, p.OrgID) },
 			viaQ((*blobdb.Queries).NextIdleGrowing), eachID),
+		listCall("NextQuarantinedGrowing", func(v call.Values) blobdb.NextQuarantinedGrowingParams {
+			return blobdb.NextQuarantinedGrowingParams{OrgID: v.OrgID(), Batch: 10}
+		}, func(d *[]string, p blobdb.NextQuarantinedGrowingParams) { call.ID(d, p.OrgID) },
+			viaQ((*blobdb.Queries).NextQuarantinedGrowing), func(d *[]string, r blobdb.NextQuarantinedGrowingRow) { call.ID(d, r.ID) }),
 	}
 }

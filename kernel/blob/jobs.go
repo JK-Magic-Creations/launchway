@@ -38,8 +38,8 @@ func (s *Service) Register(reg *jobs.Registry) error {
 		{jobRecheck, s.runRecheck, 5 * time.Minute},
 		{jobReconcile, s.runReconcile, 10 * time.Minute},
 		{jobVerify, s.runVerify, 30 * time.Minute},
-		{jobCompose, s.runCompose, time.Hour},
-		{jobRemoveGrowing, s.runRemoveGrowing, 10 * time.Minute},
+		{jobCompose, s.runCompose, s.cfg.Grow.ComposeTimeout},
+		{jobRemoveGrowing, s.runRemoveGrowing, s.cfg.Grow.RemoveTimeout},
 	} {
 		if err := reg.RegisterLong(part, k.kind, k.h, jobs.KindOptions{Timeout: k.wait}); err != nil {
 			return fmt.Errorf("registering %s: %w", k.kind, err)
@@ -57,7 +57,7 @@ func (s *Service) runCompose(ctx context.Context, ref work.Ref, payload []byte) 
 	if err := json.Unmarshal(payload, &p); err != nil {
 		return nil, fmt.Errorf("reading the payload: %w", err)
 	}
-	return nil, s.compose(ctx, work.RefScope(ref), p.ID)
+	return nil, s.composeOrQuarantine(ctx, work.RefScope(ref), p.ID)
 }
 
 func (s *Service) runRemoveGrowing(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
