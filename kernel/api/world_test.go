@@ -593,6 +593,7 @@ type echoIn struct {
 }
 
 type echoOut struct {
+	ID           string `json:"id"`
 	Message      string `json:"message"`
 	Organization string `json:"organization"`
 	Principal    string `json:"principal"`
@@ -612,7 +613,7 @@ func (relay) Register(r *api.Registry) error {
 		return err
 	}
 	if err := api.HandleOrg(r, "echo", func(_ context.Context, call *api.OrgCall, in echoIn) (echoOut, error) {
-		return echoOut{Message: in.Message, Organization: call.Unit.Slug(), Principal: nameOf(call.Principal.ID)}, nil
+		return echoOut{ID: uuid.NewString(), Message: in.Message, Organization: call.Unit.Slug(), Principal: nameOf(call.Principal.ID)}, nil
 	}); err != nil {
 		return err
 	}
