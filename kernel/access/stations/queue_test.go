@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -24,7 +25,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 var wallStart = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -124,7 +124,11 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 // The call tables are kept by hand in a test file; this test fails when a query is added to a package and left out of its table.
 func TestTheCallTableNamesEveryQuery(t *testing.T) {
 	for dir, table := range map[string][]string{"internal/itemdb": names(itemCalls().Calls), "../internal/stationdb": names(stationCalls().Calls)} {
-		methods := queryMethods(t, dir)
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		methods := queryMethods(t, dir, files)
 		slices.Sort(table)
 		if len(methods) == 0 || !slices.Equal(methods, table) {
 			t.Errorf("%s has the queries %v, its table names %v", dir, methods, table)
@@ -141,12 +145,8 @@ func names[Q any](calls []call.Call[Q]) []string {
 }
 
 // queryMethods are the exported methods of the generated package in dir, in order.
-func queryMethods(t *testing.T, dir string) []string {
+func queryMethods(t *testing.T, dir string, files []os.DirEntry) []string {
 	t.Helper()
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	fset := token.NewFileSet()
 	var methods []string
 	for _, f := range files {
@@ -401,9 +401,10 @@ func (f *fixture) claimFor(q *stations.Queue, st uuid.UUID) func(context.Context
 func waitFor(t *testing.T, w *stations.Waiters, n int) {
 	t.Helper()
 	for w.Waiting() != n {
-		if err := wait.For(t.Context(), "a Station to wait", time.Millisecond); err != nil {
-			t.Fatal(err)
+		if t.Context().Err() != nil {
+			t.Fatal("no Station came to wait")
 		}
+		runtime.Gosched()
 	}
 }
 
@@ -416,16 +417,16 @@ type waited struct {
 // waitIn starts a wait of the Station and returns where its end arrives.
 func (f *fixture) waitIn(ctx context.Context, w *stations.Waiters, q *stations.Queue, st uuid.UUID, d time.Duration) <-chan waited {
 	out := make(chan waited, 1)
-	start := clock.Real().Now()
+	start := time.Now()
 	go func() {
 		got, err := w.Wait(ctx, stations.Want{Org: f.scope.Organization().ID(), Pool: f.pool, Station: st, Labels: []string{"linux"}}, d, f.claimFor(q, st))
-		out <- waited{got, err, clock.Real().Since(start)}
+		out <- waited{got, err, time.Since(start)}
 	}()
 	return out
 }
 
-// An item queued while a Station waits reaches it at once, far sooner than the sweep; an item queued through another server's queue
-// reaches it at the sweep.
+// An item queued while a Station waits reaches it by its wake or, when the wake came before the commit, by the next sweep; an item
+// queued through another server's queue reaches it at the sweep.
 func TestAWaitingStationGetsAnItemAtOnceOrAtTheSweep(t *testing.T) {
 	f := newFixture(t)
 	st := f.station("linux")
@@ -440,6 +441,10 @@ func TestAWaitingStationGetsAnItemAtOnceOrAtTheSweep(t *testing.T) {
 		_, err := q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New(), Labels: []string{"linux"}})
 		return err
 	})
+	// The item's wake came before its commit; a claim it made then found nothing and the sweep finds the item.
+	if here.Waiting() == 1 {
+		here.Sweep()
+	}
 	if r := <-done; r.err != nil || len(r.got) != 1 || r.in > 5*time.Second {
 		t.Fatalf("the waiting Station got %+v %v after %v", r.got, r.err, r.in)
 	}

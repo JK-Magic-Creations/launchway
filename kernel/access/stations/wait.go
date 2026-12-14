@@ -19,10 +19,11 @@ import (
 //
 // The waiters are in groups of Stations the claim treats alike: one Organization, one pool, one set of labels. Each item queued
 // on this server wakes one waiter of the groups that may claim it (the same Organization and pool, labels that cover the item's),
-// the longest-waiting first. A woken waiter that finds nothing looks once more after a short settle (the item is woken before the
-// transaction that queues it commits), then passes the wake on to the next waiter a bounded number of times and goes to the back
-// of its group, so that no waiter is asked again before the others of its group. Whatever this misses (work queued on another
-// server, a lease that ended, a wake passed on to no one) is found by the sweep, which wakes the longest-waiting waiter of each
+// the longest-waiting first. A woken waiter that finds nothing passes the wake on to the next waiter a bounded number of times and
+// goes to the back of its group, so that no waiter is asked again before the others of its group. The wake is given before the
+// transaction that queues the item commits, so a waiter that claims before the commit finds nothing. Whatever this misses (a claim
+// before the commit, work queued on another server, a lease that ended, a wake passed on to no one) is found by the sweep, which
+// wakes the longest-waiting waiter of each
 // group once a period: a cost for each kind of Station, not for each Station. A wake that comes before the waiter sleeps is kept
 // in a channel of one, so a wake is never lost.
 
@@ -34,16 +35,13 @@ type WaitLimits struct {
 	Hops int
 	// Scan is how many waiters of a group are looked at to find one not woken already (default 64).
 	Scan int
-	// Settle is how long a woken waiter that found nothing waits before it looks once more (default 50 milliseconds): the time a
-	// queuing transaction takes to commit after its item woke the waiter.
-	Settle time.Duration
-	// SweepEvery is the period of the sweep (default 5 seconds): the longest a Station waits for work this server was not told of.
+	// SweepEvery is the period of the sweep (default 2 seconds): the longest a Station waits for work its wake missed.
 	SweepEvery time.Duration
 }
 
 // WaitDefaults are the settings a zero WaitLimits takes.
 func WaitDefaults() WaitLimits {
-	return WaitLimits{MaxWait: 30 * time.Second, Hops: 3, Scan: 64, Settle: 50 * time.Millisecond, SweepEvery: 5 * time.Second}
+	return WaitLimits{MaxWait: 30 * time.Second, Hops: 3, Scan: 64, SweepEvery: 2 * time.Second}
 }
 
 func (l WaitLimits) withDefaults() WaitLimits {
@@ -56,9 +54,6 @@ func (l WaitLimits) withDefaults() WaitLimits {
 	}
 	if l.Scan <= 0 {
 		l.Scan = d.Scan
-	}
-	if l.Settle <= 0 {
-		l.Settle = d.Settle
 	}
 	if l.SweepEvery <= 0 {
 		l.SweepEvery = d.SweepEvery
@@ -169,30 +164,15 @@ func (w *Waiters) sleep(parent context.Context, me *waiter, within time.Duration
 	}
 }
 
-// woken is what a waiter does with a wake: claim; for an item's wake that found nothing, settle and claim once more; then pass the
-// wake on and go to the back of its group.
+// woken is what a waiter does with a wake: claim, and when that finds nothing, pass the wake on and go to the back of its group.
 func (w *Waiters) woken(ctx context.Context, me *waiter, claim func(context.Context) ([]Claim, error)) ([]Claim, error) {
 	tk := w.take(me)
 	got, err := claim(ctx)
 	if err != nil || len(got) > 0 {
 		return got, err
 	}
-	if tk.item {
-		if !w.settle(ctx) {
-			w.fruitless(me, tk)
-			return nil, nil // the wait ended while it settled: Wait returns why
-		}
-		if got, err = claim(ctx); err != nil || len(got) > 0 {
-			return got, err
-		}
-	}
 	w.fruitless(me, tk)
 	return nil, nil
-}
-
-// settle waits the settle time, and says whether it ran its time rather than end with the wait.
-func (w *Waiters) settle(ctx context.Context) bool {
-	return wait.For(ctx, "the transaction that queued an item to commit", w.limits.Settle) == nil
 }
 
 func (w *Waiters) add(me *waiter) {

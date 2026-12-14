@@ -38,7 +38,7 @@ Terms used exactly. A **pool** is a named set of an Organization's Stations. A *
 | STN-23 | A finish takes effect once and is recorded once in the Organization's ledger in its transaction. The same finish repeated under the same fence is answered as a replay and changes nothing; another result under that fence is a conflict. | `FinishItem` changes only a leased row under the fence; `finishedBefore` judges a finish that changed nothing | `TestAStationPausedPastItsLeaseCannotWriteAndAFinishTakesEffectOnce`, `TestTheQueueReleasesAStationsItemsFinishesAndSweeps` |
 | STN-24 | An item whose lease ends with no claim left fails with outcome `lost` in the claim that finds it; an item handed back is queued again at once and its claim is not counted. | The claim statement; `ReleaseItem` | `TestAnItemLostTooOftenFailsAndOneHandedBackIsNotCounted` |
 | STN-25 | A Station of one Organization never reads, claims or changes another Organization's pools, codes, Stations or items, by any query of the part, whatever ids it names. | The wall: every table is walled with `org_id` first; every statement is bound to its Organization | `TestTheWallSuitePassesTheStationsTables`, `TestTheWallSuitePassesTheStationItems`, `TestAStationOfOneOrganizationNeverReachesAnothersItems` |
-| STN-26 | A Station that waits for work is woken by an item queued on its server that it may claim, at once, and by the sweep for any other work; the waiters woken are as many as the items, longest-waiting first, and a wake is never lost. | `Waiters`: groups by Organization, pool and labels; a channel of one; a wake passed on when its waiter leaves | `TestAWaitingStationGetsAnItemAtOnceOrAtTheSweep`, `TestOnlyStationsThatMayClaimAreWoken`, `TestWakesAreAsManyAsItemsLongestWaitingFirst`, `TestAWakeBeforeTheWaiterSleepsIsKept`, `TestAWakeOfAWaiterThatLeftGoesToAnother`, `TestTheSweepWakesOneOfEachKind`, `TestAFruitlessWakeIsPassedOnAFewTimesAndItsWaiterGoesLast` |
+| STN-26 | A waiting Station that may claim an item queued on its server is woken by it, and every waiting kind of Station is woken by the sweep at least once a `SweepEvery`; the waiters an item wakes are one per item, longest-waiting first, and a wake given to a waiter is never lost. | `Waiters`: groups by Organization, pool and labels; a channel of one; a wake passed on when its waiter leaves | `TestAWaitingStationGetsAnItemAtOnceOrAtTheSweep`, `TestOnlyStationsThatMayClaimAreWoken`, `TestWakesAreAsManyAsItemsLongestWaitingFirst`, `TestAWakeBeforeTheWaiterSleepsIsKept`, `TestAWakeOfAWaiterThatLeftGoesToAnother`, `TestTheSweepWakesOneOfEachKind`, `TestAFruitlessWakeIsPassedOnAFewTimesAndItsWaiterGoesLast` |
 
 What STN-2 does not yet hold: a server remembers the assertions it accepted, so an assertion replayed to another server within its life (at most `AssertionLife` plus `MaxSkew`) is accepted there once more. The original design asks for a server nonce; the session of the stream class will carry it.
 
@@ -56,7 +56,7 @@ The queue is one table, `kernel.station_items`, with one partial index on `(org_
 
 ### Waiting
 
-A Station with nothing to claim waits in a registry on its server, not in a loop of claims. Each item queued on that server wakes one waiter that may claim it, before the queuing transaction commits; a waiter that finds nothing waits `Settle` and looks once more, then passes the wake on at most `Hops` times and goes to the back of its group. The sweep, every `SweepEvery`, wakes the longest-waiting waiter of each group, which finds work queued on other servers and leases that ended. The cost of the sweep grows with the kinds of Station, not with the Stations.
+A Station with nothing to claim waits in a registry on its server, not in a loop of claims. Each item queued on that server wakes one waiter that may claim it; a waiter that finds nothing passes the wake on at most `Hops` times and goes to the back of its group. The wake is given before the queuing transaction commits, because the unit of work has no hook after its commit; a waiter that claims before the commit finds nothing, and the item then waits for the sweep. That latency, at most `SweepEvery`, is a known limit of this slice. The sweep, every `SweepEvery`, wakes the longest-waiting waiter of each group, which finds work queued on other servers and leases that ended. The cost of the sweep grows with the kinds of Station, not with the Stations.
 
 ### Scale
 
@@ -78,7 +78,7 @@ The table is not partitioned in this slice: its live part is the partial index, 
 | `ReplayMemory` | 1,048,576 | Assertion ids a server remembers; full of live ids, it refuses new assertions. |
 | `Lease`, `MaxClaim`, `MaxAttempts` | 90 seconds, 32, 3 | A claim's lease; the most items one claim takes; the claims an item may have. |
 | `Retention`, `SweepBatch`, `SeenEvery` | 7 days, 500, 1 minute | How long a finished item is kept; the most removed a run; how often the time seen is written. |
-| `MaxWait`, `Hops`, `Scan`, `Settle`, `SweepEvery` | 30 seconds, 3, 64, 50 milliseconds, 5 seconds | The waiting registry. |
+| `MaxWait`, `Hops`, `Scan`, `SweepEvery` | 30 seconds, 3, 64, 2 seconds | The waiting registry. |
 
 ## Bookkeeping
 
