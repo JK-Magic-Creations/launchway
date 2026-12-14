@@ -1,0 +1,488 @@
+package access
+
+// Stations are principals of an Organization, as its members are: the program on the customer's side that connects outbound only.
+// A member makes a pool and issues a one-time join code for it; a Station makes its own Ed25519 key pair and exchanges the code, its
+// public key and a proof that it holds the private key for an identity in the pool (Join). Every later request carries an assertion
+// the Station signs with that key for the one operation it calls (kernel/access/internal/stationkey), valid for at most
+// StationLimits.AssertionLife and accepted once by a server; the server keeps only the public key and the join code's sealed
+// verifier, so nothing it stores lets a Station in. A Station is read on every request it signs, so a revoked Station, or a token
+// signed under a key it rotated away from, is refused on every server from the commit on.
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/actor"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationkey"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// StationLimits are the settings of the Stations' identity. A zero field takes its default.
+type StationLimits struct {
+	// JoinCodeLife is how long a join code lives when its issuer says nothing (default 1 hour), MaxJoinCodeLife the longest it may
+	// (default 7 days) and MaxJoinUses the most Stations one code may join (default 1,000).
+	JoinCodeLife, MaxJoinCodeLife time.Duration
+	MaxJoinUses                   int
+	// AssertionLife is the longest a Station's assertion may be valid for (default 60 seconds) and MaxSkew how far the Station's
+	// clock may be from the server's (default 2 minutes).
+	AssertionLife, MaxSkew time.Duration
+	// ReplayMemory is how many assertion ids a server remembers to refuse a second use (default 1,048,576). A server whose memory is
+	// full of ids that have not yet expired refuses new assertions until one expires: it never forgets one early.
+	ReplayMemory int
+	// MaxLabels is the most labels a join code gives (default 32).
+	MaxLabels int
+}
+
+// DefaultStationLimits are the settings a zero StationLimits takes.
+func DefaultStationLimits() StationLimits {
+	return StationLimits{
+		JoinCodeLife: time.Hour, MaxJoinCodeLife: 7 * 24 * time.Hour, MaxJoinUses: 1000,
+		AssertionLife: 60 * time.Second, MaxSkew: 2 * time.Minute, ReplayMemory: 1 << 20, MaxLabels: 32,
+	}
+}
+
+func (l StationLimits) withDefaults() StationLimits {
+	d := DefaultStationLimits()
+	for _, f := range []struct{ v, def *time.Duration }{{&l.JoinCodeLife, &d.JoinCodeLife}, {&l.MaxJoinCodeLife, &d.MaxJoinCodeLife}, {&l.AssertionLife, &d.AssertionLife}, {&l.MaxSkew, &d.MaxSkew}} {
+		if *f.v <= 0 {
+			*f.v = *f.def
+		}
+	}
+	if l.MaxJoinUses <= 0 {
+		l.MaxJoinUses = d.MaxJoinUses
+	}
+	if l.ReplayMemory <= 0 {
+		l.ReplayMemory = d.ReplayMemory
+	}
+	if l.MaxLabels <= 0 || l.MaxLabels > d.MaxLabels {
+		l.MaxLabels = d.MaxLabels
+	}
+	return l
+}
+
+// The kinds of the entries about Stations.
+const (
+	KindStationPoolCreated entry.Kind = "access.station_pool.created"
+	KindStationCodeIssued  entry.Kind = "access.station_code.issued"
+	KindStationCodeVoided  entry.Kind = "access.station_code.voided"
+	KindStationJoined      entry.Kind = "access.station.joined"
+	KindStationKeyRotated  entry.Kind = "access.station.key_rotated"
+	KindStationRevoked     entry.Kind = "access.station.revoked"
+	purposeStationJoin                = "station join"
+	joinCodePrefix                    = "lwj_"
+	joinCodeBytes                     = 16 + 16 + secretBytes
+	stationScheme                     = "Station "
+)
+
+// stationSpecs are the kinds of the entries about Stations.
+func stationSpecs() []entry.Spec {
+	id := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldUUID} }
+	return []entry.Spec{
+		{Kind: KindStationPoolCreated, Explain: "A pool of Stations was made.", Fields: []entry.Field{id("pool"), {Name: "name", Type: entry.FieldString, Max: 40}}},
+		{Kind: KindStationCodeIssued, Explain: "A join code for a pool of Stations was issued: how many Stations may join with it, with which labels, and until when.", Fields: []entry.Field{id("code"), id("pool"), {Name: "uses", Type: entry.FieldInt}, {Name: "labels", Type: entry.FieldInt}, {Name: "expires_at", Type: entry.FieldTime}}},
+		{Kind: KindStationCodeVoided, Explain: "A join code for a pool of Stations was voided before it was used up.", Fields: []entry.Field{id("code")}},
+		{Kind: KindStationJoined, Explain: "A Station joined a pool with a join code and registered its public key: the Station is the actor.", Fields: []entry.Field{id("pool"), id("code"), {Name: "labels", Type: entry.FieldInt}}},
+		{Kind: KindStationKeyRotated, Explain: "A Station moved to a new key; assertions signed under the old one are refused from now on.", Fields: []entry.Field{{Name: "key_version", Type: entry.FieldInt}}},
+		{Kind: KindStationRevoked, Explain: "A Station was revoked: it is refused from its next request on, and the items it held may be claimed by another Station.", Fields: []entry.Field{{Name: "items_released", Type: entry.FieldInt}}},
+	}
+}
+
+// Errors of the Stations.
+var (
+	// ErrStationRequest: a pool name, labels, uses or a life outside what is allowed.
+	ErrStationRequest = errors.New("access: the request for Stations is not valid")
+	// ErrPoolExists: the Organization has a pool of that name.
+	ErrPoolExists = errors.New("access: a pool of that name exists")
+)
+
+var poolName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+
+// replays remembers the ids of the assertions a server accepted, until they expire, to accept each once.
+type replays struct {
+	mu   sync.Mutex
+	seen map[string]time.Time
+	max  int
+}
+
+func newReplays(max int) *replays { return &replays{seen: map[string]time.Time{}, max: max} }
+
+// take says whether the id is new, and remembers it until until. A full memory first forgets the ids that expired; still full, it
+// refuses.
+func (r *replays) take(id string, until, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.seen[id]; ok {
+		return false
+	}
+	if len(r.seen) >= r.max {
+		for k, t := range r.seen {
+			if !t.After(now) {
+				delete(r.seen, k)
+			}
+		}
+		if len(r.seen) >= r.max {
+			return false
+		}
+	}
+	r.seen[id] = until
+	return true
+}
+
+// Pool is a pool of Stations.
+type Pool struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// CreatePool makes a pool of the Organization's Stations, recorded in its ledger in the transaction given.
+func (s *Service) CreatePool(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, name string) (Pool, error) {
+	if !poolName.MatchString(name) {
+		return Pool{}, ErrStationRequest
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Pool{}, err
+	}
+	org := scope.Organization().ID()
+	q := stationdb.New(tx)
+	pools, err := q.ListPools(ctx, stationdb.ListPoolsParams{OrgID: org, After: uuid.Nil, RowLimit: 1000})
+	if err != nil {
+		return Pool{}, err
+	}
+	for _, p := range pools {
+		if p.Name == name {
+			return Pool{}, ErrPoolExists
+		}
+	}
+	if err = q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: id, Name: name}); err != nil {
+		return Pool{}, err
+	}
+	p, err := q.GetPool(ctx, stationdb.GetPoolParams{OrgID: org, ID: id})
+	if err != nil {
+		return Pool{}, err
+	}
+	return Pool{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt}, s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
+}
+
+// ListPools lists the Organization's pools after a pool id, at most limit.
+func ListPools(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after uuid.UUID, limit int32) ([]Pool, error) {
+	rows, err := stationdb.New(tx).ListPools(ctx, stationdb.ListPoolsParams{OrgID: scope.Organization().ID(), After: after, RowLimit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Pool, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Pool{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt})
+	}
+	return out, nil
+}
+
+// JoinCode is a join code that was issued: its text, shown once, and when it expires.
+type JoinCode struct {
+	ID        uuid.UUID `json:"id"`
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// IssueJoinCode issues a one-time join code for a pool: at most uses Stations may join with it, each with the labels given, until
+// life has passed (the setting's default when zero). Only its sealed verifier is stored.
+func (s *Service) IssueJoinCode(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, pool uuid.UUID, labels []string, uses int, life time.Duration) (JoinCode, error) {
+	l := s.stationLimits
+	if life == 0 {
+		life = l.JoinCodeLife
+	}
+	labels, ok := stations.Labels(labels, l.MaxLabels)
+	if !ok || uses < 1 || uses > l.MaxJoinUses || life < time.Minute || life > l.MaxJoinCodeLife {
+		return JoinCode{}, ErrStationRequest
+	}
+	org := scope.Organization().ID()
+	q := stationdb.New(tx)
+	if _, err := q.GetPool(ctx, stationdb.GetPoolParams{OrgID: org, ID: pool}); tenancy.IsNoRows(err) {
+		return JoinCode{}, ErrNotFound
+	} else if err != nil {
+		return JoinCode{}, err
+	}
+	id, secret, _, err := newToken()
+	if err != nil {
+		return JoinCode{}, err
+	}
+	defer clear(secret)
+	sealed, err := s.keys.Seal(ctx, tx, scope, s.cols.joinCode, id, verifier(purposeStationJoin, secret))
+	if err != nil {
+		return JoinCode{}, err
+	}
+	expires := s.clock.Now().Add(life)
+	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(min(uses, l.MaxJoinUses, 1<<30)), ExpiresAt: expires}); err != nil {
+		return JoinCode{}, err
+	}
+	raw := append(append(append([]byte{}, org[:]...), id[:]...), secret...)
+	code := JoinCode{ID: id, Code: joinCodePrefix + base64.RawURLEncoding.EncodeToString(raw), ExpiresAt: expires}
+	return code, s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationCodeIssued, Target: entry.Ref{Kind: "station_code", ID: id}, Facts: map[string]any{
+		"code": id, "pool": pool, "uses": int64(uses), "labels": int64(len(labels)), "expires_at": expires,
+	}})
+}
+
+// VoidJoinCode voids a join code of the Organization.
+func (s *Service) VoidJoinCode(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, code uuid.UUID) error {
+	n, err := stationdb.New(tx).VoidJoinCode(ctx, stationdb.VoidJoinCodeParams{OrgID: scope.Organization().ID(), ID: code, Now: s.clock.Now()})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationCodeVoided, Target: entry.Ref{Kind: "station_code", ID: code}, Facts: map[string]any{"code": code}})
+}
+
+func parseJoinCode(text string) (org, id uuid.UUID, secret []byte, ok bool) {
+	body, found := strings.CutPrefix(text, joinCodePrefix)
+	if !found || len(body) != base64.RawURLEncoding.EncodedLen(joinCodeBytes) {
+		return uuid.Nil, uuid.Nil, nil, false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(body)
+	if err != nil || len(raw) != joinCodeBytes {
+		return uuid.Nil, uuid.Nil, nil, false
+	}
+	org, err1 := uuid.FromBytes(raw[:16])
+	id, err2 := uuid.FromBytes(raw[16:32])
+	if err1 != nil || err2 != nil || org == uuid.Nil || id == uuid.Nil {
+		return uuid.Nil, uuid.Nil, nil, false
+	}
+	return org, id, raw[32:], true
+}
+
+// Joined is the identity a Station received.
+type Joined struct {
+	Station      uuid.UUID `json:"station"`
+	Organization uuid.UUID `json:"organization"`
+	Pool         uuid.UUID `json:"pool"`
+	KeyVersion   int32     `json:"key_version"`
+	Labels       []string  `json:"labels"`
+}
+
+// Join exchanges a join code, the Station's public key and the proof that it holds the private key (stationkey.JoinProof over the
+// code) for an identity in the code's pool. Whatever is wrong (the text, the proof, the Organization, the code, its secret, its
+// uses, its time) it is refused the same way, after the same comparison; each address has CodeTriesFree tries, then one each
+// CodeAddressEvery. The join is recorded in the Organization's ledger in the Station's name.
+func (s *Service) Join(ctx context.Context, address, code, publicKey, proof string) (Joined, error) {
+	if !s.joinTries.take(address, s.clock.Now()) {
+		s.refuse(ctx, "station_join")
+		return Joined{}, errRefused
+	}
+	org, id, secret, ok := parseJoinCode(code)
+	key, kerr := stationkey.DecodeKey(publicKey)
+	if !ok || kerr != nil || !stationkey.VerifyJoinProof(key, code, proof) {
+		sameVerifier(verifier(purposeStationJoin, make([]byte, secretBytes)), s.dummyVerifier)
+		s.refuse(ctx, "station_join")
+		return Joined{}, errRefused
+	}
+	station, err := uuid.NewV7()
+	if err != nil {
+		return Joined{}, err
+	}
+	var out Joined
+	var refused error
+	err = s.inOrg(actor.Station(ctx, station), org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (context.Context, []entry.Entry, error) {
+		var entries []entry.Entry
+		var jerr error
+		out, entries, refused, jerr = s.joinIn(ctx, tx, scope, station, id, secret, key)
+		if refused != nil {
+			return ctx, nil, refused
+		}
+		return ctx, entries, jerr
+	})
+	if refused != nil || isRefusal(gone(err)) {
+		s.refuse(ctx, "station_join")
+		return Joined{}, errRefused
+	}
+	if err != nil {
+		return Joined{}, err
+	}
+	return out, nil
+}
+
+// joinIn checks the code and makes the Station in the Organization's transaction.
+func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, id uuid.UUID, secret []byte, key ed25519.PublicKey) (Joined, []entry.Entry, error, error) {
+	org := scope.Organization().ID()
+	q := stationdb.New(tx)
+	row, err := q.ReadJoinCode(ctx, stationdb.ReadJoinCodeParams{OrgID: org, ID: id})
+	if tenancy.IsNoRows(err) {
+		sameVerifier(verifier(purposeStationJoin, secret), s.dummyVerifier)
+		return Joined{}, nil, errRefused, nil
+	}
+	if err != nil {
+		return Joined{}, nil, nil, err
+	}
+	plain, err := s.keys.Open(ctx, tx, scope, s.cols.joinCode, row.ID, row.VerifierSealed)
+	if err != nil {
+		return Joined{}, nil, nil, err
+	}
+	now := s.clock.Now()
+	if !sameVerifier(verifier(purposeStationJoin, secret), plain) || row.VoidedAt != nil || row.UsesLeft < 1 || !now.Before(row.ExpiresAt) {
+		return Joined{}, nil, errRefused, nil
+	}
+	if n, uerr := q.UseJoinCode(ctx, stationdb.UseJoinCodeParams{OrgID: org, ID: id, Now: now}); uerr != nil || n != 1 {
+		return Joined{}, nil, errors.Join(errRefused, uerr), nil
+	}
+	if err = q.InsertStation(ctx, stationdb.InsertStationParams{OrgID: org, ID: station, PoolID: row.PoolID, JoinCodeID: id, PublicKey: key, Labels: row.Labels, Now: now}); err != nil {
+		return Joined{}, nil, nil, err
+	}
+	return Joined{Station: station, Organization: org, Pool: row.PoolID, KeyVersion: 1, Labels: row.Labels},
+		[]entry.Entry{{Kind: KindStationJoined, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"pool": row.PoolID, "code": id, "labels": int64(len(row.Labels))}}}, nil, nil
+}
+
+// StationInfo is a Station in a list.
+type StationInfo struct {
+	ID         uuid.UUID  `json:"id"`
+	Pool       uuid.UUID  `json:"pool"`
+	KeyVersion int32      `json:"key_version"`
+	Labels     []string   `json:"labels"`
+	JoinedAt   time.Time  `json:"joined_at"`
+	RotatedAt  *time.Time `json:"rotated_at,omitempty"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	SeenAt     *time.Time `json:"seen_at,omitempty"`
+}
+
+// ListStations lists the Stations of a pool after a Station id, at most limit, with when each was last seen.
+func ListStations(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, pool, after uuid.UUID, limit int32) ([]StationInfo, error) {
+	rows, err := stationdb.New(tx).ListStations(ctx, stationdb.ListStationsParams{OrgID: scope.Organization().ID(), PoolID: pool, After: after, RowLimit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]StationInfo, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, StationInfo{ID: r.ID, Pool: r.PoolID, KeyVersion: r.KeyVersion, Labels: r.Labels, JoinedAt: r.JoinedAt, RotatedAt: r.RotatedAt, RevokedAt: r.RevokedAt, SeenAt: r.SeenAt})
+	}
+	return out, nil
+}
+
+// RevokeStation revokes a Station of the Organization: from the commit on, every request it signs is refused on every server, and
+// the items it held may be claimed by another Station at once (under a larger fence, so its writes are refused).
+func (s *Service) RevokeStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID) error {
+	n, err := stationdb.New(tx).RevokeStation(ctx, stationdb.RevokeStationParams{OrgID: scope.Organization().ID(), ID: station, Now: s.clock.Now()})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	var released int64
+	if s.queue != nil {
+		if released, err = s.queue.ReleaseStation(ctx, tx, scope, station); err != nil {
+			return err
+		}
+	}
+	return s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationRevoked, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"items_released": released}})
+}
+
+// RotateStationKey moves the calling Station to a new public key. The request's assertion, signed by the current key, names the new
+// key (new_key), and proof is stationkey.RotateProof of that assertion by the new key, so each key vouches for the other. The key
+// version grows: assertions signed under the old key are refused from the commit on.
+func (s *Service) RotateStationKey(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, assertion, proof string) (int32, error) {
+	c, _, station, err := stationkey.Peek(assertion)
+	if err != nil || station != p.ID || c.NewKey == "" {
+		return 0, errRefused
+	}
+	key, err := stationkey.DecodeKey(c.NewKey)
+	if err != nil || !stationkey.VerifyRotateProof(key, assertion, proof) {
+		return 0, errRefused
+	}
+	version, err := stationdb.New(tx).RotateStationKey(ctx, stationdb.RotateStationKeyParams{OrgID: scope.Organization().ID(), ID: station, PublicKey: key, KeyVersion: c.KeyVersion, Now: s.clock.Now()})
+	if tenancy.IsNoRows(err) {
+		return 0, errRefused
+	}
+	if err != nil {
+		return 0, err
+	}
+	return version, s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationKeyRotated, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"key_version": int64(version)}})
+}
+
+// stationAssertion reads the assertion of a Station's request: the Authorization header, "Station " and the token, once.
+func stationAssertion(r *http.Request) (string, bool) {
+	values := r.Header.Values("Authorization")
+	if len(values) != 1 {
+		return "", false
+	}
+	token, ok := strings.CutPrefix(values[0], stationScheme)
+	return token, ok && token != ""
+}
+
+// StationAudience is what a Station's assertion must name for a request: its method and its path.
+func StationAudience(r *http.Request) string { return r.Method + " " + r.URL.EscapedPath() }
+
+// authenticateStation turns a Station's signed request into its principal: the assertion verifies under the Station's current key,
+// for this request's method and path, within its times, its id unseen by this server; the Station exists in the Organization the
+// assertion names and is not revoked. Every refusal is the same api.ErrUnauthenticated.
+func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api.Principal, error) {
+	token, ok := stationAssertion(r)
+	if !ok {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
+	_, org, station, err := stationkey.Peek(token)
+	if err != nil {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
+	var row stationdb.GetStationRow
+	found := false
+	err = s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		var gerr error
+		row, gerr = stationdb.New(tx).GetStation(ctx, stationdb.GetStationParams{OrgID: org, ID: station})
+		if tenancy.IsNoRows(gerr) {
+			return nil
+		}
+		found = gerr == nil
+		return gerr
+	})
+	if isRefusal(gone(err)) || err == nil && !found {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
+	if err != nil {
+		return api.Principal{}, err
+	}
+	l := s.stationLimits
+	now := s.clock.Now()
+	c, err := stationkey.Verify(token, ed25519.PublicKey(row.PublicKey), StationAudience(r), now, stationkey.Limits{MaxLife: l.AssertionLife, MaxSkew: l.MaxSkew})
+	if err != nil || row.RevokedAt != nil || c.KeyVersion != row.KeyVersion || !s.replays.take(station.String()+"/"+c.ID, stationkey.KeepUntil(c, stationkey.Limits{MaxLife: l.AssertionLife, MaxSkew: l.MaxSkew}), now) {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
+	return api.Principal{ID: station, Kind: entry.ActorStation, Via: entry.ViaStation, TokenRef: stationKeyRef(station, row.KeyVersion), Organization: org.String()}, nil
+}
+
+// stationKeyRef names the key a Station signed with, for the ledger: never the key, a stable id of the Station's key version.
+func stationKeyRef(station uuid.UUID, version int32) uuid.UUID {
+	return uuid.NewSHA1(station, []byte{byte(version >> 24), byte(version >> 16), byte(version >> 8), byte(version)})
+}
+
+// PermissionStationWork is the permission of the operations a Station calls: held by Stations only, never by a role.
+const PermissionStationWork = "stations.work"
+
+// authorizeStation decides for a Station: only a route of the Station's own Organization that names PermissionStationWork. A
+// Station's principal is only ever made on a route that accepts a Station's credential.
+func authorizeStation(p api.Principal, req api.AuthzRequest) error {
+	if req.Organization.IsZero() || p.Organization != req.Organization.ID().String() || req.Permission != PermissionStationWork {
+		return api.ErrDenied
+	}
+	return nil
+}
+
+// recordIn records an entry in the Organization's ledger in its transaction; without a recorder nothing about Stations changes.
+func (s *Service) recordIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e entry.Entry) error {
+	if s.rec == nil {
+		return ErrConfig
+	}
+	return s.rec.Record(ctx, tx, scope, e)
+}

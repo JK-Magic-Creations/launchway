@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
@@ -274,3 +276,12 @@ func WrongInvitationSecret(text string) string {
 	}
 	return invitationText(org, id, make([]byte, secretBytes))
 }
+
+// AuthenticateStation is the Authenticator's judgement of a Station's signed request, for the tests of the Stations' identity
+// before a route of the contract accepts a Station's credential.
+func (s *Service) AuthenticateStation(ctx context.Context, r *http.Request) (api.Principal, error) {
+	return s.authenticateStation(ctx, r)
+}
+
+// AuthorizeStation is the Authorizer's rule for a Station.
+func AuthorizeStation(p api.Principal, req api.AuthzRequest) error { return authorizeStation(p, req) }

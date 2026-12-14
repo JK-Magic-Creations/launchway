@@ -12,11 +12,12 @@ const (
 	acceptsKey     = "x-launchway-credential"
 )
 
-// The kinds of credential a route outside any Organization accepts: an operator's session or a person's. A route accepts one kind
-// only, so a credential of the other kind is refused as no credential at all.
+// The kinds of credential a route accepts: an operator's session, a person's, or a Station's signed request. A route accepts one
+// kind only, so a credential of another kind is refused as no credential at all.
 const (
 	CredentialOperator = "operator"
 	CredentialPerson   = "person"
+	CredentialStation  = "station"
 )
 
 // Where a permission of the catalogue is held: in an Organization, by its members through their roles; or in the installation,

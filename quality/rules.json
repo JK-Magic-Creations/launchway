@@ -202,6 +202,29 @@
         ]
       },
       {
+        "dir": "kernel/access/stationqueries",
+        "out": "kernel/access/internal/stationdb",
+        "kind": "directory",
+        "reason": "the identity part keeps the Stations of an Organization (their pools, the join codes they join with, their public keys and labels) in walled tables of the kernel's own schema; every statement names the Organization and runs in a transaction bound to it, and the wall suite runs each against the rows of another Organization",
+        "tables": [
+          {"table": "kernel.station_pools", "ops": ["select", "insert"], "reason": "made by a member and read for a join code and a list; removed only by the erasure of the Organization"},
+          {"table": "kernel.station_join_codes", "ops": ["select", "insert", "update"], "reason": "issued by a member, used once for each Station that joins and voided; removed only by the erasure of the Organization"},
+          {"table": "kernel.stations", "ops": ["select", "insert", "update"], "reason": "made when a Station joins, read for every request it signs, given a new key and revoked; removed only by the erasure of the Organization"},
+          {"table": "kernel.station_seen", "ops": ["select"], "reason": "read beside the Stations of a list, to say when each was last seen"}
+        ]
+      },
+      {
+        "dir": "kernel/access/stations/queries",
+        "out": "kernel/access/stations/internal/itemdb",
+        "kind": "directory",
+        "reason": "the queue of station items keeps the work queued for an Organization's Stations in a walled table of the kernel's own schema; every statement names the Organization and runs in the transaction of a unit of work bound to it, and the wall suite runs each against the rows of another Organization",
+        "tables": [
+          {"table": "kernel.station_items", "ops": ["select", "insert", "update", "delete"], "reason": "queued by the code that needs the work, claimed, renewed, finished and handed back by Stations, and swept once finished"},
+          {"table": "kernel.stations", "ops": ["select"], "reason": "the claim reads the pool and labels of the Station that claims, and claims nothing for a revoked one"},
+          {"table": "kernel.station_seen", "ops": ["insert", "update"], "reason": "a Station's request notes when it was seen, at most once a period"}
+        ]
+      },
+      {
         "dir": "kernel/blob/queries",
         "out": "kernel/blob/internal/blobdb",
         "kind": "system",

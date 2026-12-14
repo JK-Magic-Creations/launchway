@@ -1,0 +1,58 @@
+-- name: InsertPool :exec
+-- A new pool of the Organization's Stations.
+INSERT INTO kernel.station_pools (org_id, id, name) VALUES (@org_id, @id, @name);
+
+-- name: GetPool :one
+-- A pool of the Organization by its id.
+SELECT id, name, created_at FROM kernel.station_pools WHERE org_id = @org_id AND id = @id;
+
+-- name: ListPools :many
+-- The pools of the Organization after a pool id, in id order: at most row_limit.
+SELECT id, name, created_at FROM kernel.station_pools WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: InsertJoinCode :exec
+-- A new join code for a pool.
+INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at)
+VALUES (@org_id, @id, @pool_id, @verifier_sealed, @labels, @uses_left, @expires_at);
+
+-- name: ReadJoinCode :one
+-- A join code of the Organization, locked for the rest of the transaction so two Stations joining with its last use are taken
+-- one after the other.
+SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at FROM kernel.station_join_codes
+WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
+-- name: UseJoinCode :execrows
+-- Takes one use of a join code: it must have one left, not be voided and not have expired.
+UPDATE kernel.station_join_codes SET uses_left = uses_left - 1
+WHERE org_id = @org_id AND id = @id AND uses_left > 0 AND voided_at IS NULL AND expires_at > @now;
+
+-- name: VoidJoinCode :execrows
+-- Voids a join code that is not yet voided.
+UPDATE kernel.station_join_codes SET voided_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND voided_at IS NULL;
+
+-- name: InsertStation :exec
+-- A Station that joined a pool with a join code and its public key.
+INSERT INTO kernel.stations (org_id, id, pool_id, join_code_id, public_key, labels, joined_at)
+VALUES (@org_id, @id, @pool_id, @join_code_id, @public_key, @labels, @now::timestamptz);
+
+-- name: GetStation :one
+-- A Station of the Organization: its pool, key, labels and whether it was revoked, for every request it signs.
+SELECT id, pool_id, public_key, key_version, labels, joined_at, rotated_at, revoked_at FROM kernel.stations
+WHERE org_id = @org_id AND id = @id;
+
+-- name: ListStations :many
+-- The Stations of a pool after a Station id, in id order, with when each was last seen: at most row_limit.
+SELECT s.id, s.pool_id, s.key_version, s.labels, s.joined_at, s.rotated_at, s.revoked_at, w.seen_at
+FROM kernel.stations s LEFT JOIN kernel.station_seen w ON w.org_id = s.org_id AND w.id = s.id
+WHERE s.org_id = @org_id AND s.pool_id = @pool_id AND s.id > @after ORDER BY s.id LIMIT @row_limit;
+
+-- name: RevokeStation :execrows
+-- Revokes a Station that is not yet revoked.
+UPDATE kernel.stations SET revoked_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND revoked_at IS NULL;
+
+-- name: RotateStationKey :one
+-- Replaces the public key of a Station that is not revoked, if the key it signed with is still its current one; the version grows,
+-- so a token signed under the old key is refused from then on.
+UPDATE kernel.stations SET public_key = @public_key, key_version = key_version + 1, rotated_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id AND key_version = @key_version AND revoked_at IS NULL
+RETURNING key_version;

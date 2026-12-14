@@ -3122,3 +3122,109 @@ type KernelSession struct {
 	// class=operational
 	EndReason pgtype.Text
 }
+
+// class=operational; about=the Stations of an Organization and the public keys they sign their requests with
+type KernelStation struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PoolID uuid.UUID
+	// class=operational; note=the join code the Station joined with
+	JoinCodeID uuid.UUID
+	// class=operational; note=a public key: it proves a signature and lets nobody in
+	PublicKey []byte
+	// class=operational
+	KeyVersion int32
+	// class=operational; note=capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization
+	Labels []string
+	// class=operational
+	JoinedAt time.Time
+	// class=operational
+	RotatedAt pgtype.Timestamptz
+	// class=operational
+	RevokedAt pgtype.Timestamptz
+}
+
+// class=operational; about=the work queued for the Stations of an Organization and its claims
+type KernelStationItem struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PoolID uuid.UUID
+	// class=operational; note=a kind the code that queues the item declares
+	Kind string
+	// class=operational; note=the id of a row of the code that queued the item
+	Subject uuid.UUID
+	// class=operational; note=the capability labels a Station must have to claim the item
+	Labels []string
+	// class=operational
+	State string
+	// class=operational
+	DueAt time.Time
+	// class=operational
+	Fence int64
+	// class=operational
+	StationID pgtype.UUID
+	// class=operational
+	LeaseExpiresAt pgtype.Timestamptz
+	// class=operational
+	Attempts int32
+	// class=operational
+	MaxAttempts int32
+	// class=operational
+	Outcome pgtype.Text
+	// class=operational; note=a machine code the Station reports, never text it read
+	ResultCode pgtype.Text
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	FinishedAt pgtype.Timestamptz
+}
+
+// class=secret; about=the one-time codes a Station joins a pool with
+type KernelStationJoinCode struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PoolID uuid.UUID
+	// class=secret; enc=sealed; purpose=checking the secret of a join code; retention=row-lifetime; note=the SHA-256 of the secret, sealed under the Organization key with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational; note=capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization
+	Labels []string
+	// class=operational
+	UsesLeft int32
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	VoidedAt pgtype.Timestamptz
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=the pools an Organization keeps its Stations in
+type KernelStationPool struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=an address of lower-case letters, digits and dashes, like an Organization slug
+	Name string
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=when each Station of an Organization was last seen
+type KernelStationSeen struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the Station
+	ID uuid.UUID
+	// class=operational
+	SeenAt time.Time
+}

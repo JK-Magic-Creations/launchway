@@ -6,10 +6,11 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 )
 
-// The kinds of credential a route accepts (x-launchway-credential): an operator's or a person's.
+// The kinds of credential a route accepts (x-launchway-credential): an operator's, a person's or a Station's.
 const (
 	CredentialOperator = contract.CredentialOperator
 	CredentialPerson   = contract.CredentialPerson
+	CredentialStation  = contract.CredentialStation
 )
 
 type credentialKey struct{}

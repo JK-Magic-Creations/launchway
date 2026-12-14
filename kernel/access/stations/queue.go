@@ -1,0 +1,381 @@
+// Package stations is the queue of station items: work that code of the kernel or of a module queues for a pool of an
+// Organization's Stations, in the transaction of its own change, and that a Station of the pool whose labels cover the item's
+// claims, renews, finishes once or hands back.
+//
+// A claim is one statement over one index: the claimable items of the pool, oldest due first, taken FOR UPDATE SKIP LOCKED, so
+// Stations claiming at once never wait for each other and a claim costs the same whatever the length of the queue. A claim
+// raises the item's fence; every later write of the holder names that fence, and a write under any other is refused. A lease that
+// ends is not swept: the item is claimable again from the lease's end, and the next claim raises the fence, so the old holder's
+// writes are refused from that moment. Every function runs in a transaction bound to the item's Organization and names it in
+// every statement, so a Station can neither see nor change another Organization's items.
+package stations
+
+import (
+	"context"
+	"errors"
+	"math"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// Limits are the settings of the queue. A zero field takes its default.
+type Limits struct {
+	// Lease is how long a claim holds without a renewal (default 90 seconds). A Station renews past half of it.
+	Lease time.Duration
+	// MaxClaim is the most items one claim takes (default 32).
+	MaxClaim int
+	// MaxAttempts is how many claims an item may have before a lease that ends fails it as lost (default 3), unless the code that
+	// queues it says otherwise.
+	MaxAttempts int
+	// Retention is how long a finished item is kept for the code that queued it to read its result (default 7 days).
+	Retention time.Duration
+	// SweepBatch is the most finished items one sweep removes for an Organization (default 500).
+	SweepBatch int
+	// SeenEvery is how stale the time a Station was last seen may be (default 1 minute): a request writes it at most once a period.
+	SeenEvery time.Duration
+	// MaxLabels is the most labels an item or a Station has (default 32, the database's bound).
+	MaxLabels int
+}
+
+// Defaults are the settings a zero Limits takes.
+func Defaults() Limits {
+	return Limits{Lease: 90 * time.Second, MaxClaim: 32, MaxAttempts: 3, Retention: 7 * 24 * time.Hour, SweepBatch: 500, SeenEvery: time.Minute, MaxLabels: 32}
+}
+
+func (l Limits) withDefaults() Limits {
+	d := Defaults()
+	if l.Lease <= 0 {
+		l.Lease = d.Lease
+	}
+	if l.MaxClaim <= 0 {
+		l.MaxClaim = d.MaxClaim
+	}
+	if l.MaxAttempts <= 0 {
+		l.MaxAttempts = d.MaxAttempts
+	}
+	if l.Retention <= 0 {
+		l.Retention = d.Retention
+	}
+	if l.SweepBatch <= 0 {
+		l.SweepBatch = d.SweepBatch
+	}
+	if l.SeenEvery <= 0 {
+		l.SeenEvery = d.SeenEvery
+	}
+	if l.MaxLabels <= 0 || l.MaxLabels > d.MaxLabels {
+		l.MaxLabels = d.MaxLabels
+	}
+	return l
+}
+
+// Recorder writes an entry in an Organization's ledger, in its transaction.
+type Recorder interface {
+	Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e entry.Entry) error
+}
+
+// Config is what a Queue is made from.
+type Config struct {
+	Clock    clock.Clock
+	Recorder Recorder
+	Limits   Limits
+	// Wake, when set, is told of every item queued, after its insert and before its transaction commits; a waiter it wakes that
+	// finds nothing yet waits again.
+	Wake func(org, pool uuid.UUID, labels []string)
+}
+
+// Queue is the queue of station items of one server.
+type Queue struct {
+	clock  clock.Clock
+	rec    Recorder
+	limits Limits
+	wake   func(org, pool uuid.UUID, labels []string)
+}
+
+// Errors of the queue.
+var (
+	// ErrConfig: a queue cannot be made from the configuration.
+	ErrConfig = errors.New("stations: the queue cannot be made")
+	// ErrItem: an item to queue has no pool or subject, a kind or a label outside its pattern, or too many labels.
+	ErrItem = errors.New("stations: the item is not valid")
+	// ErrFence: the Station does not hold the item under the fence it named: its lease was taken, the item finished under another
+	// claim, or it never held it. Nothing changed.
+	ErrFence = errors.New("stations: the Station does not hold the item under that fence")
+	// ErrConflict: a finish repeated under the same fence with another outcome or code. The first stands.
+	ErrConflict = errors.New("stations: the item was finished with another result")
+	// ErrNotFound: there is no such item in the Organization.
+	ErrNotFound = errors.New("stations: no such item")
+	// ErrOutcome: a finish names an outcome other than succeeded or failed, or a code outside its pattern.
+	ErrOutcome = errors.New("stations: the outcome is not valid")
+)
+
+// KindItemFinished is the kind of the entry a Station's finish of an item records.
+const KindItemFinished entry.Kind = "access.station_item.finished"
+
+// LedgerKinds are the kinds the queue records.
+func LedgerKinds() []entry.Spec {
+	return []entry.Spec{{
+		Kind: KindItemFinished, Explain: "A Station finished an item it held, once: the outcome and the result code it reported, under the fence of its claim.",
+		Fields: []entry.Field{
+			{Name: "item", Type: entry.FieldUUID}, {Name: "item_kind", Type: entry.FieldString, Max: 64}, {Name: "item_subject", Type: entry.FieldUUID},
+			{Name: "result", Type: entry.FieldString, Max: 16}, {Name: "result_code", Type: entry.FieldString, Max: 64}, {Name: "fence", Type: entry.FieldInt},
+		},
+	}}
+}
+
+// New makes a queue.
+func New(cfg Config) (*Queue, error) {
+	if cfg.Clock == nil || cfg.Recorder == nil {
+		return nil, ErrConfig
+	}
+	return &Queue{clock: cfg.Clock, rec: cfg.Recorder, limits: cfg.Limits.withDefaults(), wake: cfg.Wake}, nil
+}
+
+// Limits are the settings the queue runs with.
+func (q *Queue) Limits() Limits { return q.limits }
+
+var (
+	codePattern  = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
+	labelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.=-]{0,62}$`)
+)
+
+// Labels checks and orders a set of labels: each of lower-case letters, digits, dots, dashes and equals signs, at most max of
+// them; duplicates are dropped. The order is the canonical one, so two equal sets are equal slices.
+func Labels(in []string, max int) ([]string, bool) {
+	out := slices.Clone(in)
+	slices.Sort(out)
+	out = slices.Compact(out)
+	if len(out) > max {
+		return nil, false
+	}
+	for _, l := range out {
+		if !labelPattern.MatchString(l) {
+			return nil, false
+		}
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out, true
+}
+
+// Item is work to queue.
+type Item struct {
+	// Pool is the pool whose Stations may claim it.
+	Pool uuid.UUID
+	// Kind says what the work is, as the code that queues it declares (a lower-case code); Subject is the id of the row of that
+	// code the work is for. The item holds nothing else of the work.
+	Kind    string
+	Subject uuid.UUID
+	// Labels a Station must have, every one, to claim it.
+	Labels []string
+	// MaxAttempts overrides the queue's setting when above zero.
+	MaxAttempts int
+}
+
+// Enqueue queues an item in the caller's transaction, bound to the item's Organization: the item exists if and only if that
+// transaction commits. It returns the item's id.
+func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, it Item) (uuid.UUID, error) {
+	labels, ok := Labels(it.Labels, q.limits.MaxLabels)
+	if !ok || it.Pool == uuid.Nil || it.Subject == uuid.Nil || !codePattern.MatchString(it.Kind) {
+		return uuid.Nil, ErrItem
+	}
+	attempts := q.limits.MaxAttempts
+	if it.MaxAttempts > 0 {
+		attempts = it.MaxAttempts
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return uuid.Nil, err
+	}
+	org := scope.Organization().ID()
+	if err = itemdb.New(tx).EnqueueItem(ctx, itemdb.EnqueueItemParams{
+		OrgID: org, ID: id, PoolID: it.Pool, Kind: it.Kind, Subject: it.Subject, Labels: labels, Now: q.clock.Now(), MaxAttempts: clamp32(attempts),
+	}); err != nil {
+		return uuid.Nil, err
+	}
+	if q.wake != nil {
+		q.wake(org, it.Pool, labels)
+	}
+	return id, nil
+}
+
+// Claim is an item a Station claimed: what it is for, the fence every later write names, which claim of the item it is and when
+// its lease ends.
+type Claim struct {
+	Item         uuid.UUID
+	Kind         string
+	Subject      uuid.UUID
+	Fence        int64
+	Attempt      int
+	LeaseExpires time.Time
+}
+
+// Claim takes at most want items for the Station, in one statement. A Station of another pool, whose labels do not cover an item's,
+// or that is revoked, gets none of it. An item whose lease ended with no claim left is failed as lost by the same statement and is
+// not returned.
+func (q *Queue) Claim(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID, want int) ([]Claim, error) {
+	if want <= 0 {
+		return []Claim{}, nil
+	}
+	want = min(want, q.limits.MaxClaim)
+	now := q.clock.Now()
+	rows, err := itemdb.New(tx).ClaimItems(ctx, itemdb.ClaimItemsParams{
+		OrgID: scope.Organization().ID(), StationID: station, Now: now, LeaseUntil: now.Add(q.limits.Lease), Want: clamp32(want),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Claim, 0, len(rows))
+	for _, r := range rows {
+		if r.State != "leased" || r.LeaseExpiresAt == nil {
+			continue
+		}
+		out = append(out, Claim{Item: r.ID, Kind: r.Kind, Subject: r.Subject, Fence: r.Fence, Attempt: int(r.Attempts), LeaseExpires: *r.LeaseExpiresAt})
+	}
+	return out, nil
+}
+
+// Renew extends the lease of an item the Station holds under fence, to a full lease from now, and returns its new end.
+func (q *Queue) Renew(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64) (time.Time, error) {
+	until, err := itemdb.New(tx).RenewLease(ctx, itemdb.RenewLeaseParams{
+		OrgID: scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, LeaseUntil: q.clock.Now().Add(q.limits.Lease),
+	})
+	if tenancy.IsNoRows(err) {
+		return time.Time{}, ErrFence
+	}
+	if err != nil || until == nil {
+		return time.Time{}, errors.Join(err, ErrFence)
+	}
+	return *until, nil
+}
+
+// The outcomes a Station reports.
+const (
+	OutcomeSucceeded = "succeeded"
+	OutcomeFailed    = "failed"
+)
+
+// Finished is the answer of a finish: Replayed says the same finish was made before under the same fence, and nothing changed now.
+type Finished struct {
+	Replayed bool
+}
+
+// Finish ends an item the Station holds under fence, with its outcome and result code, and records it in the Organization's ledger
+// in the same transaction. Its effect is exactly once: the same finish repeated under the same fence changes nothing and answers
+// Replayed; another outcome or code under that fence is ErrConflict; any other fence is ErrFence.
+func (q *Queue) Finish(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64, outcome, code string) (Finished, error) {
+	if outcome != OutcomeSucceeded && outcome != OutcomeFailed || !codePattern.MatchString(code) {
+		return Finished{}, ErrOutcome
+	}
+	org := scope.Organization().ID()
+	db := itemdb.New(tx)
+	n, err := db.FinishItem(ctx, itemdb.FinishItemParams{
+		OrgID: org, ID: item, Fence: fence, StationID: &station, Outcome: outcome, ResultCode: &code, Now: q.clock.Now(),
+	})
+	if err != nil {
+		return Finished{}, err
+	}
+	row, err := db.GetItem(ctx, itemdb.GetItemParams{OrgID: org, ID: item})
+	if tenancy.IsNoRows(err) {
+		return Finished{}, ErrFence
+	}
+	if err != nil {
+		return Finished{}, err
+	}
+	if n == 0 {
+		switch {
+		case row.Fence != fence || row.StationID == nil || *row.StationID != station || row.FinishedAt == nil:
+			return Finished{}, ErrFence
+		case row.Outcome == nil || *row.Outcome != outcome || row.ResultCode == nil || *row.ResultCode != code:
+			return Finished{}, ErrConflict
+		}
+		return Finished{Replayed: true}, nil
+	}
+	return Finished{}, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemFinished, Target: entry.Ref{Kind: "station_item", ID: item}, Facts: map[string]any{
+		"item": item, "item_kind": row.Kind, "item_subject": row.Subject, "result": outcome, "result_code": code, "fence": fence,
+	}})
+}
+
+// Release hands back an item the Station holds under fence: queued again from now, its claim not counted.
+func (q *Queue) Release(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64) error {
+	n, err := itemdb.New(tx).ReleaseItem(ctx, itemdb.ReleaseItemParams{OrgID: scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, Now: q.clock.Now()})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrFence
+	}
+	return nil
+}
+
+// ReleaseStation makes every item the Station holds claimable now, as its revocation does. Each claim counts; the next claim raises
+// the fence, so the Station's later writes are refused.
+func (q *Queue) ReleaseStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID) (int64, error) {
+	return itemdb.New(tx).ReleaseStationItems(ctx, itemdb.ReleaseStationItemsParams{OrgID: scope.Organization().ID(), StationID: &station, Now: q.clock.Now()})
+}
+
+// State is an item as the code that queued it reads it.
+type State struct {
+	Item       uuid.UUID
+	Kind       string
+	Subject    uuid.UUID
+	State      string
+	Fence      int64
+	Attempts   int
+	Outcome    string
+	ResultCode string
+	FinishedAt *time.Time
+}
+
+// Get reads an item of the Organization.
+func (q *Queue) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, item uuid.UUID) (State, error) {
+	r, err := itemdb.New(tx).GetItem(ctx, itemdb.GetItemParams{OrgID: scope.Organization().ID(), ID: item})
+	if tenancy.IsNoRows(err) {
+		return State{}, ErrNotFound
+	}
+	if err != nil {
+		return State{}, err
+	}
+	s := State{Item: r.ID, Kind: r.Kind, Subject: r.Subject, State: r.State, Fence: r.Fence, Attempts: int(r.Attempts), FinishedAt: r.FinishedAt}
+	if r.Outcome != nil {
+		s.Outcome = *r.Outcome
+	}
+	if r.ResultCode != nil {
+		s.ResultCode = *r.ResultCode
+	}
+	return s, nil
+}
+
+// Sweep removes a batch of the Organization's items that finished longer than Retention ago and says how many it removed.
+func (q *Queue) Sweep(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (int64, error) {
+	return itemdb.New(tx).SweepFinished(ctx, itemdb.SweepFinishedParams{
+		OrgID: scope.Organization().ID(), Before: ptr(q.clock.Now().Add(-q.limits.Retention)), Batch: clamp32(q.limits.SweepBatch),
+	})
+}
+
+// Seen notes that the Station was seen now, writing at most once each SeenEvery.
+func (q *Queue) Seen(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID) error {
+	now := q.clock.Now()
+	return itemdb.New(tx).TouchSeen(ctx, itemdb.TouchSeenParams{OrgID: scope.Organization().ID(), ID: station, Now: now, StaleBefore: now.Add(-q.limits.SeenEvery)})
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// clamp32 is n as an int32, held to its range.
+func clamp32(n int) int32 {
+	if n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if n < 0 {
+		return 0
+	}
+	return int32(n)
+}

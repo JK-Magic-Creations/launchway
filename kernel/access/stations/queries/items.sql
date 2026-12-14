@@ -1,0 +1,71 @@
+-- name: EnqueueItem :exec
+-- A new item queued for a pool of the Organization, claimable from now.
+INSERT INTO kernel.station_items (org_id, id, pool_id, kind, subject, labels, due_at, max_attempts)
+VALUES (@org_id, @id, @pool_id, @kind, @subject, @labels, @now, @max_attempts);
+
+-- name: ClaimItems :many
+-- The claim of a Station, in one statement: at most want items of the Station's pool whose labels the Station's cover, queued or
+-- with a lease that has ended, oldest due first, skipping the rows another transaction holds. Each gets a fence one larger and a
+-- lease to lease_until; an item whose lease ended with no claim left is failed as lost in the same statement, under a larger
+-- fence, and returned with state failed so the caller drops it. A revoked Station claims nothing.
+UPDATE kernel.station_items i SET
+    fence = i.fence + 1,
+    state = CASE WHEN c.lost THEN 'failed' ELSE 'leased' END,
+    station_id = CASE WHEN c.lost THEN NULL ELSE @station_id::uuid END,
+    lease_expires_at = CASE WHEN c.lost THEN NULL ELSE @lease_until::timestamptz END,
+    due_at = CASE WHEN c.lost THEN i.due_at ELSE @lease_until::timestamptz END,
+    attempts = CASE WHEN c.lost THEN i.attempts ELSE i.attempts + 1 END,
+    outcome = CASE WHEN c.lost THEN 'lost' END,
+    finished_at = CASE WHEN c.lost THEN @now::timestamptz END
+FROM (
+    SELECT q.org_id, q.id, (q.state = 'leased' AND q.attempts >= q.max_attempts) AS lost
+    FROM kernel.station_items q
+    JOIN kernel.stations s ON s.org_id = q.org_id AND s.id = @station_id AND s.revoked_at IS NULL
+    WHERE q.org_id = @org_id AND q.pool_id = s.pool_id AND q.state IN ('queued', 'leased') AND q.due_at <= @now
+        AND q.labels <@ s.labels
+    ORDER BY q.due_at
+    LIMIT @want
+    FOR UPDATE OF q SKIP LOCKED
+) c
+WHERE i.org_id = c.org_id AND i.id = c.id
+RETURNING i.id, i.kind, i.subject, i.state, i.fence, i.attempts, i.lease_expires_at;
+
+-- name: RenewLease :one
+-- Extends the lease of an item the Station holds under this fence. The fence is the judge, not the time: a lease that ended and
+-- that no other Station has claimed yet is still the holder's.
+UPDATE kernel.station_items SET lease_expires_at = @lease_until::timestamptz, due_at = @lease_until::timestamptz
+WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id
+RETURNING lease_expires_at;
+
+-- name: FinishItem :execrows
+-- Finishes an item the Station holds under this fence, once, with its outcome and result code.
+UPDATE kernel.station_items SET state = @outcome::text, outcome = @outcome::text, result_code = @result_code, finished_at = @now::timestamptz,
+    lease_expires_at = NULL
+WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id;
+
+-- name: ReleaseItem :execrows
+-- Hands back an item the Station holds under this fence: queued again from now, the claim not counted.
+UPDATE kernel.station_items SET state = 'queued', station_id = NULL, lease_expires_at = NULL, due_at = @now::timestamptz,
+    attempts = attempts - 1
+WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id;
+
+-- name: ReleaseStationItems :execrows
+-- Makes every item a Station holds claimable now, as when it is revoked; each claim counts, and the next claim raises the fence.
+UPDATE kernel.station_items SET due_at = @now::timestamptz
+WHERE org_id = @org_id AND state = 'leased' AND station_id = @station_id AND due_at > @now::timestamptz;
+
+-- name: GetItem :one
+-- An item of the Organization: its state, holder, fence and result.
+SELECT id, pool_id, kind, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at
+FROM kernel.station_items WHERE org_id = @org_id AND id = @id;
+
+-- name: SweepFinished :execrows
+-- Removes at most batch items of the Organization that finished before the time given, oldest first.
+DELETE FROM kernel.station_items WHERE (org_id, id) IN (
+    SELECT f.org_id, f.id FROM kernel.station_items f WHERE f.org_id = @org_id AND f.finished_at < @before ORDER BY f.finished_at LIMIT @batch
+);
+
+-- name: TouchSeen :exec
+-- Notes that a Station was seen now, unless it was noted since the time given: at most one write a period for each Station.
+INSERT INTO kernel.station_seen (org_id, id, seen_at) VALUES (@org_id, @id, @now)
+ON CONFLICT (org_id, id) DO UPDATE SET seen_at = excluded.seen_at WHERE kernel.station_seen.seen_at < @stale_before;

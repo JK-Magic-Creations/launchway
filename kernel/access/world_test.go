@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
@@ -92,6 +93,7 @@ func (l *lockedBuffer) String() string {
 type server struct {
 	t        testing.TB
 	svc      *access.Service
+	queue    *stations.Queue
 	keys     *crypt.Service
 	cell     *wall.Cell
 	srv      *api.Server
@@ -162,8 +164,13 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	log := slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	pacer := wait.NewFakePacer()
 	polls, backlogs := make(chan error, 1), make(chan access.NoticeBacklog, 1)
+	queue, err := stations.New(stations.Config{Clock: w.clk, Recorder: rec})
+	if err != nil {
+		w.t.Fatal(err)
+	}
 	svc, err := access.New(access.Config{
-		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
+		Queue: queue,
+		Door:  w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
 		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, Permissions: permissions(w.t),
 	})
 	if err != nil {
@@ -179,7 +186,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return &server{t: w.t, svc: svc, keys: keys, cell: w.cell, srv: srv, provider: provider, pacer: pacer, polls: polls, backlogs: backlogs}
+	return &server{t: w.t, svc: svc, queue: queue, keys: keys, cell: w.cell, srv: srv, provider: provider, pacer: pacer, polls: polls, backlogs: backlogs}
 }
 
 // offer keeps the first state the loop tells until a test takes it, and drops the later ones, so a loop is never held.

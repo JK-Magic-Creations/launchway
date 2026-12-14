@@ -25,6 +25,9 @@ var ErrBusy = errors.New("access: the session could not be checked now")
 // cookie, the three defences against a request forged by another site). Any refusal is api.ErrUnauthenticated, the same whatever
 // the reason and whichever cookies were sent.
 func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
+	if api.Credential(ctx) == api.CredentialStation {
+		return s.authenticateStation(ctx, r)
+	}
 	person := api.Credential(ctx) == api.CredentialPerson
 	name := SessionCookie
 	if person {

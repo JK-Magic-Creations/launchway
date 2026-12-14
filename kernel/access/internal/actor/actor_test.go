@@ -20,6 +20,7 @@ func TestTheActorsAreTheOnesNamed(t *testing.T) {
 	}{
 		"a member":    {got: of(actor.Member(t.Context(), member, session), t), want: entry.Actor{Kind: entry.ActorPerson, Ref: member, Via: entry.ViaSession, TokenRef: session}},
 		"an operator": {got: of(actor.Queued(t.Context(), operator), t), want: entry.Actor{Kind: entry.ActorOperator, Ref: operator, Via: entry.ViaSession}},
+		"a Station":   {got: of(actor.Station(t.Context(), member), t), want: entry.Actor{Kind: entry.ActorStation, Ref: member, Via: entry.ViaStation}},
 		"the system":  {got: of(actor.Queued(t.Context(), uuid.Nil), t), want: entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob}},
 	} {
 		if c.got != c.want {

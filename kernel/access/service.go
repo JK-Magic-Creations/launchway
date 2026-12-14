@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -101,6 +102,10 @@ type Config struct {
 	Organizations Organizations
 	// Permissions is the contract's catalogue: the roles that hold each permission.
 	Permissions []contract.Permission
+	// Stations are the settings of the Stations' identity; Queue, when set, is the queue of station items whose items a revoked
+	// Station held are made claimable in the revocation's transaction.
+	Stations StationLimits
+	Queue    *stations.Queue
 	// NoticeKinds are the kinds of the entries queued for an Organization's ledger that this part delivers (Notify): its own,
 	// which it adds itself, and those of the operators' part on Organizations.
 	NoticeKinds []entry.Spec
@@ -148,12 +153,19 @@ type Service struct {
 	holds map[string]map[string]bool
 	// noticeKinds are the kinds of the notices this part delivers.
 	noticeKinds []entry.Spec
+	// stationLimits are the settings of the Stations, joinTries slows the joins of Stations address by address, replays remembers
+	// the ids of the Stations' assertions this server accepted, and queue is the queue of station items.
+	stationLimits StationLimits
+	joinTries     *addressTries
+	replays       *replays
+	queue         *stations.Queue
 }
 
 // columns are the sealed columns of the identity part.
 type columns struct {
 	session, code, ceremony, handle, ceremonyHandle                                                           crypt.Column
 	personSession, personCode, personCeremony, personHandle, personCeremonyHandle, invitation, personCodeNote crypt.Column
+	joinCode                                                                                                  crypt.Column
 }
 
 // New makes the identity part.
@@ -176,6 +188,7 @@ func New(cfg Config) (*Service, error) {
 		{&cols.personSession, "kernel.person_sessions", "verifier_sealed"}, {&cols.personCode, "kernel.person_codes", "verifier_sealed"}, {&cols.personCodeNote, "kernel.person_codes", "note_sealed"},
 		{&cols.personCeremony, "kernel.person_ceremonies", "binding_sealed"}, {&cols.personHandle, "kernel.people", "handle_sealed"},
 		{&cols.personCeremonyHandle, "kernel.person_ceremonies", "handle_sealed"}, {&cols.invitation, "kernel.invitations", "verifier_sealed"},
+		{&cols.joinCode, "kernel.station_join_codes", "verifier_sealed"},
 	} {
 		if *c.to, err = crypt.SealedColumn(c.table, c.column); err != nil {
 			return nil, errors.Join(ErrConfig, err)
@@ -191,6 +204,8 @@ func New(cfg Config) (*Service, error) {
 		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations,
 		holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
+	s.stationLimits = cfg.Stations.withDefaults()
+	s.joinTries, s.replays, s.queue = newAddressTries(), newReplays(s.stationLimits.ReplayMemory), cfg.Queue
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {
 			continue

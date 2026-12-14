@@ -179,10 +179,15 @@ func (s *Service) roleOf(ctx context.Context, org, member uuid.UUID) (string, er
 //   - A person, signed in with a session bound to an Organization, may call that Organization's routes whose permission their
 //     member's role holds (the contract's catalogue), and the routes of their own account outside any Organization, which name no
 //     permission.
+//   - A Station, by a request it signed, may call the routes of its own Organization that name PermissionStationWork, and nothing
+//     else.
 //   - Nothing else is allowed. A member's role is read from the database, or from memory while the feed is fresh; when neither
 //     can answer, the request is refused as unavailable, never allowed.
 func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	p := req.Principal
+	if p.Kind == entry.ActorStation && p.Via == entry.ViaStation && p.TokenRef != uuid.Nil {
+		return authorizeStation(p, req)
+	}
 	if p.Via != entry.ViaSession || p.TokenRef == uuid.Nil {
 		return api.ErrDenied
 	}

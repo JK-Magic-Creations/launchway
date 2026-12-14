@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/actor"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -117,7 +118,9 @@ func noticeSpecs() []entry.Spec {
 }
 
 // DeclareKinds declares the kinds the identity part writes in an Organization's ledger.
-func DeclareKinds(reg *entry.Registry) error { return reg.Declare("access", LedgerKinds()...) }
+func DeclareKinds(reg *entry.Registry) error {
+	return reg.Declare("access", append(append(LedgerKinds(), stationSpecs()...), stations.LedgerKinds()...)...)
+}
 
 // Errors of the people's part.
 var (

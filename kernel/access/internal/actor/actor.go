@@ -17,6 +17,12 @@ func Member(ctx context.Context, member, session uuid.UUID) context.Context {
 	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorPerson, Ref: member, Via: entry.ViaSession, TokenRef: session})
 }
 
+// Station is the context of work a Station does before any request of its own is served: its join, which the ledger names it for
+// as soon as it exists.
+func Station(ctx context.Context, station uuid.UUID) context.Context {
+	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorStation, Ref: station, Via: entry.ViaStation})
+}
+
 // Queued is the context of the delivery of a notice to an Organization's ledger: the name the notice was queued in, an operator's
 // when operator is not the zero id, else the system's.
 func Queued(ctx context.Context, operator uuid.UUID) context.Context {
