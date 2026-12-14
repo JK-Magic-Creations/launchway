@@ -362,7 +362,9 @@ func (w *writer) makeHelper(t types.Type) string {
 		fmt.Fprintf(&b, "\nfunc %s(v call.Values) %s {\n\tvar out %s\n", fn, name, name)
 		for i := range s.NumFields() {
 			f := s.Field(i)
-			if !f.Exported() {
+			// A field the table leaves at its zero value is not written, and its type is never named (naming it would import
+			// its package for nothing).
+			if !f.Exported() || isTime(f.Type()) {
 				continue
 			}
 			if expr, ok := w.value(f.Type(), f.Name()); ok && !strings.HasPrefix(expr, "*new(") {

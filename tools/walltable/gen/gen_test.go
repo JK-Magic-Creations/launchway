@@ -2,6 +2,8 @@ package gen
 
 import (
 	"errors"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,6 +151,46 @@ func TestTheTablesOfTheWallSuiteAreCurrent(t *testing.T) {
 		}
 		if !strings.Contains(string(want), "v.OrgID()") {
 			t.Errorf("%s: the table never gives the Organization's id", dir)
+		}
+	}
+}
+
+// A table imports only what it uses: a time held in a structure of arguments is left at its zero value and names no package,
+// so a queries package whose only time is such a field gets a table without the time package.
+func TestATableImportsOnlyWhatItUses(t *testing.T) {
+	root := testlib.WriteTree(t, map[string]string{"go.mod": "module fx\n\ngo 1.27\n", "q/q.go": `package q
+
+import (
+	"context"
+	"time"
+)
+
+type Queries struct{}
+
+type AddParams struct {
+	Name string
+	At   time.Time
+}
+
+func (q *Queries) Add(ctx context.Context, arg AddParams) error { return nil }
+`})
+	out, err := Render(load(t, root, "q"), "qcalls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), "calls.go", out, 0)
+	if err != nil {
+		t.Fatalf("the table does not parse: %v\n%s", err, out)
+	}
+	body := string(out[f.Decls[0].End():])
+	for _, imp := range f.Imports {
+		path := strings.Trim(imp.Path.Value, `"`)
+		name := path[strings.LastIndex(path, "/")+1:]
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if !strings.Contains(body, name+".") {
+			t.Errorf("the table imports %s and never uses it:\n%s", path, out)
 		}
 	}
 }
