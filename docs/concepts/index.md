@@ -13,6 +13,8 @@ Each part of the platform has one Concepts page: what the part is for, its model
 
 ## Areas
 
+The Status column uses the words of the [roadmap](../roadmap.md): **Exists** is shown at the top of a page as Built, **In development** as Building, and **Next** as Planned.
+
 ### Foundations that exist
 
 | Area | Status | In one sentence |

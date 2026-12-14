@@ -72,9 +72,17 @@ Other conventions:
 | What does the platform defend against? | [Security model](concepts/security-model.md), then [security](architecture/security.md) |
 | What do I control in my own pipeline? | [Your pipeline is yours](concepts/your-pipeline-is-yours.md) |
 
-## This project's own practices
+## The five sections
 
-How the code of this project is built and checked (checks, review, make targets, rules) is documented in [Developing Launchway](development/index.md), the last section of the site. It describes how the project develops its own code. It binds no one who uses the platform, and the platform does not require anyone to use it.
+The top of every page has five sections, one per reader:
+
+| Section | For | Holds |
+|---|---|---|
+| [Overview](overview/index.md) | Anyone deciding whether Launchway is worth their time | What it is, who it is for, what is different, where it stands. |
+| [Guides](guide/index.md) | Someone with one task to do | Task-first steps with real files and commands. |
+| [Design](design/index.md) | Architects and engineers judging the design | Concepts, Architecture and Internals, the three depths above. |
+| [Reference](reference/index.md) | Someone looking up one value | Limits, errors, configuration, schema, the feature ledger, the glossary and decisions. |
+| [Contributing](development/index.md) | People who change Launchway's own code | How this repository is built and checked. Nothing in it is required of anyone who uses the platform. |
 
 **Up:** [Launchway](index.md)  
 **Down:** [Concepts](concepts/index.md) · [Glossary](glossary.md)

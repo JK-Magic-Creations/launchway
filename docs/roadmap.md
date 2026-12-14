@@ -9,7 +9,7 @@ question: What exists, what is in development, what is done this week and what c
 
 **Question.** What exists, what is in development, what is done this week and what comes next?
 
-The status of a part is one of **Exists** (on the main branch, covered by the checks), **In development** (on a branch or being written) and **Next** (not built, or built only in part as stated). The short-term scope is one week. It is set again every Friday: what was finished moves to **Now**, and the next week's scope is chosen from **Next, in order**.
+The status of a part is one of **Exists** (on the main branch, covered by the checks; shown on its page as **Built**), **In development** (on a branch or being written; shown as **Building**) and **Next** (not built, or built only in part as stated; shown as **Planned**). The short-term scope is one week. It is set again every Friday: what was finished moves to **Now**, and the next week's scope is chosen from **Next, in order**.
 
 ## Now
 
