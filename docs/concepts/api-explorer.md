@@ -24,15 +24,15 @@ A person who writes a script against the API needs the exact address, parameters
 - The page reads the contract from the server when it opens (`getContract`, the document at `/v1/openapi.json`). The application holds no copy of it, so the list is the operations this installation's server offers.
 - Operations are grouped by their part (the contract's tag) and found by the words of their name, address, part or permission. The words and the operation are kept in the address.
 - An operation is sent with the session the browser already holds: the operator's or a person's in an Organization. The page never asks for a token and keeps none.
-- A read is sent at once. A change is sent only after a question that names the operation; one that needs a recent passkey goes through the same passkey check as every other page.
-- A stream, a step of a passkey ceremony, and an operation that starts or ends the browser's session are shown as reference only, with the reason.
+- A read is sent at once. A change is sent only after a question that names the operation and shows exactly what will be sent, starting on Cancel; one that needs a recent passkey goes through the same passkey check as every other page.
+- A stream, a step of a passkey ceremony, an operation that starts or ends the browser's session, a removal, and an operation whose own page asks for a name typed again are shown as reference only, with the reason and, for the last two, a link to the page that sends them.
 
 ## Guarantees
 
 | Guarantee | Meaning | Held by |
 |---|---|---|
 | The operations shown are those of the contract the server serves. | No list is built into the page; an operation a module adds appears without a new build of the page. | [WEB-19](../architecture/web/index.md#invariants) |
-| A change is sent only after the person confirms it by name. | Closing the question sends nothing. | [WEB-20](../architecture/web/index.md#invariants) |
+| A change is sent only after the person confirms it by name, having seen what it sends. | Closing the question sends nothing; the request sent is the one the question showed. | [WEB-20](../architecture/web/index.md#invariants) |
 | The page holds no credential. | The request goes with the browser's cookie and the header against forged requests; the command shown carries no credential. | [WEB-21](../architecture/web/index.md#invariants) |
 | A refusal is shown as the server gave it. | The status, the request id, the problem, and each violation on the field it names. | [WEB-22](../architecture/web/index.md#invariants) |
 

@@ -26,12 +26,12 @@ The tables list what a person meets in the API explorer and what the page reads 
 
 | Control | What it does | Source |
 |---|---|---|
-| Cancel | Closes the question before a change; nothing is sent. Escape does the same. | `web/src/pages/explorer/TryIt.tsx` |
+| Cancel | Closes the question before a change; nothing is sent. The question opens with the focus on it, so Enter closes it; Escape does the same. | `web/src/pages/explorer/TryIt.tsx` |
 | Copy the command | Copies the request as a `curl` command, with no credential, and says whether the browser let it. | `web/src/pages/explorer/TryIt.tsx` |
 | Example, Fill in the example | Fills the fields of the body from the example the contract names; the first example fills them when the page opens. | `prefill` in `web/src/pages/explorer/request.ts` |
 | Find an operation | Searches the list; see the address `?q=`. | `web/src/pages/explorer/Explorer.tsx` |
-| Send `operationId` | Sends a change, from the question that names it. | `web/src/pages/explorer/TryIt.tsx` |
-| Send the request | Sends a read at once; for a change, asks first. Shown only when the browser holds the session the operation needs. | `web/src/pages/explorer/TryIt.tsx` |
+| Send `operationId` | Sends a change, from the question that names it. The question shows the method, the whole address with its query, the headers the page adds, the whole body in a box that scrolls, and the fields whose value is still the contract's example. | `web/src/pages/explorer/TryIt.tsx` |
+| Send the request | Sends a read at once; for a change, asks first, as Enter in a field does. Shown only when the browser holds the session the operation needs. | `web/src/pages/explorer/TryIt.tsx` |
 
 ## Fields
 
@@ -40,7 +40,7 @@ The tables list what a person meets in the API explorer and what the page reads 
 | A member of the body that is an object or an array | Its schema | JSON, parsed before sending; text that is not JSON is refused on the field | `fieldsOf`, `build` in `web/src/pages/explorer/request.ts` |
 | A member of the body with a closed list, or a truth | Its `enum`, or `true` and `false` | The value chosen; Leave it out sends none | same |
 | A member of the body that is a number | Its schema | A number when typed as one, otherwise the text, for the server to refuse | same |
-| A parameter in the address | The operation's `path` parameter | Escaped into the address; an empty one is refused before sending | same |
+| A parameter in the address | The operation's `path` parameter | Escaped into its own part of the address, so a slash, a question mark, a hash or a percent sign stays inside it; an empty one, and `.`, `..` or their escaped forms, are refused before sending, and a send whose address is not the operation's template is refused | same |
 | A parameter in the query or a header | The operation's parameter | Left out when empty | same |
 | `organization` in the address of a person's operation | The slug of the Organization this browser is signed in to, when the page knows it, else the contract's example | As typed | `web/src/pages/explorer/TryIt.tsx` |
 | `X-Launchway-CSRF` | Never a field | `1` on every change sent with a session | `build` in `web/src/pages/explorer/request.ts` |
@@ -67,6 +67,8 @@ The tables list what a person meets in the API explorer and what the page reads 
 | An operation that needs a credential other than a session | The page sends with the browser's session only | `whyNot` in `web/src/pages/explorer/request.ts` |
 | A step of a passkey ceremony, or one that sets the session's cookies (`x-launchway-ceremony`, `x-launchway-sets-cookies`) | Sent from here, it would change the session the explorer itself uses | same |
 | A stream (`x-launchway-stream`) | The explorer sends one request and shows one answer | same |
+| A removal (`DELETE`) | The contract has no safety class yet; the explorer does not make a removal easier than the page that shows what it removes, so it links to that page | `whyNot`, `realPage` in `web/src/pages/explorer/request.ts` |
+| `beginOrganizationDeletion` | Its own page sends it only with the Organization's slug typed again; the explorer links to that page | same |
 
 ## Contract members read
 
