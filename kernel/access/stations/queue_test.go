@@ -24,6 +24,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 var wallStart = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -381,4 +382,93 @@ func (f *fixture) get(item uuid.UUID) stations.State {
 		return err
 	})
 	return out
+}
+
+// claimFor is the claim a waiting Station makes: in its own transaction, up to want items.
+func (f *fixture) claimFor(q *stations.Queue, st uuid.UUID) func(context.Context) ([]stations.Claim, error) {
+	return func(ctx context.Context) ([]stations.Claim, error) {
+		var got []stations.Claim
+		err := wall.InOrg(ctx, f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			var err error
+			got, err = q.Claim(ctx, tx, f.scope, st, 1)
+			return err
+		})
+		return got, err
+	}
+}
+
+// waitFor waits until n Stations wait in the registry.
+func waitFor(t *testing.T, w *stations.Waiters, n int) {
+	t.Helper()
+	for w.Waiting() != n {
+		if err := wait.For(t.Context(), "a Station to wait", time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type waited struct {
+	got []stations.Claim
+	err error
+	in  time.Duration
+}
+
+// waitIn starts a wait of the Station and returns where its end arrives.
+func (f *fixture) waitIn(ctx context.Context, w *stations.Waiters, q *stations.Queue, st uuid.UUID, d time.Duration) <-chan waited {
+	out := make(chan waited, 1)
+	start := clock.Real().Now()
+	go func() {
+		got, err := w.Wait(ctx, stations.Want{Org: f.scope.Organization().ID(), Pool: f.pool, Station: st, Labels: []string{"linux"}}, d, f.claimFor(q, st))
+		out <- waited{got, err, clock.Real().Since(start)}
+	}()
+	return out
+}
+
+// An item queued while a Station waits reaches it at once, far sooner than the sweep; an item queued through another server's queue
+// reaches it at the sweep.
+func TestAWaitingStationGetsAnItemAtOnceOrAtTheSweep(t *testing.T) {
+	f := newFixture(t)
+	st := f.station("linux")
+	here := stations.NewWaiters(stations.WaitLimits{})
+	q, err := stations.New(stations.Config{Clock: f.clk, Recorder: f.rec, Wake: here.Wake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := f.waitIn(t.Context(), here, q, st, 20*time.Second)
+	waitFor(t, here, 1)
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New(), Labels: []string{"linux"}})
+		return err
+	})
+	if r := <-done; r.err != nil || len(r.got) != 1 || r.in > 5*time.Second {
+		t.Fatalf("the waiting Station got %+v %v after %v", r.got, r.err, r.in)
+	}
+	done = f.waitIn(t.Context(), here, q, st, 20*time.Second)
+	waitFor(t, here, 1)
+	f.enqueue("linux") // through the fixture's queue: another server, which does not wake this one
+	here.Sweep()
+	if r := <-done; r.err != nil || len(r.got) != 1 {
+		t.Fatalf("the sweep did not find work of another server: %+v %v", r.got, r.err)
+	}
+}
+
+// A wait with nothing to claim ends empty after its time, and with the context's error when its caller goes away; either way the
+// Station waits no more.
+func TestAWaitEndsEmptyAfterItsTimeOrWhenItsCallerLeaves(t *testing.T) {
+	f := newFixture(t)
+	st := f.station("linux")
+	w := stations.NewWaiters(stations.WaitLimits{})
+	if r := <-f.waitIn(t.Context(), w, f.q, st, 50*time.Millisecond); r.err != nil || len(r.got) != 0 {
+		t.Fatalf("an empty wait ended with %+v %v", r.got, r.err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := f.waitIn(ctx, w, f.q, st, 20*time.Second)
+	waitFor(t, w, 1)
+	cancel()
+	if r := <-done; !errors.Is(r.err, context.Canceled) || w.Waiting() != 0 {
+		t.Fatalf("a wait whose caller left ended with %v, %d waiting", r.err, w.Waiting())
+	}
+	if _, err := w.Wait(t.Context(), stations.Want{}, 0, f.claimFor(f.q, st)); !errors.Is(err, stations.ErrWaiting) {
+		t.Fatalf("a wait for nobody: %v", err)
+	}
 }
