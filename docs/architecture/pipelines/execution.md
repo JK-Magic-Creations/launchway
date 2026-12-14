@@ -152,7 +152,7 @@ Lines from standard output and error are masked whole before they are split, cut
 
 ### Artifacts
 
-A step's `artifacts` are staged, hashed and uploaded with resumable, checked transfers into blob objects of the kind `artifact`, under the Organization's quota and retention. `fetch` places earlier steps' files before a step runs. Keeping a file never changes a step's outcome; failing to fetch one fails the step. HTML report folders are published per Flight and served sandboxed. In the first slice bytes pass through the server; before the scale targets, the Station writes directly to object storage under a key the platform derives.
+A step's `artifacts` are staged, hashed and uploaded with resumable, checked transfers into blob objects of the kind `artifact`, under the Organization's quota and retention. `fetch` places earlier steps' files before a step runs. Keeping a file never changes a step's outcome; failing to fetch one fails the step. HTML report folders are published per Flight and served from an isolated origin. In the first slice bytes pass through the server; before the scale targets, the Station writes directly to object storage under a key the platform derives.
 
 ### Caches
 
