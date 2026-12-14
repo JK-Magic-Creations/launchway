@@ -27,6 +27,8 @@ type RepositoryBody struct {
 type TrashedBody struct {
 	RepositoryBody
 	TrashedAt time.Time `json:"trashed_at"`
+	// ETag is the version read, for the If-Match of a restore or a purge of it.
+	ETag string `json:"etag"`
 }
 
 // RepositoryPage is a page of live repositories.
@@ -100,7 +102,7 @@ func serverBodyOf(v Server) ServerBody {
 }
 
 func trashedOf(r Repository) TrashedBody {
-	out := TrashedBody{RepositoryBody: bodyOf(r)}
+	out := TrashedBody{RepositoryBody: bodyOf(r), ETag: etagOf(r)}
 	if r.TrashedAt != nil {
 		out.TrashedAt = r.TrashedAt.UTC()
 	}
@@ -186,6 +188,15 @@ func current(ctx context.Context, call *api.OrgCall) (Repository, error) {
 	return r, call.CheckIfMatch(etagOf(r))
 }
 
+// currentTrashed is the repository of the trash a restore or a purge names, when If-Match holds the ETag of its version.
+func currentTrashed(ctx context.Context, call *api.OrgCall, id uuid.UUID) (Repository, error) {
+	r, err := FindTrashed(ctx, call.Unit, id)
+	if err != nil {
+		return Repository{}, problem(err)
+	}
+	return r, call.CheckIfMatch(etagOf(r))
+}
+
 func getRepository(ctx context.Context, call *api.OrgCall, _ api.None) (RepositoryBody, error) {
 	r, _, err := Find(ctx, call.Unit, call.Path("repository"))
 	if err != nil {
@@ -222,6 +233,7 @@ func deleteRepository(ctx context.Context, call *api.OrgCall, _ api.None) (Trash
 	if err != nil {
 		return TrashedBody{}, problem(err)
 	}
+	call.SetETag(etagOf(r))
 	return trashedOf(r), nil
 }
 
@@ -262,7 +274,11 @@ func restoreRepository(ctx context.Context, call *api.OrgCall, in RestoreBody) (
 	if err != nil {
 		return RepositoryBody{}, err
 	}
-	r, err := Restore(ctx, call.Unit, id, in.Name)
+	r, err := currentTrashed(ctx, call, id)
+	if err != nil {
+		return RepositoryBody{}, err
+	}
+	r, err = Restore(ctx, call.Unit, id, r.Version, in.Name)
 	if err != nil {
 		return RepositoryBody{}, problem(err)
 	}
@@ -275,7 +291,11 @@ func purgeRepository(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.
 	if err != nil {
 		return api.None{}, err
 	}
-	if err = Purge(ctx, call.Unit, id, in.Confirm); err != nil {
+	r, err := currentTrashed(ctx, call, id)
+	if err != nil {
+		return api.None{}, err
+	}
+	if err = Purge(ctx, call.Unit, id, r.Version, in.Confirm); err != nil {
 		return api.None{}, problem(err)
 	}
 	call.SetStatus(204)

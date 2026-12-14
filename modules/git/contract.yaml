@@ -265,6 +265,7 @@ paths:
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-03T03:04:05Z"
                 trashed_at: "2026-01-03T03:04:05Z"
+                etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
         "403":
           $ref: "#/components/responses/Suspended"
         "404":
@@ -327,6 +328,7 @@ paths:
                     created_at: "2026-01-02T03:04:05Z"
                     updated_at: "2026-01-03T03:04:05Z"
                     trashed_at: "2026-01-03T03:04:05Z"
+                    etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
                 next_cursor: null
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -336,19 +338,20 @@ paths:
     post:
       operationId: gitRestoreRepository
       summary: Restore a repository from the trash
-      description: Makes a repository of the trash live again, under the name it had or under the name given. A name another live repository holds is refused; restore it under another name. Send an Idempotency-Key to make a retry safe.
+      description: Makes a repository of the trash live again, under the name it had or under the name given. A name another live repository holds is refused; restore it under another name. It needs If-Match with the ETag of the version read (the etag of the item of the trash). Send an Idempotency-Key to make a retry safe.
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
-      x-launchway-concurrency: none
-      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [precondition_failed, precondition_required, already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/GitRepositoryID"
+        - $ref: "#/components/parameters/IfMatch"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -380,25 +383,30 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
   /v1/organizations/{organization}/git/trash/{repository_id}/purge:
     post:
       operationId: gitPurgeRepository
       summary: Remove a repository for good
-      description: Removes a repository of the trash for good, with its old names, when confirm is its name exactly as it is shown. It cannot be undone. Send an Idempotency-Key to make a retry safe.
+      description: Removes a repository of the trash for good, with its old names, when confirm is its name exactly as it is shown. It cannot be undone. It needs If-Match with the ETag of the version read (the etag of the item of the trash). Send an Idempotency-Key to make a retry safe.
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
       x-launchway-permission: git.purge
       x-launchway-idempotency: optional
-      x-launchway-concurrency: none
-      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [precondition_failed, precondition_required, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/GitRepositoryID"
+        - $ref: "#/components/parameters/IfMatch"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -415,8 +423,12 @@ paths:
           $ref: "#/components/responses/Suspended"
         "404":
           $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
   /v1/organizations/{organization}/git/servers:
     get:
       operationId: gitListServers
@@ -647,7 +659,7 @@ components:
       type: object
       description: A repository in the trash of the Organization.
       additionalProperties: false
-      required: [id, name, visibility, default_branch, git_server, archived, created_at, updated_at, trashed_at]
+      required: [id, name, visibility, default_branch, git_server, archived, created_at, updated_at, trashed_at, etag]
       properties:
         id:
           type: string
@@ -682,6 +694,9 @@ components:
           type: string
           format: date-time
           description: When the repository was moved to the trash.
+        etag:
+          type: string
+          description: The ETag of the version read, for the If-Match of a restore or a purge.
     GitRepositoryPage:
       type: object
       description: A page of repositories.

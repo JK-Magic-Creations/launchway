@@ -120,19 +120,21 @@ func (w *world) trash(t *testing.T, scope tenancy.Scope, r git.Repository) (git.
 	return out, err
 }
 
-func (w *world) restore(t *testing.T, scope tenancy.Scope, id uuid.UUID, name string) (git.Repository, error) {
+// restore restores the repository r of the trash at the version read.
+func (w *world) restore(t *testing.T, scope tenancy.Scope, r git.Repository, name string) (git.Repository, error) {
 	t.Helper()
 	var out git.Repository
 	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		out, err = git.Restore(ctx, u, id, name)
+		out, err = git.Restore(ctx, u, r.ID, r.Version, name)
 		return err
 	})
 	return out, err
 }
 
-func (w *world) purge(t *testing.T, scope tenancy.Scope, id uuid.UUID, confirm string) error {
+// purge purges the repository r of the trash at the version read.
+func (w *world) purge(t *testing.T, scope tenancy.Scope, r git.Repository, confirm string) error {
 	t.Helper()
-	return w.do(t, scope, false, func(ctx context.Context, u *work.Unit) error { return git.Purge(ctx, u, id, confirm) })
+	return w.do(t, scope, false, func(ctx context.Context, u *work.Unit) error { return git.Purge(ctx, u, r.ID, r.Version, confirm) })
 }
 
 // kinds are the kinds of the entries recorded so far, in order.
@@ -333,16 +335,16 @@ func TestTheTrashRestoresWhatItHolds(t *testing.T) {
 	if err != nil || len(page) != 1 || page[0].ID != shop.ID {
 		t.Fatalf("trash list: %+v %v", page, err)
 	}
-	for scope, id := range map[*tenancy.Scope]uuid.UUID{&w.a: uuid.New(), &w.b: shop.ID} {
-		if _, err = w.restore(t, *scope, id, ""); !errors.Is(err, git.ErrNotFound) {
+	for scope, r := range map[*tenancy.Scope]git.Repository{&w.a: {ID: uuid.New(), Version: shop.Version}, &w.b: shop} {
+		if _, err = w.restore(t, *scope, r, ""); !errors.Is(err, git.ErrNotFound) {
 			t.Errorf("restore of what the trash does not hold: %v", err)
 		}
 	}
 	w.mustCreate(t, w.a, "shop")
-	if _, err = w.restore(t, w.a, shop.ID, ""); !errors.Is(err, git.ErrTaken) || !refusedFor(err, "another name") {
+	if _, err = w.restore(t, w.a, shop, ""); !errors.Is(err, git.ErrTaken) || !refusedFor(err, "another name") {
 		t.Errorf("restore onto a taken name: %v", err)
 	}
-	back, err := w.restore(t, w.a, shop.ID, "shop-old")
+	back, err := w.restore(t, w.a, shop, "shop-old")
 	if err != nil || back.Name != "shop-old" || back.ID != shop.ID || back.TrashedAt != nil {
 		t.Fatalf("restore under another name: %+v %v", back, err)
 	}
@@ -355,25 +357,25 @@ func TestTheTrashRestoresWhatItHolds(t *testing.T) {
 func TestTheTrashPurgesOnlyWhatItHoldsWithItsNameTyped(t *testing.T) {
 	w := newWorld(t)
 	live := w.mustCreate(t, w.a, "shop")
-	if err := w.purge(t, w.a, live.ID, "shop"); !errors.Is(err, git.ErrNotFound) {
+	if err := w.purge(t, w.a, live, "shop"); !errors.Is(err, git.ErrNotFound) {
 		t.Errorf("a live repository purged: %v", err)
 	}
 	gone := w.mustTrash(t, w.a, live)
 	for _, confirm := range []string{"", "shop-old", "SHOP"} {
-		if err := w.purge(t, w.a, gone.ID, confirm); !errors.Is(err, git.ErrConfirm) {
+		if err := w.purge(t, w.a, gone, confirm); !errors.Is(err, git.ErrConfirm) {
 			t.Errorf("purge typed %q: %v", confirm, err)
 		}
 	}
-	if err := w.purge(t, w.a, gone.ID, "shop"); err != nil {
+	if err := w.purge(t, w.a, gone, "shop"); err != nil {
 		t.Fatal(err)
 	}
 	if k := w.kinds(); k[len(k)-1] != git.KindPurged {
 		t.Errorf("entries %v", k)
 	}
-	if err := w.purge(t, w.a, gone.ID, "shop"); !errors.Is(err, git.ErrNotFound) {
+	if err := w.purge(t, w.a, gone, "shop"); !errors.Is(err, git.ErrNotFound) {
 		t.Errorf("purge twice: %v", err)
 	}
-	if _, err := w.restore(t, w.a, gone.ID, ""); !errors.Is(err, git.ErrNotFound) {
+	if _, err := w.restore(t, w.a, gone, ""); !errors.Is(err, git.ErrNotFound) {
 		t.Errorf("restore after purge: %v", err)
 	}
 }
@@ -509,4 +511,25 @@ func (w *world) servers(t *testing.T, scope tenancy.Scope) []git.Server {
 func refusedFor(err error, words string) bool {
 	r := (*git.Refusal)(nil)
 	return errors.As(err, &r) && strings.Contains(r.Detail, words)
+}
+
+// A restore or a purge carries the version of the repository read, like every other change: one made from a stale read (the
+// repository was restored and deleted again since) is refused and changes nothing.
+func TestARestoreOrPurgeFromAStaleReadIsRefused(t *testing.T) {
+	w := newWorld(t)
+	first := w.mustTrash(t, w.a, w.mustCreate(t, w.a, "shop"))
+	back, err := w.restore(t, w.a, first, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := w.mustTrash(t, w.a, back)
+	if _, err = w.restore(t, w.a, first, ""); !errors.Is(err, git.ErrVersion) {
+		t.Errorf("a restore from a stale read: %v", err)
+	}
+	if err = w.purge(t, w.a, first, "shop"); !errors.Is(err, git.ErrVersion) {
+		t.Errorf("a purge from a stale read: %v", err)
+	}
+	if err = w.purge(t, w.a, second, "shop"); err != nil {
+		t.Errorf("a purge at the version read: %v", err)
+	}
 }

@@ -286,17 +286,22 @@ func TestTheTrashOperationsRestoreAndPurgeWhatTheTrashHolds(t *testing.T) {
 	expect(t, "a repository in the trash", w.call(t, "GET", "/repositories/billing", ""), 404)
 	trash := w.call(t, "GET", "/trash", "")
 	expect(t, "trash", trash, 200)
-	if n := len(items(t, trash)); n != 1 {
-		t.Fatalf("trash holds %d", n)
+	held := items(t, trash)
+	if len(held) != 1 {
+		t.Fatalf("trash holds %d", len(held))
 	}
+	etag := fmt.Sprint(object(t, held[0])["etag"])
 	expect(t, "create again", w.call(t, "POST", "/repositories", `{"name":"billing"}`, "Idempotency-Key", key()), 201)
-	expect(t, "restore onto a taken name", w.call(t, "POST", "/trash/"+id+"/restore", `{}`, "Idempotency-Key", key()), 409, "detail~", "another name")
-	back := w.call(t, "POST", "/trash/"+id+"/restore", `{"name":"billing-old"}`, "Idempotency-Key", key())
+	expect(t, "restore without If-Match", w.call(t, "POST", "/trash/"+id+"/restore", `{}`, "Idempotency-Key", key()), 428)
+	expect(t, "restore onto a taken name", w.call(t, "POST", "/trash/"+id+"/restore", `{}`, "If-Match", etag, "Idempotency-Key", key()), 409, "detail~", "another name")
+	back := w.call(t, "POST", "/trash/"+id+"/restore", `{"name":"billing-old"}`, "If-Match", etag, "Idempotency-Key", key())
 	expect(t, "restore", back, 200, "name", "billing-old")
-	expect(t, "delete again", w.call(t, "DELETE", "/repositories/billing-old", "", "If-Match", back.etag), 200)
-	expect(t, "purge with the wrong name", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing"}`, "Idempotency-Key", key()), 422)
-	expect(t, "purge", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "Idempotency-Key", key()), 204)
-	expect(t, "purge twice", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "Idempotency-Key", key()), 404)
+	again := w.call(t, "DELETE", "/repositories/billing-old", "", "If-Match", back.etag)
+	expect(t, "delete again", again, 200, "etag", again.etag)
+	expect(t, "purge from the stale read", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "If-Match", etag, "Idempotency-Key", key()), 412)
+	expect(t, "purge with the wrong name", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing"}`, "If-Match", again.etag, "Idempotency-Key", key()), 422)
+	expect(t, "purge", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "If-Match", again.etag, "Idempotency-Key", key()), 204)
+	expect(t, "purge twice", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "If-Match", again.etag, "Idempotency-Key", key()), 404)
 	want := []entry.Kind{
 		git.KindServerRegistered, git.KindCreated, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindCreated, entry.CallKind,
 		git.KindRestored, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindPurged, entry.CallKind,

@@ -321,20 +321,33 @@ func Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Repo
 	return fromRow(trashed), u.Record(ctx, entry.Entry{Kind: KindTrashed, Target: target(id), Facts: map[string]any{"name": row.Name}})
 }
 
-// lockTrashed locks a repository of the trash, so a restore and a purge of it run one after the other.
-func lockTrashed(ctx context.Context, q *gitdb.Queries, org, id uuid.UUID) (gitdb.GitRepository, error) {
+// lockTrashed locks a repository of the trash, so a restore and a purge of it run one after the other, and refuses it when it
+// changed since the version read (ErrVersion).
+func lockTrashed(ctx context.Context, q *gitdb.Queries, org, id uuid.UUID, version int64) (gitdb.GitRepository, error) {
 	row, err := q.LockTrashed(ctx, gitdb.LockTrashedParams{OrgID: org, ID: id})
-	if tenancy.IsNoRows(err) {
+	switch {
+	case tenancy.IsNoRows(err):
 		return row, ErrNotFound
+	case err == nil && row.Version != version:
+		return row, ErrVersion
 	}
 	return row, err
 }
 
+// FindTrashed reads a repository of the trash of the unit's Organization by its id, locked for the change that follows.
+func FindTrashed(ctx context.Context, u *work.Unit, id uuid.UUID) (Repository, error) {
+	row, err := gitdb.New(u.Tx()).LockTrashed(ctx, gitdb.LockTrashedParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return Repository{}, ErrNotFound
+	}
+	return fromRow(row), err
+}
+
 // Restore makes a repository of the trash live again under name, or under the name it had when name is empty, and records it.
 // A name another live repository holds is refused (ErrTaken), with the hint to restore it under another name.
-func Restore(ctx context.Context, u *work.Unit, id uuid.UUID, name string) (Repository, error) {
+func Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, name string) (Repository, error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
-	row, err := lockTrashed(ctx, q, org, id)
+	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
 		return Repository{}, err
 	}
@@ -360,9 +373,9 @@ func Restore(ctx context.Context, u *work.Unit, id uuid.UUID, name string) (Repo
 }
 
 // Purge removes a repository of the trash for good, with its old names, when confirm is its name exactly as it is, and records it.
-func Purge(ctx context.Context, u *work.Unit, id uuid.UUID, confirm string) error {
+func Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
 	q, org := gitdb.New(u.Tx()), u.Organization()
-	row, err := lockTrashed(ctx, q, org, id)
+	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
 		return err
 	}
