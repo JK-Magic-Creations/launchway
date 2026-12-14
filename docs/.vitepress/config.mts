@@ -33,6 +33,7 @@ const referenceItems = [
   { text: "Audit trail operations", link: '/reference/audit-trail' },
   { text: "Module API", link: '/reference/module-api' },
   { text: "Blob storage reference", link: '/reference/blob' },
+  { text: "Projects reference", link: '/reference/projects' },
   { text: "API contract", link: '/reference/api-contract' },
   { text: "Using the API explorer", link: '/reference/api-explorer' },
   { text: "Operator access reference", link: '/reference/operator-access' },
@@ -256,6 +257,7 @@ export default defineConfig({
           { text: "Trail pages", link: '/concepts/trail-pages' },
           { text: "Modules", link: '/concepts/modules' },
           { text: "Blob storage", link: '/concepts/blob' },
+          { text: "Projects", link: '/concepts/projects' },
           { text: "Web application", link: '/concepts/web-app' },
           { text: "API explorer", link: '/concepts/api-explorer' },
           { text: "Operator access", link: '/concepts/operator-access' },
@@ -311,6 +313,7 @@ export default defineConfig({
           ] },
           { text: "Blob storage", collapsed: true, items: [
             { text: "Blob storage", link: '/architecture/blob/' },
+            { text: "Projects", link: '/architecture/projects/' },
             { text: "Growing objects", link: '/architecture/blob/growing' },
           ] },
           { text: "Operator access", collapsed: true, items: [
