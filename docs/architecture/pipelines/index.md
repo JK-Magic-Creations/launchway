@@ -279,4 +279,4 @@ None of this is built, so no test exists. When it is built, the invariants above
 
 ## Known limits
 
-The design does not yet fix the granularity of ledger entries for step attempts, the live relay between servers, fairness inside an Organization, or direct transfer of bytes from a Station to object storage; each is listed on the [roadmap](../../roadmap.md) or the [open decisions](../../open-decisions.md).
+The design does not yet fix the granularity of ledger entries for step attempts, the live relay between servers, fairness inside an Organization, or direct transfer of bytes from a Station to object storage; each is listed on the [roadmap](../../roadmap.md) or the [decisions](../../open-decisions.md). The granularity of ledger entries was decided on 2026-12-13: one entry per Flight start and finish and per security-relevant event, with step attempts in the module's own tables.

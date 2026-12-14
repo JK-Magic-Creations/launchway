@@ -41,4 +41,4 @@ The actors are not only people. A [Station](stations.md) acts for a customer's s
 
 Decided: the fixed points above, and that the API's seams are where identity and permission attach.
 
-Undecided: how a person signs in, how a Station or an agent proves its identity, how permissions are expressed and granted, and the form of a credential. Nothing implements an authenticator or an authorizer.
+Decided: a person signs in with passkeys only (see [decisions](../../open-decisions.md)). Undecided: how a Station or an agent proves its identity, how permissions are expressed and granted, and the form of a credential. Nothing implements an authenticator or an authorizer.

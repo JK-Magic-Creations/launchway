@@ -17,7 +17,7 @@ The rebuild loses no capability of the original. This page lists every capabilit
 
 Status is **Planned** (specified, not built), **Building** (on a branch or partly on `main`) or **Built** (on `main`, carried by the kernel part linked). A row that names a planned capability does not describe working software.
 
-Capabilities the original promised but never finished are listed with the outcome the rebuild gives them. Undecided questions that affect a row are on [open decisions](../open-decisions.md); the order of work is on the [roadmap](../roadmap.md).
+Capabilities the original promised but never finished are listed with the outcome the rebuild gives them. Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-decisions.md); the order of work is on the [roadmap](../roadmap.md).
 
 **Up:** [Reference](index.md) · [Roadmap](../roadmap.md)
 
@@ -267,6 +267,7 @@ Capabilities the original promised but never finished are listed with the outcom
 | Container-graph steps with artifacts between its parts | Replaced by plain steps ordered by needs with artifacts fetched between them | [Pipeline definition: Step kinds](../architecture/pipelines/definition.md#step-kinds) | Planned |
 | Group step as a named set of steps | Replaced by a library template step expanded into a group | [Pipeline definition: Step kinds](../architecture/pipelines/definition.md#step-kinds) | Planned |
 | Expand step that generates steps | Replaced by matrix loops over an earlier step's typed output, with a preview of generated steps | [Pipeline definition: Step kinds](../architecture/pipelines/definition.md#step-kinds) | Planned |
+| Dynamic pipeline generation: a step written in the user's own language produces further steps or stages for the same Flight, checked against the same limits and rules as steps written in the file | Improved: generated steps are shown in a preview and recorded with the step that produced them | [Pipeline definition: Step kinds](../architecture/pipelines/definition.md#step-kinds) | Planned |
 
 ### Resources and placement
 
@@ -502,6 +503,7 @@ Capabilities the original promised but never finished are listed with the outcom
 | Cancel a Flight: refused when finished, safe to repeat, pending and waiting steps canceled at once and running steps told on the next heartbeat | Kept | [Pipelines: Retries, timeouts, cancel and re-run](../architecture/pipelines/index.md#retries-timeouts-cancel-and-re-run) | Planned |
 | Cancel of a Flight with an open Launch and abort-on-cancel sends an abort | Kept | [Pipelines: Retries, timeouts, cancel and re-run](../architecture/pipelines/index.md#retries-timeouts-cancel-and-re-run) | Planned |
 | A Launch still open is never abandoned by supersede or lane replace, and Flights holding an open Launch are skipped | Kept | [Pipelines: Retries, timeouts, cancel and re-run](../architecture/pipelines/index.md#retries-timeouts-cancel-and-re-run) | Planned |
+| An assistant that proposes a fix for a failed Flight as a pull request, for people to review and merge, never pushing to a protected branch | Improved: a new capability, offered after the first pipelines run | [Pipelines: Retries, timeouts, cancel and re-run](../architecture/pipelines/index.md#retries-timeouts-cancel-and-re-run) | Planned |
 | Cancel reason recorded when not by hand: superseded, Flight timeout, replaced in lane, skipped because lane busy, policy | Kept | [Pipelines: Retries, timeouts, cancel and re-run](../architecture/pipelines/index.md#retries-timeouts-cancel-and-re-run) | Planned |
 | Supersede cancels older queued or running Flights of the same Project, ref and pipeline file in one transaction, with the pull request default switchable off | Kept | [Pipelines: Retries, timeouts, cancel and re-run](../architecture/pipelines/index.md#retries-timeouts-cancel-and-re-run) | Planned |
 | Resume a failed or canceled Flight from the steps that did not succeed, resetting failed, canceled and upstream-skipped steps in the same Flight and workspace while it is kept | Kept | [Pipelines: Retries, timeouts, cancel and re-run](../architecture/pipelines/index.md#retries-timeouts-cancel-and-re-run) | Planned |
@@ -2947,7 +2949,7 @@ Capabilities the original promised but never finished are listed with the outcom
 
 | Capability | Outcome | Specified in | Status |
 |---|---|---|---|
-| Compatibility API of another Git host for common repository, branch and user calls | Replaced by the platform's own API; whether to offer a compatible one is an open decision | [Git access and integration: API compatibility](../architecture/git/access.md#api-compatibility) | Planned |
+| Compatibility API of another Git host for common repository, branch and user calls | Replaced by the platform's own API; no compatible one is offered (decided 2026-12-13) | [Git access and integration: API compatibility](../architecture/git/access.md#api-compatibility) | Planned |
 | Every hosting action available in the API, the command line and MCP tools | Improved: and every one has a page too | [Git access and integration: API compatibility](../architecture/git/access.md#api-compatibility) | Planned |
 | Infrastructure-as-code resources for repositories, hooks, deploy keys, protection, merge rules and settings | Improved: added | [Git access and integration: API compatibility](../architecture/git/access.md#api-compatibility) | Planned |
 

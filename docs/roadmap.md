@@ -46,9 +46,9 @@ The scope is chosen so that each item can be merged with its pages and its check
 4. **Git hosting port**, in parallel once slice one runs: storage and the push path, browsing, pull requests, rules and the merge queue, search and rendering, large files, mirrors and import. Pages: [Git hosting](concepts/next/git-hosting.md).
 5. **Native features into the library**, each replacing something people would otherwise script: checkout options, caches, test reports, scans, image builds, Clearances and Launches, triggers, the importer, the test debrief. Pages: [Shared library and extensions](concepts/next/library.md), [Delivery](architecture/pipelines/delivery.md).
 
-What the rebuild keeps from the original is listed row by row on the [feature ledger](reference/feature-ledger.md). Questions not yet decided are on [open decisions](open-decisions.md).
+What the rebuild keeps from the original is listed row by row on the [feature ledger](reference/feature-ledger.md). The questions that were open are decided on 2026-12-13 and recorded on [decisions](open-decisions.md).
 
 Related pages that state what is fixed about who controls a pipeline: [your pipeline is yours](concepts/your-pipeline-is-yours.md) and [protected pipeline definitions](concepts/protected-pipeline-definitions.md).
 
 **Up:** [Launchway](index.md)  
-**Down:** [Concepts](concepts/index.md) · [Open decisions](open-decisions.md)
+**Down:** [Concepts](concepts/index.md) · [Decisions](open-decisions.md)

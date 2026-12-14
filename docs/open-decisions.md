@@ -1,22 +1,22 @@
 ---
-title: "Open decisions"
+title: "Decisions"
 level: frame
 status: next
-question: "Which design questions about pipelines and Git hosting are still open, and what is the recommended answer to each?"
+question: "Which design questions about pipelines and Git hosting were open, and what was decided for each?"
 ---
 
-# Open decisions
+# Decisions
 
-**Question.** Which design questions about pipelines and Git hosting are still open, and what is the recommended answer to each?
+**Question.** Which design questions about pipelines and Git hosting were open, and what was decided for each?
 
-Each question below is undecided. The recommendation is the answer the design pages assume until it is decided; a page that depends on a question links here. When a question is decided, it leaves this page and the pages state the answer as part of the design.
+All fifteen questions below were DECIDED on 2026-12-13. The former recommendation of each is now the decision, and the design pages state it as part of the design. A page that depends on a question links here for the reasoning.
 
 **Up:** [Roadmap](roadmap.md)  
 **Down:** [Pipelines](architecture/pipelines/index.md) · [Git hosting](architecture/git/index.md)
 
-## Questions that shape the first pipeline slice
+## Questions that shaped the first pipeline slice
 
-| # | Question | Options | Recommendation | Why |
+| # | Question | Options | Decision (2026-12-13) | Why |
 |---|---|---|---|---|
 | 1 | Where does a pipeline's definition live in the first slice? | In the repository from the start; or held by the platform first and moved to the repository later. | In the repository from the start. The first slice already clones a repository, so it reads the file at the commit being run. A pipeline whose image holds its code still keeps its file in a small repository. | Definitions live in Git and a browser edit is a commit; nothing has to be migrated later. |
 | 2 | How does a Flight get the credential to clone and to push an image? | A value held by the platform; or a reference resolved on the Station. | A reference resolved on the Station, with a Kubernetes Secret in the Station's namespace as the first secret store and connected secret managers next. For repositories the platform hosts, the platform issues a run-only token. | Secret values stay with the customer. |
@@ -24,7 +24,7 @@ Each question below is undecided. The recommendation is the answer the design pa
 
 ## Other questions
 
-| # | Question | Options | Recommendation | Why |
+| # | Question | Options | Decision (2026-12-13) | Why |
 |---|---|---|---|---|
 | 4 | Does the whole "core done" list come before the first pipeline slice? | All of it first; or the hard prerequisites first and the rest alongside. | The hard prerequisites first (module interface, contract fields for modules, scoped permissions, Station claim and identity); the software graph's write path before the second slice; the rest alongside. | The graph, inventory, MCP server and API explorer do not block running a step. |
 | 5 | What is the clone address, and is there a compatible API for another host's tools? | Keep the original's addresses and a compatible API; or `/{organization}/{repository}.git` with no compatible API. | `/{organization}/{repository}.git`, with old addresses redirecting; no compatible API. | There are no outside users to keep compatible; a partial compatible API failed its own tests. |
@@ -32,7 +32,7 @@ Each question below is undecided. The recommendation is the answer the design pa
 | 7 | Is there one ledger entry per step attempt? | Per attempt; per Flight and security-relevant event only. | One entry per Flight start and finish and per security-relevant event (secret use, Clearance, Launch, cancel); step attempts in the module's own partitioned tables. | Per-attempt entries for the largest Organization reach the order of a billion rows a year. |
 | 8 | Are forks and large files in? | In; or out. | Both in. | Both are part of the product; large files with locking were confirmed. |
 | 9 | What does the clone step do by default? | Full clone; shallow. | Shallow by default for Flights, with full, sparse, submodules and large files as options. | The original only did full clones; a shallow clone transfers only the commits a Flight reads, and the options cover the rest. |
-| 10 | Does sign-in use passkeys only, or also passwords with an authenticator? | Passkeys only; both. | Undecided; the code being built uses passkeys only. | |
+| 10 | Does sign-in use passkeys only, or also passwords with an authenticator? | Passkeys only; both. | Passkeys only, as the code being built already does. | Decided with the rest; one strong method keeps sign-in simple and phishing resistant. |
 | 11 | May the hosted service charge for hosting and compute? | No charge; usage only. | Usage only (storage and Flight minutes), with every limit visible; every feature stays free to everyone. | Features are free; resources cost money to provide. |
 | 12 | How many cells does the largest size need? | Decide from estimates; measure first. | Measure one cell once Stations exist, then set the number. | Estimates on paper disagree by an order of magnitude. |
 | 13 | Is build egress control on by default? | Off; record every destination; allow-list. | Built into the Station; "record every destination" first, then "allow-list" once people have seen their own list. | An allow-list nobody has seen breaks builds; a record shows what a dependency reaches. |

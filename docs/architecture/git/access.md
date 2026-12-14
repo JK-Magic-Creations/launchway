@@ -127,7 +127,7 @@ New objects are scanned in quarantine before refs commit (GIT-12). A refused pus
 
 ### API compatibility
 
-The original offered part of another host's API so existing tools kept working. Whether the rebuild offers any compatible API is an [open decision](../../open-decisions.md); the recommendation is to drop it and keep old addresses redirecting.
+The original offered part of another host's API so existing tools kept working. The rebuild offers no compatible API; this was [decided](../../open-decisions.md) on 2026-12-13, and old addresses keep redirecting.
 
 ## Data model
 

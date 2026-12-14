@@ -138,7 +138,7 @@ A Flight's workspace is carried between its steps (STN-16): on the Station's dis
 
 ### Images
 
-A step names any image the Organization's image policy allows. The image is resolved to a digest at start (STN-7). Which sources are allowed by default is an [open decision](../../open-decisions.md); the recommendation is a connected registry pinned to a digest from day one, with intake (pull in, scan, approve, store) as the default once the platform's registry exists.
+A step names any image the Organization's image policy allows. The image is resolved to a digest at start (STN-7). Which sources are allowed by default was [decided](../../open-decisions.md) on 2026-12-13: a connected registry pinned to a digest from day one, with intake (pull in, scan, approve, store) as the default once the platform's registry exists.
 
 The `image` step kind builds with a container image builder the Station connects to, never inside the step pod: build context from the workspace, multi-platform output, layer cache per trust scope, a bill of materials, provenance written by the Station, signing with a key the step never sees, a scan before push. Pull requests and drafts never push. Pushing to the platform's registry or to a connected registry uses a run-only credential (STN-10). The native library ships supported tool images, and a starter pipeline builds a person's own tool image.
 

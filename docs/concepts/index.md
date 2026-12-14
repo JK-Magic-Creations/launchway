@@ -50,7 +50,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 | [Git hosting](next/git-hosting.md) | Next | Built-in repositories and pull requests, or a connection to an outside Git host. |
 | [Shared library and extensions](next/library.md) | Next | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 
-Pipelines, Git hosting and the shared library are specified for the code to be written against, and nothing of them is built. What the rebuild keeps from the original Launchway is listed on the [feature ledger](../reference/feature-ledger.md); undecided questions are on [open decisions](../open-decisions.md).
+Pipelines, Git hosting and the shared library are specified for the code to be written against, and nothing of them is built. What the rebuild keeps from the original Launchway is listed on the [feature ledger](../reference/feature-ledger.md); the design questions that were open are decided, and recorded on [decisions](../open-decisions.md).
 
 ## Your pipeline
 
