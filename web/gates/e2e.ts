@@ -1076,16 +1076,35 @@ async function sidewaysScroll(page: Page, when: string, out: string[]): Promise<
 // never scroll sideways.
 function explorerFlows(origin: string): Flow[] {
   const answer = (page: Page) => page.getByRole("group", { name: "The answer" });
-  const tryRead = async (page: Page, out: string[]) => {
+  // Each step of the explorer's history makes the page read the contract again, and the browser ask for the tab's icon again.
+  // On a loaded machine the page that a step shows can start those requests well after the address changed; a next step taken
+  // before then makes the page drop its own read and the browser drop the icon. So each step first waits for what only the
+  // answered contract draws (the count of operations, the operation's heading), and then until every request the page started
+  // since tracked was called has ended.
+  const tracked = (page: Page) => {
+    const pending = new Set<unknown>();
+    page.on("request", (r) => pending.add(r));
+    page.on("requestfinished", (r) => pending.delete(r));
+    page.on("requestfailed", (r) => pending.delete(r));
+    return async (drawn: Locator, what: string, out: string[]) => {
+      await sees(drawn, what, out);
+      const until = Date.now() + 15000;
+      while (pending.size > 0 && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
+  };
+  type Quiet = ReturnType<typeof tracked>;
+  const counted = (page: Page) => page.getByText(/^\d+ of \d+ operations$/);
+  const health = (page: Page) => page.getByRole("heading", { level: 1, name: "Tell whether the server is running" });
+  const tryRead = async (page: Page, out: string[], quiet: Quiet) => {
+    await quiet(counted(page), "the operations", out);
     await page.getByLabel("Find an operation").fill("server running");
     await arrives(page, origin, "/api-explorer?q=server+running", out);
+    await quiet(counted(page), "the operations found", out);
     await page.getByRole("link", { name: "Tell whether the server is running" }).click();
     await arrives(page, origin, "/api-explorer/getHealth", out);
-    await sees(
-      page.getByRole("heading", { level: 1, name: "Tell whether the server is running" }),
-      "the operation",
-      out,
-    );
+    await quiet(health(page), "the operation", out);
     await press(page, "Send the request");
     if (await sees(answer(page), "the answer", out)) {
       await sees(answer(page).getByText(/^200/), "the status of the answer", out);
@@ -1100,21 +1119,19 @@ function explorerFlows(origin: string): Flow[] {
       start: "/api-explorer",
       scenario: {},
       run: async (page, _, out) => {
-        await tryRead(page, out);
+        const quiet = tracked(page);
+        await tryRead(page, out, quiet);
         await page.goBack();
         await arrives(page, origin, "/api-explorer?q=server+running", out);
+        await quiet(counted(page), "the operations found, after Back", out);
         if ((await page.getByLabel("Find an operation").inputValue()) !== "server running") {
           out.push("Back does not bring the search back");
         }
         await page.goForward();
         await arrives(page, origin, "/api-explorer/getHealth", out);
-        await page.waitForLoadState("networkidle");
+        await quiet(health(page), "the operation, after Forward", out);
         await page.reload();
-        await sees(
-          page.getByRole("heading", { level: 1, name: "Tell whether the server is running" }),
-          "the operation after a reload",
-          out,
-        );
+        await quiet(health(page), "the operation after a reload", out);
       },
     },
     {
