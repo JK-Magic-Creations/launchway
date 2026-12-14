@@ -42,37 +42,38 @@ question: "How do the append, the lease, the reads, the composition and the remo
 
 ### Reads
 
-`OpenGrowing` reads the row. Growing or committed: a `segmentReader` from the offset to the end of the range or the durable size. Composed, or no row (its segments are gone): `Open` of the ordinary object. Abandoned: `ErrNotFound`. `segmentReader` pages through `SegmentsFrom` (`segmentPage`, 200 rows): the last segment that starts at or before the place, then the ones after it, each half one range of the index `(org_id, object_id, plain_offset)`. For each segment it opens the store at the chunks the range touches: the header and chunks `first` to `last` at `HeaderSize + first × (ChunkSize + TagSize)`. A segment read whole (the composition, a read from its start to its end) is checked against its sealed digest and the length in its row.
+`OpenGrowing` reads the row. Growing or committed: a `segmentReader` from the offset to the end of the range or the durable size. Composed, or no row (its segments are gone): `Open` of the ordinary object. Abandoned: `ErrNotFound`. Quarantined: `ErrQuarantined`. `segmentReader` pages through `SegmentsFrom` (`Grow.ReadPage` rows): the last segment that starts at or before the place, then the ones after it, each half one range of the index `(org_id, object_id, plain_offset)`. For each segment it opens the store at the chunks the range touches: the header and chunks `first` to `last` at `HeaderSize + first × (ChunkSize + TagSize)`. A segment read whole (the composition, a read from its start to its end) is checked against its sealed digest and the length in its row.
 
 `Wait` subscribes to the `Waker` for the object, reads the state, and returns when it holds more than `after` bytes or is final. Otherwise it waits for the signal, a beat of `FollowRecheck` from `Grow.Pacer`, or the end of its context, and reads again. The subscription comes first, so a signal between the read and the wait is kept in its channel of one.
 
 ### Composition
 
 1. `CommitGrowing` runs `CommitGrowing` (for the token, at the durable size), seals the declared digest into the row with `asserted`, records the entry and enqueues `blob.compose`. A second commit that finds the object committed or composed at the same size by the same token is answered as the first (`committedAlready`).
-2. `compose` returns at once for a composed object. It finds or opens the internal session: id the object's, no reservation, no hold. `composeParts` reads the parts the session has recorded (`ListParts` with an ETag), takes one part's buffer from `MaxBufferedBytes`, and for each part of the object reads its plaintext from the segments, adds it to the whole SHA-256, and calls `UploadPart` unless it is recorded. It checks the segments end at the committed size.
+2. `compose` returns at once for a composed or quarantined object. A run that fails rereads the state: composed (or gone), another run made it and this one is done; a duplicate session, or a session another run closed, is `ErrBusy`. It finds or opens the internal session: id the object's, no reservation, no hold. `composeParts` reads the parts the session has recorded (`ListParts` with an ETag), takes one part's buffer from `MaxBufferedBytes`, and for each part of the object reads its plaintext from the segments, adds it to the whole SHA-256, and calls `UploadPart` unless it is recorded. It checks the segments end at the committed size.
 3. `composeDigest` runs `SetSessionDigest`: the computed digest, `verified`, when the writer declared none or the same; the declared one, `asserted`, otherwise.
 4. `Finalize`, then one transaction: `CommitTx` (object, reference, settlement, entry) and `markComposed`: `MarkComposed`, the release of the room beyond the object's size (`trimReservation`), a fold, `blob.growing.remove` at `composed_at + ComposeGrace`, and the entry.
 5. `removeGrowing` deletes each segment's key at the store, then `DeleteSegments` by their ids, page by page, then `DeleteGrowing`, which also gives back the room an abandoned object held.
 
 ### The sweep's round and the erasure
 
-`growSweep` runs in `sweep`: `NextIdleGrowing` (abandoned by `AbandonGrowing` with no token, then removed), `NextCommittedGrowing` older than `SweepInterval` (composed), `NextEndedGrowing` (abandoned, or composed past the grace: removed). The erasure's `eraseBatchOnce` reads `NextGrowing` after sessions and objects, and `eraseGrowing` deletes the segments' keys before their rows; no quota is given back, since the Organization's quota goes with it. The reconciliation counts a segment's id as named (`ExistingIDs`).
+`growSweep` runs in `sweep`: `NextIdleGrowing` (abandoned by `AbandonGrowing` with no token, then removed), `NextCommittedGrowing` older than `SweepInterval` (composed by `composeOrQuarantine`), `NextEndedGrowing` (abandoned, or composed past the grace: removed), then `NextQuarantinedGrowing`, each named in an error-level log line. Each object is worked on alone: a failure is logged with the object and the step and left to the next sweep. `composeOrQuarantine`, in the sweep and in `blob.compose`, turns `ErrIntegrity` (a segment does not open) and `ErrSealMode` (the kind is now sealed by the uploader) into `QuarantineGrowing` and a `blob.object.quarantined` entry with the reason; the segments and the room stay. `AbandonGrowing` without a token needs only `written_at` older than `IdleAfter`: a renewal moves the lease, not `written_at`. The erasure's `eraseBatchOnce` reads `NextGrowing` after sessions and objects, and `eraseGrowing` deletes the segments' keys before their rows; no quota is given back, since the Organization's quota goes with it. The reconciliation counts a segment's id as named (`ExistingIDs`).
 
 ## State machine
 
 ```mermaid
-%% alt: State diagram of a growing object. It starts growing. From growing it is committed by its writer or abandoned by its writer or the sweep. Committed becomes composed when the object is made. Composed and abandoned rows are deleted when their segments are removed.
+%% alt: State diagram of a growing object. It starts growing. From growing it is committed by its writer or abandoned by its writer or the sweep. Committed becomes composed when the object is made, or quarantined when it can never be made. Composed and abandoned rows are deleted when their segments are removed; a quarantined row stays until an operator acts.
 stateDiagram-v2
   [*] --> growing: "CreateGrowing"
   growing --> growing: "Append, TakeLease"
   growing --> committed: "CommitGrowing"
   growing --> abandoned: "AbandonGrowing, or idle past IdleAfter"
   committed --> composed: "blob.compose"
+  committed --> quarantined: "a segment does not open, or the kind is sealed by the uploader"
   composed --> [*]: "after ComposeGrace, segments removed"
   abandoned --> [*]: "segments removed, room given back"
 ```
 
-*Figure: a growing object grows, is committed and composed, or is abandoned; the row goes with its segments.*
+*Figure: a growing object grows, is committed and composed, or is abandoned; the row goes with its segments. A quarantined one stays.*
 
 ## Transactions and locks
 
@@ -83,7 +84,9 @@ stateDiagram-v2
 | Step of room | the append's transaction | one quota slice, `SKIP LOCKED` | another reservation | another slice, or `ErrBusy` |
 | `CommitTx` and `markComposed` | Organization, write | the object's and the growing row | a second compose | the second finds it composed |
 
-No append takes a lock on any row but its object's and, at a step, one quota slice.
+No append takes a lock on any row but its object's and, at a step, one quota slice. Before it writes to the store, `Append` marks the object as under way in the server's memory (`growCache.begin`); a second append of the object on the same server meanwhile is `ErrBusy`.
+
+`growCache` keeps a map for each Organization. `put` on an Organization at `CacheEntriesPerOrg` drops one of its own entries (one whose time is up, else any); when the whole is at `CacheEntries`, it drops one of the Organization that holds the most. An entry's life is counted from the moment before the row was read.
 
 ## Concurrent cases
 
@@ -105,25 +108,26 @@ sequenceDiagram
 
 ## Complexity and scale
 
-An append on a warm server is one transaction of five round trips (begin, bind, `AppendSegment`, the check of the bound Organization, commit) and one insert; the sealing of the segment's digest asks the key service nothing when the Organization's keys are in memory. A read of a range is one index step plus pages of 200 rows, and opens only the segments and chunks it touches. A composition opens every segment once, in order, and holds one part. `TestStatementsOverTablesThatGrowAreServedByIndexes` seeds 3,000 growing objects in each state for two Organizations, and one object of 1,440 segments, and checks every new statement.
+An append on a warm server is one transaction of five round trips (begin, bind, `AppendSegment`, the check of the bound Organization, commit) and one insert; the sealing of the segment's digest asks the key service nothing when the Organization's keys are in memory. A read of a range is one index step plus pages of `ReadPage` rows, and opens only the segments and chunks it touches. A composition opens every segment once, in order, and holds one part. `TestStatementsOverTablesThatGrowAreServedByIndexes` seeds 3,000 growing objects in each state for two Organizations, and one object of 1,440 segments, and checks every new statement.
 
 ## Constants
 
 | Constant | Value | Identifier |
 |---|---|---|
-| Segments read by one page | 200 | `segmentPage` in `growread.go` |
 | Label of the segment binding | `lw-blob-segments-v1` | `segmentLabel` in `sealkeys.go` |
 | Label of the key family | `launchway/crypt/v1/object-family` | `objectFamilyLabel` in `kernel/crypt/object.go` |
-| Timeout of `blob.compose`, `blob.growing.remove` | 1 hour, 10 minutes | `jobs.go`; the composition resumes where it stopped |
+| Batches of the sweep and the erasure, shared with every object | 100, 50 | `sweepBatch` in `sweep.go`, `eraseBatch` in `erase.go` |
 
-Every limit and interval is in [the settings](../../architecture/blob/growing.md#settings).
+Every limit and interval of growing objects is in [the settings](../../architecture/blob/growing.md#settings).
 
 ## Errors
 
 | Value | Raised when | What the caller does |
 |---|---|---|
 | `ErrFenced` | The token is not the lease's; or a lease that runs is taken. | Stops writing; a takeover goes on from `TakeLease`'s answer. |
-| `ErrNotGrowing` | An append to a committed, composed or abandoned object. | Nothing more to write. |
+| `ErrNotGrowing` | An append to a committed, composed, abandoned or quarantined object. | Nothing more to write. |
+| `ErrBusy` | Another append of the object is under way on this server; or another run is making the object. | Sends again; the job runs again. |
+| `ErrQuarantined` | A read of an object that can never be made. | An operator acts on it. |
 | `*OffsetError` (`ErrNotAtEnd`) | A part that does not start where the object ends, or other content at a place it holds. | Sends again from `Received`. |
 | `ErrQuotaExceeded` | A step does not fit the limit. | Commits what it has, or waits for room. |
 | `ErrForbiddenStore` | The placement no longer allows the object's store. | Commits what it has; a new object follows the new placement. |

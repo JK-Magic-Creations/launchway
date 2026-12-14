@@ -37,13 +37,17 @@ An Organization changes the lifetime and the undo window of one kind with `Place
 | `ErasureDeadline` | 30 days; must exceed the erasure fence | `DefaultErasureDeadline` in `kernel/blob/config.go` |
 | Erasure fence | 8 hours 40 minutes: the longest of `MaxGrantTTL` plus `PartTimeout`, `Grow.CacheTTL` plus `PartTimeout`, and the completion of a `MaxObjectSize` object, and seven minutes for the clocks (`MaxStoreSkew` and one minute); not set, derived; judged by the database's clock | `Service.ErasureFence` in `kernel/blob/service.go` |
 | `Grow.CacheEntries` | 10,000 growing objects a server keeps in memory | `DefaultGrowCacheEntries` in `kernel/blob/config.go` |
-| `Grow.CacheTTL` | 1 minute, at most `MaxGrantTTL`; part of the erasure fence | `DefaultGrowCacheTTL` in `kernel/blob/config.go` |
+| `Grow.CacheEntriesPerOrg` | 1,000 of them for one Organization, at most `Grow.CacheEntries` | `DefaultGrowCacheEntriesPerOrg` in `kernel/blob/config.go` |
+| `Grow.CacheTTL` | 1 minute, at most `MaxGrantTTL` and at most the key service's `ShredBound`; part of the erasure fence | `DefaultGrowCacheTTL` in `kernel/blob/config.go` |
 | `Grow.ComposeGrace` | 10 minutes | `DefaultComposeGrace` in `kernel/blob/config.go` |
+| `Grow.ComposeTimeout` | 1 hour, at most the longest a job may run | `DefaultComposeTimeout` in `kernel/blob/config.go` |
 | `Grow.FollowRecheck` | 2 seconds | `DefaultFollowRecheck` in `kernel/blob/config.go` |
 | `Grow.IdleAfter` | 24 hours | `DefaultIdleAfter` in `kernel/blob/config.go` |
 | `Grow.LeaseTTL` | 2 minutes | `DefaultLeaseTTL` in `kernel/blob/config.go` |
 | `Grow.MaxSegments` | 100,000 | `DefaultMaxSegments` in `kernel/blob/config.go` |
 | `Grow.MaxSegmentSize` | `MaxHostedPartSize` | `kernel/blob/config.go` |
+| `Grow.ReadPage` | 200 segment rows a read of the index gives | `DefaultGrowReadPage` in `kernel/blob/config.go` |
+| `Grow.RemoveTimeout` | 10 minutes, at most the longest a job may run | `DefaultGrowRemoveTimeout` in `kernel/blob/config.go` |
 | `Grow.ReserveStep` | 8 MiB | `DefaultReserveStep` in `kernel/blob/config.go` |
 | `WriterConfig.FlushInterval` | 5 seconds | `DefaultFlushInterval` in `kernel/blob/growwriter.go` |
 | `WriterConfig.PartSize` | 1 MiB, at most `Grow.MaxSegmentSize` | `DefaultWriterPartSize` in `kernel/blob/growwriter.go` |
@@ -76,7 +80,7 @@ An Organization changes the lifetime and the undo window of one kind with `Place
 | `ErrNoKeys` | A kind that must be sealed is used with no key service. | `kernel/blob/errors.go` |
 | `ErrNotPlatform` | A platform hold was placed or lifted outside the platform's door. | `kernel/blob/errors.go` |
 | `ErrOrganizationHeld` | An active hold refuses the deletion of the Organization. | `kernel/blob/errors.go` |
-| `ErrQuarantined` | The object is set apart after a digest that did not match. | `kernel/blob/errors.go` |
+| `ErrQuarantined` | The object is set apart after a digest that did not match, or a growing object that can never be made an object. | `kernel/blob/errors.go` |
 | `ErrQuotaExceeded` | The Organization's limit is used up. | `kernel/blob/errors.go` |
 | `ErrStoreNotUsable` | A store failed its self-check or was not checked. | `kernel/blob/storecheck.go` |
 | `ErrSuspended` | A platform hold makes the Organization read-only. | `kernel/blob/errors.go` |
@@ -102,7 +106,7 @@ Each change of state is an entry in the ledger of the Organization, written in t
 | `blob.object.expired` | An object's lifetime ended. |
 | `blob.object.restored` | A deleted object was taken back. |
 | `blob.object.verified` | A declared digest was checked and was right. |
-| `blob.object.quarantined` | An object's content was not the digest declared. |
+| `blob.object.quarantined` | An object's content was not the digest declared, or a growing object could not be made from its parts. |
 | `blob.hold.placed` | A customer hold was placed. |
 | `blob.hold.released` | A customer hold was lifted. |
 | `blob.platform_hold.placed` | A platform hold suspended the Organization. |

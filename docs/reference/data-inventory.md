@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-49 tables and 475 columns.
+49 tables and 476 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 9 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 442 |
+| operational | 443 |
 | public | 2 |
 
 ## Tables
@@ -124,6 +124,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.blob_growing` | `written_at` | operational | clear | - | - | - |
 | `kernel.blob_growing` | `committed_at` | operational | clear | - | - | - |
 | `kernel.blob_growing` | `composed_at` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `quarantined_at` | operational | clear | - | - | - |
 | `kernel.blob_growing_parts` | `org_id` | operational | clear | - | - | - |
 | `kernel.blob_growing_parts` | `id` | operational | clear | - | - | - |
 | `kernel.blob_growing_parts` | `object_id` | operational | clear | - | - | - |
