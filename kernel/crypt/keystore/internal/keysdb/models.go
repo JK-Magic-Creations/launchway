@@ -1025,6 +1025,66 @@ type KernelDirectoryKey struct {
 	RetiredAt *time.Time
 }
 
+// class=operational; about=the spans of the edges of the software graph of each Organization: which thing related to which, how, from when to when, and who recorded it
+type KernelGraphEdge struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a kind a kernel part or a module declares
+	KindName string
+	// class=operational
+	FromID uuid.UUID
+	// class=operational
+	ToID uuid.UUID
+	// class=operational; note=only the typed properties the kind declares, bounded
+	Props []byte
+	// class=operational
+	How string
+	// class=operational
+	Writer string
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation string
+	// class=operational; note=the id of the request or job, made by the server
+	Request string
+	// class=operational
+	BegunAt time.Time
+	// class=operational
+	EndedAt time.Time
+	// class=operational; note=the id of the request or job, made by the server
+	EndedRequest pgtype.Text
+}
+
+// class=operational; about=the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it
+type KernelGraphNode struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=derived from the Organization, the kind and the key
+	NodeID uuid.UUID
+	// class=operational; note=a kind a kernel part or a module declares
+	KindName string
+	// class=operational; note=the stable external name of a thing of the platform (a path, a digest, a version), never the name or address of a person and never a secret (a person is named by the id the identity part gives them)
+	Key string
+	// class=operational; note=only the typed properties the kind declares, bounded
+	Props []byte
+	// class=operational
+	How string
+	// class=operational
+	Writer string
+	// class=operational; note=the name of an operation of the API, from the code
+	Operation string
+	// class=operational; note=the id of the request or job, made by the server
+	Request string
+	// class=operational
+	BegunAt time.Time
+	// class=operational
+	EndedAt time.Time
+	// class=operational; note=the id of the request or job, made by the server
+	EndedRequest pgtype.Text
+}
+
 // class=secret; about=the one-time codes the host issues to make the first operator or to recover one
 type KernelHostCode struct {
 	// class=operational

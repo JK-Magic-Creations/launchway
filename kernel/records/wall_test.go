@@ -21,7 +21,7 @@ import (
 func TestTheWallSuitePassesTheLedger(t *testing.T) {
 	wall.Run(t, wall.Module[recordsdb.Queries]{
 		Name:   "kernel",
-		Tables: []string{"record_entries"},
+		Tables: []string{"record_entries", "graph_nodes", "graph_edges"},
 		New:    func(tx tenancy.Tx) *recordsdb.Queries { return recordsdb.New(tx) },
 		Calls:  recordsCalls(),
 		Seed: func(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag string) error {
@@ -29,7 +29,10 @@ func TestTheWallSuitePassesTheLedger(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return q.InsertEntry(ctx, insertParams(org, id, tag))
+			if err = q.InsertEntry(ctx, insertParams(org, id, tag)); err != nil {
+				return err
+			}
+			return seedGraph(ctx, q, org, tag)
 		},
 		Tune: func(_ string, params any) {
 			switch p := params.(type) {
@@ -47,6 +50,8 @@ func TestTheWallSuitePassesTheLedger(t *testing.T) {
 				p.FromAt, p.UntilAt, p.CursorAt, p.CursorID, p.PageSize = wallFrom, wallUntil, wallUntil, lastID, 100
 			case *recordsdb.GetEntryParams:
 				p.FromAt, p.UntilAt = wallFrom, wallUntil
+			default:
+				tuneGraph(params)
 			}
 		},
 	})
@@ -60,6 +65,64 @@ var (
 	wallFrom  = time.Unix(0, 0).UTC()
 	wallUntil = fakeStart.AddDate(100, 0, 0)
 )
+
+// The graph's rows of the wall suite: two nodes of an Organization and an edge between them, with the tag in the keys and the
+// properties. Their ids are derived from the Organization, so a probe of another Organization's rows names them exactly.
+func seedNode(org uuid.UUID, i int) uuid.UUID { return uuid.NewSHA1(org, []byte{'n', byte(i)}) }
+
+const (
+	wallWriter  = "wall"
+	wallRequest = "wall-seed"
+)
+
+func seedGraph(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag string) error {
+	props := []byte(`{"tag":"` + tag + `"}`)
+	ids := []uuid.UUID{uuid.New(), uuid.New()}
+	if _, err := q.InsertNodes(ctx, recordsdb.InsertNodesParams{OrgID: org, Writer: wallWriter, Operation: "wall.seed", Request: wallRequest, Ids: ids,
+		NodeIds: []uuid.UUID{seedNode(org, 0), seedNode(org, 1)}, Kinds: []string{"wall.node", "wall.node"}, Keys: []string{"a-" + tag, "b-" + tag},
+		Props: [][]byte{props, props}, Hows: []string{"observed", "observed"}}); err != nil {
+		return err
+	}
+	_, err := q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: wallWriter, Operation: "wall.seed", Request: wallRequest, Ids: []uuid.UUID{uuid.New()},
+		FromIds: []uuid.UUID{seedNode(org, 0)}, Kinds: []string{"wall.edge"}, ToIds: []uuid.UUID{seedNode(org, 1)}, Props: [][]byte{props}, Hows: []string{"observed"}})
+	return err
+}
+
+// tuneGraph makes each statement of the graph name the seeded rows of the Organization the suite gives it, with contents that
+// differ from them, so a statement that reached another Organization's rows would change or return them.
+func tuneGraph(params any) {
+	other := []byte(`{"tag":"probe"}`)
+	switch p := params.(type) {
+	case *recordsdb.ChangeNodesBegunHereParams:
+		p.NodeIds, p.Props, p.Hows, p.Writer, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, [][]byte{other}, []string{"declared"}, wallWriter, wallRequest
+	case *recordsdb.EndChangedNodesParams:
+		p.NodeIds, p.Props, p.Hows, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, [][]byte{other}, []string{"declared"}, "probe"
+	case *recordsdb.InsertNodesParams:
+		p.Writer, p.Operation, p.Request, p.Ids, p.NodeIds = wallWriter, "wall.probe", "probe", []uuid.UUID{uuid.New()}, []uuid.UUID{uuid.New()}
+		p.Kinds, p.Keys, p.Props, p.Hows = []string{"wall.node"}, []string{"probe"}, [][]byte{other}, []string{"observed"}
+	case *recordsdb.ChangeEdgesBegunHereParams:
+		p.FromIds, p.Kinds, p.ToIds, p.Props, p.Hows, p.Writer, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, [][]byte{other}, []string{"declared"}, wallWriter, wallRequest
+	case *recordsdb.EndChangedEdgesParams:
+		p.FromIds, p.Kinds, p.ToIds, p.Props, p.Hows, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, [][]byte{other}, []string{"declared"}, "probe"
+	case *recordsdb.InsertEdgesParams:
+		p.Writer, p.Operation, p.Request, p.Ids, p.FromIds, p.ToIds = wallWriter, "wall.probe", "probe", []uuid.UUID{uuid.New()}, []uuid.UUID{seedNode(p.OrgID, 1)}, []uuid.UUID{seedNode(p.OrgID, 0)}
+		p.Kinds, p.Props, p.Hows = []string{"wall.edge"}, [][]byte{other}, []string{"observed"}
+	case *recordsdb.MissingNodesParams:
+		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
+	case *recordsdb.LiveEdgesFromParams:
+		p.NodeIds, p.Kinds, p.Most = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, 100
+	case *recordsdb.LiveEdgesToParams:
+		p.NodeIds, p.Kinds, p.Most = []uuid.UUID{seedNode(p.OrgID, 1)}, []string{"wall.edge"}, 100
+	case *recordsdb.LiveEdgeIDsParams:
+		p.FromIds, p.Kinds, p.ToIds = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}
+	case *recordsdb.DeleteNodesBegunHereParams:
+		p.NodeIds, p.Writer, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, wallWriter, wallRequest
+	case *recordsdb.EndNodesParams:
+		p.NodeIds, p.Request = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, "probe"
+	case *recordsdb.DeleteEdgesBegunHereParams, *recordsdb.EndEdgesParams:
+		// these name edges by their ids, which a probe cannot know: a random id reaches no row of either Organization
+	}
+}
 
 // insertParams is a valid entry for the wall suite to write; tag is in its text so one Organization's rows can be told from another's.
 func insertParams(org, id uuid.UUID, tag string) recordsdb.InsertEntryParams {

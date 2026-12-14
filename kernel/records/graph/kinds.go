@@ -1,0 +1,223 @@
+package graph
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// How says how a node or an edge was established, so an approximation is never taken for a fact.
+type How string
+
+const (
+	// Observed: the platform saw it happen (a build made this image, a Launch put it in that environment).
+	Observed How = "observed"
+	// Declared: a person said so (a requirements file, a correction).
+	Declared How = "declared"
+	// Rule: a rule of the platform derived it from other facts; it is as good as the rule.
+	Rule How = "rule"
+	// AI: a model derived it. Reserved: the writer refuses it (ErrReserved) until the part that derives it, and the way its answers
+	// are shown apart, exist.
+	AI How = "ai"
+)
+
+func (h How) valid() bool { return h == Observed || h == Declared || h == Rule }
+
+// PropType is the type of a property a kind declares.
+type PropType string
+
+const (
+	PropString PropType = "string"
+	PropInt    PropType = "int"
+	PropBool   PropType = "bool"
+	// PropTime is an instant, kept as RFC 3339 text in UTC.
+	PropTime PropType = "time"
+)
+
+// Prop is a property a kind of node or edge declares: its name, its type, and for a string the most bytes it holds (zero is the
+// setting MaxStringBytes).
+type Prop struct {
+	Name string
+	Type PropType
+	Max  int
+}
+
+// NodeKind is a kind of node a kernel part or a module declares: the owner's name, a dot and a name ("git.repository").
+type NodeKind struct {
+	Name    string
+	Explain string
+	Props   []Prop
+}
+
+// EdgeKind is a kind of directed edge: the kinds of node it may go from and to (of any owner) and its properties.
+type EdgeKind struct {
+	Name     string
+	Explain  string
+	From, To []string
+	Props    []Prop
+}
+
+// Decl is what an owner declares of the graph: in a module's manifest, or by a kernel part when the server is composed.
+type Decl struct {
+	Nodes []NodeKind
+	Edges []EdgeKind
+}
+
+// Limits of a declaration. They bound what one kind costs to check and to store, and are not settings of a running server: a
+// declaration is code, reviewed with the code.
+const (
+	// MaxPropsPerKind is the most properties one kind declares.
+	MaxPropsPerKind = 32
+	// MaxEndKinds is the most kinds of node one end of an edge kind names.
+	MaxEndKinds = 64
+	// maxKindBytes is the longest kind, as the tables hold it.
+	maxKindBytes = 80
+)
+
+var (
+	ownerName = regexp.MustCompile(`^[a-z][a-z0-9_]{1,39}$`)
+	kindName  = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
+	propName  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+)
+
+type nodeDecl struct {
+	owner string
+	kind  NodeKind
+}
+
+type edgeDecl struct {
+	owner string
+	kind  EdgeKind
+}
+
+// Registry is the catalogue of kinds of the graph: every kind is declared once, by its owner, before the graph is used, and the
+// catalogue is sealed before any write (Seal).
+type Registry struct {
+	mu     sync.RWMutex
+	owners map[string]bool
+	nodes  map[string]nodeDecl
+	edges  map[string]edgeDecl
+	sealed bool
+}
+
+// NewRegistry makes an empty catalogue.
+func NewRegistry() *Registry {
+	return &Registry{owners: map[string]bool{}, nodes: map[string]nodeDecl{}, edges: map[string]edgeDecl{}}
+}
+
+// Declare adds what an owner declares. Every kind starts with the owner's name and a dot; a kind is declared once; an owner
+// declares once; the catalogue must not be sealed. Nothing is added when anything is refused (ErrDeclaration).
+func (r *Registry) Declare(owner string, d Decl) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch {
+	case r.sealed:
+		return fmt.Errorf("%w: the catalogue is sealed", ErrDeclaration)
+	case !ownerName.MatchString(owner):
+		return fmt.Errorf("%w: owner %q is not a name of a kernel part or a module", ErrDeclaration, owner)
+	case r.owners[owner]:
+		return fmt.Errorf("%w: owner %s declares twice", ErrDeclaration, owner)
+	}
+	seen := map[string]bool{}
+	check := func(name string, props []Prop) error {
+		switch {
+		case len(name) > maxKindBytes || !kindName.MatchString(name) || !strings.HasPrefix(name, owner+"."):
+			return fmt.Errorf("%w: kind %q is not the owner %s's name, a dot and a name", ErrDeclaration, name, owner)
+		case seen[name] || r.nodes[name].owner != "" || r.edges[name].owner != "":
+			return fmt.Errorf("%w: kind %s is declared twice", ErrDeclaration, name)
+		case len(props) > MaxPropsPerKind:
+			return fmt.Errorf("%w: kind %s declares more than %d properties", ErrDeclaration, name, MaxPropsPerKind)
+		}
+		seen[name] = true
+		names := map[string]bool{}
+		for _, p := range props {
+			switch {
+			case !propName.MatchString(p.Name) || names[p.Name]:
+				return fmt.Errorf("%w: kind %s: property %q is not a name or is declared twice", ErrDeclaration, name, p.Name)
+			case p.Type != PropString && p.Type != PropInt && p.Type != PropBool && p.Type != PropTime:
+				return fmt.Errorf("%w: kind %s: property %s has no type", ErrDeclaration, name, p.Name)
+			case p.Max < 0 || (p.Max > 0 && p.Type != PropString):
+				return fmt.Errorf("%w: kind %s: property %s: only a string has a most bytes, and it is not negative", ErrDeclaration, name, p.Name)
+			}
+			names[p.Name] = true
+		}
+		return nil
+	}
+	for _, k := range d.Nodes {
+		if err := check(k.Name, k.Props); err != nil {
+			return err
+		}
+	}
+	for _, k := range d.Edges {
+		if err := check(k.Name, k.Props); err != nil {
+			return err
+		}
+		for _, end := range [][]string{k.From, k.To} {
+			if len(end) == 0 || len(end) > MaxEndKinds || slices.ContainsFunc(end, func(s string) bool { return !kindName.MatchString(s) }) {
+				return fmt.Errorf("%w: edge kind %s: each end names 1 to %d kinds of node", ErrDeclaration, k.Name, MaxEndKinds)
+			}
+		}
+	}
+	r.owners[owner] = true
+	for _, k := range d.Nodes {
+		r.nodes[k.Name] = nodeDecl{owner: owner, kind: k}
+	}
+	for _, k := range d.Edges {
+		r.edges[k.Name] = edgeDecl{owner: owner, kind: k}
+	}
+	return nil
+}
+
+// Seal ends the declarations: every end of every edge kind must name a declared kind of node. After it the catalogue only reads.
+func (r *Registry) Seal() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for name, e := range r.edges {
+		for _, n := range slices.Concat(e.kind.From, e.kind.To) {
+			if r.nodes[n].owner == "" {
+				return fmt.Errorf("%w: edge kind %s names kind of node %s, which nobody declares", ErrDeclaration, name, n)
+			}
+		}
+	}
+	r.sealed = true
+	return nil
+}
+
+func (r *Registry) isSealed() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.sealed
+}
+
+func (r *Registry) node(kind string) (nodeDecl, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	d, ok := r.nodes[kind]
+	return d, ok
+}
+
+func (r *Registry) edge(kind string) (edgeDecl, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	d, ok := r.edges[kind]
+	return d, ok
+}
+
+// touching are the kinds of edge that may go out of and into a kind of node: the kinds a removal of such a node must end.
+func (r *Registry) touching(node string) (out, in []string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for name, e := range r.edges {
+		if slices.Contains(e.kind.From, node) {
+			out = append(out, name)
+		}
+		if slices.Contains(e.kind.To, node) {
+			in = append(in, name)
+		}
+	}
+	slices.Sort(out)
+	slices.Sort(in)
+	return out, in
+}

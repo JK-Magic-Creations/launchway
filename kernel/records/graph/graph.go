@@ -1,0 +1,556 @@
+package graph
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// Err is an error of this package.
+type Err string
+
+func (e Err) Error() string { return string(e) }
+
+const (
+	// ErrDeclaration means a declaration of kinds is refused (see Registry.Declare).
+	ErrDeclaration Err = "graph: declaration refused"
+	// ErrUndeclared means a write names a kind nobody declared.
+	ErrUndeclared Err = "graph: undeclared kind"
+	// ErrNotYourKind means a writer writes a kind of node or edge, or removes a node, of a kind another owner declared.
+	ErrNotYourKind Err = "graph: kind of another owner"
+	// ErrBadWrite means a write breaks the declaration of its kind: a key, a property, an end of an edge, a duplicate.
+	ErrBadWrite Err = "graph: write refused"
+	// ErrReserved means a write says it was derived by a model (AI), which no writer may say yet.
+	ErrReserved Err = "graph: how is reserved"
+	// ErrTooLarge means a batch holds more than the setting MaxBatch allows.
+	ErrTooLarge Err = "graph: batch too large"
+	// ErrNoNode means an edge names an end that is not a node holding now.
+	ErrNoNode Err = "graph: no such node"
+	// ErrTooManyEdges means the removal of a node would end more edges than MaxEndedByRemove: end them first, in batches.
+	ErrTooManyEdges Err = "graph: too many edges to end at once"
+	// ErrNoCall means the write has no call (operation and request) to carry: every span names the call that recorded it.
+	ErrNoCall Err = "graph: no call"
+	// ErrNoTransaction means Write was given no transaction.
+	ErrNoTransaction Err = "graph: no transaction"
+	// ErrReadOnly means a write in a read-only unit of work.
+	ErrReadOnly Err = "graph: read-only work"
+	// ErrNotReady means the graph was made with a catalogue that is not sealed, or settings out of bounds.
+	ErrNotReady Err = "graph: not ready"
+)
+
+// Settings are the limits of the graph. Each has a default (Defaults) and a ceiling the tables also hold.
+type Settings struct {
+	// MaxBatch is the most nodes, edges, ends and removals one write holds together.
+	MaxBatch int
+	// MaxKeyBytes is the longest key of a node (ceiling 512, the table's).
+	MaxKeyBytes int
+	// MaxPropsBytes is the most bytes the properties of one node or edge take as JSON (ceiling 8192, the table's).
+	MaxPropsBytes int
+	// MaxStringBytes is the longest string property whose kind gives no Max.
+	MaxStringBytes int
+	// MaxEndedByRemove is the most edges the removal of the nodes of one write ends.
+	MaxEndedByRemove int
+}
+
+// Ceilings of the settings: the bounds the tables hold whatever the settings say.
+const (
+	CeilingKeyBytes   = 512
+	CeilingPropsBytes = 8192
+)
+
+// Defaults are the settings a server has unless its configuration says otherwise.
+func Defaults() Settings {
+	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 4096, MaxStringBytes: 1024, MaxEndedByRemove: 10000}
+}
+
+func (s Settings) valid() bool {
+	return s.MaxBatch >= 1 && s.MaxBatch <= 100000 && s.MaxKeyBytes >= 1 && s.MaxKeyBytes <= CeilingKeyBytes &&
+		s.MaxPropsBytes >= 2 && s.MaxPropsBytes <= CeilingPropsBytes && s.MaxStringBytes >= 1 && s.MaxStringBytes <= s.MaxPropsBytes &&
+		s.MaxEndedByRemove >= 0 && s.MaxEndedByRemove <= 1000000
+}
+
+// Graph is the software graph's part of the records store: the write path, and the reads.
+type Graph struct {
+	reg *Registry
+	set Settings
+	ids func() (uuid.UUID, error)
+}
+
+// New makes the graph on a sealed catalogue of kinds, with the settings given (Defaults when zero).
+func New(reg *Registry, set Settings) (*Graph, error) {
+	if set == (Settings{}) {
+		set = Defaults()
+	}
+	if reg == nil || !reg.isSealed() || !set.valid() {
+		return nil, ErrNotReady
+	}
+	return &Graph{reg: reg, set: set, ids: uuid.NewV7}, nil
+}
+
+// Settings are the graph's limits.
+func (g *Graph) Settings() Settings { return g.set }
+
+// namespace is the namespace of the ids of nodes (RFC 9562 name-based ids).
+var namespace = uuid.MustParse("6f1d7c3e-2b8a-5e44-9c1d-3a7b5e2f0c91")
+
+// NodeID is the id of the node of a kind and a key in an Organization: the same on every server and in every write, so the same
+// thing recorded twice is one node, and an edge names its ends without reading them.
+func NodeID(org uuid.UUID, kind, key string) uuid.UUID {
+	name := make([]byte, 0, 16+len(kind)+1+len(key))
+	name = append(append(append(append(name, org[:]...), kind...), 0), key...)
+	return uuid.NewSHA1(namespace, name)
+}
+
+// Ref names a node by its kind and key.
+type Ref struct{ Kind, Key string }
+
+// Node is a node to record: it holds from now with these properties, until its properties change or it is removed.
+type Node struct {
+	Ref
+	Props map[string]any
+	How   How
+}
+
+// Edge is an edge to record, from one node to another.
+type Edge struct {
+	Kind     string
+	From, To Ref
+	Props    map[string]any
+	How      How
+}
+
+// EdgeEnd names an edge that no longer holds.
+type EdgeEnd struct {
+	Kind     string
+	From, To Ref
+}
+
+// Batch is one write: nodes are recorded first, then edges, then the ends of edges, then the removals of nodes, which end every
+// edge still holding to or from them.
+type Batch struct {
+	Nodes   []Node
+	Edges   []Edge
+	Ends    []EdgeEnd
+	Removes []Ref
+}
+
+func (b Batch) size() int { return len(b.Nodes) + len(b.Edges) + len(b.Ends) + len(b.Removes) }
+
+// Result counts what a write changed: spans begun, spans ended, and spans changed in place (begun earlier in the same transaction).
+// A write that repeats what holds changes nothing.
+type Result struct {
+	NodesBegun, NodesEnded, NodesChanged int64
+	EdgesBegun, EdgesEnded, EdgesChanged int64
+}
+
+// Changed says whether the write changed anything.
+func (r Result) Changed() bool { return r != Result{} }
+
+// Write records a batch in the transaction of a kernel part, bound to the Organization of scope, as the writer named (the part's
+// name, which owns the kinds it writes). The call it carries is the context's (entry.WithCall). It is the kernel parts' form: a
+// module writes through Units.WriteIn. What it writes is behind the wall and is not bookkeeping: the transaction does not commit
+// unless it also records an entry of the ledger (the check at commit, MOD-5).
+func (g *Graph) Write(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, writer string, b Batch) (Result, error) {
+	if tx == nil {
+		return Result{}, ErrNoTransaction
+	}
+	if err := tenancy.BoundTo(ctx, tx, scope); err != nil {
+		return Result{}, err
+	}
+	call, _ := entry.CallFrom(ctx)
+	return g.write(ctx, tx, scope.Organization().ID(), writer, call, b)
+}
+
+// prepared is a batch checked against the catalogue and turned into the arrays the statements take.
+type prepared struct {
+	nodes struct {
+		ids, nodeIDs []uuid.UUID
+		kinds, keys  []string
+		props        [][]byte
+		hows         []string
+	}
+	edges struct {
+		ids, from, to []uuid.UUID
+		kinds         []string
+		props         [][]byte
+		hows          []string
+	}
+	ends struct {
+		from, to []uuid.UUID
+		kinds    []string
+	}
+	ends2   map[uuid.UUID]Ref
+	removes []uuid.UUID
+	outIDs  []uuid.UUID
+	outK    []string
+	inIDs   []uuid.UUID
+	inK     []string
+}
+
+func (g *Graph) write(ctx context.Context, tx tenancy.Tx, org uuid.UUID, writer string, call entry.Call, b Batch) (Result, error) {
+	if call.Operation == "" || call.Request == "" {
+		return Result{}, ErrNoCall
+	}
+	if n := b.size(); n > g.set.MaxBatch {
+		return Result{}, fmt.Errorf("%w: %d items, at most %d", ErrTooLarge, n, g.set.MaxBatch)
+	} else if n == 0 {
+		return Result{}, nil
+	}
+	p, err := g.prepare(org, writer, b)
+	if err != nil {
+		return Result{}, err
+	}
+	q := recordsdb.New(tx)
+	var r Result
+	if len(p.nodes.nodeIDs) > 0 {
+		if r.NodesChanged, err = q.ChangeNodesBegunHere(ctx, recordsdb.ChangeNodesBegunHereParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request}); err != nil {
+			return Result{}, err
+		}
+		if r.NodesEnded, err = q.EndChangedNodes(ctx, recordsdb.EndChangedNodesParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request}); err != nil {
+			return Result{}, err
+		}
+		if r.NodesBegun, err = q.InsertNodes(ctx, recordsdb.InsertNodesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
+			Ids: p.nodes.ids, NodeIds: p.nodes.nodeIDs, Kinds: p.nodes.kinds, Keys: p.nodes.keys, Props: p.nodes.props, Hows: p.nodes.hows}); err != nil {
+			return Result{}, err
+		}
+	}
+	if len(p.edges.ids) > 0 {
+		missing, err := q.MissingNodes(ctx, recordsdb.MissingNodesParams{OrgID: org, NodeIds: endsOf(p)})
+		if err != nil {
+			return Result{}, err
+		}
+		if len(missing) > 0 {
+			ref := p.ends2[missing[0]]
+			return Result{}, fmt.Errorf("%w: %s %q holds no span now", ErrNoNode, ref.Kind, ref.Key)
+		}
+		if r.EdgesChanged, err = q.ChangeEdgesBegunHere(ctx, recordsdb.ChangeEdgesBegunHereParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request}); err != nil {
+			return Result{}, err
+		}
+		if r.EdgesEnded, err = q.EndChangedEdges(ctx, recordsdb.EndChangedEdgesParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request}); err != nil {
+			return Result{}, err
+		}
+		if r.EdgesBegun, err = q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
+			Ids: p.edges.ids, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows}); err != nil {
+			return Result{}, err
+		}
+	}
+	if len(p.ends.kinds) > 0 {
+		ids, err := q.LiveEdgeIDs(ctx, recordsdb.LiveEdgeIDsParams{OrgID: org, FromIds: p.ends.from, Kinds: p.ends.kinds, ToIds: p.ends.to})
+		if err != nil {
+			return Result{}, err
+		}
+		if err = g.endEdges(ctx, q, org, writer, call, ids, &r); err != nil {
+			return Result{}, err
+		}
+	}
+	if len(p.removes) > 0 {
+		if err = g.remove(ctx, q, org, writer, call, p, &r); err != nil {
+			return Result{}, err
+		}
+	}
+	return r, nil
+}
+
+// endEdges ends the edges given: one begun in this transaction is deleted, any other ended now.
+func (g *Graph) endEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, ids []uuid.UUID, r *Result) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	gone, err := q.DeleteEdgesBegunHere(ctx, recordsdb.DeleteEdgesBegunHereParams{OrgID: org, Ids: ids, Writer: writer, Request: call.Request})
+	if err != nil {
+		return err
+	}
+	ended, err := q.EndEdges(ctx, recordsdb.EndEdgesParams{OrgID: org, Ids: ids, Request: call.Request})
+	if err != nil {
+		return err
+	}
+	r.EdgesChanged += gone
+	r.EdgesEnded += ended
+	return nil
+}
+
+// remove ends the nodes of the batch and every edge that holds to or from them, within MaxEndedByRemove edges.
+func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
+	most := int32(g.set.MaxEndedByRemove) + 1
+	var ids []uuid.UUID
+	if len(p.outIDs) > 0 {
+		out, err := q.LiveEdgesFrom(ctx, recordsdb.LiveEdgesFromParams{OrgID: org, NodeIds: p.outIDs, Kinds: p.outK, Most: most})
+		if err != nil {
+			return err
+		}
+		ids = append(ids, out...)
+	}
+	if len(p.inIDs) > 0 && len(ids) < int(most) {
+		in, err := q.LiveEdgesTo(ctx, recordsdb.LiveEdgesToParams{OrgID: org, NodeIds: p.inIDs, Kinds: p.inK, Most: most - int32(len(ids))})
+		if err != nil {
+			return err
+		}
+		ids = append(ids, in...)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids) // an edge from a removed node to another removed node is found twice
+	if len(ids) > g.set.MaxEndedByRemove {
+		return fmt.Errorf("%w: more than %d", ErrTooManyEdges, g.set.MaxEndedByRemove)
+	}
+	if err := g.endEdges(ctx, q, org, writer, call, ids, r); err != nil {
+		return err
+	}
+	gone, err := q.DeleteNodesBegunHere(ctx, recordsdb.DeleteNodesBegunHereParams{OrgID: org, NodeIds: p.removes, Writer: writer, Request: call.Request})
+	if err != nil {
+		return err
+	}
+	ended, err := q.EndNodes(ctx, recordsdb.EndNodesParams{OrgID: org, NodeIds: p.removes, Request: call.Request})
+	if err != nil {
+		return err
+	}
+	r.NodesChanged += gone
+	r.NodesEnded += ended
+	return nil
+}
+
+func endsOf(p *prepared) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(p.ends2))
+	for id := range p.ends2 {
+		out = append(out, id)
+	}
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	return out
+}
+
+// prepare checks a batch against the catalogue and the settings, and turns it into arrays. Nothing is written when it refuses.
+func (g *Graph) prepare(org uuid.UUID, writer string, b Batch) (*prepared, error) {
+	p := &prepared{ends2: map[uuid.UUID]Ref{}}
+	type seenNode struct {
+		props []byte
+		how   How
+	}
+	nodes := map[uuid.UUID]seenNode{}
+	for _, n := range b.Nodes {
+		d, err := g.own(n.Kind, writer, true)
+		if err != nil {
+			return nil, err
+		}
+		if err := g.key(n.Ref); err != nil {
+			return nil, err
+		}
+		props, err := g.props(n.Kind, d.kind.Props, n.Props)
+		if err != nil {
+			return nil, err
+		}
+		if err := how(n.How); err != nil {
+			return nil, err
+		}
+		id := NodeID(org, n.Kind, n.Key)
+		if s, ok := nodes[id]; ok {
+			if string(s.props) != string(props) || s.how != n.How {
+				return nil, fmt.Errorf("%w: node %s %q twice with different contents", ErrBadWrite, n.Kind, n.Key)
+			}
+			continue
+		}
+		nodes[id] = seenNode{props: props, how: n.How}
+		sid, err := g.ids()
+		if err != nil {
+			return nil, err
+		}
+		p.nodes.ids, p.nodes.nodeIDs = append(p.nodes.ids, sid), append(p.nodes.nodeIDs, id)
+		p.nodes.kinds, p.nodes.keys = append(p.nodes.kinds, n.Kind), append(p.nodes.keys, n.Key)
+		p.nodes.props, p.nodes.hows = append(p.nodes.props, props), append(p.nodes.hows, string(n.How))
+	}
+	type edgeKey struct {
+		from, to uuid.UUID
+		kind     string
+	}
+	edges := map[edgeKey]seenNode{}
+	for _, e := range b.Edges {
+		d, err := g.ownEdge(e.Kind, writer)
+		if err != nil {
+			return nil, err
+		}
+		from, to, err := g.ends(d, e.From, e.To, org)
+		if err != nil {
+			return nil, err
+		}
+		props, err := g.props(e.Kind, d.kind.Props, e.Props)
+		if err != nil {
+			return nil, err
+		}
+		if err := how(e.How); err != nil {
+			return nil, err
+		}
+		k := edgeKey{from, to, e.Kind}
+		if s, ok := edges[k]; ok {
+			if string(s.props) != string(props) || s.how != e.How {
+				return nil, fmt.Errorf("%w: edge %s twice with different contents", ErrBadWrite, e.Kind)
+			}
+			continue
+		}
+		edges[k] = seenNode{props: props, how: e.How}
+		p.ends2[from], p.ends2[to] = e.From, e.To
+		sid, err := g.ids()
+		if err != nil {
+			return nil, err
+		}
+		p.edges.ids, p.edges.from, p.edges.to = append(p.edges.ids, sid), append(p.edges.from, from), append(p.edges.to, to)
+		p.edges.kinds, p.edges.props, p.edges.hows = append(p.edges.kinds, e.Kind), append(p.edges.props, props), append(p.edges.hows, string(e.How))
+	}
+	for _, e := range b.Ends {
+		d, err := g.ownEdge(e.Kind, writer)
+		if err != nil {
+			return nil, err
+		}
+		from, to, err := g.ends(d, e.From, e.To, org)
+		if err != nil {
+			return nil, err
+		}
+		p.ends.from, p.ends.to, p.ends.kinds = append(p.ends.from, from), append(p.ends.to, to), append(p.ends.kinds, e.Kind)
+	}
+	removed := map[uuid.UUID]bool{}
+	for _, ref := range b.Removes {
+		if _, err := g.own(ref.Kind, writer, true); err != nil {
+			return nil, err
+		}
+		if err := g.key(ref); err != nil {
+			return nil, err
+		}
+		id := NodeID(org, ref.Kind, ref.Key)
+		if removed[id] {
+			continue
+		}
+		removed[id] = true
+		p.removes = append(p.removes, id)
+		out, in := g.reg.touching(ref.Kind)
+		for _, k := range out {
+			p.outIDs, p.outK = append(p.outIDs, id), append(p.outK, k)
+		}
+		for _, k := range in {
+			p.inIDs, p.inK = append(p.inIDs, id), append(p.inK, k)
+		}
+	}
+	return p, nil
+}
+
+// own finds a kind of node and checks the writer owns it.
+func (g *Graph) own(kind, writer string, mustOwn bool) (nodeDecl, error) {
+	d, ok := g.reg.node(kind)
+	switch {
+	case !ok:
+		return nodeDecl{}, fmt.Errorf("%w: kind of node %q", ErrUndeclared, kind)
+	case mustOwn && d.owner != writer:
+		return nodeDecl{}, fmt.Errorf("%w: %s writes kind of node %s of %s", ErrNotYourKind, writer, kind, d.owner)
+	}
+	return d, nil
+}
+
+func (g *Graph) ownEdge(kind, writer string) (edgeDecl, error) {
+	d, ok := g.reg.edge(kind)
+	switch {
+	case !ok:
+		return edgeDecl{}, fmt.Errorf("%w: kind of edge %q", ErrUndeclared, kind)
+	case d.owner != writer:
+		return edgeDecl{}, fmt.Errorf("%w: %s writes kind of edge %s of %s", ErrNotYourKind, writer, kind, d.owner)
+	}
+	return d, nil
+}
+
+// ends checks the ends of an edge against its kind and returns their ids. An end may be a node of any owner.
+func (g *Graph) ends(d edgeDecl, from, to Ref, org uuid.UUID) (uuid.UUID, uuid.UUID, error) {
+	for _, end := range []struct {
+		ref   Ref
+		kinds []string
+		side  string
+	}{{from, d.kind.From, "from"}, {to, d.kind.To, "to"}} {
+		if _, err := g.own(end.ref.Kind, "", false); err != nil {
+			return uuid.Nil, uuid.Nil, err
+		}
+		if !slices.Contains(end.kinds, end.ref.Kind) {
+			return uuid.Nil, uuid.Nil, fmt.Errorf("%w: edge %s does not go %s a %s", ErrBadWrite, d.kind.Name, end.side, end.ref.Kind)
+		}
+		if err := g.key(end.ref); err != nil {
+			return uuid.Nil, uuid.Nil, err
+		}
+	}
+	return NodeID(org, from.Kind, from.Key), NodeID(org, to.Kind, to.Key), nil
+}
+
+func (g *Graph) key(r Ref) error {
+	if len(r.Key) == 0 || len(r.Key) > g.set.MaxKeyBytes || !utf8.ValidString(r.Key) {
+		return fmt.Errorf("%w: the key of a %s is valid text of 1 to %d bytes", ErrBadWrite, r.Kind, g.set.MaxKeyBytes)
+	}
+	return nil
+}
+
+func how(h How) error {
+	switch {
+	case h == AI:
+		return ErrReserved
+	case !h.valid():
+		return fmt.Errorf("%w: how %q is not observed, declared or rule", ErrBadWrite, h)
+	}
+	return nil
+}
+
+// props checks properties against what their kind declares and encodes them as JSON with the keys in order, so equal properties
+// are equal bytes.
+func (g *Graph) props(kind string, decl []Prop, in map[string]any) ([]byte, error) {
+	out := make(map[string]any, len(in))
+	for name, v := range in {
+		i := slices.IndexFunc(decl, func(p Prop) bool { return p.Name == name })
+		if i < 0 {
+			return nil, fmt.Errorf("%w: %s declares no property %q", ErrBadWrite, kind, name)
+		}
+		p := decl[i]
+		bad := fmt.Errorf("%w: %s property %s is a %s", ErrBadWrite, kind, name, p.Type)
+		switch p.Type {
+		case PropString:
+			s, ok := v.(string)
+			most := p.Max
+			if most == 0 {
+				most = g.set.MaxStringBytes
+			}
+			if !ok || !utf8.ValidString(s) || len(s) > most {
+				return nil, fmt.Errorf("%w of at most %d bytes", bad, most)
+			}
+			out[name] = s
+		case PropInt:
+			switch n := v.(type) {
+			case int:
+				out[name] = int64(n)
+			case int32:
+				out[name] = int64(n)
+			case int64:
+				out[name] = n
+			default:
+				return nil, bad
+			}
+		case PropBool:
+			bv, ok := v.(bool)
+			if !ok {
+				return nil, bad
+			}
+			out[name] = bv
+		case PropTime:
+			t, ok := v.(time.Time)
+			if !ok || t.IsZero() {
+				return nil, bad
+			}
+			out[name] = t.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > g.set.MaxPropsBytes {
+		return nil, fmt.Errorf("%w: the properties of a %s take %d bytes, at most %d", ErrBadWrite, kind, len(b), g.set.MaxPropsBytes)
+	}
+	return b, nil
+}
