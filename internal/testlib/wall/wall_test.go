@@ -291,3 +291,20 @@ func TestABoundPlanSeesTheRowsOfItsOrganizationAndAnUnboundOneSeesNone(t *testin
 		t.Errorf("a bound plan returned %d rows, want 3", p.Returned)
 	}
 }
+
+// DeleteOrganization deletes an Organization as an operator does and sweeps until the deletion ends, so the Organization is gone
+// from the cell, and leaves another Organization of the cell as it was.
+func TestDeleteOrganizationSweepsTheOrganizationAwayAndOnlyIt(t *testing.T) {
+	cell, _ := NewCellAt(t, SourceOf(example.Name, example.Migrations()))
+	gone, kept := NewOrganization(t, cell, "erase-a"), NewOrganization(t, cell, "erase-b")
+	DeleteOrganization(t, cell, gone, 10)
+	for _, c := range []struct {
+		scope tenancy.Scope
+		want  tenancy.State
+	}{{gone, tenancy.Deleted}, {kept, tenancy.Active}} {
+		o, err := cell.GetByID(t.Context(), c.scope.Organization().ID())
+		if err != nil || o.State() != c.want {
+			t.Errorf("%s: state %v, want %v (%v)", c.scope.Organization().ID(), o.State(), c.want, err)
+		}
+	}
+}
