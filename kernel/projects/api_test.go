@@ -116,7 +116,7 @@ func (w *apiWorld) do(method, path string, body any, header ...string) reply {
 	for i := 0; i+1 < len(header); i += 2 {
 		req.Header.Set(header[i], header[i+1])
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := w.ts.Client().Do(req)
 	if err != nil {
 		w.t.Fatal(err)
 	}
