@@ -3,10 +3,10 @@ layout: page
 sidebar: false
 aside: false
 title: Launchway
-titleTemplate: A build and delivery platform
+titleTemplate: Git hosting, pipelines and delivery
 level: frame
 status: exists
-question: What is this and where do I start?
+question: What is Launchway, how is it different, and where do I start?
 ---
 
 <Landing />
@@ -17,34 +17,62 @@ question: What is this and where do I start?
 
 # Launchway
 
-Launchway is a build and delivery platform: code hosting, pipelines and delivery, with Organizations isolated from each other. Keeping a record of every change as a side effect is a design principle; records are next. On the main branch are Organizations and their isolation, the data layer, the expression language and the job queue; the API and the web application are in development. Pipelines and Flights, Stations, storage placement, records, identity and access, modules (the migration part is built) and delivery are next.
+**Git hosting, pipelines and delivery in one platform, with every Organization walled off and every action on the record.**
 
-## Levels
+One developer starts with no setup. An enterprise adds rules, Clearances and audits. Both write the same pipeline: an enterprise adds layers on top, never a different format. Run it yourself or use the hosted service; the product is the same.
 
-| Level | Answers | Example |
+## What makes it different
+
+| Difference | What it means | Status |
 |---|---|---|
-| [Concepts](concepts/index.md) | What a part is for, its model, what it guarantees and under which conditions. | [Organizations and isolation](concepts/tenancy.md) |
-| [Architecture](architecture/index.md) | How it works: invariants, mechanism, failure modes, trade-offs. | [Leases and fencing](architecture/jobs/leases-and-fencing.md) |
-| [Internals](internals/index.md) | The algorithm, the SQL, the locks and the tests. | [The claim path](internals/jobs/claim-path.md) |
-| [Reference](reference/index.md) | Exact values, one row per identifier. | [Limits](reference/limits.md) |
+| [Every Organization is walled off](concepts/tenancy.md) | A row-level policy in the database keeps each Organization's rows from every other, and a test proves it for every table. | Built |
+| [Every action is on the record](concepts/ledger.md) | A change writes its ledger entry in the same transaction as the change. | Building |
+| [Pipelines and libraries live in Git](concepts/next/library.md) | A pipeline is a file at a commit; a shared library is used at an exact, immutable tag. | Planned |
+| [Secrets stay with you](concepts/next/stations.md) | The platform holds references; your Station resolves the values on your side. | Planned |
+| [Nothing fetched from third parties at run time](architecture/library/extensions.md) | Library versions and extensions are pulled in, scanned, approved and stored before they run. | Planned |
+| [Checks a change cannot edit](concepts/protected-pipeline-definitions.md) | A change to a protected pipeline or policy file is judged by the target branch's definitions and needs a Clearance. | Planned |
+| [Every feature free, self-hosted or hosted](open-decisions.md) | No tiers; the hosted service charges for usage only. | Decided |
 
-[How to read these docs](how-to-read.md) explains the levels and how to move between them.
+## How it fits together
 
-## Areas
+```mermaid
+%% alt: People, agents and Git events reach the Launchway server, where each Organization is walled off; a Station on the customer's side connects outbound, claims work and reaches the customer's secrets, registries and environments.
+flowchart LR
+  subgraph who["Who acts"]
+    P["people: web, API, command line"]
+    A["AI agents: MCP"]
+    E["Git pushes and triggers"]
+  end
+  subgraph lw["Launchway server: self-hosted or hosted"]
+    G["Git hosting"]
+    PL["pipelines and delivery"]
+    LB["shared library"]
+    R["records: ledger and audit trail"]
+    W["each Organization walled off"]
+  end
+  subgraph cust["Customer side"]
+    S["Station"]
+    X["secrets, registries, environments"]
+  end
+  P --> G
+  A --> PL
+  E --> PL
+  S -- "outbound only: claims steps, returns logs and results" --> PL
+  S -- "resolves secrets, pushes images, deploys" --> X
+```
 
-The areas and their status are in the table on [Concepts](concepts/index.md#areas).
+*Figure: the server plans, stores and records; only the Station touches the customer's systems.*
 
-## Where to go
+## Where it stands
 
-- Evaluate the design: [design principles](concepts/principles.md), [security model](concepts/security-model.md), [scale model](concepts/scale-model.md), [roadmap](roadmap.md).
-- Understand a part in depth: [concepts](concepts/index.md), [architecture](architecture/index.md), [internals](internals/index.md), [glossary](glossary.md).
-- Configure the parts that exist (no server runs on the main branch): [configuration](reference/configuration.md), [limits](reference/limits.md), [errors](reference/errors.md), [schema](reference/schema.md), [Organization lifecycle](architecture/tenancy/lifecycle.md).
-- Each Organization defines its own pipelines and environment; the platform offers defaults ([your pipeline is yours](concepts/your-pipeline-is-yours.md)).
-- Contribute to the code: [Developing Launchway](development/index.md).
+The status of every part is on [Concepts](concepts/index.md#areas) and the order of work on the [roadmap](roadmap.md).
 
-## Now and next
+## Start here
 
-The [roadmap](roadmap.md) lists each area with its status.
+- **Understand it:** [Concepts](concepts/index.md)
+- **Use it:** [Using pipelines](guide/pipelines.md)
+- **Read the design:** [Architecture](architecture/index.md)
+- **Contribute:** [Developing Launchway](development/index.md)
 
 </div>
 

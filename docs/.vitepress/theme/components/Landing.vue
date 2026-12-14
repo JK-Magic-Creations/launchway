@@ -3,19 +3,46 @@ import { withBase } from 'vitepress'
 import { data as areas } from '../areas.data'
 
 const page = (path: string) => (path.endsWith('/') ? withBase(path) : withBase(path + '.html'))
-const chip = (s: string) => (s === 'Exists' ? 'merged' : s === 'Next' ? 'planned' : 'building')
 
-const levels = [
-  { name: 'Concepts', text: 'What a part is for, its model, what it guarantees and under which conditions.', example: 'Organizations and isolation', link: '/concepts/tenancy' },
-  { name: 'Architecture', text: 'How it works: invariants, mechanism, failure modes, trade-offs.', example: 'Leases and fencing', link: '/architecture/jobs/leases-and-fencing' },
-  { name: 'Internals', text: 'The algorithm, the SQL, the locks and the tests.', example: 'The claim path', link: '/internals/jobs/claim-path' },
-  { name: 'Reference', text: 'Exact values, one row per identifier.', example: 'Limits', link: '/reference/limits' },
+// The platform diagram is the one drawn on index.md (inside the repository-host fallback) and on the Overview page; the
+// key is the hash of its source (tools/pages.mjs diagramKey). Change the source there and update the key here.
+const platformDiagram = 'eaff3a254f876f69'
+const diagram = (theme: string) => withBase(`/diagrams/${platformDiagram}.${theme}.svg`)
+
+// The words shown for the status of an area (the gate's table words are Exists, In development and Next).
+const label: Record<string, string> = { Exists: 'Built', 'In development': 'Building', Next: 'Planned' }
+const chip: Record<string, string> = { Exists: 'merged', 'In development': 'building', Next: 'planned' }
+const columns = [
+  { status: 'Exists', title: 'What works today', note: 'On the main branch and covered by the checks.' },
+  { status: 'In development', title: 'What is being built', note: 'On a branch or partly merged. Details can change.' },
+  { status: 'Next', title: 'What is planned', note: 'Specified, not built. The design pages state what is fixed.' },
 ]
-const roles = [
-  { who: 'Evaluate the design', links: [['Design principles', '/concepts/principles'], ['Security model', '/concepts/security-model'], ['Scale model', '/concepts/scale-model'], ['Roadmap', '/roadmap']] },
-  { who: 'Understand a part in depth', links: [['Concepts', '/concepts/'], ['Architecture', '/architecture/'], ['Internals', '/internals/'], ['Glossary', '/glossary']] },
-  { who: 'Configure the parts that exist (no server runs on the main branch)', links: [['Configuration', '/reference/configuration'], ['Limits', '/reference/limits'], ['Errors', '/reference/errors'], ['Schema', '/reference/schema'], ['Organization lifecycle', '/architecture/tenancy/lifecycle']] },
-  { who: 'Contribute to the code', links: [['Developing Launchway', '/development/']] },
+const inColumn = (s: string) => areas.filter((a) => a.status === s)
+
+const differences = [
+  { title: 'Every Organization is walled off', status: 'Exists', link: '/concepts/tenancy',
+    text: 'A row-level policy in the database keeps each Organization\'s rows from every other. No query can leave it out, and a test proves it for every table.' },
+  { title: 'Every action is on the record', status: 'In development', link: '/concepts/ledger',
+    text: 'A change writes its ledger entry in the same transaction as the change. The record exists exactly when the change does, with no logging to remember.' },
+  { title: 'Pipelines and libraries live in Git', status: 'Next', link: '/concepts/next/library',
+    text: 'A pipeline is a file at a commit. A shared library is used at an exact tag, stored once and never moved, so a re-run runs exactly what the first run ran.' },
+  { title: 'Secrets stay with you', status: 'Next', link: '/concepts/next/stations',
+    text: 'The platform holds references, not values. Your Station resolves each secret on your side, and the value never reaches the platform.' },
+  { title: 'Nothing fetched from third parties at run time', status: 'Next', link: '/architecture/library/extensions',
+    text: 'Library versions and extensions are pulled in, scanned, approved and stored before they run. The platform has no path that downloads code while it works.' },
+  { title: 'Checks a change cannot edit', status: 'Next', link: '/concepts/protected-pipeline-definitions',
+    text: 'Built for code written by people and by AI agents: a change that touches a protected pipeline or policy file is judged by the target branch\'s definitions and needs a Clearance.' },
+  { title: 'Every feature free, self-hosted or hosted', status: 'Decided', link: '/open-decisions',
+    text: 'There are no tiers and no feature behind a license key. The hosted service charges for usage only: storage and Flight minutes, at visible limits.' },
+]
+const chipOf = (s: string) => chip[s] ?? 'review'
+const labelOf = (s: string) => label[s] ?? s
+
+const doors = [
+  { title: 'Understand it', text: 'What Launchway is, how it is different, and where it stands.', link: '/concepts/' },
+  { title: 'Use it', text: 'Task-first guides: pipelines, Git hosting and the shared library.', link: '/guide/pipelines' },
+  { title: 'Read the design', text: 'Invariants, mechanisms, failure modes and trade-offs, part by part.', link: '/architecture/' },
+  { title: 'Contribute', text: 'Build and check this repository, and the rules a change must pass.', link: '/development/' },
 ]
 </script>
 
@@ -23,67 +50,88 @@ const roles = [
   <div class="lw-landing">
     <section class="lw-hero" aria-labelledby="lw-hero-title">
       <h1 id="lw-hero-title">Launchway</h1>
+      <p class="lw-tagline">Git hosting, pipelines and delivery in one platform, with every Organization walled off and every action on the record.</p>
       <p class="lw-lead">
-        Launchway is a build and delivery platform: code hosting, pipelines and delivery, with Organizations isolated from each other. Keeping a record of every change as a side effect is a design principle; records are next.
-        On the main branch are Organizations and their isolation, the data layer, the expression language and the job queue; the API and the web application are in development.
-        Pipelines and Flights, Stations, storage placement, records, identity and access, modules (the migration part is built) and delivery are next.
+        One developer starts with no setup. An enterprise adds rules, Clearances and audits. Both write the same pipeline: an enterprise adds layers on top, never a different format.
+        Run it yourself or use the hosted service; the product is the same.
       </p>
+      <div class="lw-actions">
+        <a v-for="(d, i) in doors" :key="d.title" class="lw-button" :class="{ primary: i === 0 }" :href="page(d.link)">{{ d.title }}</a>
+      </div>
     </section>
 
-    <section class="lw-section" aria-labelledby="lw-levels">
-      <h2 id="lw-levels">Levels</h2>
+    <section class="lw-section" aria-labelledby="lw-diff">
+      <h2 id="lw-diff">What makes it different</h2>
       <div class="lw-tiles">
-        <a v-for="l in levels" :key="l.name" class="lw-tile" :href="page(l.link)">
-          <h3>{{ l.name }}</h3>
-          <p>{{ l.text }}</p>
-          <p class="lw-eg">Example: {{ l.example }}</p>
+        <a v-for="d in differences" :key="d.title" class="lw-tile" :href="page(d.link)">
+          <span class="chip" :class="chipOf(d.status)">{{ labelOf(d.status) }}</span>
+          <h3>{{ d.title }}</h3>
+          <p>{{ d.text }}</p>
         </a>
       </div>
-      <p><a :href="page('/how-to-read')">How to read these docs</a></p>
     </section>
 
-    <section class="lw-section" aria-labelledby="lw-areas">
-      <h2 id="lw-areas">Areas</h2>
-      <div class="lw-tiles">
-        <a v-for="a in areas" :key="a.name" class="lw-tile" :href="page('/concepts/' + a.link)">
-          <span class="chip" :class="chip(a.status)">{{ a.status }}</span>
-          <h3>{{ a.name }}</h3>
-          <p>{{ a.sentence }}</p>
-        </a>
+    <section class="lw-section" aria-labelledby="lw-shape">
+      <h2 id="lw-shape">How it fits together</h2>
+      <p class="lw-note">The server plans, stores and records. Only your Station touches your systems, and it opens every connection itself.</p>
+      <figure class="diagram">
+        <img class="dia-light" :src="diagram('light')" alt="People, agents and Git events reach the Launchway server, where each Organization is walled off; a Station on the customer's side connects outbound, claims work and reaches the customer's secrets, registries and environments." loading="lazy">
+        <img class="dia-dark" :src="diagram('dark')" alt="People, agents and Git events reach the Launchway server, where each Organization is walled off; a Station on the customer's side connects outbound, claims work and reaches the customer's secrets, registries and environments." loading="lazy">
+      </figure>
+    </section>
+
+    <section class="lw-section" aria-labelledby="lw-status">
+      <h2 id="lw-status">Where it stands</h2>
+      <p class="lw-note">Launchway is being rebuilt in the open, foundation first. A page never describes a planned part as working: each page carries its status at the top.</p>
+      <div class="lw-status">
+        <div v-for="c in columns" :key="c.status" class="lw-col">
+          <h3><span class="chip" :class="chip[c.status]">{{ label[c.status] }}</span> {{ c.title }}</h3>
+          <p class="lw-col-note">{{ c.note }}</p>
+          <ul>
+            <li v-for="a in inColumn(c.status)" :key="a.name"><a :href="page('/concepts/' + a.link)">{{ a.name }}</a></li>
+          </ul>
+        </div>
       </div>
+      <p><a :href="page('/roadmap')">Read the roadmap</a>: this week's work and the order of what comes next.</p>
     </section>
 
     <section class="lw-section" aria-labelledby="lw-start">
-      <h2 id="lw-start">Where to start</h2>
-      <ul class="lw-roles">
-        <li v-for="r in roles" :key="r.who">
-          <strong>{{ r.who }}:</strong>
-          <template v-for="(l, i) in r.links" :key="l[1]"><template v-if="i > 0">, </template><a :href="page(l[1])">{{ l[0] }}</a></template>
-        </li>
-      </ul>
-    </section>
-
-    <section class="lw-section" aria-labelledby="lw-next">
-      <h2 id="lw-next">Now and next</h2>
-      <p>The <a :href="page('/roadmap')">roadmap</a> lists each area with its status and what is next.</p>
+      <h2 id="lw-start">Start here</h2>
+      <div class="lw-tiles four">
+        <a v-for="d in doors" :key="d.title" class="lw-tile" :href="page(d.link)">
+          <h3>{{ d.title }}</h3>
+          <p>{{ d.text }}</p>
+        </a>
+      </div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.lw-landing { max-width: 1152px; margin: 0 auto; padding: 32px 24px 64px; }
-.lw-hero h1 { font-size: 40px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 16px; color: var(--vp-c-text-1); }
-.lw-lead { font-size: 18px; line-height: 1.6; color: var(--vp-c-text-2); margin: 0 0 16px; max-width: 46em; }
-.lw-section { padding: 32px 0 0; border-top: 1px solid var(--vp-c-divider); margin-top: 24px; }
+.lw-landing { max-width: 1152px; margin: 0 auto; padding: 48px 24px 64px; }
+.lw-hero h1 { font-size: 48px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 16px; color: var(--vp-c-text-1); }
+.lw-tagline { font-size: 26px; line-height: 1.35; font-weight: 600; color: var(--vp-c-text-1); margin: 0 0 16px; max-width: 34em; }
+.lw-lead { font-size: 17px; line-height: 1.6; color: var(--vp-c-text-2); margin: 0 0 24px; max-width: 46em; }
+.lw-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.lw-button { display: inline-block; padding: 8px 20px; border-radius: 20px; border: 1px solid var(--vp-c-divider); font-weight: 600; font-size: 15px; color: var(--vp-c-text-1); background: var(--vp-c-bg-soft); text-decoration: none; transition: border-color .2s; }
+.lw-button:hover { border-color: var(--vp-c-brand-1); }
+.lw-button.primary { background: var(--vp-c-brand-3); border-color: var(--vp-c-brand-3); color: #fff; }
+.lw-button:focus-visible, .lw-tile:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
+.lw-section { padding: 32px 0 0; border-top: 1px solid var(--vp-c-divider); margin-top: 32px; }
 .lw-section h2 { font-size: 24px; font-weight: 700; margin: 0 0 12px; color: var(--vp-c-text-1); border: 0; padding: 0; }
+.lw-note { color: var(--vp-c-text-2); margin: 0 0 16px; max-width: 46em; }
 .lw-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 12px; }
+.lw-tiles.four { grid-template-columns: repeat(4, 1fr); }
 .lw-tile { display: block; padding: 16px 18px; border: 1px solid var(--vp-c-divider); border-radius: 12px; background: var(--vp-c-bg-soft); color: inherit; text-decoration: none; transition: border-color .2s; }
 .lw-tile:hover { border-color: var(--vp-c-brand-1); }
-.lw-tile:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
 .lw-tile h3 { margin: 8px 0 6px; font-size: 17px; font-weight: 600; color: var(--vp-c-text-1); }
 .lw-tile p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--vp-c-text-2); }
-.lw-tile .lw-eg { margin-top: 6px; }
-.lw-roles { line-height: 1.8; }
-@media (max-width: 960px) { .lw-tiles { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 600px) { .lw-landing { padding: 16px 16px 48px; } .lw-hero h1 { font-size: 30px; } .lw-tiles { grid-template-columns: 1fr; } }
+.lw-status { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.lw-col { padding: 16px 18px; border: 1px solid var(--vp-c-divider); border-radius: 12px; }
+.lw-col h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; color: var(--vp-c-text-1); display: flex; gap: 8px; align-items: baseline; }
+.lw-col-note { margin: 0 0 8px; font-size: 13px; color: var(--vp-c-text-2); }
+.lw-col ul { margin: 0; padding-left: 18px; line-height: 1.8; font-size: 15px; }
+.lw-col a { color: var(--vp-c-brand-1); }
+@media (max-width: 960px) { .lw-tiles, .lw-tiles.four, .lw-status { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) { .lw-landing { padding: 24px 16px 48px; } .lw-hero h1 { font-size: 34px; } .lw-tagline { font-size: 21px; } .lw-tiles, .lw-tiles.four, .lw-status { grid-template-columns: 1fr; } }
 </style>

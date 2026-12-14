@@ -110,7 +110,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 
 export default defineConfig({
   title: 'Launchway',
-  description: 'Launchway is a build and delivery platform. These pages describe its parts: Organizations and isolation, a data layer, an expression language, a job queue, an API and a web application.',
+  description: 'Launchway: Git hosting, pipelines and delivery in one platform, with every Organization walled off and every action on the record. Self-hosted or hosted, every feature free.',
   lang: 'en-US',
   base,
   cleanUrls: false,
