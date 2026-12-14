@@ -7,9 +7,11 @@ question: "What will the built-in Git host and the connections to outside Git ho
 
 # Git hosting
 
-**Question.** What will the built-in Git host and the connections to outside Git hosts provide, and what will they guarantee?
+**In short.** Launchway will host Git repositories and pull requests itself, or connect to an outside Git host that stays the source of truth. A push will be judged against every rule in one call and acknowledged only after its refs and its ledger entry commit together. Safe defaults will hold with no setup: the default branch refuses force pushes and deletion, and tags never move.
 
+::: warning Planned
 Nothing on this page is built. It states the design that the code is written against; the guarantees are planned.
+:::
 
 **Up:** [Product model](../product-model.md)  
 **Down:** [Git hosting architecture](../../architecture/git/index.md) · [Using Git hosting](../../guide/git-hosting.md)

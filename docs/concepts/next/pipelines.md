@@ -7,9 +7,11 @@ question: "What is a pipeline, what does a person do with one, and what will the
 
 # Pipelines
 
-**Question.** What is a pipeline, what does a person do with one, and what will the platform guarantee about it?
+**In short.** A pipeline will be a file in the repository that lists steps, each a container image plus commands. A Flight, one run of it, will be planned and recorded by the server and carried out by a Station on the customer's side, so secrets and network access never leave the customer. Every Flight will pin what it used, so a re-run runs the same thing, and every wait or skipped start will record its reason.
 
+::: warning Planned
 Nothing on this page is built. It states the design that the code is written against; the guarantees are planned.
+:::
 
 **Up:** [Product model](../product-model.md)  
 **Down:** [Pipelines architecture](../../architecture/pipelines/index.md) · [Using pipelines](../../guide/pipelines.md) · [Stations](stations.md)

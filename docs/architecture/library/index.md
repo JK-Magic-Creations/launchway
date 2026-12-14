@@ -7,9 +7,11 @@ question: "How are steps, shared libraries and templates published, pinned, upgr
 
 # Shared library
 
-**Question.** How are steps, shared libraries and templates published, pinned, upgraded and fetched?
+**In short.** A library version will be created only by a publishing Flight that validates, tests and scans the tagged commit; it is then stored once by digest and never changed. Pipelines will name an exact tag or commit, with no ranges, branches or lock files, and every Flight will record the digest it used. The updater will propose each upgrade as a pull request that changes one line and shows the plan difference for every consumer.
 
+::: warning Planned
 Nothing on this page is built. It is the specification that the library module is written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+:::
 
 **Up:** [Shared library and extensions](../../concepts/next/library.md) · [Architecture](../index.md)  
 **Down:** [Extensions](extensions.md) · [Pipeline definition](../pipelines/definition.md) · [Using the shared library](../../guide/library.md)

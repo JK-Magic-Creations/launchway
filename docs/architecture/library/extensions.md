@@ -7,9 +7,11 @@ question: "In which ways can a developer extend the platform, and what is never 
 
 # Extensions
 
-**Question.** In which ways can a developer extend the platform, and what is never downloaded or run?
+**In short.** The platform will be extensible three ways: compiled modules inside the server, out-of-process extensions that act through the API as their own principal, and outside systems connected through webhooks, the API and MCP. Every extension's code will be pulled in, scanned, approved and stored before it runs; nothing is downloaded at run time. Each extension will declare what it subscribes to, calls and reaches, and every action it takes will be in the ledger.
 
+::: warning Planned
 Nothing on this page is built except where a row says so. It is the specification that extension points are written against. Every invariant on it is planned, and a name in a code span is a planned spelling unless it names a built part.
+:::
 
 **Up:** [Shared library](index.md) · [Modules](../../concepts/modules.md)  
 **Down:** [Add an API operation](../../development/add-an-api-operation.md)

@@ -7,9 +7,11 @@ question: "How will an Organization share steps and templates, and how can devel
 
 # Shared library and extensions
 
-**Question.** How will an Organization share steps and templates, and how can developers extend the platform?
+**In short.** A shared library will be a Git repository of steps and templates, published as an immutable version when a tag is pushed and its tests pass. Pipelines will pin an exact version, every Flight will record its digest, and upgrades will arrive as one-line pull requests showing the plan difference. Developers will extend the platform through compiled modules or out-of-process extensions, never by code downloaded at run time.
 
+::: warning Planned
 Nothing on this page is built except the module interface (manifest and unit of work). It states the design that the code is written against; the guarantees are planned.
+:::
 
 **Up:** [Product model](../product-model.md) · [Modules](../modules.md)  
 **Down:** [Shared library architecture](../../architecture/library/index.md) · [Extensions](../../architecture/library/extensions.md) · [Using the shared library](../../guide/library.md)

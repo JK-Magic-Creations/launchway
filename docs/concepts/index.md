@@ -7,7 +7,7 @@ question: What are the parts of the platform and how far is each built?
 
 # Concepts
 
-**Question.** What are the parts of the platform and how far is each built?
+**In short.** Each part of the platform has one Concepts page: what it is for, what it guarantees and under which conditions, and what it does not do. The foundation is built; the product parts that run on it are being built or are planned. The table below gives the status of every part, and the same status is shown at the top of each page.
 
 Each part of the platform has one Concepts page: what the part is for, its model, the guarantees it gives and the conditions under which each holds, what it does not do, and its status. [How to read these docs](../how-to-read.md) explains how the levels connect.
 

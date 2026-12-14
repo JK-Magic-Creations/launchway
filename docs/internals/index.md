@@ -7,7 +7,7 @@ question: "Which package holds which mechanism?"
 
 # Internals
 
-**Question.** Which package holds which mechanism?
+**In short.** Internals pages describe exactly how the built parts work: the algorithm, the state, the locks, the races and the tests that hold each property. They are written for engineers who review or change the code, and for architects who want to check a claim down to the source. Each page sits below the Architecture page of its part.
 
 **Up:** [Architecture](../architecture/index.md)  
 **Down:** [Reference](../reference/index.md)

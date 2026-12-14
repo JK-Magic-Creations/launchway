@@ -2,51 +2,87 @@
 title: "Using Git hosting"
 level: how-to
 status: next
-question: "How will a person host or connect a repository, protect it, review changes and merge them?"
+question: "How will a person create or connect a repository, push, review and merge?"
 ---
 
 # Using Git hosting
 
-**Question.** How will a person host or connect a repository, protect it, review changes and merge them?
+::: warning Planned
+Git hosting is not built yet. This guide is the worked example Git hosting is designed against. Every command and option below is the **planned spelling**, and every result is written as what you will see once it ships. Follow the [roadmap](../roadmap.md) for progress.
+:::
 
-Nothing on this page is built. It describes what a person will do once Git hosting and the Git connection exist, so that the pages and operations are built to match it. Names in code spans are the planned spelling.
+## Goal
 
-**Up:** [Git hosting](../concepts/next/git-hosting.md)  
-**Down:** [Git hosting architecture](../architecture/git/index.md) · [Using pipelines](pipelines.md)
+Create a repository (or connect one on an outside Git host), push a branch, open a [pull request](../glossary.md#pull-request) from the terminal, review it and merge it.
 
-## Steps for one developer
+## Before you start
 
-1. Create a repository in a Project, or connect an outside Git host on the connections page and pick its repositories. A connection's capability matrix shows what that host supports.
-2. Sign in from the command line with the credential helper, or add an SSH key. Clone and push.
-3. Push a branch and open a pull request from the terminal:
+- An Organization and a [Project](../glossary.md#project) in it, with a role that may create repositories.
+- Git on your machine, and either an SSH key or the credential helper.
+- For an outside host: a connection on the connections page. The outside host stays the source of truth.
+
+## What happens when you push
+
+```mermaid
+%% alt: A push is connected, authenticated and authorized, admitted under limits, received into quarantine, judged against every rule in one call, stored and verified, then committed in one transaction with the ledger entry; only then is it acknowledged and the after-commit work runs.
+flowchart LR
+  A["connect, authenticate,<br/>authorize"] --> R["admit under limits,<br/>receive into quarantine"]
+  R --> J["judge every ref update:<br/>protection, rules,<br/>signatures, secret scan"]
+  J -- "a rule refuses" --> X["refused: nothing<br/>changes; refusal<br/>recorded"]
+  J --> T["store the pack, then one<br/>transaction: refs and<br/>ledger entry"]
+  T --> K["acknowledge; then<br/>webhooks, pull requests,<br/>Flights"]
+```
+
+*Figure: a push is acknowledged only after its refs and its ledger entry are committed together.*
+
+## Steps
+
+1. **Create or connect a repository.** Create one in a Project, or pick repositories from a connected outside host. A connection's capability list shows what that host supports.
+
+2. **Clone and push.** The clone address is the Organization and the repository:
+
+   ```sh
+   git clone https://launchway.example/acme/payments.git
+   cd payments
+   git switch -c add-retry
+   # edit, commit
+   ```
+
+3. **Open a pull request from the terminal** with push options:
 
    ```sh
    git push -o pr.create -o pr.title="Add retry" origin add-retry
    ```
 
-   The push prints the pull request's address.
-4. Review. Comment on lines, suggest changes, mark files viewed. The pull request names whom it waits on.
-5. Merge when the Flight passes. Force push and deletion of the default branch are refused with no setup.
+   You should see the push print the pull request's address.
+
+4. **Review.** Comment on lines, suggest changes and mark files viewed. The pull request names whom it waits on.
+
+5. **Merge** when its Flight passes and its approvals are in.
+
+   You should see the merge, its checks and its approvals as entries in the Organization's ledger.
+
+## What you should see
+
+- The repository's branch rules page shows the defaults (force push and deletion of the default branch refused) and any Organization rule.
+- The pull request shows its checks, approvals and merge, each recorded.
+
+## What can go wrong
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| A force push to the default branch is refused. | The default branch refuses force pushes and deletion with no setup. | Push a new commit instead ([GIT-2, GIT-3](../architecture/git/index.md#invariants)). |
+| A tag push is refused. | Tags cannot be moved once pushed, and only branches and tags are accepted. | Push a new tag ([GIT-4, GIT-5](../architecture/git/index.md#invariants)). |
+| A pipeline or agent push is refused by a rule. | Automated credentials cannot push past a rule. | Open a pull request ([GIT-6](../architecture/git/index.md#invariants)). |
+| Merge is refused although checks passed. | The head moved after the checks ran. | Let the checks run on the new head ([GIT-21](../architecture/git/review.md#invariants)). |
+| A new token cannot be created. | Every credential must have an expiry. | Set one ([GIT-41](../architecture/git/access.md#invariants)). |
 
 ## What an enterprise adds
 
-1. Organization rules: required approvals and roles, owner approval from `.launchway/owners`, required checks, signed commits, linear history, push size and path rules, secret refusal at push; first in evaluate-only mode, then enforced.
-2. A merge queue on the default branch.
-3. Service accounts, repository-limited tokens with expiry, SSH certificates from the Organization's authority, agent identities.
-4. Mirrors to and from other hosts, and bulk import with verification.
-5. Audit of reads as well as writes, kept as long as the Organization chooses.
+Organization rules (required approvals and roles, owner approval from `.launchway/owners`, required checks, signed commits, linear history, push size and path rules, secret refusal at push), each first in evaluate-only mode and then enforced; a merge queue; service accounts, repository-limited tokens, SSH certificates and agent identities; mirrors and bulk import with verification; audit of reads as well as writes.
 
-## What the platform refuses
+## Next
 
-| Refusal | Planned invariant |
-|---|---|
-| A force push or a deletion of the default branch | [GIT-2, GIT-3](../architecture/git/index.md#invariants) |
-| A push to a namespace outside branches and tags, or a moved tag | [GIT-4, GIT-5](../architecture/git/index.md#invariants) |
-| A pipeline or agent credential pushing past a rule | [GIT-6](../architecture/git/index.md#invariants) |
-| A merge whose head moved since the checks ran | [GIT-21](../architecture/git/review.md#invariants) |
-| A credential with no expiry | [GIT-41](../architecture/git/access.md#invariants) |
-
-## Done when
-
-- The repository's branch rules page shows the defaults and any Organization rule.
-- A pull request merged with its checks and approvals recorded in the ledger.
+- [Git hosting](../concepts/next/git-hosting.md): what Git hosting guarantees.
+- [Git hosting architecture](../architecture/git/index.md), [Pull requests and review](../architecture/git/review.md), [Git access and integration](../architecture/git/access.md).
+- [Using pipelines](pipelines.md): run a Flight on every push.

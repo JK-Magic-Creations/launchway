@@ -7,9 +7,11 @@ question: "How is a pipeline planned, run and recorded, from the start of a Flig
 
 # Pipelines
 
-**Question.** How is a pipeline planned, run and recorded, from the start of a Flight to its last step?
+**In short.** The server will read a pipeline file at the Flight's commit, plan it within visible limits, and write the Flight, its step attempts, the queued steps and the ledger entry in one transaction. Stations will claim steps under a lease and a fence, so a result counts only from the live claimant. Every wait, retry, cancel and re-run will be a recorded state with a reason, and a re-run will reuse the recorded commit, definition, library versions and image digests.
 
+::: warning Planned
 Nothing on this page is built. It is the specification that the pipeline code is written against. Every invariant on it is planned, and a name in a code span is the planned spelling of a key, a table or a message, not an identifier that exists in the repository.
+:::
 
 **Up:** [Pipelines](../../concepts/next/pipelines.md) · [Architecture](../index.md)  
 **Down:** [Pipeline definition](definition.md) · [Pipeline execution](execution.md) · [Delivery](delivery.md) · [Using pipelines](../../guide/pipelines.md)

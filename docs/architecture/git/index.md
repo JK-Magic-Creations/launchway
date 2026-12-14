@@ -7,9 +7,11 @@ question: "How are repositories stored, and how does a push become committed ref
 
 # Git hosting
 
-**Question.** How are repositories stored, and how does a push become committed refs under one set of rules for every writer?
+**In short.** Repositories will be stored as immutable packs in blob storage, with refs and the pack manifest as rows in the database, so any server can take any push. A push will be received into quarantine, judged against every rule in one call, stored and verified, then committed with its ledger entry before it is acknowledged. Protection, signatures, size and path rules and the secret scan will all run on that one path, for people and machines alike.
 
+::: warning Planned
 Nothing on this page is built. It is the specification that the Git hosting module is written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+:::
 
 **Up:** [Git hosting](../../concepts/next/git-hosting.md) · [Architecture](../index.md)  
 **Down:** [Pull requests and review](review.md) · [Git access and integration](access.md) · [Using Git hosting](../../guide/git-hosting.md)

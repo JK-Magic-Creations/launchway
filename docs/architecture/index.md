@@ -7,7 +7,7 @@ question: "How is the program put together?"
 
 # Architecture
 
-**Question.** How is the program put together?
+**In short.** Launchway is one server program built in three layers: a kernel of parts every feature needs, modules that build product features on it, and commands that assemble them. Dependencies point one way, and the build refuses an import that breaks the direction. This page maps the parts; each linked page states its invariants, mechanism, failure modes and trade-offs.
 
 **Up:** [Concepts](../concepts/index.md) · [Product model](../concepts/product-model.md)  
 **Down:** [Internals](../internals/index.md)
