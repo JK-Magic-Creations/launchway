@@ -165,7 +165,7 @@ func (s *Service) settings(ctx context.Context, q *projectsdb.Queries, org uuid.
 func (s *Service) maxDepth(st Settings) int { return min(st.MaxDepth, s.lim.DepthCeiling) }
 
 // Get returns a Project of the Organization.
-func (s *Service) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID) (Project, error) {
+func (*Service) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID) (Project, error) {
 	q := projectsdb.New(tx)
 	r, err := get(ctx, q, scope, id)
 	if err != nil {
@@ -177,7 +177,7 @@ func (s *Service) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, i
 
 // Resolve returns the Project at a path: the Project whose path it is, or, when none is, the Project an old path leads to (the
 // longest old path that is a prefix of it, the rest of the path read below where that Project is now).
-func (s *Service) Resolve(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, path string) (Project, error) {
+func (*Service) Resolve(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, path string) (Project, error) {
 	if _, ok := SplitPath(path); !ok {
 		return Project{}, ErrName
 	}
@@ -238,7 +238,7 @@ func (s *Service) Children(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 		rows = convert(got, func(r projectsdb.ListChildProjectsRow) row { return row(r) })
 	}
 	if parent == uuid.Nil {
-		return s.withDefault(ctx, q, scope, rows, func(p string) bool { return p > after })
+		return withDefault(ctx, q, scope, rows, func(p string) bool { return p > after })
 	}
 	return seen(ctx, q, org, rows)
 }
@@ -259,7 +259,7 @@ func (s *Service) Search(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		return nil, err
 	}
 	rows := convert(got, func(r projectsdb.ListProjectRangeRow) row { return row(r) })
-	return s.withDefault(ctx, q, scope, rows, func(p string) bool { return p > after && string(from) <= p && p < string(to) })
+	return withDefault(ctx, q, scope, rows, func(p string) bool { return p > after && string(from) <= p && p < string(to) })
 }
 
 // Below returns every Project below one, at any depth, whose paths sort after after, in the order of their paths, at most limit.
@@ -279,7 +279,7 @@ func (s *Service) Below(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 
 // withDefault adds the default Project to a list that found nothing, when the default is not made yet and the list would hold it:
 // until the first write of an Organization's Projects, which makes the default, the Organization has no other.
-func (s *Service) withDefault(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, rows []row, holds func(path string) bool) ([]Project, error) {
+func withDefault(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, rows []row, holds func(path string) bool) ([]Project, error) {
 	org := scope.Organization().ID()
 	if len(rows) == 0 && holds(DefaultName) {
 		_, err := q.GetProject(ctx, projectsdb.GetProjectParams{OrgID: org, ID: DefaultID(org)})
@@ -312,29 +312,16 @@ func (s *Service) Create(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		return Project{}, err
 	}
 	org := scope.Organization().ID()
-	n, err := q.CountProjects(ctx, projectsdb.CountProjectsParams{OrgID: org, Bound: clamp32(s.lim.ProjectLimit)})
+	if err = s.hasRoom(ctx, q, org); err != nil {
+		return Project{}, err
+	}
+	up, err := openParent(ctx, q, scope, parent)
 	if err != nil {
 		return Project{}, err
 	}
-	if n >= int64(s.lim.ProjectLimit) {
-		return Project{}, fmt.Errorf("%w: the Organization has %d Projects, the most it may", ErrLimit, s.lim.ProjectLimit)
-	}
-	var up row
-	if parent != uuid.Nil {
-		if up, err = get(ctx, q, scope, parent); err != nil {
-			return Project{}, err
-		}
-		if f, ferr := frozen(ctx, q, org, up); ferr != nil || f {
-			return Project{}, errors.Join(ferr, frozenErr(f))
-		}
-	}
-	st, err := s.settings(ctx, q, org)
+	depth, err := s.depthBelow(ctx, q, org, up)
 	if err != nil {
 		return Project{}, err
-	}
-	depth := int(up.Depth) + 1
-	if depth > s.maxDepth(st) {
-		return Project{}, fmt.Errorf("%w: %d levels, the Organization allows %d", ErrDepth, depth, s.maxDepth(st))
 	}
 	path := childPath(string(up.Path), name)
 	if len(path) > maxPathBytes {
@@ -344,7 +331,7 @@ func (s *Service) Create(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if err != nil {
 		return Project{}, err
 	}
-	if err = s.take(ctx, q, org, []byte(path)); err != nil {
+	if err = take(ctx, q, org, []byte(path)); err != nil {
 		return Project{}, err
 	}
 	r := row{ID: id, Name: name, Path: []byte(path), Ancestors: append(slices.Clone(up.Ancestors), id), Depth: clamp16(depth),
@@ -367,9 +354,49 @@ func (s *Service) Create(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	return project(r, false), s.record(ctx, tx, scope, KindProjectCreated, projectRef(id), facts)
 }
 
+// hasRoom refuses a new Project when the Organization already has the most Projects it may.
+func (s *Service) hasRoom(ctx context.Context, q *projectsdb.Queries, org uuid.UUID) error {
+	n, err := q.CountProjects(ctx, projectsdb.CountProjectsParams{OrgID: org, Bound: clamp32(s.lim.ProjectLimit)})
+	if err != nil {
+		return err
+	}
+	if n >= int64(s.lim.ProjectLimit) {
+		return fmt.Errorf("%w: the Organization has %d Projects, the most it may", ErrLimit, s.lim.ProjectLimit)
+	}
+	return nil
+}
+
+// openParent reads the Project a new Project goes below, which must not be frozen. The zero id is the top, which is the zero row.
+func openParent(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, parent uuid.UUID) (row, error) {
+	if parent == uuid.Nil {
+		return row{}, nil
+	}
+	up, err := get(ctx, q, scope, parent)
+	if err != nil {
+		return row{}, err
+	}
+	if f, ferr := frozen(ctx, q, scope.Organization().ID(), up); ferr != nil || f {
+		return row{}, errors.Join(ferr, frozenErr(f))
+	}
+	return up, nil
+}
+
+// depthBelow is the depth of a new Project below up, refused when it is deeper than the Organization allows.
+func (s *Service) depthBelow(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, up row) (int, error) {
+	st, err := s.settings(ctx, q, org)
+	if err != nil {
+		return 0, err
+	}
+	depth := int(up.Depth) + 1
+	if depth > s.maxDepth(st) {
+		return 0, fmt.Errorf("%w: %d levels, the Organization allows %d", ErrDepth, depth, s.maxDepth(st))
+	}
+	return depth, nil
+}
+
 // take readies a path for a Project that takes it: the path must be no other Project's, and the aliases of it and of every path
 // below it are removed.
-func (s *Service) take(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, path []byte) error {
+func take(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, path []byte) error {
 	_, err := q.GetProjectByPath(ctx, projectsdb.GetProjectByPathParams{OrgID: org, Path: path})
 	if err == nil {
 		return ErrTaken
@@ -408,18 +435,9 @@ func (s *Service) Update(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		return Project{}, err
 	}
 	org := scope.Organization().ID()
-	r, err := lock(ctx, q, org, id)
+	r, arch, err := lockChecked(ctx, q, org, id, check)
 	if err != nil {
 		return Project{}, err
-	}
-	arch, err := archivedAmong(ctx, q, org, above(r))
-	if err != nil {
-		return Project{}, err
-	}
-	if check != nil {
-		if err = check(project(r, len(arch) > 0)); err != nil {
-			return Project{}, err
-		}
 	}
 	if c.Archived != nil && !*c.Archived {
 		if r, err = s.restore(ctx, tx, q, scope, r, len(arch) > 0); err != nil {
@@ -427,10 +445,7 @@ func (s *Service) Update(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		}
 	}
 	if c.Name != nil || c.Parent != nil {
-		if r, err = s.place(ctx, tx, q, scope, r, len(arch) > 0, c); err != nil {
-			return Project{}, err
-		}
-		if arch, err = archivedAmong(ctx, q, org, above(r)); err != nil {
+		if r, arch, err = s.replace(ctx, tx, q, scope, r, arch, c); err != nil {
 			return Project{}, err
 		}
 	}
@@ -440,6 +455,34 @@ func (s *Service) Update(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		}
 	}
 	return project(r, len(arch) > 0), nil
+}
+
+// lockChecked locks a Project and reads the archived Projects above it, then gives check, when not nil, the Project as it is.
+func lockChecked(ctx context.Context, q *projectsdb.Queries, org, id uuid.UUID, check func(Project) error) (row, map[uuid.UUID]bool, error) {
+	r, err := lock(ctx, q, org, id)
+	if err != nil {
+		return row{}, nil, err
+	}
+	arch, err := archivedAmong(ctx, q, org, above(r))
+	if err != nil {
+		return row{}, nil, err
+	}
+	if check != nil {
+		if err = check(project(r, len(arch) > 0)); err != nil {
+			return row{}, nil, err
+		}
+	}
+	return r, arch, nil
+}
+
+// replace places a Project under its new name or parent, then reads again the archived Projects above it.
+func (s *Service) replace(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queries, scope tenancy.Scope, r row, arch map[uuid.UUID]bool, c Change) (row, map[uuid.UUID]bool, error) {
+	r, err := s.place(ctx, tx, q, scope, r, len(arch) > 0, c)
+	if err != nil {
+		return row{}, nil, err
+	}
+	arch, err = archivedAmong(ctx, q, scope.Organization().ID(), above(r))
+	return r, arch, err
 }
 
 // restore makes an archived Project active again. A Project that is not archived itself is left as it is, unless one above it is
@@ -480,17 +523,7 @@ func (s *Service) setState(ctx context.Context, tx tenancy.Tx, q *projectsdb.Que
 // place gives a Project a new name or parent, with everything below it, and keeps its old path as an alias.
 func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queries, scope tenancy.Scope, r row, frozenAbove bool, c Change) (row, error) {
 	org := scope.Organization().ID()
-	name, parent := r.Name, uuid.Nil
-	if r.ParentID != nil {
-		parent = *r.ParentID
-	}
-	from := parent
-	if c.Name != nil {
-		name = *c.Name
-	}
-	if c.Parent != nil {
-		parent = *c.Parent
-	}
+	name, parent, from := wanted(r, c)
 	if name == r.Name && parent == from {
 		return r, nil
 	}
@@ -500,41 +533,25 @@ func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Querie
 	if r.IsDefault && parent != uuid.Nil {
 		return row{}, ErrDefault
 	}
-	var up row
-	if parent != uuid.Nil {
-		var err error
-		if up, err = get(ctx, q, scope, parent); err != nil {
-			return row{}, err
-		}
-		if slices.Contains(up.Ancestors, r.ID) {
-			return row{}, ErrCycle
-		}
-		if f, ferr := frozen(ctx, q, org, up); ferr != nil || f {
-			return row{}, errors.Join(ferr, frozenErr(f))
-		}
-	}
-	lo, hi := below(r.Path)
-	size, err := q.SubtreeSize(ctx, projectsdb.SubtreeSizeParams{OrgID: org, FromPath: lo, ToPath: hi, Bound: clamp32(s.lim.SubtreeLimit)})
+	up, err := newParent(ctx, q, scope, r, parent)
 	if err != nil {
 		return row{}, err
 	}
-	if size.Projects+1 > int64(s.lim.SubtreeLimit) {
-		return row{}, fmt.Errorf("%w: a move rewrites at most %d Projects", ErrLimit, s.lim.SubtreeLimit)
+	lo, hi := below(r.Path)
+	size, err := s.measure(ctx, q, org, lo, hi)
+	if err != nil {
+		return row{}, err
 	}
 	depth := int(up.Depth) + 1
 	change := depth - int(r.Depth)
-	st, err := s.settings(ctx, q, org)
-	if err != nil {
+	if err = s.movable(ctx, q, org, r, size, change); err != nil {
 		return row{}, err
-	}
-	if deepest := max(int(r.Depth), int(size.Deepest)) + change; change > 0 && deepest > s.maxDepth(st) {
-		return row{}, fmt.Errorf("%w: the move makes %d levels, the Organization allows %d", ErrDepth, deepest, s.maxDepth(st))
 	}
 	path := childPath(string(up.Path), name)
 	if longest := len(path) + max(0, int(size.Longest)-len(r.Path)); longest > maxPathBytes {
 		return row{}, ErrName
 	}
-	if err = s.take(ctx, q, org, []byte(path)); err != nil {
+	if err = take(ctx, q, org, []byte(path)); err != nil {
 		return row{}, err
 	}
 	old := r
@@ -543,38 +560,108 @@ func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Querie
 	if parent != uuid.Nil {
 		r.ParentID = &parent
 	}
-	n, err := q.UpdateProjectPlace(ctx, projectsdb.UpdateProjectPlaceParams{ParentID: r.ParentID, Name: name, Path: r.Path, Ancestors: r.Ancestors, Depth: r.Depth, Now: r.UpdatedAt, OrgID: org, ID: r.ID, Version: old.Version})
-	if tenancy.IsDuplicate(err) {
-		return row{}, ErrTaken
-	}
-	if err != nil {
+	if err = s.rewrite(ctx, q, org, old, r, up.Ancestors, change, size.Projects > 0, [2][]byte{lo, hi}); err != nil {
 		return row{}, err
-	}
-	if n == 0 {
-		return row{}, ErrVersion
-	}
-	if size.Projects > 0 {
-		if err = moveBelow(ctx, q, org, old, r, up.Ancestors, change, lo, hi, s.lim.SubtreeLimit); err != nil {
-			return row{}, err
-		}
 	}
 	dropped, err := s.alias(ctx, q, org, old.Path, r.ID)
 	if err != nil {
 		return row{}, err
 	}
-	facts := map[string]any{"name": name, "from_name": old.Name, "aliases_dropped": int64(dropped)}
-	kind := KindProjectRenamed
-	if parent != from {
-		kind = KindProjectMoved
-		facts["moved_below"] = size.Projects
-		if parent != uuid.Nil {
-			facts["parent_id"] = parent
-		}
-		if from != uuid.Nil {
-			facts["from_parent_id"] = from
-		}
-	}
+	kind, facts := moveFacts(old, name, parent, from, size.Projects, dropped)
 	return r, s.record(ctx, tx, scope, kind, projectRef(r.ID), facts)
+}
+
+// wanted is the name and parent a change gives a Project, and the parent it has now (the zero id: none).
+func wanted(r row, c Change) (name string, parent, from uuid.UUID) {
+	name = r.Name
+	if r.ParentID != nil {
+		parent = *r.ParentID
+	}
+	from = parent
+	if c.Name != nil {
+		name = *c.Name
+	}
+	if c.Parent != nil {
+		parent = *c.Parent
+	}
+	return name, parent, from
+}
+
+// measure reads how many Projects lie below a path, how deep and how long, and refuses a move of more than the limit.
+func (s *Service) measure(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, lo, hi []byte) (projectsdb.SubtreeSizeRow, error) {
+	size, err := q.SubtreeSize(ctx, projectsdb.SubtreeSizeParams{OrgID: org, FromPath: lo, ToPath: hi, Bound: clamp32(s.lim.SubtreeLimit)})
+	if err != nil {
+		return size, err
+	}
+	if size.Projects+1 > int64(s.lim.SubtreeLimit) {
+		return size, fmt.Errorf("%w: a move rewrites at most %d Projects", ErrLimit, s.lim.SubtreeLimit)
+	}
+	return size, nil
+}
+
+// moveFacts is the kind of entry a change of place is recorded as, with its facts: a rename, or a move when the parent changed.
+func moveFacts(old row, name string, parent, from uuid.UUID, below int64, dropped int) (entry.Kind, map[string]any) {
+	facts := map[string]any{"name": name, "from_name": old.Name, "aliases_dropped": int64(dropped)}
+	if parent == from {
+		return KindProjectRenamed, facts
+	}
+	facts["moved_below"] = below
+	if parent != uuid.Nil {
+		facts["parent_id"] = parent
+	}
+	if from != uuid.Nil {
+		facts["from_parent_id"] = from
+	}
+	return KindProjectMoved, facts
+}
+
+// newParent reads the Project a moved Project goes below (the zero row at the top), which must not lie below the moved Project
+// and must not be frozen.
+func newParent(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, moved row, parent uuid.UUID) (row, error) {
+	if parent == uuid.Nil {
+		return row{}, nil
+	}
+	up, err := get(ctx, q, scope, parent)
+	if err != nil {
+		return row{}, err
+	}
+	if slices.Contains(up.Ancestors, moved.ID) {
+		return row{}, ErrCycle
+	}
+	if f, ferr := frozen(ctx, q, scope.Organization().ID(), up); ferr != nil || f {
+		return row{}, errors.Join(ferr, frozenErr(f))
+	}
+	return up, nil
+}
+
+// movable refuses a move that makes the Projects deeper than the Organization allows. change is how many levels the move adds.
+func (s *Service) movable(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, r row, size projectsdb.SubtreeSizeRow, change int) error {
+	st, err := s.settings(ctx, q, org)
+	if err != nil {
+		return err
+	}
+	if deepest := max(int(r.Depth), int(size.Deepest)) + change; change > 0 && deepest > s.maxDepth(st) {
+		return fmt.Errorf("%w: the move makes %d levels, the Organization allows %d", ErrDepth, deepest, s.maxDepth(st))
+	}
+	return nil
+}
+
+// rewrite writes the new place of a moved Project, by the version it was read at, and, when Projects lie below it, theirs.
+func (s *Service) rewrite(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, old, r row, up []uuid.UUID, change int, hasBelow bool, span [2][]byte) error {
+	n, err := q.UpdateProjectPlace(ctx, projectsdb.UpdateProjectPlaceParams{ParentID: r.ParentID, Name: r.Name, Path: r.Path, Ancestors: r.Ancestors, Depth: r.Depth, Now: r.UpdatedAt, OrgID: org, ID: r.ID, Version: old.Version})
+	if tenancy.IsDuplicate(err) {
+		return ErrTaken
+	}
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrVersion
+	}
+	if hasBelow {
+		return moveBelow(ctx, q, org, old, r, up, change, span[0], span[1], s.lim.SubtreeLimit)
+	}
+	return nil
 }
 
 // alias keeps an old path of a Project, and drops the oldest aliases past the limit. It returns how many it dropped.
@@ -603,18 +690,9 @@ func (s *Service) Delete(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		return 0, err
 	}
 	org := scope.Organization().ID()
-	r, err := lock(ctx, q, org, id)
+	r, arch, err := lockChecked(ctx, q, org, id, check)
 	if err != nil {
 		return 0, err
-	}
-	arch, err := archivedAmong(ctx, q, org, above(r))
-	if err != nil {
-		return 0, err
-	}
-	if check != nil {
-		if err = check(project(r, len(arch) > 0)); err != nil {
-			return 0, err
-		}
 	}
 	switch {
 	case r.IsDefault:
@@ -622,26 +700,9 @@ func (s *Service) Delete(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	case len(arch) > 0:
 		return 0, ErrArchived
 	}
-	ids := []uuid.UUID{r.ID}
-	if recursive {
-		lo, hi := below(r.Path)
-		sub, serr := q.SubtreeIDs(ctx, projectsdb.SubtreeIDsParams{OrgID: org, FromPath: lo, ToPath: hi, RowLimit: clamp32(s.lim.SubtreeLimit)})
-		if serr != nil {
-			return 0, serr
-		}
-		if len(sub)+1 > s.lim.SubtreeLimit {
-			return 0, fmt.Errorf("%w: a deletion removes at most %d Projects", ErrLimit, s.lim.SubtreeLimit)
-		}
-		ids = ids[:0]
-		for _, p := range sub {
-			ids = append(ids, p.ID)
-		}
-		ids = append(ids, r.ID)
-	} else {
-		child, cerr := q.AnyChildOf(ctx, projectsdb.AnyChildOfParams{OrgID: org, ParentID: &r.ID})
-		if cerr != nil || child {
-			return 0, errors.Join(cerr, notEmpty(child))
-		}
+	ids, err := s.doomed(ctx, q, org, r, recursive)
+	if err != nil {
+		return 0, err
 	}
 	held, err := q.AnyResourceIn(ctx, projectsdb.AnyResourceInParams{OrgID: org, ProjectIds: ids})
 	if err != nil || held {
@@ -660,6 +721,31 @@ func (s *Service) Delete(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		}
 	}
 	return len(ids), nil
+}
+
+// doomed lists the Projects a deletion of r removes, deepest first: r alone, or with recursive everything below it, which must be
+// no more than the limit. Without recursive, a Project that has a child is not deleted.
+func (s *Service) doomed(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, r row, recursive bool) ([]uuid.UUID, error) {
+	if !recursive {
+		child, err := q.AnyChildOf(ctx, projectsdb.AnyChildOfParams{OrgID: org, ParentID: &r.ID})
+		if err != nil || child {
+			return nil, errors.Join(err, notEmpty(child))
+		}
+		return []uuid.UUID{r.ID}, nil
+	}
+	lo, hi := below(r.Path)
+	sub, err := q.SubtreeIDs(ctx, projectsdb.SubtreeIDsParams{OrgID: org, FromPath: lo, ToPath: hi, RowLimit: clamp32(s.lim.SubtreeLimit)})
+	if err != nil {
+		return nil, err
+	}
+	if len(sub)+1 > s.lim.SubtreeLimit {
+		return nil, fmt.Errorf("%w: a deletion removes at most %d Projects", ErrLimit, s.lim.SubtreeLimit)
+	}
+	ids := make([]uuid.UUID, 0, len(sub)+1)
+	for _, p := range sub {
+		ids = append(ids, p.ID)
+	}
+	return append(ids, r.ID), nil
 }
 
 // notEmpty is ErrNotEmpty when held.

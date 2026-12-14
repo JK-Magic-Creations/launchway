@@ -253,7 +253,7 @@ func (s *Service) Remove(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 }
 
 // Resource returns a resource of the Organization by its module's id.
-func (s *Service) Resource(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID) (Resource, error) {
+func (*Service) Resource(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID) (Resource, error) {
 	r, err := projectsdb.New(tx).GetResource(ctx, projectsdb.GetResourceParams{OrgID: scope.Organization().ID(), ID: id})
 	if tenancy.IsNoRows(err) {
 		return Resource{}, ErrNotFound

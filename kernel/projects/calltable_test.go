@@ -885,7 +885,7 @@ func collectprojectsdbSubtreeSizeParams(dst *[]string, v projectsdb.SubtreeSizeP
 	call.Bytes(dst, v.ToPath)
 }
 
-func collectprojectsdbSubtreeSizeRow(dst *[]string, v projectsdb.SubtreeSizeRow) {
+func collectprojectsdbSubtreeSizeRow(_ *[]string, _ projectsdb.SubtreeSizeRow) {
 }
 
 func collectprojectsdbUpdateProjectPlaceParams(dst *[]string, v projectsdb.UpdateProjectPlaceParams) {

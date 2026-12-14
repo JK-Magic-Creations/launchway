@@ -106,6 +106,47 @@ func (w *world) update(scope tenancy.Scope, id uuid.UUID, c projects.Change) (pr
 	return p, err
 }
 
+// found resolves a path of the first Organization and fails the test when it does not lead to a Project.
+func (w *world) found(path string) projects.Project {
+	w.t.Helper()
+	p, err := w.resolve(w.a, path)
+	if err != nil {
+		w.t.Fatalf("resolve %s: %v", path, err)
+	}
+	return p
+}
+
+// leadsTo reports, as what, when a path of the first Organization does not lead to the Project want, and returns what it leads to.
+func (w *world) leadsTo(what, path string, want uuid.UUID) projects.Project {
+	w.t.Helper()
+	got, err := w.resolve(w.a, path)
+	if err != nil || got.ID != want {
+		w.t.Errorf("%s: %+v %v", what, got, err)
+	}
+	return got
+}
+
+// rename gives a Project of the first Organization a new name and fails the test when it cannot.
+func (w *world) rename(id uuid.UUID, name string) projects.Project {
+	w.t.Helper()
+	p, err := w.update(w.a, id, projects.Change{Name: ptr(name)})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return p
+}
+
+// countOf is how many of the entries are of a kind.
+func countOf(entries []entry.Row, kind entry.Kind) int {
+	n := 0
+	for _, e := range entries {
+		if e.Kind == kind {
+			n++
+		}
+	}
+	return n
+}
+
 func (w *world) remove(scope tenancy.Scope, id uuid.UUID, recursive bool) (int, error) {
 	var n int
 	err := w.in(scope, func(ctx context.Context, tx tenancy.Tx) (err error) {
@@ -141,27 +182,7 @@ func TestEveryOrganizationHasADefaultProjectBeforeAnyWrite(t *testing.T) {
 	if id == projects.DefaultID(w.b.Organization().ID()) {
 		t.Fatal("two Organizations share the id of their default Project")
 	}
-	w.must(w.a, func(ctx context.Context, tx tenancy.Tx) error {
-		p, err := w.svc.Get(ctx, tx, w.a, id)
-		if err != nil {
-			return err
-		}
-		if !p.Default || p.Path != projects.DefaultName || p.Depth != 1 || p.Version != 1 || p.State != projects.StateActive {
-			t.Errorf("the default Project before any write: %+v", p)
-		}
-		top, err := w.svc.Children(ctx, tx, w.a, uuid.Nil, "", 10)
-		if err != nil {
-			return err
-		}
-		if len(top) != 1 || top[0].ID != id {
-			t.Errorf("the top of a new Organization: %+v", top)
-		}
-		r, err := w.svc.Resolve(ctx, tx, w.a, projects.DefaultName)
-		if err != nil || r.ID != id {
-			t.Errorf("resolve default: %+v %v", r, err)
-		}
-		return nil
-	})
+	w.must(w.a, func(ctx context.Context, tx tenancy.Tx) error { return readTheUnmadeDefault(ctx, tx, w, id) })
 	if len(w.mem.Entries()) != 0 {
 		t.Errorf("reading wrote entries: %v", w.kinds())
 	}
@@ -177,6 +198,29 @@ func TestEveryOrganizationHasADefaultProjectBeforeAnyWrite(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// readTheUnmadeDefault reads the default Project of the first Organization three ways, before any write has made it.
+func readTheUnmadeDefault(ctx context.Context, tx tenancy.Tx, w *world, id uuid.UUID) error {
+	p, err := w.svc.Get(ctx, tx, w.a, id)
+	if err != nil {
+		return err
+	}
+	if !p.Default || p.Path != projects.DefaultName || p.Depth != 1 || p.Version != 1 || p.State != projects.StateActive {
+		w.t.Errorf("the default Project before any write: %+v", p)
+	}
+	top, err := w.svc.Children(ctx, tx, w.a, uuid.Nil, "", 10)
+	if err != nil {
+		return err
+	}
+	if len(top) != 1 || top[0].ID != id {
+		w.t.Errorf("the top of a new Organization: %+v", top)
+	}
+	r, err := w.svc.Resolve(ctx, tx, w.a, projects.DefaultName)
+	if err != nil || r.ID != id {
+		w.t.Errorf("resolve default: %+v %v", r, err)
+	}
+	return nil
 }
 
 func TestAProjectIsMadeAtTheTopOrBelowAnother(t *testing.T) {
@@ -198,8 +242,8 @@ func TestAProjectIsMadeAtTheTopOrBelowAnother(t *testing.T) {
 		t.Errorf("another Organization resolved the path: %v", err)
 	}
 	if err = w.in(w.b, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := w.svc.Create(ctx, tx, w.b, top.ID, "mine")
-		return err
+		_, cerr := w.svc.Create(ctx, tx, w.b, top.ID, "mine")
+		return cerr
 	}); !errors.Is(err, projects.ErrNotFound) {
 		t.Errorf("a Project of another Organization was a parent: %v", err)
 	}
@@ -300,51 +344,34 @@ func TestARenameKeepsTheOldPathUntilAnotherProjectTakesIt(t *testing.T) {
 	w := newWorld(t)
 	p := w.create(w.a, uuid.Nil, "platform")
 	api := w.create(w.a, p.ID, "api")
-	core, err := w.update(w.a, p.ID, projects.Change{Name: ptr("core")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	core := w.rename(p.ID, "core")
 	if core.Path != "core" || core.Version != 2 {
 		t.Fatalf("renamed: %+v", core)
 	}
 	for path, want := range map[string]uuid.UUID{"platform": p.ID, "core": p.ID, "platform/api": api.ID, "core/api": api.ID} {
-		got, rerr := w.resolve(w.a, path)
-		if rerr != nil || got.ID != want {
-			t.Errorf("resolve %s: %+v %v", path, got, rerr)
-		}
+		w.leadsTo("resolve "+path, path, want)
 	}
-	got, _ := w.resolve(w.a, "platform/api")
-	if got.Path != "core/api" {
+	if got := w.found("platform/api"); got.Path != "core/api" {
 		t.Errorf("an old path resolves to the Project as it is now: %+v", got)
 	}
 	// Renamed again: both old paths lead to it.
-	if _, err = w.update(w.a, p.ID, projects.Change{Name: ptr("base")}); err != nil {
-		t.Fatal(err)
-	}
+	w.rename(p.ID, "base")
 	for _, path := range []string{"platform/api", "core/api", "base/api"} {
-		if got, rerr := w.resolve(w.a, path); rerr != nil || got.ID != api.ID {
-			t.Errorf("resolve %s after two renames: %+v %v", path, got, rerr)
-		}
+		w.leadsTo("resolve "+path+" after two renames", path, api.ID)
 	}
 	// Another Project takes the old path: the path is its from then on, and what was below the old path is not found.
 	taken := w.create(w.a, uuid.Nil, "platform")
-	if got, rerr := w.resolve(w.a, "platform"); rerr != nil || got.ID != taken.ID {
-		t.Errorf("the path once taken: %+v %v", got, rerr)
+	w.leadsTo("the path once taken", "platform", taken.ID)
+	if _, err := w.resolve(w.a, "platform/api"); !errors.Is(err, projects.ErrNotFound) {
+		t.Errorf("below a path another Project took: %v", err)
 	}
-	if _, rerr := w.resolve(w.a, "platform/api"); !errors.Is(rerr, projects.ErrNotFound) {
-		t.Errorf("below a path another Project took: %v", rerr)
-	}
-	if got, rerr := w.resolve(w.a, "core/api"); rerr != nil || got.ID != api.ID {
-		t.Errorf("the other old path still leads: %+v %v", got, rerr)
-	}
+	w.leadsTo("the other old path still leads", "core/api", api.ID)
 	// Renaming back takes the path from the alias.
-	if _, err = w.update(w.a, p.ID, projects.Change{Name: ptr("core")}); err != nil {
-		t.Fatal(err)
+	w.rename(p.ID, "core")
+	if got := w.leadsTo("renamed back", "core", p.ID); got.Path != "core" {
+		t.Errorf("renamed back: %+v", got)
 	}
-	if got, rerr := w.resolve(w.a, "core"); rerr != nil || got.ID != p.ID || got.Path != "core" {
-		t.Errorf("renamed back: %+v %v", got, rerr)
-	}
-	if _, err = w.update(w.a, p.ID, projects.Change{Name: ptr("platform")}); !errors.Is(err, projects.ErrTaken) {
+	if _, err := w.update(w.a, p.ID, projects.Change{Name: ptr("platform")}); !errors.Is(err, projects.ErrTaken) {
 		t.Errorf("a rename to a path another Project has: %v", err)
 	}
 }
@@ -367,40 +394,37 @@ func TestAMoveCarriesEverythingBelowAndKeepsTheOldPath(t *testing.T) {
 	if moved.Path != "x/b" || moved.Depth != 2 || !slices.Equal(moved.Ancestors, []uuid.UUID{x.ID, b.ID}) {
 		t.Fatalf("moved: %+v", moved)
 	}
-	w.must(w.a, func(ctx context.Context, tx tenancy.Tx) error {
-		got, gerr := w.svc.Get(ctx, tx, w.a, d.ID)
-		if gerr != nil || got.Path != "x/b/c/d" || got.Depth != 4 || !slices.Equal(got.Ancestors, []uuid.UUID{x.ID, b.ID, c.ID, d.ID}) {
-			t.Errorf("below the moved Project: %+v %v", got, gerr)
-		}
-		r, rerr := w.svc.Resource(ctx, tx, w.a, res)
-		if rerr != nil || r.Project != c.ID {
-			t.Errorf("a resource below the moved Project: %+v %v", r, rerr)
-		}
-		return nil
-	})
-	if got, rerr := w.resolve(w.a, "a/b/c/d"); rerr != nil || got.ID != d.ID {
-		t.Errorf("the old path below a move: %+v %v", got, rerr)
-	}
+	w.assertBelowTheMove(b, c, d, x, res)
+	w.leadsTo("the old path below a move", "a/b/c/d", d.ID)
 	// To the top, and with a new name at once.
 	top, err := w.update(w.a, c.ID, projects.Change{Parent: ptr(uuid.Nil), Name: ptr("c2")})
 	if err != nil || top.Path != "c2" || top.Parent != uuid.Nil || top.Depth != 1 {
 		t.Fatalf("moved to the top: %+v %v", top, err)
 	}
-	if got, rerr := w.resolve(w.a, "x/b/c/d"); rerr != nil || got.Path != "c2/d" {
-		t.Errorf("the path before the second move: %+v %v", got, rerr)
-	}
-	if got, rerr := w.resolve(w.a, "a/b/c/d"); rerr != nil || got.Path != "c2/d" {
-		t.Errorf("the path before both moves: %+v %v", got, rerr)
-	}
-	entries := 0
-	for _, e := range w.mem.Entries() {
-		if e.Kind == projects.KindProjectMoved {
-			entries++
+	for _, old := range []string{"x/b/c/d", "a/b/c/d"} {
+		if got := w.leadsTo("the path before the moves", old, d.ID); got.Path != "c2/d" {
+			t.Errorf("the path %s after both moves: %+v", old, got)
 		}
 	}
-	if entries != 2 {
-		t.Errorf("one entry a move, whatever it carries: %d", entries)
+	if n := countOf(w.mem.Entries(), projects.KindProjectMoved); n != 2 {
+		t.Errorf("one entry a move, whatever it carries: %d", n)
 	}
+}
+
+// assertBelowTheMove reads what lies below b after it moved below x: d, below c, with its path and ancestors, and the resource in c.
+func (w *world) assertBelowTheMove(b, c, d, x projects.Project, res uuid.UUID) {
+	w.t.Helper()
+	w.must(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+		got, gerr := w.svc.Get(ctx, tx, w.a, d.ID)
+		if gerr != nil || got.Path != "x/b/c/d" || got.Depth != 4 || !slices.Equal(got.Ancestors, []uuid.UUID{x.ID, b.ID, c.ID, d.ID}) {
+			w.t.Errorf("below the moved Project: %+v %v", got, gerr)
+		}
+		r, rerr := w.svc.Resource(ctx, tx, w.a, res)
+		if rerr != nil || r.Project != c.ID {
+			w.t.Errorf("a resource below the moved Project: %+v %v", r, rerr)
+		}
+		return nil
+	})
 }
 
 func TestAProjectCannotBeMovedBelowItself(t *testing.T) {
@@ -431,32 +455,32 @@ func TestAnArchivedProjectIsFrozenWithEverythingBelow(t *testing.T) {
 	if err != nil || arch.State != projects.StateArchived || !arch.Frozen {
 		t.Fatalf("archived: %+v %v", arch, err)
 	}
-	got, _ := w.resolve(w.a, "a/b")
+	got := w.found("a/b")
 	if got.State != projects.StateActive || !got.Frozen {
 		t.Errorf("below an archived Project: %+v", got)
 	}
 	refusals := map[string]func() error{
-		"a rename":    func() error { _, err := w.update(w.a, b.ID, projects.Change{Name: ptr("c")}); return err },
-		"a move in":   func() error { _, err := w.update(w.a, x.ID, projects.Change{Parent: ptr(b.ID)}); return err },
-		"a move out":  func() error { _, err := w.update(w.a, b.ID, projects.Change{Parent: ptr(x.ID)}); return err },
+		"a rename":    func() error { _, uerr := w.update(w.a, b.ID, projects.Change{Name: ptr("c")}); return uerr },
+		"a move in":   func() error { _, uerr := w.update(w.a, x.ID, projects.Change{Parent: ptr(b.ID)}); return uerr },
+		"a move out":  func() error { _, uerr := w.update(w.a, b.ID, projects.Change{Parent: ptr(x.ID)}); return uerr },
 		"a placement": func() error { return w.place(w.a, pingModule, thing, uuid.New(), b.ID, projects.VisibilityPrivate) },
 		"a new child": func() error {
 			return w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
-				_, err := w.svc.Create(ctx, tx, w.a, b.ID, "c")
-				return err
+				_, cerr := w.svc.Create(ctx, tx, w.a, b.ID, "c")
+				return cerr
 			})
 		},
 		"a resource moved in": func() error {
 			return w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
-				_, err := w.svc.MoveResource(ctx, tx, w.a, pingModule, thing, res, x.ID)
-				return err
+				_, merr := w.svc.MoveResource(ctx, tx, w.a, pingModule, thing, res, x.ID)
+				return merr
 			})
 		},
-		"a nested archive": func() error { _, err := w.update(w.a, b.ID, projects.Change{Archived: ptr(true)}); return err },
+		"a nested archive": func() error { _, uerr := w.update(w.a, b.ID, projects.Change{Archived: ptr(true)}); return uerr },
 	}
 	for name, fn := range refusals {
-		if err := fn(); !errors.Is(err, projects.ErrArchived) {
-			t.Errorf("%s in an archived Project: %v", name, err)
+		if rerr := fn(); !errors.Is(rerr, projects.ErrArchived) {
+			t.Errorf("%s in an archived Project: %v", name, rerr)
 		}
 	}
 	// A module can still take its resource away; restoring unfreezes.
@@ -556,6 +580,9 @@ func TestAProjectIsDeletedOnlyWhenItHoldsNothing(t *testing.T) {
 	}
 }
 
+// listing reads one list of Projects of the first Organization.
+type listing func(ctx context.Context, tx tenancy.Tx) ([]projects.Project, error)
+
 func TestProjectsAreListedAndSearchedByPath(t *testing.T) {
 	w := newWorld(t)
 	plat := w.create(w.a, uuid.Nil, "platform")
@@ -565,68 +592,56 @@ func TestProjectsAreListedAndSearchedByPath(t *testing.T) {
 	w.create(w.a, uuid.Nil, "plans")
 	w.create(w.a, uuid.Nil, "zeta")
 	w.create(w.b, uuid.Nil, "platypus")
-	names := func(ps []projects.Project) string {
-		var out []string
-		for _, p := range ps {
-			out = append(out, p.Path)
+	children := func(parent uuid.UUID, after string, limit int) listing {
+		return func(ctx context.Context, tx tenancy.Tx) ([]projects.Project, error) {
+			return w.svc.Children(ctx, tx, w.a, parent, after, limit)
 		}
-		return strings.Join(out, " ")
+	}
+	search := func(prefix, after string) listing {
+		return func(ctx context.Context, tx tenancy.Tx) ([]projects.Project, error) {
+			return w.svc.Search(ctx, tx, w.a, prefix, after, 10)
+		}
+	}
+	below := func(ctx context.Context, tx tenancy.Tx) ([]projects.Project, error) {
+		return w.svc.Below(ctx, tx, w.a, plat.ID, "", 10)
+	}
+	cases := []struct {
+		what string
+		list listing
+		want string
+	}{
+		{"top", children(uuid.Nil, "", 10), "default plans platform zeta"},
+		{"top after plans", children(uuid.Nil, "plans", 2), "platform zeta"},
+		{"children", children(plat.ID, "", 10), "platform/api platform/docs platform/web"},
+		{"prefix pla", search("pla", ""), "plans platform platform/api platform/docs platform/web"},
+		{"prefix platform/ after api", search("platform/", "platform/api"), "platform/docs platform/web"},
+		{"below", below, "platform/api platform/docs platform/web"},
+		{"the default Project before it is made is found", search("def", ""), "default"},
 	}
 	w.must(w.a, func(ctx context.Context, tx tenancy.Tx) error {
-		top, err := w.svc.Children(ctx, tx, w.a, uuid.Nil, "", 10)
-		if err != nil {
-			return err
+		for _, c := range cases {
+			got, err := c.list(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if paths := pathsOf(got); paths != c.want {
+				t.Errorf("%s: %s", c.what, paths)
+			}
 		}
-		if got := names(top); got != "default plans platform zeta" {
-			t.Errorf("top: %s", got)
-		}
-		page, err := w.svc.Children(ctx, tx, w.a, uuid.Nil, "plans", 2)
-		if err != nil {
-			return err
-		}
-		if got := names(page); got != "platform zeta" {
-			t.Errorf("top after plans: %s", got)
-		}
-		kids, err := w.svc.Children(ctx, tx, w.a, plat.ID, "", 10)
-		if err != nil {
-			return err
-		}
-		if got := names(kids); got != "platform/api platform/docs platform/web" {
-			t.Errorf("children: %s", got)
-		}
-		found, err := w.svc.Search(ctx, tx, w.a, "pla", "", 10)
-		if err != nil {
-			return err
-		}
-		if got := names(found); got != "plans platform platform/api platform/docs platform/web" {
-			t.Errorf("prefix pla: %s", got)
-		}
-		found, err = w.svc.Search(ctx, tx, w.a, "platform/", "platform/api", 10)
-		if err != nil {
-			return err
-		}
-		if got := names(found); got != "platform/docs platform/web" {
-			t.Errorf("prefix platform/ after api: %s", got)
-		}
-		below, err := w.svc.Below(ctx, tx, w.a, plat.ID, "", 10)
-		if err != nil {
-			return err
-		}
-		if got := names(below); got != "platform/api platform/docs platform/web" {
-			t.Errorf("below: %s", got)
-		}
-		found, err = w.svc.Search(ctx, tx, w.a, "def", "", 10)
-		if err != nil {
-			return err
-		}
-		if got := names(found); got != "default" {
-			t.Errorf("the default Project before it is made is found: %s", got)
-		}
-		if _, err = w.svc.Search(ctx, tx, w.a, "Pla", "", 10); !errors.Is(err, projects.ErrName) {
+		if _, err := w.svc.Search(ctx, tx, w.a, "Pla", "", 10); !errors.Is(err, projects.ErrName) {
 			t.Errorf("a prefix outside the grammar: %v", err)
 		}
 		return nil
 	})
+}
+
+// pathsOf is the paths of Projects, in order, with a space between.
+func pathsOf(ps []projects.Project) string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, p.Path)
+	}
+	return strings.Join(out, " ")
 }
 
 func TestTheOrganizationsProjectsAreBounded(t *testing.T) {
@@ -679,60 +694,52 @@ func TestTheOldestAliasesGoPastTheLimit(t *testing.T) {
 	}
 }
 
+// placement is one placement of a resource, and the error it is to meet (nil: none).
+type placement struct {
+	what, module, kind, visibility string
+	scope                          tenancy.Scope
+	id, project                    uuid.UUID
+	want                           error
+}
+
+// expect makes a placement and reports it when it does not meet the error it is to meet.
+func (w *world) expect(c placement) {
+	w.t.Helper()
+	if err := w.place(c.scope, c.module, c.kind, c.id, c.project, c.visibility); !errors.Is(err, c.want) {
+		w.t.Errorf("%s: %v", c.what, err)
+	}
+}
+
 func TestAModulePlacesOnlyItsOwnKindsOfResource(t *testing.T) {
 	w := newWorld(t)
 	p := w.create(w.a, uuid.Nil, "p")
 	q := w.create(w.a, uuid.Nil, "q")
 	id := uuid.New()
-	if err := w.place(w.a, pingModule, "nothing", id, p.ID, projects.VisibilityPrivate); !errors.Is(err, projects.ErrKind) {
-		t.Errorf("an undeclared kind: %v", err)
-	}
-	if err := w.place(w.a, pingModule, other, id, p.ID, projects.VisibilityPrivate); !errors.Is(err, projects.ErrKind) {
-		t.Errorf("another module's kind: %v", err)
-	}
-	if err := w.place(w.a, pingModule, thing, id, p.ID, "everyone"); !errors.Is(err, projects.ErrVisibility) {
-		t.Errorf("a visibility that is none: %v", err)
-	}
-	if err := w.place(w.a, pingModule, thing, id, p.ID, projects.VisibilityPublic); !errors.Is(err, projects.ErrVisibility) {
-		t.Errorf("public where the Organization does not allow it: %v", err)
-	}
-	if err := w.place(w.a, pingModule, thing, id, uuid.New(), projects.VisibilityPrivate); !errors.Is(err, projects.ErrNotFound) {
-		t.Errorf("in no Project: %v", err)
+	private := projects.VisibilityPrivate
+	for _, c := range []placement{
+		{what: "an undeclared kind", module: pingModule, kind: "nothing", project: p.ID, visibility: private, want: projects.ErrKind},
+		{what: "another module's kind", module: pingModule, kind: other, project: p.ID, visibility: private, want: projects.ErrKind},
+		{what: "a visibility that is none", module: pingModule, kind: thing, project: p.ID, visibility: "everyone", want: projects.ErrVisibility},
+		{what: "public where the Organization does not allow it", module: pingModule, kind: thing, project: p.ID, visibility: projects.VisibilityPublic, want: projects.ErrVisibility},
+		{what: "in no Project", module: pingModule, kind: thing, project: uuid.New(), visibility: private, want: projects.ErrNotFound},
+	} {
+		c.scope, c.id = w.a, id
+		w.expect(c)
 	}
 	if err := w.place(w.a, pingModule, thing, id, p.ID, projects.VisibilityOrganization); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.place(w.a, pingModule, thing, id, q.ID, projects.VisibilityPrivate); !errors.Is(err, projects.ErrTaken) {
-		t.Errorf("placed twice: %v", err)
+	defaultOfB := projects.DefaultID(w.b.Organization().ID())
+	for _, c := range []placement{
+		{what: "placed twice", scope: w.a, id: id, project: q.ID, want: projects.ErrTaken},
+		{what: "in another Organization's Project", scope: w.b, id: uuid.New(), project: p.ID, want: projects.ErrNotFound},
+		// Into the default Project before it is made.
+		{what: "in the default Project", scope: w.b, id: uuid.New(), project: defaultOfB},
+	} {
+		c.module, c.kind, c.visibility = pingModule, thing, private
+		w.expect(c)
 	}
-	if err := w.place(w.b, pingModule, thing, uuid.New(), p.ID, projects.VisibilityPrivate); !errors.Is(err, projects.ErrNotFound) {
-		t.Errorf("in another Organization's Project: %v", err)
-	}
-	// Into the default Project before it is made.
-	if err := w.place(w.b, pingModule, thing, uuid.New(), projects.DefaultID(w.b.Organization().ID()), projects.VisibilityPrivate); err != nil {
-		t.Errorf("in the default Project: %v", err)
-	}
-	w.must(w.a, func(ctx context.Context, tx tenancy.Tx) error {
-		if _, err := w.svc.MoveResource(ctx, tx, w.a, otherModule, other, id, q.ID); !errors.Is(err, projects.ErrKind) {
-			t.Errorf("another module moved it: %v", err)
-		}
-		r, err := w.svc.MoveResource(ctx, tx, w.a, pingModule, thing, id, q.ID)
-		if err != nil || r.Project != q.ID {
-			t.Errorf("moved: %+v %v", r, err)
-		}
-		if _, err = w.svc.SetSettings(ctx, tx, w.a, projects.Settings{MaxDepth: projects.DefaultDepth, AllowPublic: true}, nil); err != nil {
-			return err
-		}
-		r, err = w.svc.SetVisibility(ctx, tx, w.a, pingModule, thing, id, projects.VisibilityPublic)
-		if err != nil || r.Visibility != projects.VisibilityPublic {
-			t.Errorf("made public: %+v %v", r, err)
-		}
-		list, err := w.svc.Resources(ctx, tx, w.a, q.ID, projects.FullKind(pingModule, thing), uuid.Nil, 10)
-		if err != nil || len(list) != 1 || list[0].ID != id {
-			t.Errorf("listed: %+v %v", list, err)
-		}
-		return nil
-	})
+	w.moveAndShare(id, q.ID)
 	if _, err := w.remove(w.a, q.ID, false); !errors.Is(err, projects.ErrNotEmpty) {
 		t.Errorf("a Project that holds a resource: %v", err)
 	}
@@ -741,11 +748,9 @@ func TestAModulePlacesOnlyItsOwnKindsOfResource(t *testing.T) {
 	}); !errors.Is(err, projects.ErrKind) {
 		t.Errorf("another module removed it: %v", err)
 	}
-	if err := w.in(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+	w.must(w.a, func(ctx context.Context, tx tenancy.Tx) error {
 		return w.svc.Remove(ctx, tx, w.a, pingModule, thing, id)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	want := []entry.Kind{projects.KindResourcePlaced, projects.KindResourceMoved, projects.KindVisibilityChanged, projects.KindResourceRemoved}
 	var got []entry.Kind
 	for _, k := range w.kinds() {
@@ -756,6 +761,32 @@ func TestAModulePlacesOnlyItsOwnKindsOfResource(t *testing.T) {
 	if !slices.Equal(got[len(got)-4:], want) {
 		t.Errorf("the entries of a resource: %v", got)
 	}
+}
+
+// moveAndShare moves a resource of the ping module into a Project, makes it public, and lists the Project's resources.
+func (w *world) moveAndShare(id, into uuid.UUID) {
+	w.t.Helper()
+	w.must(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+		if _, err := w.svc.MoveResource(ctx, tx, w.a, otherModule, other, id, into); !errors.Is(err, projects.ErrKind) {
+			w.t.Errorf("another module moved it: %v", err)
+		}
+		r, err := w.svc.MoveResource(ctx, tx, w.a, pingModule, thing, id, into)
+		if err != nil || r.Project != into {
+			w.t.Errorf("moved: %+v %v", r, err)
+		}
+		if _, err = w.svc.SetSettings(ctx, tx, w.a, projects.Settings{MaxDepth: projects.DefaultDepth, AllowPublic: true}, nil); err != nil {
+			return err
+		}
+		r, err = w.svc.SetVisibility(ctx, tx, w.a, pingModule, thing, id, projects.VisibilityPublic)
+		if err != nil || r.Visibility != projects.VisibilityPublic {
+			w.t.Errorf("made public: %+v %v", r, err)
+		}
+		list, err := w.svc.Resources(ctx, tx, w.a, into, projects.FullKind(pingModule, thing), uuid.Nil, 10)
+		if err != nil || len(list) != 1 || list[0].ID != id {
+			w.t.Errorf("listed: %+v %v", list, err)
+		}
+		return nil
+	})
 }
 
 func TestAChangeFromAnOldVersionIsRefused(t *testing.T) {
@@ -774,7 +805,7 @@ func TestAChangeFromAnOldVersionIsRefused(t *testing.T) {
 	if !errors.Is(err, stale) {
 		t.Errorf("the check of the version: %v", err)
 	}
-	if got, _ := w.resolve(w.a, "p"); got.Version != p.Version {
+	if got := w.found("p"); got.Version != p.Version {
 		t.Errorf("changed after a refused check: %+v", got)
 	}
 }

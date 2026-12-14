@@ -444,16 +444,13 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
-	jobReg := operate.NewRegistry()
-	if err = registerJobs(jobReg, cell, w.sweepInterval(), clk, log, rec, svc); err != nil {
-		return nil, err
-	}
-	if err = w.moreJobs(jobReg); err != nil {
-		return nil, err
-	}
-	places, err := projects.New(a.more.projects.config(projects.Config{Recorder: rec, Clock: clk, Kinds: set.ResourceKinds()}))
+	jobReg, err := jobRegistry(cell, clk, log, rec, svc, w)
 	if err != nil {
-		return nil, fmt.Errorf("the Projects part: %w", err)
+		return nil, err
+	}
+	places, err := projectsPart(a, rec, clk, set)
+	if err != nil {
+		return nil, err
 	}
 	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Clock: clk, Logger: log, Projects: places.Units()})
 	if err != nil {
@@ -478,6 +475,27 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	}
 	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, reg: reg, queue: queue, blob: svc, units: units, set: set,
 		started: started, access: ids, orgs: ops, stations: sp, places: places}, nil
+}
+
+// jobRegistry makes the registry of the jobs the queue runs: those of registerJobs and the more the wiring adds.
+func jobRegistry(cell *admin.Cell, clk clock.Clock, log *slog.Logger, rec *records.Recorder, svc *blob.Service, w wiring) (*operate.Registry, error) {
+	reg := operate.NewRegistry()
+	if err := registerJobs(reg, cell, w.sweepInterval(), clk, log, rec, svc); err != nil {
+		return nil, err
+	}
+	if err := w.moreJobs(reg); err != nil {
+		return nil, err
+	}
+	return reg, nil
+}
+
+// projectsPart builds the Projects part, which keeps the resources of the modules in Projects, with the kinds the modules declare.
+func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *module.Set) (*projects.Service, error) {
+	places, err := projects.New(a.more.projects.config(projects.Config{Recorder: rec, Clock: clk, Kinds: set.ResourceKinds()}))
+	if err != nil {
+		return nil, fmt.Errorf("the Projects part: %w", err)
+	}
+	return places, nil
 }
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue

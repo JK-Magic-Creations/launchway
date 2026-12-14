@@ -40,12 +40,35 @@ func uuidsLit(ids ...uuid.UUID) string {
 	return "ARRAY[" + strings.Join(parts, ", ") + "]::uuid[]"
 }
 
+// scaleData is what the statements of the measurement are run on: one Organization's Projects and resources.
+type scaleData struct {
+	org, top, one uuid.UUID
+	kind          string
+	children      []uuid.UUID
+	subtree       []uuid.UUID // the top Project and its children
+}
+
+// planCase is a statement of the part, the arguments it is run with, and the most rows it may read.
+type planCase struct {
+	name, query string
+	most        int64 // the most rows the statement may read
+	args        []string
+}
+
 // TestEveryStatementOfProjectsReadsByIndexWithAMillionResources fills one Organization with ten thousand Projects and a million
 // resources and holds every statement the part runs to its index: no table read from beginning to end, every scan of an index
 // bound by the Organization, and no more rows read than the answer needs. It then measures the part's reads and placements a
 // second. The test database is dropped when the test ends.
 func TestEveryStatementOfProjectsReadsByIndexWithAMillionResources(t *testing.T) {
 	w := newWorld(t, func(c *projects.Config) { c.ProjectLimit = 2 * scaleTops * scaleChildren })
+	d := fillScale(t, w)
+	holdToItsIndex(t, w, d.org, planCases(d))
+	measureTheReads(t, w, d)
+}
+
+// fillScale writes the trees, resources and old paths of the measurement, and makes the planner know them.
+func fillScale(t *testing.T, w *world) scaleData {
+	t.Helper()
 	kind := projects.FullKind(pingModule, thing)
 	org, noise := w.a.Organization().ID(), w.b.Organization().ID()
 	w.create(w.a, uuid.Nil, "made-first") // the default Project, made by the first structural write
@@ -75,17 +98,18 @@ func TestEveryStatementOfProjectsReadsByIndexWithAMillionResources(t *testing.T)
 		}
 		return err
 	})
-	orgArg := uuidLit(org)
-	from, to := bytesLit("t7/"), bytesLit("t70")
 	subtree := []uuid.UUID{top}
 	for n := 7 * scaleChildren; n < 8*scaleChildren; n++ {
 		subtree = append(subtree, projectsfix.IDOf(tree.Child, n))
 	}
-	cases := []struct {
-		name, query string
-		most        int64 // the most rows the statement may read
-		args        []string
-	}{
+	return scaleData{org: org, top: top, one: one, kind: kind, children: children, subtree: subtree}
+}
+
+// planCases are the statements the part runs, with arguments that make each read what it reads at most.
+func planCases(d scaleData) []planCase {
+	orgArg, top, children, subtree, one, kind := uuidLit(d.org), d.top, d.children, d.subtree, d.one, d.kind
+	from, to := bytesLit("t7/"), bytesLit("t70")
+	return []planCase{
 		{"read a Project", "getProject", 1, []string{orgArg, uuidLit(top)}},
 		{"lock a Project", "lockProject", 1, []string{orgArg, uuidLit(top)}},
 		{"read a Project by its path", "getProjectByPath", 1, []string{orgArg, bytesLit("t7/c3")}},
@@ -107,6 +131,11 @@ func TestEveryStatementOfProjectsReadsByIndexWithAMillionResources(t *testing.T)
 		{"drop the old paths below a path", "deleteAliasesIn", 2, []string{orgArg, from, to}},
 		{"move a subtree", "moveDescendants", 2 * 100, []string{uuidsLit(top), "2", "0", "now()", orgArg, uuidsLit(subtree[1:]...), movedPaths()}},
 	}
+}
+
+// holdToItsIndex runs the plan of each statement and holds it to its index.
+func holdToItsIndex(t *testing.T, w *world, org uuid.UUID, cases []planCase) {
+	t.Helper()
 	for _, c := range cases {
 		plan := testlib.ExplainGenericBound(t, w.cell.appURL, org.String(), scaleQueries, c.query, c.args...)
 		t.Logf("%-36s indexes %v, rows read %d, thrown away %d, buffers %d", c.name, plan.Indexes, plan.Read, plan.Discarded, plan.Buffers)
@@ -125,6 +154,12 @@ func TestEveryStatementOfProjectsReadsByIndexWithAMillionResources(t *testing.T)
 			t.Errorf("%s reads %d rows, more than the %d its answer needs", c.name, plan.Read, c.most)
 		}
 	}
+}
+
+// measureTheReads measures the part's reads and placements a second.
+func measureTheReads(t *testing.T, w *world, d scaleData) {
+	t.Helper()
+	children, kind := d.children, d.kind
 	measure(t, w, "resolve a path", func(ctx context.Context, tx tenancy.Tx, i int) error {
 		_, err := w.svc.Resolve(ctx, tx, w.a, fmt.Sprintf("t%d/c%d", i%scaleTops, i%scaleChildren))
 		return err

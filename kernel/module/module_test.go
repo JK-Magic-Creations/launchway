@@ -63,10 +63,9 @@ func migrationsOf(files ...string) *module.Migrations {
 
 func deps() module.Deps { return moduletest.Deps() }
 
-// The kernel reads every manifest before anything runs, and refuses one it cannot hold the module to: names, needs, kinds,
-// migrations, settings, bookkeeping, health checks, the part in deletion, and the contract merged with the others.
-func TestLoadRefusesAManifestItCannotHoldTheModuleTo(t *testing.T) {
-	cases := map[string][]module.Module{
+// refusedManifests are sets of modules the kernel refuses, each named for what is wrong with it.
+func refusedManifests() map[string][]module.Module {
+	return map[string][]module.Module{
 		"a bad name":                 {named("Notes")},
 		"a one-letter name":          {named("n")},
 		"the kernel's name":          {named("blob")},
@@ -130,7 +129,12 @@ func TestLoadRefusesAManifestItCannotHoldTheModuleTo(t *testing.T) {
 		},
 		"a nil module": {nil},
 	}
-	for name, mods := range cases {
+}
+
+// The kernel reads every manifest before anything runs, and refuses one it cannot hold the module to: names, needs, kinds,
+// migrations, settings, bookkeeping, health checks, the part in deletion, and the contract merged with the others.
+func TestLoadRefusesAManifestItCannotHoldTheModuleTo(t *testing.T) {
+	for name, mods := range refusedManifests() {
 		if _, err := module.Load(mods...); !errors.Is(err, module.ErrManifest) {
 			t.Errorf("%s: %v", name, err)
 		}

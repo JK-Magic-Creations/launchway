@@ -91,7 +91,9 @@ func (r reply) code() string {
 	var p struct {
 		Code string `json:"code"`
 	}
-	_ = json.Unmarshal(r.body, &p)
+	if json.Unmarshal(r.body, &p) != nil {
+		return ""
+	}
 	return p.Code
 }
 
@@ -120,7 +122,11 @@ func (w *apiWorld) do(method, path string, body any, header ...string) reply {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil {
+			w.t.Error(cerr)
+		}
+	}()
 	text, err := io.ReadAll(resp.Body)
 	if err != nil {
 		w.t.Fatal(err)
@@ -130,15 +136,36 @@ func (w *apiWorld) do(method, path string, body any, header ...string) reply {
 
 const base = "/v1/organizations/acme"
 
+// apiTree is the Projects the API test makes: platform, api below it, and x.
+type apiTree struct{ plat, api1, x projects.ProjectJSON }
+
 func TestTheProjectsOfAnOrganizationAreServedOverTheAPI(t *testing.T) {
 	w := newAPIWorld(t)
+	var tree apiTree
+	tree.plat, tree.api1 = w.makeProjects(t)
+	w.changeFromTheVersionRead(t, tree)
+	w.x(t, &tree)
+	w.moveAndMoveBack(t, tree)
+	w.listAndPage(t, tree)
+	w.archiveAndDelete(t, tree)
+	// Another Organization sees none of it.
+	if r := w.do("GET", "/v1/organizations/other/projects/"+tree.x.ID.String(), nil); r.status != 404 {
+		t.Errorf("another Organization's Project: %d %s", r.status, r.body)
+	}
+	if r := w.do("GET", "/v1/organizations/other/project-path?path=core", nil); r.status != 404 {
+		t.Errorf("another Organization's path: %d %s", r.status, r.body)
+	}
+}
+
+// makeProjects lists the default Project of a new Organization and makes platform, with a retry, and api below it.
+func (w *apiWorld) makeProjects(t *testing.T) (plat, api1 projects.ProjectJSON) {
+	t.Helper()
 	var page projects.ProjectPage
 	w.do("GET", base+"/projects", nil).into(t, &page)
 	if len(page.Items) != 1 || !page.Items[0].Default || page.Items[0].Path != projects.DefaultName {
 		t.Fatalf("a new Organization lists its default Project: %+v", page)
 	}
 	made := w.do("POST", base+"/projects", map[string]any{"name": "platform"}, "Idempotency-Key", "make-platform-1")
-	var plat projects.ProjectJSON
 	made.into(t, &plat)
 	if made.status != 201 || made.header.Get("ETag") == "" || made.header.Get("Location") != base+"/projects/"+plat.ID.String() || plat.Path != "platform" || plat.Parent != nil {
 		t.Fatalf("made: %d %v %s", made.status, made.header, made.body)
@@ -150,7 +177,12 @@ func TestTheProjectsOfAnOrganizationAreServedOverTheAPI(t *testing.T) {
 	if r := w.do("POST", base+"/projects", map[string]any{"name": "platform"}); r.status != 409 || r.code() != "already_exists" {
 		t.Errorf("the same path again: %d %s", r.status, r.body)
 	}
-	var api1 projects.ProjectJSON
+	return plat, w.makeChild(t, plat)
+}
+
+// makeChild makes api below a Project, and holds a name outside the grammar to a refusal.
+func (w *apiWorld) makeChild(t *testing.T, plat projects.ProjectJSON) (api1 projects.ProjectJSON) {
+	t.Helper()
 	w.do("POST", base+"/projects", map[string]any{"name": "api", "parent": plat.ID}).into(t, &api1)
 	if api1.Path != "platform/api" || api1.Depth != 2 || api1.Parent == nil || *api1.Parent != plat.ID {
 		t.Fatalf("a child: %+v", api1)
@@ -158,94 +190,113 @@ func TestTheProjectsOfAnOrganizationAreServedOverTheAPI(t *testing.T) {
 	if r := w.do("POST", base+"/projects", map[string]any{"name": "Bad Name"}); r.status != 400 && r.status != 422 {
 		t.Errorf("a name outside the grammar: %d %s", r.status, r.body)
 	}
-	// Read, and change only from the version read.
-	got := w.do("GET", base+"/projects/"+plat.ID.String(), nil)
+	return api1
+}
+
+// changeFromTheVersionRead reads platform, and renames it only from the version read.
+func (w *apiWorld) changeFromTheVersionRead(t *testing.T, tree apiTree) {
+	t.Helper()
+	path := base + "/projects/" + tree.plat.ID.String()
+	got := w.do("GET", path, nil)
 	tag := got.header.Get("ETag")
 	if got.status != 200 || tag == "" {
 		t.Fatalf("read: %d %s", got.status, got.body)
 	}
-	if r := w.do("PATCH", base+"/projects/"+plat.ID.String(), map[string]any{"name": "core"}); r.status != 428 {
+	if r := w.do("PATCH", path, map[string]any{"name": "core"}); r.status != 428 {
 		t.Errorf("a change with no If-Match: %d %s", r.status, r.body)
 	}
-	if r := w.do("PATCH", base+"/projects/"+plat.ID.String(), map[string]any{"name": "core"}, "If-Match", `"stale"`); r.status != 412 {
+	if r := w.do("PATCH", path, map[string]any{"name": "core"}, "If-Match", `"stale"`); r.status != 412 {
 		t.Errorf("a change from another version: %d %s", r.status, r.body)
 	}
-	renamed := w.do("PATCH", base+"/projects/"+plat.ID.String(), map[string]any{"name": "core"}, "If-Match", tag)
+	renamed := w.do("PATCH", path, map[string]any{"name": "core"}, "If-Match", tag)
 	if renamed.status != 200 || renamed.header.Get("ETag") == tag {
 		t.Fatalf("renamed: %d %s", renamed.status, renamed.body)
 	}
 	var found projects.ProjectJSON
 	w.do("GET", base+"/project-path?path=platform/api", nil).into(t, &found)
-	if found.ID != api1.ID || found.Path != "core/api" {
+	if found.ID != tree.api1.ID || found.Path != "core/api" {
 		t.Errorf("the old path: %+v", found)
 	}
-	// To the top with null, and back below.
-	var x projects.ProjectJSON
-	w.do("POST", base+"/projects", map[string]any{"name": "x"}).into(t, &x)
-	cur := w.do("GET", base+"/projects/"+api1.ID.String(), nil).header.Get("ETag")
+}
+
+// x makes the Project x at the top.
+func (w *apiWorld) x(t *testing.T, tree *apiTree) {
+	t.Helper()
+	w.do("POST", base+"/projects", map[string]any{"name": "x"}).into(t, &tree.x)
+}
+
+// etag reads the version of a Project.
+func (w *apiWorld) etag(id uuid.UUID) string {
+	return w.do("GET", base+"/projects/"+id.String(), nil).header.Get("ETag")
+}
+
+// moveAndMoveBack moves api below x and then to the top, with null.
+func (w *apiWorld) moveAndMoveBack(t *testing.T, tree apiTree) {
+	t.Helper()
+	path := base + "/projects/" + tree.api1.ID.String()
 	var moved projects.ProjectJSON
-	if r := w.do("PATCH", base+"/projects/"+api1.ID.String(), map[string]any{"parent": x.ID}, "If-Match", cur); r.status != 200 {
+	r := w.do("PATCH", path, map[string]any{"parent": tree.x.ID}, "If-Match", w.etag(tree.api1.ID))
+	if r.status != 200 {
 		t.Fatalf("moved: %d %s", r.status, r.body)
-	} else {
-		r.into(t, &moved)
 	}
+	r.into(t, &moved)
 	if moved.Path != "x/api" {
 		t.Errorf("moved: %+v", moved)
 	}
-	cur = w.do("GET", base+"/projects/"+api1.ID.String(), nil).header.Get("ETag")
 	moved = projects.ProjectJSON{}
-	w.do("PATCH", base+"/projects/"+api1.ID.String(), map[string]any{"top": true}, "If-Match", cur).into(t, &moved)
+	w.do("PATCH", path, map[string]any{"top": true}, "If-Match", w.etag(tree.api1.ID)).into(t, &moved)
 	if moved.Path != "api" || moved.Parent != nil {
 		t.Errorf("to the top: %+v", moved)
 	}
-	// Prefix search and children.
+}
+
+// listAndPage searches by prefix and reads two pages of the top.
+func (w *apiWorld) listAndPage(t *testing.T, tree apiTree) {
+	t.Helper()
+	var page, second projects.ProjectPage
 	w.do("GET", base+"/projects?prefix=c", nil).into(t, &page)
 	if len(page.Items) != 1 || page.Items[0].Path != "core" {
 		t.Errorf("prefix c: %+v", page.Items)
 	}
-	if r := w.do("GET", base+"/projects?prefix=c&parent="+x.ID.String(), nil); r.status != 422 {
+	if r := w.do("GET", base+"/projects?prefix=c&parent="+tree.x.ID.String(), nil); r.status != 422 {
 		t.Errorf("parent and prefix at once: %d %s", r.status, r.body)
 	}
 	w.do("GET", base+"/projects?limit=2", nil).into(t, &page)
 	if len(page.Items) != 2 || page.NextCursor == nil {
 		t.Fatalf("a first page: %+v", page)
 	}
-	var second projects.ProjectPage
 	w.do("GET", base+"/projects?limit=2&cursor="+*page.NextCursor, nil).into(t, &second)
 	if len(second.Items) != 2 || second.Items[0].Path <= page.Items[1].Path {
 		t.Errorf("the next page: %+v after %+v", second.Items, page.Items)
 	}
-	// Archive freezes; delete only what is empty.
-	cur = w.do("GET", base+"/projects/"+x.ID.String(), nil).header.Get("ETag")
+}
+
+// archiveAndDelete archives x, which freezes it, and deletes only what is empty, never the default Project.
+func (w *apiWorld) archiveAndDelete(t *testing.T, tree apiTree) {
+	t.Helper()
 	var arch projects.ProjectJSON
-	w.do("PATCH", base+"/projects/"+x.ID.String(), map[string]any{"archived": true}, "If-Match", cur).into(t, &arch)
+	w.do("PATCH", base+"/projects/"+tree.x.ID.String(), map[string]any{"archived": true}, "If-Match", w.etag(tree.x.ID)).into(t, &arch)
 	if arch.State != projects.StateArchived || !arch.Frozen {
 		t.Errorf("archived: %+v", arch)
 	}
-	if r := w.do("POST", base+"/projects", map[string]any{"name": "in", "parent": x.ID}); r.status != 409 || r.code() != "project_archived" {
+	if r := w.do("POST", base+"/projects", map[string]any{"name": "in", "parent": tree.x.ID}); r.status != 409 || r.code() != "project_archived" {
 		t.Errorf("a child of an archived Project: %d %s", r.status, r.body)
 	}
-	w.do("POST", base+"/projects", map[string]any{"name": "kid", "parent": plat.ID})
-	if r := w.do("DELETE", base+"/projects/"+plat.ID.String(), nil); r.status != 409 || r.code() != "project_not_empty" {
+	w.do("POST", base+"/projects", map[string]any{"name": "kid", "parent": tree.plat.ID})
+	if r := w.do("DELETE", base+"/projects/"+tree.plat.ID.String(), nil); r.status != 409 || r.code() != "project_not_empty" {
 		t.Errorf("a Project with a child: %d %s", r.status, r.body)
 	}
-	if r := w.do("DELETE", base+"/projects/"+plat.ID.String()+"?recursive=true", nil); r.status != 204 {
+	if r := w.do("DELETE", base+"/projects/"+tree.plat.ID.String()+"?recursive=true", nil); r.status != 204 {
 		t.Errorf("recursive: %d %s", r.status, r.body)
 	}
 	def := projects.DefaultID(uuid.Nil)
+	var page projects.ProjectPage
 	w.do("GET", base+"/projects?prefix=default", nil).into(t, &page)
 	if len(page.Items) == 1 {
 		def = page.Items[0].ID
 	}
 	if r := w.do("DELETE", base+"/projects/"+def.String(), nil); r.status != 409 || r.code() != "default_project" {
 		t.Errorf("the default Project: %d %s", r.status, r.body)
-	}
-	// Another Organization sees none of it.
-	if r := w.do("GET", "/v1/organizations/other/projects/"+x.ID.String(), nil); r.status != 404 {
-		t.Errorf("another Organization's Project: %d %s", r.status, r.body)
-	}
-	if r := w.do("GET", "/v1/organizations/other/project-path?path=core", nil); r.status != 404 {
-		t.Errorf("another Organization's path: %d %s", r.status, r.body)
 	}
 }
 
