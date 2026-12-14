@@ -35,13 +35,13 @@ type TrashedBody struct {
 // RepositoryPage is a page of live repositories.
 type RepositoryPage struct {
 	Items      []RepositoryBody `json:"items"`
-	NextCursor *string          `json:"next_cursor"`
+	NextCursor *string          `json:"next_cursor,omitempty"`
 }
 
 // TrashPage is a page of the trash.
 type TrashPage struct {
 	Items      []TrashedBody `json:"items"`
-	NextCursor *string       `json:"next_cursor"`
+	NextCursor *string       `json:"next_cursor,omitempty"`
 }
 
 // NewRepositoryBody is the body of gitCreateRepository.
@@ -65,7 +65,7 @@ type ServerBody struct {
 // ServerPage is a page of the Git servers.
 type ServerPage struct {
 	Items      []ServerBody `json:"items"`
-	NextCursor *string      `json:"next_cursor"`
+	NextCursor *string      `json:"next_cursor,omitempty"`
 }
 
 // NewServerBody is the body of gitRegisterServer.

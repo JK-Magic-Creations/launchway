@@ -209,6 +209,126 @@ export interface Schemas {
   };
   /** No fields. */
   readonly Empty: Record<string, never>;
+  /** What a repository is made with. */
+  readonly GitNewRepository: {
+    /** The name, the last segment of the clone address. Letters, digits, dot, dash and underscore, starting with a letter or digit. */
+    readonly name: string;
+    /** The default branch, without refs/heads/. main when not given. */
+    readonly default_branch?: string;
+    /** The Git server that holds the repository's data, chosen once. The Organization's default Git server when not given; a Git server that is not the Organization's, or not ready, is refused. */
+    readonly git_server?: string;
+    /** Who may read the repository. Private when not given. */
+    readonly visibility?: "private" | "internal" | "public";
+  };
+  /** A Git server to register. */
+  readonly GitNewServer: {
+    /** The name of the Git server, unique in the Organization in any case. */
+    readonly name: string;
+  };
+  /** The confirmation of a removal for good. */
+  readonly GitPurge: {
+    /** The name of the repository, typed exactly as it is shown. */
+    readonly confirm: string;
+  };
+  /** The old name to release. */
+  readonly GitReleaseOldName: {
+    /** An old name of the repository, in any case. */
+    readonly name: string;
+  };
+  /** A live repository of the Organization. */
+  readonly GitRepository: {
+    /** The current name of the repository. */
+    readonly name: string;
+    /** Whether the repository is archived. */
+    readonly archived: boolean;
+    /** When the repository was made. */
+    readonly created_at: string;
+    /** The default branch, without refs/heads/. */
+    readonly default_branch: string;
+    /** The Git server that holds the repository's data. */
+    readonly git_server: string;
+    /** The id of the repository; it never changes. */
+    readonly id: string;
+    /** When the repository was last changed. */
+    readonly updated_at: string;
+    /** Who may read the repository. Kept as set; until permissions are held per repository, every member who may see the Organization's repositories sees all of them. */
+    readonly visibility: "private" | "internal" | "public";
+  };
+  /** The changes to make; a field left out is not changed. */
+  readonly GitRepositoryChange: {
+    /** The new name. */
+    readonly name?: string;
+    /** Whether the repository is archived. */
+    readonly archived?: boolean;
+    /** The new default branch, without refs/heads/. */
+    readonly default_branch?: string;
+    /** Who may read the repository. */
+    readonly visibility?: "private" | "internal" | "public";
+  };
+  /** A page of repositories. */
+  readonly GitRepositoryPage: {
+    /** The repositories of the page. */
+    readonly items: readonly Schemas["GitRepository"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** How to restore a repository from the trash. */
+  readonly GitRestore: {
+    /** The name to restore it under; the name it had when left out. */
+    readonly name?: string;
+  };
+  /** A Git server that holds repositories of the Organization and serves their clone and push. */
+  readonly GitServer: {
+    /** The name of the Git server. */
+    readonly name: string;
+    /** When the Git server was registered. */
+    readonly created_at: string;
+    /** Whether this is the Git server of a repository that names none. */
+    readonly default: boolean;
+    /** The id of the Git server. */
+    readonly id: string;
+    /** Who runs the Git server, the platform or the customer. */
+    readonly run_by: "platform" | "customer";
+    /** pending until the Git server connects, then ready to hold repositories. */
+    readonly state: "pending" | "ready";
+  };
+  /** A page of Git servers. */
+  readonly GitServerPage: {
+    /** The Git servers of the page. */
+    readonly items: readonly Schemas["GitServer"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** A page of the trash. */
+  readonly GitTrashPage: {
+    /** The repositories of the page. */
+    readonly items: readonly Schemas["GitTrashedRepository"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** A repository in the trash of the Organization. */
+  readonly GitTrashedRepository: {
+    /** The name the repository had when it was moved to the trash. */
+    readonly name: string;
+    /** Whether the repository is archived. */
+    readonly archived: boolean;
+    /** When the repository was made. */
+    readonly created_at: string;
+    /** The default branch, without refs/heads/. */
+    readonly default_branch: string;
+    /** The ETag of the version read, for the If-Match of a restore or a purge. */
+    readonly etag: string;
+    /** The Git server that holds the repository's data. */
+    readonly git_server: string;
+    /** The id of the repository; restore and purge name it by this. */
+    readonly id: string;
+    /** When the repository was moved to the trash. */
+    readonly trashed_at: string;
+    /** When the repository was last changed. */
+    readonly updated_at: string;
+    /** Who may read the repository. */
+    readonly visibility: "private" | "internal" | "public";
+  };
   /** The answer of a health or readiness check. */
   readonly Health: {
     /** ok when the check passed. */
@@ -1064,6 +1184,205 @@ export interface Operations {
     readonly body: Schemas["EchoRequest"];
     readonly result: Schemas["Echo"];
   };
+  /** List the repositories of an Organization */
+  readonly gitListRepositories: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most repositories a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "name";
+      /** Only the repositories whose names start with this, in any case. */
+      readonly prefix?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitRepositoryPage"];
+  };
+  /** Make a repository */
+  readonly gitCreateRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitNewRepository"];
+    readonly result: Schemas["GitRepository"];
+  };
+  /** Read a repository */
+  readonly gitGetRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitRepository"];
+  };
+  /** Move a repository to the trash */
+  readonly gitDeleteRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+    };
+    readonly body: undefined;
+    readonly result: Schemas["GitTrashedRepository"];
+  };
+  /** Change a repository */
+  readonly gitUpdateRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitRepositoryChange"];
+    readonly result: Schemas["GitRepository"];
+  };
+  /** Release an old name of a repository */
+  readonly gitReleaseOldName: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitReleaseOldName"];
+    readonly result: Schemas["GitRepository"];
+  };
+  /** List the Git servers */
+  readonly gitListServers: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most Git servers a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitServerPage"];
+  };
+  /** Register a Git server */
+  readonly gitRegisterServer: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitNewServer"];
+    readonly result: Schemas["GitServer"];
+  };
+  /** List the trash of repositories */
+  readonly gitListTrash: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most repositories a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitTrashPage"];
+  };
+  /** Remove a repository for good */
+  readonly gitPurgeRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the repository in the trash. */
+      readonly repository_id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitPurge"];
+    readonly result: undefined;
+  };
+  /** Restore a repository from the trash */
+  readonly gitRestoreRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the repository in the trash. */
+      readonly repository_id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitRestore"];
+    readonly result: Schemas["GitRepository"];
+  };
   /** List the members of an Organization */
   readonly listMembers: {
     readonly path: {
@@ -1688,6 +2007,127 @@ export const operations = {
     pathParams: ["organization"],
     queryParams: [],
     headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitListRepositories: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "prefix"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitCreateRepository: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitGetRepository: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitDeleteRepository: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitUpdateRepository: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitReleaseOldName: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/release-old-name",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitListServers: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/servers",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitRegisterServer: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/servers",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitListTrash: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/trash",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitPurgeRepository: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/trash/{repository_id}/purge",
+    pathParams: ["organization", "repository_id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "none",
+    status: 204,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitRestoreRepository: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/trash/{repository_id}/restore",
+    pathParams: ["organization", "repository_id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",

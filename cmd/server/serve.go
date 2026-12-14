@@ -35,6 +35,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
 )
 
@@ -169,7 +170,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 
 // modules are the modules the server serves. The kernel's own parts served through the API (the trail, the operators'
 // Organizations) are not modules: they are added to the server's Config beside them.
-func modules() []module.Module { return []module.Module{ping.Module{}} }
+func modules() []module.Module { return []module.Module{git.Module{}, ping.Module{}} }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
 // after the module, which is the one schema it owns. The runner and the check of the schema put them in their own order (the

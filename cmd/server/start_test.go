@@ -73,7 +73,7 @@ func TestTheCheckNamesTheMigrationsAheadOfTheBuildAndPasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"probe/0001_", "probe/0002_add_note", "ping: build 0001, database 0001", "ok database", "ok erase-database", "ok schema", "ok key-service", "ok blob-stores", "ledger: months ahead end ", "ok listen", "operators: none yet: run server setup-code", "ledger notices: 0 waiting, oldest 0s, 0 parked, warn false"} {
+	for _, want := range []string{"probe/0001_", "probe/0002_add_note", "git: build 0001, database 0001", "ping: build 0001, database 0001", "ok database", "ok erase-database", "ok schema", "ok key-service", "ok blob-stores", "ledger: months ahead end ", "ok listen", "operators: none yet: run server setup-code", "ledger notices: 0 waiting, oldest 0s, 0 parked, warn false"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the check does not say %q:\n%s", want, out)
 		}
@@ -152,7 +152,8 @@ func TestMigrateAppliesTheBuildHoldsNothingNewAndIsIdempotent(t *testing.T) {
 	if code := run(t.Context(), t.Context(), args, &first, io.Discard, wiring{}); code != 0 {
 		t.Fatalf("migrate: %d", code)
 	}
-	if !strings.Contains(first.String(), "applied kernel/0001_") || !strings.Contains(first.String(), "applied ping/0001_") || strings.Contains(first.String(), "held ") {
+	if !strings.Contains(first.String(), "applied kernel/0001_") || !strings.Contains(first.String(), "applied ping/0001_") ||
+		!strings.Contains(first.String(), "applied git/0001_") || strings.Contains(first.String(), "held ") {
 		t.Errorf("the first run of a new database:\n%s", first.String())
 	}
 	if code := run(t.Context(), t.Context(), args, &again, io.Discard, wiring{}); code != 0 || strings.Contains(again.String(), "applied ") {

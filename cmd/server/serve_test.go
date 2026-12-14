@@ -230,7 +230,7 @@ func (r *running) call(method, path, who, body string, headers ...string) (int, 
 	return res.StatusCode, string(text), res.Header
 }
 
-func TestTheRealServerServesTheContractTheModuleAndTheDatabaseCheck(t *testing.T) {
+func TestTheRealServerServesTheContractTheModulesAndTheDatabaseCheck(t *testing.T) {
 	r := start(t, wiring{authenticator: bearer{}, authorizer: allowAll{}})
 	for _, path := range []string{"/v1/health", "/v1/ready", "/v1/ping", "/v1/openapi.json"} {
 		if status, body, _ := r.call("GET", path, "", ""); status != 200 {
@@ -248,6 +248,10 @@ func TestTheRealServerServesTheContractTheModuleAndTheDatabaseCheck(t *testing.T
 	again, two, hdr := r.call("POST", "/v1/organizations/acme/echo", alice, `{"message":"hi"}`, "Idempotency-Key", "e2e-key-0001")
 	if first != 200 || again != 200 || one != two || hdr.Get("Idempotency-Replayed") != "true" {
 		t.Errorf("echo and its replay: %d %s / %d %s", first, one, again, two)
+	}
+	// The Git hosting module is served beside ping, on its own tables, migrated with the rest.
+	if status, body, _ = r.call("GET", "/v1/organizations/acme/git/repositories", alice, ""); status != 200 || !strings.Contains(body, `"items":[]`) {
+		t.Errorf("the repositories of a new Organization: %d %s", status, body)
 	}
 	r.stop()
 	if code := <-r.done; code != 0 {

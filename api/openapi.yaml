@@ -14,6 +14,8 @@ tags:
     name: platform
   - description: The operators of the installation, their passkeys and their sessions. An operator signs in with a passkey only; the first one registers with a one-time code the host prints.
     name: access
+  - description: Git hosting. The repositories an Organization keeps, their names, settings and trash, and the Git servers that hold their data.
+    name: git
   - description: 'What an operator does to the Organizations of the installation: create, list, read, suspend, resume and delete them. An operator never sees an Organization''s name, members or content.'
     name: organizations
   - description: The example module, to see that the server and the contract work.
@@ -2403,6 +2405,635 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-permission: ping.write
       x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories:
+    get:
+      tags:
+        - git
+      operationId: gitListRepositories
+      summary: List the repositories of an Organization
+      description: Returns a page of the live repositories of the Organization in the order of their names, compared in lower case, with a cursor for the next page. With a prefix, only the repositories whose names start with it, in any case.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most repositories a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - name
+        - description: Only the repositories whose names start with this, in any case.
+          name: prefix
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+            pattern: ^[A-Za-z0-9._-]{1,100}$
+      responses:
+        "200":
+          description: A page of repositories.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepositoryPage'
+              example:
+                items:
+                  - name: payments
+                    archived: false
+                    created_at: "2026-01-02T03:04:05Z"
+                    default_branch: main
+                    git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                    updated_at: "2026-01-02T03:04:05Z"
+                    visibility: private
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: name
+        max-limit: 100
+        sorts:
+          - name
+      x-launchway-permission: git.read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - git
+      operationId: gitCreateRepository
+      summary: Make a repository
+      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. With no visibility it is private, and with no default branch it is main. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitNewRepository'
+            example:
+              name: payments
+              default_branch: main
+              git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+              visibility: private
+      responses:
+        "201":
+          description: The repository was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepository'
+              example:
+                name: payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                updated_at: "2026-01-02T03:04:05Z"
+                visibility: private
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.create
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}:
+    delete:
+      tags:
+        - git
+      operationId: gitDeleteRepository
+      summary: Move a repository to the trash
+      description: Moves a live repository to the Organization's trash when If-Match holds the ETag of the version that was read. Its name is free at once; it can be restored, under its name or another, until it is removed for good.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        "200":
+          description: The repository, now in the trash.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitTrashedRepository'
+              example:
+                name: payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                trashed_at: "2026-01-03T03:04:05Z"
+                updated_at: "2026-01-03T03:04:05Z"
+                visibility: private
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: git.admin
+      x-launchway-scope: organization
+    get:
+      tags:
+        - git
+      operationId: gitGetRepository
+      summary: Read a repository
+      description: Returns a live repository of the Organization found by its name in any case, or by a name it had before a rename until another repository takes that name; the answer carries its current name. The answer carries an ETag, the version to send in If-Match to change it.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+      responses:
+        "200":
+          description: The repository.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepository'
+              example:
+                name: payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                updated_at: "2026-01-02T03:04:05Z"
+                visibility: private
+        "304":
+          description: The caller already has this version.
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-scope: organization
+    patch:
+      tags:
+        - git
+      operationId: gitUpdateRepository
+      summary: Change a repository
+      description: 'Changes the name, visibility, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. If-Match: * skips the version check.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitRepositoryChange'
+            example:
+              name: billing
+              archived: true
+      responses:
+        "200":
+          description: The repository as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepository'
+              example:
+                name: billing
+                archived: true
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                updated_at: "2026-01-02T03:04:05Z"
+                visibility: private
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - already_exists
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.admin
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/release-old-name:
+    post:
+      tags:
+        - git
+      operationId: gitReleaseOldName
+      summary: Release an old name of a repository
+      description: Ends an old name of a live repository, given in any case, when If-Match holds the ETag of the version that was read. The old name then leads nowhere and is free for another repository; the release is recorded on the repository. Address the repository by its current name. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitReleaseOldName'
+            example:
+              name: payments-old
+      responses:
+        "200":
+          description: The old name was released.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepository'
+              example:
+                name: payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                updated_at: "2026-01-03T03:04:05Z"
+                visibility: private
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.admin
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/servers:
+    get:
+      tags:
+        - git
+      operationId: gitListServers
+      summary: List the Git servers
+      description: Returns a page of the Git servers that hold the Organization's repositories, in the order of their ids, with a cursor for the next page. The default Git server, run by the platform, is there once the first repository is made.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most Git servers a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of the Git servers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitServerPage'
+              example:
+                items:
+                  - name: default
+                    created_at: "2026-01-02T03:04:05Z"
+                    default: true
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                    run_by: platform
+                    state: ready
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: git.read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - git
+      operationId: gitRegisterServer
+      summary: Register a Git server
+      description: Registers a Git server that the Organization runs on its own side, under a name unique in the Organization in any case. It waits, pending, until it connects; no repository is made on it until then. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitNewServer'
+            example:
+              name: office
+      responses:
+        "201":
+          description: The Git server was registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitServer'
+              example:
+                name: office
+                created_at: "2026-01-02T03:04:05Z"
+                default: false
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                run_by: customer
+                state: pending
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.servers
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/trash:
+    get:
+      tags:
+        - git
+      operationId: gitListTrash
+      summary: List the trash of repositories
+      description: Returns a page of the Organization's repositories in the trash, in the order of their ids, with a cursor for the next page.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most repositories a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of the trash.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitTrashPage'
+              example:
+                items:
+                  - name: payments
+                    archived: false
+                    created_at: "2026-01-02T03:04:05Z"
+                    default_branch: main
+                    etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+                    git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                    trashed_at: "2026-01-03T03:04:05Z"
+                    updated_at: "2026-01-03T03:04:05Z"
+                    visibility: private
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: git.admin
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/trash/{repository_id}/purge:
+    post:
+      tags:
+        - git
+      operationId: gitPurgeRepository
+      summary: Remove a repository for good
+      description: Removes a repository of the trash for good, with its old names, when confirm is its name exactly as it is shown. It cannot be undone. It needs If-Match with the ETag of the version read (the etag of the item of the trash). Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryID'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitPurge'
+            example:
+              confirm: payments-old
+      responses:
+        "204":
+          description: The repository is removed for good.
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - precondition_failed
+        - precondition_required
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.purge
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/trash/{repository_id}/restore:
+    post:
+      tags:
+        - git
+      operationId: gitRestoreRepository
+      summary: Restore a repository from the trash
+      description: Makes a repository of the trash live again, under the name it had or under the name given. A name another live repository holds is refused; restore it under another name. It needs If-Match with the ETag of the version read (the etag of the item of the trash). Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryID'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitRestore'
+            example:
+              name: payments-old
+      responses:
+        "200":
+          description: The repository, live again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepository'
+              example:
+                name: payments-old
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                updated_at: "2026-01-04T03:04:05Z"
+                visibility: private
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - precondition_failed
+        - precondition_required
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.admin
+      x-launchway-scope: organization
   /v1/organizations/{organization}/members:
     get:
       tags:
@@ -2684,6 +3315,25 @@ components:
       schema:
         type: string
         maxLength: 1024
+    GitRepositoryID:
+      description: The id of the repository in the trash.
+      name: repository_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    GitRepositoryName:
+      description: The name of the repository, in any case, or a name it had before a rename.
+      name: repository
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 100
+        pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$
     IdempotencyKey:
       description: A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused.
       name: Idempotency-Key
@@ -3530,6 +4180,292 @@ components:
       description: No fields.
       type: object
       additionalProperties: false
+    GitNewRepository:
+      description: What a repository is made with.
+      required:
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name, the last segment of the clone address. Letters, digits, dot, dash and underscore, starting with a letter or digit.
+          type: string
+          maxLength: 100
+          minLength: 1
+        default_branch:
+          description: The default branch, without refs/heads/. main when not given.
+          type: string
+          maxLength: 200
+          minLength: 1
+        git_server:
+          description: The Git server that holds the repository's data, chosen once. The Organization's default Git server when not given; a Git server that is not the Organization's, or not ready, is refused.
+          type: string
+          format: uuid
+        visibility:
+          description: Who may read the repository. Private when not given.
+          type: string
+          enum:
+            - private
+            - internal
+            - public
+    GitNewServer:
+      description: A Git server to register.
+      required:
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name of the Git server, unique in the Organization in any case.
+          type: string
+          maxLength: 100
+          minLength: 1
+    GitPurge:
+      description: The confirmation of a removal for good.
+      required:
+        - confirm
+      type: object
+      additionalProperties: false
+      properties:
+        confirm:
+          description: The name of the repository, typed exactly as it is shown.
+          type: string
+          maxLength: 100
+          minLength: 1
+    GitReleaseOldName:
+      description: The old name to release.
+      required:
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: An old name of the repository, in any case.
+          type: string
+          maxLength: 100
+          minLength: 1
+    GitRepository:
+      description: A live repository of the Organization.
+      required:
+        - id
+        - name
+        - visibility
+        - default_branch
+        - git_server
+        - archived
+        - created_at
+        - updated_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The current name of the repository.
+          type: string
+        archived:
+          description: Whether the repository is archived.
+          type: boolean
+        created_at:
+          description: When the repository was made.
+          type: string
+          format: date-time
+        default_branch:
+          description: The default branch, without refs/heads/.
+          type: string
+        git_server:
+          description: The Git server that holds the repository's data.
+          type: string
+          format: uuid
+        id:
+          description: The id of the repository; it never changes.
+          type: string
+          format: uuid
+        updated_at:
+          description: When the repository was last changed.
+          type: string
+          format: date-time
+        visibility:
+          description: Who may read the repository. Kept as set; until permissions are held per repository, every member who may see the Organization's repositories sees all of them.
+          type: string
+          enum:
+            - private
+            - internal
+            - public
+    GitRepositoryChange:
+      description: The changes to make; a field left out is not changed.
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The new name.
+          type: string
+          maxLength: 100
+          minLength: 1
+        archived:
+          description: Whether the repository is archived.
+          type: boolean
+        default_branch:
+          description: The new default branch, without refs/heads/.
+          type: string
+          maxLength: 200
+          minLength: 1
+        visibility:
+          description: Who may read the repository.
+          type: string
+          enum:
+            - private
+            - internal
+            - public
+    GitRepositoryPage:
+      description: A page of repositories.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The repositories of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitRepository'
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
+    GitRestore:
+      description: How to restore a repository from the trash.
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name to restore it under; the name it had when left out.
+          type: string
+          maxLength: 100
+          minLength: 1
+    GitServer:
+      description: A Git server that holds repositories of the Organization and serves their clone and push.
+      required:
+        - id
+        - name
+        - run_by
+        - state
+        - default
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name of the Git server.
+          type: string
+        created_at:
+          description: When the Git server was registered.
+          type: string
+          format: date-time
+        default:
+          description: Whether this is the Git server of a repository that names none.
+          type: boolean
+        id:
+          description: The id of the Git server.
+          type: string
+          format: uuid
+        run_by:
+          description: Who runs the Git server, the platform or the customer.
+          type: string
+          enum:
+            - platform
+            - customer
+        state:
+          description: pending until the Git server connects, then ready to hold repositories.
+          type: string
+          enum:
+            - pending
+            - ready
+    GitServerPage:
+      description: A page of Git servers.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The Git servers of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitServer'
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
+    GitTrashPage:
+      description: A page of the trash.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The repositories of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitTrashedRepository'
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
+    GitTrashedRepository:
+      description: A repository in the trash of the Organization.
+      required:
+        - id
+        - name
+        - visibility
+        - default_branch
+        - git_server
+        - archived
+        - created_at
+        - updated_at
+        - trashed_at
+        - etag
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name the repository had when it was moved to the trash.
+          type: string
+        archived:
+          description: Whether the repository is archived.
+          type: boolean
+        created_at:
+          description: When the repository was made.
+          type: string
+          format: date-time
+        default_branch:
+          description: The default branch, without refs/heads/.
+          type: string
+        etag:
+          description: The ETag of the version read, for the If-Match of a restore or a purge.
+          type: string
+        git_server:
+          description: The Git server that holds the repository's data.
+          type: string
+          format: uuid
+        id:
+          description: The id of the repository; restore and purge name it by this.
+          type: string
+          format: uuid
+        trashed_at:
+          description: When the repository was moved to the trash.
+          type: string
+          format: date-time
+        updated_at:
+          description: When the repository was last changed.
+          type: string
+          format: date-time
+        visibility:
+          description: Who may read the repository.
+          type: string
+          enum:
+            - private
+            - internal
+            - public
     Health:
       description: The answer of a health or readiness check.
       required:
@@ -4411,6 +5347,37 @@ x-launchway-permissions:
   cell.read:
     description: 'Lets an operator read the installation''s own trail: what was done to the cell and its Organizations.'
     held: installation
+  git.admin:
+    description: Lets a member rename, archive, change, delete and restore the Organization's repositories, and see its trash.
+    held: organization
+    roles:
+      - maintainer
+      - owner
+  git.create:
+    description: Lets a member make a repository in the Organization.
+    held: organization
+    roles:
+      - developer
+      - maintainer
+      - owner
+  git.purge:
+    description: Lets a member remove a deleted repository of the Organization for good.
+    held: organization
+    roles:
+      - owner
+  git.read:
+    description: Lets a member see the Organization's repositories.
+    held: organization
+    roles:
+      - viewer
+      - developer
+      - maintainer
+      - owner
+  git.servers:
+    description: Lets a member register a Git server the Organization runs on its own side.
+    held: organization
+    roles:
+      - owner
   installation.read:
     description: 'Lets an operator read the state of the installation: its cell and how many operators it has.'
     held: installation
