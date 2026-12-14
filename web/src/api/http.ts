@@ -275,6 +275,12 @@ export async function exchange(id: CallableId, input: RawInput, signal?: AbortSi
   };
 }
 
+/** addressOf is the address exchange sends an operation to with this input: the path of the contract this page was built from,
+ * with the input's parameters. */
+export function addressOf(id: CallableId, input: RawInput): string {
+  return address(operations[id].path, input);
+}
+
 /** callable says whether this build of the page has a client for an operation id that it can send as one request: an id of the
  * contract it was built from, not a stream. */
 export function callable(id: string): id is CallableId {

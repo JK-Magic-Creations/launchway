@@ -163,7 +163,8 @@ describe("the API explorer, try it", () => {
     expect(await screen.findByText("No sign-in is needed.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
     const answer = await screen.findByRole("group", { name: "The answer" });
-    expect(document.activeElement).toBe(answer);
+    // The answer takes the focus in an effect after it is drawn: wait for the focus, not for the drawing.
+    await waitFor(() => expect(document.activeElement).toBe(answer));
     expect(within(answer).getByText(/^200/)).toBeTruthy();
     expect(within(answer).getAllByText("req-ok")[0]?.closest("dd")?.previousElementSibling?.textContent).toBe(
       "Request id",
@@ -186,7 +187,8 @@ describe("the API explorer, try it", () => {
     expect((screen.getByLabelText("slug (required)") as HTMLInputElement).value).toBe("acme");
     fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
     const dialog = screen.getByRole("dialog", { name: "Send createOrganization?" });
-    expect(within(dialog).getByText(/POST \/v1\/operator\/organizations/)).toBeTruthy();
+    expect(within(dialog).getByText("POST")).toBeTruthy();
+    expect(within(dialog).getByText(`${window.location.origin}/v1/operator/organizations`)).toBeTruthy();
     expect(within(dialog).getByText(/asks for your passkey/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -198,6 +200,62 @@ describe("the API explorer, try it", () => {
     const post = sent.find((s) => s.route === "POST /v1/operator/organizations");
     expect(post?.headers.get("X-Launchway-CSRF")).toBe("1");
     expect(post?.body).toMatchObject({ slug: "acme" });
+  });
+
+  it("shows in the question exactly what will be sent, marks what is still the example's, and starts on Cancel", async () => {
+    const sent = open("/api-explorer/createOrganization", asOperator);
+    await screen.findByText("Sent with your operator session.");
+    fireEvent.change(screen.getByLabelText("name (required)"), { target: { value: "Mine" } });
+    const form = screen.getByRole("button", { name: "Send the request" }).closest("form");
+    if (form === null) {
+      throw new Error("no form");
+    }
+    // Enter in a field submits the form: for a change it asks, and sends nothing.
+    fireEvent.submit(form);
+    const dialog = screen.getByRole("dialog", { name: "Send createOrganization?" });
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" })));
+    expect(sent.some((s) => s.route.startsWith("POST"))).toBe(false);
+    expect(within(dialog).getByText("POST").textContent).toBe("POST");
+    expect(within(dialog).getByText(`${window.location.origin}/v1/operator/organizations`)).toBeTruthy();
+    const body = within(dialog).getByLabelText("The body it sends") as HTMLTextAreaElement;
+    expect(body.readOnly).toBe(true);
+    expect(JSON.parse(body.value)).toEqual({ name: "Mine", key: "7f3c2a90-create-acme", slug: "acme" });
+    expect(within(dialog).getByText("X-Launchway-CSRF: 1")).toBeTruthy();
+    expect(within(dialog).getByText(/Still the contract's example: key, slug\./)).toBeTruthy();
+  });
+
+  it("shows the whole address in the question, the query and the values of its parts as they are sent", async () => {
+    fakeServer({ ...contract, ...asPerson });
+    await memberSession.read();
+    rememberOrganization("globex");
+    open("/api-explorer/changeMemberRole", asPerson);
+    await screen.findByText(/Sent with your session in the Organization/);
+    await waitFor(() =>
+      expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("globex"),
+    );
+    fireEvent.change(screen.getByLabelText("member (required)"), { target: { value: "a/b" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
+    const dialog = screen.getByRole("dialog", { name: "Send changeMemberRole?" });
+    expect(
+      within(dialog).getByText(`${window.location.origin}/v1/organizations/globex/members/a%2Fb/role`),
+    ).toBeTruthy();
+    expect(within(dialog).getByText(/Still the contract's example/).textContent).not.toMatch(/organization|member/);
+    rememberOrganization(null);
+  });
+
+  it("does not send a removal, and names the page that does", async () => {
+    open("/api-explorer/removeOperatorPasskey", asOperator);
+    await heading(/passkey/i);
+    expect(await screen.findByText(/removes something for good/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send the request" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Go to the page that sends it" }).getAttribute("href")).toBe(
+      "/operator/account",
+    );
+    open("/api-explorer/beginOrganizationDeletion", asOperator);
+    expect(await screen.findByText(/acts on typed again/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Go to the page that sends it" }).getAttribute("href")).toBe(
+      "/operator/organizations",
+    );
   });
 
   it("puts a refusal's violations on the fields they name, and lists the rest", async () => {
@@ -258,6 +316,9 @@ describe("the API explorer, try it", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
     const answer = await screen.findByRole("group", { name: "The answer" });
     expect(within(answer).getByText(/^Showing the first 65536 of \d+ characters\./)).toBeTruthy();
+    const shown = answer.querySelector("pre")?.textContent ?? "";
+    expect(shown.length).toBeGreaterThan(60_000);
+    expect(shown.length).toBeLessThanOrEqual(65_536);
     const download = await within(answer).findByRole("link", { name: "Download the whole answer" });
     expect(download.getAttribute("href")).toBe("blob:answer");
     expect(download.getAttribute("download")).toBe("getContract-answer.json");

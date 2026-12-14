@@ -1070,8 +1070,10 @@ async function sidewaysScroll(page: Page, when: string, out: string[]): Promise<
 }
 
 // explorerFlows check the API explorer against the contract the test server serves: find an operation, open it, try a read
-// and see the answer, keep the search and the operation through Back and a reload, ask before a change and send it after the
-// passkey check, and keep the reference for a browser that is signed out.
+// and see the answer, keep the search and the operation through Back and a reload, ask before a change (Enter on the form and on
+// the question sends nothing; the question shows the body and starts on Cancel) and send it after the passkey check, send no
+// removal, and keep the reference for a browser that is signed out. Each flow runs again at 360 pixels, where the page must
+// never scroll sideways.
 function explorerFlows(origin: string): Flow[] {
   const answer = (page: Page) => page.getByRole("group", { name: "The answer" });
   const tryRead = async (page: Page, out: string[]) => {
@@ -1090,8 +1092,9 @@ function explorerFlows(origin: string): Flow[] {
       await sees(answer(page).getByText("Request id"), "the request id", out);
     }
     await sees(page.getByText(`curl -X GET '${origin}/v1/health'`, { exact: false }), "the request as a command", out);
+    await sidewaysScroll(page, "with the answer shown", out);
   };
-  return [
+  const flows: Flow[] = [
     {
       name: "the API explorer: search, open an operation, try a read, and Back and a reload keep the place",
       start: "/api-explorer",
@@ -1115,16 +1118,6 @@ function explorerFlows(origin: string): Flow[] {
       },
     },
     {
-      name: "the API explorer at 360 pixels: try a read",
-      start: "/api-explorer",
-      scenario: {},
-      width: 360,
-      run: async (page, _, out) => {
-        await tryRead(page, out);
-        await sidewaysScroll(page, "with the answer shown", out);
-      },
-    },
-    {
       name: "the API explorer: a change is confirmed by name, then sent after the passkey check",
       start: "/api-explorer/createOrganization",
       scenario: { createOrganization: ["step_up_required"] },
@@ -1132,10 +1125,21 @@ function explorerFlows(origin: string): Flow[] {
       expected: ["/v1/operator/organizations"],
       run: async (page, server, out) => {
         await sees(page.getByText("Sent with your operator session."), "whose session sends it", out);
-        await press(page, "Send the request");
+        // Enter in a field asks; Enter again lands on Cancel, which the question starts on.
+        await page.getByLabel("slug (required)").press("Enter");
         const ask = page.getByRole("dialog", { name: "Send createOrganization?" });
         if (await sees(ask, "the question that names the change", out)) {
-          await ask.getByRole("button", { name: "Cancel" }).click();
+          await sees(ask.getByText(`${origin}/v1/operator/organizations`), "the whole address in the question", out);
+          await sees(ask.getByLabel("The body it sends"), "the body in the question", out);
+          await sidewaysScroll(page, "with the question open", out);
+          const focused = await page.evaluate(() => document.activeElement?.textContent ?? "");
+          if (focused !== "Cancel") {
+            out.push(`the question starts on ${JSON.stringify(focused)}, not on Cancel`);
+          }
+          await page.keyboard.press("Enter");
+          await ask
+            .waitFor({ state: "hidden", timeout: 10000 })
+            .catch(() => out.push("Enter on the question did not close it"));
         }
         if (server.refused.length > 0 || (await answer(page).count()) > 0) {
           out.push("a change closed at the question was sent");
@@ -1156,13 +1160,37 @@ function explorerFlows(origin: string): Flow[] {
       run: async (page, _, out) => {
         await sees(page.getByRole("heading", { level: 2, name: "Parameters" }), "the reference", out);
         const signIn = page.getByRole("link", { name: "Sign in as the operator" });
+        await sidewaysScroll(page, "signed out", out);
         if (await sees(signIn, "the way to sign in", out)) {
           await signIn.click();
           await arrives(page, origin, "/sign-in?next=%2Fapi-explorer%2FlistOrganizations", out);
         }
       },
     },
+    {
+      name: "the API explorer: a removal is reference only, and names the page that sends it",
+      start: "/api-explorer/removeOperatorPasskey",
+      scenario: {},
+      run: async (page, _, out) => {
+        await sees(page.getByText(/removes something for good/), "why it is not sent", out);
+        if ((await page.getByRole("button", { name: "Send the request" }).count()) > 0) {
+          out.push("a removal can be sent from the explorer");
+        }
+        await page.getByRole("link", { name: "Go to the page that sends it" }).click();
+        await arrives(page, origin, "/operator/account", out);
+      },
+    },
   ];
+  const narrow = (f: Flow): Flow => ({
+    ...f,
+    name: `${f.name}, at 360 pixels`,
+    width: 360,
+    run: async (page, server, out) => {
+      await f.run(page, server, out);
+      await sidewaysScroll(page, "at the end", out);
+    },
+  });
+  return [...flows, ...flows.map(narrow)];
 }
 
 // ceremonies runs every flow in a browser that resolves the contract's relying party to the test server.

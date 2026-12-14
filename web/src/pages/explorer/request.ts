@@ -151,15 +151,49 @@ function typed(f: Field, raw: string): Typed {
   return { value: raw };
 }
 
-/** What the fields make: the request, and the fields that cannot be sent as typed. */
-type Built = { readonly input: RawInput; readonly errors: Readonly<Record<string, string>> };
+/** What the fields make: the request, its method and the address it goes to (path and query, on the page's origin), and the
+ * fields that cannot be sent as typed. The question before a change shows this, and tryIt sends this, so both are one thing. */
+export type Built = {
+  readonly method: string;
+  readonly address: string;
+  readonly input: RawInput;
+  readonly errors: Readonly<Record<string, string>>;
+};
 
 /** isChange says whether the operation may change something: anything but a read. */
 export function isChange(op: Operation): boolean {
   return op.method !== "GET";
 }
 
-/** paramsOf puts the filled parameters in their places; an empty part of the address is refused. */
+/** A part of the address that the browser or the server would read as a step up or a stay, not as a value: written as dots,
+ * escaped or not. */
+const dotted = /^(\.|%2e){1,2}$/i;
+
+/** pathRefusal says why a value cannot be one part of the address, or null when it can: any other value is escaped, so a slash,
+ * a question mark, a hash or a percent sign in it stays inside its part. */
+function pathRefusal(raw: string): string | null {
+  if (raw === "") {
+    return "Fill this in: it is part of the address.";
+  }
+  if (dotted.test(raw)) {
+    return "This cannot be part of the address: the browser would read it as a step up or a stay, not as a value.";
+  }
+  return null;
+}
+
+/** fitsTemplate says whether an address is the operation's path template with one value in each of its places: no place empty,
+ * none a dot step, nothing outside the template. The query is not looked at. */
+export function fitsTemplate(template: string, address: string): boolean {
+  const path = address.split(/[?#]/, 1)[0] ?? "";
+  const pattern = template
+    .split(/(\{[^}]+\})/)
+    .map((piece) => (piece.startsWith("{") ? "([^/?#]+)" : piece.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+    .join("");
+  const found = new RegExp(`^${pattern}$`).exec(path);
+  return found?.slice(1).every((part) => !dotted.test(part)) === true;
+}
+
+/** paramsOf puts the filled parameters in their places; a part of the address that is empty or a dot step is refused. */
 function paramsOf(
   fields: readonly Field[],
   values: Values,
@@ -174,10 +208,11 @@ function paramsOf(
     if (f.place === "body") {
       continue;
     }
-    if (raw !== "") {
+    const refused = f.place === "path" ? pathRefusal(raw) : null;
+    if (refused !== null) {
+      errors[f.key] = refused;
+    } else if (raw !== "") {
       into[f.place][f.name] = raw;
-    } else if (f.place === "path") {
-      errors[f.key] = "Fill this in: it is part of the address.";
     }
   }
   return { path, query };
@@ -210,7 +245,15 @@ export function build(op: Operation, fields: readonly Field[], values: Values): 
   const errors: Record<string, string> = {};
   const { path, query } = paramsOf(fields, values, headers, errors);
   const body = bodyOf(op, fields, values, errors);
-  return { input: { path, query, headers, ...(body === undefined ? {} : { body }) }, errors };
+  const input: RawInput = { path, query, headers, ...(body === undefined ? {} : { body }) };
+  return { method: op.method, address: address(op.path, input), input, errors };
+}
+
+/** fromExample names the fields whose value is still the one the contract's example gave them. */
+export function fromExample(fields: readonly Field[], values: Values, example: Values): string[] {
+  return fields
+    .filter((f) => values[f.key] !== undefined && values[f.key] === example[f.key])
+    .map((f) => (f.name === "" ? "body" : f.name));
 }
 
 /** quote quotes a word for a POSIX shell: inside single quotes, where only a single quote needs care. */
@@ -220,9 +263,10 @@ function quote(s: string): string {
 
 /** curl writes the request as a command. It carries no credential: the session that sends it from the page is a cookie the page
  * cannot read, and is never written out. */
-export function curl(op: Operation, origin: string, input: RawInput): string {
+export function curl(origin: string, built: Built): string {
+  const { input } = built;
   const lines = [
-    `curl -X ${op.method} ${quote(origin + address(op.path, input))}`,
+    `curl -X ${built.method} ${quote(origin + built.address)}`,
     `  -H ${quote("Accept: application/json, application/problem+json")}`,
   ];
   for (const [name, value] of Object.entries(input.headers ?? {})) {
@@ -265,6 +309,23 @@ export function placeViolations(fields: readonly Field[], violations: readonly V
   return { byField, rest };
 }
 
+/** The pages that send an operation that removes something for good, or that ask for its name typed again. The explorer does not
+ * make such an operation easier to send than its own page does, so it sends none of them and points to the page. */
+const ownPages: Readonly<Record<string, string>> = {
+  removeOperatorPasskey: "/operator/account",
+  revokeOperatorSession: "/operator/account",
+  removeMemberPasskey: "/account",
+  revokeMemberSession: "/account",
+  beginOrganizationDeletion: "/operator/organizations",
+};
+/** The operations whose own page asks for the name of what they act on, typed again, before it sends them. */
+const typedAgain = new Set(["beginOrganizationDeletion"]);
+
+/** realPage is the address of the page of the application that sends an operation the explorer does not, or null. */
+export function realPage(op: Operation): string | null {
+  return Object.hasOwn(ownPages, op.id) ? (ownPages[op.id] ?? null) : null;
+}
+
 /** whyNot says why the explorer does not send an operation, or null when it does. */
 export function whyNot(op: Operation): string | null {
   if (op.stream) {
@@ -272,6 +333,12 @@ export function whyNot(op: Operation): string | null {
   }
   if (op.ceremony) {
     return "It is a step of a passkey ceremony, or it starts or ends this browser's session. The page that runs the ceremony sends it; sent from here, it would change the session the explorer itself uses.";
+  }
+  if (typedAgain.has(op.id)) {
+    return "Its own page sends it only with the name of what it acts on typed again, and the explorer asks for no such name: it is sent from that page.";
+  }
+  if (op.method === "DELETE") {
+    return "It removes something for good. The explorer sends no removal; the page that shows what it removes sends it.";
   }
   if (!callable(op.id)) {
     return "This page was built without it, so it cannot send it. The server offers it; the next build of the page can.";

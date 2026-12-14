@@ -1,9 +1,9 @@
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Failure } from "../../access/Failure.tsx";
 import { memberSession, useOrganizationSlug } from "../../access/memberSession.ts";
 import { signInAddress } from "../../access/returnPath.ts";
 import { useSession } from "../../access/session.ts";
-import { ApiError, address } from "../../api/http.ts";
+import { ApiError } from "../../api/http.ts";
 import { usePath } from "../../app/router.ts";
 import { useAction } from "../../app/useAction.ts";
 import { Button } from "../../kit/Button.tsx";
@@ -15,13 +15,16 @@ import { TextField } from "../../kit/TextField.tsx";
 import { Answer } from "./Answer.tsx";
 import type { Operation, Reference } from "./reference.ts";
 import {
+  type Built,
   build,
   curl,
   type Field,
   fieldsOf,
+  fromExample,
   isChange,
   placeViolations,
   prefill,
+  realPage,
   type Values,
   whyNot,
 } from "./request.ts";
@@ -206,27 +209,83 @@ function Command({ text }: { readonly text: string }) {
   );
 }
 
+/** Headers: what the request carries besides the browser's own, written as they are sent. */
+function Headers({ built }: { readonly built: Built }) {
+  const sent = Object.entries(built.input.headers ?? {}).filter((h): h is [string, string] => h[1] !== undefined);
+  return sent.length === 0 ? (
+    <dd>None beyond the browser's own.</dd>
+  ) : (
+    <dd>
+      <ul className="confirm-headers">
+        {sent.map(([name, value]) => (
+          <li key={name}>
+            <code>{`${name}: ${value}`}</code>
+          </li>
+        ))}
+      </ul>
+    </dd>
+  );
+}
+
+/** Confirm asks before a change and shows exactly what will be sent: the method, the whole address with its query, the headers
+ * the page adds and the whole body, and which values are still the contract's example. It opens on Cancel, so a key pressed
+ * twice sends nothing. */
 function Confirm(p: {
   readonly op: Operation;
-  readonly where: string;
+  readonly built: Built;
+  readonly example: readonly string[];
   readonly send: () => void;
   readonly close: () => void;
 }) {
+  const actions = useRef<HTMLDivElement>(null);
+  const bodyId = useId();
+  useEffect(() => {
+    actions.current?.querySelector<HTMLButtonElement>("button:last-child")?.focus();
+  }, []);
+  const body = p.built.input.body;
   return (
     <Dialog title={`Send ${p.op.id}?`} onClose={p.close}>
-      <p>
-        {p.op.summary}: <code>{`${p.op.method} ${p.where}`}</code>
-      </p>
-      <p>
-        It may change {p.op.sender === "operator" ? "the installation" : "the Organization"}, in your name, with the
-        session of this browser.
-      </p>
-      {p.op.stepUp === null ? null : <p>The server asks for your passkey first.</p>}
-      <div className="actions">
-        <Button kind="danger" onClick={p.send}>
-          Send {p.op.id}
-        </Button>
-        <Button onClick={p.close}>Cancel</Button>
+      <div className="explorer-confirm">
+        <p>
+          {p.op.summary}. It may change {p.op.sender === "operator" ? "the installation" : "the Organization"}, in your
+          name, with the session of this browser. This is what it sends:
+        </p>
+        <dl className="details">
+          <dt>Method</dt>
+          <dd>
+            <code>{p.built.method}</code>
+          </dd>
+          <dt>Address</dt>
+          <dd>
+            <code>{window.location.origin + p.built.address}</code>
+          </dd>
+          <dt>Headers</dt>
+          <Headers built={p.built} />
+        </dl>
+        {body === undefined ? (
+          <p>No body.</p>
+        ) : (
+          <div className="field wide">
+            <label htmlFor={bodyId}>The body it sends</label>
+            <textarea id={bodyId} className="confirm-body" readOnly={true} value={JSON.stringify(body, null, 2)} />
+          </div>
+        )}
+        <p className="muted">
+          The browser adds this session's cookie, and the page a new Idempotency-Key when the operation takes one and
+          none is filled in.
+        </p>
+        {p.example.length === 0 ? null : (
+          <div className="callout warn">
+            <p>Still the contract's example: {p.example.join(", ")}.</p>
+          </div>
+        )}
+        {p.op.stepUp === null ? null : <p>The server asks for your passkey first.</p>}
+        <div className="actions" ref={actions}>
+          <Button kind="danger" onClick={p.send}>
+            Send {p.op.id}
+          </Button>
+          <Button onClick={p.close}>Cancel</Button>
+        </div>
       </div>
     </Dialog>
   );
@@ -239,6 +298,8 @@ function Form({ op, reference }: { readonly op: Operation; readonly reference: R
   const [values, setValues] = useState<Values>(() =>
     prefill(op, fields, op.body?.media.examples[0] ?? null, forMember ? slug : null),
   );
+  // What the contract's example gave each field, to say which values are still the example's when a change is asked about.
+  const [example, setExample] = useState<Values>(() => prefill(op, fields, op.body?.media.examples[0] ?? null, null));
   useEffect(() => {
     if (forMember && slug !== null && fields.some((f) => f.key === "path:organization")) {
       setValues((v) => ({ ...v, "path:organization": slug }));
@@ -255,7 +316,7 @@ function Form({ op, reference }: { readonly op: Operation; readonly reference: R
     setConfirming(false);
     void action.run(async (signal) => {
       setOutcome(null);
-      setOutcome(await tryIt(op, built.input, signal));
+      setOutcome(await tryIt(op, built, signal));
     });
   };
   const submit = (e: FormEvent) => {
@@ -270,11 +331,14 @@ function Form({ op, reference }: { readonly op: Operation; readonly reference: R
       send();
     }
   };
-  const fill = (body: Values) =>
-    setValues((v) => ({
-      ...Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith("body:"))),
-      ...body,
-    }));
+  const withBody = (body: Values) => (v: Values) => ({
+    ...Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith("body:"))),
+    ...body,
+  });
+  const fill = (body: Values) => {
+    setValues(withBody(body));
+    setExample(withBody(body));
+  };
   return (
     <>
       {access.note}
@@ -296,11 +360,17 @@ function Form({ op, reference }: { readonly op: Operation; readonly reference: R
         ) : null}
       </form>
       {confirming ? (
-        <Confirm op={op} where={address(op.path, built.input)} send={send} close={() => setConfirming(false)} />
+        <Confirm
+          op={op}
+          built={built}
+          example={fromExample(fields, values, example)}
+          send={send}
+          close={() => setConfirming(false)}
+        />
       ) : null}
       {action.error === null ? null : <Failure error={action.error} />}
       {outcome === null ? null : <Answer op={op} outcome={outcome} />}
-      <Command text={curl(op, window.location.origin, built.input)} />
+      <Command text={curl(window.location.origin, built)} />
     </>
   );
 }
@@ -311,6 +381,7 @@ function Form({ op, reference }: { readonly op: Operation; readonly reference: R
 export function TryIt({ op, reference }: { readonly op: Operation; readonly reference: Reference }) {
   const headingId = useId();
   const reason = whyNot(op);
+  const page = realPage(op);
   return (
     <section aria-labelledby={headingId} className="section">
       <h2 id={headingId}>Try it</h2>
@@ -320,6 +391,11 @@ export function TryIt({ op, reference }: { readonly op: Operation; readonly refe
         <div className="callout">
           <h3>The explorer does not send this</h3>
           <p>{reason}</p>
+          {page === null ? null : (
+            <p>
+              <Link to={page}>Go to the page that sends it</Link>
+            </p>
+          )}
         </div>
       )}
     </section>

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, call, callable, exchange } from "./http.ts";
+import { fakeServer } from "./testing.server.ts";
+import { ApiError, addressOf, call, callable, exchange } from "./http.ts";
 
 type Sent = { url: string; init: RequestInit };
 
@@ -216,6 +217,16 @@ describe("exchange", () => {
     server(() => Promise.reject(new TypeError("Failed to fetch")));
     const err = await failure(exchange("getHealth", {}));
     expect(err.kind).toBe("no_answer");
+  });
+});
+
+describe("addressOf", () => {
+  it("is the address exchange sends to", async () => {
+    const input = { path: { organization: "a/b" }, headers: { "X-Launchway-CSRF": "1" }, body: { message: "hi" } };
+    expect(addressOf("echo", input)).toBe("/v1/organizations/a%2Fb/echo");
+    const sent = fakeServer({ "POST /v1/organizations/a%2Fb/echo": { status: 200, body: {} } });
+    await exchange("echo", input);
+    expect(sent.map((s) => s.route)).toEqual([`POST ${addressOf("echo", input)}`]);
   });
 });
 

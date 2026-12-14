@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { type Operation, readReference } from "./reference.ts";
-import { build, curl, fieldsOf, placeViolations, prefill, whyNot } from "./request.ts";
+import {
+  build,
+  curl,
+  fieldsOf,
+  fitsTemplate,
+  fromExample,
+  placeViolations,
+  prefill,
+  realPage,
+  whyNot,
+} from "./request.ts";
 import { served } from "./testing.contract.ts";
 
 const ref = readReference(served());
@@ -180,6 +190,66 @@ describe("build", () => {
   });
 });
 
+describe("build, the address", () => {
+  const o = op("echo");
+  const at = (organization: string) =>
+    build(o, fieldsOf(o, ref), { "path:organization": organization, "body:message": "hi" });
+
+  it("gives the method and the whole address it sends to, with the query, from the same values", () => {
+    const read = op("listOrganizations");
+    const built = build(read, fieldsOf(read, ref), { "query:limit": "5", "query:state": "active" });
+    expect(built.method).toBe("GET");
+    expect(built.address).toBe("/v1/operator/organizations?state=active&limit=5");
+    expect(at("acme").address).toBe("/v1/organizations/acme/echo");
+  });
+
+  it.each([
+    ["a/b", "/v1/organizations/a%2Fb/echo"],
+    ["%2f", "/v1/organizations/%252f/echo"],
+    ["a?b", "/v1/organizations/a%3Fb/echo"],
+    ["a#b", "/v1/organizations/a%23b/echo"],
+    ["..a", "/v1/organizations/..a/echo"],
+  ])("escapes %s so that it stays one part of the address", (value, address) => {
+    const built = at(value);
+    expect(built.errors).toEqual({});
+    expect(built.address).toBe(address);
+    expect(fitsTemplate(o.path, built.address)).toBe(true);
+  });
+
+  it.each(["..", ".", "", "%2e", "%2E%2e"])(
+    "refuses %j, which would change the address or leave a part out",
+    (value) => {
+      expect(Object.keys(at(value).errors)).toEqual(["path:organization"]);
+    },
+  );
+});
+
+describe("fitsTemplate", () => {
+  it("says whether an address is the operation's template with one part in each place", () => {
+    const path = "/v1/organizations/{organization}/echo";
+    expect(fitsTemplate(path, "/v1/organizations/acme/echo")).toBe(true);
+    expect(fitsTemplate(path, "/v1/organizations/acme/echo?x=1")).toBe(true);
+    expect(fitsTemplate(path, "/v1/organizations/a/b/echo")).toBe(false);
+    expect(fitsTemplate(path, "/v1/organizations/../echo")).toBe(false);
+    expect(fitsTemplate(path, "/v1/organizations/./echo")).toBe(false);
+    expect(fitsTemplate(path, "/v1/organizations/%2e%2E/echo")).toBe(false);
+    expect(fitsTemplate(path, "/v1/organizations//echo")).toBe(false);
+    expect(fitsTemplate(path, "/v1/operator/organizations")).toBe(false);
+    expect(fitsTemplate("/v1/health", "/v1/health")).toBe(true);
+    expect(fitsTemplate("/v1/a.b", "/v1/aXb")).toBe(false);
+  });
+});
+
+describe("fromExample", () => {
+  it("names the fields that still hold the example's value", () => {
+    const o = op("createOrganization");
+    const fields = fieldsOf(o, ref);
+    const example = prefill(o, fields, o.body?.media.examples[0] ?? null, null);
+    expect(fromExample(fields, { ...example, "body:name": "Mine" }, example)).toEqual(["key", "slug"]);
+    expect(fromExample(fields, {}, example)).toEqual([]);
+  });
+});
+
 describe("placeViolations", () => {
   it("puts each violation on the field it names, and keeps the others", () => {
     const o = op("echo");
@@ -210,7 +280,7 @@ describe("curl", () => {
   it("writes the request as a command with no credential in it", () => {
     const o = op("echo");
     const built = build(o, fieldsOf(o, ref), { "path:organization": "acme", "body:message": "it's" });
-    expect(curl(o, "https://launchway.example", built.input)).toBe(
+    expect(curl("https://launchway.example", built)).toBe(
       [
         "curl -X POST 'https://launchway.example/v1/organizations/acme/echo' \\",
         "  -H 'Accept: application/json, application/problem+json' \\",
@@ -220,12 +290,31 @@ describe("curl", () => {
       ].join("\n"),
     );
     const read = op("listOrganizations");
-    expect(curl(read, "https://l.example", build(read, fieldsOf(read, ref), { "query:limit": "5" }).input)).toBe(
+    expect(curl("https://l.example", build(read, fieldsOf(read, ref), { "query:limit": "5" }))).toBe(
       [
         "curl -X GET 'https://l.example/v1/operator/organizations?limit=5' \\",
         "  -H 'Accept: application/json, application/problem+json'",
       ].join("\n"),
     );
+  });
+});
+
+describe("whyNot, what removes for good", () => {
+  it("does not send a removal or an operation whose own page asks for the name typed again, and names that page", () => {
+    for (const id of ["removeOperatorPasskey", "revokeOperatorSession", "removeMemberPasskey", "revokeMemberSession"]) {
+      expect(whyNot(op(id))).toMatch(/removes something for good/);
+    }
+    expect(whyNot(op("beginOrganizationDeletion"))).toMatch(/acts on typed again/);
+    expect(realPage(op("removeOperatorPasskey"))).toBe("/operator/account");
+    expect(realPage(op("revokeMemberSession"))).toBe("/account");
+    expect(realPage(op("beginOrganizationDeletion"))).toBe("/operator/organizations");
+    expect(realPage(op("createOrganization"))).toBeNull();
+    const odd = readReference({ paths: { "/x": { delete: { operationId: "removeX" } } } }).operations[0];
+    if (odd === undefined) {
+      throw new Error("no operation");
+    }
+    expect(whyNot(odd)).toMatch(/removes something for good/);
+    expect(realPage(odd)).toBeNull();
   });
 });
 

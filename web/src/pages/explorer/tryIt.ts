@@ -2,19 +2,27 @@
 // every call of the application (asSession): a passkey asked for when the server asks, an ended session noticed, a change refused
 // from this address said so. It keeps the server's whole answer to show, whatever it was.
 import { asSession } from "../../access/operatorCall.ts";
-import { callable, type Exchange, exchange, type RawInput } from "../../api/http.ts";
+import { addressOf, callable, type Exchange, exchange } from "../../api/http.ts";
 import type { Operation } from "./reference.ts";
-import { isChange, whyNot } from "./request.ts";
+import { type Built, fitsTemplate, isChange, whyNot } from "./request.ts";
 
 /** What a try gave: the last answer of the server, if it answered, and why the try did not succeed, if it did not. */
 export type Outcome = { readonly exchange: Exchange | null; readonly error: unknown };
 
-/** tryIt sends the request. A refusal, a passkey check that was closed and a request the server did not answer are outcomes to
- * show; only the page's own stop is thrown. */
-export async function tryIt(op: Operation, input: RawInput, signal: AbortSignal): Promise<Outcome> {
+/** tryIt sends the request the form built, the one the question before a change showed. A refusal, a passkey check that was
+ * closed and a request the server did not answer are outcomes to show; only the page's own stop is thrown, and a request that is
+ * not what was shown, or not this operation, throws before anything is sent. */
+export async function tryIt(op: Operation, built: Built, signal: AbortSignal): Promise<Outcome> {
   const id = op.id;
   if (whyNot(op) !== null || !callable(id)) {
     throw new Error(`the explorer does not send ${id}`);
+  }
+  if (Object.keys(built.errors).length > 0) {
+    throw new Error(`the request for ${id} cannot be sent as it is filled in`);
+  }
+  const input = built.input;
+  if (built.method !== op.method || built.address !== addressOf(id, input) || !fitsTemplate(op.path, built.address)) {
+    throw new Error(`${built.method} ${built.address} is not the address of ${id}`);
   }
   let last: Exchange | null = null;
   const attempt = async () => {
