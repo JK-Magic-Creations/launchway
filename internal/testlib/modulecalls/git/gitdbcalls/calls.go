@@ -12,14 +12,19 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "CreateRepository", "DropAlias", "EraseAliases", "EraseRepositories", "ListLive", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "RestoreRepository", "SearchLive", "TrashRepository", "UpdateRepository"},
+		Names: []string{"AddAlias", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DropAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
+			{Name: "CreateDefaultServer", Run: runCreateDefaultServer},
 			{Name: "CreateRepository", Run: runCreateRepository},
+			{Name: "CreateServer", Run: runCreateServer},
+			{Name: "DefaultServer", Run: runDefaultServer},
 			{Name: "DropAlias", Run: runDropAlias},
 			{Name: "EraseAliases", Run: runEraseAliases},
 			{Name: "EraseRepositories", Run: runEraseRepositories},
+			{Name: "EraseServers", Run: runEraseServers},
 			{Name: "ListLive", Run: runListLive},
+			{Name: "ListServers", Run: runListServers},
 			{Name: "ListTrashed", Run: runListTrashed},
 			{Name: "LiveByAlias", Run: runLiveByAlias},
 			{Name: "LiveByKey", Run: runLiveByKey},
@@ -28,6 +33,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "PurgeRepository", Run: runPurgeRepository},
 			{Name: "RestoreRepository", Run: runRestoreRepository},
 			{Name: "SearchLive", Run: runSearchLive},
+			{Name: "ServerByID", Run: runServerByID},
 			{Name: "TrashRepository", Run: runTrashRepository},
 			{Name: "UpdateRepository", Run: runUpdateRepository},
 		},
@@ -43,6 +49,17 @@ func runAddAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune cal
 	return out
 }
 
+func runCreateDefaultServer(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbCreateDefaultServerParams(v)
+	call.Tune(tune, "CreateDefaultServer", &a1)
+	collectgitdbCreateDefaultServerParams(&out.Given, a1)
+	r0, err := qr.CreateDefaultServer(ctx, a1)
+	out.Err = err
+	collectgitdbGitServer(&out.Returned, r0)
+	return out
+}
+
 func runCreateRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbCreateRepositoryParams(v)
@@ -51,6 +68,28 @@ func runCreateRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, 
 	r0, err := qr.CreateRepository(ctx, a1)
 	out.Err = err
 	collectgitdbGitRepository(&out.Returned, r0)
+	return out
+}
+
+func runCreateServer(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbCreateServerParams(v)
+	call.Tune(tune, "CreateServer", &a1)
+	collectgitdbCreateServerParams(&out.Given, a1)
+	r0, err := qr.CreateServer(ctx, a1)
+	out.Err = err
+	collectgitdbGitServer(&out.Returned, r0)
+	return out
+}
+
+func runDefaultServer(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "DefaultServer", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.DefaultServer(ctx, a1)
+	out.Err = err
+	collectgitdbGitServer(&out.Returned, r0)
 	return out
 }
 
@@ -87,6 +126,17 @@ func runEraseRepositories(ctx context.Context, qr *gitdb.Queries, v call.Values,
 	return out
 }
 
+func runEraseServers(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbEraseServersParams(v)
+	call.Tune(tune, "EraseServers", &a1)
+	collectgitdbEraseServersParams(&out.Given, a1)
+	r0, err := qr.EraseServers(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runListLive(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbListLiveParams(v)
@@ -95,6 +145,17 @@ func runListLive(ctx context.Context, qr *gitdb.Queries, v call.Values, tune cal
 	r0, err := qr.ListLive(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectgitdbGitRepository)
+	return out
+}
+
+func runListServers(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbListServersParams(v)
+	call.Tune(tune, "ListServers", &a1)
+	collectgitdbListServersParams(&out.Given, a1)
+	r0, err := qr.ListServers(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbGitServer)
 	return out
 }
 
@@ -186,6 +247,17 @@ func runSearchLive(ctx context.Context, qr *gitdb.Queries, v call.Values, tune c
 	return out
 }
 
+func runServerByID(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbServerByIDParams(v)
+	call.Tune(tune, "ServerByID", &a1)
+	collectgitdbServerByIDParams(&out.Given, a1)
+	r0, err := qr.ServerByID(ctx, a1)
+	out.Err = err
+	collectgitdbGitServer(&out.Returned, r0)
+	return out
+}
+
 func runTrashRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbTrashRepositoryParams(v)
@@ -224,28 +296,51 @@ func collectgitdbAddAliasParams(dst *[]string, v gitdb.AddAliasParams) {
 	call.ID(dst, v.RepositoryID)
 }
 
+func makegitdbCreateDefaultServerParams(v call.Values) gitdb.CreateDefaultServerParams {
+	var out gitdb.CreateDefaultServerParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Name = v.Text()
+	out.NameKey = []byte(nil)
+	return out
+}
+
+func collectgitdbCreateDefaultServerParams(dst *[]string, v gitdb.CreateDefaultServerParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+	call.Bytes(dst, v.NameKey)
+}
+
+func collectgitdbGitServer(dst *[]string, v gitdb.GitServer) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+	call.Bytes(dst, v.NameKey)
+	call.Text(dst, v.RunBy)
+	call.Text(dst, v.State)
+}
+
 func makegitdbCreateRepositoryParams(v call.Values) gitdb.CreateRepositoryParams {
 	var out gitdb.CreateRepositoryParams
-	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.Name = v.Text()
 	out.NameKey = []byte(nil)
 	out.Visibility = v.Text()
 	out.DefaultBranch = v.Text()
-	out.Placement = v.Text()
-	out.StoreID = call.Ptr(v.ID())
+	out.OrgID = v.OrgID()
+	out.GitServerID = v.ID()
 	return out
 }
 
 func collectgitdbCreateRepositoryParams(dst *[]string, v gitdb.CreateRepositoryParams) {
-	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Name)
 	call.Bytes(dst, v.NameKey)
 	call.Text(dst, v.Visibility)
 	call.Text(dst, v.DefaultBranch)
-	call.Text(dst, v.Placement)
-	call.IDPtr(dst, v.StoreID)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.GitServerID)
 }
 
 func collectgitdbGitRepository(dst *[]string, v gitdb.GitRepository) {
@@ -255,8 +350,27 @@ func collectgitdbGitRepository(dst *[]string, v gitdb.GitRepository) {
 	call.Bytes(dst, v.NameKey)
 	call.Text(dst, v.Visibility)
 	call.Text(dst, v.DefaultBranch)
-	call.Text(dst, v.Placement)
-	call.IDPtr(dst, v.StoreID)
+	call.ID(dst, v.GitServerID)
+	call.Text(dst, v.State)
+}
+
+func makegitdbCreateServerParams(v call.Values) gitdb.CreateServerParams {
+	var out gitdb.CreateServerParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Name = v.Text()
+	out.NameKey = []byte(nil)
+	out.RunBy = v.Text()
+	out.State = v.Text()
+	return out
+}
+
+func collectgitdbCreateServerParams(dst *[]string, v gitdb.CreateServerParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+	call.Bytes(dst, v.NameKey)
+	call.Text(dst, v.RunBy)
 	call.Text(dst, v.State)
 }
 
@@ -294,6 +408,17 @@ func collectgitdbEraseRepositoriesParams(dst *[]string, v gitdb.EraseRepositorie
 	call.ID(dst, v.OrgID)
 }
 
+func makegitdbEraseServersParams(v call.Values) gitdb.EraseServersParams {
+	var out gitdb.EraseServersParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectgitdbEraseServersParams(dst *[]string, v gitdb.EraseServersParams) {
+	call.ID(dst, v.OrgID)
+}
+
 func makegitdbListLiveParams(v call.Values) gitdb.ListLiveParams {
 	var out gitdb.ListLiveParams
 	out.OrgID = v.OrgID()
@@ -305,6 +430,19 @@ func makegitdbListLiveParams(v call.Values) gitdb.ListLiveParams {
 func collectgitdbListLiveParams(dst *[]string, v gitdb.ListLiveParams) {
 	call.ID(dst, v.OrgID)
 	call.Bytes(dst, v.After)
+}
+
+func makegitdbListServersParams(v call.Values) gitdb.ListServersParams {
+	var out gitdb.ListServersParams
+	out.OrgID = v.OrgID()
+	out.After = v.ID()
+	out.Size = int32(100)
+	return out
+}
+
+func collectgitdbListServersParams(dst *[]string, v gitdb.ListServersParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.After)
 }
 
 func makegitdbListTrashedParams(v call.Values) gitdb.ListTrashedParams {
@@ -411,6 +549,18 @@ func collectgitdbSearchLiveParams(dst *[]string, v gitdb.SearchLiveParams) {
 	call.Bytes(dst, v.Lo)
 	call.Bytes(dst, v.Hi)
 	call.Bytes(dst, v.After)
+}
+
+func makegitdbServerByIDParams(v call.Values) gitdb.ServerByIDParams {
+	var out gitdb.ServerByIDParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectgitdbServerByIDParams(dst *[]string, v gitdb.ServerByIDParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makegitdbTrashRepositoryParams(v call.Values) gitdb.TrashRepositoryParams {

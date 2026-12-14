@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-51 tables and 495 columns.
+52 tables and 503 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 9 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 462 |
+| operational | 470 |
 | public | 2 |
 
 ## Tables
@@ -31,6 +31,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 |---|---|---|
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
+| `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
 | `kernel.blob_candidates` | operational | objects to look at for collection |
@@ -97,13 +98,21 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.repositories` | `visibility` | operational | clear | - | - | - |
 | `git.repositories` | `default_branch` | operational | clear | - | - | a branch name without refs/heads/ |
 | `git.repositories` | `is_archived` | operational | clear | - | - | - |
-| `git.repositories` | `placement` | operational | clear | - | - | where the data of the repository is kept |
-| `git.repositories` | `store_id` | operational | clear | - | - | the customer-side store that keeps the data, for a customer-side placement |
+| `git.repositories` | `git_server_id` | operational | clear | - | - | the Git server that holds the data of the repository |
 | `git.repositories` | `state` | operational | clear | - | - | - |
 | `git.repositories` | `version` | operational | clear | - | - | - |
 | `git.repositories` | `trashed_at` | operational | clear | - | - | - |
 | `git.repositories` | `created_at` | operational | clear | - | - | - |
 | `git.repositories` | `updated_at` | operational | clear | - | - | - |
+| `git.servers` | `org_id` | operational | clear | - | - | - |
+| `git.servers` | `id` | operational | clear | - | - | - |
+| `git.servers` | `name` | operational | clear | - | - | a name an administrator gives, letters, digits, dot, dash and underscore |
+| `git.servers` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
+| `git.servers` | `run_by` | operational | clear | - | - | who runs the Git server: the platform or the customer |
+| `git.servers` | `state` | operational | clear | - | - | - |
+| `git.servers` | `is_default` | operational | clear | - | - | the Git server of a repository that names none |
+| `git.servers` | `created_at` | operational | clear | - | - | - |
+| `git.servers` | `updated_at` | operational | clear | - | - | - |
 | `kernel.access_feed` | `id` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txn_at` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txid` | operational | clear | - | - | - |

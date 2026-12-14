@@ -11,22 +11,16 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 )
 
-// PlacementBody is a placement as the API shows it.
-type PlacementBody struct {
-	Kind  string `json:"kind"`
-	Store string `json:"store,omitempty"`
-}
-
 // RepositoryBody is a live repository as the API shows it.
 type RepositoryBody struct {
-	ID            string        `json:"id"`
-	Name          string        `json:"name"`
-	Visibility    string        `json:"visibility"`
-	DefaultBranch string        `json:"default_branch"`
-	Placement     PlacementBody `json:"placement"`
-	Archived      bool          `json:"archived"`
-	CreatedAt     time.Time     `json:"created_at"`
-	UpdatedAt     time.Time     `json:"updated_at"`
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	Visibility    string    `json:"visibility"`
+	DefaultBranch string    `json:"default_branch"`
+	GitServer     string    `json:"git_server"`
+	Archived      bool      `json:"archived"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // TrashedBody is a repository of the trash as the API shows it.
@@ -49,10 +43,31 @@ type TrashPage struct {
 
 // NewRepositoryBody is the body of gitCreateRepository.
 type NewRepositoryBody struct {
-	Name          string         `json:"name"`
-	Visibility    string         `json:"visibility,omitempty"`
-	DefaultBranch string         `json:"default_branch,omitempty"`
-	Placement     *PlacementBody `json:"placement,omitempty"`
+	Name          string `json:"name"`
+	Visibility    string `json:"visibility,omitempty"`
+	DefaultBranch string `json:"default_branch,omitempty"`
+	GitServer     string `json:"git_server,omitempty"`
+}
+
+// ServerBody is a Git server as the API shows it.
+type ServerBody struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	RunBy     string    `json:"run_by"`
+	State     string    `json:"state"`
+	Default   bool      `json:"default"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ServerPage is a page of the Git servers.
+type ServerPage struct {
+	Items      []ServerBody `json:"items"`
+	NextCursor *string      `json:"next_cursor"`
+}
+
+// NewServerBody is the body of gitRegisterServer.
+type NewServerBody struct {
+	Name string `json:"name"`
 }
 
 // ChangeBody is the body of gitUpdateRepository.
@@ -74,30 +89,14 @@ type PurgeBody struct {
 }
 
 func bodyOf(r Repository) RepositoryBody {
-	p := PlacementBody{Kind: string(r.Placement.Kind)}
-	if r.Placement.Store != uuid.Nil {
-		p.Store = r.Placement.Store.String()
-	}
 	return RepositoryBody{
-		ID: r.ID.String(), Name: r.Name, Visibility: string(r.Visibility), DefaultBranch: r.DefaultBranch, Placement: p,
+		ID: r.ID.String(), Name: r.Name, Visibility: string(r.Visibility), DefaultBranch: r.DefaultBranch, GitServer: r.GitServer.String(),
 		Archived: r.Archived, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(),
 	}
 }
 
-// placementFrom is the placement a request names; none is the zero placement, which Create reads as on the servers.
-func placementFrom(b *PlacementBody) (Placement, error) {
-	if b == nil {
-		return Placement{}, nil
-	}
-	p := Placement{Kind: PlacementKind(b.Kind)}
-	if b.Store != "" {
-		id, err := uuid.Parse(b.Store)
-		if err != nil {
-			return Placement{}, refuse(ErrInvalid, "the store is named by its id")
-		}
-		p.Store = id
-	}
-	return p, nil
+func serverBodyOf(v Server) ServerBody {
+	return ServerBody{ID: v.ID.String(), Name: v.Name, RunBy: string(v.RunBy), State: string(v.State), Default: v.Default, CreatedAt: v.CreatedAt.UTC()}
 }
 
 func trashedOf(r Repository) TrashedBody {
@@ -159,12 +158,15 @@ func listRepositories(ctx context.Context, call *api.OrgCall, _ api.None) (Repos
 }
 
 func createRepository(ctx context.Context, call *api.OrgCall, in NewRepositoryBody) (RepositoryBody, error) {
-	placement, err := placementFrom(in.Placement)
-	if err != nil {
-		return RepositoryBody{}, problem(err)
+	server := uuid.Nil
+	if in.GitServer != "" {
+		var err error
+		if server, err = uuid.Parse(in.GitServer); err != nil {
+			return RepositoryBody{}, problem(refuse(ErrInvalid, "a Git server is named by its id"))
+		}
 	}
 	r, err := Create(ctx, call.Unit, NewRepository{
-		Name: in.Name, Visibility: Visibility(in.Visibility), DefaultBranch: in.DefaultBranch, Placement: placement,
+		Name: in.Name, Visibility: Visibility(in.Visibility), DefaultBranch: in.DefaultBranch, GitServer: server,
 	})
 	if err != nil {
 		return RepositoryBody{}, problem(err)
@@ -278,4 +280,36 @@ func purgeRepository(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.
 	}
 	call.SetStatus(204)
 	return api.None{}, nil
+}
+
+func listServers(ctx context.Context, call *api.OrgCall, _ api.None) (ServerPage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return ServerPage{}, err
+	}
+	after := uuid.Nil
+	if len(page.After) > 0 {
+		if after, err = uuid.Parse(page.After[0]); err != nil {
+			return ServerPage{}, api.ErrCursor
+		}
+	}
+	rows, err := Servers(ctx, call.Unit, after, page.Fetch())
+	if err != nil {
+		return ServerPage{}, problem(err)
+	}
+	rows, next, err := api.Paginate(page, rows, func(v Server) []string { return []string{v.ID.String()} })
+	out := ServerPage{Items: make([]ServerBody, 0, len(rows)), NextCursor: next}
+	for _, v := range rows {
+		out.Items = append(out.Items, serverBodyOf(v))
+	}
+	return out, err
+}
+
+func registerServer(ctx context.Context, call *api.OrgCall, in NewServerBody) (ServerBody, error) {
+	v, err := RegisterServer(ctx, call.Unit, in.Name)
+	if err != nil {
+		return ServerBody{}, problem(err)
+	}
+	call.SetStatus(201)
+	return serverBodyOf(v), nil
 }

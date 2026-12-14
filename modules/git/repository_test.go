@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -171,14 +172,14 @@ func TestARepositoryIsCreatedWithSafeDefaultsAndFoundByItsNameInAnyCase(t *testi
 			t.Errorf("find %s: %+v moved=%v %v", name, got, moved, err)
 		}
 	}
-	if !slices.Equal(w.kinds(), []entry.Kind{git.KindCreated}) {
+	if !slices.Equal(w.kinds(), []entry.Kind{git.KindServerRegistered, git.KindCreated}) {
 		t.Errorf("entries %v", w.kinds())
 	}
 	if f := w.facts(t); f["name"] != "Payments" || f["visibility"] != "private" || f["default_branch"] != "main" {
 		t.Errorf("facts %v", f)
 	}
-	if rows := w.rec.Entries(); rows[0].Target != (entry.Ref{Kind: git.TargetRepository, ID: r.ID}) {
-		t.Errorf("target %+v", rows[0].Target)
+	if rows := w.rec.Entries(); rows[1].Target != (entry.Ref{Kind: git.TargetRepository, ID: r.ID}) {
+		t.Errorf("target %+v", rows[1].Target)
 	}
 }
 
@@ -191,7 +192,8 @@ func TestANameIsHeldByOneLiveRepositoryOfAnOrganizationWhateverItsCase(t *testin
 	if _, err := w.create(t, w.b, git.NewRepository{Name: "shop"}); err != nil {
 		t.Errorf("another Organization may use the name: %v", err)
 	}
-	if len(w.rec.Entries()) != 2 {
+	// Each Organization's first repository makes its default Git server.
+	if len(w.rec.Entries()) != 4 {
 		t.Errorf("entries %v", w.kinds())
 	}
 }
@@ -297,7 +299,7 @@ func TestEachChangeOfARepositoryIsItsOwnEntry(t *testing.T) {
 	if r.Visibility != git.Internal || r.DefaultBranch != "trunk" || !r.Archived || r.Version != 2 {
 		t.Errorf("changed: %+v", r)
 	}
-	want := []entry.Kind{git.KindCreated, git.KindVisibilityChanged, git.KindDefaultBranchChanged, git.KindArchived}
+	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, git.KindVisibilityChanged, git.KindDefaultBranchChanged, git.KindArchived}
 	if !slices.Equal(w.kinds(), want) {
 		t.Errorf("entries %v, want %v", w.kinds(), want)
 	}
@@ -418,29 +420,89 @@ func TestTheListIsInNameOrderPagedAndASearchKeepsToItsPrefix(t *testing.T) {
 	}
 }
 
-// A repository's data is kept where its placement says: on the platform's servers (the only placement built), or in a store on the
-// customer's side, which is a known value refused as not yet available, so a later customer-side placement is no new field.
-func TestARepositoryIsPlacedOnTheServersAndACustomerSidePlacementIsNotYetAvailable(t *testing.T) {
+// Every repository names the Git server that holds its data. An Organization that names none gets its default Git server, made
+// with the first repository and recorded, run by the platform and ready, so a person who starts out chooses nothing.
+func TestARepositoryThatNamesNoGitServerIsHeldByTheDefaultOne(t *testing.T) {
 	w := newWorld(t)
-	r := w.mustCreate(t, w.a, "shop")
-	if r.Placement != (git.Placement{Kind: git.PlacedOnServers}) {
-		t.Errorf("placement %+v", r.Placement)
+	shop := w.mustCreate(t, w.a, "shop")
+	if shop.GitServer == uuid.Nil {
+		t.Fatal("a repository held by no Git server")
 	}
-	if f := w.facts(t); f["placement"] != "server" {
+	if f := w.facts(t); f["git_server"] != shop.GitServer.String() {
 		t.Errorf("facts %v", f)
 	}
-	store := uuid.New()
-	if _, err := w.create(t, w.a, git.NewRepository{Name: "edge", Placement: git.Placement{Kind: git.PlacedCustomerSide, Store: store}}); !errors.Is(err, git.ErrNotAvailable) {
-		t.Errorf("a customer-side placement: %v", err)
+	if k := w.kinds(); fmt.Sprint(k) != fmt.Sprint([]entry.Kind{git.KindServerRegistered, git.KindCreated}) {
+		t.Errorf("entries %v", k)
 	}
-	for _, p := range []git.Placement{{Kind: git.PlacedCustomerSide}, {Kind: git.PlacedOnServers, Store: store}, {Kind: "disk"}} {
-		if _, err := w.create(t, w.a, git.NewRepository{Name: "bad", Placement: p}); !errors.Is(err, git.ErrInvalid) {
-			t.Errorf("placement %+v: %v", p, err)
+	if other := w.mustCreate(t, w.a, "other"); other.GitServer != shop.GitServer {
+		t.Errorf("a second default Git server: %v and %v", shop.GitServer, other.GitServer)
+	}
+	servers := w.servers(t, w.a)
+	if len(servers) != 1 || servers[0].ID != shop.GitServer || !servers[0].Default || servers[0].RunBy != git.RunByPlatform || servers[0].State != git.ServerReady {
+		t.Errorf("servers %+v", servers)
+	}
+	if b := w.mustCreate(t, w.b, "shop"); b.GitServer == shop.GitServer {
+		t.Error("two Organizations share a default Git server record")
+	}
+}
+
+// A Git server the customer registers waits until it connects; a repository is refused on it until then, and on a Git server
+// that is not registered with the Organization at all.
+func TestARepositoryIsRefusedOnAGitServerThatIsNotRegisteredOrNotReady(t *testing.T) {
+	w := newWorld(t)
+	office := w.mustRegister(t, w.a, "office")
+	if office.State != git.ServerPending || office.RunBy != git.RunByCustomer || office.Default {
+		t.Errorf("a registered Git server: %+v", office)
+	}
+	if _, err := w.create(t, w.a, git.NewRepository{Name: "edge", GitServer: office.ID}); !errors.Is(err, git.ErrNotAvailable) || !refusedFor(err, "not ready") {
+		t.Errorf("a Git server that is not ready: %v", err)
+	}
+	theirs := w.mustRegister(t, w.b, "theirs")
+	for _, id := range []uuid.UUID{uuid.New(), theirs.ID} {
+		if _, err := w.create(t, w.a, git.NewRepository{Name: "edge", GitServer: id}); !errors.Is(err, git.ErrInvalid) || !refusedFor(err, "no Git server") {
+			t.Errorf("a Git server not registered with the Organization: %v", err)
 		}
 	}
 	if _, _, err := w.find(t, w.a, "edge"); !errors.Is(err, git.ErrNotFound) {
-		t.Errorf("a refused placement left a repository: %v", err)
+		t.Errorf("a refused creation left a repository: %v", err)
 	}
+	if _, err := w.register(t, w.a, "OFFICE"); !errors.Is(err, git.ErrTaken) {
+		t.Errorf("a Git server name taken in another case: %v", err)
+	}
+	if _, err := w.register(t, w.a, "bad name"); !errors.Is(err, git.ErrInvalid) {
+		t.Errorf("a bad Git server name: %v", err)
+	}
+}
+
+func (w *world) register(t *testing.T, scope tenancy.Scope, name string) (git.Server, error) {
+	t.Helper()
+	var s git.Server
+	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+		s, err = git.RegisterServer(ctx, u, name)
+		return err
+	})
+	return s, err
+}
+
+func (w *world) mustRegister(t *testing.T, scope tenancy.Scope, name string) git.Server {
+	t.Helper()
+	s, err := w.register(t, scope, name)
+	if err != nil {
+		t.Fatalf("register %s: %v", name, err)
+	}
+	return s
+}
+
+func (w *world) servers(t *testing.T, scope tenancy.Scope) []git.Server {
+	t.Helper()
+	var out []git.Server
+	if err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) (err error) {
+		out, err = git.Servers(ctx, u, uuid.Nil, 100)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // refusedFor says whether the error is a refusal of the module whose detail says the words.

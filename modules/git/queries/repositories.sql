@@ -1,7 +1,9 @@
 -- name: CreateRepository :one
 -- A new live repository. A name another live repository holds is refused by the unique index.
-INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, placement, store_id, created_at, updated_at)
-VALUES (@org_id, @id, @name, @name_key, @visibility, @default_branch, @placement, sqlc.narg(store_id), now(), now())
+-- No row when the Git server is not one of the Organization's.
+INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
+SELECT s.org_id, @id, @name, @name_key, @visibility, @default_branch, s.id, now(), now()
+FROM git.servers s WHERE s.org_id = @org_id AND s.id = @git_server_id
 RETURNING *;
 
 -- name: LiveByKey :one

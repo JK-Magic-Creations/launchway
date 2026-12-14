@@ -28,48 +28,6 @@ const (
 // valid says whether v is one of the visibilities.
 func (v Visibility) valid() bool { return v == Private || v == Internal || v == Public }
 
-// PlacementKind says where the data of a repository is kept.
-type PlacementKind string
-
-// The placements.
-const (
-	// PlacedOnServers keeps the data on the platform's servers: the only placement built.
-	PlacedOnServers PlacementKind = "server"
-	// PlacedCustomerSide keeps the data in a store on the customer's side, with the platform as the place of record of its
-	// name, settings and ledger. It is a known value, refused as not yet available (ErrNotAvailable).
-	PlacedCustomerSide PlacementKind = "customer-side"
-)
-
-// Placement is where the data of a repository is kept. Store names the store of a customer-side placement, and is the zero id
-// for every other.
-type Placement struct {
-	Kind  PlacementKind
-	Store uuid.UUID
-}
-
-// check refuses a placement that is not well formed (ErrInvalid) and one that is not built yet (ErrNotAvailable).
-func (p Placement) check() error {
-	switch {
-	case p.Kind == PlacedOnServers && p.Store == uuid.Nil:
-		return nil
-	case p.Kind == PlacedCustomerSide && p.Store != uuid.Nil:
-		return refuse(ErrNotAvailable, "keeping a repository's data on the customer's side is not yet available")
-	case p.Kind == PlacedCustomerSide:
-		return refuse(ErrInvalid, "a customer-side placement names its store")
-	case p.Kind == PlacedOnServers:
-		return refuse(ErrInvalid, "a placement on the servers names no store")
-	}
-	return refuse(ErrInvalid, fmt.Sprintf("the placement is server or customer-side, not %q", p.Kind))
-}
-
-func placementOf(r gitdb.GitRepository) Placement {
-	p := Placement{Kind: PlacementKind(r.Placement)}
-	if r.StoreID != nil {
-		p.Store = *r.StoreID
-	}
-	return p
-}
-
 // DefaultBranch is the default branch of a repository made without one.
 const DefaultBranch = "main"
 
@@ -83,7 +41,7 @@ var (
 	ErrTaken = errors.New("git: another repository has the name")
 	// ErrVersion means the repository changed since the version the change was made against.
 	ErrVersion = errors.New("git: the repository changed since it was read")
-	// ErrNotAvailable means a value the module knows and does not serve yet, such as a customer-side placement.
+	// ErrNotAvailable means a value the module knows and does not serve yet, such as a Git server that is not ready.
 	ErrNotAvailable = errors.New("git: not yet available")
 	// ErrConfirm means a purge was not confirmed by typing the repository's name.
 	ErrConfirm = errors.New("git: type the name of the repository to remove it for good")
@@ -96,7 +54,8 @@ type Repository struct {
 	Visibility    Visibility
 	DefaultBranch string
 	Archived      bool
-	Placement     Placement
+	// GitServer is the Git server that holds the repository's data.
+	GitServer uuid.UUID
 	// Version counts the changes of the repository; a change names the version it was made against.
 	Version   int64
 	CreatedAt time.Time
@@ -108,17 +67,17 @@ type Repository struct {
 func fromRow(r gitdb.GitRepository) Repository {
 	return Repository{
 		ID: r.ID, Name: r.Name, Visibility: Visibility(r.Visibility), DefaultBranch: r.DefaultBranch, Archived: r.IsArchived,
-		Placement: placementOf(r), Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
+		GitServer: r.GitServerID, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
 	}
 }
 
 // NewRepository is what a repository is made with. An empty Visibility is Private, an empty DefaultBranch is DefaultBranch and
-// an empty Placement is on the servers. A placement is chosen once, when the repository is made.
+// a zero GitServer is the Organization's default Git server. The Git server is chosen once, when the repository is made.
 type NewRepository struct {
 	Name          string
 	Visibility    Visibility
 	DefaultBranch string
-	Placement     Placement
+	GitServer     uuid.UUID
 }
 
 func invalid(err error) error {
@@ -168,9 +127,6 @@ func Create(ctx context.Context, u *work.Unit, in NewRepository) (Repository, er
 	if in.DefaultBranch == "" {
 		in.DefaultBranch = DefaultBranch
 	}
-	if in.Placement.Kind == "" {
-		in.Placement.Kind = PlacedOnServers
-	}
 	if err := ValidName(in.Name); err != nil {
 		return Repository{}, invalid(err)
 	}
@@ -180,26 +136,27 @@ func Create(ctx context.Context, u *work.Unit, in NewRepository) (Repository, er
 	if err := checkVisibility(in.Visibility); err != nil {
 		return Repository{}, err
 	}
-	if err := in.Placement.check(); err != nil {
+	q, org, key := gitdb.New(u.Tx()), u.Organization(), nameKey(in.Name)
+	server, err := holder(ctx, u, q, in.GitServer)
+	if err != nil {
 		return Repository{}, err
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return Repository{}, err
 	}
-	q, org, key := gitdb.New(u.Tx()), u.Organization(), nameKey(in.Name)
 	if err = takeName(ctx, q, org, key); err != nil {
 		return Repository{}, err
 	}
 	row, err := q.CreateRepository(ctx, gitdb.CreateRepositoryParams{
 		OrgID: org, ID: id, Name: in.Name, NameKey: key, Visibility: string(in.Visibility), DefaultBranch: in.DefaultBranch,
-		Placement: string(in.Placement.Kind),
+		GitServerID: server.ID,
 	})
 	if err != nil {
 		return Repository{}, taken(err, "")
 	}
 	err = u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
-		"name": in.Name, "visibility": string(in.Visibility), "default_branch": in.DefaultBranch, "placement": string(in.Placement.Kind),
+		"name": in.Name, "visibility": string(in.Visibility), "default_branch": in.DefaultBranch, "git_server": server.ID,
 	}})
 	return fromRow(row), err
 }

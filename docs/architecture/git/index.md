@@ -11,7 +11,7 @@ question: "How are repositories stored, and how does a push become committed ref
 **In short.** Repositories will be stored as immutable packs in blob storage, with refs and the pack manifest as rows in the database, so any server can take any push. A push will be received into quarantine, judged against every rule in one call, stored and verified, then committed with its ledger entry before it is acknowledged. Protection, signatures, size and path rules and the secret scan will all run on that one path, for people and machines alike.
 
 ::: warning Planned
-Only the repository record is built, on branch `git1`: create, find by name or old name, rename, visibility, default branch, archive, trash, restore, purge, list and search, and the placement, served by the API and erased with its Organization. Everything else on this page is the specification that the Git hosting module is written against: no Git transport, storage or push path exists, and a name in a code span outside the built record is a planned spelling.
+Only the repository record is built, on branch `git1`: create, find by name or old name, rename, visibility, default branch, archive, trash, restore, purge, list and search, and the record of the Git servers that hold repositories, served by the API and erased with its Organization. Everything else on this page is the specification that the Git hosting module is written against: no Git transport, storage or push path exists, and a name in a code span outside the built record is a planned spelling.
 :::
 
 **Up:** [Git hosting](../../concepts/next/git-hosting.md) · [Architecture](../index.md)  
@@ -96,19 +96,21 @@ flowchart LR
 
 A repository belongs to an Organization and sits in a Project, which is a folder of repositories. It has a name, a description, topics, an avatar, a website, a visibility (private, internal or public), a default branch, and a template flag. A repository can be created empty, from a template, or with a first README; renamed and transferred with old addresses kept (GIT-11); archived; and deleted to a trash with a visible retention, from which it can be restored (under a new name if needed) or purged after typing its path. The overview shows the README, languages, contributors, activity, latest Flight, open pull requests, releases, tests, findings and Launches. People can star and watch a repository. Limits on repository count and size are visible settings per Organization, with no size cap as a code constant.
 
-Built so far is the record without its Project, description, topics, avatar, website, template flag, count limit or timed purge. A name is 1 to 100 characters (`MaxNameLength`) of letters, digits, `.`, `_` and `-`, starting with a letter or digit; it cannot end in `.git` or `.lock`, hold `..`, or be one of the reserved words of the addresses and of the Windows device names. A name is unique among the live repositories of an Organization in any letter case, and is matched in any case. A default branch is a branch name Git itself accepts, up to 200 bytes (`MaxBranchLength`), and never a full ref or an option. Every change is its own ledger entry in the transaction of the change (created, renamed, visibility changed, default branch changed, archived, unarchived, trashed, restored, purged), and a change carries the version read, so a change made from an old read is refused. An old name leads to the repository until another repository takes it, and a rename back to an old name leaves no old name behind. A restore whose name is taken is refused and asks for another name; a purge needs the exact name typed. The list and the search by name prefix read one index in name order, page by page.
+Built so far is the record, with the Git server that holds it, without its Project, description, topics, avatar, website, template flag, count limit or timed purge. A name is 1 to 100 characters (`MaxNameLength`) of letters, digits, `.`, `_` and `-`, starting with a letter or digit; it cannot end in `.git` or `.lock`, hold `..`, or be one of the reserved words of the addresses and of the Windows device names. A name is unique among the live repositories of an Organization in any letter case, and is matched in any case. A default branch is a branch name Git itself accepts, up to 200 bytes (`MaxBranchLength`), and never a full ref or an option. Every change is its own ledger entry in the transaction of the change (created, renamed, visibility changed, default branch changed, archived, unarchived, trashed, restored, purged), and a change carries the version read, so a change made from an old read is refused. An old name leads to the repository until another repository takes it, and a rename back to an old name leaves no old name behind. A restore whose name is taken is refused and asks for another name; a purge needs the exact name typed. The list and the search by name prefix read one index in name order, page by page.
 
-### Placement
+### Git servers
 
-The data of a repository (its refs, packs and everything read from them) is kept in one of three places, and the Git engine and the repository storage move together as one component:
+Git hosting is two servers. The main server keeps the records: repositories, their names and old names, the trash, rules, pull requests and the ledger. A Git server keeps the repository data: it runs Git, serves clone and push, and runs whatever reads the content. The two are the same in every case; only who runs the Git server changes:
 
-| Placement | Who keeps the data | Who keeps the record, settings and ledger |
-|---|---|---|
-| On the platform's servers | The hosted platform | The hosted platform |
-| On the customer's side | A store run by the customer inside their own network, which takes clone and push from there | The hosted platform, as the control plane |
-| Self-hosted | The customer's own installation of the whole platform | The same installation |
+| Who runs the Git server | Where the code is |
+|---|---|
+| The platform, for a hosted customer | On the platform's side |
+| The customer, beside a hosted main server | On the customer's side, inside their own network |
+| The customer, who runs everything | On the customer's side, main server included |
 
-Self-hosted is the first placement on the customer's own installation, so the module knows two values: `server` and `customer-side`. A placement is chosen when the repository is made and shown on every read; no operation's contract depends on it. Only `server` is served today. A `customer-side` placement names the store that keeps the data, and is refused as not yet available; the store itself is a planned role, separate from a Station: it holds state, takes clone and push from inside the customer's network, has one consistent writer for each repository, and is replicated and backed up, where a Station stays stateless, disposable and outbound-only and only ever acts as a Git client. For a customer-side repository the record, its old names, its trash, its rules and its ledger stay with the control plane, and the work that reads content (browsing, search, the code graph, hooks that read files, housekeeping) runs beside the data.
+The default installation runs one Git server beside the main server, with no setup. Every repository names the Git server that holds it. An Organization has a default Git server, run by the platform and made with its first repository, so a person who starts out chooses nothing. A Git server the customer runs is registered by name and waits until it connects; a repository is refused on a Git server that is not ready, or not registered with the Organization, with the reason in words. There is no special case for either side in the record or the contract.
+
+Planned for the Git server: it opens an outbound connection to the main server, as a Station does, under its own identity; each repository has one writer at a time on it; its data is replicated and backed up. It runs receive and upload for clone and push, the hooks and the protection checks, browsing, search and the indexing of the code graph. The main server runs no Git program. A Station is never a Git server: it stays stateless and is only ever a Git client.
 
 ### Storage
 
@@ -161,11 +163,12 @@ erDiagram
 
 | Planned table | Notes |
 |---|---|
-| `git.repositories` | Built: `org_id`, `id`, `name`, `name_key` (the name in lower case, as bytes, so order and prefix do not depend on the database collation), `visibility`, `default_branch`, `is_archived`, `placement`, `store_id`, `state` (`live`, `trashed`), `version`, `trashed_at`. Planned: `project_id`, `parent_id`. |
+| `git.repositories` | Built: `org_id`, `id`, `name`, `name_key` (the name in lower case, as bytes, so order and prefix do not depend on the database collation), `visibility`, `default_branch`, `is_archived`, `git_server_id`, `state` (`live`, `trashed`), `version`, `trashed_at`. Planned: `project_id`, `parent_id`. |
 | `git.refs` | `org_id`, `repository_id`, `name`, `target` |
 | `git.generations` | `org_id`, `repository_id`, `generation` |
 | `git.packs` | `org_id`, `repository_id`, `object_id`, `state` (`pending`, `live`, `retired`, `orphan`) |
 | `git.aliases` | Built: an old name of a repository, unique in the Organization. |
+| `git.servers` | Built: `org_id`, `id`, `name`, `name_key`, `run_by` (`platform`, `customer`), `state` (`pending`, `ready`), `is_default` (one per Organization). |
 | `git.branch_rules`, `git.tag_rules`, `git.org_rules`, `git.signing_keys` | |
 
 ## Failure modes
@@ -197,7 +200,7 @@ erDiagram
 
 ## Verification
 
-The repository record is tested in `modules/git`: the wall suite runs over `git.repositories` and `git.aliases` with the module's generated call table (`TestTheWallSuitePassesTheGitModule`), which is all GIT-10 holds today; an old name finds the repository through the API until another takes it (`TestAnOldNameLeadsToTheRepositoryUntilAnotherTakesIt`, `TestTheOperationsServeTheRepositoryRecordAndRecordEachChange`), which is all GIT-11 holds today, with no Git transport to clone over yet; the Organization's deletion erases both tables in batches and leaves another Organization's rows (`TestTheModuleErasesWhatItKeepsOfADeletedOrganization`). Every other invariant has a planned test; the six defects each have a test that reproduces the original's behavior and expects a refusal.
+The repository record is tested in `modules/git`: the wall suite runs over `git.servers`, `git.repositories` and `git.aliases` with the module's generated call table (`TestTheWallSuitePassesTheGitModule`), which is all GIT-10 holds today; an old name finds the repository through the API until another takes it (`TestAnOldNameLeadsToTheRepositoryUntilAnotherTakesIt`, `TestTheOperationsServeTheRepositoryRecordAndRecordEachChange`), which is all GIT-11 holds today, with no Git transport to clone over yet; the Organization's deletion erases the three tables in batches and leaves another Organization's rows (`TestTheModuleErasesWhatItKeepsOfADeletedOrganization`). Every other invariant has a planned test; the six defects each have a test that reproduces the original's behavior and expects a refusal.
 
 ## Known limits
 

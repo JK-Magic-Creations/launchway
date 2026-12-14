@@ -37,33 +37,33 @@ func (q *Queries) AddAlias(ctx context.Context, arg AddAliasParams) error {
 }
 
 const createRepository = `-- name: CreateRepository :one
-INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, placement, store_id, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at
+INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
+SELECT s.org_id, $1, $2, $3, $4, $5, s.id, now(), now()
+FROM git.servers s WHERE s.org_id = $6 AND s.id = $7
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at
 `
 
 type CreateRepositoryParams struct {
-	OrgID         uuid.UUID
 	ID            uuid.UUID
 	Name          string
 	NameKey       []byte
 	Visibility    string
 	DefaultBranch string
-	Placement     string
-	StoreID       *uuid.UUID
+	OrgID         uuid.UUID
+	GitServerID   uuid.UUID
 }
 
 // A new live repository. A name another live repository holds is refused by the unique index.
+// No row when the Git server is not one of the Organization's.
 func (q *Queries) CreateRepository(ctx context.Context, arg CreateRepositoryParams) (GitRepository, error) {
 	row := q.db.QueryRow(ctx, createRepository,
-		arg.OrgID,
 		arg.ID,
 		arg.Name,
 		arg.NameKey,
 		arg.Visibility,
 		arg.DefaultBranch,
-		arg.Placement,
-		arg.StoreID,
+		arg.OrgID,
+		arg.GitServerID,
 	)
 	var i GitRepository
 	err := row.Scan(
@@ -74,8 +74,7 @@ func (q *Queries) CreateRepository(ctx context.Context, arg CreateRepositoryPara
 		&i.Visibility,
 		&i.DefaultBranch,
 		&i.IsArchived,
-		&i.Placement,
-		&i.StoreID,
+		&i.GitServerID,
 		&i.State,
 		&i.Version,
 		&i.TrashedAt,
@@ -146,7 +145,7 @@ func (q *Queries) EraseRepositories(ctx context.Context, arg EraseRepositoriesPa
 }
 
 const listLive = `-- name: ListLive :many
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at FROM git.repositories
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories
 WHERE org_id = $1 AND state = 'live' AND name_key > $2::bytea
 ORDER BY name_key
 LIMIT $3::int
@@ -176,8 +175,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]GitReposi
 			&i.Visibility,
 			&i.DefaultBranch,
 			&i.IsArchived,
-			&i.Placement,
-			&i.StoreID,
+			&i.GitServerID,
 			&i.State,
 			&i.Version,
 			&i.TrashedAt,
@@ -195,7 +193,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]GitReposi
 }
 
 const listTrashed = `-- name: ListTrashed :many
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at FROM git.repositories
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories
 WHERE org_id = $1 AND state = 'trashed' AND id > $2::uuid
 ORDER BY id
 LIMIT $3::int
@@ -225,8 +223,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Git
 			&i.Visibility,
 			&i.DefaultBranch,
 			&i.IsArchived,
-			&i.Placement,
-			&i.StoreID,
+			&i.GitServerID,
 			&i.State,
 			&i.Version,
 			&i.TrashedAt,
@@ -244,7 +241,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Git
 }
 
 const liveByAlias = `-- name: LiveByAlias :one
-SELECT r.org_id, r.id, r.name, r.name_key, r.visibility, r.default_branch, r.is_archived, r.placement, r.store_id, r.state, r.version, r.trashed_at, r.created_at, r.updated_at FROM git.aliases a
+SELECT r.org_id, r.id, r.name, r.name_key, r.visibility, r.default_branch, r.is_archived, r.git_server_id, r.state, r.version, r.trashed_at, r.created_at, r.updated_at FROM git.aliases a
 JOIN git.repositories r ON r.org_id = a.org_id AND r.id = a.repository_id
 WHERE a.org_id = $1 AND a.name_key = $2 AND r.state = 'live'
 `
@@ -266,8 +263,7 @@ func (q *Queries) LiveByAlias(ctx context.Context, arg LiveByAliasParams) (GitRe
 		&i.Visibility,
 		&i.DefaultBranch,
 		&i.IsArchived,
-		&i.Placement,
-		&i.StoreID,
+		&i.GitServerID,
 		&i.State,
 		&i.Version,
 		&i.TrashedAt,
@@ -278,7 +274,7 @@ func (q *Queries) LiveByAlias(ctx context.Context, arg LiveByAliasParams) (GitRe
 }
 
 const liveByKey = `-- name: LiveByKey :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND name_key = $2 AND state = 'live'
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND name_key = $2 AND state = 'live'
 `
 
 type LiveByKeyParams struct {
@@ -298,8 +294,7 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (GitReposi
 		&i.Visibility,
 		&i.DefaultBranch,
 		&i.IsArchived,
-		&i.Placement,
-		&i.StoreID,
+		&i.GitServerID,
 		&i.State,
 		&i.Version,
 		&i.TrashedAt,
@@ -310,7 +305,7 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (GitReposi
 }
 
 const lockLive = `-- name: LockLive :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
 `
 
 type LockLiveParams struct {
@@ -330,8 +325,7 @@ func (q *Queries) LockLive(ctx context.Context, arg LockLiveParams) (GitReposito
 		&i.Visibility,
 		&i.DefaultBranch,
 		&i.IsArchived,
-		&i.Placement,
-		&i.StoreID,
+		&i.GitServerID,
 		&i.State,
 		&i.Version,
 		&i.TrashedAt,
@@ -342,7 +336,7 @@ func (q *Queries) LockLive(ctx context.Context, arg LockLiveParams) (GitReposito
 }
 
 const lockTrashed = `-- name: LockTrashed :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' FOR UPDATE
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' FOR UPDATE
 `
 
 type LockTrashedParams struct {
@@ -362,8 +356,7 @@ func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (GitRe
 		&i.Visibility,
 		&i.DefaultBranch,
 		&i.IsArchived,
-		&i.Placement,
-		&i.StoreID,
+		&i.GitServerID,
 		&i.State,
 		&i.Version,
 		&i.TrashedAt,
@@ -395,7 +388,7 @@ const restoreRepository = `-- name: RestoreRepository :one
 UPDATE git.repositories
 SET state = 'live', trashed_at = NULL, name = $1, name_key = $2, version = version + 1, updated_at = now()
 WHERE org_id = $3 AND id = $4 AND state = 'trashed'
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at
 `
 
 type RestoreRepositoryParams struct {
@@ -422,8 +415,7 @@ func (q *Queries) RestoreRepository(ctx context.Context, arg RestoreRepositoryPa
 		&i.Visibility,
 		&i.DefaultBranch,
 		&i.IsArchived,
-		&i.Placement,
-		&i.StoreID,
+		&i.GitServerID,
 		&i.State,
 		&i.Version,
 		&i.TrashedAt,
@@ -434,7 +426,7 @@ func (q *Queries) RestoreRepository(ctx context.Context, arg RestoreRepositoryPa
 }
 
 const searchLive = `-- name: SearchLive :many
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at FROM git.repositories
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories
 WHERE org_id = $1 AND state = 'live' AND name_key >= $2::bytea AND name_key < $3::bytea AND name_key > $4::bytea
 ORDER BY name_key
 LIMIT $5::int
@@ -473,8 +465,7 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 			&i.Visibility,
 			&i.DefaultBranch,
 			&i.IsArchived,
-			&i.Placement,
-			&i.StoreID,
+			&i.GitServerID,
 			&i.State,
 			&i.Version,
 			&i.TrashedAt,
@@ -494,7 +485,7 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 const trashRepository = `-- name: TrashRepository :one
 UPDATE git.repositories SET state = 'trashed', trashed_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'live' AND version = $3
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at
 `
 
 type TrashRepositoryParams struct {
@@ -515,8 +506,7 @@ func (q *Queries) TrashRepository(ctx context.Context, arg TrashRepositoryParams
 		&i.Visibility,
 		&i.DefaultBranch,
 		&i.IsArchived,
-		&i.Placement,
-		&i.StoreID,
+		&i.GitServerID,
 		&i.State,
 		&i.Version,
 		&i.TrashedAt,
@@ -531,7 +521,7 @@ UPDATE git.repositories
 SET name = $1, name_key = $2, visibility = $3, default_branch = $4, is_archived = $5,
     version = version + 1, updated_at = now()
 WHERE org_id = $6 AND id = $7 AND state = 'live' AND version = $8
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, placement, store_id, state, version, trashed_at, created_at, updated_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at
 `
 
 type UpdateRepositoryParams struct {
@@ -566,8 +556,7 @@ func (q *Queries) UpdateRepository(ctx context.Context, arg UpdateRepositoryPara
 		&i.Visibility,
 		&i.DefaultBranch,
 		&i.IsArchived,
-		&i.Placement,
-		&i.StoreID,
+		&i.GitServerID,
 		&i.State,
 		&i.Version,
 		&i.TrashedAt,

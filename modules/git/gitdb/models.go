@@ -40,16 +40,36 @@ type GitRepository struct {
 	DefaultBranch string
 	// class=operational
 	IsArchived bool
-	// class=operational; note=where the data of the repository is kept
-	Placement string
-	// class=operational; note=the customer-side store that keeps the data, for a customer-side placement
-	StoreID *uuid.UUID
+	// class=operational; note=the Git server that holds the data of the repository
+	GitServerID uuid.UUID
 	// class=operational
 	State string
 	// class=operational
 	Version int64
 	// class=operational
 	TrashedAt *time.Time
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
+}
+
+// class=operational; about=the Git servers that hold the data of the repositories of an Organization
+type GitServer struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a name an administrator gives, letters, digits, dot, dash and underscore
+	Name string
+	// class=operational; note=the name in lower case, as bytes
+	NameKey []byte
+	// class=operational; note=who runs the Git server: the platform or the customer
+	RunBy string
+	// class=operational
+	State string
+	// class=operational; note=the Git server of a repository that names none
+	IsDefault bool
 	// class=operational
 	CreatedAt time.Time
 	// class=operational

@@ -22,8 +22,11 @@ var migrations embed.FS
 // Name is the module's name: its migration source, its database schema and the prefix of its kinds.
 const Name = "git"
 
-// TargetRepository is the kind of target of every entry about a repository.
-const TargetRepository = "git.repository"
+// TargetRepository is the kind of target of every entry about a repository, and TargetServer of every entry about a Git server.
+const (
+	TargetRepository = "git.repository"
+	TargetServer     = "git.server"
+)
 
 // The kinds of entry the module records.
 const (
@@ -36,6 +39,7 @@ const (
 	KindTrashed              entry.Kind = "git.repository_trashed"
 	KindRestored             entry.Kind = "git.repository_restored"
 	KindPurged               entry.Kind = "git.repository_purged"
+	KindServerRegistered     entry.Kind = "git.server_registered"
 )
 
 // eraseBatch is how many rows of each table one call of the erasure removes.
@@ -48,7 +52,7 @@ func kinds() []entry.Spec {
 	return []entry.Spec{
 		{Kind: KindCreated, Explain: "A repository was made.", Fields: []entry.Field{
 			name, {Name: "visibility", Type: entry.FieldString}, {Name: "default_branch", Type: entry.FieldString, Max: MaxBranchLength},
-			{Name: "placement", Type: entry.FieldString},
+			{Name: "git_server", Type: entry.FieldUUID},
 		}},
 		{Kind: KindRenamed, Explain: "A repository was renamed; its old name leads to it until another repository takes it.",
 			Fields: []entry.Field{from(MaxNameLength), to(MaxNameLength)}},
@@ -61,6 +65,9 @@ func kinds() []entry.Spec {
 		{Kind: KindRestored, Explain: "A repository was restored from the trash, under the name given.",
 			Fields: []entry.Field{name, from(MaxNameLength)}},
 		{Kind: KindPurged, Explain: "A repository of the trash was removed for good.", Fields: []entry.Field{name}},
+		{Kind: KindServerRegistered, Explain: "A Git server was registered to hold repositories of the Organization.", Fields: []entry.Field{
+			name, {Name: "run_by", Type: entry.FieldString}, {Name: "state", Type: entry.FieldString}, {Name: "default", Type: entry.FieldBool},
+		}},
 	}
 }
 
@@ -72,7 +79,7 @@ type Module struct{}
 func (Module) Manifest() module.Manifest {
 	return module.Manifest{
 		Name:        Name,
-		Explain:     "Hosts the Git repositories of an Organization: their names, settings and trash.",
+		Explain:     "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
 		Migrations:  &module.Migrations{FS: migrations},
 		Contract:    contractYAML,
 		Records:     kinds(),
@@ -92,6 +99,8 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "gitListTrash", listTrash),
 		api.HandleOrg(r, "gitRestoreRepository", restoreRepository),
 		api.HandleOrg(r, "gitPurgeRepository", purgeRepository),
+		api.HandleOrg(r, "gitListServers", listServers),
+		api.HandleOrg(r, "gitRegisterServer", registerServer),
 	)
 }
 
@@ -109,8 +118,13 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			return aerr
 		}
 		repos, rerr := q.EraseRepositories(ctx, gitdb.EraseRepositoriesParams{OrgID: e.Organization(), Batch: eraseBatch})
-		done = aliases < eraseBatch && repos < eraseBatch
-		return rerr
+		if rerr != nil || repos == eraseBatch {
+			return rerr
+		}
+		// Every repository is gone, so no row names a Git server any longer.
+		servers, serr := q.EraseServers(ctx, gitdb.EraseServersParams{OrgID: e.Organization(), Batch: eraseBatch})
+		done = aliases < eraseBatch && servers < eraseBatch
+		return serr
 	})
 	return done, err
 }

@@ -40,9 +40,15 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 		New:        func(tx tenancy.Tx) *gitdb.Queries { return gitdb.New(tx) },
 		Calls:      gitdbcalls.Calls(),
 		Seed: func(ctx context.Context, q *gitdb.Queries, org uuid.UUID, tag string) error {
+			server, err := q.CreateServer(ctx, gitdb.CreateServerParams{
+				OrgID: org, ID: uuid.New(), Name: tag, NameKey: []byte(tag), RunBy: "platform", State: "ready",
+			})
+			if err != nil {
+				return err
+			}
 			for _, name := range []string{tag + "-one", tag + "-two"} {
 				r, err := q.CreateRepository(ctx, gitdb.CreateRepositoryParams{
-					OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), Visibility: "private", DefaultBranch: "main", Placement: "server",
+					OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), Visibility: "private", DefaultBranch: "main", GitServerID: server.ID,
 				})
 				if err != nil {
 					return err
@@ -58,7 +64,11 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 			// The values the table's checks hold a row to; the suite's own values are not ones a repository can have.
 			switch p := params.(type) {
 			case *gitdb.CreateRepositoryParams:
-				p.Name, p.NameKey, p.Visibility, p.DefaultBranch, p.Placement, p.StoreID = "tuned", []byte("tuned"), "private", "main", "server", nil
+				p.Name, p.NameKey, p.Visibility, p.DefaultBranch = "tuned", []byte("tuned"), "private", "main"
+			case *gitdb.CreateServerParams:
+				p.Name, p.NameKey, p.RunBy, p.State = "tuned", []byte("tuned"), "customer", "pending"
+			case *gitdb.CreateDefaultServerParams:
+				p.Name, p.NameKey = "tuned", []byte("tuned")
 			case *gitdb.UpdateRepositoryParams:
 				p.Name, p.NameKey, p.Visibility, p.DefaultBranch = "tuned", []byte("tuned"), "private", "main"
 			case *gitdb.RestoreRepositoryParams:
@@ -215,21 +225,31 @@ func items(t *testing.T, a answer) []any {
 
 func key() string { return uuid.NewString() }
 
-// A creation answers with safe defaults and the placement on the servers; a name taken in any case, a bad name and a
-// customer-side placement are refused in plain words.
+// A creation answers with safe defaults on the default Git server; a name taken in any case, a bad name, and a Git server that
+// is not ready or not registered are refused in plain words.
 func TestTheCreateOperationMakesARepositoryAndRefusesWhatItCannotMake(t *testing.T) {
 	w := newServerWorld(t)
 	made := w.call(t, "POST", "/repositories", `{"name":"Payments"}`, "Idempotency-Key", key())
 	expect(t, "create", made, 201, "name", "Payments", "visibility", "private", "default_branch", "main")
-	if p := object(t, made.body["placement"]); p["kind"] != "server" {
-		t.Errorf("placement %v", p)
+	if made.body["git_server"] == nil {
+		t.Errorf("no Git server: %+v", made)
 	}
 	expect(t, "the name in another case", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 409, "code", "already_exists")
 	expect(t, "a bad name", w.call(t, "POST", "/repositories", `{"name":"x.git"}`, "Idempotency-Key", key()), 422)
-	customer := `{"name":"edge","placement":{"kind":"customer-side","store":"` + uuid.NewString() + `"}}`
-	expect(t, "a customer-side placement", w.call(t, "POST", "/repositories", customer, "Idempotency-Key", key()), 422, "detail~", "not yet available")
-	expect(t, "a store that is no id, refused by the contract", w.call(t, "POST", "/repositories", `{"name":"edge","placement":{"kind":"customer-side","store":"x"}}`, "Idempotency-Key", key()), 400)
-	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint([]entry.Kind{git.KindCreated, entry.CallKind}) {
+	office := w.call(t, "POST", "/servers", `{"name":"office"}`, "Idempotency-Key", key())
+	expect(t, "register a Git server", office, 201, "name", "office", "run_by", "customer", "state", "pending", "default", "false")
+	onOffice := `{"name":"edge","git_server":"` + fmt.Sprint(office.body["id"]) + `"}`
+	expect(t, "a Git server that is not ready", w.call(t, "POST", "/repositories", onOffice, "Idempotency-Key", key()), 422, "detail~", "not ready")
+	unknown := `{"name":"edge","git_server":"` + uuid.NewString() + `"}`
+	expect(t, "a Git server that is not registered", w.call(t, "POST", "/repositories", unknown, "Idempotency-Key", key()), 422, "detail~", "no Git server")
+	expect(t, "a Git server that is no id, refused by the contract", w.call(t, "POST", "/repositories", `{"name":"edge","git_server":"x"}`, "Idempotency-Key", key()), 400)
+	servers := w.call(t, "GET", "/servers", "")
+	expect(t, "Git servers", servers, 200)
+	if n := len(items(t, servers)); n != 2 {
+		t.Errorf("Git servers: %d", n)
+	}
+	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, entry.CallKind, git.KindServerRegistered, entry.CallKind}
+	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("entries %v", got)
 	}
 }
@@ -249,7 +269,7 @@ func TestTheChangeOperationNeedsTheVersionReadAndKeepsTheOldName(t *testing.T) {
 	expect(t, "a change at the old version", w.call(t, "PATCH", "/repositories/billing", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key()), 412)
 	expect(t, "the old name", w.call(t, "GET", "/repositories/payments", ""), 200, "name", "billing")
 	expect(t, "no such repository", w.call(t, "GET", "/repositories/nothing", ""), 404)
-	want := []entry.Kind{git.KindCreated, entry.CallKind, git.KindRenamed, git.KindArchived, entry.CallKind}
+	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, entry.CallKind, git.KindRenamed, git.KindArchived, entry.CallKind}
 	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("entries\n got %v\nwant %v", got, want)
 	}
@@ -278,7 +298,7 @@ func TestTheTrashOperationsRestoreAndPurgeWhatTheTrashHolds(t *testing.T) {
 	expect(t, "purge", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "Idempotency-Key", key()), 204)
 	expect(t, "purge twice", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "Idempotency-Key", key()), 404)
 	want := []entry.Kind{
-		git.KindCreated, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindCreated, entry.CallKind,
+		git.KindServerRegistered, git.KindCreated, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindCreated, entry.CallKind,
 		git.KindRestored, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindPurged, entry.CallKind,
 	}
 	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
