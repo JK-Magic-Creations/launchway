@@ -19,7 +19,7 @@ Exact values (limits, errors, configuration, schema) are in [Reference](../refer
 
 ## Built and planned parts
 
-A **Built** page describes code on the main branch; its invariants name the test that holds each one. A **Planned** page is the specification the code will be written against: its invariants name the test that must fail when the property breaks, and it is written in the future tense. Pipelines, Git hosting, the shared library, Stations, and machines and images are planned; the kernel they run on is built. The status of each part is on [Concepts](../concepts/index.md#areas).
+A **Built** page describes code on the main branch; its invariants name the test that holds each one. A **Planned** page is the specification the code will be written against: its invariants name the test that must fail when the property breaks, and it is written in the future tense. Pipelines, Git hosting, the shared library, Stations, machines and images, and device management are planned; the kernel they run on is built. The status of each part is on [Concepts](../concepts/index.md#areas).
 
 ## Read in this order
 
@@ -28,7 +28,7 @@ A **Built** page describes code on the main branch; its invariants name the test
 3. [Scale model](../concepts/scale-model.md) and [Scale architecture](../architecture/scale.md): cells, bounds and the tested limits.
 4. [Architecture](../architecture/index.md): the kernel, modules and commands, and how dependencies point.
 5. The foundation, in dependency order: [The wall](../architecture/tenancy/wall.md), [Data layer](../architecture/data/index.md), [Job queue](../architecture/jobs/index.md), [Expression language](../architecture/expressions.md), [Encryption at rest](../architecture/crypt/index.md), [API framework](../architecture/api/index.md).
-6. The product parts: [Pipelines](../architecture/pipelines/index.md), [Git hosting](../architecture/git/index.md), [Shared library](../architecture/library/index.md), [Machines and fleets](../architecture/machines/index.md).
+6. The product parts: [Pipelines](../architecture/pipelines/index.md), [Git hosting](../architecture/git/index.md), [Shared library](../architecture/library/index.md), [Machines and fleets](../architecture/machines/index.md), [Device management](../architecture/devices/index.md).
 
 ## How a design page is shaped
 

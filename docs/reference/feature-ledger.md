@@ -37,7 +37,8 @@ Capabilities the original promised but never finished are listed with the outcom
 | [Pull requests and review](features/pull-requests-and-review.md) | 79 | 46 | 33 | 0 | 0 | 0 | 0 | 79 |
 | [Git access and integration](features/git-access-and-integration.md) | 136 | 80 | 53 | 3 | 0 | 3 | 2 | 131 |
 | [Machines and images](features/machines-and-images.md) | 52 | 0 | 0 | 0 | 52 | 0 | 0 | 52 |
-| **All areas** | **2453** | **1769** | **574** | **58** | **52** | **57** | **34** | **2362** |
+| [Device management](features/devices.md) | 46 | 0 | 0 | 0 | 46 | 0 | 0 | 46 |
+| **All areas** | **2499** | **1769** | **574** | **58** | **98** | **57** | **34** | **2408** |
 
 ## What each area covers
 
@@ -52,3 +53,4 @@ Capabilities the original promised but never finished are listed with the outcom
 - [Pull requests and review](features/pull-requests-and-review.md): Pull requests, Review, Owners files, Required checks, Merging, Merge queue, Stacked pull requests, Inbox and notifications, Work items and releases.
 - [Git access and integration](features/git-access-and-integration.md): Clone protocols, Keys and tokens, Service accounts and agents, Webhooks, Mirroring, Connecting outside hosts, Large files and locking, Browsing and rendering, Search, Import and export, Secret scanning at push, API compatibility.
 - [Machines and images](features/machines-and-images.md): Fleets and inventory, Reaching machines, Rollout, Traffic and draining, Images, Signing and provenance, Configuration management and infrastructure as code, Adopt and convert, Sites and placement.
+- [Device management](features/devices.md): Enrollment and inventory, Reaching devices, Profiles and rollout, Compliance, Actions and safety, Setup profiles, teaching and audits.

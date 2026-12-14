@@ -145,6 +145,10 @@
           "title": "Machines and images"
         },
         {
+          "slug": "concepts/next/devices",
+          "title": "Device management"
+        },
+        {
           "slug": "concepts/your-pipeline-is-yours",
           "title": "Your pipeline is yours"
         },
@@ -302,6 +306,14 @@
         {
           "slug": "architecture/machines/adopt",
           "title": "Adopt and convert machines"
+        },
+        {
+          "slug": "architecture/devices/index",
+          "title": "Device management"
+        },
+        {
+          "slug": "architecture/devices/setup-profiles",
+          "title": "Setup profiles"
         }
       ]
     },
@@ -329,6 +341,10 @@
         {
           "slug": "guide/fleet-rollout",
           "title": "Roll out an image to a fleet"
+        },
+        {
+          "slug": "guide/small-office-devices",
+          "title": "Set up devices for a small office"
         }
       ]
     },
@@ -559,6 +575,10 @@
         {
           "slug": "reference/features/machines-and-images",
           "title": "Feature ledger: Machines and images"
+        },
+        {
+          "slug": "reference/features/devices",
+          "title": "Feature ledger: Device management"
         }
       ]
     },

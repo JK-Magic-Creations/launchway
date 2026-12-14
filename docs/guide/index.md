@@ -26,6 +26,12 @@ Most of the product's tasks belong to parts that are planned. Their guides are w
 | [Using Git hosting](git-hosting.md) | Create or connect a repository, push, open a pull request, review and merge. | Planned |
 | [Roll out an image to a fleet](fleet-rollout.md) | Build an image-based operating system image, boot-test it and roll it out to six servers, canary first, then roll back. | Planned |
 
+## Manage devices
+
+| Guide | Task | Status |
+|---|---|---|
+| [Set up devices for a small office](small-office-devices.md) | Apply the small medical office profile, enroll laptops and phones, override one control with a reason, handle a lost laptop and export evidence. | Planned |
+
 ## Read in this order
 
 Start with [Using pipelines](pipelines.md): it is the first ability the platform delivers. Then [Using the shared library](library.md), which reuses the same pipeline file. [Using Git hosting](git-hosting.md) is independent: a pipeline works with a repository on the platform or on an outside Git host.

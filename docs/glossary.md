@@ -73,6 +73,12 @@ An approval the platform requires before something proceeds: a Flight step, a La
 
 See [Product model](concepts/product-model.md)
 
+### Configuration profile
+
+A versioned set of settings, required apps and update rules for a group of devices, kept in the platform or as files in a repository. Next: not built.
+
+See [Device management](architecture/devices/index.md#configuration-profiles)
+
 ### Connection
 
 The object that links an Organization to an outside system, such as an outside Git host; the outside system stays the source of truth. Next: not built.
@@ -84,6 +90,12 @@ See [Git access and integration](architecture/git/access.md#connecting-outside-h
 The OpenAPI 3.1 document built from the core and the module fragments (`api/openapi.yaml`); the server is checked against it.
 
 See [API framework](architecture/api/index.md)
+
+### Device
+
+A phone, tablet, laptop or desktop workstation that an Organization manages or tracks, recorded as an asset in the software graph. Next: not built.
+
+See [Device management](architecture/devices/index.md)
 
 ### Door
 
@@ -275,7 +287,7 @@ See [The wall](architecture/tenancy/wall.md)
 
 Next. A named set of defaults, from permissive to strict, that an Organization starts from and may override.
 
-See [Your pipeline is yours](concepts/your-pipeline-is-yours.md)
+See [Your pipeline is yours](concepts/your-pipeline-is-yours.md) and [Setup profiles](architecture/devices/setup-profiles.md)
 
 ### Station
 

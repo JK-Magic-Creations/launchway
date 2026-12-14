@@ -51,6 +51,7 @@ const referenceItems = [
     { text: "Pull requests and review", link: '/reference/features/pull-requests-and-review' },
     { text: "Git access and integration", link: '/reference/features/git-access-and-integration' },
     { text: "Machines and images", link: '/reference/features/machines-and-images' },
+    { text: "Device management", link: '/reference/features/devices' },
   ] },
   { text: "Glossary", link: '/glossary' },
   { text: "Decisions", link: '/open-decisions' },
@@ -124,6 +125,7 @@ const guideItems = [{
     { text: "Using the shared library", link: '/guide/library' },
     { text: "Using Git hosting", link: '/guide/git-hosting' },
     { text: "Roll out an image to a fleet", link: '/guide/fleet-rollout' },
+    { text: "Set up devices for a small office", link: '/guide/small-office-devices' },
   ],
 }]
 
@@ -272,6 +274,7 @@ export default defineConfig({
             { text: "Git hosting", link: '/concepts/next/git-hosting' },
             { text: "Shared library and extensions", link: '/concepts/next/library' },
             { text: "Machines and images", link: '/concepts/next/machines' },
+            { text: "Device management", link: '/concepts/next/devices' },
           ] },
         ],
       }],
@@ -343,6 +346,10 @@ export default defineConfig({
             { text: "Machines and fleets", link: '/architecture/machines/' },
             { text: "Images", link: '/architecture/machines/images' },
             { text: "Adopt and convert machines", link: '/architecture/machines/adopt' },
+          ] },
+          { text: "Device management (next)", collapsed: true, items: [
+            { text: "Device management", link: '/architecture/devices/' },
+            { text: "Setup profiles", link: '/architecture/devices/setup-profiles' },
           ] },
         ],
       }],

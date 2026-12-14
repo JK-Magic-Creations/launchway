@@ -66,7 +66,7 @@ flowchart LR
 
 ## What it is not
 
-It is not a mode that turns on "virtual machine deployments": each technique is a step in the native library, and a team may write its own. It does not create machines on every hypervisor and cloud by itself; creation is done by the customer's infrastructure code or a provider. Laptops, phones and tablets belong to device management, a separate module.
+It is not a mode that turns on "virtual machine deployments": each technique is a step in the native library, and a team may write its own. It does not create machines on every hypervisor and cloud by itself; creation is done by the customer's infrastructure code or a provider. Laptops, phones and tablets are on [Device management](devices.md).
 
 ## Go deeper
 

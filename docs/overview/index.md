@@ -60,7 +60,7 @@ Launchway is being rebuilt in the open, foundation first. Every page shows its s
 
 | Built today | Being built | Planned next |
 |---|---|---|
-| Organizations and isolation, the data layer, the expression language, the job queue, encryption at rest, data classification, the API framework, the web application frame. | The entry ledger and audit trail, blob storage, operator access, Organizations and their people, modules. | Stations, pipelines, Git hosting, the shared library and extensions, records, identity and access, storage placement; then machines and images. |
+| Organizations and isolation, the data layer, the expression language, the job queue, encryption at rest, data classification, the API framework, the web application frame. | The entry ledger and audit trail, blob storage, operator access, Organizations and their people, modules. | Stations, pipelines, Git hosting, the shared library and extensions, records, identity and access, storage placement; then machines and images, and device management. |
 
 The live table of areas is on [Concepts](../concepts/index.md#areas). The order of work, and this week's scope, are on the [roadmap](../roadmap.md).
 

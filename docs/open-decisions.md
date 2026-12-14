@@ -9,7 +9,7 @@ question: "Which design questions about pipelines and Git hosting were open, and
 
 **Question.** Which design questions about pipelines and Git hosting were open, and what was decided for each?
 
-All fifteen questions below were DECIDED on 2026-12-13. The former recommendation of each is now the decision, and the design pages state it as part of the design. A page that depends on a question links here for the reasoning.
+Questions 1 to 15 below were DECIDED on 2026-12-13. The former recommendation of each is now the decision, and the design pages state it as part of the design. A page that depends on a question links here for the reasoning.
 
 **Up:** [Roadmap](roadmap.md)  
 **Down:** [Pipelines](architecture/pipelines/index.md) · [Git hosting](architecture/git/index.md)
@@ -38,5 +38,13 @@ All fifteen questions below were DECIDED on 2026-12-13. The former recommendatio
 | 13 | Is build egress control on by default? | Off; record every destination; allow-list. | Built into the Station; "record every destination" first, then "allow-list" once people have seen their own list. | An allow-list nobody has seen breaks builds; a record shows what a dependency reaches. |
 | 14 | How do the pipeline and Git pages look? | The mock-ups' colors and a flat list; the existing colors and a finder. | Keep the existing icon and colors; a finder with Projects as folders, never one flat list of pipelines. | A flat list does not work with thousands of pipelines. |
 | 15 | Where does this project's own gate judge run? | A dedicated runner host; a privileged pod. | A dedicated runner host. | A privileged pod gives a change under judgment too much reach. |
+
+## Open questions
+
+These questions are not decided. Each states the recommendation the design pages are written against; a page that depends on one links here.
+
+| # | Question | Options | Recommendation | Why |
+|---|---|---|---|---|
+| 16 | Where do the device management protocols run? | Inside the main server's devices module; or a separate server role, the device server (working name), with its own placement. | A separate device server that speaks the device management protocols of the mobile and desktop operating systems, is the only part devices talk to, holds the push credentials and the device certificate authority's keys, and scales on its own for millions of devices. The main server's devices module holds profiles, policies, assignments, compliance results, ledger entries and graph nodes. The default installation runs the device server beside the main server with no setup; a customer who must keep device keys on its side runs it there. The two roles never share credentials. See [Device management](architecture/devices/index.md#the-device-server). | An endpoint every device must reach from anywhere, very sensitive keys and check-in volume do not belong in the control plane; it is the same split as Git hosting's [Git servers](architecture/git/index.md#git-servers). Stations stay step runners, not device endpoints. |
 
 **Up:** [Roadmap](roadmap.md)
