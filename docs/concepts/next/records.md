@@ -9,7 +9,7 @@ question: "How will actions leave dependency, inventory and audit records?"
 
 **Question.** How will actions leave dependency, inventory and audit records?
 
-Nothing on this page is built. It states the design's fixed points; the mechanism is not chosen.
+The software graph's write path is in development; nothing else on this page is built. It states the design's fixed points.
 
 **Up:** [Product model](../product-model.md)
 
@@ -33,6 +33,7 @@ A delivery system has to answer those three questions after the fact. Records wr
 | Existing part | What it does now |
 |---|---|
 | The entry ledger | [Entries](../ledger.md) are written in the same transaction as the change and are insert only by grant. In development. |
+| The software graph | [Nodes and edges](../../architecture/graph/index.md) of declared kinds, kept as spans with how each was established, written in the transaction of the work and committed only with its entry. In development. |
 | The entry of every API change | [The API](../api.md) writes one entry of the ledger in the transaction of the effect, and one for each denial inside an Organization, up to twenty a minute and then a count. |
 
 The ledger is the first slice of the audit view. It has no seal, so it is append-only and not yet tamper-evident.
@@ -41,4 +42,4 @@ The ledger is the first slice of the audit view. It has no seal, so it is append
 
 Decided: the fixed points above, and that the same-transaction write of the ledger is the pattern.
 
-Undecided: the shape of each record, where the store lives, how the three views are read, how tampering is detected, and how long records are kept. Nothing exists for the dependency graph or the inventory.
+Undecided: the shape of each record, where the store lives, how the three views are read, how tampering is detected, and how long records are kept. The write path of the dependency graph is in development; nothing exists for the inventory.

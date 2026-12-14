@@ -60,6 +60,7 @@ The status of each part is the status of its area page. A part that is in develo
 | `kernel/projects` | In development | `perm1` | The folders of each Organization: nesting, paths, moves with old paths, archive, deletion, settings, and the register of modules' resources. |
 | `kernel/blob` | In development | `blob` | Objects in stores: uploads, sealing, references, holds, lifetimes, quota and the erasure of a deleted Organization's bytes. |
 | `kernel/records` | In development | `records` | The ledger of each Organization and the installation's trail, insert only, written in the transaction of the change. |
+| `kernel/records/graph` | In development | `graph1` | The [software graph](graph/index.md) of each Organization: declared kinds of node and edge, kept as spans, written in the transaction of the work that learns them. |
 | Web application | Exists | `main` | The frame, the page registry, the generated client and the pages that show the server's state and contract. |
 | `kernel/access`, `events`, `keys`, `observe`, `storage` | Next | none | A package with a `doc.go` and no code. |
 | Station | Next | none | Nothing. See [Stations](../concepts/next/stations.md). |

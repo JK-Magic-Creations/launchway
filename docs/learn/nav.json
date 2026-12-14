@@ -232,6 +232,10 @@
           "title": "Entry ledger"
         },
         {
+          "slug": "architecture/graph/index",
+          "title": "Software graph"
+        },
+        {
           "slug": "architecture/blob/index",
           "title": "Blob storage"
         },

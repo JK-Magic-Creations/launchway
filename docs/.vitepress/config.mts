@@ -312,6 +312,9 @@ export default defineConfig({
           { text: "Entry ledger", collapsed: true, items: [
             { text: "Entry ledger", link: '/architecture/ledger/' },
           ] },
+          { text: "Software graph", collapsed: true, items: [
+            { text: "Software graph", link: '/architecture/graph/' },
+          ] },
           { text: "Blob storage", collapsed: true, items: [
             { text: "Blob storage", link: '/architecture/blob/' },
             { text: "Growing objects", link: '/architecture/blob/growing' },

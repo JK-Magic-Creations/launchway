@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in kernel parts, and whe
 
 # Feature ledger: Kernel parts
 
-**In short.** 43 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 45 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -41,6 +41,13 @@ question: "Which capabilities does the platform specify in kernel parts, and whe
 | Audit entries protect the Flights they mention from pruning | - | [Audit trail](../../concepts/audit-trail.md) | Building |
 | Archived audit entries hidden from viewers, retention keeps the chain whole, and the audit stream redacts and never breaks the action it records | - | [Audit trail](../../concepts/audit-trail.md) | Building |
 | Audit ledger append-only, sealed within minutes and anchored outside the cell, with long searchable and archived retention | - | [Audit trail](../../concepts/audit-trail.md) | Building |
+
+### Records
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| Software graph items and edges, each with how it became known and the span it holds; history kept, never overwritten | - | [Software graph](../../architecture/graph/index.md) | Building |
+| Software graph kept per Organization | Improved: one graph per Organization, not per installation | [Software graph](../../architecture/graph/index.md) | Building |
 
 ### Organizations and isolation
 
