@@ -2,25 +2,50 @@ package ping
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"errors"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/ping/pingdb"
 )
 
 //go:embed contract.yaml
 var contractYAML []byte
 
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Name is the module's name: its migration source, its database schema and the prefix of its kinds.
+const Name = "ping"
+
+// KindEchoed is the kind of entry of an echo.
+const KindEchoed entry.Kind = "ping.echoed"
+
+// TargetEcho is the kind of the target of an entry about an echo.
+const TargetEcho = "ping.echo"
+
+// eraseBatch is how many echoes one call of the module's erasure removes.
+const eraseBatch = 500
+
 // Module is the ping module: hand it to the server's set of modules (module.Load).
 type Module struct{}
 
-// Manifest says what the module brings: its part of the contract, and nothing else.
+// Manifest says what the module brings: its one table, its part of the contract, its kind of entry and its part in the deletion
+// of an Organization.
 func (Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:     "ping",
-		Explain:  "Answers the simplest calls, so a client can check it reaches the server, who it is and which Organization it is in.",
-		Contract: contractYAML,
+		Name:        Name,
+		Explain:     "Answers the simplest calls, so a client can check it reaches the server, who it is and which Organization it is in.",
+		Migrations:  &module.Migrations{FS: migrations},
+		Contract:    contractYAML,
+		Records:     []entry.Spec{{Kind: KindEchoed, Explain: "A message was echoed; its length is kept, not its text.", Fields: []entry.Field{{Name: "length", Type: entry.FieldInt}}}},
+		Participant: participant{},
 	}
 }
 
@@ -48,6 +73,7 @@ type EchoRequest struct {
 
 // Echo is the answer of echo.
 type Echo struct {
+	ID           string `json:"id"`
 	Message      string `json:"message"`
 	Organization string `json:"organization"`
 	Principal    string `json:"principal"`
@@ -105,6 +131,36 @@ func whoami(_ context.Context, call *api.OrgCall, _ api.None) (Whoami, error) {
 	return Whoami{Principal: call.Principal.ID.String(), Organization: Organization{ID: id, Slug: slug}}, nil
 }
 
-func echo(_ context.Context, call *api.OrgCall, in EchoRequest) (Echo, error) {
-	return Echo{Message: in.Message, Organization: call.Unit.Slug(), Principal: call.Principal.ID.String()}, nil
+// echo keeps the echo (its length and time, not its message) and records it, in the call's unit, so the two commit together.
+func echo(ctx context.Context, call *api.OrgCall, in EchoRequest) (Echo, error) {
+	u := call.Unit
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Echo{}, err
+	}
+	var length int32 // in characters; the contract holds a message to 200 of them
+	for range in.Message {
+		length++
+	}
+	if err = pingdb.New(u.Tx()).AddEcho(ctx, pingdb.AddEchoParams{OrgID: u.Organization(), ID: id, MessageLength: length}); err != nil {
+		return Echo{}, err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindEchoed, Target: entry.Ref{Kind: TargetEcho, ID: id}, Facts: map[string]any{"length": int64(length)}}); err != nil {
+		return Echo{}, err
+	}
+	return Echo{ID: id.String(), Message: in.Message, Organization: u.Slug(), Principal: call.Principal.ID.String()}, nil
+}
+
+// participant is the module's part in the deletion of an Organization: it never refuses, and erases the echoes a batch at a time.
+type participant struct{}
+
+func (participant) Refuse(context.Context, *work.Unit) error { return nil }
+
+func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err error) {
+	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		n, eraseErr := pingdb.New(tx).EraseEchoes(ctx, pingdb.EraseEchoesParams{OrgID: e.Organization(), Batch: eraseBatch})
+		done = n < eraseBatch
+		return eraseErr
+	})
+	return done, err
 }

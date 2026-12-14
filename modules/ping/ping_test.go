@@ -8,9 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -19,9 +16,8 @@ import (
 var user7 = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60")
 
 func TestTheHandlersAnswerFromTheCallAndTheUnit(t *testing.T) {
-	cell := wall.NewCell(t)
-	scope := wall.NewOrganization(t, cell, "acme")
-	units := worktest.Units{Module: "ping", Recorder: recordtest.Memory(), Checker: wall.Checker(t, cell)}
+	w := newWorld(t)
+	scope, units := w.scope, w.units
 	err := units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
 		call := &api.OrgCall{Call: &api.Call{Principal: api.Principal{ID: user7}}, Unit: u}
 		who, err := whoami(ctx, call, api.None{})
@@ -29,7 +25,7 @@ func TestTheHandlersAnswerFromTheCallAndTheUnit(t *testing.T) {
 			t.Errorf("whoami: %+v, %v", who, err)
 		}
 		echoed, err := echo(ctx, call, EchoRequest{Message: "hi"})
-		if err != nil || echoed.Message != "hi" || echoed.Principal != user7.String() || echoed.Organization != "acme" {
+		if err != nil || echoed.Message != "hi" || echoed.Principal != user7.String() || echoed.Organization != "acme" || echoed.ID == "" {
 			t.Errorf("echo: %+v, %v", echoed, err)
 		}
 		return nil

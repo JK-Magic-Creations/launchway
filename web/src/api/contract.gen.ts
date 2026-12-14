@@ -191,8 +191,10 @@ export interface Schemas {
     readonly done: boolean;
     readonly organization: Schemas["OrganizationInfo"];
   };
-  /** The message that was sent. */
+  /** The message that was sent, and the echo the Organization keeps of it. */
   readonly Echo: {
+    /** The id of the echo the Organization keeps (its length and time, not its message). */
+    readonly id: string;
     /** The text that was sent. */
     readonly message: string;
     /** The slug of the Organization. */

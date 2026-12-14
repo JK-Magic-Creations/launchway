@@ -171,6 +171,29 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 // Organizations) are not modules: they are added to the server's Config beside them.
 func modules() []module.Module { return []module.Module{ping.Module{}} }
 
+// sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
+// after the module, which is the one schema it owns. The runner and the check of the schema put them in their own order (the
+// kernel's first, then by name), so the order of the set does not matter here. The same function feeds `server migrate`, the
+// check of the schema at start and in readiness, and the host's code commands, so all four see the same migrations.
+func sourcesOf(set *module.Set) []data.Source {
+	var out []data.Source
+	for _, m := range set.Manifests() {
+		if m.Migrations != nil {
+			out = append(out, data.Source{Name: m.Name, FS: m.Migrations.FS, Dir: m.Migrations.Dir})
+		}
+	}
+	return out
+}
+
+// servedSources loads the modules the server serves and returns their migration sources.
+func servedSources() ([]data.Source, error) {
+	set, err := module.Load(modules()...)
+	if err != nil {
+		return nil, fmt.Errorf("the modules: %w", err)
+	}
+	return sourcesOf(set), nil
+}
+
 // run is the whole program; it returns the exit code. ctx ends when the server is told to stop; base outlives it, and the
 // shutdown (which must run after ctx has ended) is bounded from base.
 func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiring) int {
@@ -370,16 +393,12 @@ type participantsFunc func(keys *crypt.Service, store tenancy.Participant) []ten
 // part, and the job queue with the jobs of the API part and the blob part, the sweep of deleted Organizations and the daily check of
 // the ledger's months. Last, every blob store is checked by doing; a store that fails refuses the start.
 func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, pool, erase *data.Pool, participantsOf participantsFunc,
-	stores *blob.Stores, w wiring) (*parts, error) {
+	stores *blob.Stores, set *module.Set, w wiring) (*parts, error) {
 	ring, keys, err := loadKeys(log, clk, a)
 	if err != nil {
 		return nil, err
 	}
 	if err = checkKeys(ctx, ring, crypt.KeyRef(a.keyRef)); err != nil {
-		return nil, err
-	}
-	set, err := module.Load(modules()...)
-	if err != nil {
 		return nil, err
 	}
 	late := &lateBlob{}
@@ -498,6 +517,21 @@ const sweepEvery = time.Minute
 // horizonName is the name of the schedule of the daily check of the ledger's months.
 const horizonName = "records.horizon"
 
+// checkedSchema loads the modules the server serves and checks the schema against the kernel's migrations and theirs: the server
+// does not start on a database that lacks one or recorded another file.
+func checkedSchema(ctx context.Context, log *slog.Logger, pool *data.Pool) (*module.Set, *schemaWatch, data.SchemaState, error) {
+	set, err := module.Load(modules()...)
+	if err != nil {
+		return nil, nil, data.SchemaState{}, fmt.Errorf("the modules: %w", err)
+	}
+	schema := &schemaWatch{pool: pool, log: log, sources: sourcesOf(set)}
+	state, err := schema.check(ctx)
+	if err != nil {
+		return nil, nil, state, fmt.Errorf("the schema: %w", err)
+	}
+	return set, schema, state, nil
+}
+
 func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
 	clk := w.clock
 	if clk == nil {
@@ -521,12 +555,11 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	}
 	defer erase.Close()
 	defer pool.Close()
-	schema := &schemaWatch{pool: pool, log: log}
-	state, err := schema.check(ctx)
+	set, schema, state, err := checkedSchema(ctx, log, pool)
 	if err != nil {
-		return fmt.Errorf("the schema: %w", err)
+		return err
 	}
-	p, err := compose(ctx, log, clk, a, pool, erase, participants, stores, w)
+	p, err := compose(ctx, log, clk, a, pool, erase, participants, stores, set, w)
 	if err != nil {
 		return err
 	}

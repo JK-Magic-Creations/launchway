@@ -67,7 +67,7 @@ paths:
     post:
       operationId: echo
       summary: Repeat a message back
-      description: Returns the message that was sent, with the Organization and the caller. Send an Idempotency-Key and a retry returns the first answer.
+      description: Returns the message that was sent, with the Organization, the caller and the id of the echo. The Organization keeps each echo's length and time, never its message, and the ledger records it. Send an Idempotency-Key and a retry returns the first answer.
       tags: [ping]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -96,6 +96,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Echo"
               example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
                 message: hello
                 organization: acme
                 principal: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
@@ -196,10 +197,14 @@ components:
           maxLength: 200
     Echo:
       type: object
-      description: The message that was sent.
+      description: The message that was sent, and the echo the Organization keeps of it.
       additionalProperties: false
-      required: [message, organization, principal]
+      required: [id, message, organization, principal]
       properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the echo the Organization keeps (its length and time, not its message).
         message:
           type: string
           description: The text that was sent.

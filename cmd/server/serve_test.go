@@ -28,6 +28,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -68,7 +69,7 @@ const publicOrigin = "https://launchway.test"
 
 func newSetup(t *testing.T) setup {
 	t.Helper()
-	return setupOn(t, testlib.DatabaseURL(t))
+	return setupOn(t, testlib.DatabaseURL(t, moduleSources(t)...))
 }
 
 // setupOn is newSetup on the database of url, an address as the application login.
@@ -335,7 +336,11 @@ func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsO
 	if err != nil {
 		t.Fatal(err)
 	}
-	return compose(t.Context(), log, clk, a, pool, erase, participantsOf, stores, wiring{})
+	set, err := module.Load(modules()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return compose(t.Context(), log, clk, a, pool, erase, participantsOf, stores, set, wiring{})
 }
 
 // levels is a log handler that keeps the level of each line.

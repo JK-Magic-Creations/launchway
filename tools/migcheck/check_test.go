@@ -628,3 +628,26 @@ func TestTheListOfTablesOfADirectoryIsRequiredWhereItBelongs(t *testing.T) {
 		t.Error("a system directory with an empty list of tables was accepted")
 	}
 }
+
+// globalsOutsideTheKernel are the tables a rules file lists as global that are not in the kernel's schema.
+func globalsOutsideTheKernel(r Rules) []string {
+	var out []string
+	for _, g := range r.GlobalTables {
+		if !strings.HasPrefix(g.Table, data.KernelName+".") {
+			out = append(out, g.Table)
+		}
+	}
+	return out
+}
+
+// Every table of a module belongs to an Organization and is behind the wall: the repository's rules list no table of a module
+// (no table outside the kernel's schema) as global. The fixtures of the check list tables of their own source as global to
+// prove the catalogue rules; this holds the repository's own list, which a module's tables never join.
+func TestNoTableOfAModuleIsGlobal(t *testing.T) {
+	if got := globalsOutsideTheKernel(Rules{GlobalTables: []GlobalTable{{Table: "notes.counts", Reason: "a module's table"}}}); !slices.Equal(got, []string{"notes.counts"}) {
+		t.Fatalf("the check does not find a module's table listed global: %v", got)
+	}
+	if got := globalsOutsideTheKernel(repoRules(t)); len(got) != 0 {
+		t.Errorf("quality/rules.json lists tables of modules as global: %v", got)
+	}
+}

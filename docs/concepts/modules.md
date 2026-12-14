@@ -23,6 +23,7 @@ A feature wired to the core by separate code touches many places, and a reviewer
 
 | Guarantee | Meaning | Held by |
 |---|---|---|
+| A module's tables are the files the check read, applied before the module serves. | `server migrate` applies each module's migrations in its own schema; the server does not start on a database that lacks one or recorded another file under the module's name. | [MOD-20](../architecture/modules/index.md#invariants), [MOD-21](../architecture/modules/index.md#invariants), [MOD-22](../architecture/modules/index.md#invariants) |
 | A module the kernel cannot hold to the rules does not start. | A bad name, an undeclared need, a kind of another module, a gap in the migrations, objects or tables with no part in deletion, or a contract that collides with another module's is refused before anything runs. | [MOD-1](../architecture/modules/index.md#invariants) |
 | What a module declares is bound, and nothing else. | Every kind of job and health check has its handler after start; a handler of something undeclared is refused. | [MOD-3](../architecture/modules/index.md#invariants), [MOD-4](../architecture/modules/index.md#invariants) |
 | A change of an Organization's data is recorded, or it does not commit. | At the end of every unit, a transaction that wrote a row behind the wall, outside a declared bookkeeping table, and recorded no entry is rolled back. | [MOD-5](../architecture/modules/index.md#invariants), [MOD-6](../architecture/modules/index.md#invariants) |
@@ -55,7 +56,7 @@ flowchart LR
 
 ## What it is not
 
-- It does not turn a module on or off, store a module's settings or apply a module's migrations in the server: the manifest declares them and the kernel checks them; the rest is not built.
+- It does not turn a module on or off, remove a module from a database or store a module's settings: the manifest declares settings and the kernel checks them; the rest is not built. The server applies a module's migrations (`server migrate`) and does not start on a database that lacks one.
 - It does not declare permissions, items, links, subscriptions to events or web packages; those fields are not in the manifest.
 - It does not prove at build time that a unit is never kept past its work in every way: the rule `unit-keep` refuses fields, package variables, channels, goroutines and results that hold one, and the unit refuses every use after its work at run time.
 - It is not the wall: the isolation of one Organization's rows from another's is [Organizations and isolation](tenancy.md).

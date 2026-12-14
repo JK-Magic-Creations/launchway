@@ -18,7 +18,8 @@ import (
 //	server migrate -owner-database-url-file file -owner-login name -app-login name -read-login name -erase-login name [-removing -older-builds-stopped]
 //	server database-script -owner-login name -app-login name -read-login name -erase-login name
 //
-// migrate applies the migrations as the owner login, the only command that holds it. Without -removing it is the run before a
+// migrate applies the migrations as the owner login, the only command that holds it: the kernel's, then each module's of this
+// build (sourcesOf), each in the one schema named after its module and recorded in the ledger under that name. Without -removing it is the run before a
 // rollout: it applies the expanding migrations and holds back the removing ones (NNNN_contract_name.sql) and whatever follows them
 // in their source, so the build still serving keeps working. With -removing it is the run after the rollout and applies the rest;
 // it is refused unless -older-builds-stopped says no server of an older build is running. The command cannot see that for itself
@@ -76,11 +77,15 @@ func command(ctx context.Context, name string, args []string, out, errOut io.Wri
 	if name == "database-script" {
 		return databaseScript(out, errOut, c.logins)
 	}
+	sources, err := servedSources()
+	if err != nil {
+		return fail(errOut, "server: migrate", err)
+	}
 	url, err := readSecret(c.urlFile)
 	if err != nil {
 		return fail(errOut, "server: migrate", err)
 	}
-	res, err := data.Apply(ctx, data.MigrateConfig{URL: string(url), Logins: c.logins, Clock: clock.Real(), HoldRemoving: !c.removing})
+	res, err := data.Apply(ctx, data.MigrateConfig{URL: string(url), Logins: c.logins, Clock: clock.Real(), HoldRemoving: !c.removing}, sources...)
 	clear(url)
 	if werr := writeApplied(out, res); werr != nil {
 		err = errors.Join(err, werr)

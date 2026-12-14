@@ -49,7 +49,7 @@ Out of scope: the SQL of the runner ([Migration runner](../../internals/data/mig
 | `module.Migrations` | `kernel/module/migrations.go` | What a module hands the kernel: its files, so it never imports the data layer |
 | Migration check | `tools/migcheck` | Reads statements, the migrated catalog and the query files |
 
-Each source owns one schema named after it. The kernel's source is `kernel` (`kernel/data/migrations`); a module's source is its name (`modules/<name>/migrations`) and its schema is the same name. A source name matches `^[a-z][a-z0-9_]{0,39}$`. The runner makes the schema; no migration does.
+Each source owns one schema named after it. The kernel's source is `kernel` (`kernel/data/migrations`); a module's source is its name (`modules/<name>/migrations`) and its schema is the same name. A source name matches `^[a-z][a-z0-9_]{0,39}$`. The runner makes the schema; no migration does. The server's wiring turns each served module's `module.Migrations` into a source (`sourcesOf` in `cmd/server`), so `server migrate`, the start-up check, readiness and `-check` all see the kernel's source and every module's ([Modules](../modules/index.md#upgrade-and-rollback)).
 
 ## Mechanism
 

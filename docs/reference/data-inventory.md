@@ -81,6 +81,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
 | `kernel.sessions` | secret | the sessions of the operators |
+| `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 
 ## Columns
 
@@ -589,6 +590,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.sessions` | `last_seen_at` | operational | clear | - | - | - |
 | `kernel.sessions` | `ended_at` | operational | clear | - | - | - |
 | `kernel.sessions` | `end_reason` | operational | clear | - | - | - |
+| `ping.echoes` | `org_id` | operational | clear | - | - | - |
+| `ping.echoes` | `id` | operational | clear | - | - | - |
+| `ping.echoes` | `message_length` | operational | clear | - | - | the length of the message in characters, not the message |
+| `ping.echoes` | `echoed_at` | operational | clear | - | - | - |
 
 ## Stores of objects
 

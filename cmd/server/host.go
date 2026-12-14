@@ -106,7 +106,11 @@ func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason, not
 		return "", fmt.Errorf("open the database: %w", err)
 	}
 	defer pool.Close()
-	if _, err = pool.CheckSchema(ctx); err != nil {
+	sources, err := servedSources()
+	if err != nil {
+		return "", err
+	}
+	if _, err = pool.CheckSchema(ctx, sources...); err != nil {
 		return "", fmt.Errorf("the schema: %w", err)
 	}
 	keys, err := keyService(log, clk, a)

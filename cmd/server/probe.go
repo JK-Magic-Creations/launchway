@@ -109,7 +109,7 @@ func (p probePort) answer(ctx context.Context) probeAnswer {
 		}
 		a.Checks = append(a.Checks, probeCheck{Name: c.Name, OK: ok})
 	}
-	if state, err := p.schema.pool.CheckSchema(ctx); err == nil || errors.Is(err, data.ErrBehind) || errors.Is(err, data.ErrAhead) {
+	if state, err := p.schema.read(ctx); err == nil || errors.Is(err, data.ErrBehind) || errors.Is(err, data.ErrAhead) {
 		a.Schema = schemaOf(state)
 	}
 	h, err := p.rec.CheckHorizon(ctx)

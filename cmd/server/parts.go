@@ -147,17 +147,25 @@ func storesPassed(svc *blob.Service) func(context.Context) error {
 	}
 }
 
-// schemaWatch checks the schema against the build, and logs what is not exactly the build's (migrations ahead, removing migrations
-// waiting) once each time that changes: at the start, and when the readiness check finds the next rollout's migrations applied.
+// schemaWatch checks the schema against the build, the kernel's migrations and every module's, and logs what is not exactly the
+// build's (migrations ahead, removing migrations waiting) once each time that changes: at the start, and when the readiness check
+// finds the next rollout's migrations applied.
 type schemaWatch struct {
 	pool *data.Pool
 	log  *slog.Logger
-	mu   sync.Mutex
-	last string
+	// sources are the modules' migrations (sourcesOf); the kernel's are always checked.
+	sources []data.Source
+	mu      sync.Mutex
+	last    string
+}
+
+// read is the check of the schema, the modules' migrations included, without the log.
+func (s *schemaWatch) read(ctx context.Context) (data.SchemaState, error) {
+	return s.pool.CheckSchema(ctx, s.sources...)
 }
 
 func (s *schemaWatch) check(ctx context.Context) (data.SchemaState, error) {
-	state, err := s.pool.CheckSchema(ctx)
+	state, err := s.read(ctx)
 	if err != nil {
 		return state, err
 	}

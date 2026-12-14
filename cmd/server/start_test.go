@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/google/uuid"
 
@@ -66,12 +67,12 @@ func TestTheServerRefusesARemovingMigrationItDoesNotKnow(t *testing.T) {
 }
 
 func TestTheCheckNamesTheMigrationsAheadOfTheBuildAndPasses(t *testing.T) {
-	s := setupOn(t, testlib.DatabaseURL(t, probeSource(t, "ok")))
+	s := setupOn(t, testlib.DatabaseURL(t, append(moduleSources(t), probeSource(t, "ok"))...))
 	out, err := startWith(t, s, "-check")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"probe/0001_", "probe/0002_add_note", "ok database", "ok erase-database", "ok schema", "ok key-service", "ok blob-stores", "ledger: months ahead end ", "ok listen", "operators: none yet: run server setup-code", "ledger notices: 0 waiting, oldest 0s, 0 parked, warn false"} {
+	for _, want := range []string{"probe/0001_", "probe/0002_add_note", "ping: build 0001, database 0001", "ok database", "ok erase-database", "ok schema", "ok key-service", "ok blob-stores", "ledger: months ahead end ", "ok listen", "operators: none yet: run server setup-code", "ledger notices: 0 waiting, oldest 0s, 0 parked, warn false"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the check does not say %q:\n%s", want, out)
 		}
@@ -150,7 +151,7 @@ func TestMigrateAppliesTheBuildHoldsNothingNewAndIsIdempotent(t *testing.T) {
 	if code := run(t.Context(), t.Context(), args, &first, io.Discard, wiring{}); code != 0 {
 		t.Fatalf("migrate: %d", code)
 	}
-	if !strings.Contains(first.String(), "applied kernel/0001_") || strings.Contains(first.String(), "held ") {
+	if !strings.Contains(first.String(), "applied kernel/0001_") || !strings.Contains(first.String(), "applied ping/0001_") || strings.Contains(first.String(), "held ") {
 		t.Errorf("the first run of a new database:\n%s", first.String())
 	}
 	if code := run(t.Context(), t.Context(), args, &again, io.Discard, wiring{}); code != 0 || strings.Contains(again.String(), "applied ") {
@@ -161,8 +162,70 @@ func TestMigrateAppliesTheBuildHoldsNothingNewAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if state, err := pool.CheckSchema(t.Context()); err != nil || len(state.Ahead) != 0 || len(state.Waiting) != 0 {
+	if state, err := pool.CheckSchema(t.Context(), moduleSources(t)...); err != nil || len(state.Ahead) != 0 || len(state.Waiting) != 0 {
 		t.Errorf("the schema after migrate: %+v %v", state, err)
+	}
+}
+
+// moduleSources are the migration sources of the modules the server serves.
+func moduleSources(t *testing.T) []data.Source {
+	t.Helper()
+	sources, err := servedSources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sources
+}
+
+// A module's tables are part of the schema the build needs: a database that lacks a module's migration is behind the build, and
+// the server does not start on it.
+func TestTheServerRefusesADatabaseWithoutAModulesMigration(t *testing.T) {
+	s := setupOn(t, testlib.DatabaseURL(t))
+	_, err := startWith(t, s, "-check")
+	if !errors.Is(err, data.ErrBehind) {
+		t.Errorf("a database without the ping module's tables: %v", err)
+	}
+}
+
+// A module's migration that was applied is the module's file to the byte: a database that recorded another file under the
+// module's name and number (an edited migration) is refused at start.
+func TestTheServerRefusesAModuleWhoseRecordedMigrationsDifferFromItsFiles(t *testing.T) {
+	var ping data.Source
+	for _, src := range moduleSources(t) {
+		if src.Name == "ping" {
+			ping = src
+		}
+	}
+	files, err := data.Load(ping)
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the ping module's migrations: %v", err)
+	}
+	edited := fstest.MapFS{}
+	for _, m := range files {
+		edited["migrations/"+m.File()] = &fstest.MapFile{Data: []byte(m.SQL + "\nCOMMENT ON TABLE ping.echoes IS 'class=operational; about=edited after it was applied';\n")}
+	}
+	s := setupOn(t, testlib.DatabaseURL(t, data.Source{Name: "ping", FS: edited}))
+	if _, err = startWith(t, s, "-check"); !errors.Is(err, data.ErrChanged) {
+		t.Errorf("a database that applied an edited migration of the ping module: %v", err)
+	}
+}
+
+// The files a module embeds, which the server applies, are the files the migration check reads (modules/<name>/migrations): a
+// module that embedded its migrations from anywhere else would be applied unchecked.
+func TestEveryModulesMigrationsAreTheFilesTheCheckReads(t *testing.T) {
+	root := testlib.Root(t)
+	for _, src := range moduleSources(t) {
+		applied, err := data.Load(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked, err := data.Load(data.Source{Name: src.Name, FS: os.DirFS(filepath.Join(root, "modules", src.Name))})
+		if err != nil {
+			t.Fatalf("module %s: its migrations are not under modules/%s/migrations: %v", src.Name, src.Name, err)
+		}
+		if data.Fingerprint(applied) != data.Fingerprint(checked) {
+			t.Errorf("module %s: the migrations it embeds are not the files under modules/%s/migrations", src.Name, src.Name)
+		}
 	}
 }
 

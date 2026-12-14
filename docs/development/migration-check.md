@@ -84,6 +84,8 @@ Details that table does not give:
 | `unvalidated-constraint` | No constraint remains `NOT VALID` and no index remains invalid |
 | `global-table-listed` | Every table the rules file lists as global exists in a migrated schema |
 | `global-table-has-scope` | A listed global table has no `org_id` column |
+
+The repository's rules list no global table outside the kernel's schema: every table of a module belongs to an Organization and is behind the wall (`TestNoTableOfAModuleIsGlobal`). The fixtures of the check list tables of their own source as global to prove the rules above.
 | `relation-kind` | Every relation is a plain, logged table |
 | `unlisted-object` | A migration makes no object kind the check does not read (for example a view or a type) |
 | `schema-owner` | Every schema belongs to a source and is named after it |
