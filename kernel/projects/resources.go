@@ -1,0 +1,275 @@
+package projects
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects/internal/projectsdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+// Settings are an Organization's settings of its Projects.
+type Settings struct {
+	// MaxDepth is how deep its Projects may nest, at most the installation's ceiling. Lowering it keeps the Projects that are
+	// deeper already and refuses what would go deeper still.
+	MaxDepth int
+	// AllowPublic lets a resource be public (readable by anyone). Off, a public resource is read as visible to the Organization.
+	AllowPublic bool
+	// Version grows with every change; zero while the Organization has set nothing. A change is made only from the current one.
+	Version   int64
+	UpdatedAt time.Time
+}
+
+// Settings returns the Organization's settings, the installation's defaults where it set none.
+func (s *Service) Settings(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (Settings, error) {
+	return s.settings(ctx, projectsdb.New(tx), scope.Organization().ID())
+}
+
+// SetSettings changes the Organization's settings from the version next names (zero when it has set none). check, when not nil,
+// is given the settings as they are before anything changes and refuses the change by returning an error.
+func (s *Service) SetSettings(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, next Settings, check func(Settings) error) (Settings, error) {
+	if next.MaxDepth < 1 || next.MaxDepth > s.lim.DepthCeiling {
+		return Settings{}, ErrSetting
+	}
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	cur, err := s.settings(ctx, q, org)
+	if err != nil {
+		return Settings{}, err
+	}
+	if check != nil {
+		if err = check(cur); err != nil {
+			return Settings{}, err
+		}
+	}
+	if next.Version != cur.Version {
+		return Settings{}, ErrVersion
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Settings{}, err
+	}
+	n, err := q.UpsertSettings(ctx, projectsdb.UpsertSettingsParams{OrgID: org, ID: id, MaxDepth: int16(next.MaxDepth), AllowPublic: next.AllowPublic, Now: s.now(), Version: cur.Version}) //nolint:gosec // at most HardDepth
+	if err != nil {
+		return Settings{}, err
+	}
+	if n == 0 {
+		return Settings{}, ErrVersion
+	}
+	out := Settings{MaxDepth: next.MaxDepth, AllowPublic: next.AllowPublic, Version: cur.Version + 1, UpdatedAt: s.now()}
+	facts := map[string]any{"max_depth": int64(next.MaxDepth), "from_max_depth": int64(cur.MaxDepth), "allow_public": next.AllowPublic}
+	return out, s.record(ctx, tx, scope, KindSettingsChanged, entry.Ref{Kind: "projects.settings", ID: org}, facts)
+}
+
+// Resource is a resource of a module as the register keeps it.
+type Resource struct {
+	// ID is the module's own id of the resource.
+	ID uuid.UUID
+	// Kind is the full kind: the module's name, a dot and the kind's name.
+	Kind string
+	// Project is the Project the resource lives in, its home.
+	Project    uuid.UUID
+	Visibility string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+func resource(r projectsdb.GetResourceRow) Resource {
+	return Resource{ID: r.ID, Kind: r.Kind, Project: r.ProjectID, Visibility: r.Visibility, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
+}
+
+// validVisibility says whether v is one of the three.
+func validVisibility(v string) bool {
+	return v == VisibilityPrivate || v == VisibilityOrganization || v == VisibilityPublic
+}
+
+// visible checks a visibility against the Organization's settings.
+func (s *Service) visible(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, v string) error {
+	if !validVisibility(v) {
+		return ErrVisibility
+	}
+	if v != VisibilityPublic {
+		return nil
+	}
+	st, err := s.settings(ctx, q, org)
+	if err != nil {
+		return err
+	}
+	if !st.AllowPublic {
+		return ErrVisibility
+	}
+	return nil
+}
+
+// home reads the Project a resource is placed in or moved to and locks it and those above it against an archive, a move or a
+// deletion until the transaction ends: the placement commits into a Project that is there and not frozen.
+func (*Service) home(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, id uuid.UUID) error {
+	org := scope.Organization().ID()
+	r, err := q.GetProject(ctx, projectsdb.GetProjectParams{OrgID: org, ID: id})
+	if tenancy.IsNoRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	locked, err := q.LockAncestors(ctx, projectsdb.LockAncestorsParams{OrgID: org, Ids: r.Ancestors})
+	if err != nil {
+		return err
+	}
+	if len(locked) != len(r.Ancestors) {
+		return ErrNotFound
+	}
+	for _, l := range locked {
+		if l.State == StateArchived {
+			return ErrArchived
+		}
+	}
+	return nil
+}
+
+// owned reads a resource the module may change: one of its own kinds, placed.
+func (s *Service) owned(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, module, kind string, id uuid.UUID) (projectsdb.GetResourceRow, string, error) {
+	full := FullKind(module, kind)
+	if !s.owns(module, full) {
+		return projectsdb.GetResourceRow{}, "", ErrKind
+	}
+	r, err := q.GetResource(ctx, projectsdb.GetResourceParams{OrgID: org, ID: id})
+	if tenancy.IsNoRows(err) {
+		return r, "", ErrNotFound
+	}
+	if err == nil && r.Kind != full {
+		return r, "", ErrKind
+	}
+	return r, full, err
+}
+
+// Place registers a resource of the module, of one of the kinds it declared, in a Project, with a visibility.
+func (s *Service) Place(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, module, kind string, id, project uuid.UUID, visibility string) (Resource, error) {
+	full := FullKind(module, kind)
+	if !s.owns(module, full) {
+		return Resource{}, ErrKind
+	}
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	if err := s.visible(ctx, q, org, visibility); err != nil {
+		return Resource{}, err
+	}
+	if err := s.homeIn(ctx, tx, q, scope, project); err != nil {
+		return Resource{}, err
+	}
+	now := s.now()
+	err := q.InsertResource(ctx, projectsdb.InsertResourceParams{OrgID: org, ID: id, Kind: full, ProjectID: project, Visibility: visibility, Now: now})
+	switch {
+	case tenancy.IsDuplicate(err):
+		return Resource{}, ErrTaken
+	case tenancy.IsViolation(err) && !tenancy.IsRefusedValue(err):
+		return Resource{}, ErrNotFound
+	case err != nil:
+		return Resource{}, err
+	}
+	out := Resource{ID: id, Kind: full, Project: project, Visibility: visibility, CreatedAt: now, UpdatedAt: now}
+	return out, s.record(ctx, tx, scope, KindResourcePlaced, entry.Ref{Kind: full, ID: id}, map[string]any{"project_id": project, "visibility": visibility})
+}
+
+// homeIn is home, making the default Project first when it is the one named.
+func (s *Service) homeIn(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queries, scope tenancy.Scope, project uuid.UUID) error {
+	if project == DefaultID(scope.Organization().ID()) {
+		if err := s.ensureDefault(ctx, tx, q, scope); err != nil {
+			return err
+		}
+	}
+	return s.home(ctx, q, scope, project)
+}
+
+// MoveResource moves a resource of the module to another Project: from then on it takes what is granted there. Neither Project may
+// be frozen.
+func (s *Service) MoveResource(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, module, kind string, id, to uuid.UUID) (Resource, error) {
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	r, full, err := s.owned(ctx, q, org, module, kind, id)
+	if err != nil {
+		return Resource{}, err
+	}
+	if r.ProjectID == to {
+		return resource(r), nil
+	}
+	if err = s.home(ctx, q, scope, r.ProjectID); err != nil {
+		return Resource{}, err
+	}
+	if err = s.homeIn(ctx, tx, q, scope, to); err != nil {
+		return Resource{}, err
+	}
+	now := s.now()
+	if _, err = q.MoveResource(ctx, projectsdb.MoveResourceParams{ProjectID: to, Now: now, OrgID: org, ID: id, Kind: full}); err != nil {
+		return Resource{}, err
+	}
+	from := r.ProjectID
+	r.ProjectID, r.UpdatedAt = to, now
+	return resource(r), s.record(ctx, tx, scope, KindResourceMoved, entry.Ref{Kind: full, ID: id}, map[string]any{"project_id": to, "from_project_id": from})
+}
+
+// SetVisibility changes who may read a resource of the module beyond its grants. Its Project may not be frozen.
+func (s *Service) SetVisibility(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, module, kind string, id uuid.UUID, visibility string) (Resource, error) {
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	r, full, err := s.owned(ctx, q, org, module, kind, id)
+	if err != nil {
+		return Resource{}, err
+	}
+	if err = s.visible(ctx, q, org, visibility); err != nil {
+		return Resource{}, err
+	}
+	if r.Visibility == visibility {
+		return resource(r), nil
+	}
+	if err = s.home(ctx, q, scope, r.ProjectID); err != nil {
+		return Resource{}, err
+	}
+	now := s.now()
+	if _, err = q.SetResourceVisibility(ctx, projectsdb.SetResourceVisibilityParams{Visibility: visibility, Now: now, OrgID: org, ID: id, Kind: full}); err != nil {
+		return Resource{}, err
+	}
+	from := r.Visibility
+	r.Visibility, r.UpdatedAt = visibility, now
+	return resource(r), s.record(ctx, tx, scope, KindVisibilityChanged, entry.Ref{Kind: full, ID: id}, map[string]any{"visibility": visibility, "from_visibility": from})
+}
+
+// Remove takes a resource of the module out of the register: the module removed it. It is allowed in a frozen Project, so a module
+// can always clean up after itself.
+func (s *Service) Remove(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, module, kind string, id uuid.UUID) error {
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	r, full, err := s.owned(ctx, q, org, module, kind, id)
+	if err != nil {
+		return err
+	}
+	if _, err = q.DeleteResource(ctx, projectsdb.DeleteResourceParams{OrgID: org, ID: id, Kind: full}); err != nil {
+		return err
+	}
+	return s.record(ctx, tx, scope, KindResourceRemoved, entry.Ref{Kind: full, ID: id}, map[string]any{"project_id": r.ProjectID})
+}
+
+// Resource returns a resource of the Organization by its module's id.
+func (s *Service) Resource(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID) (Resource, error) {
+	r, err := projectsdb.New(tx).GetResource(ctx, projectsdb.GetResourceParams{OrgID: scope.Organization().ID(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return Resource{}, ErrNotFound
+	}
+	return resource(r), err
+}
+
+// Resources returns the resources of a kind (full) in a Project whose ids sort after after, at most limit.
+func (s *Service) Resources(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, kind string, after uuid.UUID, limit int) ([]Resource, error) {
+	rows, err := projectsdb.New(tx).ListResources(ctx, projectsdb.ListResourcesParams{OrgID: scope.Organization().ID(), ProjectID: project, Kind: kind, After: after, RowLimit: s.limit(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Resource, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, resource(projectsdb.GetResourceRow(r)))
+	}
+	return out, nil
+}

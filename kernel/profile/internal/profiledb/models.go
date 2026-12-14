@@ -1617,6 +1617,66 @@ type KernelPersonSession struct {
 	EndReason pgtype.Text
 }
 
+// class=operational; about=the folders of an Organization: where each is, by id and by path, and whether it is archived
+type KernelProject struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ParentID pgtype.UUID
+	// class=operational; note=an address in the grammar of a slug, shown in listings as the slug of an Organization is: not a display name
+	Name string
+	// class=operational; note=the names from the top joined by a slash, as the bytes of the text, so a range is the order of bytes
+	Path []byte
+	// class=operational; note=the ids from the top Project down to this one
+	Ancestors []uuid.UUID
+	// class=operational
+	Depth int16
+	// class=operational
+	IsDefault bool
+	// class=operational
+	State string
+	// class=operational
+	Version int64
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
+	// class=operational
+	ArchivedAt pgtype.Timestamptz
+}
+
+// class=operational; about=the old paths of renamed or moved Projects, which still lead to them
+type KernelProjectAlias struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=an old address, as the bytes of its text
+	Path []byte
+	// class=operational
+	ProjectID uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=how deep the Organization lets its Projects nest, and whether its resources may be public
+type KernelProjectSetting struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	MaxDepth int16
+	// class=operational; note=whether a resource may be made readable by anyone: when false a public resource is read as visible to the Organization
+	AllowPublic bool
+	// class=operational
+	Version int64
+	// class=operational
+	UpdatedAt time.Time
+}
+
 type KernelRecordEntries202612 struct {
 	// class=operational
 	OrgID uuid.UUID
@@ -3079,6 +3139,24 @@ type KernelReservedSlug struct {
 	Reason string
 	// class=operational
 	AddedAt time.Time
+}
+
+// class=operational; about=which Project each resource of a module lives in, and who may read it beyond its grants
+type KernelResource struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id the module gives the resource
+	ID uuid.UUID
+	// class=operational
+	Kind string
+	// class=operational
+	ProjectID uuid.UUID
+	// class=operational
+	Visibility string
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
 }
 
 // class=operational; about=the ledger of the migrations that have been applied, with a checksum of each file

@@ -1,0 +1,160 @@
+-- name: GetProject :one
+-- A Project of the Organization, by id.
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = @org_id AND id = @id;
+
+-- name: LockProject :one
+-- A Project of the Organization, locked for the rest of the transaction, so changes to one Project are made one after the other.
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
+-- name: GetProjectByPath :one
+-- A Project of the Organization, by its path.
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = @org_id AND path = @path;
+
+-- name: InsertProject :exec
+-- A new Project below another, or at the top.
+INSERT INTO kernel.projects (org_id, id, parent_id, name, path, ancestors, depth, is_default, created_at, updated_at)
+VALUES (@org_id, @id, sqlc.narg(parent_id), @name, @path, @ancestors::uuid[], @depth, @is_default, @now::timestamptz, @now::timestamptz);
+
+-- name: InsertDefaultProject :execrows
+-- The default Project, unless it exists: two writes that need it at once make it once.
+INSERT INTO kernel.projects (org_id, id, parent_id, name, path, ancestors, depth, is_default, created_at, updated_at)
+VALUES (@org_id, @id, NULL, @name, @path, @ancestors::uuid[], 1, true, @now::timestamptz, @now::timestamptz)
+ON CONFLICT DO NOTHING;
+
+-- name: ListTopProjects :many
+-- The Projects at the top of the Organization after a path, in the order of their paths: at most row_limit.
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = @org_id AND parent_id IS NULL AND path > @after ORDER BY path LIMIT @row_limit;
+
+-- name: ListChildProjects :many
+-- The children of a Project after a path, in the order of their paths: at most row_limit.
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = @org_id AND parent_id = @parent_id AND path > @after ORDER BY path LIMIT @row_limit;
+
+-- name: ListProjectRange :many
+-- The Projects whose paths are in [from_path, to_path) and after a path, in the order of their paths: a prefix search, or
+-- everything below a Project. At most row_limit.
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = @org_id AND path >= @from_path AND path < @to_path AND path > @after ORDER BY path LIMIT @row_limit;
+
+-- name: CountProjects :one
+-- How many Projects the Organization has, counted up to a bound: the limit is checked by reading at most bound + 1 entries.
+SELECT count(*) FROM (SELECT 1 FROM kernel.projects WHERE org_id = @org_id LIMIT @bound) AS counted;
+
+-- name: SubtreeSize :one
+-- How many Projects are in [from_path, to_path), the Projects below one, counted up to a bound, the deepest of them and the
+-- longest of their paths.
+SELECT count(*)::int8 AS projects, coalesce(max(depth), 0)::int2 AS deepest, coalesce(max(octet_length(path)), 0)::int4 AS longest
+FROM (SELECT depth, path FROM kernel.projects WHERE org_id = @org_id AND path >= @from_path AND path < @to_path LIMIT @bound) AS below;
+
+-- name: SubtreeIDs :many
+-- The ids of the Projects in [from_path, to_path), deepest first, at most row_limit: what a recursive deletion removes.
+SELECT id, path, is_default FROM kernel.projects
+WHERE org_id = @org_id AND path >= @from_path AND path < @to_path ORDER BY depth DESC, path LIMIT @row_limit;
+
+-- name: AnyResourceIn :one
+-- Whether any of the Projects named holds a resource.
+SELECT EXISTS (SELECT 1 FROM kernel.resources WHERE org_id = @org_id AND project_id = ANY (@project_ids::uuid[]));
+
+-- name: AnyChildOf :one
+-- Whether a Project has a child.
+SELECT EXISTS (SELECT 1 FROM kernel.projects WHERE org_id = @org_id AND parent_id = @parent_id);
+
+-- name: UpdateProjectPlace :execrows
+-- Gives one Project a new parent, name, path, ancestors and depth, and a new version; only from the version read.
+UPDATE kernel.projects SET parent_id = sqlc.narg(parent_id), name = @name, path = @path, ancestors = @ancestors::uuid[], depth = @depth,
+    version = version + 1, updated_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id AND version = @version;
+
+-- name: MoveDescendants :execrows
+-- Rewrites the paths and ancestors of every Project below a moved one: the old path prefix (with its slash) becomes the new one,
+-- and the ancestors above the moved Project become the new ones. Run after the moved Project itself, in the same transaction.
+UPDATE kernel.projects SET path = @new_prefix::bytea || substring(path, sqlc.arg(old_len)::int4 + 1),
+    ancestors = @new_ancestors::uuid[] || ancestors[@first_kept::int4 : 64], depth = depth + @depth_change::int2,
+    version = version + 1, updated_at = @now::timestamptz
+WHERE org_id = @org_id AND path >= @from_path AND path < @to_path;
+
+-- name: SetProjectState :execrows
+-- Archives or restores one Project, from the version read.
+UPDATE kernel.projects SET state = @state, archived_at = sqlc.narg(archived_at), version = version + 1, updated_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id AND version = @version;
+
+-- name: ArchivedIn :many
+-- The Projects among those named that are archived: a Project is frozen when it or one of its ancestors is.
+SELECT id FROM kernel.projects WHERE org_id = @org_id AND id = ANY (@ids::uuid[]) AND state = 'archived';
+
+-- name: DeleteProject :execrows
+-- Removes one Project; its aliases go with it.
+DELETE FROM kernel.projects WHERE org_id = @org_id AND id = @id;
+
+-- name: InsertAlias :exec
+-- An old path of a Project.
+INSERT INTO kernel.project_aliases (org_id, id, path, project_id, created_at) VALUES (@org_id, @id, @path, @project_id, @now::timestamptz)
+ON CONFLICT (org_id, path) DO UPDATE SET project_id = excluded.project_id, created_at = excluded.created_at;
+
+-- name: DeleteAlias :execrows
+-- Removes the alias of a path, which a Project now takes.
+DELETE FROM kernel.project_aliases WHERE org_id = @org_id AND path = @path;
+
+-- name: DeleteAliasesIn :execrows
+-- Removes the aliases of the paths in [from_path, to_path): a Project that takes a path takes everything below it.
+DELETE FROM kernel.project_aliases WHERE org_id = @org_id AND path >= @from_path AND path < @to_path;
+
+-- name: FindAliases :many
+-- The aliases among the paths given: the prefixes of a path that is not a Project's, longest first.
+SELECT path, project_id FROM kernel.project_aliases WHERE org_id = @org_id AND path = ANY (@paths::bytea[]) ORDER BY octet_length(path) DESC;
+
+-- name: CountAliases :one
+-- How many aliases the Organization has, counted up to a bound.
+SELECT count(*) FROM (SELECT 1 FROM kernel.project_aliases WHERE org_id = @org_id LIMIT @bound) AS counted;
+
+-- name: DropOldestAliases :many
+-- Removes the oldest aliases of the Organization, at most row_limit, and returns their paths.
+DELETE FROM kernel.project_aliases AS a WHERE a.org_id = @org_id AND a.id IN (
+    SELECT o.id FROM kernel.project_aliases AS o WHERE o.org_id = @org_id ORDER BY o.created_at, o.id LIMIT @row_limit)
+RETURNING a.path;
+
+-- name: GetSettings :one
+-- The Organization's own settings of its Projects.
+SELECT id, max_depth, allow_public, version, updated_at FROM kernel.project_settings WHERE org_id = @org_id;
+
+-- name: UpsertSettings :execrows
+-- Sets the Organization's settings of its Projects, from the version read (0 when there was no row).
+INSERT INTO kernel.project_settings (org_id, id, max_depth, allow_public, version, updated_at)
+VALUES (@org_id, @id, @max_depth, @allow_public, 1, @now::timestamptz)
+ON CONFLICT (org_id) DO UPDATE SET max_depth = excluded.max_depth, allow_public = excluded.allow_public, version = kernel.project_settings.version + 1, updated_at = excluded.updated_at
+WHERE kernel.project_settings.version = @version;
+
+-- name: GetResource :one
+-- A resource of the Organization, by the module's id.
+SELECT id, kind, project_id, visibility, created_at, updated_at FROM kernel.resources WHERE org_id = @org_id AND id = @id;
+
+-- name: InsertResource :exec
+-- A resource of a module, placed in a Project.
+INSERT INTO kernel.resources (org_id, id, kind, project_id, visibility, created_at, updated_at)
+VALUES (@org_id, @id, @kind, @project_id, @visibility, @now::timestamptz, @now::timestamptz);
+
+-- name: MoveResource :execrows
+-- Moves a resource of a kind to another Project.
+UPDATE kernel.resources SET project_id = @project_id, updated_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND kind = @kind;
+
+-- name: SetResourceVisibility :execrows
+-- Sets who may read a resource beyond its grants.
+UPDATE kernel.resources SET visibility = @visibility, updated_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND kind = @kind;
+
+-- name: DeleteResource :execrows
+-- Removes a resource of a kind from the register: its module removed it.
+DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind = @kind;
+
+-- name: ListResources :many
+-- The resources of a kind in a Project after an id, in the order of their ids: at most row_limit.
+SELECT id, kind, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = @org_id AND project_id = @project_id AND kind = @kind AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: LockAncestors :many
+-- The Projects named (a Project and those above it), each locked against a change for the rest of the transaction, with their
+-- states: a resource placed in a Project is placed in one that is not archived and not deleted while the placement commits.
+SELECT id, state FROM kernel.projects WHERE org_id = @org_id AND id = ANY (@ids::uuid[]) ORDER BY depth FOR SHARE;
