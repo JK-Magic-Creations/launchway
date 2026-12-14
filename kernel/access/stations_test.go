@@ -368,11 +368,14 @@ func (s *server) enqueue(t *testing.T, scope tenancy.Scope, pool uuid.UUID, labe
 	var id uuid.UUID
 	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		id, err = s.queue.Enqueue(ctx, tx, scope, stations.Item{Pool: pool, Kind: "test.step", Subject: uuid.New(), Labels: labels})
+		id, err = s.queue.Enqueue(ctx, tx, scope, stations.Item{Pool: pool, Kind: "test.step", Subject: uuid.New(), Labels: labels}, unwoken)
 		return err
 	})
 	return id
 }
+
+// unwoken is the After of a queue that wakes no one: these servers' queues have no waiters.
+func unwoken(func()) error { return nil }
 
 func (s *server) claim(t *testing.T, scope tenancy.Scope, st uuid.UUID, want int) []stations.Claim {
 	t.Helper()
@@ -547,7 +550,7 @@ func TestAnItemLostTooOftenFailsAndOneHandedBackIsNotCounted(t *testing.T) {
 	var item uuid.UUID
 	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		item, err = a.queue.Enqueue(ctx, tx, scope, stations.Item{Pool: pool.ID, Kind: "test.step", Subject: uuid.New(), MaxAttempts: 2})
+		item, err = a.queue.Enqueue(ctx, tx, scope, stations.Item{Pool: pool.ID, Kind: "test.step", Subject: uuid.New(), MaxAttempts: 2}, unwoken)
 		return err
 	})
 	got := a.claim(t, scope, st, 1)
@@ -566,9 +569,13 @@ func TestAnItemLostTooOftenFailsAndOneHandedBackIsNotCounted(t *testing.T) {
 	if s := a.item(t, scope, item); s.State != "failed" || s.Outcome != "lost" || s.Attempts != 2 || s.Fence != 4 {
 		t.Fatalf("item %+v", s)
 	}
-	for _, bad := range []stations.Item{{Kind: "test.step", Subject: uuid.New()}, {Pool: pool.ID, Kind: "Bad Kind", Subject: uuid.New()}, {Pool: pool.ID, Kind: "k"}, {Pool: pool.ID, Kind: "k", Subject: uuid.New(), Labels: []string{"A"}}} {
+	for _, bad := range []stations.Item{{Kind: "test.step", Subject: uuid.New()}, {Pool: pool.ID, Kind: "Bad Kind", Subject: uuid.New()}, {Pool: pool.ID, Kind: "k"}, {Pool: pool.ID, Kind: "k", Subject: uuid.New(), Labels: []string{"A"}}, {Pool: pool.ID, Kind: "k", Subject: uuid.New()}} {
+		after := stations.After(unwoken)
+		if bad.Labels == nil && bad.Pool != uuid.Nil && bad.Subject != uuid.Nil && bad.Kind == "k" {
+			after = nil // a good item with nowhere to register its wake
+		}
 		if err := try(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
-			_, err := a.queue.Enqueue(ctx, tx, scope, bad)
+			_, err := a.queue.Enqueue(ctx, tx, scope, bad, after)
 			return err
 		}); !errors.Is(err, stations.ErrItem) {
 			t.Errorf("%+v: %v", bad, err)
@@ -597,7 +604,7 @@ func TestEightStationsClaimingAtOnceTakeEachItemOnce(t *testing.T) {
 	const items = 400
 	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
 		for range items {
-			if _, err := a.queue.Enqueue(ctx, tx, scope, stations.Item{Pool: pool.ID, Kind: "test.step", Subject: uuid.New()}); err != nil {
+			if _, err := a.queue.Enqueue(ctx, tx, scope, stations.Item{Pool: pool.ID, Kind: "test.step", Subject: uuid.New()}, unwoken); err != nil {
 				return err
 			}
 		}

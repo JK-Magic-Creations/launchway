@@ -24,6 +24,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // Limits are the settings of the queue. A zero field takes its default.
@@ -86,8 +87,8 @@ type Config struct {
 	Clock    clock.Clock
 	Recorder Recorder
 	Limits   Limits
-	// Wake, when set, is told of every item queued, after its insert and before its transaction commits; a waiter it wakes that
-	// finds nothing yet waits again.
+	// Wake, when set, is told of every item queued once the transaction that queued it has committed (After), never before and
+	// never when it rolls back: the waiters of this server, and the notifier that tells the other servers.
 	Wake func(org, pool uuid.UUID, labels []string)
 }
 
@@ -207,11 +208,21 @@ type Item struct {
 	MaxAttempts int
 }
 
+// After registers a function to run once the caller's transaction has committed, and never otherwise: the after-commit function
+// of the caller's unit of work (InUnit).
+type After func(fn func()) error
+
+// InUnit is the After of a unit of work: work.AfterCommit.
+func InUnit(u *work.Unit) After {
+	return func(fn func()) error { return work.AfterCommit(u, fn) }
+}
+
 // Enqueue queues an item in the caller's transaction, bound to the item's Organization: the item exists if and only if that
-// transaction commits. It returns the item's id.
-func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, it Item) (uuid.UUID, error) {
+// transaction commits. after is where the wake of the item's waiters is registered, to run once that transaction has committed.
+// It returns the item's id.
+func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, it Item, after After) (uuid.UUID, error) {
 	labels, ok := Labels(it.Labels, q.limits.MaxLabels)
-	if !ok || it.Pool == uuid.Nil || it.Subject == uuid.Nil || !codePattern.MatchString(it.Kind) {
+	if !ok || after == nil || it.Pool == uuid.Nil || it.Subject == uuid.Nil || !codePattern.MatchString(it.Kind) {
 		return uuid.Nil, ErrItem
 	}
 	attempts := q.limits.MaxAttempts
@@ -234,7 +245,10 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 		return uuid.Nil, err
 	}
 	if q.wake != nil {
-		q.wake(org, it.Pool, labels)
+		wake, pool := q.wake, it.Pool
+		if err = after(func() { wake(org, pool, labels) }); err != nil {
+			return uuid.Nil, err
+		}
 	}
 	return id, nil
 }

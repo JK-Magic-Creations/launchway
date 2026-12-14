@@ -86,7 +86,7 @@ func benchEnqueue(b testing.TB, a *server, scope tenancy.Scope, pool uuid.UUID, 
 	for done := 0; done < n; done += 1000 {
 		err := wall.InOrg(asMemberOf(b), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 			for range min(1000, n-done) {
-				if _, err := a.queue.Enqueue(ctx, tx, scope, stations.Item{Pool: pool, Kind: "bench.step", Subject: uuid.New()}); err != nil {
+				if _, err := a.queue.Enqueue(ctx, tx, scope, stations.Item{Pool: pool, Kind: "bench.step", Subject: uuid.New()}, unwoken); err != nil {
 					return err
 				}
 			}

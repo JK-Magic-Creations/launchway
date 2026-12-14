@@ -1,6 +1,7 @@
 package stations
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/uuid"
@@ -129,5 +130,29 @@ func TestAWakeOfAWaiterThatLeftGoesToAnother(t *testing.T) {
 	r.remove(gone)
 	if !woke(next) || r.Waiting() != 1 {
 		t.Fatal("the wake of a waiter that left was lost")
+	}
+}
+
+// A sweep's wake that found work goes on to the next waiter of the group, so that work the wakes missed drains at the speed of the
+// claims; an item's wake that found its item goes no further.
+func TestASweepsWakeThatFoundWorkGoesOnToTheNext(t *testing.T) {
+	found := func(context.Context) ([]Claim, error) { return []Claim{{Item: uuid.New()}}, nil }
+	r := newRegistry()
+	first, second := r.waiting(), r.waiting()
+	r.Sweep()
+	if !woke(first) || woke(second) {
+		t.Fatal("the sweep woke the wrong waiter")
+	}
+	if _, err := r.woken(t.Context(), first, found); err != nil || !woke(second) {
+		t.Fatalf("a sweep's wake that found work did not go on: %v", err)
+	}
+	r = newRegistry()
+	first, second = r.waiting(), r.waiting()
+	r.Wake(r.org, r.pool, []string{})
+	if !woke(first) {
+		t.Fatal("the item woke no one")
+	}
+	if _, err := r.woken(t.Context(), first, found); err != nil || woke(second) {
+		t.Fatalf("an item's wake that found its item went on: %v", err)
 	}
 }

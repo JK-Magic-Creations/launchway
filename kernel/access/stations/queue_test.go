@@ -258,15 +258,37 @@ func TestTheQueueTakesItsSettingsAndRefusesWhatIsNotValid(t *testing.T) {
 	}
 }
 
+// afterCommit is the After of a test's transaction: it keeps the functions, which run runs once the transaction committed.
+type afterCommit []func()
+
+func (a *afterCommit) add(fn func()) error {
+	*a = append(*a, fn)
+	return nil
+}
+
+func (a afterCommit) run() {
+	for _, fn := range a {
+		fn()
+	}
+}
+
 // enqueue queues an item for the fixture's pool with the labels given.
 func (f *fixture) enqueue(labels ...string) uuid.UUID {
 	f.t.Helper()
+	return f.enqueueOn(f.q, labels...)
+}
+
+// enqueueOn queues an item through the queue given, and runs its after-commit functions once its transaction committed.
+func (f *fixture) enqueueOn(q *stations.Queue, labels ...string) uuid.UUID {
+	f.t.Helper()
 	var item uuid.UUID
+	var after afterCommit
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		item, err = f.q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New(), Labels: labels})
+		item, err = q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New(), Labels: labels}, after.add)
 		return err
 	})
+	after.run()
 	return item
 }
 
@@ -425,8 +447,8 @@ func (f *fixture) waitIn(ctx context.Context, w *stations.Waiters, q *stations.Q
 	return out
 }
 
-// An item queued while a Station waits reaches it by its wake or, when the wake came before the commit, by the next sweep; an item
-// queued through another server's queue reaches it at the sweep.
+// An item queued while a Station waits reaches it at once, by the wake its commit gives; an item whose transaction rolled back
+// wakes no one; an item queued through another server's queue reaches it at the sweep.
 func TestAWaitingStationGetsAnItemAtOnceOrAtTheSweep(t *testing.T) {
 	f := newFixture(t)
 	st := f.station("linux")
@@ -437,14 +459,17 @@ func TestAWaitingStationGetsAnItemAtOnceOrAtTheSweep(t *testing.T) {
 	}
 	done := f.waitIn(t.Context(), here, q, st, 20*time.Second)
 	waitFor(t, here, 1)
-	f.do(func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New(), Labels: []string{"linux"}})
-		return err
-	})
-	// The item's wake came before its commit; a claim it made then found nothing and the sweep finds the item.
-	if here.Waiting() == 1 {
-		here.Sweep()
+	var after afterCommit
+	rolledBack := errors.New("rolled back")
+	if err = f.try(func(ctx context.Context, tx tenancy.Tx) error {
+		if _, eerr := q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New(), Labels: []string{"linux"}}, after.add); eerr != nil {
+			return eerr
+		}
+		return rolledBack
+	}); !errors.Is(err, rolledBack) || len(after) != 1 || here.Waiting() != 1 {
+		t.Fatalf("a rolled-back item: %v, %d functions, %d waiting", err, len(after), here.Waiting())
 	}
+	f.enqueueOn(q, "linux")
 	if r := <-done; r.err != nil || len(r.got) != 1 || r.in > 5*time.Second {
 		t.Fatalf("the waiting Station got %+v %v after %v", r.got, r.err, r.in)
 	}
@@ -501,7 +526,7 @@ func TestOnlyClaimsRenewalsAndTheTimeSeenGoUnrecorded(t *testing.T) {
 	var fence int64
 	recorded("a queuing", stations.KindItemQueued, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		item, err = f.q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New()})
+		item, err = f.q.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool, Kind: "test.step", Subject: uuid.New()}, new(afterCommit).add)
 		return err
 	})
 	claim := func(ctx context.Context, tx tenancy.Tx) error {

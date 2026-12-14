@@ -19,12 +19,11 @@ import (
 //
 // The waiters are in groups of Stations the claim treats alike: one Organization, one pool, one set of labels. Each item queued
 // on this server wakes one waiter of the groups that may claim it (the same Organization and pool, labels that cover the item's),
-// the longest-waiting first. A woken waiter that finds nothing passes the wake on to the next waiter a bounded number of times and
-// goes to the back of its group, so that no waiter is asked again before the others of its group. The wake is given before the
-// transaction that queues the item commits, so a waiter that claims before the commit finds nothing. Whatever this misses (a claim
-// before the commit, work queued on another server, a lease that ended, a wake passed on to no one) is found by the sweep, which
-// wakes the longest-waiting waiter of each
-// group once a period: a cost for each kind of Station, not for each Station. A wake that comes before the waiter sleeps is kept
+// the longest-waiting first, once the transaction that queued it has committed (an after-commit function of its unit), so the waiter
+// finds it. A woken waiter that finds nothing passes the wake on to the next waiter a bounded number of times and goes to the back
+// of its group, so that no waiter is asked again before the others of its group. Work queued on another server is told by the
+// Notifier. Whatever this misses (a signal lost, a lease that ended, a wake passed on to no one) is found by the sweep, which wakes
+// the longest-waiting waiter of each group once a period: a cost for each kind of Station, not for each Station. A wake that comes before the waiter sleeps is kept
 // in a channel of one, so a wake is never lost.
 
 // WaitLimits are the settings of the waiters. A zero field takes its default.
@@ -165,9 +164,14 @@ func (w *Waiters) sleep(parent context.Context, me *waiter, within time.Duration
 }
 
 // woken is what a waiter does with a wake: claim, and when that finds nothing, pass the wake on and go to the back of its group.
+// A sweep's wake that found work goes on to the next waiter of the group: what a sweep finds may be many items (signals lost while
+// a server was not listening), and the chain ends at the first waiter that finds none.
 func (w *Waiters) woken(ctx context.Context, me *waiter, claim func(context.Context) ([]Claim, error)) ([]Claim, error) {
 	tk := w.take(me)
 	got, err := claim(ctx)
+	if err == nil && len(got) > 0 && !tk.item {
+		w.onward(me)
+	}
 	if err != nil || len(got) > 0 {
 		return got, err
 	}
@@ -220,6 +224,17 @@ func (w *Waiters) take(me *waiter) wakeTicket {
 	defer w.mu.Unlock()
 	me.woken = false
 	return me.tk
+}
+
+// onward wakes the next waiter of the group with a sweep's wake.
+func (w *Waiters) onward(me *waiter) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if g := w.pools[me.key.poolKey][me.key.labels]; g != nil {
+		if x := w.pick(g, me); x != nil {
+			signal(x, wakeTicket{hops: w.limits.Hops})
+		}
+	}
 }
 
 // fruitless puts a waiter whose wake found nothing at the back of its group and passes the wake on.
