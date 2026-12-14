@@ -121,8 +121,15 @@ type world struct {
 
 func newWorld(t testing.TB) *world {
 	t.Helper()
+	return newWorldWith(t, wall.Pool{})
+}
+
+// newWorldWith is newWorld with the pool of connections given (its participants and erase login are the world's own).
+func newWorldWith(t testing.TB, size wall.Pool) *world {
+	t.Helper()
 	clk := clock.NewFake(time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC))
-	cell, url := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{access.Participant(clk)}, Erase: true})
+	size.Participants, size.Erase = []tenancy.Participant{access.Participant(clk)}, true
+	cell, url := wall.NewCellWith(t, size)
 	reg := entry.NewRegistry()
 	if err := errors.Join(api.DeclareKinds(reg), access.DeclareKinds(reg)); err != nil {
 		t.Fatal(err)

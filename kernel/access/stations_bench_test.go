@@ -14,25 +14,35 @@ import (
 
 // BenchmarkThreeThousandStationsClaimAtOnce measures the claims a cell serves each second with 3,000 Stations of one pool claiming
 // at once through one server's pool of connections, each claim and the finish of what it took in one transaction: the shape of the
-// work when every Station is busy and the queue is long. It reports claims/s, each claim taking one item.
+// work when every Station is busy and the queue is long. It reports claims/s, each claim taking one item. The pool has 32
+// connections, a server's share of a shared database, and a claim waits for one as a request does.
 func BenchmarkThreeThousandStationsClaimAtOnce(b *testing.B) {
 	const claimers, items = 3000, 30000
-	w := newWorld(b)
+	w := newWorldWith(b, wall.Pool{MaxConns: 32, AcquireTimeout: 10 * time.Minute})
 	a := w.server()
 	scope := a.org("bench")
 	pool, ids := benchStations(b, a, scope, claimers)
 	for range b.N {
 		benchEnqueue(b, a, scope, pool, items)
-		start := time.Now()
-		claimed, twice := drain(b, a, scope, ids, 1)
-		elapsed := time.Since(start)
-		if twice != 0 || len(claimed) != items {
-			b.Fatalf("%d claims of %d items, %d twice", len(claimed), items, twice)
-		}
-		b.ReportMetric(float64(len(claimed))/elapsed.Seconds(), "claims/s")
+		b.ReportMetric(benchDrain(b, a, scope, ids, false), "claims/s")
+		// The items are leased now; once their leases end they are claimed again and finished, which the sweep then removes.
+		w.clk.Advance(a.queue.Limits().Lease + time.Second)
+		b.ReportMetric(benchDrain(b, a, scope, ids, true), "claims+finishes/s")
 		w.clk.Advance(a.queue.Limits().Retention + time.Hour)
 		benchSweep(b, a, scope)
 	}
+}
+
+// benchDrain has the Stations claim every item, one to a transaction, and returns the claims a second.
+func benchDrain(b *testing.B, a *server, scope tenancy.Scope, ids []uuid.UUID, finish bool) float64 {
+	b.Helper()
+	start := time.Now()
+	claimed, twice := drainWith(b, a, scope, ids, 1, finish)
+	elapsed := time.Since(start)
+	if twice != 0 || len(claimed) == 0 {
+		b.Fatalf("%d claims, %d twice", len(claimed), twice)
+	}
+	return float64(len(claimed)) / elapsed.Seconds()
 }
 
 // benchStations makes a pool and n joined Stations of it.

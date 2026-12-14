@@ -624,13 +624,18 @@ func TestEightStationsClaimingAtOnceTakeEachItemOnce(t *testing.T) {
 // drain has the Stations claim at once, each in a loop of claim-and-finish transactions of want items, until none is left. It
 // returns every item claimed, in no order, and how many claims took an item already claimed.
 func drain(tb testing.TB, a *server, scope tenancy.Scope, claimers []uuid.UUID, want int) (claimed []uuid.UUID, twice int) {
+	return drainWith(tb, a, scope, claimers, want, true)
+}
+
+// drainWith is drain, finishing what each claim took in its transaction only when finish is set.
+func drainWith(tb testing.TB, a *server, scope tenancy.Scope, claimers []uuid.UUID, want int, finish bool) (claimed []uuid.UUID, twice int) {
 	var mu sync.Mutex
 	seen := map[uuid.UUID]int{}
 	var wg sync.WaitGroup
 	for _, st := range claimers {
 		wg.Go(func() {
 			for {
-				got, err := claimAndFinish(tb, a, scope, st, want)
+				got, err := claimAndFinish(tb, a, scope, st, want, finish)
 				if err != nil {
 					tb.Error(err)
 					return
@@ -653,12 +658,12 @@ func drain(tb testing.TB, a *server, scope tenancy.Scope, claimers []uuid.UUID, 
 	return claimed, twice
 }
 
-// claimAndFinish claims up to want items for the Station and finishes each, in one transaction.
-func claimAndFinish(tb testing.TB, a *server, scope tenancy.Scope, st uuid.UUID, want int) ([]stations.Claim, error) {
+// claimAndFinish claims up to want items for the Station and, when finish is set, finishes each, in one transaction.
+func claimAndFinish(tb testing.TB, a *server, scope tenancy.Scope, st uuid.UUID, want int, finish bool) ([]stations.Claim, error) {
 	var got []stations.Claim
 	err := wall.InOrg(asMemberOf(tb), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		if got, err = a.queue.Claim(ctx, tx, scope, st, want); err != nil {
+		if got, err = a.queue.Claim(ctx, tx, scope, st, want); err != nil || !finish {
 			return err
 		}
 		for _, c := range got {
