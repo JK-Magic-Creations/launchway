@@ -1,0 +1,281 @@
+package git
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+)
+
+// PlacementBody is a placement as the API shows it.
+type PlacementBody struct {
+	Kind  string `json:"kind"`
+	Store string `json:"store,omitempty"`
+}
+
+// RepositoryBody is a live repository as the API shows it.
+type RepositoryBody struct {
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	Visibility    string        `json:"visibility"`
+	DefaultBranch string        `json:"default_branch"`
+	Placement     PlacementBody `json:"placement"`
+	Archived      bool          `json:"archived"`
+	CreatedAt     time.Time     `json:"created_at"`
+	UpdatedAt     time.Time     `json:"updated_at"`
+}
+
+// TrashedBody is a repository of the trash as the API shows it.
+type TrashedBody struct {
+	RepositoryBody
+	TrashedAt time.Time `json:"trashed_at"`
+}
+
+// RepositoryPage is a page of live repositories.
+type RepositoryPage struct {
+	Items      []RepositoryBody `json:"items"`
+	NextCursor *string          `json:"next_cursor"`
+}
+
+// TrashPage is a page of the trash.
+type TrashPage struct {
+	Items      []TrashedBody `json:"items"`
+	NextCursor *string       `json:"next_cursor"`
+}
+
+// NewRepositoryBody is the body of gitCreateRepository.
+type NewRepositoryBody struct {
+	Name          string         `json:"name"`
+	Visibility    string         `json:"visibility,omitempty"`
+	DefaultBranch string         `json:"default_branch,omitempty"`
+	Placement     *PlacementBody `json:"placement,omitempty"`
+}
+
+// ChangeBody is the body of gitUpdateRepository.
+type ChangeBody struct {
+	Name          *string `json:"name,omitempty"`
+	Visibility    *string `json:"visibility,omitempty"`
+	DefaultBranch *string `json:"default_branch,omitempty"`
+	Archived      *bool   `json:"archived,omitempty"`
+}
+
+// RestoreBody is the body of gitRestoreRepository.
+type RestoreBody struct {
+	Name string `json:"name,omitempty"`
+}
+
+// PurgeBody is the body of gitPurgeRepository.
+type PurgeBody struct {
+	Confirm string `json:"confirm"`
+}
+
+func bodyOf(r Repository) RepositoryBody {
+	p := PlacementBody{Kind: string(r.Placement.Kind)}
+	if r.Placement.Store != uuid.Nil {
+		p.Store = r.Placement.Store.String()
+	}
+	return RepositoryBody{
+		ID: r.ID.String(), Name: r.Name, Visibility: string(r.Visibility), DefaultBranch: r.DefaultBranch, Placement: p,
+		Archived: r.Archived, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(),
+	}
+}
+
+// placementFrom is the placement a request names; none is the zero placement, which Create reads as on the servers.
+func placementFrom(b *PlacementBody) (Placement, error) {
+	if b == nil {
+		return Placement{}, nil
+	}
+	p := Placement{Kind: PlacementKind(b.Kind)}
+	if b.Store != "" {
+		id, err := uuid.Parse(b.Store)
+		if err != nil {
+			return Placement{}, refuse(ErrInvalid, "the store is named by its id")
+		}
+		p.Store = id
+	}
+	return p, nil
+}
+
+func trashedOf(r Repository) TrashedBody {
+	out := TrashedBody{RepositoryBody: bodyOf(r)}
+	if r.TrashedAt != nil {
+		out.TrashedAt = r.TrashedAt.UTC()
+	}
+	return out
+}
+
+// etagOf is the version of a repository as the API names it.
+func etagOf(r Repository) string { return api.ETagOf(r.ID.String(), strconv.FormatInt(r.Version, 10)) }
+
+// problem turns the module's errors into the API's; any other error is the framework's to map.
+func problem(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrNotFound):
+		return api.NewError("not_found", "There is no such repository.")
+	case errors.Is(err, ErrTaken):
+		return api.NewError("already_exists", sentence(err))
+	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConfirm), errors.Is(err, ErrNotAvailable):
+		return api.NewError("unprocessable", sentence(err))
+	case errors.Is(err, ErrVersion):
+		return api.NewError("precondition_failed", "The repository changed since it was read. Read it again.")
+	}
+	return err
+}
+
+// sentence is the detail of a refusal of the module, which says what is wrong in words.
+func sentence(err error) string {
+	if r := (*Refusal)(nil); errors.As(err, &r) {
+		return r.Detail + "."
+	}
+	return "The request is not valid."
+}
+
+func listRepositories(ctx context.Context, call *api.OrgCall, _ api.None) (RepositoryPage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return RepositoryPage{}, err
+	}
+	prefix, _ := call.Query("prefix")
+	after := ""
+	if len(page.After) > 0 {
+		after = page.After[0]
+	}
+	rows, err := List(ctx, call.Unit, prefix, after, page.Fetch())
+	if err != nil {
+		return RepositoryPage{}, problem(err)
+	}
+	rows, next, err := api.Paginate(page, rows, func(r Repository) []string { return []string{r.Name} })
+	out := RepositoryPage{Items: make([]RepositoryBody, 0, len(rows)), NextCursor: next}
+	for _, r := range rows {
+		out.Items = append(out.Items, bodyOf(r))
+	}
+	return out, err
+}
+
+func createRepository(ctx context.Context, call *api.OrgCall, in NewRepositoryBody) (RepositoryBody, error) {
+	placement, err := placementFrom(in.Placement)
+	if err != nil {
+		return RepositoryBody{}, problem(err)
+	}
+	r, err := Create(ctx, call.Unit, NewRepository{
+		Name: in.Name, Visibility: Visibility(in.Visibility), DefaultBranch: in.DefaultBranch, Placement: placement,
+	})
+	if err != nil {
+		return RepositoryBody{}, problem(err)
+	}
+	call.SetStatus(201)
+	call.SetETag(etagOf(r))
+	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/git/repositories/" + r.Name)
+	return bodyOf(r), nil
+}
+
+// current finds the repository of the route and checks If-Match against its version.
+func current(ctx context.Context, call *api.OrgCall) (Repository, error) {
+	r, _, err := Find(ctx, call.Unit, call.Path("repository"))
+	if err != nil {
+		return Repository{}, problem(err)
+	}
+	return r, call.CheckIfMatch(etagOf(r))
+}
+
+func getRepository(ctx context.Context, call *api.OrgCall, _ api.None) (RepositoryBody, error) {
+	r, _, err := Find(ctx, call.Unit, call.Path("repository"))
+	if err != nil {
+		return RepositoryBody{}, problem(err)
+	}
+	call.SetETag(etagOf(r))
+	return bodyOf(r), nil
+}
+
+func updateRepository(ctx context.Context, call *api.OrgCall, in ChangeBody) (RepositoryBody, error) {
+	r, err := current(ctx, call)
+	if err != nil {
+		return RepositoryBody{}, err
+	}
+	c := Change{Name: in.Name, DefaultBranch: in.DefaultBranch, Archived: in.Archived}
+	if in.Visibility != nil {
+		v := Visibility(*in.Visibility)
+		c.Visibility = &v
+	}
+	r, err = Update(ctx, call.Unit, r.ID, r.Version, c)
+	if err != nil {
+		return RepositoryBody{}, problem(err)
+	}
+	call.SetETag(etagOf(r))
+	return bodyOf(r), nil
+}
+
+func deleteRepository(ctx context.Context, call *api.OrgCall, _ api.None) (TrashedBody, error) {
+	r, err := current(ctx, call)
+	if err != nil {
+		return TrashedBody{}, err
+	}
+	r, err = Trash(ctx, call.Unit, r.ID, r.Version)
+	if err != nil {
+		return TrashedBody{}, problem(err)
+	}
+	return trashedOf(r), nil
+}
+
+func listTrash(ctx context.Context, call *api.OrgCall, _ api.None) (TrashPage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return TrashPage{}, err
+	}
+	after := uuid.Nil
+	if len(page.After) > 0 {
+		if after, err = uuid.Parse(page.After[0]); err != nil {
+			return TrashPage{}, api.ErrCursor
+		}
+	}
+	rows, err := ListTrash(ctx, call.Unit, after, page.Fetch())
+	if err != nil {
+		return TrashPage{}, problem(err)
+	}
+	rows, next, err := api.Paginate(page, rows, func(r Repository) []string { return []string{r.ID.String()} })
+	out := TrashPage{Items: make([]TrashedBody, 0, len(rows)), NextCursor: next}
+	for _, r := range rows {
+		out.Items = append(out.Items, trashedOf(r))
+	}
+	return out, err
+}
+
+// trashID is the id of the repository of the route of a form of the trash; the contract holds it to the form of a uuid.
+func trashID(call *api.OrgCall) (uuid.UUID, error) {
+	id, err := uuid.Parse(call.Path("repository_id"))
+	if err != nil {
+		return uuid.Nil, problem(ErrNotFound)
+	}
+	return id, nil
+}
+
+func restoreRepository(ctx context.Context, call *api.OrgCall, in RestoreBody) (RepositoryBody, error) {
+	id, err := trashID(call)
+	if err != nil {
+		return RepositoryBody{}, err
+	}
+	r, err := Restore(ctx, call.Unit, id, in.Name)
+	if err != nil {
+		return RepositoryBody{}, problem(err)
+	}
+	call.SetETag(etagOf(r))
+	return bodyOf(r), nil
+}
+
+func purgeRepository(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.None, error) {
+	id, err := trashID(call)
+	if err != nil {
+		return api.None{}, err
+	}
+	if err = Purge(ctx, call.Unit, id, in.Confirm); err != nil {
+		return api.None{}, problem(err)
+	}
+	call.SetStatus(204)
+	return api.None{}, nil
+}

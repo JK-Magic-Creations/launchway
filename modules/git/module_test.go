@@ -1,0 +1,355 @@
+package git_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/modulecalls/git/gitdbcalls"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+)
+
+func TestTheWallSuitePassesTheGitModule(t *testing.T) {
+	man := git.Module{}.Manifest()
+	wall.Run(t, wall.Module[gitdb.Queries]{
+		Name:       man.Name,
+		Migrations: wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir},
+		New:        func(tx tenancy.Tx) *gitdb.Queries { return gitdb.New(tx) },
+		Calls:      gitdbcalls.Calls(),
+		Seed: func(ctx context.Context, q *gitdb.Queries, org uuid.UUID, tag string) error {
+			for _, name := range []string{tag + "-one", tag + "-two"} {
+				r, err := q.CreateRepository(ctx, gitdb.CreateRepositoryParams{
+					OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), Visibility: "private", DefaultBranch: "main", Placement: "server",
+				})
+				if err != nil {
+					return err
+				}
+				old := []byte(name + "-old")
+				if err = q.AddAlias(ctx, gitdb.AddAliasParams{OrgID: org, ID: uuid.New(), RepositoryID: r.ID, NameKey: old}); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		Tune: func(_ string, params any) {
+			// The values the table's checks hold a row to; the suite's own values are not ones a repository can have.
+			switch p := params.(type) {
+			case *gitdb.CreateRepositoryParams:
+				p.Name, p.NameKey, p.Visibility, p.DefaultBranch, p.Placement, p.StoreID = "tuned", []byte("tuned"), "private", "main", "server", nil
+			case *gitdb.UpdateRepositoryParams:
+				p.Name, p.NameKey, p.Visibility, p.DefaultBranch = "tuned", []byte("tuned"), "private", "main"
+			case *gitdb.RestoreRepositoryParams:
+				p.Name, p.NameKey = "tuned", []byte("tuned")
+			case *gitdb.AddAliasParams:
+				p.NameKey = []byte("tuned")
+			}
+		},
+	})
+}
+
+// serverWorld is the module loaded and started as the server does it, in a cell with its tables and one Organization, served
+// over HTTP by the API part.
+type serverWorld struct {
+	cell  *wall.Cell
+	scope tenancy.Scope
+	rec   *recordtest.MemoryRecorder
+	units *work.Checker
+	ts    *httptest.Server
+}
+
+type anyone struct{}
+
+func (anyone) Authenticate(_ context.Context, r *http.Request) (api.Principal, error) {
+	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		return api.Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
+	}
+	return api.Principal{}, api.ErrUnauthenticated
+}
+
+type everything struct{}
+
+func (everything) Authorize(context.Context, api.AuthzRequest) error { return nil }
+
+func newServerWorld(t *testing.T) *serverWorld {
+	t.Helper()
+	started := moduletest.Start(t, git.Module{})
+	keys := crypttest.New(t)
+	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
+	man := git.Module{}.Manifest()
+	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants},
+		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	scope := wall.NewOrganization(t, cell, "acme")
+	crypttest.Provision(t, keys, scope)
+	rec := recordtest.Memory()
+	if err := errors.Join(api.DeclareKinds(rec.Registry()), started.Set.DeclareKinds(rec.Registry())); err != nil {
+		t.Fatal(err)
+	}
+	units := wall.Checker(t, cell)
+	srv, err := api.NewServer(t.Context(), api.Config{
+		Modules: started.API(), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: anyone{}, Authorizer: everything{},
+		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: rec, Crypt: keys, Ready: started.Ready(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+	return &serverWorld{cell: cell, scope: scope, rec: rec, units: units, ts: ts}
+}
+
+type answer struct {
+	status int
+	etag   string
+	body   map[string]any
+}
+
+// call sends a request to the Organization's routes of the module and reads the answer.
+func (w *serverWorld) call(t *testing.T, method, path, body string, header ...string) answer {
+	t.Helper()
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, w.ts.URL+"/v1/organizations/acme/git"+path, rd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer x")
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	res, err := w.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := res.Body.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	out := answer{status: res.StatusCode, etag: res.Header.Get("ETag"), body: map[string]any{}}
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) > 0 {
+		if err = json.Unmarshal(raw, &out.body); err != nil {
+			t.Fatalf("%s %s: %d %s", method, path, res.StatusCode, raw)
+		}
+	}
+	return out
+}
+
+func (w *serverWorld) kinds() []entry.Kind {
+	var out []entry.Kind
+	for _, r := range w.rec.Entries() {
+		out = append(out, r.Kind)
+	}
+	return out
+}
+
+// expect fails the test unless the answer has the status and, for each pair of the fields, the field of the body whose text is
+// the value (or, for a key that ends in "~", contains it).
+func expect(t *testing.T, label string, a answer, status int, fields ...string) {
+	t.Helper()
+	bad := a.status != status
+	for i := 0; i+1 < len(fields); i += 2 {
+		key, want := fields[i], fields[i+1]
+		if k, ok := strings.CutSuffix(key, "~"); ok {
+			bad = bad || !strings.Contains(fmt.Sprint(a.body[k]), want)
+		} else {
+			bad = bad || fmt.Sprint(a.body[key]) != want
+		}
+	}
+	if bad {
+		t.Fatalf("%s: want %d %v, got %+v", label, status, fields, a)
+	}
+}
+
+// object is a field of the body that is an object, failing the test when it is not.
+func object(t *testing.T, v any) map[string]any {
+	t.Helper()
+	m, ok := v.(map[string]any)
+	if !ok {
+		t.Fatalf("not an object: %v", v)
+	}
+	return m
+}
+
+// items is the list of items of a page, failing the test when there is none.
+func items(t *testing.T, a answer) []any {
+	t.Helper()
+	list, ok := a.body["items"].([]any)
+	if !ok {
+		t.Fatalf("not a page: %+v", a)
+	}
+	return list
+}
+
+func key() string { return uuid.NewString() }
+
+// A creation answers with safe defaults and the placement on the servers; a name taken in any case, a bad name and a
+// customer-side placement are refused in plain words.
+func TestTheCreateOperationMakesARepositoryAndRefusesWhatItCannotMake(t *testing.T) {
+	w := newServerWorld(t)
+	made := w.call(t, "POST", "/repositories", `{"name":"Payments"}`, "Idempotency-Key", key())
+	expect(t, "create", made, 201, "name", "Payments", "visibility", "private", "default_branch", "main")
+	if p := object(t, made.body["placement"]); p["kind"] != "server" {
+		t.Errorf("placement %v", p)
+	}
+	expect(t, "the name in another case", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 409, "code", "already_exists")
+	expect(t, "a bad name", w.call(t, "POST", "/repositories", `{"name":"x.git"}`, "Idempotency-Key", key()), 422)
+	customer := `{"name":"edge","placement":{"kind":"customer-side","store":"` + uuid.NewString() + `"}}`
+	expect(t, "a customer-side placement", w.call(t, "POST", "/repositories", customer, "Idempotency-Key", key()), 422, "detail~", "not yet available")
+	expect(t, "a store that is no id, refused by the contract", w.call(t, "POST", "/repositories", `{"name":"edge","placement":{"kind":"customer-side","store":"x"}}`, "Idempotency-Key", key()), 400)
+	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint([]entry.Kind{git.KindCreated, entry.CallKind}) {
+		t.Errorf("entries %v", got)
+	}
+}
+
+// A change needs the version read (If-Match), answers with a new version, and the old name keeps leading to the repository.
+func TestTheChangeOperationNeedsTheVersionReadAndKeepsTheOldName(t *testing.T) {
+	w := newServerWorld(t)
+	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
+	got := w.call(t, "GET", "/repositories/PAYMENTS", "")
+	expect(t, "get", got, 200, "name", "payments")
+	expect(t, "a change without If-Match", w.call(t, "PATCH", "/repositories/payments", `{"name":"billing"}`, "Idempotency-Key", key()), 428)
+	renamed := w.call(t, "PATCH", "/repositories/payments", `{"name":"billing","archived":true}`, "If-Match", got.etag, "Idempotency-Key", key())
+	expect(t, "rename", renamed, 200, "name", "billing", "archived", "true")
+	if renamed.etag == "" || renamed.etag == got.etag {
+		t.Errorf("the version: %q after %q", renamed.etag, got.etag)
+	}
+	expect(t, "a change at the old version", w.call(t, "PATCH", "/repositories/billing", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key()), 412)
+	expect(t, "the old name", w.call(t, "GET", "/repositories/payments", ""), 200, "name", "billing")
+	expect(t, "no such repository", w.call(t, "GET", "/repositories/nothing", ""), 404)
+	want := []entry.Kind{git.KindCreated, entry.CallKind, git.KindRenamed, git.KindArchived, entry.CallKind}
+	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("entries\n got %v\nwant %v", got, want)
+	}
+}
+
+// Ported from the original's trash test: a deleted repository goes to the trash, is restored under another name when its own is
+// taken, and is purged only with its exact name typed, once.
+func TestTheTrashOperationsRestoreAndPurgeWhatTheTrashHolds(t *testing.T) {
+	w := newServerWorld(t)
+	made := w.call(t, "POST", "/repositories", `{"name":"billing"}`, "Idempotency-Key", key())
+	expect(t, "create", made, 201)
+	id := fmt.Sprint(made.body["id"])
+	expect(t, "delete", w.call(t, "DELETE", "/repositories/billing", "", "If-Match", made.etag), 200, "id", id)
+	expect(t, "a repository in the trash", w.call(t, "GET", "/repositories/billing", ""), 404)
+	trash := w.call(t, "GET", "/trash", "")
+	expect(t, "trash", trash, 200)
+	if n := len(items(t, trash)); n != 1 {
+		t.Fatalf("trash holds %d", n)
+	}
+	expect(t, "create again", w.call(t, "POST", "/repositories", `{"name":"billing"}`, "Idempotency-Key", key()), 201)
+	expect(t, "restore onto a taken name", w.call(t, "POST", "/trash/"+id+"/restore", `{}`, "Idempotency-Key", key()), 409, "detail~", "another name")
+	back := w.call(t, "POST", "/trash/"+id+"/restore", `{"name":"billing-old"}`, "Idempotency-Key", key())
+	expect(t, "restore", back, 200, "name", "billing-old")
+	expect(t, "delete again", w.call(t, "DELETE", "/repositories/billing-old", "", "If-Match", back.etag), 200)
+	expect(t, "purge with the wrong name", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing"}`, "Idempotency-Key", key()), 422)
+	expect(t, "purge", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "Idempotency-Key", key()), 204)
+	expect(t, "purge twice", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "Idempotency-Key", key()), 404)
+	want := []entry.Kind{
+		git.KindCreated, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindCreated, entry.CallKind,
+		git.KindRestored, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindPurged, entry.CallKind,
+	}
+	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("entries\n got %v\nwant %v", got, want)
+	}
+}
+
+func TestTheListOperationPagesInNameOrderAndKeepsToItsPrefix(t *testing.T) {
+	w := newServerWorld(t)
+	for _, n := range []string{"beta", "alpha", "al-two", "gamma"} {
+		expect(t, "create "+n, w.call(t, "POST", "/repositories", `{"name":"`+n+`"}`, "Idempotency-Key", key()), 201)
+	}
+	names := func(query string) []string {
+		var out []string
+		for path := "/repositories?limit=1" + query; ; {
+			a := w.call(t, "GET", path, "")
+			expect(t, "list", a, 200)
+			for _, it := range items(t, a) {
+				out = append(out, fmt.Sprint(object(t, it)["name"]))
+			}
+			next, ok := a.body["next_cursor"].(string)
+			if !ok {
+				return out
+			}
+			path = "/repositories?limit=1" + query + "&cursor=" + next
+		}
+	}
+	if got := fmt.Sprint(names("")); got != "[al-two alpha beta gamma]" {
+		t.Errorf("list %s", got)
+	}
+	if got := fmt.Sprint(names("&prefix=AL")); got != "[al-two alpha]" {
+		t.Errorf("search %s", got)
+	}
+}
+
+// The module's part in the deletion of an Organization erases its repositories and old names, more than one batch of them, and
+// leaves another Organization's alone.
+func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
+	w := newServerWorld(t)
+	other := wall.NewOrganization(t, w.cell, "other")
+	man := git.Module{}.Manifest()
+	units := worktest.Units{Module: man.Name, Recorder: w.rec, Checker: w.units}
+	person := actortest.User(t.Context(), uuid.New(), uuid.New())
+	if err := units.Do(person, w.scope, false, func(ctx context.Context, u *work.Unit) error {
+		for i := range 600 {
+			r, err := git.Create(ctx, u, git.NewRepository{Name: fmt.Sprintf("r%d", i)})
+			if err == nil && i%2 == 0 {
+				_, err = git.Update(ctx, u, r.ID, r.Version, git.Change{Name: ptr(fmt.Sprintf("renamed%d", i))})
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := units.Do(person, other, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := git.Create(ctx, u, git.NewRepository{Name: "stays"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wall.DeleteOrganization(t, w.cell, w.scope, 20)
+	if err := units.Do(person, other, true, func(ctx context.Context, u *work.Unit) error {
+		r, _, err := git.Find(ctx, u, "stays")
+		if err == nil && r.Name != "stays" {
+			err = errors.New("another repository")
+		}
+		return err
+	}); err != nil {
+		t.Errorf("another Organization's repository: %v", err)
+	}
+}

@@ -16,9 +16,9 @@ question: "Which capabilities of the original Launchway in git hosting does the 
 | Capability | Outcome | Specified in | Status |
 |---|---|---|---|
 | Git hosting that matches major hosts for repositories, pull requests and CI | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
-| A repository records visibility, archived flag, default branch, clone addresses, whether forks are allowed, template flag, mirror flag, home, and fork or template lineage with fork point, who forked and when | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
-| Create a repository with owner, name, visibility and default branch | Improved: any permitted person creates; template and README start offered in the dialog | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
-| Read one repository or list every repository a person may read | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
+| A repository records visibility, archived flag, default branch, clone addresses, whether forks are allowed, template flag, mirror flag, home, and fork or template lineage with fork point, who forked and when | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
+| Create a repository with owner, name, visibility and default branch | Improved: any permitted person creates; template and README start offered in the dialog | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
+| Read one repository or list every repository a person may read | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
 | Rich repository list with last Flight, open pull requests, last change, status and Project column | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | List tabs All, Mine, Starred, Last visited, Unassigned, plus filters, sorts and paging kept in the address, refreshed on a timer | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Repository frame with name, Project tag, hosted-on line, mirror and archived marks, and a tab bar with counts | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
@@ -31,14 +31,14 @@ question: "Which capabilities of the original Launchway in git hosting does the 
 | Contributors over the last 90 days, computed in the background with pending, done and failed states and a retry | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Activity feed per repository and per owner, covering only repositories the caller may read and never naming unreadable ones | Improved: the owner feed gets a page | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Star a repository, with favorites kept per person and applied at once in the page | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
-| Rename a repository with old-address redirects for Git, web and API until another repository takes the path | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
+| Rename a repository with old-address redirects for Git, web and API until another repository takes the path | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
 | Old-address notice printed to a Git client that clones a renamed repository | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Transfer a repository to another owner after typing the full path to confirm | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Visibility private, internal or public, with anonymous read of public repositories | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Change the default branch by choosing from existing branches | Improved: the default branch can never be deleted by a push | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
-| Archive and unarchive a repository so it is read-only and refuses pushes | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
-| Delete a repository to a trash with a purge time | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
-| Trash page to restore under a new name or purge for good after typing the path | Improved: restore checks the destination rights and cannot race a purge | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
+| Archive and unarchive a repository so it is read-only and refuses pushes | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
+| Delete a repository to a trash with a purge time | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
+| Trash page to restore under a new name or purge for good after typing the path | Improved: restore checks the destination rights and cannot race a purge | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
 | Trash retention period, with purge that can restart at any point | Improved: retention is a visible setting | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Typed-path confirmations for archive, delete, transfer and purge, and confirmation prompts for other destructive actions | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Assign a repository to a Project folder, with a preview of what moving changes, assignment rules and organize proposals | Kept | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |

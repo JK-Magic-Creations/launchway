@@ -4,3 +4,4 @@ CREATE SCHEMA kernel;
 CREATE SCHEMA fixture;
 CREATE SCHEMA example;
 CREATE SCHEMA leaky;
+CREATE SCHEMA git;

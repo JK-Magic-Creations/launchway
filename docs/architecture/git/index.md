@@ -1,7 +1,8 @@
 ---
 title: "Git hosting"
 level: architecture
-status: next
+status: in-development
+branch: git1
 question: "How are repositories stored, and how does a push become committed refs under one set of rules for every writer?"
 ---
 
@@ -10,7 +11,7 @@ question: "How are repositories stored, and how does a push become committed ref
 **In short.** Repositories will be stored as immutable packs in blob storage, with refs and the pack manifest as rows in the database, so any server can take any push. A push will be received into quarantine, judged against every rule in one call, stored and verified, then committed with its ledger entry before it is acknowledged. Protection, signatures, size and path rules and the secret scan will all run on that one path, for people and machines alike.
 
 ::: warning Planned
-Nothing on this page is built. It is the specification that the Git hosting module is written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+Only the repository record is built, on branch `git1`: create, find by name or old name, rename, visibility, default branch, archive, trash, restore, purge, list and search, and the placement, served by the API and erased with its Organization. Everything else on this page is the specification that the Git hosting module is written against: no Git transport, storage or push path exists, and a name in a code span outside the built record is a planned spelling.
 :::
 
 **Up:** [Git hosting](../../concepts/next/git-hosting.md) · [Architecture](../index.md)  
@@ -53,8 +54,8 @@ The original Launchway had six defects in Git hosting. Each becomes an invariant
 | GIT-7 | There is no configuration in which Git requests are served without authentication as a privileged actor. A request with no credential is anonymous and reads only public repositories. | The authenticator has no "off" branch. | Start the server with every sign-in setting off; a push is refused. | Planned |
 | GIT-8 | A ref update compares and swaps against the pusher's old value. A push that lost a race changes nothing and says so. | Ledger statement with the expected old value. | Two concurrent pushes to one branch: one wins, one is told. | Planned |
 | GIT-9 | A pack is stored in object storage and verified by its digest before any ref that needs it commits. No server's disk is the only copy of anything. | Pack upload before the ref transaction. | Kill a server after acknowledgement; another server serves the commit. | Planned |
-| GIT-10 | Every Git table, including signing keys, notices, releases, pull-request checks and the ref ledger, is walled per Organization. | `kernel.wall` on every table. | The wall suite over every table of the module. | Planned |
-| GIT-11 | After a rename or transfer, the old address keeps working for clone, fetch, push, the web and the API, with a notice, until another repository takes the name. | Alias rows. | Clone the old address after a rename. | Planned |
+| GIT-10 | Every Git table, including signing keys, notices, releases, pull-request checks and the ref ledger, is walled per Organization. | `kernel.wall` on every table. | The wall suite over every table of the module. | Building |
+| GIT-11 | After a rename or transfer, the old address keeps working for clone, fetch, push, the web and the API, with a notice, until another repository takes the name. | Alias rows. | Clone the old address after a rename. | Building |
 | GIT-12 | A push that adds a detected secret is refused, naming the file and line, unless a person with the right bypasses it with a recorded reason. | Secret scan of new objects in quarantine. | Push a known token pattern. | Planned |
 | GIT-13 | An archived repository and a pull mirror refuse every push. | Policy stage. | Push to each. | Planned |
 | GIT-14 | When rules cannot be read, the push is refused. | Fail closed. | Make the rule read fail. | Planned |
@@ -94,6 +95,20 @@ flowchart LR
 ### Repositories
 
 A repository belongs to an Organization and sits in a Project, which is a folder of repositories. It has a name, a description, topics, an avatar, a website, a visibility (private, internal or public), a default branch, and a template flag. A repository can be created empty, from a template, or with a first README; renamed and transferred with old addresses kept (GIT-11); archived; and deleted to a trash with a visible retention, from which it can be restored (under a new name if needed) or purged after typing its path. The overview shows the README, languages, contributors, activity, latest Flight, open pull requests, releases, tests, findings and Launches. People can star and watch a repository. Limits on repository count and size are visible settings per Organization, with no size cap as a code constant.
+
+Built so far is the record without its Project, description, topics, avatar, website, template flag, count limit or timed purge. A name is 1 to 100 characters (`MaxNameLength`) of letters, digits, `.`, `_` and `-`, starting with a letter or digit; it cannot end in `.git` or `.lock`, hold `..`, or be one of the reserved words of the addresses and of the Windows device names. A name is unique among the live repositories of an Organization in any letter case, and is matched in any case. A default branch is a branch name Git itself accepts, up to 200 bytes (`MaxBranchLength`), and never a full ref or an option. Every change is its own ledger entry in the transaction of the change (created, renamed, visibility changed, default branch changed, archived, unarchived, trashed, restored, purged), and a change carries the version read, so a change made from an old read is refused. An old name leads to the repository until another repository takes it, and a rename back to an old name leaves no old name behind. A restore whose name is taken is refused and asks for another name; a purge needs the exact name typed. The list and the search by name prefix read one index in name order, page by page.
+
+### Placement
+
+The data of a repository (its refs, packs and everything read from them) is kept in one of three places, and the Git engine and the repository storage move together as one component:
+
+| Placement | Who keeps the data | Who keeps the record, settings and ledger |
+|---|---|---|
+| On the platform's servers | The hosted platform | The hosted platform |
+| On the customer's side | A store run by the customer inside their own network, which takes clone and push from there | The hosted platform, as the control plane |
+| Self-hosted | The customer's own installation of the whole platform | The same installation |
+
+Self-hosted is the first placement on the customer's own installation, so the module knows two values: `server` and `customer-side`. A placement is chosen when the repository is made and shown on every read; no operation's contract depends on it. Only `server` is served today. A `customer-side` placement names the store that keeps the data, and is refused as not yet available; the store itself is a planned role, separate from a Station: it holds state, takes clone and push from inside the customer's network, has one consistent writer for each repository, and is replicated and backed up, where a Station stays stateless, disposable and outbound-only and only ever acts as a Git client. For a customer-side repository the record, its old names, its trash, its rules and its ledger stay with the control plane, and the work that reads content (browsing, search, the code graph, hooks that read files, housekeeping) runs beside the data.
 
 ### Storage
 
@@ -146,11 +161,12 @@ erDiagram
 
 | Planned table | Notes |
 |---|---|
-| `git.repositories` | `org_id`, `id`, `project_id`, `name`, `visibility`, `default_branch`, `archived`, `parent_id` |
+| `git.repositories` | Built: `org_id`, `id`, `name`, `name_key` (the name in lower case, as bytes, so order and prefix do not depend on the database collation), `visibility`, `default_branch`, `is_archived`, `placement`, `store_id`, `state` (`live`, `trashed`), `version`, `trashed_at`. Planned: `project_id`, `parent_id`. |
 | `git.refs` | `org_id`, `repository_id`, `name`, `target` |
 | `git.generations` | `org_id`, `repository_id`, `generation` |
 | `git.packs` | `org_id`, `repository_id`, `object_id`, `state` (`pending`, `live`, `retired`, `orphan`) |
-| `git.aliases`, `git.branch_rules`, `git.tag_rules`, `git.org_rules`, `git.signing_keys` | |
+| `git.aliases` | Built: an old name of a repository, unique in the Organization. |
+| `git.branch_rules`, `git.tag_rules`, `git.org_rules`, `git.signing_keys` | |
 
 ## Failure modes
 
@@ -181,7 +197,7 @@ erDiagram
 
 ## Verification
 
-Not built. Each invariant above has a planned test in `modules/git`; the six defects each have a test that reproduces the original's behavior and expects a refusal.
+The repository record is tested in `modules/git`: the wall suite runs over `git.repositories` and `git.aliases` with the module's generated call table (`TestTheWallSuitePassesTheGitModule`), which is all GIT-10 holds today; an old name finds the repository through the API until another takes it (`TestAnOldNameLeadsToTheRepositoryUntilAnotherTakesIt`, `TestTheOperationsServeTheRepositoryRecordAndRecordEachChange`), which is all GIT-11 holds today, with no Git transport to clone over yet; the Organization's deletion erases both tables in batches and leaves another Organization's rows (`TestTheModuleErasesWhatItKeepsOfADeletedOrganization`). Every other invariant has a planned test; the six defects each have a test that reproduces the original's behavior and expects a refusal.
 
 ## Known limits
 

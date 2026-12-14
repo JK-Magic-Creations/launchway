@@ -1,0 +1,450 @@
+package git_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+)
+
+// world is a cell with the module's tables, two Organizations, and units of work of the module.
+type world struct {
+	cell  *wall.Cell
+	a, b  tenancy.Scope
+	rec   *recordtest.MemoryRecorder
+	units worktest.Units
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	man := git.Module{}.Manifest()
+	cell := wall.NewCell(t, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	rec := recordtest.Memory()
+	if err := rec.Registry().Declare(man.Name, man.Records...); err != nil {
+		t.Fatal(err)
+	}
+	return &world{
+		cell: cell, a: wall.NewOrganization(t, cell, "git-a"), b: wall.NewOrganization(t, cell, "git-b"), rec: rec,
+		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)},
+	}
+}
+
+// do runs fn in a unit of the module for the Organization of scope, in the name of a person.
+func (w *world) do(t *testing.T, scope tenancy.Scope, readOnly bool, fn func(ctx context.Context, u *work.Unit) error) error {
+	t.Helper()
+	ctx := actortest.User(t.Context(), uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), uuid.New())
+	return w.units.Do(ctx, scope, readOnly, fn)
+}
+
+func (w *world) create(t *testing.T, scope tenancy.Scope, in git.NewRepository) (git.Repository, error) {
+	t.Helper()
+	var r git.Repository
+	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+		r, err = git.Create(ctx, u, in)
+		return err
+	})
+	return r, err
+}
+
+func (w *world) mustCreate(t *testing.T, scope tenancy.Scope, name string) git.Repository {
+	t.Helper()
+	r, err := w.create(t, scope, git.NewRepository{Name: name})
+	if err != nil {
+		t.Fatalf("create %s: %v", name, err)
+	}
+	return r
+}
+
+func (w *world) mustChange(t *testing.T, scope tenancy.Scope, r git.Repository, c git.Change) git.Repository {
+	t.Helper()
+	r, err := w.change(t, scope, r, c)
+	if err != nil {
+		t.Fatalf("change %s: %v", r.Name, err)
+	}
+	return r
+}
+
+func (w *world) mustTrash(t *testing.T, scope tenancy.Scope, r git.Repository) git.Repository {
+	t.Helper()
+	r, err := w.trash(t, scope, r)
+	if err != nil || r.TrashedAt == nil {
+		t.Fatalf("trash %s: %+v %v", r.Name, r, err)
+	}
+	return r
+}
+
+func (w *world) find(t *testing.T, scope tenancy.Scope, name string) (git.Repository, bool, error) {
+	t.Helper()
+	var (
+		r     git.Repository
+		moved bool
+	)
+	err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) (err error) {
+		r, moved, err = git.Find(ctx, u, name)
+		return err
+	})
+	return r, moved, err
+}
+
+func (w *world) change(t *testing.T, scope tenancy.Scope, r git.Repository, c git.Change) (git.Repository, error) {
+	t.Helper()
+	var out git.Repository
+	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+		out, err = git.Update(ctx, u, r.ID, r.Version, c)
+		return err
+	})
+	return out, err
+}
+
+func (w *world) trash(t *testing.T, scope tenancy.Scope, r git.Repository) (git.Repository, error) {
+	t.Helper()
+	var out git.Repository
+	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+		out, err = git.Trash(ctx, u, r.ID, r.Version)
+		return err
+	})
+	return out, err
+}
+
+func (w *world) restore(t *testing.T, scope tenancy.Scope, id uuid.UUID, name string) (git.Repository, error) {
+	t.Helper()
+	var out git.Repository
+	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+		out, err = git.Restore(ctx, u, id, name)
+		return err
+	})
+	return out, err
+}
+
+func (w *world) purge(t *testing.T, scope tenancy.Scope, id uuid.UUID, confirm string) error {
+	t.Helper()
+	return w.do(t, scope, false, func(ctx context.Context, u *work.Unit) error { return git.Purge(ctx, u, id, confirm) })
+}
+
+// kinds are the kinds of the entries recorded so far, in order.
+func (w *world) kinds() []entry.Kind {
+	var out []entry.Kind
+	for _, r := range w.rec.Entries() {
+		out = append(out, r.Kind)
+	}
+	return out
+}
+
+// facts are the facts of the last entry recorded.
+func (w *world) facts(t *testing.T) map[string]any {
+	t.Helper()
+	rows := w.rec.Entries()
+	if len(rows) == 0 {
+		t.Fatal("nothing recorded")
+	}
+	out := map[string]any{}
+	if err := json.Unmarshal(rows[len(rows)-1].Facts, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestARepositoryIsCreatedWithSafeDefaultsAndFoundByItsNameInAnyCase(t *testing.T) {
+	w := newWorld(t)
+	r := w.mustCreate(t, w.a, "Payments")
+	if r.Name != "Payments" || r.Visibility != git.Private || r.DefaultBranch != "main" || r.Archived || r.Version != 1 {
+		t.Errorf("created: %+v", r)
+	}
+	for _, name := range []string{"Payments", "payments", "PAYMENTS"} {
+		got, moved, err := w.find(t, w.a, name)
+		if err != nil || moved || got.ID != r.ID {
+			t.Errorf("find %s: %+v moved=%v %v", name, got, moved, err)
+		}
+	}
+	if !slices.Equal(w.kinds(), []entry.Kind{git.KindCreated}) {
+		t.Errorf("entries %v", w.kinds())
+	}
+	if f := w.facts(t); f["name"] != "Payments" || f["visibility"] != "private" || f["default_branch"] != "main" {
+		t.Errorf("facts %v", f)
+	}
+	if rows := w.rec.Entries(); rows[0].Target != (entry.Ref{Kind: git.TargetRepository, ID: r.ID}) {
+		t.Errorf("target %+v", rows[0].Target)
+	}
+}
+
+func TestANameIsHeldByOneLiveRepositoryOfAnOrganizationWhateverItsCase(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate(t, w.a, "shop")
+	if _, err := w.create(t, w.a, git.NewRepository{Name: "SHOP"}); !errors.Is(err, git.ErrTaken) {
+		t.Errorf("a second repository of the name: %v", err)
+	}
+	if _, err := w.create(t, w.b, git.NewRepository{Name: "shop"}); err != nil {
+		t.Errorf("another Organization may use the name: %v", err)
+	}
+	if len(w.rec.Entries()) != 2 {
+		t.Errorf("entries %v", w.kinds())
+	}
+}
+
+func TestACreationWithABadNameBranchOrVisibilityWritesNothing(t *testing.T) {
+	w := newWorld(t)
+	for _, in := range []git.NewRepository{
+		{Name: "a/b"}, {Name: "x.git"}, {Name: "settings"},
+		{Name: "ok", DefaultBranch: "a..b"}, {Name: "ok", DefaultBranch: "refs/heads/main"},
+		{Name: "ok", Visibility: "secret"},
+	} {
+		if _, err := w.create(t, w.a, in); !errors.Is(err, git.ErrInvalid) {
+			t.Errorf("%+v: %v", in, err)
+		}
+	}
+	if _, _, err := w.find(t, w.a, "ok"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("a refused creation left a repository: %v", err)
+	}
+	if len(w.rec.Entries()) != 0 {
+		t.Errorf("entries %v", w.kinds())
+	}
+}
+
+// The old address keeps leading to the repository until another repository takes it, then leads to that one.
+func TestAnOldNameLeadsToTheRepositoryUntilAnotherTakesIt(t *testing.T) {
+	w := newWorld(t)
+	shop := w.mustCreate(t, w.a, "shop")
+	shop, err := w.change(t, w.a, shop, git.Change{Name: ptr("store")})
+	if err != nil || shop.Name != "store" {
+		t.Fatalf("rename: %+v %v", shop, err)
+	}
+	if f := w.facts(t); f["from"] != "shop" || f["to"] != "store" {
+		t.Errorf("facts %v", f)
+	}
+	got, moved, err := w.find(t, w.a, "SHOP")
+	if err != nil || !moved || got.ID != shop.ID || got.Name != "store" {
+		t.Fatalf("the old name: %+v moved=%v %v", got, moved, err)
+	}
+	if _, _, err = w.find(t, w.b, "shop"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("another Organization finds the old name: %v", err)
+	}
+
+	newShop := w.mustCreate(t, w.a, "shop")
+	if got, moved, err = w.find(t, w.a, "shop"); err != nil || moved || got.ID != newShop.ID {
+		t.Errorf("the old name taken: %+v moved=%v %v", got, moved, err)
+	}
+}
+
+// A rename that changes only the case leaves the repository found by its name; a repository in the trash does not answer at an
+// old name.
+func TestACaseChangeKeepsTheNameAndTheTrashAnswersAtNoOldName(t *testing.T) {
+	w := newWorld(t)
+	shop := w.mustChange(t, w.a, w.mustCreate(t, w.a, "store"), git.Change{Name: ptr("Store")})
+	if _, _, err := w.find(t, w.a, "store"); err != nil {
+		t.Errorf("after a change of case: %v", err)
+	}
+	w.mustTrash(t, w.a, w.mustChange(t, w.a, shop, git.Change{Name: ptr("market")}))
+	if _, _, err := w.find(t, w.a, "store"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("a repository in the trash answers at its old name: %v", err)
+	}
+}
+
+func TestARenameBackToAnOldNameLeavesNoAliasOfIt(t *testing.T) {
+	w := newWorld(t)
+	r := w.mustChange(t, w.a, w.mustCreate(t, w.a, "one"), git.Change{Name: ptr("two")})
+	r = w.mustChange(t, w.a, r, git.Change{Name: ptr("one")})
+	if got, moved, ferr := w.find(t, w.a, "one"); ferr != nil || moved || got.ID != r.ID {
+		t.Errorf("one: %+v moved=%v %v", got, moved, ferr)
+	}
+	if got, moved, ferr := w.find(t, w.a, "two"); ferr != nil || !moved || got.ID != r.ID {
+		t.Errorf("two: %+v moved=%v %v", got, moved, ferr)
+	}
+}
+
+func TestAChangeAtAnOldVersionIsRefusedAndChangesNothing(t *testing.T) {
+	w := newWorld(t)
+	r := w.mustCreate(t, w.a, "shop")
+	if _, err := w.change(t, w.a, r, git.Change{Visibility: ptr(git.Public)}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(w.rec.Entries())
+	if _, err := w.change(t, w.a, r, git.Change{Name: ptr("other")}); !errors.Is(err, git.ErrVersion) {
+		t.Errorf("a change at version 1 after version 2: %v", err)
+	}
+	if _, err := w.trash(t, w.a, r); !errors.Is(err, git.ErrVersion) {
+		t.Errorf("a delete at an old version: %v", err)
+	}
+	if len(w.rec.Entries()) != before {
+		t.Errorf("entries %v", w.kinds())
+	}
+	if _, _, err := w.find(t, w.a, "other"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("the refused rename happened: %v", err)
+	}
+}
+
+func TestEachChangeOfARepositoryIsItsOwnEntry(t *testing.T) {
+	w := newWorld(t)
+	r := w.mustCreate(t, w.a, "shop")
+	r, err := w.change(t, w.a, r, git.Change{Visibility: ptr(git.Internal), DefaultBranch: ptr("trunk"), Archived: ptr(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Visibility != git.Internal || r.DefaultBranch != "trunk" || !r.Archived || r.Version != 2 {
+		t.Errorf("changed: %+v", r)
+	}
+	want := []entry.Kind{git.KindCreated, git.KindVisibilityChanged, git.KindDefaultBranchChanged, git.KindArchived}
+	if !slices.Equal(w.kinds(), want) {
+		t.Errorf("entries %v, want %v", w.kinds(), want)
+	}
+	r, err = w.change(t, w.a, r, git.Change{Archived: ptr(false)})
+	if err != nil || r.Archived || w.kinds()[len(w.kinds())-1] != git.KindUnarchived {
+		t.Errorf("unarchive: %+v %v %v", r, err, w.kinds())
+	}
+	n := len(w.rec.Entries())
+	same, err := w.change(t, w.a, r, git.Change{Visibility: ptr(git.Internal), Name: ptr("shop")})
+	if err != nil || same.Version != r.Version || len(w.rec.Entries()) != n {
+		t.Errorf("a change to the same values changed something: %+v %v %v", same, err, w.kinds())
+	}
+	if _, err = w.change(t, w.a, r, git.Change{DefaultBranch: ptr("-x")}); !errors.Is(err, git.ErrInvalid) {
+		t.Errorf("a bad branch: %v", err)
+	}
+}
+
+// Ported from the original's trash test: a repository in the trash is listed there and found nowhere else, is restored by its
+// own Organization only, is refused onto a taken name in plain words, and is restored under another name.
+func TestTheTrashRestoresWhatItHolds(t *testing.T) {
+	w := newWorld(t)
+	shop := w.mustTrash(t, w.a, w.mustCreate(t, w.a, "shop"))
+	if _, _, err := w.find(t, w.a, "shop"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("a repository in the trash is found: %v", err)
+	}
+	var page []git.Repository
+	err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		page, err = git.ListTrash(ctx, u, uuid.Nil, 10)
+		return err
+	})
+	if err != nil || len(page) != 1 || page[0].ID != shop.ID {
+		t.Fatalf("trash list: %+v %v", page, err)
+	}
+	for scope, id := range map[*tenancy.Scope]uuid.UUID{&w.a: uuid.New(), &w.b: shop.ID} {
+		if _, err = w.restore(t, *scope, id, ""); !errors.Is(err, git.ErrNotFound) {
+			t.Errorf("restore of what the trash does not hold: %v", err)
+		}
+	}
+	w.mustCreate(t, w.a, "shop")
+	if _, err = w.restore(t, w.a, shop.ID, ""); !errors.Is(err, git.ErrTaken) || !refusedFor(err, "another name") {
+		t.Errorf("restore onto a taken name: %v", err)
+	}
+	back, err := w.restore(t, w.a, shop.ID, "shop-old")
+	if err != nil || back.Name != "shop-old" || back.ID != shop.ID || back.TrashedAt != nil {
+		t.Fatalf("restore under another name: %+v %v", back, err)
+	}
+	if f := w.facts(t); f["name"] != "shop-old" || f["from"] != "shop" {
+		t.Errorf("facts %v", f)
+	}
+}
+
+// Ported from the original's trash test: only a repository in the trash is purged, only with its exact name typed, and once.
+func TestTheTrashPurgesOnlyWhatItHoldsWithItsNameTyped(t *testing.T) {
+	w := newWorld(t)
+	live := w.mustCreate(t, w.a, "shop")
+	if err := w.purge(t, w.a, live.ID, "shop"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("a live repository purged: %v", err)
+	}
+	gone := w.mustTrash(t, w.a, live)
+	for _, confirm := range []string{"", "shop-old", "SHOP"} {
+		if err := w.purge(t, w.a, gone.ID, confirm); !errors.Is(err, git.ErrConfirm) {
+			t.Errorf("purge typed %q: %v", confirm, err)
+		}
+	}
+	if err := w.purge(t, w.a, gone.ID, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	if k := w.kinds(); k[len(k)-1] != git.KindPurged {
+		t.Errorf("entries %v", k)
+	}
+	if err := w.purge(t, w.a, gone.ID, "shop"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("purge twice: %v", err)
+	}
+	if _, err := w.restore(t, w.a, gone.ID, ""); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("restore after purge: %v", err)
+	}
+}
+
+func TestTheListIsInNameOrderPagedAndASearchKeepsToItsPrefix(t *testing.T) {
+	w := newWorld(t)
+	for _, n := range []string{"beta", "Alpha", "al-two", "alpha2", "gamma", "AL_three"} {
+		w.mustCreate(t, w.a, n)
+	}
+	w.mustCreate(t, w.b, "alpha-of-b")
+	names := func(prefix string, size int32) []string {
+		var out []string
+		var after []byte
+		for {
+			var page []git.Repository
+			err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+				page, err = git.List(ctx, u, prefix, string(after), size)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range page {
+				out = append(out, r.Name)
+			}
+			if len(page) < int(size) {
+				return out
+			}
+			after = []byte(page[len(page)-1].Name)
+		}
+	}
+	all := []string{"al-two", "AL_three", "Alpha", "alpha2", "beta", "gamma"}
+	if got := names("", 2); !slices.Equal(got, all) {
+		t.Errorf("list %v, want %v", got, all)
+	}
+	if got := names("AL", 1); !slices.Equal(got, []string{"al-two", "AL_three", "Alpha", "alpha2"}) {
+		t.Errorf("search al: %v", got)
+	}
+	if got := names("alpha", 10); !slices.Equal(got, []string{"Alpha", "alpha2"}) {
+		t.Errorf("search alpha: %v", got)
+	}
+	if got := names("zz", 10); len(got) != 0 {
+		t.Errorf("search zz: %v", got)
+	}
+}
+
+// A repository's data is kept where its placement says: on the platform's servers (the only placement built), or in a store on the
+// customer's side, which is a known value refused as not yet available, so a later customer-side placement is no new field.
+func TestARepositoryIsPlacedOnTheServersAndACustomerSidePlacementIsNotYetAvailable(t *testing.T) {
+	w := newWorld(t)
+	r := w.mustCreate(t, w.a, "shop")
+	if r.Placement != (git.Placement{Kind: git.PlacedOnServers}) {
+		t.Errorf("placement %+v", r.Placement)
+	}
+	if f := w.facts(t); f["placement"] != "server" {
+		t.Errorf("facts %v", f)
+	}
+	store := uuid.New()
+	if _, err := w.create(t, w.a, git.NewRepository{Name: "edge", Placement: git.Placement{Kind: git.PlacedCustomerSide, Store: store}}); !errors.Is(err, git.ErrNotAvailable) {
+		t.Errorf("a customer-side placement: %v", err)
+	}
+	for _, p := range []git.Placement{{Kind: git.PlacedCustomerSide}, {Kind: git.PlacedOnServers, Store: store}, {Kind: "disk"}} {
+		if _, err := w.create(t, w.a, git.NewRepository{Name: "bad", Placement: p}); !errors.Is(err, git.ErrInvalid) {
+			t.Errorf("placement %+v: %v", p, err)
+		}
+	}
+	if _, _, err := w.find(t, w.a, "edge"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("a refused placement left a repository: %v", err)
+	}
+}
+
+// refusedFor says whether the error is a refusal of the module whose detail says the words.
+func refusedFor(err error, words string) bool {
+	r := (*git.Refusal)(nil)
+	return errors.As(err, &r) && strings.Contains(r.Detail, words)
+}

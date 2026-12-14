@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
@@ -305,6 +306,28 @@ type Cell = admin.Cell
 func SweepBatches(ctx context.Context, cell *Cell, id uuid.UUID, maxBatches int) (bool, error) {
 	res, err := cell.Sweep(ctx, id, admin.SweepOptions{MaxBatches: maxBatches})
 	return res.Done, err
+}
+
+// DeleteOrganization deletes an Organization of the cell as an operator does, sweeping until every part has erased what it kept
+// of it, for a test of a module's part in the deletion that may not import the admin part. It fails the test when the sweep does
+// not end within maxSweeps transactions.
+func DeleteOrganization(t testing.TB, cell *Cell, scope tenancy.Scope, maxSweeps int) {
+	t.Helper()
+	op := actortest.Operator(t.Context(), uuid.New(), uuid.New())
+	id := scope.Organization().ID()
+	if _, err := cell.BeginDeletion(op, id); err != nil {
+		t.Fatalf("wall: begin the deletion: %v", err)
+	}
+	for range maxSweeps {
+		res, err := cell.Sweep(op, id, admin.SweepOptions{})
+		if err != nil {
+			t.Fatalf("wall: sweep: %v", err)
+		}
+		if res.Done {
+			return
+		}
+	}
+	t.Fatalf("wall: the deletion did not end in %d sweeps", maxSweeps)
 }
 
 // ScopeOf is the scope of an Organization that already exists in the cell (made by a seed, say), found by its id.

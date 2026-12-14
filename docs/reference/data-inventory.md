@@ -15,20 +15,22 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-49 tables and 476 columns.
+51 tables and 495 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 9 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 443 |
+| operational | 462 |
 | public | 2 |
 
 ## Tables
 
 | Table | Class | What it is for |
 |---|---|---|
+| `git.aliases` | operational | the old names that still lead to a renamed repository |
+| `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
 | `kernel.blob_candidates` | operational | objects to look at for collection |
@@ -83,6 +85,25 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 | Table | Column | Class | Protection | Purpose | Retention | Note |
 |---|---|---|---|---|---|---|
+| `git.aliases` | `org_id` | operational | clear | - | - | - |
+| `git.aliases` | `id` | operational | clear | - | - | - |
+| `git.aliases` | `repository_id` | operational | clear | - | - | - |
+| `git.aliases` | `name_key` | operational | clear | - | - | an old name of the repository in lower case, as bytes |
+| `git.aliases` | `created_at` | operational | clear | - | - | - |
+| `git.repositories` | `org_id` | operational | clear | - | - | - |
+| `git.repositories` | `id` | operational | clear | - | - | - |
+| `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |
+| `git.repositories` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
+| `git.repositories` | `visibility` | operational | clear | - | - | - |
+| `git.repositories` | `default_branch` | operational | clear | - | - | a branch name without refs/heads/ |
+| `git.repositories` | `is_archived` | operational | clear | - | - | - |
+| `git.repositories` | `placement` | operational | clear | - | - | where the data of the repository is kept |
+| `git.repositories` | `store_id` | operational | clear | - | - | the customer-side store that keeps the data, for a customer-side placement |
+| `git.repositories` | `state` | operational | clear | - | - | - |
+| `git.repositories` | `version` | operational | clear | - | - | - |
+| `git.repositories` | `trashed_at` | operational | clear | - | - | - |
+| `git.repositories` | `created_at` | operational | clear | - | - | - |
+| `git.repositories` | `updated_at` | operational | clear | - | - | - |
 | `kernel.access_feed` | `id` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txn_at` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txid` | operational | clear | - | - | - |

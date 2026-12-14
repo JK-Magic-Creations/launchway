@@ -32,10 +32,10 @@ Capabilities the original promised but never finished are listed with the outcom
 | [Extensions](features/extensions.md) | 22 | 14 | 2 | 6 | 0 | 0 | 22 |
 | [Kernel parts](features/kernel-parts.md) | 101 | 81 | 17 | 3 | 23 | 18 | 60 |
 | [Delivery](features/delivery.md) | 860 | 693 | 156 | 11 | 2 | 0 | 858 |
-| [Git hosting](features/git-hosting.md) | 115 | 60 | 52 | 3 | 1 | 5 | 109 |
+| [Git hosting](features/git-hosting.md) | 115 | 60 | 52 | 3 | 1 | 12 | 102 |
 | [Pull requests and review](features/pull-requests-and-review.md) | 79 | 46 | 33 | 0 | 0 | 0 | 79 |
 | [Git access and integration](features/git-access-and-integration.md) | 136 | 80 | 53 | 3 | 3 | 2 | 131 |
-| **All areas** | **2401** | **1770** | **573** | **58** | **57** | **27** | **2317** |
+| **All areas** | **2401** | **1770** | **573** | **58** | **57** | **34** | **2310** |
 
 ## What each area covers
 
