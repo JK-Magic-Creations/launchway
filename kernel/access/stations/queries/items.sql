@@ -7,8 +7,9 @@ VALUES (@org_id, @id, @pool_id, @topic, @subject, @labels, @now, @max_attempts);
 -- The claim of a Station, in one statement: at most want items of the Station's pool whose labels the Station's cover, queued or
 -- with a lease that has ended, oldest due first, skipping the rows another transaction holds. Each gets a fence one larger and a
 -- lease to lease_until; an item whose lease ended with no claim left is failed as lost in the same statement, under a larger
--- fence, and returned with state failed so the caller drops it. A revoked Station claims nothing, and neither does one whose row
--- a revocation holds at that moment (the Station's row is locked with the items, and skipped alike).
+-- fence, and returned with state failed so the caller drops it. A revoked Station claims nothing.
+-- The Station's pool and labels are read once, before the scan, so the scan is an ordered range of the pool's index that stops at
+-- the first want rows it can lock; the Station's row is read, not locked.
 UPDATE kernel.station_items i SET
     fence = i.fence + 1,
     state = CASE WHEN c.lost THEN 'failed' ELSE 'leased' END,
@@ -21,9 +22,10 @@ UPDATE kernel.station_items i SET
 FROM (
     SELECT q.org_id, q.id, (q.state = 'leased' AND q.attempts >= q.max_attempts) AS lost
     FROM kernel.station_items q
-    JOIN kernel.stations s ON s.org_id = q.org_id AND s.id = @station_id AND s.revoked_at IS NULL
-    WHERE q.org_id = @org_id AND q.pool_id = s.pool_id AND q.state IN ('queued', 'leased') AND q.due_at <= @now
-        AND q.labels <@ s.labels
+    WHERE q.org_id = @org_id
+        AND q.pool_id = (SELECT s.pool_id FROM kernel.stations s WHERE s.org_id = @org_id AND s.id = @station_id AND s.revoked_at IS NULL)
+        AND q.state IN ('queued', 'leased') AND q.due_at <= @now
+        AND q.labels <@ (SELECT s.labels FROM kernel.stations s WHERE s.org_id = @org_id AND s.id = @station_id)
     ORDER BY q.due_at
     LIMIT @want
     FOR UPDATE SKIP LOCKED

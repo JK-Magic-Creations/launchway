@@ -46,7 +46,7 @@ func benchDrain(b *testing.B, a *server, scope tenancy.Scope, ids []uuid.UUID, f
 }
 
 // benchStations makes a pool and n joined Stations of it.
-func benchStations(b *testing.B, a *server, scope tenancy.Scope, n int) (uuid.UUID, []uuid.UUID) {
+func benchStations(b testing.TB, a *server, scope tenancy.Scope, n int) (uuid.UUID, []uuid.UUID) {
 	b.Helper()
 	const perCode = 1000
 	var pool uuid.UUID
@@ -81,7 +81,7 @@ func benchStations(b *testing.B, a *server, scope tenancy.Scope, n int) (uuid.UU
 }
 
 // benchEnqueue queues n items for the pool, a thousand to a transaction.
-func benchEnqueue(b *testing.B, a *server, scope tenancy.Scope, pool uuid.UUID, n int) {
+func benchEnqueue(b testing.TB, a *server, scope tenancy.Scope, pool uuid.UUID, n int) {
 	b.Helper()
 	for done := 0; done < n; done += 1000 {
 		err := wall.InOrg(asMemberOf(b), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
