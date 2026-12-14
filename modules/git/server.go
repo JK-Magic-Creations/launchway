@@ -56,8 +56,8 @@ func serverTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetServer,
 
 // RegisterServer registers a Git server the customer runs, under a name unique in the Organization in any case, and records it.
 // It waits, pending, until it connects.
-func RegisterServer(ctx context.Context, u *work.Unit, name string) (Server, error) {
-	if err := ValidName(name); err != nil {
+func (h *Hosting) RegisterServer(ctx context.Context, u *work.Unit, name string) (Server, error) {
+	if err := h.ValidName(name); err != nil {
 		return Server{}, invalid(err)
 	}
 	id, err := uuid.NewV7()
@@ -81,7 +81,7 @@ func recordServer(ctx context.Context, u *work.Unit, s Server) error {
 }
 
 // Servers is a page of the Git servers of the unit's Organization, in the order of their ids, after the cursor.
-func Servers(ctx context.Context, u *work.Unit, after uuid.UUID, size int32) ([]Server, error) {
+func (h *Hosting) Servers(ctx context.Context, u *work.Unit, after uuid.UUID, size int32) ([]Server, error) {
 	rows, err := gitdb.New(u.Tx()).ListServers(ctx, gitdb.ListServersParams{OrgID: u.Organization(), After: after, Size: size})
 	if err != nil {
 		return nil, err

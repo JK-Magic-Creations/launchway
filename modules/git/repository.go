@@ -120,17 +120,17 @@ func target(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetRepository, I
 
 // Create makes a repository of the unit's Organization, and records it. A name that was an old name of another repository
 // stops leading there.
-func Create(ctx context.Context, u *work.Unit, in NewRepository) (Repository, error) {
+func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (Repository, error) {
 	if in.Visibility == "" {
 		in.Visibility = Private
 	}
 	if in.DefaultBranch == "" {
 		in.DefaultBranch = DefaultBranch
 	}
-	if err := ValidName(in.Name); err != nil {
+	if err := h.ValidName(in.Name); err != nil {
 		return Repository{}, invalid(err)
 	}
-	if err := ValidBranch(in.DefaultBranch); err != nil {
+	if err := h.ValidBranch(in.DefaultBranch); err != nil {
 		return Repository{}, invalid(err)
 	}
 	if err := checkVisibility(in.Visibility); err != nil {
@@ -184,8 +184,9 @@ func taken(err error, hint string) error {
 }
 
 // Find finds a live repository of the unit's Organization by its name, in any case, or by an old name, which it says (moved).
-func Find(ctx context.Context, u *work.Unit, name string) (r Repository, moved bool, err error) {
-	if ValidName(name) != nil {
+func (h *Hosting) Find(ctx context.Context, u *work.Unit, name string) (r Repository, moved bool, err error) {
+	// A name the tables could hold is looked up, whatever the setting is now: one made under a longer setting is still found.
+	if validName(name, nameBound) != nil {
 		return Repository{}, false, ErrNotFound
 	}
 	q, org, key := gitdb.New(u.Tx()), u.Organization(), nameKey(name)
@@ -214,13 +215,13 @@ type Change struct {
 // Update changes a live repository of the unit's Organization, made against version, and records each change as an entry of its
 // own. A change to the values the repository has changes nothing and records nothing. After a rename the old name keeps leading
 // to the repository until another repository takes it.
-func Update(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c Change) (Repository, error) {
+func (h *Hosting) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c Change) (Repository, error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
 	if err != nil {
 		return Repository{}, err
 	}
-	next, entries, err := apply(row, c)
+	next, entries, err := h.apply(row, c)
 	if err != nil || len(entries) == 0 {
 		return fromRow(row), err
 	}
@@ -271,11 +272,11 @@ func lockLive(ctx context.Context, q *gitdb.Queries, org, id uuid.UUID, version 
 }
 
 // apply checks a change against a repository and returns the repository as it would be and the entries the change makes.
-func apply(row gitdb.GitRepository, c Change) (gitdb.GitRepository, []entry.Entry, error) {
+func (h *Hosting) apply(row gitdb.GitRepository, c Change) (gitdb.GitRepository, []entry.Entry, error) {
 	next := row
 	var out []entry.Entry
 	if c.Name != nil && *c.Name != row.Name {
-		if err := ValidName(*c.Name); err != nil {
+		if err := h.ValidName(*c.Name); err != nil {
 			return row, nil, invalid(err)
 		}
 		next.Name = *c.Name
@@ -289,7 +290,7 @@ func apply(row gitdb.GitRepository, c Change) (gitdb.GitRepository, []entry.Entr
 		out = append(out, entry.Entry{Kind: KindVisibilityChanged, Facts: map[string]any{"from": row.Visibility, "to": next.Visibility}})
 	}
 	if c.DefaultBranch != nil && *c.DefaultBranch != row.DefaultBranch {
-		if err := ValidBranch(*c.DefaultBranch); err != nil {
+		if err := h.ValidBranch(*c.DefaultBranch); err != nil {
 			return row, nil, invalid(err)
 		}
 		next.DefaultBranch = *c.DefaultBranch
@@ -308,7 +309,7 @@ func apply(row gitdb.GitRepository, c Change) (gitdb.GitRepository, []entry.Entr
 
 // Trash moves a live repository of the unit's Organization to the trash, made against version, and records it. Its name is
 // free from then on; its old names stop answering until it is restored.
-func Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Repository, error) {
+func (h *Hosting) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Repository, error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
 	if err != nil {
@@ -335,7 +336,7 @@ func lockTrashed(ctx context.Context, q *gitdb.Queries, org, id uuid.UUID, versi
 }
 
 // FindTrashed reads a repository of the trash of the unit's Organization by its id, locked for the change that follows.
-func FindTrashed(ctx context.Context, u *work.Unit, id uuid.UUID) (Repository, error) {
+func (h *Hosting) FindTrashed(ctx context.Context, u *work.Unit, id uuid.UUID) (Repository, error) {
 	row, err := gitdb.New(u.Tx()).LockTrashed(ctx, gitdb.LockTrashedParams{OrgID: u.Organization(), ID: id})
 	if tenancy.IsNoRows(err) {
 		return Repository{}, ErrNotFound
@@ -345,7 +346,7 @@ func FindTrashed(ctx context.Context, u *work.Unit, id uuid.UUID) (Repository, e
 
 // Restore makes a repository of the trash live again under name, or under the name it had when name is empty, and records it.
 // A name another live repository holds is refused (ErrTaken), with the hint to restore it under another name.
-func Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, name string) (Repository, error) {
+func (h *Hosting) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, name string) (Repository, error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
@@ -354,7 +355,7 @@ func Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, nam
 	if name == "" {
 		name = row.Name
 	}
-	if err = ValidName(name); err != nil {
+	if err = h.ValidName(name); err != nil {
 		return Repository{}, invalid(err)
 	}
 	const hint = "restore it under another name"
@@ -373,7 +374,7 @@ func Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, nam
 }
 
 // Purge removes a repository of the trash for good, with its old names, when confirm is its name exactly as it is, and records it.
-func Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
+func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
@@ -391,7 +392,7 @@ func Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confi
 // List reads a page of the live repositories of the unit's Organization in the order of their names (in lower case, byte by
 // byte), after the name after (empty for the first page). With a prefix it holds only the names that start with it, in any case,
 // and reads only them.
-func List(ctx context.Context, u *work.Unit, prefix, after string, size int32) ([]Repository, error) {
+func (h *Hosting) List(ctx context.Context, u *work.Unit, prefix, after string, size int32) ([]Repository, error) {
 	q, org, from := gitdb.New(u.Tx()), u.Organization(), append([]byte{}, nameKey(after)...)
 	var rows []gitdb.GitRepository
 	var err error
@@ -405,7 +406,7 @@ func List(ctx context.Context, u *work.Unit, prefix, after string, size int32) (
 
 // ListTrash reads a page of the trash of the unit's Organization in the order of the repositories' ids, after the id after
 // (uuid.Nil for the first page).
-func ListTrash(ctx context.Context, u *work.Unit, after uuid.UUID, size int32) ([]Repository, error) {
+func (h *Hosting) ListTrash(ctx context.Context, u *work.Unit, after uuid.UUID, size int32) ([]Repository, error) {
 	rows, err := gitdb.New(u.Tx()).ListTrashed(ctx, gitdb.ListTrashedParams{OrgID: u.Organization(), After: after, PageSize: size})
 	return fromRows(rows), err
 }

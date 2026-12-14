@@ -1,0 +1,88 @@
+package git
+
+import (
+	"errors"
+	"fmt"
+)
+
+// The bounds the tables keep, by the checks of the migration: a setting above them is refused, so the tables never refuse what
+// the module accepted.
+const (
+	nameBound   = 100
+	branchBound = 200
+)
+
+// Config holds the limits of the module, each a setting with a default. Until the kernel serves the values of a module's
+// settings per Organization, they are set for the whole installation when the module is made (Module.Config).
+type Config struct {
+	// MaxNameLength is the longest name of a repository or a Git server, in bytes (a name is ASCII); at most 100.
+	MaxNameLength int
+	// MaxBranchLength is the longest default branch, in bytes; at most 200.
+	MaxBranchLength int
+	// EraseBatch is how many rows of each table one call of the erasure of an Organization removes.
+	EraseBatch int32
+	// OldNameDays is how many days an old name of a renamed repository keeps leading to it and stays reserved; zero keeps it
+	// until it is released.
+	OldNameDays int
+}
+
+// DefaultConfig is the Config of a module made with none.
+func DefaultConfig() Config {
+	return Config{MaxNameLength: nameBound, MaxBranchLength: branchBound, EraseBatch: 500, OldNameDays: 0}
+}
+
+// withDefaults is the Config with the default of every limit left at zero; OldNameDays has zero as its default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig()
+	if c.MaxNameLength == 0 {
+		c.MaxNameLength = d.MaxNameLength
+	}
+	if c.MaxBranchLength == 0 {
+		c.MaxBranchLength = d.MaxBranchLength
+	}
+	if c.EraseBatch == 0 {
+		c.EraseBatch = d.EraseBatch
+	}
+	return c
+}
+
+func (c Config) check() error {
+	var errs []error
+	if c.MaxNameLength < 1 || c.MaxNameLength > nameBound {
+		errs = append(errs, fmt.Errorf("git: MaxNameLength is between 1 and %d, not %d", nameBound, c.MaxNameLength))
+	}
+	if c.MaxBranchLength < 1 || c.MaxBranchLength > branchBound {
+		errs = append(errs, fmt.Errorf("git: MaxBranchLength is between 1 and %d, not %d", branchBound, c.MaxBranchLength))
+	}
+	if c.EraseBatch < 1 {
+		errs = append(errs, fmt.Errorf("git: EraseBatch is at least 1, not %d", c.EraseBatch))
+	}
+	if c.OldNameDays < 0 {
+		errs = append(errs, fmt.Errorf("git: OldNameDays is zero (never) or more, not %d", c.OldNameDays))
+	}
+	return errors.Join(errs...)
+}
+
+// Hosting is the module's work on repositories and Git servers, held to its Config.
+type Hosting struct {
+	cfg Config
+}
+
+// New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are
+// beyond what the tables keep or below zero.
+func New(cfg Config) (*Hosting, error) {
+	cfg = cfg.withDefaults()
+	if err := cfg.check(); err != nil {
+		return nil, err
+	}
+	return &Hosting{cfg: cfg}, nil
+}
+
+// Config is the Config the module works with, defaults included.
+func (h *Hosting) Config() Config { return h.cfg }
+
+// ValidName says whether a name of a repository or a Git server is allowed, and what is wrong with it when it is not.
+func (h *Hosting) ValidName(s string) error { return validName(s, h.cfg.MaxNameLength) }
+
+// ValidBranch says whether a default branch is allowed, and what is wrong with it when it is not.
+func (h *Hosting) ValidBranch(s string) error { return validBranch(s, h.cfg.MaxBranchLength) }

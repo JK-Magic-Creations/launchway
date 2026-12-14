@@ -137,7 +137,7 @@ func sentence(err error) string {
 	return "The request is not valid."
 }
 
-func listRepositories(ctx context.Context, call *api.OrgCall, _ api.None) (RepositoryPage, error) {
+func (h *Hosting) listRepositories(ctx context.Context, call *api.OrgCall, _ api.None) (RepositoryPage, error) {
 	page, err := call.Page()
 	if err != nil {
 		return RepositoryPage{}, err
@@ -147,7 +147,7 @@ func listRepositories(ctx context.Context, call *api.OrgCall, _ api.None) (Repos
 	if len(page.After) > 0 {
 		after = page.After[0]
 	}
-	rows, err := List(ctx, call.Unit, prefix, after, page.Fetch())
+	rows, err := h.List(ctx, call.Unit, prefix, after, page.Fetch())
 	if err != nil {
 		return RepositoryPage{}, problem(err)
 	}
@@ -159,7 +159,7 @@ func listRepositories(ctx context.Context, call *api.OrgCall, _ api.None) (Repos
 	return out, err
 }
 
-func createRepository(ctx context.Context, call *api.OrgCall, in NewRepositoryBody) (RepositoryBody, error) {
+func (h *Hosting) createRepository(ctx context.Context, call *api.OrgCall, in NewRepositoryBody) (RepositoryBody, error) {
 	server := uuid.Nil
 	if in.GitServer != "" {
 		var err error
@@ -167,7 +167,7 @@ func createRepository(ctx context.Context, call *api.OrgCall, in NewRepositoryBo
 			return RepositoryBody{}, problem(refuse(ErrInvalid, "a Git server is named by its id"))
 		}
 	}
-	r, err := Create(ctx, call.Unit, NewRepository{
+	r, err := h.Create(ctx, call.Unit, NewRepository{
 		Name: in.Name, Visibility: Visibility(in.Visibility), DefaultBranch: in.DefaultBranch, GitServer: server,
 	})
 	if err != nil {
@@ -180,8 +180,8 @@ func createRepository(ctx context.Context, call *api.OrgCall, in NewRepositoryBo
 }
 
 // current finds the repository of the route and checks If-Match against its version.
-func current(ctx context.Context, call *api.OrgCall) (Repository, error) {
-	r, _, err := Find(ctx, call.Unit, call.Path("repository"))
+func (h *Hosting) current(ctx context.Context, call *api.OrgCall) (Repository, error) {
+	r, _, err := h.Find(ctx, call.Unit, call.Path("repository"))
 	if err != nil {
 		return Repository{}, problem(err)
 	}
@@ -189,16 +189,16 @@ func current(ctx context.Context, call *api.OrgCall) (Repository, error) {
 }
 
 // currentTrashed is the repository of the trash a restore or a purge names, when If-Match holds the ETag of its version.
-func currentTrashed(ctx context.Context, call *api.OrgCall, id uuid.UUID) (Repository, error) {
-	r, err := FindTrashed(ctx, call.Unit, id)
+func (h *Hosting) currentTrashed(ctx context.Context, call *api.OrgCall, id uuid.UUID) (Repository, error) {
+	r, err := h.FindTrashed(ctx, call.Unit, id)
 	if err != nil {
 		return Repository{}, problem(err)
 	}
 	return r, call.CheckIfMatch(etagOf(r))
 }
 
-func getRepository(ctx context.Context, call *api.OrgCall, _ api.None) (RepositoryBody, error) {
-	r, _, err := Find(ctx, call.Unit, call.Path("repository"))
+func (h *Hosting) getRepository(ctx context.Context, call *api.OrgCall, _ api.None) (RepositoryBody, error) {
+	r, _, err := h.Find(ctx, call.Unit, call.Path("repository"))
 	if err != nil {
 		return RepositoryBody{}, problem(err)
 	}
@@ -206,8 +206,8 @@ func getRepository(ctx context.Context, call *api.OrgCall, _ api.None) (Reposito
 	return bodyOf(r), nil
 }
 
-func updateRepository(ctx context.Context, call *api.OrgCall, in ChangeBody) (RepositoryBody, error) {
-	r, err := current(ctx, call)
+func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in ChangeBody) (RepositoryBody, error) {
+	r, err := h.current(ctx, call)
 	if err != nil {
 		return RepositoryBody{}, err
 	}
@@ -216,7 +216,7 @@ func updateRepository(ctx context.Context, call *api.OrgCall, in ChangeBody) (Re
 		v := Visibility(*in.Visibility)
 		c.Visibility = &v
 	}
-	r, err = Update(ctx, call.Unit, r.ID, r.Version, c)
+	r, err = h.Update(ctx, call.Unit, r.ID, r.Version, c)
 	if err != nil {
 		return RepositoryBody{}, problem(err)
 	}
@@ -224,12 +224,12 @@ func updateRepository(ctx context.Context, call *api.OrgCall, in ChangeBody) (Re
 	return bodyOf(r), nil
 }
 
-func deleteRepository(ctx context.Context, call *api.OrgCall, _ api.None) (TrashedBody, error) {
-	r, err := current(ctx, call)
+func (h *Hosting) deleteRepository(ctx context.Context, call *api.OrgCall, _ api.None) (TrashedBody, error) {
+	r, err := h.current(ctx, call)
 	if err != nil {
 		return TrashedBody{}, err
 	}
-	r, err = Trash(ctx, call.Unit, r.ID, r.Version)
+	r, err = h.Trash(ctx, call.Unit, r.ID, r.Version)
 	if err != nil {
 		return TrashedBody{}, problem(err)
 	}
@@ -237,7 +237,7 @@ func deleteRepository(ctx context.Context, call *api.OrgCall, _ api.None) (Trash
 	return trashedOf(r), nil
 }
 
-func listTrash(ctx context.Context, call *api.OrgCall, _ api.None) (TrashPage, error) {
+func (h *Hosting) listTrash(ctx context.Context, call *api.OrgCall, _ api.None) (TrashPage, error) {
 	page, err := call.Page()
 	if err != nil {
 		return TrashPage{}, err
@@ -248,7 +248,7 @@ func listTrash(ctx context.Context, call *api.OrgCall, _ api.None) (TrashPage, e
 			return TrashPage{}, api.ErrCursor
 		}
 	}
-	rows, err := ListTrash(ctx, call.Unit, after, page.Fetch())
+	rows, err := h.ListTrash(ctx, call.Unit, after, page.Fetch())
 	if err != nil {
 		return TrashPage{}, problem(err)
 	}
@@ -269,16 +269,16 @@ func trashID(call *api.OrgCall) (uuid.UUID, error) {
 	return id, nil
 }
 
-func restoreRepository(ctx context.Context, call *api.OrgCall, in RestoreBody) (RepositoryBody, error) {
+func (h *Hosting) restoreRepository(ctx context.Context, call *api.OrgCall, in RestoreBody) (RepositoryBody, error) {
 	id, err := trashID(call)
 	if err != nil {
 		return RepositoryBody{}, err
 	}
-	r, err := currentTrashed(ctx, call, id)
+	r, err := h.currentTrashed(ctx, call, id)
 	if err != nil {
 		return RepositoryBody{}, err
 	}
-	r, err = Restore(ctx, call.Unit, id, r.Version, in.Name)
+	r, err = h.Restore(ctx, call.Unit, id, r.Version, in.Name)
 	if err != nil {
 		return RepositoryBody{}, problem(err)
 	}
@@ -286,23 +286,23 @@ func restoreRepository(ctx context.Context, call *api.OrgCall, in RestoreBody) (
 	return bodyOf(r), nil
 }
 
-func purgeRepository(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.None, error) {
+func (h *Hosting) purgeRepository(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.None, error) {
 	id, err := trashID(call)
 	if err != nil {
 		return api.None{}, err
 	}
-	r, err := currentTrashed(ctx, call, id)
+	r, err := h.currentTrashed(ctx, call, id)
 	if err != nil {
 		return api.None{}, err
 	}
-	if err = Purge(ctx, call.Unit, id, r.Version, in.Confirm); err != nil {
+	if err = h.Purge(ctx, call.Unit, id, r.Version, in.Confirm); err != nil {
 		return api.None{}, problem(err)
 	}
 	call.SetStatus(204)
 	return api.None{}, nil
 }
 
-func listServers(ctx context.Context, call *api.OrgCall, _ api.None) (ServerPage, error) {
+func (h *Hosting) listServers(ctx context.Context, call *api.OrgCall, _ api.None) (ServerPage, error) {
 	page, err := call.Page()
 	if err != nil {
 		return ServerPage{}, err
@@ -313,7 +313,7 @@ func listServers(ctx context.Context, call *api.OrgCall, _ api.None) (ServerPage
 			return ServerPage{}, api.ErrCursor
 		}
 	}
-	rows, err := Servers(ctx, call.Unit, after, page.Fetch())
+	rows, err := h.Servers(ctx, call.Unit, after, page.Fetch())
 	if err != nil {
 		return ServerPage{}, problem(err)
 	}
@@ -325,8 +325,8 @@ func listServers(ctx context.Context, call *api.OrgCall, _ api.None) (ServerPage
 	return out, err
 }
 
-func registerServer(ctx context.Context, call *api.OrgCall, in NewServerBody) (ServerBody, error) {
-	v, err := RegisterServer(ctx, call.Unit, in.Name)
+func (h *Hosting) registerServer(ctx context.Context, call *api.OrgCall, in NewServerBody) (ServerBody, error) {
+	v, err := h.RegisterServer(ctx, call.Unit, in.Name)
 	if err != nil {
 		return ServerBody{}, problem(err)
 	}

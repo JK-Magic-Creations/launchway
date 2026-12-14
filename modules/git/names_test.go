@@ -9,15 +9,15 @@ import (
 func TestHostileNamesAreRefused(t *testing.T) {
 	bad := []string{"", ".", "..", "../x", "a/../b", "a/b", "/abs", "x.git", "X.GIT", "x.lock", "x.", ".hidden", "-lead", "_lead", "a..b",
 		"na\x00me", "tab\tname", "new\nline", "sp ace", "back\\slash", "ünï", "а-cyrillic", "name\u202eexe", "emoji😀", "a:b", "a*b",
-		strings.Repeat("a", 5000), strings.Repeat("a", MaxNameLength+1), "con", "NUL", "API", "git", "Settings", "refs", "projects",
+		strings.Repeat("a", 5000), strings.Repeat("a", nameBound+1), "con", "NUL", "API", "git", "Settings", "refs", "projects",
 		"Trash", "info", "objects", "HEAD"}
 	for _, n := range bad {
-		if err := ValidName(n); !errors.Is(err, ErrBadName) {
+		if err := validName(n, nameBound); !errors.Is(err, ErrBadName) {
 			t.Errorf("%q was accepted (%v)", n, err)
 		}
 	}
-	for _, n := range []string{"a", "demo", "platform-gitops", "My_Repo.v2", "x1", "1x", strings.Repeat("a", MaxNameLength)} {
-		if err := ValidName(n); err != nil {
+	for _, n := range []string{"a", "demo", "platform-gitops", "My_Repo.v2", "x1", "1x", strings.Repeat("a", nameBound)} {
+		if err := validName(n, nameBound); err != nil {
 			t.Errorf("%q refused: %v", n, err)
 		}
 	}

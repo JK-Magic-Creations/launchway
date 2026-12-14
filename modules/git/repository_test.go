@@ -23,6 +23,8 @@ import (
 
 // world is a cell with the module's tables, two Organizations, and units of work of the module.
 type world struct {
+	h     *git.Hosting
+	url   string
 	cell  *wall.Cell
 	a, b  tenancy.Scope
 	rec   *recordtest.MemoryRecorder
@@ -32,13 +34,17 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	man := git.Module{}.Manifest()
-	cell := wall.NewCell(t, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	cell, url := wall.NewCellAt(t, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	h, err := git.New(git.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	rec := recordtest.Memory()
-	if err := rec.Registry().Declare(man.Name, man.Records...); err != nil {
+	if err = rec.Registry().Declare(man.Name, man.Records...); err != nil {
 		t.Fatal(err)
 	}
 	return &world{
-		cell: cell, a: wall.NewOrganization(t, cell, "git-a"), b: wall.NewOrganization(t, cell, "git-b"), rec: rec,
+		h: h, url: url, cell: cell, a: wall.NewOrganization(t, cell, "git-a"), b: wall.NewOrganization(t, cell, "git-b"), rec: rec,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)},
 	}
 }
@@ -54,7 +60,7 @@ func (w *world) create(t *testing.T, scope tenancy.Scope, in git.NewRepository) 
 	t.Helper()
 	var r git.Repository
 	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		r, err = git.Create(ctx, u, in)
+		r, err = w.h.Create(ctx, u, in)
 		return err
 	})
 	return r, err
@@ -94,7 +100,7 @@ func (w *world) find(t *testing.T, scope tenancy.Scope, name string) (git.Reposi
 		moved bool
 	)
 	err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) (err error) {
-		r, moved, err = git.Find(ctx, u, name)
+		r, moved, err = w.h.Find(ctx, u, name)
 		return err
 	})
 	return r, moved, err
@@ -104,7 +110,7 @@ func (w *world) change(t *testing.T, scope tenancy.Scope, r git.Repository, c gi
 	t.Helper()
 	var out git.Repository
 	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		out, err = git.Update(ctx, u, r.ID, r.Version, c)
+		out, err = w.h.Update(ctx, u, r.ID, r.Version, c)
 		return err
 	})
 	return out, err
@@ -114,7 +120,7 @@ func (w *world) trash(t *testing.T, scope tenancy.Scope, r git.Repository) (git.
 	t.Helper()
 	var out git.Repository
 	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		out, err = git.Trash(ctx, u, r.ID, r.Version)
+		out, err = w.h.Trash(ctx, u, r.ID, r.Version)
 		return err
 	})
 	return out, err
@@ -125,7 +131,7 @@ func (w *world) restore(t *testing.T, scope tenancy.Scope, r git.Repository, nam
 	t.Helper()
 	var out git.Repository
 	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		out, err = git.Restore(ctx, u, r.ID, r.Version, name)
+		out, err = w.h.Restore(ctx, u, r.ID, r.Version, name)
 		return err
 	})
 	return out, err
@@ -134,7 +140,7 @@ func (w *world) restore(t *testing.T, scope tenancy.Scope, r git.Repository, nam
 // purge purges the repository r of the trash at the version read.
 func (w *world) purge(t *testing.T, scope tenancy.Scope, r git.Repository, confirm string) error {
 	t.Helper()
-	return w.do(t, scope, false, func(ctx context.Context, u *work.Unit) error { return git.Purge(ctx, u, r.ID, r.Version, confirm) })
+	return w.do(t, scope, false, func(ctx context.Context, u *work.Unit) error { return w.h.Purge(ctx, u, r.ID, r.Version, confirm) })
 }
 
 // kinds are the kinds of the entries recorded so far, in order.
@@ -329,7 +335,7 @@ func TestTheTrashRestoresWhatItHolds(t *testing.T) {
 	}
 	var page []git.Repository
 	err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-		page, err = git.ListTrash(ctx, u, uuid.Nil, 10)
+		page, err = w.h.ListTrash(ctx, u, uuid.Nil, 10)
 		return err
 	})
 	if err != nil || len(page) != 1 || page[0].ID != shop.ID {
@@ -392,7 +398,7 @@ func TestTheListIsInNameOrderPagedAndASearchKeepsToItsPrefix(t *testing.T) {
 		for {
 			var page []git.Repository
 			err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-				page, err = git.List(ctx, u, prefix, string(after), size)
+				page, err = w.h.List(ctx, u, prefix, string(after), size)
 				return err
 			})
 			if err != nil {
@@ -480,7 +486,7 @@ func (w *world) register(t *testing.T, scope tenancy.Scope, name string) (git.Se
 	t.Helper()
 	var s git.Server
 	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		s, err = git.RegisterServer(ctx, u, name)
+		s, err = w.h.RegisterServer(ctx, u, name)
 		return err
 	})
 	return s, err
@@ -499,7 +505,7 @@ func (w *world) servers(t *testing.T, scope tenancy.Scope) []git.Server {
 	t.Helper()
 	var out []git.Server
 	if err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) (err error) {
-		out, err = git.Servers(ctx, u, uuid.Nil, 100)
+		out, err = w.h.Servers(ctx, u, uuid.Nil, 100)
 		return err
 	}); err != nil {
 		t.Fatal(err)

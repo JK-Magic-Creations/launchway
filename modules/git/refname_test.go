@@ -15,12 +15,12 @@ func TestABranchNameIsJudgedAsGitJudgesIt(t *testing.T) {
 		"a@{b", "x~1", "x^", "x:y", "x?", "x*", "x[", `x\y`, "ctrl\x01", "del\x7f", "a/b/", "..", ".", "a.", ".lock", "a/.lock", "a b/c",
 		"a@{0}"}
 	for _, n := range ok {
-		if err := ValidBranch(n); err != nil {
+		if err := validBranch(n, branchBound); err != nil {
 			t.Errorf("%q refused, Git takes it: %v", n, err)
 		}
 	}
 	for _, n := range bad {
-		if err := ValidBranch(n); !errors.Is(err, ErrBadBranch) {
+		if err := validBranch(n, branchBound); !errors.Is(err, ErrBadBranch) {
 			t.Errorf("%q accepted, Git refuses it (%v)", n, err)
 		}
 	}
@@ -29,12 +29,12 @@ func TestABranchNameIsJudgedAsGitJudgesIt(t *testing.T) {
 // Beyond Git's rules: a name an option parser would read as an option, a full ref name, the name Git keeps for the current
 // branch, and a name past the stored bound are refused.
 func TestABranchNameIsNeitherAnOptionNorAFullRefNorTooLong(t *testing.T) {
-	for _, n := range []string{"", "-x", "--force", "refs/heads/main", "HEAD", strings.Repeat("a", MaxBranchLength+1)} {
-		if err := ValidBranch(n); !errors.Is(err, ErrBadBranch) {
+	for _, n := range []string{"", "-x", "--force", "refs/heads/main", "HEAD", strings.Repeat("a", branchBound+1)} {
+		if err := validBranch(n, branchBound); !errors.Is(err, ErrBadBranch) {
 			t.Errorf("%q accepted (%v)", n, err)
 		}
 	}
-	if err := ValidBranch(strings.Repeat("a", MaxBranchLength)); err != nil {
+	if err := validBranch(strings.Repeat("a", branchBound), branchBound); err != nil {
 		t.Errorf("a name of the longest length: %v", err)
 	}
 }

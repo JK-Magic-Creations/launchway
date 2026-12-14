@@ -346,12 +346,16 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 	other := wall.NewOrganization(t, w.cell, "other")
 	man := git.Module{}.Manifest()
 	units := worktest.Units{Module: man.Name, Recorder: w.rec, Checker: w.units}
+	h, err := git.New(git.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	person := actortest.User(t.Context(), uuid.New(), uuid.New())
 	if err := units.Do(person, w.scope, false, func(ctx context.Context, u *work.Unit) error {
 		for i := range 600 {
-			r, err := git.Create(ctx, u, git.NewRepository{Name: fmt.Sprintf("r%d", i)})
+			r, err := h.Create(ctx, u, git.NewRepository{Name: fmt.Sprintf("r%d", i)})
 			if err == nil && i%2 == 0 {
-				_, err = git.Update(ctx, u, r.ID, r.Version, git.Change{Name: ptr(fmt.Sprintf("renamed%d", i))})
+				_, err = h.Update(ctx, u, r.ID, r.Version, git.Change{Name: ptr(fmt.Sprintf("renamed%d", i))})
 			}
 			if err != nil {
 				return err
@@ -362,14 +366,14 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := units.Do(person, other, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := git.Create(ctx, u, git.NewRepository{Name: "stays"})
+		_, err := h.Create(ctx, u, git.NewRepository{Name: "stays"})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	wall.DeleteOrganization(t, w.cell, w.scope, 20)
 	if err := units.Do(person, other, true, func(ctx context.Context, u *work.Unit) error {
-		r, _, err := git.Find(ctx, u, "stays")
+		r, _, err := h.Find(ctx, u, "stays")
 		if err == nil && r.Name != "stays" {
 			err = errors.New("another repository")
 		}

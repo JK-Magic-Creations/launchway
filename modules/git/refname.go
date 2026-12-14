@@ -6,22 +6,19 @@ import (
 	"strings"
 )
 
-// MaxBranchLength is the longest branch name the module stores, in bytes.
-const MaxBranchLength = 200
-
 // ErrBadBranch is wrapped by every refusal of a branch name.
 var ErrBadBranch = errors.New("git: the branch name is not allowed")
 
-// ValidBranch checks a branch name, given without refs/heads/, by the rules of git check-ref-format (the same rules, in Go, so
+// validBranch checks a branch name, given without refs/heads/, by the rules of git check-ref-format (the same rules, in Go, so
 // the check needs no process), and also refuses a name that starts with '-' (an option to every Git command), a full ref name,
-// HEAD, and a name longer than MaxBranchLength.
-func ValidBranch(name string) error {
+// HEAD, and a name longer than maxLength.
+func validBranch(name string, maxLength int) error {
 	bad := func(why string) error { return refuse(ErrBadBranch, fmt.Sprintf("%q %s", name, why)) }
 	switch {
 	case name == "":
 		return bad("is empty")
-	case len(name) > MaxBranchLength:
-		return bad(fmt.Sprintf("is longer than %d bytes", MaxBranchLength))
+	case len(name) > maxLength:
+		return bad(fmt.Sprintf("is longer than %d bytes", maxLength))
 	case strings.HasPrefix(name, "-"):
 		return bad("starts with '-'")
 	case strings.HasPrefix(name, "refs/"):
