@@ -10,11 +10,11 @@ question: "How are repositories stored, and how does a push become committed ref
 **In short.** Repositories will be stored as immutable packs in blob storage, with refs and the pack manifest as rows in the database, so any server can take any push. A push will be received into quarantine, judged against every rule in one call, stored and verified, then committed with its ledger entry before it is acknowledged. Protection, signatures, size and path rules and the secret scan will all run on that one path, for people and machines alike.
 
 ::: warning Planned
-The repository record and the record of the Git servers that hold repositories exist on main: create, find by name or old name, rename, visibility, default branch, archive, trash, restore, purge, list and search, served by the API and erased with its Organization. Everything else on this page is the planned specification that the Git hosting module is written against: no Git transport, storage or push path exists, and a name in a code span outside the built record is a planned spelling.
+The repository record and the record of the Git servers that hold repositories exist on main: create, find by name or old name, rename, visibility, default branch, archive, trash, restore, purge, list and search, served by the API and erased with its Organization. The transport core of a Git server is built too, in `modules/git/role`: repositories on disk under the ids of their Organization and their own, smart HTTP for clone, fetch and push with protocol version 2, the callbacks it asks before and tells after, and the safe way it runs Git (see [Git server transport](transport.md)). The transport core is not served by the running server: nothing starts it, and no record names a directory on disk. Everything else on this page is the planned specification that the Git hosting module is written against: no SSH, role connection, ref ledger, pack storage or push rules exist, and a name in a code span outside the built parts is a planned spelling.
 :::
 
 **Up:** [Git hosting](../../concepts/next/git-hosting.md) · [Architecture](../index.md)  
-**Down:** [Pull requests and review](review.md) · [Git access and integration](access.md) · [Using Git hosting](../../guide/git-hosting.md)
+**Down:** [Git server transport](transport.md) · [Pull requests and review](review.md) · [Git access and integration](access.md) · [Using Git hosting](../../guide/git-hosting.md)
 
 ## Problem and scope
 
@@ -64,7 +64,7 @@ Six defects that Git hosts have shown are designed out. Each becomes an invarian
 | Component | Planned path | Responsibility |
 |---|---|---|
 | Git module | `modules/git` | Repositories, refs, packs, rules, the push path, housekeeping. |
-| Transport | `modules/git/transport` | Smart HTTP and the SSH server; protocol version 2. |
+| Transport | `modules/git/role` (built: smart HTTP, protocol version 2, storage on disk; see [Git server transport](transport.md)); the SSH server is planned | Smart HTTP and the SSH server; protocol version 2. |
 | Policy | `modules/git/policy` | The one `judge` for every writer. |
 | Storage | `modules/git/storage` | Packs in blob storage, refs in a database ledger, a disposable cache per server. |
 | Pull requests | `modules/git/pulls` | See [Pull requests and review](review.md). |
@@ -111,7 +111,7 @@ Git hosting is two servers. The main server keeps the records: repositories, the
 
 The default installation runs one Git server in the same process as the main server, with no setup and with its own credentials ([single-process mode](../server-roles.md#single-process-mode)). Every repository names the Git server that holds it. An Organization has a default Git server, run by the platform and made with its first repository, so a person who starts out chooses nothing. A Git server the customer runs is registered by name and waits until it connects; a repository is refused on a Git server that is not ready, or not registered with the Organization, with the reason in words. There is no special case for either side in the record or the contract.
 
-Planned for the Git server: it opens an outbound connection to the main server, as a Station does, under its own [identity](../server-roles.md#identity-of-a-role-server); each repository has one writer at a time on it; its data is replicated and backed up. It runs receive and upload for clone and push, the hooks and the protection checks, browsing, search and the indexing of the code graph. The main server runs no Git program. A Station is never a Git server: it stays stateless and is only ever a Git client.
+Built for the Git server is its transport core: it keeps repositories on disk by the ids of their Organization and of the repository, serves clone, fetch and push over smart HTTP, asks a callback whether each request may go on, and tells another after each push ([Git server transport](transport.md)). Planned for the Git server: it opens an outbound connection to the main server, as a Station does, under its own [identity](../server-roles.md#identity-of-a-role-server); each repository has one writer at a time on it; its data is replicated and backed up. It runs receive and upload for clone and push, the hooks and the protection checks, browsing, search and the indexing of the code graph. The main server runs no Git program. A Station is never a Git server: it stays stateless and is only ever a Git client.
 
 ### Storage
 
@@ -185,8 +185,8 @@ erDiagram
 
 | Limit | Planned default |
 |---|---|
-| Push size | a visible setting; streamed, no code constant |
-| Git processes per server, per caller | 32, half |
+| Push size | built in the transport core as a setting of the Git server, 2 GiB by default and streamed; planned as a visible setting per Organization |
+| Git processes per server, per caller | built in the transport core: 32, half |
 | SSH connections, per address, auth tries | 256, 20, 6 |
 | Trash retention | 30 days |
 | Old names of a renamed repository | built: kept until released (`OldNameDays`, zero) |
@@ -203,7 +203,7 @@ erDiagram
 
 ## Verification
 
-The repository record is tested in `modules/git`: the wall suite runs over `git.servers`, `git.repositories` and `git.aliases` with the module's generated call table (`TestTheWallSuitePassesTheGitModule`), which is all GIT-10 holds today; an old name finds the repository and is reserved for it until it is released or its days end (`TestAnOldNameLeadsToTheRepositoryAndIsReservedForIt`, `TestAnOldNameEndsWhenItIsReleasedAndTheReleaseIsRecorded`, `TestAnOldNameEndsAfterTheDaysSetAndItsEndIsRecorded`, `TestTheChangeOperationNeedsTheVersionReadAndKeepsTheOldName`), which is all GIT-11 holds today, with no Git transport to clone over yet; the Organization's deletion erases the three tables in batches and leaves another Organization's rows (`TestTheModuleErasesWhatItKeepsOfADeletedOrganization`); the list, the search and the trash each read one index range (`TestTheListTheSearchAndTheTrashReadOneIndexRange`). Every other invariant has a planned test; the six defects each have a test that reproduces the original's behavior and expects a refusal.
+The repository record is tested in `modules/git`: the wall suite runs over `git.servers`, `git.repositories` and `git.aliases` with the module's generated call table (`TestTheWallSuitePassesTheGitModule`), which is all GIT-10 holds today; an old name finds the repository and is reserved for it until it is released or its days end (`TestAnOldNameLeadsToTheRepositoryAndIsReservedForIt`, `TestAnOldNameEndsWhenItIsReleasedAndTheReleaseIsRecorded`, `TestAnOldNameEndsAfterTheDaysSetAndItsEndIsRecorded`, `TestTheChangeOperationNeedsTheVersionReadAndKeepsTheOldName`), which is all GIT-11 holds today, with no Git transport to clone over yet; the Organization's deletion erases the three tables in batches and leaves another Organization's rows (`TestTheModuleErasesWhatItKeepsOfADeletedOrganization`); the list, the search and the trash each read one index range (`TestTheListTheSearchAndTheTrashReadOneIndexRange`). The transport core is tested with the real `git` program against a test HTTP server, and its own invariants and tests are on [Git server transport](transport.md#invariants); none of GIT-1 to GIT-14 above is held by it yet, since they need the push path. Every other invariant has a planned test; the six defects each have a test that reproduces the original's behavior and expects a refusal.
 
 ## Known limits
 

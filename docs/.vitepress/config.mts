@@ -334,6 +334,7 @@ export default defineConfig({
           ] },
           { text: "Git hosting (next)", collapsed: true, items: [
             { text: "Git hosting", link: '/architecture/git/' },
+            { text: "Git server transport", link: '/architecture/git/transport' },
             { text: "Pull requests and review", link: '/architecture/git/review' },
             { text: "Git access and integration", link: '/architecture/git/access' },
           ] },
