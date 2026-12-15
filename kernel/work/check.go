@@ -161,8 +161,8 @@ func wallTriggersHeld(table, root string, leaf bool, have []string) (bool, []str
 
 // unitFunctions lists the functions of the mark and of the check that are not, in every part the start-up check reads, the ones
 // the kernel's migrations made: three trigger functions in plpgsql that take no argument, run as the caller by the owner of the kernel's schema, with the search path fixed to
-// the server's own schema, with the body the last migration the database has applied wrote. A function that only a migration not
-// applied yet writes (a removing one, held until after a rollout) may be missing; when it is there it is held to its body.
+// the server's own schema, with the body the last migration the database has applied wrote (a removing migration, held until after a
+// rollout, writes none of them: the migration check refuses it).
 func unitFunctions(ctx context.Context, q *workdb.Queries, schema tenancy.KernelSchema) ([]string, error) {
 	bodies, err := schema.UnitFunctions()
 	if err != nil {
@@ -182,26 +182,19 @@ func unitFunctions(ctx context.Context, q *workdb.Queries, schema tenancy.Kernel
 			bad = append(bad, "kernel."+f.Name)
 		}
 	}
-	if odd || lacksAny(bodies, seen) {
+	for name := range bodies {
+		odd = odd || !seen[name]
+	}
+	if odd {
 		bad = append(bad, "the functions of the check at commit")
 	}
 	return bad, nil
 }
 
 // isTheKernels says whether a function of the database is the one the kernel's migration made: the form, the owner and the body.
-func isTheKernels(f workdb.UnitFunctionsRow, want tenancy.UnitFunction) bool {
-	return f.Body == want.Body && f.Language == "plpgsql" && f.Arguments == 0 && f.Result == "trigger" &&
+func isTheKernels(f workdb.UnitFunctionsRow, body string) bool {
+	return f.Body == body && f.Language == "plpgsql" && f.Arguments == 0 && f.Result == "trigger" &&
 		f.Config == "{search_path=pg_catalog}" && !f.Definer && f.Owned
-}
-
-// lacksAny says whether a function the applied migrations made is not among those seen.
-func lacksAny(bodies map[string]tenancy.UnitFunction, seen map[string]bool) bool {
-	for name, want := range bodies {
-		if !seen[name] && !want.Optional {
-			return true
-		}
-	}
-	return false
 }
 
 // foreignState lists the triggers that are not the kernel's own and those it lacks, and says whether any trigger is turned off. The

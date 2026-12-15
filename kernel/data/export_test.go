@@ -24,3 +24,9 @@ func Concurrently(ctx context.Context, conn *pgx.Conn, lockTimeout, sql string, 
 	p := &partitioned{conn: conn, q: dbq.New(conn), step: step, lockTimeout: lockTimeout}
 	return p.concurrently(ctx, "step", sql)
 }
+
+// CreatedTriggers is the triggers the SQL of a migration creates, as the start-up check reads them.
+func CreatedTriggers(sql string) []string { return createdTriggers(sql) }
+
+// FunctionBody is the body the SQL of a migration gives kernel.name, as the start-up check reads it.
+func FunctionBody(sql, name string) (string, bool) { return functionBody(sql, name) }

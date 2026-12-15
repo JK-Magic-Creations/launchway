@@ -251,8 +251,5 @@ type KernelSchema = data.KernelSchema
 // KernelSchemaOf is data.KernelSchemaOf.
 func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return data.KernelSchemaOf(recorded) }
 
-// UnitFunction is data.UnitFunction.
-type UnitFunction = data.UnitFunction
-
 // WallTrigger is data.WallTrigger.
 type WallTrigger = data.WallTrigger

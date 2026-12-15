@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -59,19 +60,24 @@ func TestTheBuildStartsWhileEachRemovingMigrationIsHeld(t *testing.T) {
 			}
 		})
 	}
+	// No module the server serves has a removing migration yet, so the files held at once are those of one source. When one does,
+	// a case that holds a removing migration of two sources together belongs here.
 	if removing == 0 {
 		t.Error("the build has no removing migration: the rule is not tried")
 	}
 }
 
 // The server itself, not the check alone, starts and serves on the database a rollout leaves before the kernel's removing migration
-// that adds the trigger of the module settings, says in its log that the migration waits, and stops cleanly.
+// that adds the trigger of the module settings, answers its readiness check, says in its log that the migration waits, and stops cleanly.
 func TestTheServerServesWhileTheSettingsTriggerIsHeld(t *testing.T) {
 	const held = "kernel/0036_contract_module_settings_recorded"
 	s := setupOn(t, testlib.DatabaseURLBeforeKernel(t, "contract_module_settings_recorded", moduleSources(t)...))
 	logs := &logLines{told: make(chan struct{}, 1)}
 	ctx, stop := context.WithCancel(t.Context())
 	r := launchLogging(ctx, t, s, wiring{}, stop, logs)
+	if status, body, _ := r.call(http.MethodGet, "/v1/ready", "", ""); status != http.StatusOK {
+		t.Errorf("the readiness check of a server whose removing migration is held: %d %s", status, body)
+	}
 	r.stop()
 	if code := <-r.done; code != 0 {
 		t.Errorf("the server stopped with %d", code)

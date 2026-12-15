@@ -319,6 +319,3 @@ type KernelSchema = core.KernelSchema
 
 // KernelSchemaOf is data.KernelSchemaOf.
 func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return core.KernelSchemaOf(recorded) }
-
-// UnitFunction is the body of a function of the check at commit (data.UnitFunction).
-type UnitFunction = core.UnitFunction
