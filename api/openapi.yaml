@@ -2438,7 +2438,7 @@ paths:
         - devices
       operationId: devicesCreateAssignment
       summary: Assign a version of a profile to a target
-      description: 'Assigns a version of a live profile to a live target. A target has at most one live assignment of each profile: to give it another version, change the assignment. A retired version is refused. Nothing is sent to any device. Send an Idempotency-Key to make a retry safe.'
+      description: 'Assigns a version of a live profile to a live target. A target has at most one live assignment of each profile: to give it another version, change the assignment. A retired version is refused. A target, profile or version that is not the Organization''s is not found, as one that does not exist is. Nothing is sent to any device. Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -2583,7 +2583,7 @@ paths:
         - devices
       operationId: devicesUpdateAssignment
       summary: Move an assignment to another version
-      description: Gives a live assignment another version of its profile, when If-Match holds the ETag of the version that was read. A retired version is refused. The move is an entry in the ledger with the version before and after.
+      description: Gives a live assignment another version of its profile, when If-Match holds the ETag of the version that was read. A retired version is refused, and a version that is not the profile's is not found. The move is an entry in the ledger with the version before and after.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -3413,7 +3413,7 @@ paths:
               - lost
               - erased
               - retired
-        - description: Only the devices this member holds, by the member's id.
+        - description: Only the devices held by this holder, by the id given when the device was made or changed. The id is not checked against the Organization's members.
           name: holder
           in: query
           required: false
@@ -3722,7 +3722,7 @@ paths:
         - devices
       operationId: devicesReportFacts
       summary: Report facts about a device
-      description: 'Writes facts about a device from a source, each with the time it was seen, and moves the time the device last reported forward. A person writes as manual or import; any other source is a channel of the device itself and is refused to a person. A fact older than the one held from the same source is left as it is and counted. The report is taken whole or refused: a location, a list of apps outside the work part of a personal device, a time in the future or a time missing refuses it. Send an Idempotency-Key to make a retry safe.'
+      description: 'Writes facts about a device from a source, each with the time it was seen, and moves the time the device last reported forward. A person writes as manual or import; any other source is a channel of the device itself and is refused to a person. A fact older than the one held from the same source is left as it is and counted. The report is taken whole or refused: at most 100 facts, and a location, a list of apps outside the work part of a personal device, a time later than the server''s clock or a time missing refuses it. What is held is the NAME of a fact: the name is matched in lower case with an underscore or a dash read as a dot, and the value of a fact is not looked at, so nothing is promised about what a value holds. Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -6453,7 +6453,7 @@ components:
           description: The form of the device.
           type: string
         holder:
-          description: The id of the member who holds the device; left out when none does.
+          description: The id of the holder, kept as given and not checked against the Organization's members; left out when none is given.
           type: string
           format: uuid
         id:
@@ -6525,7 +6525,7 @@ components:
             $ref: '#/components/schemas/DevicesIdentifier'
           maxItems: 16
         holder:
-          description: The id of the new holder; empty takes the holder away.
+          description: The id of the new holder, kept as given and not checked against the Organization's members; empty takes the holder away.
           type: string
           maxLength: 36
         reason:
@@ -6604,7 +6604,7 @@ components:
           minLength: 1
           pattern: ^[a-z][a-z0-9_.-]{0,99}$
         seen_at:
-          description: When the source saw the value; not in the future.
+          description: When the source saw the value; not later than the server's clock when the report arrives, so a device whose clock runs ahead reports the time it has seen, not its own.
           type: string
           format: date-time
         value:
@@ -6804,7 +6804,7 @@ components:
             - laptop
             - desktop
         holder:
-          description: The id of the member who holds the device.
+          description: 'An id for whoever holds the device. In this version it is opaque: it is kept as given and not checked against the Organization''s members.'
           type: string
           format: uuid
         identifiers:

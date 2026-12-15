@@ -234,7 +234,7 @@ export interface Schemas {
     readonly created_at: string;
     /** The form of the device. */
     readonly form: string;
-    /** The id of the member who holds the device; left out when none does. */
+    /** The id of the holder, kept as given and not checked against the Organization's members; left out when none is given. */
     readonly holder?: string;
     /** The id of the device; it never changes. */
     readonly id: string;
@@ -263,7 +263,7 @@ export interface Schemas {
     readonly name?: string;
     /** Identifiers the device gains. */
     readonly add_identifiers?: readonly Schemas["DevicesIdentifier"][];
-    /** The id of the new holder; empty takes the holder away. */
+    /** The id of the new holder, kept as given and not checked against the Organization's members; empty takes the holder away. */
     readonly holder?: string;
     /** Why; required for lost. */
     readonly reason?: string;
@@ -296,7 +296,7 @@ export interface Schemas {
   readonly DevicesFactIn: {
     /** The name: lower-case words joined by dots, such as os.version. */
     readonly name: string;
-    /** When the source saw the value; not in the future. */
+    /** When the source saw the value; not later than the server's clock when the report arrives, so a device whose clock runs ahead reports the time it has seen, not its own. */
     readonly seen_at: string;
     /** The value, as text. The records keep any JSON value; this version of the interface takes and shows text, and a list or a nested record is several facts with dotted names. */
     readonly value: string;
@@ -372,7 +372,7 @@ export interface Schemas {
     readonly control_level?: "agent" | "supervised" | "work-profile" | "inventory-only";
     /** The form of the device. */
     readonly form: "phone" | "tablet" | "laptop" | "desktop";
-    /** The id of the member who holds the device. */
+    /** An id for whoever holds the device. In this version it is opaque: it is kept as given and not checked against the Organization's members. */
     readonly holder?: string;
     /** The identifiers the device has so far. */
     readonly identifiers?: readonly Schemas["DevicesIdentifier"][];
@@ -1959,7 +1959,7 @@ export interface Operations {
       readonly sort?: "id";
       /** Only the devices in this enrollment state. */
       readonly state?: "invited" | "enrolling" | "enrolled" | "unenrolled" | "lost" | "erased" | "retired";
-      /** Only the devices this member holds, by the member's id. */
+      /** Only the devices held by this holder, by the id given when the device was made or changed. The id is not checked against the Organization's members. */
       readonly holder?: string;
     };
     readonly headers: Record<string, never>;
