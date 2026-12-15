@@ -1,9 +1,12 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -94,43 +97,149 @@ type LeftoverSetting struct {
 	Name   string
 }
 
-// LeftoverSettings lists the values Organizations hold for settings that the cell's rule does not declare, by Organization,
-// module and name. The installation's trail says which Organizations the operator ever gave a value or took one away (the table
-// is behind the wall, and no work that is bound to none can read it), and the table is then read for each of them: what is
-// listed is what is stored. A value written with no entry (which no act of the cell does) is not found. Nothing reads such a
-// value, and ClearModuleSetting takes it away. Errors: ErrNoSettingRule.
-func (c *Cell) LeftoverSettings(ctx context.Context) ([]LeftoverSetting, error) {
+// LeftoverScan is what LeftoverSettings found and whether it looked at everything.
+type LeftoverScan struct {
+	// Found are the values it found, by Organization, module and name; with an incomplete scan, those it found before it stopped.
+	Found []LeftoverSetting
+	// Complete is false when the scan stopped before it had looked at everything.
+	Complete bool
+}
+
+// defaultScanPage is how many rows one statement of LeftoverSettings reads.
+const defaultScanPage = 500
+
+func (c *Cell) leftoverPage() int32 {
+	if c.scanPage > 0 {
+		return c.scanPage
+	}
+	return defaultScanPage
+}
+
+// LeftoverSettings finds the values Organizations of this cell hold for settings that the cell's rule does not declare. The table
+// of values is behind the wall, and no work that is bound to none can read it, so the installation's trail says what to look at:
+// a value is held when the last entry of its Organization, module and setting gave it (an entry that took it away after the last
+// that gave it says it is not), and only an Organization with such a value for a setting the rule does not declare is read, and
+// what is listed is what its table holds. The trail is read a page at a time, oldest first, and so is each Organization's table;
+// the work is as large as the entries the operator has written and is advisory, so the caller bounds it with the time it gives ctx:
+// when ctx ends or a statement fails, the scan returns what it had found, not Complete, with the error. A value written with no
+// entry (which no act of the cell does) is not found. Errors: ErrNoSettingRule.
+func (c *Cell) LeftoverSettings(ctx context.Context) (LeftoverScan, error) {
 	if c.settings == nil {
-		return nil, ErrNoSettingRule
+		return LeftoverScan{}, ErrNoSettingRule
+	}
+	held, err := c.heldSettings(ctx)
+	if err != nil {
+		return LeftoverScan{}, err
 	}
 	var orgs []uuid.UUID
-	err := c.unbound(ctx, true, func(ctx context.Context, q *tenancydb.Queries) (err error) {
-		orgs, err = q.ListOrganizationsGivenSettings(ctx, []string{reasonSetModuleSetting, reasonClearModuleSetting})
-		return err
-	})
+	for k := range held {
+		if !c.settings.Declares(k.module, k.name) && !slices.Contains(orgs, k.org) {
+			orgs = append(orgs, k.org)
+		}
+	}
+	slices.SortFunc(orgs, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	scan := LeftoverScan{}
+	for _, id := range orgs {
+		found, err := c.leftoverOf(ctx, id)
+		scan.Found = append(scan.Found, found...)
+		if err != nil {
+			return scan, err
+		}
+	}
+	scan.Complete = true
+	return scan, nil
+}
+
+// settingKey is one setting of a module of one Organization.
+type settingKey struct {
+	org          uuid.UUID
+	module, name string
+}
+
+// trailPosition is where an entry is in the installation's trail: the time of its transaction, then its id.
+type trailPosition struct {
+	at time.Time
+	id uuid.UUID
+}
+
+func (p trailPosition) before(q trailPosition) bool {
+	if !p.at.Equal(q.at) {
+		return p.at.Before(q.at)
+	}
+	return bytes.Compare(p.id[:], q.id[:]) < 0
+}
+
+// heldSettings is the settings of Organizations of this cell that the trail says hold a value: the last entry of each that gave one
+// is after the last that took one away.
+func (c *Cell) heldSettings(ctx context.Context) (map[settingKey]bool, error) {
+	given, err := c.lastEntries(ctx, reasonSetModuleSetting)
 	if err != nil {
 		return nil, err
 	}
-	var out []LeftoverSetting
-	for _, id := range orgs {
-		var held []tenancydb.ListModuleSettingsOfRow
-		err = c.inOrg(ctx, id, Options{ReadOnly: true}, modeOperate, func(ctx context.Context, tx Tx) (err error) {
-			held, err = tenancydb.New(tx).ListModuleSettingsOf(ctx, id)
+	taken, err := c.lastEntries(ctx, reasonClearModuleSetting)
+	if err != nil {
+		return nil, err
+	}
+	held := map[settingKey]bool{}
+	for k, at := range given {
+		if away, ok := taken[k]; !ok || away.before(at) {
+			held[k] = true
+		}
+	}
+	return held, nil
+}
+
+// lastEntries reads the trail's entries of one kind a page at a time and returns the position of the last of each setting.
+func (c *Cell) lastEntries(ctx context.Context, kind string) (map[settingKey]trailPosition, error) {
+	last := map[settingKey]trailPosition{}
+	var after trailPosition
+	for {
+		var rows []tenancydb.ListSettingEntriesRow
+		err := c.unbound(ctx, true, func(ctx context.Context, q *tenancydb.Queries) (err error) {
+			rows, err = q.ListSettingEntries(ctx, tenancydb.ListSettingEntriesParams{HomeCell: c.name, Topic: kind, AfterAt: after.at, AfterID: after.id, PageSize: c.leftoverPage()})
 			return err
 		})
-		if errors.Is(err, ErrGone) {
-			continue // its deletion began after the list was read
-		}
 		if err != nil {
 			return nil, err
 		}
-		for _, h := range held {
-			if !c.settings.Declares(h.Module, h.Name) {
-				out = append(out, LeftoverSetting{Org: id, Module: h.Module, Name: h.Name})
+		for _, r := range rows {
+			last[settingKey{org: r.OrgID, module: r.Module, name: r.Setting}] = trailPosition{at: r.TxnAt, id: r.ID}
+		}
+		if len(rows) < int(c.leftoverPage()) {
+			return last, nil
+		}
+		after = trailPosition{at: rows[len(rows)-1].TxnAt, id: rows[len(rows)-1].ID}
+	}
+}
+
+// leftoverOf reads the Organization's table, a page at a time, and returns the values the rule does not declare. An Organization
+// whose deletion began since the trail was read, or that another cell took, has none to show.
+func (c *Cell) leftoverOf(ctx context.Context, id uuid.UUID) ([]LeftoverSetting, error) {
+	var out []LeftoverSetting
+	var after tenancydb.ListModuleSettingsOfParams
+	after.OrgID, after.PageSize = id, c.leftoverPage()
+	for {
+		var rows []tenancydb.ListModuleSettingsOfRow
+		err := c.inOrg(ctx, id, Options{ReadOnly: true}, modeOperate, func(ctx context.Context, tx Tx) (err error) {
+			rows, err = tenancydb.New(tx).ListModuleSettingsOf(ctx, after)
+			return err
+		})
+		if errors.Is(err, ErrGone) || errors.Is(err, ErrNotHere) {
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		for _, r := range rows {
+			if !c.settings.Declares(r.Module, r.Name) {
+				out = append(out, LeftoverSetting{Org: id, Module: r.Module, Name: r.Name})
 			}
 		}
+		if len(rows) < int(c.leftoverPage()) {
+			return out, nil
+		}
+		after.AfterModule, after.AfterName = rows[len(rows)-1].Module, rows[len(rows)-1].Name
 	}
-	return out, nil
 }
 
 func (c *Cell) checkSetting(module, name, value string) (string, error) {

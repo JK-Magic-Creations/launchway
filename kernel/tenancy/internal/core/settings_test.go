@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/tenancydb"
 )
 
 // rule takes the values of one setting, notes.max, and keeps them as they are; it refuses "bad".
@@ -168,17 +169,17 @@ func TestAValueOfASettingTheBuildNoLongerDeclaresIsListedAndCleared(t *testing.T
 			t.Fatal(err)
 		}
 	}
-	left, err := w.cell.LeftoverSettings(t.Context())
-	if err != nil || len(left) != 0 {
-		t.Fatalf("the values of a declared setting are left over: %v, %v", left, err)
+	scan, err := w.cell.LeftoverSettings(t.Context())
+	if err != nil || len(scan.Found) != 0 || !scan.Complete {
+		t.Fatalf("the values of a declared setting are left over: %+v, %v", scan, err)
 	}
 	w.cell.settings = declaresNothing{}
 	if _, err = w.cell.BeginDeletion(t.Context(), w.b.ID()); err != nil {
 		t.Fatal(err)
 	}
 	want := []LeftoverSetting{{Org: w.a.ID(), Module: "notes", Name: "max"}}
-	if left, err = w.cell.LeftoverSettings(t.Context()); err != nil || !slices.Equal(left, want) {
-		t.Fatalf("the left-over values: %v, %v; want %v", left, err, want)
+	if scan, err = w.cell.LeftoverSettings(t.Context()); err != nil || !slices.Equal(scan.Found, want) || !scan.Complete {
+		t.Fatalf("the left-over values: %+v, %v; want %v", scan, err, want)
 	}
 	before := len(eventsOf(t, w.cell))
 	if err = w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "max"); err != nil {
@@ -193,8 +194,8 @@ func TestAValueOfASettingTheBuildNoLongerDeclaresIsListedAndCleared(t *testing.T
 	if events := eventsOf(t, w.cell); len(events) != before+1 || events[before].Kind != reasonClearModuleSetting {
 		t.Errorf("the entries of the two clears: %+v", events[before:])
 	}
-	if left, err = w.cell.LeftoverSettings(t.Context()); err != nil || len(left) != 0 {
-		t.Errorf("after the clear: %v, %v", left, err)
+	if scan, err = w.cell.LeftoverSettings(t.Context()); err != nil || len(scan.Found) != 0 || !scan.Complete {
+		t.Errorf("after the clear: %+v, %v", scan, err)
 	}
 }
 
@@ -203,5 +204,115 @@ func TestACellWithNoRuleListsNoLeftoverSettings(t *testing.T) {
 	w := newWorld(t)
 	if _, err := w.cell.LeftoverSettings(t.Context()); !errors.Is(err, ErrNoSettingRule) {
 		t.Errorf("a cell with no rule: %v", err)
+	}
+}
+
+// anyRule takes every value of every setting, and declares them all or none, as a build that has them or has dropped them.
+type anyRule struct{ declares bool }
+
+func (anyRule) CheckSetting(_, _, value string) (string, error) { return value, nil }
+
+func (r anyRule) Declares(string, string) bool { return r.declares }
+
+// The search is made of pages: with a page of one row, the entries of several Organizations and of several settings of one, and
+// a setting given, taken away and given again, are read across pages, and each Organization's table is read across pages too.
+// What is held is what the last entry of each setting says, in the order of the trail.
+func TestTheSearchForLeftOverValuesReadsByPagesAndFollowsTheLastEntryOfEachSetting(t *testing.T) {
+	w := newWorld(t)
+	w.cell.scanPage = 1
+	c := mustCreate(t, w.cell, "charlie")
+	w.cell.settings = anyRule{declares: true}
+	set := func(o Organization, name string) {
+		t.Helper()
+		if err := w.cell.SetModuleSetting(t.Context(), o, "notes", name, "1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	take := func(o Organization, name string) {
+		t.Helper()
+		if err := w.cell.ClearModuleSetting(t.Context(), o, "notes", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(w.a, "x")
+	set(w.a, "y")
+	set(w.a, "z")
+	take(w.a, "y") // given, then taken away
+	set(w.b, "x")
+	take(w.b, "x")
+	set(w.b, "x") // given, taken away, given again
+	set(c, "x")
+	take(c, "x") // given, then taken away
+	w.cell.settings = anyRule{}
+	scan, err := w.cell.LeftoverSettings(t.Context())
+	if err != nil || !scan.Complete {
+		t.Fatalf("the scan: %+v, %v", scan, err)
+	}
+	var got []string
+	for _, l := range scan.Found {
+		got = append(got, l.Org.String()+" "+l.Module+"."+l.Name)
+	}
+	var want []string
+	for _, l := range []LeftoverSetting{{w.a.ID(), "notes", "x"}, {w.a.ID(), "notes", "z"}, {w.b.ID(), "notes", "x"}} {
+		want = append(want, l.Org.String()+" "+l.Module+"."+l.Name)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("found\n%v\nwant\n%v", got, want)
+	}
+}
+
+// Another cell's Organizations are not this cell's to look at: on one database, the search of a cell does not stop at an
+// Organization that lives in another (which the door refuses with ErrNotHere), and does not list its values.
+func TestTheSearchForLeftOverValuesIgnoresTheOrganizationsOfAnotherCell(t *testing.T) {
+	w := newWorld(t)
+	other := cellOn(t, w.cell.pool, "c2")
+	foreign := mustCreate(t, other, "foreign")
+	for _, c := range []*Cell{w.cell, other} {
+		c.settings = anyRule{declares: true}
+	}
+	if err := w.cell.SetModuleSetting(t.Context(), w.a, "notes", "x", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.SetModuleSetting(t.Context(), foreign, "notes", "x", "1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*Cell{w.cell, other} {
+		c.settings = anyRule{}
+	}
+	// The entries the search reads are those of this cell's Organizations: the door's refusal (ErrNotHere) is not what keeps the
+	// others out of the search.
+	var entries []tenancydb.ListSettingEntriesRow
+	err := w.cell.unbound(t.Context(), true, func(ctx context.Context, q *tenancydb.Queries) (err error) {
+		entries, err = q.ListSettingEntries(ctx, tenancydb.ListSettingEntriesParams{HomeCell: "c1", Topic: reasonSetModuleSetting, PageSize: 10})
+		return err
+	})
+	if err != nil || len(entries) != 1 || entries[0].OrgID != w.a.ID() {
+		t.Errorf("the entries read for the first cell: %+v, %v", entries, err)
+	}
+	scan, err := w.cell.LeftoverSettings(t.Context())
+	if err != nil || !scan.Complete || !slices.Equal(scan.Found, []LeftoverSetting{{Org: w.a.ID(), Module: "notes", Name: "x"}}) {
+		t.Errorf("the first cell: %+v, %v", scan, err)
+	}
+	scan, err = other.LeftoverSettings(t.Context())
+	if err != nil || !scan.Complete || !slices.Equal(scan.Found, []LeftoverSetting{{Org: foreign.ID(), Module: "notes", Name: "x"}}) {
+		t.Errorf("the second cell: %+v, %v", scan, err)
+	}
+}
+
+// A scan whose context has ended says it is not complete, with the error, and finds nothing it did not read.
+func TestAScanWhoseTimeIsUpIsNotComplete(t *testing.T) {
+	w := newWorld(t)
+	w.cell.settings = anyRule{declares: true}
+	if err := w.cell.SetModuleSetting(t.Context(), w.a, "notes", "x", "1"); err != nil {
+		t.Fatal(err)
+	}
+	w.cell.settings = anyRule{}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	scan, err := w.cell.LeftoverSettings(ctx)
+	if !errors.Is(err, context.Canceled) || scan.Complete || len(scan.Found) != 0 {
+		t.Errorf("a scan with no time: %+v, %v", scan, err)
 	}
 }

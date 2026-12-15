@@ -7,6 +7,7 @@ package tenancydb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -61,17 +62,32 @@ func (q *Queries) FindModuleSetting(ctx context.Context, arg FindModuleSettingPa
 }
 
 const listModuleSettingsOf = `-- name: ListModuleSettingsOf :many
-SELECT module, name FROM kernel.module_settings WHERE org_id = $1 ORDER BY module, name
+SELECT module, name FROM kernel.module_settings
+WHERE org_id = $1 AND (module, name) > ($2::text, $3::text)
+ORDER BY module, name
+LIMIT $4::int
 `
+
+type ListModuleSettingsOfParams struct {
+	OrgID       uuid.UUID
+	AfterModule string
+	AfterName   string
+	PageSize    int32
+}
 
 type ListModuleSettingsOfRow struct {
 	Module string
 	Name   string
 }
 
-// Every setting of a module the Organization has its own value for, by module and name.
-func (q *Queries) ListModuleSettingsOf(ctx context.Context, orgID uuid.UUID) ([]ListModuleSettingsOfRow, error) {
-	rows, err := q.db.Query(ctx, listModuleSettingsOf, orgID)
+// One page of the settings of a module the Organization has its own value for, by module and name, after the one named.
+func (q *Queries) ListModuleSettingsOf(ctx context.Context, arg ListModuleSettingsOfParams) ([]ListModuleSettingsOfRow, error) {
+	rows, err := q.db.Query(ctx, listModuleSettingsOf,
+		arg.OrgID,
+		arg.AfterModule,
+		arg.AfterName,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -90,32 +106,61 @@ func (q *Queries) ListModuleSettingsOf(ctx context.Context, orgID uuid.UUID) ([]
 	return items, nil
 }
 
-const listOrganizationsGivenSettings = `-- name: ListOrganizationsGivenSettings :many
-SELECT DISTINCT o.id
+const listSettingEntries = `-- name: ListSettingEntries :many
+SELECT e.txn_at, e.id, o.id AS org_id, COALESCE(e.facts->>'module', '')::text AS module, COALESCE(e.facts->>'setting', '')::text AS setting
 FROM kernel.cell_entries e
-JOIN kernel.organizations o ON o.id = e.subject_org_id AND o.state IN ('active', 'suspended')
-WHERE e.topic = ANY ($1::text[])
-ORDER BY o.id
+JOIN kernel.organizations o ON o.id = e.subject_org_id AND o.home_cell = $1 AND o.state IN ('active', 'suspended')
+WHERE e.topic = ANY (ARRAY[$2::text]) AND (e.txn_at, e.id) > ($3::timestamptz, $4::uuid)
+ORDER BY e.topic, e.txn_at, e.id
+LIMIT $5::int
 `
 
-// The Organizations of this cell, not deleted or being deleted, that the installation's trail says were ever given a value for a
-// setting of a module or had one taken away: where to look, across the wall the table is behind, for a value left over. The
-// table itself is then read for each of them (ListModuleSettingsOf); the trail only says which Organizations to ask. It reads
-// every entry of the two kinds (cell_entries_topic_txn_at_id_idx), which the operator writes by hand, for the report of the
-// start and of -check.
-func (q *Queries) ListOrganizationsGivenSettings(ctx context.Context, topics []string) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsGivenSettings, topics)
+type ListSettingEntriesParams struct {
+	HomeCell string
+	Topic    string
+	AfterAt  time.Time
+	AfterID  uuid.UUID
+	PageSize int32
+}
+
+type ListSettingEntriesRow struct {
+	TxnAt   time.Time
+	ID      uuid.UUID
+	OrgID   uuid.UUID
+	Module  string
+	Setting string
+}
+
+// One page of the installation's trail of one kind (a value given or taken away for a setting of a module) for the Organizations
+// of this cell that are not deleted or being deleted, oldest first, after a position (cell_entries_topic_txn_at_id_idx; the filter
+// is written as topic = ANY (one kind) and the order names it, as ListCellEntriesOfKind does). The table of values is behind the
+// wall and no work bound to no Organization can read it; the entries say which Organizations to look at. A caller reads the pages
+// one after another, so what it reads in all is bounded by the page and by the time it gives itself.
+func (q *Queries) ListSettingEntries(ctx context.Context, arg ListSettingEntriesParams) ([]ListSettingEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listSettingEntries,
+		arg.HomeCell,
+		arg.Topic,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []ListSettingEntriesRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListSettingEntriesRow
+		if err := rows.Scan(
+			&i.TxnAt,
+			&i.ID,
+			&i.OrgID,
+			&i.Module,
+			&i.Setting,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

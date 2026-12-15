@@ -200,14 +200,19 @@ func readyChecks(pool, erase *data.Pool, schema *schemaWatch, p *parts) []api.Re
 // leftoverListed is how many left-over values a log line or a line of -check names; the count says how many there are.
 const leftoverListed = 20
 
-// leftoverSettings reads the values Organizations hold for settings this build does not declare, and names them: how many, then
-// the first leftoverListed as organization-id module.name. The operator clears one with the cell's ClearModuleSetting. It is
-// empty when there are none.
-func leftoverSettings(ctx context.Context, cell *admin.Cell) (count int, named string, err error) {
-	left, err := cell.LeftoverSettings(ctx)
-	if err != nil {
-		return 0, "", err
-	}
+// leftoverBudget is the time the search for left-over values has, at the start and in -check, whatever the size of the trail: it
+// reads the installation's trail a page at a time, and a cell whose operator wrote a great many values may not finish. It is
+// advisory: a search that does not finish, or fails, is reported as incomplete, and the server starts and -check passes.
+const leftoverBudget = 10 * time.Second
+
+// leftoverSettings searches for the values Organizations hold for settings this build does not declare, within the budget, and
+// names them: how many, then the first leftoverListed as organization-id module.name. The operator clears one with the cell's
+// ClearModuleSetting. A search that did not finish returns what it had found and the reason.
+func leftoverSettings(ctx context.Context, cell *admin.Cell, budget time.Duration) (count int, named string, incomplete error) {
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	scan, err := cell.LeftoverSettings(ctx)
+	left := scan.Found
 	names := make([]string, 0, min(len(left), leftoverListed))
 	for _, l := range left[:min(len(left), leftoverListed)] {
 		names = append(names, fmt.Sprintf("%s %s.%s", l.Org, l.Module, l.Name))
@@ -215,46 +220,45 @@ func leftoverSettings(ctx context.Context, cell *admin.Cell) (count int, named s
 	if len(left) > leftoverListed {
 		names = append(names, fmt.Sprintf("and %d more", len(left)-leftoverListed))
 	}
-	return len(left), strings.Join(names, ", "), nil
+	return len(left), strings.Join(names, ", "), err
 }
 
 // warnLeftoverSettings logs, once at the start, the values Organizations hold for settings this build does not declare (a module
-// that left the build, a setting it dropped). Nothing reads them; the server serves as it did. It fails only when the database
-// cannot be read.
-func warnLeftoverSettings(ctx context.Context, log *slog.Logger, cell *admin.Cell) error {
-	n, named, err := leftoverSettings(ctx, cell)
-	if err != nil {
-		return fmt.Errorf("the settings left over: %w", err)
-	}
-	if n > 0 {
+// that left the build, a setting it dropped), or that the search for them did not finish. Nothing reads them, and the search is
+// advisory: whatever it finds, or does not, the server starts.
+func warnLeftoverSettings(ctx context.Context, log *slog.Logger, cell *admin.Cell, budget time.Duration) {
+	n, named, err := leftoverSettings(ctx, cell, budget)
+	switch {
+	case err != nil:
+		log.LogAttrs(ctx, slog.LevelWarn, "the search for values left over from settings this build does not declare is incomplete; the server starts",
+			slog.Int("found", n), slog.String("settings", named), slog.Duration("budget", budget), slog.Any("error", err))
+	case n > 0:
 		log.LogAttrs(ctx, slog.LevelWarn, "Organizations hold values for settings this build does not declare; the operator clears them", slog.Int("count", n), slog.String("settings", named))
 	}
-	return nil
 }
 
 // settingsLine is the line of -check about the values left over (see leftoverSettings). They are for the operator to look at, and
-// do not fail the check.
-func settingsLine(ctx context.Context, cell *admin.Cell) (string, error) {
-	n, named, err := leftoverSettings(ctx, cell)
+// neither they nor a search that does not finish fail the check.
+func settingsLine(ctx context.Context, cell *admin.Cell, budget time.Duration) string {
+	n, named, err := leftoverSettings(ctx, cell, budget)
 	switch {
 	case err != nil:
-		return "FAILED settings", fmt.Errorf("settings: %w", err)
+		return fmt.Sprintf("settings: scan incomplete (%v), %d values left over from settings this build does not declare found so far: %s", err, n, named)
 	case n == 0:
-		return "settings: no value left over from a setting this build does not declare", nil
+		return "settings: no value left over from a setting this build does not declare"
 	default:
-		return fmt.Sprintf("settings: %d values left over from settings this build does not declare, to clear: %s", n, named), nil
+		return fmt.Sprintf("settings: %d values left over from settings this build does not declare, to clear: %s", n, named)
 	}
 }
 
 // report is the answer of -check: the schema, then each check of readiness, one line each. It fails when one fails.
-func report(ctx context.Context, out io.Writer, state data.SchemaState, p *parts, checks []api.ReadyCheck) error {
+func report(ctx context.Context, out io.Writer, state data.SchemaState, p *parts, budget time.Duration, checks []api.ReadyCheck) error {
 	lines := []string{"schema: " + state.String()}
 	line, failed := operatorsLine(ctx, p.access)
 	lines = append(lines, line)
 	line, err := noticesLine(ctx, p.access)
 	lines, failed = append(lines, line), errors.Join(failed, err)
-	line, err = settingsLine(ctx, p.cell)
-	lines, failed = append(lines, line), errors.Join(failed, err)
+	lines = append(lines, settingsLine(ctx, p.cell, budget))
 	switch h, err := p.rec.CheckHorizon(ctx); {
 	case err == nil || errors.Is(err, records.ErrHorizon):
 		lines = append(lines, fmt.Sprintf("ledger: months ahead end %s (%s), warn %t", h.End.UTC().Format(time.DateOnly), h.Table, h.Warn))

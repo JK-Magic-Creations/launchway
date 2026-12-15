@@ -106,8 +106,17 @@ type wiring struct {
 	probe func(string)
 	// stage, when set, is told each step of the stop as it begins ("jobs").
 	stage func(string)
+	// leftoverBudget, when set, replaces leftoverBudget.
+	leftoverBudget time.Duration
 	// pacer, when set, replaces the real rhythm of the reading of the trails' indexes.
 	pacer wait.Pacer
+}
+
+func (w wiring) leftoverBudgetOr() time.Duration {
+	if w.leftoverBudget > 0 {
+		return w.leftoverBudget
+	}
+	return leftoverBudget
 }
 
 func (w wiring) pacerOr() wait.Pacer {
@@ -608,11 +617,9 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		if a.more.probeListen != "" {
 			checks = append(checks, api.ReadyCheck{Name: "probe-listen", Check: canListen(a.more.probeListen)})
 		}
-		return report(ctx, out, state, p, append(checks, ready...))
+		return report(ctx, out, state, p, w.leftoverBudgetOr(), append(checks, ready...))
 	}
-	if err = warnLeftoverSettings(ctx, log, p.cell); err != nil {
-		return err
-	}
+	warnLeftoverSettings(ctx, log, p.cell, w.leftoverBudgetOr())
 	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
 	if err != nil {
 		return err

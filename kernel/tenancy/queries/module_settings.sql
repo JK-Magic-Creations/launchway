@@ -11,18 +11,22 @@ RETURNING value;
 -- name: ClearModuleSetting :execrows
 DELETE FROM kernel.module_settings WHERE org_id = @org_id AND module = @module AND name = @name;
 
--- name: ListOrganizationsGivenSettings :many
--- The Organizations of this cell, not deleted or being deleted, that the installation's trail says were ever given a value for a
--- setting of a module or had one taken away: where to look, across the wall the table is behind, for a value left over. The
--- table itself is then read for each of them (ListModuleSettingsOf); the trail only says which Organizations to ask. It reads
--- every entry of the two kinds (cell_entries_topic_txn_at_id_idx), which the operator writes by hand, for the report of the
--- start and of -check.
-SELECT DISTINCT o.id
+-- name: ListSettingEntries :many
+-- One page of the installation's trail of one kind (a value given or taken away for a setting of a module) for the Organizations
+-- of this cell that are not deleted or being deleted, oldest first, after a position (cell_entries_topic_txn_at_id_idx; the filter
+-- is written as topic = ANY (one kind) and the order names it, as ListCellEntriesOfKind does). The table of values is behind the
+-- wall and no work bound to no Organization can read it; the entries say which Organizations to look at. A caller reads the pages
+-- one after another, so what it reads in all is bounded by the page and by the time it gives itself.
+SELECT e.txn_at, e.id, o.id AS org_id, COALESCE(e.facts->>'module', '')::text AS module, COALESCE(e.facts->>'setting', '')::text AS setting
 FROM kernel.cell_entries e
-JOIN kernel.organizations o ON o.id = e.subject_org_id AND o.state IN ('active', 'suspended')
-WHERE e.topic = ANY (@topics::text[])
-ORDER BY o.id;
+JOIN kernel.organizations o ON o.id = e.subject_org_id AND o.home_cell = @home_cell AND o.state IN ('active', 'suspended')
+WHERE e.topic = ANY (ARRAY[@topic::text]) AND (e.txn_at, e.id) > (@after_at::timestamptz, @after_id::uuid)
+ORDER BY e.topic, e.txn_at, e.id
+LIMIT @page_size::int;
 
 -- name: ListModuleSettingsOf :many
--- Every setting of a module the Organization has its own value for, by module and name.
-SELECT module, name FROM kernel.module_settings WHERE org_id = @org_id ORDER BY module, name;
+-- One page of the settings of a module the Organization has its own value for, by module and name, after the one named.
+SELECT module, name FROM kernel.module_settings
+WHERE org_id = @org_id AND (module, name) > (@after_module::text, @after_name::text)
+ORDER BY module, name
+LIMIT @page_size::int;

@@ -64,6 +64,8 @@ type Cell struct {
 	starting chan struct{}
 	recorder CellRecorder
 	settings SettingRule
+	// scanPage, when set, replaces defaultScanPage: how many rows one statement of the search for left-over settings reads (a test's).
+	scanPage int32
 
 	reserved sync.Mutex // guards reservedDone
 	// reservedDone is true once the kernel's reserved words are in the table.
