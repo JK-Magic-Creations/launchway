@@ -158,6 +158,7 @@ type harness struct {
 	runner  *recordingRunner
 	auth    *fakeAuth
 	rec     *recorder
+	srv     *Server
 	http    *httptest.Server
 	log     *bytes.Buffer
 }
@@ -179,6 +180,7 @@ func newHarness(t *testing.T, tune ...func(*Config)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.srv = srv
 	h.http = httptest.NewServer(srv)
 	t.Cleanup(h.http.Close)
 	return h

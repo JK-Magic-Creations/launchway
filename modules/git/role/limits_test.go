@@ -321,22 +321,22 @@ func TestATransferThatMakesNoProgressIsEndedByTheIdleWatchAndNotBeforeAnyBytesMo
 
 func TestTheLimiterHoldsTheServersShareAndTheCallers(t *testing.T) {
 	l := newLimiter(2, 1)
-	rel1, err := l.acquire(t.Context(), "a", time.Millisecond)
+	rel1, err := l.acquire(t.Context(), "a", time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = l.acquire(t.Context(), "a", time.Millisecond); !errors.Is(err, errCallerCap) {
+	if _, err = l.acquire(t.Context(), "a", time.Millisecond, nil); !errors.Is(err, errCallerCap) {
 		t.Fatalf("a second slot for one caller gave %v", err)
 	}
-	rel2, err := l.acquire(t.Context(), "b", time.Millisecond)
+	rel2, err := l.acquire(t.Context(), "b", time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = l.acquire(t.Context(), "c", 5*time.Millisecond); !errors.Is(err, errBusy) {
+	if _, err = l.acquire(t.Context(), "c", 5*time.Millisecond, nil); !errors.Is(err, errBusy) {
 		t.Fatalf("a slot past the total gave %v", err)
 	}
 	rel1()
-	rel3, err := l.acquire(t.Context(), "c", time.Millisecond)
+	rel3, err := l.acquire(t.Context(), "c", time.Millisecond, nil)
 	if err != nil {
 		t.Fatalf("a slot given back was not free: %v", err)
 	}

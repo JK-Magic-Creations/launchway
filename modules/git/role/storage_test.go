@@ -1,10 +1,13 @@
 package role
 
 import (
+	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/google/uuid"
@@ -67,7 +70,7 @@ func TestCreateExistsAndDeleteAnswerForEachRepositoryAlone(t *testing.T) {
 	if err := s.Create(t.Context(), org, b, "main"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete(org, a); err != nil {
+	if err := s.Delete(t.Context(), org, a); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := s.Exists(org, a); err != nil || ok {
@@ -76,7 +79,7 @@ func TestCreateExistsAndDeleteAnswerForEachRepositoryAlone(t *testing.T) {
 	if ok, err := s.Exists(org, b); err != nil || !ok {
 		t.Fatalf("the other repository was lost by a delete: %v, %v", ok, err)
 	}
-	if err := s.Delete(org, a); !errors.Is(err, ErrNotFound) {
+	if err := s.Delete(t.Context(), org, a); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a second Delete gave %v, want ErrNotFound", err)
 	}
 	if entries, err := os.ReadDir(filepath.Join(s.root, ".removed")); err != nil || len(entries) != 0 {
@@ -135,7 +138,7 @@ func TestARepositoryThatBorrowsObjectsIsNotServed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p, "objects", "info", "alternates"), []byte(other+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.open(org, repo); !errors.Is(err, ErrUnsafe) {
+	if _, err := s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
 		t.Fatalf("a repository with alternates gave %v, want ErrUnsafe", err)
 	}
 }
@@ -153,7 +156,7 @@ func TestARepositoryThatIsALinkIsNotServed(t *testing.T) {
 	if err := os.Symlink(target, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.open(org, repo); !errors.Is(err, ErrUnsafe) {
+	if _, err := s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
 		t.Fatalf("a link in the place of a repository gave %v, want ErrUnsafe", err)
 	}
 }
@@ -195,4 +198,289 @@ func mustPath(t *testing.T, s *Storage, org, repo uuid.UUID) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func TestAConfigurationThatIsNotByteForByteTheServersIsRefusedHoweverHarmless(t *testing.T) {
+	s := newStorage(t)
+	org, repo := newID(t), newID(t)
+	if err := s.Create(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	p := mustPath(t, s, org, repo)
+	canonical, err := os.ReadFile(filepath.Clean(filepath.Join(p, "config")))
+	if err != nil || string(canonical) != formatSHA1.config {
+		t.Fatalf("Create wrote %q (%v), want the canonical configuration", canonical, err)
+	}
+	if ok, eerr := s.Exists(org, repo); eerr != nil || !ok {
+		t.Fatalf("a repository as Create made it is not served: %v %v", ok, eerr)
+	}
+	// What Git itself writes when it makes a bare repository is not what the server serves.
+	gitWrote := "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n"
+	for name, text := range map[string]string{"what Git writes": gitWrote, "a comment": "# x\n" + formatSHA1.config,
+		"another spelling": strings.ReplaceAll(formatSHA1.config, "\t", "    "), "an empty file": ""} {
+		if err = os.WriteFile(filepath.Join(p, "config"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
+			t.Errorf("%s: %v, want ErrUnsafe", name, err)
+		}
+	}
+	// A configuration that is a link, a directory or too large is refused without being read as one.
+	if err = os.Remove(filepath.Join(p, "config")); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "config")
+	if err = os.WriteFile(other, []byte(formatSHA1.config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink(other, filepath.Join(p, "config")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
+		t.Errorf("a configuration that is a link: %v, want ErrUnsafe", err)
+	}
+}
+
+func TestEverythingThatWouldSendGitElsewhereIsRefused(t *testing.T) {
+	for name, mutate := range map[string]func(t *testing.T, p string){
+		"a .git file":   func(t *testing.T, p string) { writeFile(t, filepath.Join(p, ".git"), "gitdir: /tmp\n") },
+		"a .git folder": func(t *testing.T, p string) { mkdir(t, filepath.Join(p, ".git")) },
+		"commondir":     func(t *testing.T, p string) { writeFile(t, filepath.Join(p, "commondir"), "../other\n") },
+		"gitdir":        func(t *testing.T, p string) { writeFile(t, filepath.Join(p, "gitdir"), "/tmp\n") },
+		"config.worktree": func(t *testing.T, p string) {
+			writeFile(t, filepath.Join(p, "config.worktree"), "[core]\n\thooksPath = /tmp\n")
+		},
+		"a worktrees folder": func(t *testing.T, p string) { mkdir(t, filepath.Join(p, "worktrees")) },
+		"grafts":             func(t *testing.T, p string) { writeFile(t, filepath.Join(p, "info", "grafts"), "") },
+		"http alternates": func(t *testing.T, p string) {
+			writeFile(t, filepath.Join(p, "objects", "info", "http-alternates"), "http://127.0.0.1:1/\n")
+		},
+		"HEAD as a link": func(t *testing.T, p string) {
+			remove(t, filepath.Join(p, "HEAD"))
+			symlink(t, "/etc/hostname", filepath.Join(p, "HEAD"))
+		},
+		"HEAD that is not a branch": func(t *testing.T, p string) { writeFile(t, filepath.Join(p, "HEAD"), "ref: ../../etc/passwd\n") },
+		"refs as a link": func(t *testing.T, p string) {
+			remove(t, filepath.Join(p, "refs", "heads"), filepath.Join(p, "refs", "tags"), filepath.Join(p, "refs"))
+			symlink(t, t.TempDir(), filepath.Join(p, "refs"))
+		},
+		"objects as a link": func(t *testing.T, p string) {
+			remove(t, filepath.Join(p, "objects", "info"), filepath.Join(p, "objects", "pack"), filepath.Join(p, "objects"))
+			symlink(t, t.TempDir(), filepath.Join(p, "objects"))
+		},
+		"packed-refs as a link": func(t *testing.T, p string) { symlink(t, "/etc/hostname", filepath.Join(p, "packed-refs")) },
+		"info as a link": func(t *testing.T, p string) {
+			remove(t, filepath.Join(p, "info"))
+			symlink(t, t.TempDir(), filepath.Join(p, "info"))
+		},
+	} {
+		s := newStorage(t)
+		org, repo := newID(t), newID(t)
+		if err := s.Create(t.Context(), org, repo, "main"); err != nil {
+			t.Fatal(err)
+		}
+		p := mustPath(t, s, org, repo)
+		if err := os.MkdirAll(filepath.Join(p, "info"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		mutate(t, p)
+		if _, err := s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
+			t.Errorf("%s: a repository like that gave %v, want ErrUnsafe", name, err)
+		}
+	}
+}
+
+func TestADirectoryAboveARepositoryThatIsALinkIsNotFollowed(t *testing.T) {
+	for _, level := range []string{"repositories", "organization", "shard"} {
+		s := newStorage(t)
+		org, repo := newID(t), newID(t)
+		if err := s.Create(t.Context(), org, repo, "main"); err != nil {
+			t.Fatal(err)
+		}
+		p := mustPath(t, s, org, repo)
+		dir := map[string]string{"repositories": filepath.Join(s.root, "repositories"), "organization": filepath.Dir(filepath.Dir(p)), "shard": filepath.Dir(p)}[level]
+		moved := filepath.Join(t.TempDir(), "moved")
+		if err := os.Rename(dir, moved); err != nil {
+			t.Fatal(err)
+		}
+		symlink(t, moved, dir) // everything is still reachable through the path, and Git would read it
+		if _, err := s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
+			t.Errorf("a link at the %s level gave %v, want ErrUnsafe", level, err)
+		}
+		if _, err := s.acquire(org, repo); !errors.Is(err, ErrUnsafe) {
+			t.Errorf("a lease on a repository under a link at the %s level gave %v, want ErrUnsafe", level, err)
+		}
+	}
+}
+
+func TestAFileWhereADirectoryBelongsIsNotAMissingRepository(t *testing.T) {
+	s := newStorage(t)
+	org, repo := newID(t), newID(t)
+	writeFile(t, filepath.Join(s.root, "repositories", org.String()), "not a directory")
+	if _, err := s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("a file in the place of an Organization's directory gave %v, want ErrUnsafe: it must not read as an absence", err)
+	}
+}
+
+func TestAFailureToLookIsNotAnAbsence(t *testing.T) {
+	for _, errno := range []error{syscall.EACCES, syscall.EIO, syscall.ELOOP, syscall.ENAMETOOLONG} {
+		err := lookFailed(&fs.PathError{Op: "lstat", Path: "x", Err: errno}, "the repository")
+		if err == nil || errors.Is(err, ErrNotFound) || !errors.Is(err, errno) {
+			t.Errorf("%v became %v: a failure to look must fail the request, and say why", errno, err)
+		}
+	}
+	if err := lookFailed(&fs.PathError{Op: "lstat", Path: "x", Err: syscall.ENOENT}, "the repository"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a missing path became %v", err)
+	}
+}
+
+func TestAStorageRootThatIsALinkIsResolvedOnceAndServed(t *testing.T) {
+	gitPath := testlib.NeedTool(t, "git")
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	symlink(t, real, link)
+	s, err := NewStorage(link, gitPath, execRunner{binary: gitPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, repo := newID(t), newID(t)
+	if err = s.Create(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, eerr := s.Exists(org, repo); eerr != nil || !ok {
+		t.Fatalf("a repository under a root that is a link: %v, %v", ok, eerr)
+	}
+}
+
+func TestARepositoryInTheSHA256FormatIsServedAndOneThatClaimsItWithoutTheServersConfigurationIsNot(t *testing.T) {
+	s := newStorage(t)
+	org, repo := newID(t), newID(t)
+	makeRepository(t, s, org, repo, "sha256")
+	l, err := s.acquire(org, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.release()
+	if l.state.format != formatSHA256 {
+		t.Fatalf("the format is %+v, want sha256", l.state.format)
+	}
+	appendConfig(t, mustPath(t, s, org, repo), "[extensions]\n\tcompatObjectFormat = sha1\n")
+	if _, err = s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("a configuration with another extension gave %v, want ErrUnsafe", err)
+	}
+}
+
+// makeRepository puts a repository of an object format at its place, with the server's configuration, as an import would have to.
+func makeRepository(t *testing.T, s *Storage, org, repo uuid.UUID, format string) {
+	t.Helper()
+	p := mustPath(t, s, org, repo)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd := gitCommand{args: []string{"init", "--bare", "--quiet", "--template=", "--initial-branch=main", "--object-format=" + format, p}}
+	if err := s.runShort(t.Context(), cmd, &stderr); err != nil {
+		t.Fatalf("%v: %s", err, stderr.String())
+	}
+	f := formatSHA1
+	if format == "sha256" {
+		f = formatSHA256
+	}
+	if err := writeCanonicalConfig(p, f); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestALeaseEndsWhenItsRepositoryIsDeletedAndDeleteWaitsForThoseThatHoldOne(t *testing.T) {
+	s := newStorage(t)
+	org, repo := newID(t), newID(t)
+	if err := s.Create(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.acquire(org, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = l.verify(); err != nil {
+		t.Fatalf("a fresh lease does not verify: %v", err)
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- s.Delete(t.Context(), org, repo) }()
+	<-l.gone() // the delete ends the lease first
+	select {
+	case err = <-deleted:
+		t.Fatalf("Delete returned (%v) while a request still held the repository", err)
+	default:
+	}
+	if err = l.verify(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a lease on a deleted repository verified: %v", err)
+	}
+	l.release()
+	if err = <-deleted; err != nil {
+		t.Fatal(err)
+	}
+	// The same ids made again are another repository: the old lease is not valid for it.
+	if err = s.Create(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err = l.verify(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a lease from before a delete verified against the repository made after it: %v", err)
+	}
+	if n := len(s.leases); n != 0 {
+		t.Fatalf("%d lease groups are kept after every lease was given back", n)
+	}
+}
+
+func TestADirectoryPutInTheRepositorysPlaceBehindTheServersBackIsNotTheRepositoryOfTheLease(t *testing.T) {
+	s := newStorage(t)
+	org, repo := newID(t), newID(t)
+	if err := s.Create(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.acquire(org, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.release()
+	p := mustPath(t, s, org, repo)
+	if err = os.Rename(p, p+".old"); err != nil {
+		t.Fatal(err)
+	}
+	makeRepository(t, s, org, repo, "sha1") // as canonical as the first, and another directory
+	if err = l.verify(); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("a replaced directory verified: %v", err)
+	}
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mkdir(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func remove(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -222,22 +222,52 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 	if !ok || !s.authorize(w, r, c) {
 		return
 	}
-	path, err := s.storage.open(c.req.org, c.req.repo)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
-		return
-	case err != nil:
-		s.log.Error("opening a repository", "organization", c.req.org, "repository", c.req.repo, "error", err)
-		s.refuse(w, c, OutcomeError, http.StatusInternalServerError, "This repository cannot be served right now. The server's log has the details.")
+	lease, ok := s.lease(w, c)
+	if !ok {
 		return
 	}
-	release, ok := s.takeSlot(w, r, c)
+	defer lease.release()
+	release, ok := s.takeSlot(w, r, c, lease)
 	if !ok {
 		return
 	}
 	defer release()
-	s.transfer(w, r, c, path, protocol, limit)
+	if !s.recheck(w, c, lease) {
+		return
+	}
+	s.transfer(w, r, c, lease, protocol, limit)
+}
+
+// lease takes the lease on the repository the request is for, which is the check that it is there and as the server made it, and
+// answers when it is not.
+func (s *Server) lease(w http.ResponseWriter, c *call) (*lease, bool) {
+	l, err := s.storage.acquire(c.req.org, c.req.repo)
+	if err != nil {
+		s.unservable(w, c, err)
+		return nil, false
+	}
+	return l, true
+}
+
+// recheck confirms, once the request has its turn, that the repository is still the one it was authorized for.
+func (s *Server) recheck(w http.ResponseWriter, c *call, l *lease) bool {
+	if err := l.verify(); err != nil {
+		s.unservable(w, c, err)
+		return false
+	}
+	return true
+}
+
+// unservable answers a repository that cannot be served: a missing one as any missing repository is answered, and one that is not
+// as the server made it, or that could not be looked at, as a failure of the server, with the reason kept in the server's log and
+// none in the answer.
+func (s *Server) unservable(w http.ResponseWriter, c *call, err error) {
+	if errors.Is(err, ErrNotFound) {
+		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
+		return
+	}
+	s.log.Error("opening a repository", "organization", c.req.org, "repository", c.req.repo, "error", err)
+	s.refuse(w, c, OutcomeError, http.StatusInternalServerError, "This repository cannot be served right now. The server's log has the details.")
 }
 
 // screen reads the address, the headers and the declared size of a request, which says nothing of any repository: the same request
@@ -318,7 +348,7 @@ func (s *Server) answerNotAllowed(w http.ResponseWriter, c *call, d Decision) {
 }
 
 // takeSlot waits for one of the server's Git processes, within the caller's share, and answers when there is none.
-func (s *Server) takeSlot(w *respWriter, r *http.Request, c *call) (func(), bool) {
+func (s *Server) takeSlot(w *respWriter, r *http.Request, c *call, l *lease) (func(), bool) {
 	key := c.caller
 	if key == "" {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -327,10 +357,12 @@ func (s *Server) takeSlot(w *respWriter, r *http.Request, c *call) (func(), bool
 		}
 		key = "anonymous " + host
 	}
-	release, err := s.slots.acquire(r.Context(), key, s.limits.QueueWait)
+	release, err := s.slots.acquire(r.Context(), key, s.limits.QueueWait, l.gone())
 	switch {
 	case err == nil:
 		return release, true
+	case errors.Is(err, errGone):
+		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
 	case errors.Is(err, errCallerCap):
 		w.Header().Set("Retry-After", "30")
 		s.refuse(w, c, OutcomeBusy, http.StatusTooManyRequests, fmt.Sprintf(

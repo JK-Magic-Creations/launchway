@@ -21,15 +21,19 @@ type limiter struct {
 
 	mu      sync.Mutex
 	callers map[string]int
+	waiters int
 }
 
 func newLimiter(total, perCaller int) *limiter {
 	return &limiter{slots: make(chan struct{}, total), perCaller: perCaller, callers: map[string]int{}}
 }
 
-// acquire takes a slot for the caller, waiting up to wait for one to be free. A caller at its share is refused at once, so one
-// caller cannot hold the line. The returned function gives the slot back.
-func (l *limiter) acquire(ctx context.Context, caller string, wait time.Duration) (func(), error) {
+// errGone is a wait for a slot that ended because the repository the request waited for was deleted.
+var errGone = errors.New("role: the repository was deleted while the request waited")
+
+// acquire takes a slot for the caller, waiting up to wait for one to be free, or until gone is closed. A caller at its share is
+// refused at once, so one caller cannot hold the line. The returned function gives the slot back.
+func (l *limiter) acquire(ctx context.Context, caller string, wait time.Duration, gone <-chan struct{}) (func(), error) {
 	l.mu.Lock()
 	if l.callers[caller] >= l.perCaller {
 		l.mu.Unlock()
@@ -46,9 +50,14 @@ func (l *limiter) acquire(ctx context.Context, caller string, wait time.Duration
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
+	l.addWaiter(1)
+	defer l.addWaiter(-1)
 	select {
 	case l.slots <- struct{}{}:
 		return func() { <-l.slots; undo() }, nil
+	case <-gone:
+		undo()
+		return nil, errGone
 	case <-waitCtx.Done():
 		undo()
 		if ctx.Err() != nil {
@@ -56,6 +65,19 @@ func (l *limiter) acquire(ctx context.Context, caller string, wait time.Duration
 		}
 		return nil, errBusy
 	}
+}
+
+func (l *limiter) addWaiter(n int) {
+	l.mu.Lock()
+	l.waiters += n
+	l.mu.Unlock()
+}
+
+// waiting is how many requests are waiting for a slot.
+func (l *limiter) waiting() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.waiters
 }
 
 // limitedBuffer keeps the first max bytes written to it and drops the rest, so a process that writes without end to its error

@@ -61,10 +61,26 @@ type gitCommand struct {
 	maxInput int64
 }
 
+// hookEvents are the hook events Git may run during a fetch or a push. A configured hook (hook.<name>.event and
+// hook.<name>.command in a repository's configuration) is not turned off by core.hooksPath, and a hook that is named by
+// its event can be turned off by that event: each is switched off here, and the configuration that could name one is the
+// server's own in any case (see checkConfig).
+var hookEvents = []string{"pre-receive", "update", "proc-receive", "post-receive", "post-update", "reference-transaction",
+	"push-to-checkout", "pre-auto-gc", "pre-push", "fsmonitor-watchman"}
+
+// supportedFilters are the object filters a client may ask for in a partial clone. Every other filter is refused: a filter is
+// work that the server does for a client, and each kind has a different cost. The tree depth filter and the sparse filter are
+// not offered.
+var supportedFilters = []string{"blob:none", "blob:limit"}
+
 // pinnedConfig is what Git is told on its command line. A setting given there beats every configuration file, so a repository's
 // own config cannot turn any of these back: hooks never run, nothing is fetched or run for a filter or a monitor, objects are
-// checked as they arrive, and nothing runs in the background after a push (maintenance is the server's, not a side effect of a
-// push that outlives its request).
+// checked as they arrive and as they leave, and nothing runs in the background after a push (maintenance is the server's, not a
+// side effect of a push that outlives its request).
+//
+// The command line cannot remove a setting, and some settings that matter have no safe value to pin (a list of ref prefixes that
+// hand updates to a program, the program that fills a filter's blobs, an include of another file): those are kept out of a
+// repository by serving only a configuration the server wrote.
 func pinnedConfig(maxInput int64) []string {
 	pairs := []string{
 		"core.hooksPath=/dev/null",
@@ -74,14 +90,18 @@ func pinnedConfig(maxInput int64) []string {
 		"core.protectNTFS=true",
 		"core.protectHFS=true",
 		"credential.helper=",
+		"protocol.allow=never",
 		"protocol.ext.allow=never",
 		"protocol.file.allow=never",
 		"gc.auto=0",
 		"receive.autogc=false",
 		"maintenance.auto=false",
+		"transfer.fsckObjects=true",
 		"receive.fsckObjects=true",
 		"receive.advertisePushOptions=false",
 		"uploadpack.allowFilter=true",
+		"uploadpackfilter.allow=false",
+		"uploadpack.allowRefInWant=false",
 		"uploadpack.allowAnySHA1InWant=false",
 		"uploadpack.allowTipSHA1InWant=false",
 		"uploadpack.allowReachableSHA1InWant=false",
@@ -91,6 +111,12 @@ func pinnedConfig(maxInput int64) []string {
 		// During a push Git reads the repository's own objects as an alternate of the directory the push is held in, and then runs
 		// this command (through a shell) if the repository's configuration names one.
 		"core.alternateRefsCommand=/bin/true",
+	}
+	for _, f := range supportedFilters {
+		pairs = append(pairs, "uploadpackfilter."+f+".allow=true")
+	}
+	for _, e := range hookEvents {
+		pairs = append(pairs, "hook."+e+".enabled=false")
 	}
 	if maxInput > 0 {
 		pairs = append(pairs, "receive.maxInputSize="+strconv.FormatInt(maxInput, 10))
@@ -140,6 +166,10 @@ func (g *git) environment(c gitCommand) []string {
 		"GIT_PAGER=cat",
 		"GIT_OPTIONAL_LOCKS=0",
 		"GIT_NO_REPLACE_OBJECTS=1",
+		// A repository that was cloned with a filter may name a remote to fetch the objects it lacks from: neither upload-pack nor
+		// receive-pack may go and fetch for a request, and no transport may be started by any process Git starts.
+		"GIT_NO_LAZY_FETCH=1",
+		"GIT_ALLOW_PROTOCOL=",
 		"GIT_CEILING_DIRECTORIES=" + filepath.Dir(g.home),
 	}
 	if c.protocol != "" {

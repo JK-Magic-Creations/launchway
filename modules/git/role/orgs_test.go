@@ -77,7 +77,7 @@ func TestTheSameRepositoryIdInTwoOrganizationsIsTwoRepositories(t *testing.T) {
 		}
 	}
 	// Deleting one leaves the other.
-	if err := h.storage.Delete(orgA, shared); err != nil {
+	if err := h.storage.Delete(t.Context(), orgA, shared); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := h.storage.Exists(orgB, shared); err != nil || !ok {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -21,8 +22,9 @@ var (
 	ErrExists = errors.New("role: the repository already exists")
 	// ErrNotFound is a repository that is not on this server.
 	ErrNotFound = errors.New("role: the repository is not on this server")
-	// ErrUnsafe is a repository whose directory is not what the server made: it borrows objects from another directory, or is
-	// not a plain directory.
+	// ErrUnsafe is a repository whose directory is not what the server made: its configuration is not the one the server writes,
+	// it borrows objects from another directory or holds a file that would send Git elsewhere, or it, or a directory above it, is
+	// a link or not a plain directory.
 	ErrUnsafe = errors.New("role: the repository is not as the server made it")
 	// ErrBranch is a default branch name that Git does not accept.
 	ErrBranch = errors.New("role: the default branch is not a valid branch name")
@@ -40,10 +42,18 @@ const commandTimeout = time.Minute
 // cannot name a parent, a hidden directory or another Organization's. The last two characters of a repository id (the random end of
 // a version 7 identifier) spread one Organization's repositories over up to 256 directories. Beside the repositories are
 // .tmp, where a repository is made before it is moved into place, .removed, where a deleted one waits to be erased, and .home,
-// the empty directory Git is given as its home.
+// the empty directory Git is given as its home, and .staging, where a push is held while it is read to its end (see Server).
+//
+// What is served is checked by inspect, and only what passes it is served: a repository's configuration must be, byte for byte,
+// the file the server writes when it makes the repository. A repository's own configuration is otherwise Git's to apply (hooks,
+// programs, checks on pushed objects, other places to fetch from), and the command line can pin only what the server thinks of.
+// Anything that puts a repository on disk later (an import, a restore) has to produce one that passes inspect.
 type Storage struct {
 	root string
 	git  *git
+
+	mu     sync.Mutex
+	leases map[repoKey]*leaseGroup
 }
 
 // NewStorage opens the storage under root, making its directories, to run Git at the absolute path binary through runner. The
@@ -53,16 +63,22 @@ func NewStorage(root, binary string, runner Runner) (*Storage, error) {
 		return nil, fmt.Errorf("role: the storage root must be an absolute path, not %q", root)
 	}
 	root = filepath.Clean(root)
-	for _, d := range []string{"repositories", ".tmp", ".removed", ".home"} {
+	for _, d := range []string{"repositories", ".tmp", ".removed", ".home", ".staging"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
 			return nil, fmt.Errorf("role: make the storage directory %s: %w", d, err)
 		}
+	}
+	// The root is the one place a link is accepted, and it is resolved here, once: every directory below it is checked not to be
+	// one each time a repository is opened.
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, fmt.Errorf("role: resolve the storage root: %w", err)
 	}
 	g, err := newGit(binary, runner, filepath.Join(root, ".home"), filepath.Join(root, ".tmp"))
 	if err != nil {
 		return nil, err
 	}
-	return &Storage{root: root, git: g}, nil
+	return &Storage{root: root, git: g, leases: map[repoKey]*leaseGroup{}}, nil
 }
 
 // path is where a repository is kept. Both ids are UUIDs, so the path is made only of hex digits, dashes and the fixed names.
@@ -75,8 +91,9 @@ func (s *Storage) path(org, repo uuid.UUID) (string, error) {
 }
 
 // Create makes an empty bare repository whose HEAD names the default branch, which must be a branch name Git accepts ("main", not
-// "refs/heads/main"). The repository appears whole or not at all: it is made in a directory of its own and moved into place. It
-// is not given Git's sample hooks or any template.
+// "refs/heads/main"). The repository appears whole or not at all: it is made in a directory of its own, given the configuration the
+// server serves repositories with, checked as a request would check it, and moved into place. It is not given Git's sample hooks
+// or any template.
 func (s *Storage) Create(ctx context.Context, org, repo uuid.UUID, defaultBranch string) (err error) {
 	final, err := s.path(org, repo)
 	if err != nil {
@@ -95,19 +112,14 @@ func (s *Storage) Create(ctx context.Context, org, repo uuid.UUID, defaultBranch
 		}
 	}()
 	built := filepath.Join(work, repo.String()+".git")
-	if strings.HasPrefix(defaultBranch, "-") {
-		return fmt.Errorf("%w: %q", ErrBranch, defaultBranch)
-	}
-	var stderr bytes.Buffer
-	cmd := gitCommand{args: []string{"init", "--bare", "--quiet", "--template=", "--initial-branch=" + defaultBranch, built}}
-	if err = s.runShort(ctx, cmd, &stderr); err != nil {
-		if strings.Contains(stderr.String(), "invalid initial branch name") {
-			return fmt.Errorf("%w: %q", ErrBranch, defaultBranch)
-		}
-		return fmt.Errorf("role: make the repository: %w: %s", err, strings.TrimSpace(stderr.String()))
+	if err = s.build(ctx, built, defaultBranch); err != nil {
+		return err
 	}
 	if err = os.MkdirAll(filepath.Dir(final), 0o700); err != nil {
 		return fmt.Errorf("role: make the directory of the repository: %w", err)
+	}
+	if err = s.checkAncestors(final); err != nil {
+		return err
 	}
 	if err = os.Rename(built, final); err != nil {
 		if _, lerr := os.Lstat(final); lerr == nil || errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, fs.ErrExist) {
@@ -118,30 +130,68 @@ func (s *Storage) Create(ctx context.Context, org, repo uuid.UUID, defaultBranch
 	return nil
 }
 
+// build makes the bare repository at dir and leaves it as inspect wants it.
+func (s *Storage) build(ctx context.Context, dir, defaultBranch string) error {
+	if strings.HasPrefix(defaultBranch, "-") {
+		return fmt.Errorf("%w: %q", ErrBranch, defaultBranch)
+	}
+	var stderr bytes.Buffer
+	cmd := gitCommand{args: []string{"init", "--bare", "--quiet", "--template=", "--initial-branch=" + defaultBranch, dir}}
+	if err := s.runShort(ctx, cmd, &stderr); err != nil {
+		if strings.Contains(stderr.String(), "invalid initial branch name") {
+			return fmt.Errorf("%w: %q", ErrBranch, defaultBranch)
+		}
+		return fmt.Errorf("role: make the repository: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if err := writeCanonicalConfig(dir, formatSHA1); err != nil {
+		return err
+	}
+	if _, err := s.inspect(dir); err != nil {
+		if errors.Is(err, ErrUnsafe) {
+			return fmt.Errorf("%w: %q (%w)", ErrBranch, defaultBranch, err)
+		}
+		return err
+	}
+	return nil
+}
+
 // ErrLeftover is returned by Delete when the repository is gone from its address but erasing its files failed. The files wait under
 // .removed for Sweep, and the deletion is done as far as any request can tell.
 var ErrLeftover = errors.New("role: the repository was deleted, but its files could not all be erased yet")
 
-// Delete removes a repository. It is gone from every address the moment the call returns: the directory is renamed out of the way
-// at once, and what remains is erased after. An erasure that fails returns ErrLeftover and leaves the renamed directory under
-// .removed for Sweep.
-func (s *Storage) Delete(org, repo uuid.UUID) error {
+// errDeleted is the cause of a request ended because its repository was deleted.
+var errDeleted = errors.New("role: the repository was deleted")
+
+// drainTime is how long Delete waits for the requests that were using a repository to end, once it has ended them.
+const drainTime = 30 * time.Second
+
+// Delete removes a repository. It is gone from every address the moment the rename is done: every request that holds the
+// repository is ended (a push that is in the middle of its work is killed with the rest, and a request that waits for its turn
+// will find the repository gone), the directory is renamed out of the way, and what remains is erased once those requests have
+// ended. An erasure that fails returns ErrLeftover and leaves the renamed directory under .removed for Sweep.
+//
+// A repository made again with the same ids is another repository: no request that began before the Delete is served from it.
+func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
 	final, err := s.path(org, repo)
 	if err != nil {
 		return err
 	}
-	if _, err = os.Lstat(final); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return ErrNotFound
-		}
-		return fmt.Errorf("role: look for the repository: %w", err)
+	if err = s.checkAncestors(final); err != nil {
+		return err
 	}
 	gone := filepath.Join(s.root, ".removed", repo.String()+"-"+uuid.NewString())
-	if err = os.Rename(final, gone); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return ErrNotFound
+	group, err := s.move(repoKey{org, repo}, final, gone)
+	if err != nil {
+		return err
+	}
+	if group != nil {
+		group.cancel(errDeleted)
+		waitCtx, cancel := context.WithTimeout(ctx, drainTime)
+		select {
+		case <-group.drained:
+		case <-waitCtx.Done():
 		}
-		return fmt.Errorf("role: move the repository out of its address: %w", err)
+		cancel()
 	}
 	if err = os.RemoveAll(gone); err != nil {
 		return fmt.Errorf("%w: %w", ErrLeftover, err)
@@ -149,9 +199,39 @@ func (s *Storage) Delete(org, repo uuid.UUID) error {
 	return nil
 }
 
-// Exists says whether a repository is on this server: a real directory (not a link) that holds a HEAD file and an objects directory.
+// move renames a repository out of its address and retires the leases on it, in one step with respect to acquire: a request that
+// takes a lease either does so before, and is ended, or after, and finds nothing.
+func (s *Storage) move(key repoKey, final, gone string) (*leaseGroup, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := os.Lstat(final); err != nil {
+		return nil, lookFailed(err, "the repository")
+	}
+	if err := os.Rename(final, gone); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("role: move the repository out of its address: %w", err)
+	}
+	group := s.leases[key]
+	delete(s.leases, key)
+	if group != nil {
+		group.dead = true
+		if group.refs == 0 {
+			close(group.drained)
+		}
+	}
+	return group, nil
+}
+
+// Exists says whether a repository is on this server and fit to serve. A repository that is there and is not as the server made
+// it is an error (ErrUnsafe), not an absence.
 func (s *Storage) Exists(org, repo uuid.UUID) (bool, error) {
-	_, err := s.open(org, repo)
+	p, err := s.path(org, repo)
+	if err != nil {
+		return false, err
+	}
+	_, err = s.inspect(p)
 	switch {
 	case err == nil:
 		return true, nil
@@ -161,41 +241,117 @@ func (s *Storage) Exists(org, repo uuid.UUID) (bool, error) {
 	return false, err
 }
 
-// open returns the path of a repository after checking it is as the server made it.
-func (s *Storage) open(org, repo uuid.UUID) (string, error) {
-	p, err := s.path(org, repo)
-	if err != nil {
-		return "", err
-	}
-	st, err := os.Lstat(p)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return "", ErrNotFound
-	case err != nil:
-		return "", fmt.Errorf("role: look for the repository: %w", err)
-	case !st.IsDir():
-		return "", fmt.Errorf("%w: it is not a directory", ErrUnsafe)
-	}
-	if head, herr := os.Lstat(filepath.Join(p, "HEAD")); herr != nil || !head.Mode().IsRegular() {
-		return "", fmt.Errorf("%w: it has no HEAD", ErrUnsafe)
-	}
-	if objects, oerr := os.Lstat(filepath.Join(p, "objects")); oerr != nil || !objects.IsDir() {
-		return "", fmt.Errorf("%w: it has no objects directory", ErrUnsafe)
-	}
-	// An alternates file points Git at any directory the server can read: another Organization's repository included.
-	for _, f := range []string{"objects/info/alternates", "objects/info/http-alternates"} {
-		if _, aerr := os.Lstat(filepath.Join(p, f)); aerr == nil {
-			return "", fmt.Errorf("%w: it borrows objects from another directory (%s)", ErrUnsafe, f)
-		}
-	}
-	return p, nil
+// repoKey names a repository for the leases on it.
+type repoKey struct{ org, repo uuid.UUID }
+
+// leaseGroup is the leases held on one repository at one time. It ends when the repository is deleted, which ends every request
+// that holds a lease.
+type leaseGroup struct {
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	refs   int
+	dead   bool
+	// drained is closed once the group is dead and the last lease on it is given back.
+	drained chan struct{}
 }
 
-// Sweep erases what Delete and Create left behind after a crash or a failed erasure: the repositories waiting under .removed and
-// the unfinished ones under .tmp. It must not run while a Create is in progress.
+// A lease is the right to serve one repository for the length of one request. It is taken before the request waits for its turn and
+// is held until the request is over. It binds the request to the repository as it was when the lease was taken: a Delete ends
+// it, and a directory put in the repository's place by anything else makes verify fail, so a request that waited never serves a
+// repository that is not the one it was authorized for.
+type lease struct {
+	s      *Storage
+	key    repoKey
+	group  *leaseGroup
+	path   string
+	state  repoState
+	closed sync.Once
+}
+
+// acquire checks a repository and takes a lease on it. The lease is registered before the check, so that a Delete after the check
+// has registered ends it.
+func (s *Storage) acquire(org, repo uuid.UUID) (*lease, error) {
+	p, err := s.path(org, repo)
+	if err != nil {
+		return nil, err
+	}
+	key := repoKey{org, repo}
+	s.mu.Lock()
+	g := s.leases[key]
+	if g == nil {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		g = &leaseGroup{ctx: ctx, cancel: cancel, drained: make(chan struct{})}
+		s.leases[key] = g
+	}
+	g.refs++
+	s.mu.Unlock()
+	l := &lease{s: s, key: key, group: g, path: p}
+	if l.state, err = s.inspect(p); err != nil {
+		l.release()
+		return nil, err
+	}
+	return l, nil
+}
+
+// gone is closed when the repository is deleted.
+func (l *lease) gone() <-chan struct{} { return l.group.ctx.Done() }
+
+// verify checks, just before Git is started, that the repository is still the one the lease was taken on: not deleted, as the
+// server made it, and the same directory.
+func (l *lease) verify() error {
+	if l.group.ctx.Err() != nil {
+		return ErrNotFound
+	}
+	st, err := l.s.inspect(l.path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(l.state.dir, st.dir) || st.format != l.state.format {
+		return fmt.Errorf("%w: the directory was replaced while the request waited", ErrUnsafe)
+	}
+	return nil
+}
+
+// release gives the lease back. It is safe to call more than once.
+func (l *lease) release() {
+	l.closed.Do(func() {
+		s, g := l.s, l.group
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		g.refs--
+		if g.refs > 0 {
+			return
+		}
+		if g.dead {
+			close(g.drained)
+			return
+		}
+		delete(s.leases, l.key)
+		g.cancel(nil)
+	})
+}
+
+// stage opens an empty file for a push to be held in while it is read to its end. It is under the storage's own staging
+// directory, private to the server's user.
+func (s *Storage) stage() (*os.File, error) {
+	f, err := os.CreateTemp(filepath.Join(s.root, ".staging"), "push-")
+	if err != nil {
+		return nil, fmt.Errorf("role: make a place to hold the push: %w", err)
+	}
+	return f, nil
+}
+
+// unstage closes and removes a staged file.
+func unstage(f *os.File) error {
+	return errors.Join(f.Close(), os.Remove(f.Name()))
+}
+
+// Sweep erases what Delete and Create left behind after a crash or a failed erasure: the repositories waiting under .removed, the
+// unfinished ones under .tmp and the pushes that were being held under .staging. It must not run while a Create or a request is in
+// progress.
 func (s *Storage) Sweep() error {
 	var errs []error
-	for _, d := range []string{".removed", ".tmp"} {
+	for _, d := range []string{".removed", ".tmp", ".staging"} {
 		entries, err := os.ReadDir(filepath.Join(s.root, d))
 		if err != nil {
 			errs = append(errs, err)

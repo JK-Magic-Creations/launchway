@@ -1,6 +1,7 @@
 package role
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,85 +18,207 @@ func plant(t *testing.T, path, marker string) {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\necho ran > "+marker+"\nexit 0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	executable(t, path)
+}
+
+// executable lets the owner run a file: a hook must be executable.
+func executable(t *testing.T, path string) {
+	t.Helper()
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.Chmod(path, info.Mode().Perm()|0o100); err != nil { // a hook must be executable
+	if err = os.Chmod(path, info.Mode().Perm()|0o100); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestTheHooksAndConfigurationOfARepositoryNeverRunOrApply(t *testing.T) {
-	h := newHarness(t)
-	org, repo := newID(t), newID(t)
-	h.repository(org, repo, "main", policy{public: true, writers: people("alice")})
-	dir, err := h.storage.path(org, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	marks := t.TempDir()
-	// Every hook Git has for a server, in the repository's own hooks directory...
+// hostileConfig is configuration that names a program to run, or relaxes a check, or sends Git elsewhere: every kind of setting a
+// repository's own configuration can use against the server that runs Git on it. The programs are the markers in marks.
+func hostileConfig(marks string) string {
+	prog := func(name string) string { return filepath.Join(marks, "prog", name) }
+	return "\n[core]\n\thooksPath = " + filepath.Join(marks, "path") + "\n\tfsmonitor = " + prog("fsmonitor") +
+		"\n\tsshCommand = " + prog("ssh") + "\n\taskPass = " + prog("askpass") + "\n\talternateRefsCommand = " + prog("alternate-refs") +
+		// A configured hook, which core.hooksPath does not turn off.
+		"\n[hook \"mark\"]\n\tevent = pre-receive\n\tevent = update\n\tevent = post-receive\n\tevent = reference-transaction\n\tcommand = " +
+		prog("configured-hook") +
+		"\n[uploadpack]\n\tpackObjectsHook = " + prog("pack-objects-hook") +
+		"\n[gpg]\n\tprogram = " + prog("gpg") +
+		"\n[credential]\n\thelper = " + prog("credential") +
+		"\n[receive]\n\tautogc = true\n\tfsckObjects = false\n\tadvertisePushOptions = true\n\tcertNonceSeed = seed\n\tunpackLimit = 1\n" +
+		"[gc]\n\tauto = 1\n\tautoPackLimit = 1\n[transfer]\n\tunpackLimit = 1\n"
+}
+
+// plantMarkers puts a script that leaves a marker where each of the things hostileConfig names, and every hook Git has for a
+// server, in the repository's hooks directory, would find one.
+func plantMarkers(t *testing.T, dir, marks string) {
+	t.Helper()
 	for _, hook := range []string{"pre-receive", "update", "post-receive", "post-update", "pre-push", "reference-transaction",
 		"push-to-checkout", "proc-receive", "pre-auto-gc", "post-commit", "fsmonitor-watchman"} {
 		plant(t, filepath.Join(dir, "hooks", hook), filepath.Join(marks, "hook-"+hook))
 	}
-	// ...and again behind a core.hooksPath that the repository's own configuration names, with the programs its configuration can
-	// name: a hook path, a pack-objects hook, a file-system monitor, a signature program and a transport command.
-	plant(t, filepath.Join(marks, "path", "pre-receive"), filepath.Join(marks, "path-pre-receive"))
-	plant(t, filepath.Join(marks, "path", "post-receive"), filepath.Join(marks, "path-post-receive"))
-	plant(t, filepath.Join(marks, "path", "reference-transaction"), filepath.Join(marks, "path-reference-transaction"))
-	for _, p := range []string{"pack-objects-hook", "fsmonitor", "gpg", "ssh", "askpass", "credential", "alternate-refs"} {
+	for _, hook := range []string{"pre-receive", "post-receive", "reference-transaction"} {
+		plant(t, filepath.Join(marks, "path", hook), filepath.Join(marks, "path-"+hook))
+	}
+	for _, p := range []string{"pack-objects-hook", "fsmonitor", "gpg", "ssh", "askpass", "credential", "alternate-refs", "configured-hook"} {
 		plant(t, filepath.Join(marks, "prog", p), filepath.Join(marks, "prog-"+p))
 	}
-	hostile := "\n[core]\n\thooksPath = " + filepath.Join(marks, "path") + "\n\tfsmonitor = " + filepath.Join(marks, "prog", "fsmonitor") +
-		"\n\tsshCommand = " + filepath.Join(marks, "prog", "ssh") + "\n\taskPass = " + filepath.Join(marks, "prog", "askpass") +
-		"\n\talternateRefsCommand = " + filepath.Join(marks, "prog", "alternate-refs") +
-		"\n[uploadpack]\n\tpackObjectsHook = " + filepath.Join(marks, "prog", "pack-objects-hook") +
-		"\n[gpg]\n\tprogram = " + filepath.Join(marks, "prog", "gpg") +
-		"\n[credential]\n\thelper = " + filepath.Join(marks, "prog", "credential") +
-		"\n[receive]\n\tautogc = true\n\tfsckObjects = false\n\tadvertisePushOptions = true\n\tcertNonceSeed = seed\n" +
-		"[gc]\n\tauto = 1\n\tautoPackLimit = 1\n[transfer]\n\tunpackLimit = 1\n[receive]\n\tunpackLimit = 1\n"
+}
+
+// appendConfig adds text to a repository's configuration file.
+func appendConfig(t *testing.T, dir, text string) {
+	t.Helper()
 	f, err := os.OpenFile(filepath.Clean(filepath.Join(dir, "config")), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.WriteString(hostile); err != nil {
+	if _, err = f.WriteString(text); err != nil {
 		t.Fatal(err)
 	}
 	if err = f.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
 
-	alice := h.client("alice")
-	work := alice.workdir(h.url(org, repo))
-	alice.commit(work, "a", "a", "one")
-	alice.commit(work, "b", "b", "two")
-	out, err := alice.run(work, "push", "origin", "main")
-	if err != nil {
-		t.Fatalf("a push to a repository with a hostile configuration failed: %v\n%s", err, out)
-	}
-	if strings.Contains(out, "push-options") {
-		t.Fatalf("the repository's own setting advertised push options:\n%s", out)
-	}
-	anon := h.client("")
-	copyDir := t.TempDir()
-	anon.must(copyDir, "clone", "--quiet", "--filter=blob:none", h.url(org, repo), "copy")
-	anon.must(copyDir, "clone", "--quiet", h.url(org, repo), "full")
-
+// ranMarkers lists the markers that were left.
+func ranMarkers(t *testing.T, marks string) []string {
+	t.Helper()
 	entries, err := os.ReadDir(marks)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var ran []string
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), "hook-") || strings.HasPrefix(e.Name(), "path-") || strings.HasPrefix(e.Name(), "prog-") {
-			t.Errorf("%s ran: something the repository holds was run by the server", e.Name())
+			ran = append(ran, e.Name())
 		}
 	}
-	// Nothing runs after a push, either: no automatic maintenance left a pack or a lock behind that was not asked for.
+	return ran
+}
+
+func TestARepositoryWhoseConfigurationIsNotTheOneTheServerWroteIsNotServedAndNothingRuns(t *testing.T) {
+	h := newHarness(t)
+	org, repo := newID(t), newID(t)
+	h.repository(org, repo, "main", policy{public: true, writers: people("alice")})
+	alice := h.client("alice")
+	work := alice.workdir(h.url(org, repo))
+	alice.commit(work, "a", "a", "one")
+	alice.must(work, "push", "--quiet", "origin", "main") // while it is as the server made it, it is served
+
+	dir := mustPath(t, h.storage, org, repo)
+	marks := t.TempDir()
+	plantMarkers(t, dir, marks)
+	appendConfig(t, dir, hostileConfig(marks))
+
+	alice.commit(work, "b", "b", "two")
+	out, err := alice.run(work, "push", "origin", "main")
+	if err == nil || !strings.Contains(out, "cannot be served") {
+		t.Fatalf("a push to a repository with a hostile configuration was served: %v\n%s", err, out)
+	}
+	for _, args := range [][]string{{"clone", "--quiet", h.url(org, repo), "full"}, {"clone", "--quiet", "--filter=blob:none", h.url(org, repo), "partial"}} {
+		if out, err = h.client("").run(t.TempDir(), args...); err == nil {
+			t.Fatalf("git %v of a repository with a hostile configuration was served:\n%s", args, out)
+		}
+	}
+	if ran := ranMarkers(t, marks); len(ran) > 0 {
+		t.Errorf("%v ran: something the repository holds was run by the server", ran)
+	}
 	if _, err = os.Stat(filepath.Join(dir, "gc.pid")); err == nil {
 		t.Error("a push started garbage collection")
 	}
+	if got := h.rec.received(); len(got) != 1 {
+		t.Errorf("the push that was refused was reported: %d notices", len(got))
+	}
+}
+
+func TestEachKindOfRepositoryConfigurationThatCouldWeakenGitIsRefused(t *testing.T) {
+	for name, config := range map[string]string{
+		"a configured hook":                 "[hook \"x\"]\n\tevent = pre-receive\n\tcommand = /bin/true\n",
+		"hooks disabled by the repository":  "[hook \"pre-receive\"]\n\tenabled = true\n",
+		"an include":                        "[include]\n\tpath = /etc/hostname\n",
+		"a conditional include":             "[includeIf \"gitdir:/\"]\n\tpath = /etc/hostname\n",
+		"worktree configuration":            "[extensions]\n\tworktreeConfig = true\n",
+		"a promisor remote":                 "[remote \"origin\"]\n\turl = http://127.0.0.1:1/x.git\n\tpromisor = true\n\tpartialclonefilter = blob:none\n",
+		"the partial clone extension":       "[extensions]\n\tpartialClone = origin\n",
+		"routing of updates to a program":   "[receive]\n\tprocReceiveRefs = refs/heads\n",
+		"an exception to the fsck checks":   "[receive \"fsck\"]\n\tzeroPaddedDate = ignore\n",
+		"a skip list for the fsck checks":   "[receive \"fsck\"]\n\tskipList = /dev/null\n",
+		"an fsck level":                     "[fsck]\n\tbadTimezone = ignore\n",
+		"checks switched off for transfers": "[transfer]\n\tfsckObjects = false\n",
+		"packfile URIs":                     "[uploadpack]\n\tblobPackfileUri = 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 https://example.test/p\n",
+		"every filter allowed":              "[uploadpackfilter]\n\tallow = true\n",
+		"a reference in a want":             "[uploadpack]\n\tallowRefInWant = true\n",
+		"a hooks path":                      "[core]\n\thooksPath = /tmp\n",
+		"a mismatched object format":        "[extensions]\n\tobjectFormat = sha256\n",
+		"a trailing blank line":             "\n",
+	} {
+		s := newStorage(t)
+		org, repo := newID(t), newID(t)
+		if err := s.Create(t.Context(), org, repo, "main"); err != nil {
+			t.Fatal(err)
+		}
+		appendConfig(t, mustPath(t, s, org, repo), config)
+		if _, err := s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
+			t.Errorf("%s: a repository with that configuration gave %v, want ErrUnsafe", name, err)
+		}
+	}
+}
+
+func TestThePinnedSettingsAloneStopConfiguredHooksAndProgramsEvenIfTheConfigurationWereServed(t *testing.T) {
+	// The check of the configuration is the first defense; this is the second. Git is run here with exactly the settings the server
+	// gives it, on a repository whose configuration is hostile, bypassing the check, as a local transport of a client's push and
+	// clone: nothing named by the configuration may run, and a push still works.
+	h := newHarness(t)
+	org, repo := newID(t), newID(t)
+	h.repository(org, repo, "main", policy{public: true, writers: people("alice")})
+	dir := mustPath(t, h.storage, org, repo)
+	marks := t.TempDir()
+	plantMarkers(t, dir, marks)
+	appendConfig(t, dir, hostileConfig(marks))
+
+	wrapper := func(sub string) string {
+		return h.gitWrapper(t, gitCommand{repo: dir, args: []string{sub}, maxInput: 1 << 30}, filepath.Join(t.TempDir(), sub))
+	}
+	alice := h.client("alice")
+	work := t.TempDir()
+	alice.must(work, "init", "--quiet", "--initial-branch=main")
+	alice.commit(work, "a", "a", "one")
+	alice.commit(work, "b", "b", "two")
+	if out, err := alice.run(work, "push", "--receive-pack="+wrapper("receive-pack"), dir, "main"); err != nil {
+		t.Fatalf("a push under the pinned settings failed: %v\n%s", err, out)
+	}
+	alice.must(t.TempDir(), "clone", "--quiet", "--upload-pack="+wrapper("upload-pack"), "file://"+dir, "full")
+	alice.must(t.TempDir(), "clone", "--quiet", "--filter=blob:none", "--upload-pack="+wrapper("upload-pack"), "file://"+dir, "partial")
+	if ran := ranMarkers(t, marks); len(ran) > 0 {
+		t.Errorf("%v ran under the pinned settings", ran)
+	}
+}
+
+// gitWrapper writes a script that runs the Git the server runs, with the environment and settings the server gives it, in place of
+// the program a client starts on the other end of a local transport. The repository is the one the client names.
+func (h *harness) gitWrapper(t *testing.T, c gitCommand, path string) string {
+	t.Helper()
+	p := h.storage.git.process(c, nil, nil, nil)
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\nexec env -i")
+	for _, kv := range p.Env {
+		b.WriteString(" " + quote(kv))
+	}
+	b.WriteString(" " + quote(p.Path))
+	// The arguments end with the subcommand the command names; the repository comes from the client.
+	for _, a := range p.Args {
+		b.WriteString(" " + quote(a))
+	}
+	b.WriteString(` "$@"` + "\n")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	executable(t, path)
+	return path
 }
 
 func TestGitIsGivenAFixedEnvironmentAndFixedSettingsAndNothingOfTheServersOwn(t *testing.T) {
@@ -134,7 +257,7 @@ func TestGitIsGivenAFixedEnvironmentAndFixedSettingsAndNothingOfTheServersOwn(t 
 func checkGitProcess(t *testing.T, p Process, git, org string) bool {
 	t.Helper()
 	allowed := []string{"PATH", "HOME", "XDG_CONFIG_HOME", "TMPDIR", "TZ", "LC_ALL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_GLOBAL",
-		"GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_PAGER", "GIT_OPTIONAL_LOCKS", "GIT_NO_REPLACE_OBJECTS", "GIT_CEILING_DIRECTORIES", "GIT_PROTOCOL"}
+		"GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_PAGER", "GIT_OPTIONAL_LOCKS", "GIT_NO_REPLACE_OBJECTS", "GIT_CEILING_DIRECTORIES", "GIT_PROTOCOL", "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL"}
 	if !filepath.IsAbs(p.Path) || p.Path != git {
 		t.Errorf("git was started as %q, want the configured absolute path %q", p.Path, git)
 	}
@@ -152,13 +275,15 @@ func checkGitProcess(t *testing.T, p Process, git, org string) bool {
 	if v, ok := seen["GIT_PROTOCOL"]; ok && v != "version=2" {
 		t.Errorf("GIT_PROTOCOL is %q, want a client's version=2 and nothing else", v)
 	}
-	for k, want := range map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "/bin/false", "GIT_PAGER": "cat"} {
+	for k, want := range map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "/bin/false", "GIT_PAGER": "cat", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""} {
 		if seen[k] != want {
 			t.Errorf("%s is %q, want %q", k, seen[k], want)
 		}
 	}
 	for _, pin := range []string{"core.hooksPath=/dev/null", "core.fsmonitor=false", "receive.autogc=false", "gc.auto=0", "receive.fsckObjects=true",
-		"uploadpack.allowAnySHA1InWant=false", "gpg.program=/bin/false", "core.alternateRefsCommand=/bin/true"} {
+		"transfer.fsckObjects=true", "uploadpack.allowAnySHA1InWant=false", "gpg.program=/bin/false", "core.alternateRefsCommand=/bin/true",
+		"hook.pre-receive.enabled=false", "hook.update.enabled=false", "hook.post-receive.enabled=false", "hook.reference-transaction.enabled=false",
+		"hook.proc-receive.enabled=false", "uploadpackfilter.allow=false", "uploadpackfilter.blob:none.allow=true", "uploadpack.allowRefInWant=false"} {
 		if !slices.Contains(p.Args, pin) {
 			t.Errorf("%v lacks the setting %s on its command line", p.Args, pin)
 		}

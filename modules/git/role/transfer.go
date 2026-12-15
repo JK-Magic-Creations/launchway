@@ -107,7 +107,8 @@ func tooLargeMessage(req request, limit int64) string {
 }
 
 // transfer runs Git for an allowed request and streams the answer.
-func (s *Server) transfer(w *respWriter, r *http.Request, c *call, path, protocol string, limit int64) {
+func (s *Server) transfer(w *respWriter, r *http.Request, c *call, l *lease, protocol string, limit int64) {
+	path := l.path
 	req := c.req
 	timeout := s.limits.MaxDuration
 	if req.advertise {
