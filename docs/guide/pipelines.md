@@ -60,12 +60,12 @@ sequenceDiagram
        branches: [main]
    steps:
      test:
-       image: registry.example/tools/go@sha256:0123abcd
+       image: registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
        run: |
          go test ./...
      package:
        needs: test
-       image: registry.example/tools/go@sha256:0123abcd
+       image: registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
        run: |
          mkdir -p out
          go build -o out/app ./cmd/app

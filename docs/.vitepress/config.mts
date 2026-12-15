@@ -38,6 +38,7 @@ const referenceItems = [
   { text: "Operator access reference", link: '/reference/operator-access' },
   { text: "People and Organizations reference", link: '/reference/people-and-organizations' },
   { text: "Expressions reference", link: '/reference/expressions' },
+  { text: "Pipeline file reference", link: '/reference/pipeline-file' },
   { text: "Feature ledger", collapsed: true, items: [
     { text: "Feature ledger: all areas", link: '/reference/feature-ledger' },
     { text: "Pipeline definition", link: '/reference/features/pipeline-definition' },

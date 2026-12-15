@@ -1,7 +1,8 @@
 ---
 title: "Pipeline definition"
 level: architecture
-status: next
+status: in-development
+branch: pipedef1
 question: "What does a pipeline file contain, key by key, and what does the planner refuse?"
 ---
 
@@ -9,7 +10,7 @@ question: "What does a pipeline file contain, key by key, and what does the plan
 
 **Question.** What does a pipeline file contain, key by key, and what does the planner refuse?
 
-Nothing on this page is built. It is the specification that the parser and the planner are written against. Every invariant on it is planned, and a key in a code span is the planned spelling of a key of the file format, not an identifier that exists in the repository.
+The first slice of the parser is built in `modules/pipelines/definition`: the file locations, the closed key lists of the top level, `on`, `checkout`, `defaults`, a step, `when`, a secret reference and an artifact, the limits, the problem codes, the normalized model and the generated JSON Schema. [The file reference](../../reference/pipeline-file.md) lists each supported key. A key of this page that the reference does not list as supported is recognised and refused with the code `not_yet_supported`. The rest of the page is the specification that the planner and the later slices are written against, and a key in a code span there is the planned spelling of a key of the file format.
 
 **Up:** [Pipelines](index.md)  
 **Down:** [Pipeline execution](execution.md) · [Delivery](delivery.md) · [Shared library](../library/index.md) · [Expressions](../expressions.md)
@@ -24,12 +25,12 @@ In scope: files and identity, top-level keys, steps, order and conditions, matri
 
 | Id | Property | Will be held by | Test that must fail it | Status |
 |---|---|---|---|---|
-| PIPE-20 | The parser refuses an unknown key, a duplicate key, a tab indentation and an anchor or alias, and names the file, line, column and key path of each problem. | A closed key list per object. | One case per refusal, each asserting the position. | Planned |
-| PIPE-21 | The published schema and the parser accept the same keys. | The schema is generated from the parser's key lists. | A test fails when a key is in one and not the other. | Planned |
-| PIPE-22 | Every expression field takes CEL. No second expression language and no `${{ }}` substitution exist. | The parser has one expression type. | A field with another syntax is refused. | Planned |
-| PIPE-23 | `needs` forms an acyclic graph. A cycle is refused once, naming the loop in order. | Graph check at parse. | A three-step loop is refused with its path. | Planned |
+| PIPE-20 | The parser refuses an unknown key, a duplicate key, a tab indentation and an anchor or alias, and names the file, line, column and key path of each problem. | A closed key list per object (`modules/pipelines/definition/keys.go`, `object` in `parse.go`). | `TestKeysAreClosed` and `TestTheFileIsRead` assert the position of each refusal from a marker in the source. | Built |
+| PIPE-21 | The published schema and the parser accept the same keys. | The schema is generated from the parser's key lists (`Schema` in `schema.go`). | `TestTheKeyTablesAreTheKeysTheParserReads` and `TestTheSchemaListsTheKeysOfTheParser`. | Built |
+| PIPE-22 | Every expression field takes CEL. No second expression language and no `${{ }}` substitution exist. | The parser has one expression type, checked by `kernel/expression` (`parseIf` in `steps.go`). | A field with another syntax is refused: `TestConditionsAreChecked`. Built for `when.if`, the one expression field of the first slice. | Partly built |
+| PIPE-23 | `needs` forms an acyclic graph. A cycle is refused once, naming the loop in order. | Graph check at parse (`checkCycles` in `graph.go`). | `TestNeedsAreChecked` refuses a three-step loop with its path. | Built |
 | PIPE-24 | A reference to a library or template names an exact tag or a full commit. A branch, a range or a floating name is refused. | Reference parser. | `uses: lib/build@main` is refused. | Planned |
-| PIPE-25 | A secret key takes a reference only. A literal value where a reference is expected is refused. | The reference type has no value field. | A step with a literal secret is refused. | Planned |
+| PIPE-25 | A secret key takes a reference only. A literal value where a reference is expected is refused. | The reference type has no value field (`SecretRef`), and a value that has the shape of a credential is refused wherever text is read (`secrets.go`). | `TestSecretsAreReferences` and `TestInlineSecretsAreRefused`. | Built |
 | PIPE-26 | The clone step is present unless the author writes `checkout: false` or defines a step named `checkout`. Removing it changes nothing else in the plan. | The planner inserts the step from the native library. | Plans with and without the key differ only by that step. | Planned |
 | PIPE-27 | A step whose `run` text is longer than the visible threshold gets a warning, never a refusal. | Lint, not parse. | A long script plans and shows one warning. | Planned |
 | PIPE-28 | Values are placed only by the closed list of value forms; the commands text is never rewritten. | Value forms are typed objects, not string templates. | See PIPE-7 on [Pipelines](index.md#invariants). | Planned |
@@ -39,8 +40,8 @@ In scope: files and identity, top-level keys, steps, order and conditions, matri
 
 | Component | Planned path | Responsibility |
 |---|---|---|
-| Parser | `modules/pipelines/definition` | YAML to a typed model with positions; closed key lists. |
-| Schema | generated from the parser | The editor's schema, published by the server and checked against the parser. |
+| Parser | `modules/pipelines/definition` (built) | YAML to a typed model with positions; closed key lists. |
+| Schema | `Schema` in `modules/pipelines/definition` (built) | The editor's schema, generated from the parser's key lists and checked against the parser. Publishing it from the server is planned. |
 | Planner | `modules/pipelines/plan` | Templates, matrices, conditions, inputs, limits; the step graph. |
 | Linter | `modules/pipelines/lint` | Warnings that never block. |
 | Offline tools | `cmd/launchway validate`, `cmd/launchway run` | The same parser and planner with libraries from directories. |
@@ -99,9 +100,15 @@ flowchart LR
 
 The original key `runner` becomes `station`; nothing else is renamed.
 
+The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. A file in `.launchway/pipelines/` that writes no `pipeline` takes its file name; the default file must write one, because it has no file name to take it from.
+
 ### Steps
 
-A plain step is an image plus commands. Every other key is optional.
+A plain step is an image plus commands. Every other key is optional. `steps` is a mapping of step name to step, in the order written: the name is how `needs` refers to a step, and it is the first segment of the key path in every problem (`steps.build.image`). A name is lower-case letters, digits, hyphens and underscores, at most 63 characters; `gate` is reserved for the step the server adds.
+
+The parser reads `image`, `run`, `description`, `needs`, `when` (with `if` only), `timeout`, `env`, `secrets` and `artifacts` (with `name` and `paths`). A step takes no other key yet.
+
+An image reference names its registry and carries a tag or a digest: `registry.example/team/tool:1.2` or `registry.example/team/tool@sha256:...`. A short name such as `alpine:3.22` is refused, because it silently means a public registry, and a name with neither tag nor digest is refused, because it silently means the tag `latest`. A tag is pinned to a digest when the step starts (STN-7); a digest is already pinned. Whether the registry is one the Organization connected is checked by the planner, which has the connections; the model carries the registry host for it.
 
 | Key | Meaning | Default |
 |---|---|---|
@@ -204,9 +211,11 @@ A step with `uses` expands into a template's steps or a custom step at planning;
 
 Validation runs on save in the editor, on every commit read, and offline in `launchway validate`. Problems carry file, library, line, column, key path and a code, sorted by line. Warnings never block: cache keys without a lock file, a cache of build output, a fallback without an age, a credential path in a cache, a service started for several steps, live traffic before verification, an output name no step writes, a long inline script. The editor gets the published schema and a preview of the step graph.
 
+The parser of the first slice reports every problem in a file, not the first. A problem has a severity, a code, the file, the line and column from 1, the key path, a message, and a suggestion where one is cheap to know: the nearest key for a misspelt one, the step a `needs` meant, the sentence to write instead of another tool's key, the full address for a short image name. `Problems.Format` prints each problem with its line and a mark under the place. The three warnings built are a floating tag (`image_floating_tag`), another tool's substitution syntax in a value (`no_substitution`), and a literal value for a variable named like a credential (`secret_name_literal`). A value that has the shape of a credential is an error (`inline_secret`) and the message never repeats it.
+
 ### Expressions
 
-CEL is the one language (PIPE-22), checked when saved and metered when run by [the expression language](../expressions.md). Each field that takes an expression declares a surface with the values it may read: the trigger and inputs for conditions, `me` and the form for inputs, the event body and headers for event sources, the finished Flight for result triggers, and the change for change-risk rules. The original's second language is retired; saved expressions of the original are translated to CEL on import.
+CEL is the one language (PIPE-22), checked when saved and metered when run by [the expression language](../expressions.md). The surface of a step condition, `pipeline step condition`, is declared in `modules/pipelines/definition/condition.go`. It has one value, `flight`, a map of text with the keys `branch`, `commit`, `event`, `ref`, `short_commit` and `tag`; a key that does not apply is empty text. A condition is at most 1,024 bytes with a check cost of at most 100,000 steps, and is saved with the version of the language it was checked under. A misspelt key of `flight` is refused with the nearest key when the file is read, because a map of text cannot tell the language a key is missing. Each field that takes an expression declares a surface with the values it may read: the trigger and inputs for conditions, `me` and the form for inputs, the event body and headers for event sources, the finished Flight for result triggers, and the change for change-risk rules. The original's second language is retired; saved expressions of the original are translated to CEL on import.
 
 ### Import from other systems
 
@@ -228,29 +237,45 @@ The definition body is stored in `pipelines.definitions` by hash. The library ve
 
 ## Failure modes
 
-| Situation | What happens | Planned code |
-|---|---|---|
-| Unknown or duplicate key | Refused with its position. | `unknown_key`, `duplicate_key` |
-| Cycle in `needs` | Refused once, at the first step of the loop. | `needs_cycle` |
-| Library not listed, or version not exact | Refused. | `library_unknown`, `version_not_exact` |
-| Wrong type for a template input | Refused at planning. | `input_type` |
-| Limit exceeded | Refused, naming the limit. | `limit_exceeded` |
+| Situation | What happens | Code | Status |
+|---|---|---|---|
+| Unknown or duplicate key | Refused with its position. | `unknown_key`, `duplicate_key` | Built |
+| A key that is recognised and not supported yet | Refused with what is missing. | `not_yet_supported` | Built |
+| Tab indentation, a second document, text that is not YAML | Refused with the line and column. | `syntax` | Built |
+| An anchor, an alias, a merge key or a tag | Refused where it stands. | `anchor`, `syntax` | Built |
+| Cycle in `needs` | Refused once, at the first step of the loop, naming the loop. | `needs_cycle` | Built |
+| `needs` names no step, itself, or a step twice | Refused at the entry. | `needs_unknown`, `needs_self`, `needs_duplicate` | Built |
+| An image with no registry, tag or digest | Refused with the address to write. | `image_invalid` | Built |
+| A value with the shape of a credential, or a secret written as a value | Refused; the message does not repeat the value. | `inline_secret` | Built |
+| A condition that does not check | Refused with its place inside the text. | `expression_invalid` | Built |
+| Limit exceeded | Refused, naming the limit. | `limit_exceeded` | Built |
+| Library not listed, or version not exact | Refused. | `library_unknown`, `version_not_exact` | Planned |
+| Wrong type for a template input | Refused at planning. | `input_type` | Planned |
 
 ## Limits
 
-Each is a visible setting; the defaults are the original's.
+Each is a visible setting; the defaults are the original's. A built limit is a field of `Limits` in `modules/pipelines/definition/limits.go`, set from the Organization's settings by the module that calls the parser, and a refusal names it in `Problem.Limit`.
 
-| Limit | Planned default |
-|---|---|
-| File size | 256 KiB |
-| YAML depth, nodes | 32, 20,000 |
-| Inputs | 50; value 4 KiB; list 100 items |
-| Options kept for a choice | 5,000 |
-| Matrix keys, values per key, combinations before exclusion | 5, 500, 2,000 |
-| Libraries per file | 10 |
-| Template parameters | 50 |
-| Artifacts, fetches, caches per step | 10, 20, 10 |
-| Globs per list | 20 to 100 by kind |
+| Limit | Default | Setting | Status |
+|---|---|---|---|
+| File size | 256 KiB | `FileBytes` | Built |
+| YAML depth, nodes | 32, 20,000 | `YAMLDepth`, `YAMLNodes` | Built |
+| Steps written in a file | 500 | `Steps` | Built |
+| Longest chain of `needs` | 100 | `NeedsDepth` | Built |
+| Description of a step | 200 characters | `DescriptionRunes` | Built |
+| Variables of a step, defaults included; their bytes | 100; 64 KiB | `EnvVars`, `EnvBytes` | Built |
+| Secret references of a step; bytes of a store, key or field | 50; 512 | `Secrets`, `ReferenceBytes` | Built |
+| Artifacts per step | 10 | `Artifacts` | Built |
+| Patterns in a list; bytes of a pattern | 100; 256 | `Patterns`, `PatternBytes` | Built |
+| Bytes of an image reference | 512 | `ImageBytes` | Built |
+| Timeout of a step: least, default, most | 1 second, 1 hour, 24 hours | `MinTimeout`, `DefaultTimeout`, `MaxTimeout` | Built |
+| Text of the definition once defaults are applied to every step | 4 MiB | `NormalizedBytes` | Built |
+| Inputs | 50; value 4 KiB; list 100 items | | Planned |
+| Options kept for a choice | 5,000 | | Planned |
+| Matrix keys, values per key, combinations before exclusion | 5, 500, 2,000 | | Planned |
+| Libraries per file | 10 | | Planned |
+| Template parameters | 50 | | Planned |
+| Fetches, caches per step | 20, 10 | | Planned |
 
 ## Trade-offs
 
@@ -259,11 +284,26 @@ Each is a visible setting; the defaults are the original's.
 | Closed key lists, no anchors. | Free YAML with anchors and merges. | A reviewer reads the file as it runs; anchors hide what a step takes. | Repetition moves to `defaults` and templates. |
 | Value forms, no text substitution. | `${{ }}` substitution into commands. | Substitution into a shell is the main injection path in CI. | A few authors must read values from variables instead of inline text. |
 | Clone as an ordinary step. | Two product modes, one that clones and one that does not. | One model; the author decides by leaving the step out. | The planner inserts a step the author did not write, shown in the plan. |
+| A key that is not supported yet is refused by name. | Ignoring it, or accepting it and running without it. | A file that ran without its `retry` or its `when` would pass checks it was written to enforce. | A file cannot use a planned key before the slice that runs it ships. |
+| An image names its registry and a tag or a digest. | The short names of a public registry, and an implicit `latest`. | A short name runs code nobody connected or scanned (decision 3), and a missing tag is a moving target the reader cannot see. | An author writes the registry on every image, or sets `defaults.image` once. |
+| `true` and `false` only; a number is text as written; an empty value is the empty text. | The readings of older YAML (`yes`, `no`, `on`, `off`, `1.10` as a number). | `GO_VERSION: 1.10` must stay `1.10`, and a country code `no` must not become false. | An author who wrote `yes` is told to write `true`. |
 
 ## Verification
 
-Not built. The parser is to be held by table tests per key, a fuzz test, the schema drift test (PIPE-21), and limit tests one over each bound.
+The parser is held by tests in `modules/pipelines/definition`, none of which needs PostgreSQL:
+
+| Test | Holds |
+|---|---|
+| `TestTheFileIsRead`, `TestKeysAreClosed`, `TestValuesAreChecked` | One case per refusal, each asserting the code, the key path and the line and column. |
+| `TestTheKeyTablesAreTheKeysTheParserReads`, `TestTheSchemaListsTheKeysOfTheParser` | PIPE-21: a key is in the tables, the parser and the schema together. |
+| `TestEveryLimitRefusesOneOverAndAcceptsTheBound`, `TestTheFileSizeLimit`, `TestFiveHundredStepsAreAccepted`, `TestTheNestingAndSizeOfTheFileAreBounded` | A file at each limit is accepted and one over is refused with the limit named. |
+| `TestNormalizedDefinitionsMatchTheirGoldenFiles`, `TestTheSameMeaningGivesTheSameBytes`, `TestRefusedFilesMatchTheirRenderedProblems` | Golden files for the normalized JSON, and for the printed problems of the files in `testdata/invalid`. |
+| `FuzzParse` | Any text gives a definition or problems, never both and never neither; every problem points inside the file. |
+
+The tests do not cover the planner, the Station or the server: nothing reads the definition yet.
 
 ## Known limits
 
 Templates that loop over Launch steps and the delivery keys of the [Delivery](delivery.md) page are specified there; package-manager-specific keys are left to library steps.
+
+The built parser does not check that an image's registry is one the Organization connected, that a secret store exists on a Station, or that a label or pool exists: it has the file and nothing else. It does not expand templates, plan matrices or place values, and it does not publish the schema from the server.

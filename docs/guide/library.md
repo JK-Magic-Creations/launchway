@@ -93,7 +93,7 @@ flowchart LR
      service:
        uses: acme/go-service
        with:
-         image: registry.example/tools/go@sha256:0123abcd
+         image: registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
          race: true
    ```
 
