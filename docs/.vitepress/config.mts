@@ -316,6 +316,7 @@ export default defineConfig({
           { text: "Operator access", collapsed: true, items: [
             { text: "Operator access", link: '/architecture/access/' },
             { text: "People and Organization operations", link: '/architecture/access/people' },
+            { text: "Stations: identity and claims", link: '/architecture/access/stations' },
           ] },
           { text: "API framework", collapsed: true, items: [
             { text: "API framework", link: '/architecture/api/' },

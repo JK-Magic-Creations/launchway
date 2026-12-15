@@ -9,7 +9,7 @@ question: "How does a Station claim a step, run it, and send back logs, files an
 
 **Question.** How does a Station claim a step, run it, and send back logs, files and results without exposing a secret?
 
-Almost nothing on this page is built. It is the specification that the Station and the Stations module are written against. The identity of Stations and their claims are being built ([Stations: identity and claims](../access/stations.md)); STN-2 and STN-4 are marked Building and are stated exactly as proven there. Every other invariant is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+Almost nothing on this page is built. It is the specification that the Station and the Stations module are written against. The identity of Stations and their claims are being built ([Stations: identity and claims](../access/stations.md)); STN-2 and STN-4 are marked Building and are stated exactly as proven there (as STN-34 and STN-35). Every other invariant is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
 
 **Up:** [Pipelines](index.md) · [Stations](../../concepts/next/stations.md)  
 **Down:** [Stations: identity and claims](../access/stations.md) · [Leases and fencing](../jobs/leases-and-fencing.md) · [Streams](../api/streams.md) · [Blob storage](../blob/index.md)
@@ -30,7 +30,7 @@ In scope: the Station protocol, enrollment and identity, claiming, step executio
 | Id | Property | Will be held by | Test that must fail it | Status |
 |---|---|---|---|---|
 | STN-1 | A Station opens every connection. The server never connects to a Station. | The protocol has only Station-initiated requests and one Station-initiated stream. | A server with no route to the Station still serves it. | Planned |
-| STN-2 | Every Station request is signed with the Station's enrolled key over a server nonce and accepted once. A revoked Station's next request is refused on every server. | Station principal in `kernel/access`; revocation read per request. | Replay a signed request; revoke and call from another server. | Building |
+| STN-2 | Every Station request is signed with the Station's enrolled key over the request itself (method, path, query, body digest, idempotency key) and accepted once by a server. A revoked Station's next request is refused on every server. | Station principal in `kernel/access`; revocation read per request. | Replay a signed request; revoke and call from another server. | Building |
 | STN-3 | A Station is offered only steps of classes (pool and labels) it advertised and its accept rules allow, and it checks the accept rules again before it clones, resolves a secret or starts a container. | Class match on claim; accept rules on the Station. | A step outside the rules is refused before any side effect. | Planned |
 | STN-4 | A claim holds a lease renewed by the Station. After it expires another Station may claim the step, and every write of the old holder is refused by the fence. | The queue of station items in `kernel/access/stations`; PIPE-6. | Pause a Station past its lease; its finish is refused. | Building |
 | STN-5 | A secret value is resolved on the Station from a reference at the moment of use, and is never written to the server, a log, a ledger entry, an artifact, a cache key, an API answer or the database. | The reference type has no value field; the Station has no operation that sends a value. | Search every store and answer after a Flight that used a known value; it is absent. | Planned |

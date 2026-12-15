@@ -244,6 +244,10 @@
           "title": "People and Organization operations"
         },
         {
+          "slug": "architecture/access/stations",
+          "title": "Stations: identity and claims"
+        },
+        {
           "slug": "architecture/api/index",
           "title": "API framework"
         },
