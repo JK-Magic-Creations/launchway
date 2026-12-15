@@ -132,7 +132,7 @@ Cloning is an ordinary step, named `checkout`, inserted by the planner unless th
 | Large files | off; on fetches them |
 | Ref | the Flight's commit, detached |
 
-The original cloned in full only; shallow, sparse, submodule and large-file options are added. The credential is the run-only token for a hosted repository (STN-10) or a reference resolved on the Station for an outside host. It is passed to Git for that process only, scoped to the host, never written to the workspace's configuration, and removed from any error text.
+A clone is shallow by default, with full, sparse, submodule and large-file options. The credential is the run-only token for a hosted repository (STN-10) or a reference resolved on the Station for an outside host. It is passed to Git for that process only, scoped to the host, never written to the workspace's configuration, and removed from any error text.
 
 ### Workspace
 
@@ -170,7 +170,7 @@ A cache entry is keyed by the author's key, the image identity, the tool version
 | Masking | Every resolved value, in every outgoing byte (STN-6); short values are reported as not maskable. |
 | Cloud identity | A step may exchange a short-lived identity token of its attempt for cloud credentials, with no stored secret. |
 
-The original sent credential values from the server to the Station; the rebuild never does (STN-5).
+The server never sends credential values to a Station (STN-5).
 
 ### Isolation and egress
 
