@@ -72,4 +72,4 @@ It is not a mode that turns on "virtual machine deployments": each technique is 
 
 - [Machines and fleets](../../architecture/machines/index.md), [Images](../../architecture/machines/images.md), [Adopt and convert machines](../../architecture/machines/adopt.md), [Delivery](../../architecture/pipelines/delivery.md).
 - [Roll out an image to a fleet](../../guide/fleet-rollout.md).
-- [Feature ledger: Machines and images](../../reference/features/machines-and-images.md) and the [roadmap](../../roadmap.md).
+- The [roadmap](../../roadmap.md).

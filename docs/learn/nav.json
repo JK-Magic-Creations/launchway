@@ -549,14 +549,6 @@
           "title": "Feature ledger: Pipeline execution"
         },
         {
-          "slug": "reference/features/shared-library",
-          "title": "Feature ledger: Shared library"
-        },
-        {
-          "slug": "reference/features/extensions",
-          "title": "Feature ledger: Extensions"
-        },
-        {
           "slug": "reference/features/kernel-parts",
           "title": "Feature ledger: Kernel parts"
         },
@@ -569,16 +561,8 @@
           "title": "Feature ledger: Git hosting"
         },
         {
-          "slug": "reference/features/pull-requests-and-review",
-          "title": "Feature ledger: Pull requests and review"
-        },
-        {
           "slug": "reference/features/git-access-and-integration",
           "title": "Feature ledger: Git access and integration"
-        },
-        {
-          "slug": "reference/features/machines-and-images",
-          "title": "Feature ledger: Machines and images"
         },
         {
           "slug": "reference/features/devices",
