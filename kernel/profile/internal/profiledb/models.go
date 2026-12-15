@@ -3147,6 +3147,16 @@ type KernelStation struct {
 	RevokedAt pgtype.Timestamptz
 }
 
+// class=operational; about=the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again
+type KernelStationClaimAssertion struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=a name-based id of the Station, its key version and the id the Station gave the assertion, never the assertion
+	ID uuid.UUID
+	// class=operational; note=the end of the assertion plus the clock skew
+	ExpiresAt time.Time
+}
+
 // class=operational; about=the work queued for the Stations of an Organization and its claims
 type KernelStationItem struct {
 	// class=operational

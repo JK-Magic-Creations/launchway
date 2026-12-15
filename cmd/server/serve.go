@@ -465,7 +465,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp)
+	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue))
 	if err != nil {
 		return nil, err
 	}
@@ -475,12 +475,12 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
-func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts) (*access.Service, *orgs.Service, error) {
+func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber) (*access.Service, *orgs.Service, error) {
 	doc, err := servedContract(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, waiters: sp.waiters})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, waiters: sp.waiters, jobs: sweeps})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -504,6 +504,9 @@ func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, 
 	}
 	if err := svc.Register(jobs.RegistryOf(reg)); err != nil {
 		return fmt.Errorf("the blob part's jobs: %w", err)
+	}
+	if err := access.RegisterJobs(jobs.RegistryOf(reg), clk, 0); err != nil {
+		return fmt.Errorf("the identity part's jobs: %w", err)
 	}
 	if err := operate.SweepDeletions(reg, cell, every); err != nil {
 		return fmt.Errorf("the sweep of deleted Organizations: %w", err)

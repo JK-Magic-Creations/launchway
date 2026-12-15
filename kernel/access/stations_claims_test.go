@@ -454,3 +454,47 @@ func TestAnIdenticalHandBackOrRotationReplayedToAnotherServerHasNoSecondEffect(t
 		t.Errorf("the writes were recorded %d and %d times, want once each", kinds[stations.KindItemReleased], kinds[access.KindStationKeyRotated])
 	}
 }
+
+// The claim is the one request a replay would give something, so its assertion is remembered in the database: the same signed claim
+// sent to another server is refused there, though that server never saw it, and a claim signed anew is accepted. The Station's
+// items are taken once.
+func TestAClaimReplayedToAnotherServerIsRefused(t *testing.T) {
+	f := newAPIWorld(t, wall.Pool{})
+	other := f.w.server()
+	st := f.join(f.issue(f.owner, "acme", f.pool.ID, nil, 1).Code)
+	first, second := f.enqueue(f.pool.ID), f.enqueue(f.pool.ID)
+	req := f.request(st, "GET", claimsPath+"?wait=0&limit=1", nil)
+	token := tokenOf(req)
+	if r := f.serve(req); r.status != 200 || !strings.Contains(string(r.body), first.String()) {
+		t.Fatalf("the claim: %d %s", r.status, r.body)
+	}
+	expect(t, f.serveOn(other, f.signedWith(token, "GET", claimsPath+"?wait=0&limit=1", nil, "")), 401, "the same claim replayed to another server")
+	expect(t, f.serve(f.signedWith(token, "GET", claimsPath+"?wait=0&limit=1", nil, "")), 401, "the same claim replayed to the same server")
+	if r := f.serveOn(other, f.request(st, "GET", claimsPath+"?wait=0&limit=1", nil)); r.status != 200 || !strings.Contains(string(r.body), second.String()) {
+		t.Errorf("a claim signed anew on the other server: %d %s", r.status, r.body)
+	}
+	if state := f.s.item(t, f.scope, first); state.Fence != 1 || state.Attempts != 1 {
+		t.Errorf("the item claimed once is %+v after the replays", state)
+	}
+}
+
+// What the database remembers of claims is bounded: a claim removes a few of the Organization's claims that could no longer be
+// accepted before it remembers its own, and the sweep removes the rest.
+func TestTheClaimsRememberedAreRemovedByTheNextClaimAndBySweep(t *testing.T) {
+	f := newAPIWorld(t, wall.Pool{})
+	org := f.scope.Organization().ID()
+	st := f.join(f.issue(f.owner, "acme", f.pool.ID, nil, 1).Code)
+	for range 7 {
+		expect(t, f.as(st, "GET", claimsPath+"?wait=0", nil), 200, "a claim")
+	}
+	f.w.clk.Advance(10 * time.Minute)
+	expect(t, f.as(st, "GET", claimsPath+"?wait=0", nil), 200, "a claim after the others ended")
+	// The claim removed five of the seven that ended; the sweep finds the other two, and the new claim stays.
+	n, err := f.s.svc.PurgeClaimsForTest(t.Context(), org, f.w.clk.Now(), 100)
+	if err != nil || n != 2 {
+		t.Fatalf("the sweep removed %d claims (%v), want the two the claim left", n, err)
+	}
+	if n, err = f.s.svc.PurgeClaimsForTest(t.Context(), org, f.w.clk.Now().Add(time.Hour), 100); err != nil || n != 1 {
+		t.Errorf("%d claims were left (%v), want the last one", n, err)
+	}
+}

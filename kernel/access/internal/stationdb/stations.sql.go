@@ -245,6 +245,28 @@ func (q *Queries) ListStations(ctx context.Context, arg ListStationsParams) ([]L
 	return items, nil
 }
 
+const purgeClaimAssertions = `-- name: PurgeClaimAssertions :execrows
+DELETE FROM kernel.station_claim_assertions WHERE (org_id, id) IN (
+    SELECT a.org_id, a.id FROM kernel.station_claim_assertions a
+    WHERE a.org_id = $1 AND a.expires_at < $2::timestamptz ORDER BY a.expires_at LIMIT $3 FOR UPDATE SKIP LOCKED)
+`
+
+type PurgeClaimAssertionsParams struct {
+	OrgID uuid.UUID
+	Now   time.Time
+	Batch int32
+}
+
+// Removes a batch of the Organization's assertions that could not be accepted any more, oldest first, skipping a row another
+// transaction holds. A claim removes a few of them, and the sweep the rest.
+func (q *Queries) PurgeClaimAssertions(ctx context.Context, arg PurgeClaimAssertionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeClaimAssertions, arg.OrgID, arg.Now, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const readJoinCode = `-- name: ReadJoinCode :one
 SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at FROM kernel.station_join_codes
 WHERE org_id = $1 AND id = $2 FOR UPDATE
@@ -328,6 +350,28 @@ func (q *Queries) RotateStationKey(ctx context.Context, arg RotateStationKeyPara
 	var key_version int32
 	err := row.Scan(&key_version)
 	return key_version, err
+}
+
+const takeClaimAssertion = `-- name: TakeClaimAssertion :execrows
+INSERT INTO kernel.station_claim_assertions (org_id, id, expires_at)
+VALUES ($1, $2, $3::timestamptz)
+ON CONFLICT (org_id, id) DO NOTHING
+`
+
+type TakeClaimAssertionParams struct {
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+	ExpiresAt time.Time
+}
+
+// Remembers the assertion of a Station's claim until expires_at; no row is made when the assertion was remembered already, on this server or
+// another: the claim is a replay.
+func (q *Queries) TakeClaimAssertion(ctx context.Context, arg TakeClaimAssertionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, takeClaimAssertion, arg.OrgID, arg.ID, arg.ExpiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const useJoinCode = `-- name: UseJoinCode :execrows

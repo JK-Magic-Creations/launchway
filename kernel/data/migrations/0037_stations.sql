@@ -112,6 +112,28 @@ COMMENT ON COLUMN kernel.station_seen.org_id IS 'class=operational';
 COMMENT ON COLUMN kernel.station_seen.id IS 'class=operational; note=the id of the Station';
 COMMENT ON COLUMN kernel.station_seen.seen_at IS 'class=operational';
 
+-- The assertions of the claims of Stations that a server accepted, kept for the assertion's life and the clock skew after it, so that
+-- a claim sent again to another server is refused there: the claim is the one request a replay would give something (the items,
+-- with their fences), and every other write of a Station is fenced or idempotent. A row exists only for a claim. Its id is made
+-- from the Station, the version of its key and the id the Station gave the assertion (a name-based UUID), so no assertion is kept, and
+-- it names no row of another table: a Station that is gone leaves rows that expire and are removed.
+CREATE TABLE kernel.station_claim_assertions (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    expires_at timestamptz NOT NULL,
+    CONSTRAINT station_claim_assertions_pkey PRIMARY KEY (org_id, id)
+);
+
+-- The removal of expired assertions, oldest first.
+CREATE INDEX station_claim_assertions_org_id_expires_at_idx ON kernel.station_claim_assertions (org_id, expires_at);
+
+SELECT kernel.wall('kernel.station_claim_assertions');
+
+COMMENT ON TABLE kernel.station_claim_assertions IS 'class=operational; about=the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again';
+COMMENT ON COLUMN kernel.station_claim_assertions.org_id IS 'class=operational';
+COMMENT ON COLUMN kernel.station_claim_assertions.id IS 'class=operational; note=a name-based id of the Station, its key version and the id the Station gave the assertion, never the assertion';
+COMMENT ON COLUMN kernel.station_claim_assertions.expires_at IS 'class=operational; note=the end of the assertion plus the clock skew';
+
 -- A station item: work queued for a pool, claimed by one Station at a time. States: queued (claimable from due_at), leased (held by
 -- station_id under fence until lease_expires_at, and claimable again by another Station once due_at, which equals the lease's end,
 -- has passed), succeeded and failed (finished once, by the holder named in station_id; kept until the sweep removes them). attempts counts the claims, less the ones

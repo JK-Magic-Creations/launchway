@@ -84,7 +84,7 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 	pools := map[uuid.UUID]uuid.UUID{} // the pool seeded for each Organization
 	wall.Run(t, wall.Module[stationdb.Queries]{
 		Name:   "kernel",
-		Tables: []string{"station_pools", "station_join_codes", "stations"},
+		Tables: []string{"station_pools", "station_join_codes", "stations", "station_claim_assertions"},
 		New:    func(tx tenancy.Tx) *stationdb.Queries { return stationdb.New(tx) },
 		Calls:  stationCalls(),
 		Seed: func(ctx context.Context, q *stationdb.Queries, org uuid.UUID, tag string) error {
@@ -98,9 +98,13 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 			}); err != nil {
 				return err
 			}
-			return q.InsertStation(ctx, stationdb.InsertStationParams{
+			if err := q.InsertStation(ctx, stationdb.InsertStationParams{
 				OrgID: org, ID: uuid.New(), PoolID: pool, JoinCodeID: code, PublicKey: make([]byte, 32), Labels: []string{tag}, Now: wallStart,
-			})
+			}); err != nil {
+				return err
+			}
+			_, err := q.TakeClaimAssertion(ctx, stationdb.TakeClaimAssertionParams{OrgID: org, ID: uuid.New(), ExpiresAt: wallStart.Add(time.Hour)})
+			return err
 		},
 		Tune: func(_ string, params any) {
 			switch p := params.(type) {
@@ -112,6 +116,8 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 				p.PoolID, p.PublicKey, p.Labels = pools[p.OrgID], make([]byte, 32), []string{}
 			case *stationdb.RotateStationKeyParams:
 				p.PublicKey = make([]byte, 32)
+			case *stationdb.TakeClaimAssertionParams:
+				p.ExpiresAt = wallStart.Add(time.Hour)
 			case *stationdb.ListPoolsParams:
 				p.RowLimit = 100
 			case *stationdb.ListStationsParams:

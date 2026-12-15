@@ -8,6 +8,7 @@ func KernelBookkeeping() []Bookkeeping {
 		{Table: "kernel.jobs", Reason: "a job's own row: enqueued by the work that needs it, held by the run's lease check and deleted when the run ends; what the job changes is recorded by its handler"},
 		{Table: "kernel.idempotency_keys", Reason: "the stored answer of a request under an idempotency key, so a retry gets the same answer; the call itself is recorded"},
 		{Table: "kernel.station_items", Reason: "only a Station's claim of an item (with the expiry and the loss of claims it finds) and the renewal of its lease go unrecorded: each Station makes them all the time, thousands a second in a cell. Every other write records its entry in the queue's code, which a test pins: the queuing, the finish, the hand-back, the release of a revoked Station's items and the sweep of finished items"},
+		{Table: "kernel.station_claim_assertions", Reason: "the signed claims of Stations a server accepted, written when a Station is authenticated and removed by the sweep once they could no longer be accepted: a record that a request was seen, not a change; what a claim does is the queue's"},
 		{Table: "kernel.station_seen", Reason: "when a Station was last seen, written at most once a period by its requests: a note of liveness, not a change"},
 	}
 }

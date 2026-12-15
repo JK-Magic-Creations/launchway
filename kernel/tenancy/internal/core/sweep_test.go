@@ -164,7 +164,7 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 	want := []string{"fixture.widgets", "kernel.blob_candidates", "kernel.blob_growing", "kernel.blob_growing_parts", "kernel.blob_holds", "kernel.blob_objects", "kernel.blob_parts",
 		"kernel.blob_placements", "kernel.blob_quota_changes", "kernel.blob_quota_slices", "kernel.blob_quota_totals", "kernel.blob_refs",
 		"kernel.blob_sessions", "kernel.idempotency_keys", "kernel.invitations", "kernel.jobs", "kernel.members", "kernel.module_settings",
-		"kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles", "kernel.station_items", "kernel.station_join_codes",
+		"kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles", "kernel.station_claim_assertions", "kernel.station_items", "kernel.station_join_codes",
 		"kernel.station_pools", "kernel.station_seen", "kernel.stations"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {
 		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits, settings of modules, jobs, keys, profiles, members, invitations, idempotency keys, blob storage and Stations) and the module's, nothing else", names, want)

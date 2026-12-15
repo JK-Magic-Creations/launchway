@@ -109,6 +109,9 @@ type Config struct {
 	Stations StationLimits
 	Queue    *stations.Queue
 	Waiters  *stations.Waiters
+	// Jobs, when set, starts the Organization's schedule of the sweep of the claims a server remembers (SweepKind) when its first
+	// Station joins: the job queue implements it (jobs.Queue). Without it the claims of a Station are removed by its next claim only.
+	Jobs SweepSubscriber
 	// NoticeKinds are the kinds of the entries queued for an Organization's ledger that this part delivers (Notify): its own,
 	// which it adds itself, and those of the operators' part on Organizations.
 	NoticeKinds []entry.Spec
@@ -163,6 +166,7 @@ type Service struct {
 	replays       *replays
 	queue         *stations.Queue
 	waiters       *stations.Waiters
+	jobs          SweepSubscriber
 }
 
 // columns are the sealed columns of the identity part.
@@ -210,6 +214,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s.stationLimits = cfg.Stations.withDefaults()
 	s.joinTries, s.replays, s.queue, s.waiters = newAddressTries(), newReplays(s.stationLimits.ReplayMemory), cfg.Queue, cfg.Waiters
+	s.jobs = cfg.Jobs
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {
 			continue

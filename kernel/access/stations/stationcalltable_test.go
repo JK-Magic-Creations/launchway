@@ -14,7 +14,7 @@ import (
 // stationCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb.
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
-		Names: []string{"GetPool", "GetStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListStations", "ReadJoinCode", "RevokeStation", "RotateStationKey", "UseJoinCode", "VoidJoinCode"},
+		Names: []string{"GetPool", "GetStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListStations", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode"},
 		Calls: []call.Call[stationdb.Queries]{
 			{Name: "GetPool", Run: runGetPool},
 			{Name: "GetStation", Run: runGetStation},
@@ -23,9 +23,11 @@ func stationCalls() call.Table[stationdb.Queries] {
 			{Name: "InsertStation", Run: runInsertStation},
 			{Name: "ListPools", Run: runListPools},
 			{Name: "ListStations", Run: runListStations},
+			{Name: "PurgeClaimAssertions", Run: runPurgeClaimAssertions},
 			{Name: "ReadJoinCode", Run: runReadJoinCode},
 			{Name: "RevokeStation", Run: runRevokeStation},
 			{Name: "RotateStationKey", Run: runRotateStationKey},
+			{Name: "TakeClaimAssertion", Run: runTakeClaimAssertion},
 			{Name: "UseJoinCode", Run: runUseJoinCode},
 			{Name: "VoidJoinCode", Run: runVoidJoinCode},
 		},
@@ -340,6 +342,46 @@ func makestationdbVoidJoinCodeParams(v call.Values) stationdb.VoidJoinCodeParams
 }
 
 func collectstationdbVoidJoinCodeParams(dst *[]string, v stationdb.VoidJoinCodeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func runPurgeClaimAssertions(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbPurgeClaimAssertionsParams(v)
+	call.Tune(tune, "PurgeClaimAssertions", &a1)
+	collectstationdbPurgeClaimAssertionsParams(&out.Given, a1)
+	r0, err := qr.PurgeClaimAssertions(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+func makestationdbPurgeClaimAssertionsParams(v call.Values) stationdb.PurgeClaimAssertionsParams {
+	var out stationdb.PurgeClaimAssertionsParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+func collectstationdbPurgeClaimAssertionsParams(dst *[]string, v stationdb.PurgeClaimAssertionsParams) {
+	call.ID(dst, v.OrgID)
+}
+func runTakeClaimAssertion(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbTakeClaimAssertionParams(v)
+	call.Tune(tune, "TakeClaimAssertion", &a1)
+	collectstationdbTakeClaimAssertionParams(&out.Given, a1)
+	r0, err := qr.TakeClaimAssertion(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+func makestationdbTakeClaimAssertionParams(v call.Values) stationdb.TakeClaimAssertionParams {
+	var out stationdb.TakeClaimAssertionParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+func collectstationdbTakeClaimAssertionParams(dst *[]string, v stationdb.TakeClaimAssertionParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }

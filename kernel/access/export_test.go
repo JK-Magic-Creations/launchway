@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -285,3 +287,15 @@ func (s *Service) AuthenticateStation(ctx context.Context, r *http.Request) (api
 
 // AuthorizeStation is the Authorizer's rule for a Station.
 func AuthorizeStation(p api.Principal, req api.AuthzRequest) error { return authorizeStation(p, req) }
+
+// PurgeClaimsForTest removes, as the sweep does, the claims of Stations the database remembers that ended before now, up to a batch,
+// and returns how many it removed.
+func (s *Service) PurgeClaimsForTest(ctx context.Context, org uuid.UUID, now time.Time, batch int32) (int64, error) {
+	var n int64
+	err := s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		var perr error
+		n, perr = stationdb.New(tx).PurgeClaimAssertions(ctx, stationdb.PurgeClaimAssertionsParams{OrgID: org, Now: now, Batch: batch})
+		return perr
+	})
+	return n, err
+}

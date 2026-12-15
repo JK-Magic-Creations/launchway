@@ -328,6 +328,11 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if err = q.InsertStation(ctx, stationdb.InsertStationParams{OrgID: org, ID: station, PoolID: row.PoolID, JoinCodeID: id, PublicKey: key, Labels: row.Labels, Now: now}); err != nil {
 		return Joined{}, nil, nil, err
 	}
+	if s.jobs != nil {
+		if err = s.jobs.Subscribe(ctx, tx, scope, SweepKind); err != nil {
+			return Joined{}, nil, nil, err
+		}
+	}
 	return Joined{Station: station, Organization: org, Pool: row.PoolID, KeyVersion: 1, Labels: row.Labels},
 		[]entry.Entry{{Kind: KindStationJoined, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"pool": row.PoolID, "code": id, "labels": int64(len(row.Labels))}}}, nil, nil
 }
@@ -445,10 +450,15 @@ func (s *Service) readStation(ctx context.Context, org, station uuid.UUID) (row 
 	return row, found, err
 }
 
+// operationClaim is the operation whose assertion the servers of a cell remember together, in the database: the claim of items.
+const operationClaim = "claimStationItems"
+
 // authenticateStation turns a Station's signed request into its principal: the assertion verifies under the Station's current key,
 // for this request's method, path and canonical query and its Idempotency-Key, within its times, its id unseen by this server; the
 // Station exists in the Organization the assertion names and is not revoked. The body, which the Authenticator does not read, is
-// checked by CheckStationBody before any handler runs. Every refusal is the same api.ErrUnauthenticated.
+// checked by CheckStationBody before any handler runs. The claim of items is the one request a replay to another server would give
+// something, so its assertion is also remembered in the database, in the transaction that reads the Station, and a claim whose
+// assertion was remembered by any server is refused. Every refusal is the same api.ErrUnauthenticated.
 func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api.Principal, error) {
 	token, ok := stationAssertion(r)
 	if !ok {
@@ -458,24 +468,89 @@ func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api
 	if err != nil {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
-	row, found, err := s.readStation(ctx, org, station)
+	var claims stationkey.Claims
+	var row stationdb.GetStationRow
+	accepted := false
+	shared := api.OperationID(ctx) == operationClaim
+	err = s.door.Org(ctx, org, !shared, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		accepted = false
+		var gerr error
+		row, gerr = stationdb.New(tx).GetStation(ctx, stationdb.GetStationParams{OrgID: org, ID: station})
+		if gerr != nil {
+			return ignoreNoRows(gerr)
+		}
+		var valid bool
+		if claims, valid = s.verifiedStation(token, row, r); !valid {
+			return nil
+		}
+		if shared {
+			taken, terr := s.takeClaimAssertion(ctx, tx, org, station, claims)
+			if terr != nil {
+				return terr
+			}
+			if !taken {
+				return nil
+			}
+		}
+		accepted = true
+		return nil
+	})
+	if isRefusal(gone(err)) {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
 	if err != nil {
 		return api.Principal{}, err
 	}
-	if !found {
-		return api.Principal{}, api.ErrUnauthenticated
-	}
-	l := s.stationLimits
-	now := s.clock.Now()
-	audience, queryOK := StationAudience(r)
-	idem, idemOK := stationIdempotencyKey(r)
-	c, err := stationkey.Verify(token, ed25519.PublicKey(row.PublicKey), audience, now, stationkey.Limits{MaxLife: l.AssertionLife, MaxSkew: l.MaxSkew})
-	// The binding is checked before the replay memory takes the assertion, so a request that is not the one signed uses none of it up.
-	if err != nil || !queryOK || !idemOK || !c.BindsKey(idem) || row.RevokedAt != nil || c.KeyVersion != row.KeyVersion ||
-		!s.replays.take(station.String()+"/"+c.ID, stationkey.KeepUntil(c, stationkey.Limits{MaxLife: l.AssertionLife, MaxSkew: l.MaxSkew}), now) {
+	// This server's memory is the check that costs nothing: it is taken last, once the Station and its request are known to be right.
+	if !accepted || !s.replays.take(station.String()+"/"+claims.ID, stationkey.KeepUntil(claims, s.assertionLimits()), s.clock.Now()) {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
 	return api.Principal{ID: station, Kind: entry.ActorStation, Via: entry.ViaStation, TokenRef: stationKeyRef(station, row.KeyVersion), Organization: org.String()}, nil
+}
+
+// ignoreNoRows is nil for the error of a read that found nothing.
+func ignoreNoRows(err error) error {
+	if tenancy.IsNoRows(err) {
+		return nil
+	}
+	return err
+}
+
+func (s *Service) assertionLimits() stationkey.Limits {
+	return stationkey.Limits{MaxLife: s.stationLimits.AssertionLife, MaxSkew: s.stationLimits.MaxSkew}
+}
+
+// verifiedStation checks an assertion against the Station's row and the request it came with: the signature under the Station's
+// current key, the request's method, path, canonical query and Idempotency-Key, the times, the key version, and that it is not
+// revoked. It does not read the body (CheckStationBody does) and takes nothing from any replay memory.
+func (s *Service) verifiedStation(token string, row stationdb.GetStationRow, r *http.Request) (stationkey.Claims, bool) {
+	audience, queryOK := StationAudience(r)
+	idem, idemOK := stationIdempotencyKey(r)
+	c, err := stationkey.Verify(token, ed25519.PublicKey(row.PublicKey), audience, s.clock.Now(), s.assertionLimits())
+	return c, err == nil && queryOK && idemOK && c.BindsKey(idem) && row.RevokedAt == nil && c.KeyVersion == row.KeyVersion
+}
+
+// claimPurge is how many expired assertions of the Organization one claim removes before it remembers its own: as many as a claim
+// adds, and more, so what the claims leave never grows while Stations claim, whatever the sweep does.
+const claimPurge = 5
+
+// claimAssertionID names the assertion of a claim in the database: from the Station, its key version and the id the Station gave the
+// assertion, so the table holds no assertion and the ids of two Stations never meet.
+func claimAssertionID(station uuid.UUID, c stationkey.Claims) uuid.UUID {
+	return uuid.NewSHA1(station, []byte(strconv.Itoa(int(c.KeyVersion))+"/"+c.ID))
+}
+
+// takeClaimAssertion remembers the assertion of a claim in the database until no clock within the skew could accept it, and says
+// whether it was new.
+func (s *Service) takeClaimAssertion(ctx context.Context, tx tenancy.Tx, org, station uuid.UUID, c stationkey.Claims) (bool, error) {
+	q := stationdb.New(tx)
+	if _, err := q.PurgeClaimAssertions(ctx, stationdb.PurgeClaimAssertionsParams{OrgID: org, Now: s.clock.Now(), Batch: claimPurge}); err != nil {
+		return false, err
+	}
+	n, err := q.TakeClaimAssertion(ctx, stationdb.TakeClaimAssertionParams{
+		OrgID: org, ID: claimAssertionID(station, c), ExpiresAt: stationkey.KeepUntil(c, s.assertionLimits()),
+	})
+	return n == 1, err
 }
 
 // RecheckStationStream is the API's recheck of a Station's credential while a stream it opened is open (api.StationStreamRechecker),

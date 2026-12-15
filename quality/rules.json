@@ -210,7 +210,8 @@
           {"table": "kernel.station_pools", "ops": ["select", "insert"], "reason": "made by a member and read for a join code and a list; removed only by the erasure of the Organization"},
           {"table": "kernel.station_join_codes", "ops": ["select", "insert", "update"], "reason": "issued by a member, used once for each Station that joins and voided; removed only by the erasure of the Organization"},
           {"table": "kernel.stations", "ops": ["select", "insert", "update"], "reason": "made when a Station joins, read for every request it signs, given a new key and revoked; removed only by the erasure of the Organization"},
-          {"table": "kernel.station_seen", "ops": ["select"], "reason": "read beside the Stations of a list, to say when each was last seen"}
+          {"table": "kernel.station_seen", "ops": ["select"], "reason": "read beside the Stations of a list, to say when each was last seen"},
+          {"table": "kernel.station_claim_assertions", "ops": ["select", "insert", "delete"], "reason": "the assertion of each claim of a Station, remembered until it could no longer be accepted so that servers refuse a claim sent again to another; removed by the claims that follow and by a sweep"}
         ]
       },
       {

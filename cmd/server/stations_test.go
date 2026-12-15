@@ -737,3 +737,30 @@ func TestAnIdenticalRequestSentToTheOtherServerHasNoSecondEffect(t *testing.T) {
 		<-r.done
 	}
 }
+
+// A claim sent again to the other server of the cell is refused there, though that server never saw it: the servers remember the
+// assertions of claims together, in the database. A claim signed anew is accepted, and the item was taken once.
+func TestAClaimSentToTheOtherServerAgainIsRefused(t *testing.T) {
+	w, servers := startStations(t, 2)
+	a, b := servers[0], servers[1]
+	st, pool := w.joined(a, "acme")
+	first, second := w.stationQueue(0, "acme", pool, "linux"), w.stationQueue(0, "acme", pool, "linux")
+	target := "/v1/organizations/acme/station-claims?wait=0&limit=1"
+	token := st.token("GET", target, nil)
+	status, body := st.send(a, token, "GET", target, nil)
+	if status != 200 || !strings.Contains(string(body), first.String()) {
+		t.Fatalf("the claim: %d %s", status, body)
+	}
+	status, body = st.send(b, token, "GET", target, nil)
+	check(t, status, body, 401, "the same claim sent to the other server")
+	if status, items := st.claim(b, "?wait=0&limit=1"); status != 200 || len(items) != 1 || items[0].Item != second {
+		t.Errorf("a claim signed anew on the other server: %d %v", status, items)
+	}
+	if state := w.item(0, "acme", first); state.Fence != 1 || state.Attempts != 1 {
+		t.Errorf("the item claimed once is %+v", state)
+	}
+	for _, r := range servers {
+		r.stop()
+		<-r.done
+	}
+}

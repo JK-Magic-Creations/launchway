@@ -56,3 +56,17 @@ UPDATE kernel.stations SET revoked_at = @now::timestamptz WHERE org_id = @org_id
 UPDATE kernel.stations SET public_key = @public_key, key_version = key_version + 1, rotated_at = @now::timestamptz
 WHERE org_id = @org_id AND id = @id AND key_version = @key_version AND revoked_at IS NULL
 RETURNING key_version;
+
+-- name: TakeClaimAssertion :execrows
+-- Remembers the assertion of a Station's claim until expires_at; no row is made when the assertion was remembered already, on this server or
+-- another: the claim is a replay.
+INSERT INTO kernel.station_claim_assertions (org_id, id, expires_at)
+VALUES (@org_id, @id, @expires_at::timestamptz)
+ON CONFLICT (org_id, id) DO NOTHING;
+
+-- name: PurgeClaimAssertions :execrows
+-- Removes a batch of the Organization's assertions that could not be accepted any more, oldest first, skipping a row another
+-- transaction holds. A claim removes a few of them, and the sweep the rest.
+DELETE FROM kernel.station_claim_assertions WHERE (org_id, id) IN (
+    SELECT a.org_id, a.id FROM kernel.station_claim_assertions a
+    WHERE a.org_id = @org_id AND a.expires_at < @now::timestamptz ORDER BY a.expires_at LIMIT @batch FOR UPDATE SKIP LOCKED);
