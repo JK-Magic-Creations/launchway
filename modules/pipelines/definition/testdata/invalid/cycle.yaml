@@ -1,0 +1,5 @@
+pipeline: ci
+steps:
+  a: { image: "registry.example/t:1", run: x, needs: [c] }
+  b: { image: "registry.example/t:1", run: x, needs: [a] }
+  c: { image: "registry.example/t:1", run: x, needs: [b] }

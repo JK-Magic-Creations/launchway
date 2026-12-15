@@ -1,0 +1,3 @@
+.launchway/pipeline.yaml:4:12: steps.build.image: "alpine:3.22" does not say which registry the image comes from: a short name silently means a public registry, and an image must come from a registry the Organization connected (write the registry first, for example registry.example/alpine:3.22)
+  4 |     image: alpine:3.22
+    |            ^^^^^^

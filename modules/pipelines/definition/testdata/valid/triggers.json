@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "name": "triggers",
+  "on": {
+    "push": {
+      "branches": [],
+      "tags": [],
+      "paths": [],
+      "paths_ignore": []
+    },
+    "pull_request": {
+      "into": [],
+      "paths": [],
+      "paths_ignore": []
+    }
+  },
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "s",
+      "image": {
+        "ref": "registry.example/t:1",
+        "registry": "registry.example",
+        "repository": "t",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "x",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    }
+  ]
+}

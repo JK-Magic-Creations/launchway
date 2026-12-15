@@ -1,0 +1,533 @@
+{
+  "$defs": {
+    "artifact": {
+      "additionalProperties": false,
+      "description": "an artifact",
+      "properties": {
+        "name": {
+          "description": "The name later steps and people fetch the files by. Unique in the step.",
+          "maxLength": 63,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$",
+          "type": "string"
+        },
+        "paths": {
+          "description": "Files and directories of the workspace, relative to its root.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "paths"
+      ],
+      "type": "object",
+      "x-not-yet-supported": {
+        "retain": "choosing how long files are kept is not supported yet",
+        "when": "choosing when files are kept (on success, on failure or always) is not supported yet"
+      }
+    },
+    "checkout": {
+      "additionalProperties": false,
+      "description": "checkout",
+      "properties": {
+        "depth": {
+          "description": "Commits to fetch: 1 by default, 0 for the whole history.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "large_files": {
+          "description": "true to fetch large files too.",
+          "type": "boolean"
+        },
+        "sparse": {
+          "description": "Paths to check out; the rest of the tree is left out.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        },
+        "submodules": {
+          "description": "false (default), true, or recursive.",
+          "enum": [
+            false,
+            true,
+            "recursive"
+          ]
+        }
+      },
+      "type": "object",
+      "x-not-yet-supported": {
+        "ref": "cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit"
+      }
+    },
+    "defaults": {
+      "additionalProperties": false,
+      "description": "defaults",
+      "properties": {
+        "env": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "description": "Variables every step gets; a step's own value wins.",
+          "maxProperties": 100,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        },
+        "image": {
+          "description": "The image of a step that names none.",
+          "maxLength": 512,
+          "pattern": "^(localhost|[^\\s/@]*[.:][^\\s/@]*)/\\S+[:@]\\S+$",
+          "type": "string"
+        },
+        "timeout": {
+          "description": "The timeout of a step that sets none.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "x-not-yet-supported": {
+        "cache": "caches are not supported yet",
+        "container": "named containers are not supported yet",
+        "retry": "retrying a step is not supported yet"
+      }
+    },
+    "on": {
+      "additionalProperties": false,
+      "description": "on",
+      "properties": {
+        "pull_request": {
+          "$ref": "#/$defs/pull_request",
+          "description": "Start a Flight for a pull request. Written pull_request: {} it matches every pull request."
+        },
+        "push": {
+          "$ref": "#/$defs/push",
+          "description": "Start a Flight when a branch or tag is pushed. Written push: {} it matches every branch and no tag."
+        }
+      },
+      "type": "object",
+      "x-not-yet-supported": {
+        "schedule": "schedules are not supported yet",
+        "webhook": "named webhooks are not supported yet"
+      }
+    },
+    "pipeline": {
+      "additionalProperties": false,
+      "description": "the top level of the file",
+      "properties": {
+        "checkout": {
+          "description": "false, or the options of the clone step. The clone is shallow unless depth says otherwise.",
+          "oneOf": [
+            {
+              "const": false
+            },
+            {
+              "$ref": "#/$defs/checkout"
+            }
+          ]
+        },
+        "defaults": {
+          "$ref": "#/$defs/defaults",
+          "description": "What every step takes unless it sets its own: image, env and timeout."
+        },
+        "on": {
+          "$ref": "#/$defs/on",
+          "description": "What starts a Flight. Absent means manual start only."
+        },
+        "pipeline": {
+          "description": "The pipeline's name: lower-case letters, digits and hyphens. Required in the default file; a file in .launchway/pipelines/ takes its file name.",
+          "maxLength": 63,
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "type": "string"
+        },
+        "steps": {
+          "additionalProperties": {
+            "$ref": "#/$defs/step"
+          },
+          "description": "The steps, by name. At least one.",
+          "maxProperties": 500,
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "steps"
+      ],
+      "type": "object",
+      "x-not-yet-supported": {
+        "containers": "named containers are not supported yet; write image: on each step, or set defaults.image",
+        "extend": "using a pipeline template is not supported yet",
+        "inputs": "inputs for a run are not supported yet",
+        "lane": "lanes are not supported yet",
+        "libraries": "shared libraries are not supported yet; write the steps in this file",
+        "replace": "using a pipeline template is not supported yet",
+        "resources": "setting CPU and memory is not supported yet; sizes are the Station's default",
+        "skip": "using a pipeline template is not supported yet",
+        "stages": "using a pipeline template is not supported yet",
+        "station": "choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
+        "supersede": "cancelling older Flights of the same ref is not supported yet",
+        "timeout": "a limit for the whole Flight is not supported yet; set timeout on each step",
+        "uses": "using a pipeline template is not supported yet; write the steps in this file",
+        "with": "using a pipeline template is not supported yet",
+        "workspace": "choosing what travels between steps is not supported yet"
+      }
+    },
+    "pull_request": {
+      "additionalProperties": false,
+      "description": "on.pull_request",
+      "properties": {
+        "into": {
+          "description": "Patterns of the branches a pull request must target.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        },
+        "paths": {
+          "description": "Start only if a changed file matches. Not with paths_ignore.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        },
+        "paths_ignore": {
+          "description": "Do not start if every changed file matches. Not with paths.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "push": {
+      "additionalProperties": false,
+      "description": "on.push",
+      "properties": {
+        "branches": {
+          "description": "Patterns of the branches that start a Flight.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        },
+        "paths": {
+          "description": "Start only if a changed file matches. Not with paths_ignore.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        },
+        "paths_ignore": {
+          "description": "Do not start if every changed file matches. Not with paths.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        },
+        "tags": {
+          "description": "Patterns of the tags that start a Flight.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "secret": {
+      "additionalProperties": false,
+      "description": "a secret reference",
+      "properties": {
+        "field": {
+          "description": "A field of the secret, when it holds several.",
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "key": {
+          "description": "The secret's name in the store.",
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "store": {
+          "description": "The secret store configured on the Station.",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "store"
+      ],
+      "type": "object"
+    },
+    "step": {
+      "additionalProperties": false,
+      "description": "a step",
+      "properties": {
+        "artifacts": {
+          "description": "Files to keep from the workspace, by name.",
+          "items": {
+            "$ref": "#/$defs/artifact"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "description": {
+          "description": "One line saying what the step is for.",
+          "maxLength": 200,
+          "type": "string"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "description": "Variables of the step. Names starting LAUNCHWAY_ are reserved.",
+          "maxProperties": 100,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        },
+        "image": {
+          "description": "The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image.",
+          "maxLength": 512,
+          "pattern": "^(localhost|[^\\s/@]*[.:][^\\s/@]*)/\\S+[:@]\\S+$",
+          "type": "string"
+        },
+        "needs": {
+          "description": "The step or steps that must finish first.",
+          "oneOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "items": {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          ]
+        },
+        "run": {
+          "description": "The commands, run with sh -e. Nothing is ever placed into this text.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "secrets": {
+          "additionalProperties": {
+            "$ref": "#/$defs/secret"
+          },
+          "description": "Variable name to a reference (store, key, field) resolved on the Station. Never a value.",
+          "maxProperties": 50,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        },
+        "timeout": {
+          "description": "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/$defs/when",
+          "description": "The condition under which the step runs, as when: { if: <expression> }."
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object",
+      "x-not-yet-supported": {
+        "add": "repeating a step over lists is not supported yet",
+        "approvers": "approval steps are not supported yet",
+        "cache": "caches are not supported yet",
+        "container": "named containers are not supported yet; write the image with image:",
+        "continue_for": "repeating a step over lists is not supported yet",
+        "deployment": "delivery steps are not supported yet",
+        "exclude": "repeating a step over lists is not supported yet",
+        "extend": "using a template is not supported yet",
+        "fail_fast": "repeating a step over lists is not supported yet",
+        "fetch": "fetching the artifacts of earlier steps is not supported yet",
+        "for_each": "repeating a step over lists is not supported yet",
+        "kind": "only steps that run commands are supported yet; approvals, image builds and deliveries are not",
+        "max_parallel": "repeating a step over lists is not supported yet",
+        "message": "approval steps are not supported yet",
+        "on_failure": "letting a failed step pass is not supported yet",
+        "outputs": "typed outputs are not supported yet",
+        "reads": "lookup steps are not supported yet",
+        "replace": "using a template is not supported yet",
+        "reports": "test, coverage and finding reports are not supported yet",
+        "resources": "setting CPU and memory is not supported yet",
+        "retry": "retrying a step is not supported yet",
+        "serial": "repeating a step over lists is not supported yet",
+        "services": "service containers are not supported yet",
+        "skip": "using a template is not supported yet",
+        "stages": "using a template is not supported yet",
+        "station": "choosing a Station for one step is not supported yet",
+        "uses": "using a template or a custom step is not supported yet; write run: and image: here",
+        "with": "using a template or a custom step is not supported yet"
+      }
+    },
+    "when": {
+      "additionalProperties": false,
+      "description": "when",
+      "properties": {
+        "if": {
+          "description": "A CEL expression over flight.* that must be true for the step to run.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "x-not-yet-supported": {
+        "branch": "testing the branch with a list is not supported yet; write when: { if: \"flight.branch == 'main'\" }",
+        "changed": "testing the changed files is not supported yet",
+        "equals": "inputs and outputs are not supported yet",
+        "event": "testing the event with a list is not supported yet; write when: { if: \"flight.event == 'push'\" }",
+        "input": "inputs are not supported yet",
+        "output": "outputs are not supported yet",
+        "tag": "testing the tag with a list is not supported yet; write when: { if: \"flight.tag != ''\" }",
+        "upstream": "testing how the needed steps ended is not supported yet"
+      }
+    }
+  },
+  "$ref": "#/$defs/pipeline",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A pipeline definition file: .launchway/pipeline.yaml, or a file in .launchway/pipelines/.",
+  "title": "Pipeline definition"
+}

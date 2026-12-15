@@ -1,0 +1,7 @@
+pipeline: api
+steps:
+  build:
+    image: registry.example/tools/go:1.24
+    run: go build ./...
+    colour: blue
+    timout: 10m

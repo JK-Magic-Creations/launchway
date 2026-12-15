@@ -1,0 +1,9 @@
+# A step whose image already holds its code needs no clone: nothing else changes.
+pipeline: image-job
+checkout: false
+steps:
+  run-job:
+    image: registry.example/jobs/report@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    run: /app/report --since yesterday
+    secrets:
+      REPORT_TOKEN: { store: kube, key: report-token }

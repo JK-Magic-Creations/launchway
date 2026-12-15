@@ -1,0 +1,22 @@
+# What defaults give every step, and what a step's own value does to it.
+pipeline: with-defaults
+defaults:
+  image: registry.example/tools/base:1.4
+  env:
+    TZ: UTC
+    LOG_LEVEL: info
+  timeout: 30m
+steps:
+  lint:
+    run: make lint
+  test:
+    needs: lint
+    env:
+      LOG_LEVEL: debug
+      GO_VERSION: 1.10
+    timeout: 1h30m
+    run: make test
+  package:
+    needs: [test, lint]
+    image: registry.example/tools/builder@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    run: make package

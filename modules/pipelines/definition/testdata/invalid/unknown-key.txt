@@ -1,0 +1,6 @@
+.launchway/pipeline.yaml:6:5: steps.build.colour: "colour" is not a key of a step (the keys of a step are artifacts, description, env, image, needs, run, secrets, timeout, when)
+  6 |     colour: blue
+    |     ^^^^^^
+.launchway/pipeline.yaml:7:5: steps.build.timout: "timout" is not a key of a step (did you mean "timeout"?)
+  7 |     timout: 10m
+    |     ^^^^^^

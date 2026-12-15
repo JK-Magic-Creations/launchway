@@ -1,0 +1,419 @@
+package definition
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// The grammar of the file is a closed list of keys for each kind of mapping (PIPE-20). A key is supported, or
+// it is recognised and refused ("not yet supported", with what to do today), or it is unknown. The same lists
+// make the error messages, the published JSON Schema and the reference page, so a key cannot be in one and
+// not in the others (PIPE-21); the tests hold them to the parser.
+
+const (
+	pipelineNamePattern = `^[a-z0-9][a-z0-9-]{0,62}$`
+	stepNamePattern     = `^[a-z0-9][a-z0-9_-]{0,62}$`
+	artifactNamePattern = `^[a-z0-9][a-z0-9._-]{0,62}$`
+	envNamePattern      = `^[A-Za-z_][A-Za-z0-9_]*$`
+	storeNamePattern    = `^[a-z][a-z0-9_-]{0,62}$`
+)
+
+var (
+	pipelineNameRe = regexp.MustCompile(pipelineNamePattern)
+	stepNameRe     = regexp.MustCompile(stepNamePattern)
+	artifactNameRe = regexp.MustCompile(artifactNamePattern)
+	envNameRe      = regexp.MustCompile(envNamePattern)
+	storeNameRe    = regexp.MustCompile(storeNamePattern)
+)
+
+// keySpec describes one key of a mapping.
+type keySpec struct {
+	name string
+	// doc is one line, shown by the schema and the reference.
+	doc string
+	// later is set for a key that is recognised and refused: it says what is not supported yet and, where there
+	// is one, what to do today.
+	later string
+	// shape is the key's value as a JSON Schema fragment.
+	shape func(Limits) map[string]any
+	// example is a YAML value that is valid for the key in its place, for the tests and the reference.
+	example string
+}
+
+// object is one kind of mapping in the file.
+type object struct {
+	// id is its name in the schema.
+	id string
+	// title says what it is in a sentence: "a step".
+	title string
+	keys  []keySpec
+}
+
+func (o object) find(name string) (keySpec, bool) {
+	for _, k := range o.keys {
+		if k.name == name {
+			return k, true
+		}
+	}
+	return keySpec{}, false
+}
+
+// supported lists the keys the parser reads, in the order the reference shows them.
+func (o object) supported() []string {
+	var out []string
+	for _, k := range o.keys {
+		if k.later == "" {
+			out = append(out, k.name)
+		}
+	}
+	return out
+}
+
+// grammar is every kind of mapping of the file.
+type grammar struct {
+	top, on, push, pullRequest, checkout, defaults, step, when, secret, artifact object
+}
+
+func (g grammar) objects() []object {
+	return []object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.defaults, g.step, g.when, g.secret, g.artifact}
+}
+
+// theGrammar builds the grammar once.
+var theGrammar = sync.OnceValue(func() grammar { return buildGrammar() })
+
+func buildGrammar() grammar {
+	return grammar{
+		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(),
+		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(),
+	}
+}
+
+// later makes the entries of keys that are recognised and refused with one sentence.
+func later(sentence string, names ...string) []keySpec {
+	out := make([]keySpec, len(names))
+	for i, n := range names {
+		out[i] = keySpec{name: n, later: sentence}
+	}
+	return out
+}
+
+// object joins supported keys and refused keys.
+func withLater(supported []keySpec, refused ...[]keySpec) []keySpec {
+	for _, r := range refused {
+		supported = append(supported, r...)
+	}
+	return supported
+}
+
+func topObject() object {
+	return object{id: "pipeline", title: "the top level of the file", keys: withLater([]keySpec{
+		{name: "pipeline", doc: "The pipeline's name: lower-case letters, digits and hyphens. Required in the default file; a file in .launchway/pipelines/ takes its file name.",
+			shape: func(Limits) map[string]any { return stringShape(pipelineNamePattern, 63) }, example: "build"},
+		{name: "on", doc: "What starts a Flight. Absent means manual start only.",
+			shape: ref("on"), example: "{ push: { branches: [main] } }"},
+		{name: "checkout", doc: "false, or the options of the clone step. The clone is shallow unless depth says otherwise.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"oneOf": []any{map[string]any{"const": false}, ref("checkout")(l)}}
+			}, example: "{ depth: 1 }"},
+		{name: "defaults", doc: "What every step takes unless it sets its own: image, env and timeout.",
+			shape: ref("defaults"), example: "{ timeout: 30m }"},
+		{name: "steps", doc: "The steps, by name. At least one.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "object", "minProperties": 1, "maxProperties": l.Steps,
+					"propertyNames":        map[string]any{"pattern": stepNamePattern},
+					"additionalProperties": ref("step")(l)}
+			}, example: "{ build: { image: \"registry.example/tool:1\", run: make } }"},
+	},
+		later("shared libraries are not supported yet; write the steps in this file", "libraries"),
+		later("named containers are not supported yet; write image: on each step, or set defaults.image", "containers"),
+		later("inputs for a run are not supported yet", "inputs"),
+		later("choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools", "station"),
+		later("a limit for the whole Flight is not supported yet; set timeout on each step", "timeout"),
+		later("lanes are not supported yet", "lane"),
+		later("cancelling older Flights of the same ref is not supported yet", "supersede"),
+		later("choosing what travels between steps is not supported yet", "workspace"),
+		later("using a pipeline template is not supported yet; write the steps in this file", "uses"),
+		later("using a pipeline template is not supported yet", "with", "skip", "extend", "replace", "stages"),
+		later("setting CPU and memory is not supported yet; sizes are the Station's default", "resources"),
+	)}
+}
+
+func onObject() object {
+	return object{id: "on", title: "on", keys: withLater([]keySpec{
+		{name: "push", doc: "Start a Flight when a branch or tag is pushed. Written push: {} it matches every branch and no tag.",
+			shape: ref("push"), example: "{ branches: [main] }"},
+		{name: "pull_request", doc: "Start a Flight for a pull request. Written pull_request: {} it matches every pull request.",
+			shape: ref("pull_request"), example: "{}"},
+	}, later("schedules are not supported yet", "schedule"), later("named webhooks are not supported yet", "webhook"))}
+}
+
+func pushObject() object {
+	return object{id: "push", title: "on.push", keys: []keySpec{
+		{name: "branches", doc: "Patterns of the branches that start a Flight.", shape: patternList(), example: "[main, \"release/**\"]"},
+		{name: "tags", doc: "Patterns of the tags that start a Flight.", shape: patternList(), example: "[\"v*\"]"},
+		{name: "paths", doc: "Start only if a changed file matches. Not with paths_ignore.", shape: patternList(), example: "[\"src/**\"]"},
+		{name: "paths_ignore", doc: "Do not start if every changed file matches. Not with paths.", shape: patternList(), example: "[\"docs/**\"]"},
+	}}
+}
+
+func pullRequestObject() object {
+	return object{id: "pull_request", title: "on.pull_request", keys: []keySpec{
+		{name: "into", doc: "Patterns of the branches a pull request must target.", shape: patternList(), example: "[main]"},
+		{name: "paths", doc: "Start only if a changed file matches. Not with paths_ignore.", shape: patternList(), example: "[\"src/**\"]"},
+		{name: "paths_ignore", doc: "Do not start if every changed file matches. Not with paths.", shape: patternList(), example: "[\"docs/**\"]"},
+	}}
+}
+
+func checkoutObject() object {
+	return object{id: "checkout", title: "checkout", keys: withLater([]keySpec{
+		{name: "depth", doc: "Commits to fetch: 1 by default, 0 for the whole history.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "integer", "minimum": 0} }, example: "1"},
+		{name: "sparse", doc: "Paths to check out; the rest of the tree is left out.", shape: patternList(), example: "[\"src/\"]"},
+		{name: "submodules", doc: "false (default), true, or recursive.",
+			shape: func(Limits) map[string]any {
+				return map[string]any{"enum": []any{false, true, "recursive"}}
+			}, example: "recursive"},
+		{name: "large_files", doc: "true to fetch large files too.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
+	}, later("cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit", "ref"))}
+}
+
+func defaultsObject() object {
+	return object{id: "defaults", title: "defaults", keys: withLater([]keySpec{
+		{name: "image", doc: "The image of a step that names none.", shape: imageShape(), example: "registry.example/tool:1"},
+		{name: "env", doc: "Variables every step gets; a step's own value wins.", shape: envShape(), example: "{ TZ: UTC }"},
+		{name: "timeout", doc: "The timeout of a step that sets none.", shape: durationShape(), example: "30m"},
+	}, later("named containers are not supported yet", "container"), later("retrying a step is not supported yet", "retry"),
+		later("caches are not supported yet", "cache"))}
+}
+
+func stepObject() object {
+	return object{id: "step", title: "a step", keys: withLater(supportedStepKeys(),
+		later("named containers are not supported yet; write the image with image:", "container"),
+		later("retrying a step is not supported yet", "retry"),
+		later("letting a failed step pass is not supported yet", "on_failure"),
+		later("typed outputs are not supported yet", "outputs"),
+		later("fetching the artifacts of earlier steps is not supported yet", "fetch"),
+		later("caches are not supported yet", "cache"),
+		later("test, coverage and finding reports are not supported yet", "reports"),
+		later("setting CPU and memory is not supported yet", "resources"),
+		later("service containers are not supported yet", "services"),
+		later("choosing a Station for one step is not supported yet", "station"),
+		later("using a template or a custom step is not supported yet; write run: and image: here", "uses"),
+		later("using a template or a custom step is not supported yet", "with"),
+		later("only steps that run commands are supported yet; approvals, image builds and deliveries are not", "kind"),
+		later("repeating a step over lists is not supported yet", "for_each", "exclude", "add", "max_parallel", "fail_fast", "continue_for", "serial"),
+		later("using a template is not supported yet", "skip", "extend", "replace", "stages"),
+		later("approval steps are not supported yet", "approvers", "message"),
+		later("delivery steps are not supported yet", "deployment"),
+		later("lookup steps are not supported yet", "reads"),
+	)}
+}
+
+func supportedStepKeys() []keySpec {
+	return []keySpec{
+		{name: "description", doc: "One line saying what the step is for.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "string", "maxLength": l.DescriptionRunes}
+			}, example: "Run the tests"},
+		{name: "image", doc: "The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image.",
+			shape: imageShape(), example: "registry.example/tool:1"},
+		{name: "run", doc: "The commands, run with sh -e. Nothing is ever placed into this text.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "string", "minLength": 1} }, example: "make test"},
+		{name: "needs", doc: "The step or steps that must finish first.",
+			shape: func(Limits) map[string]any {
+				item := map[string]any{"type": "string", "pattern": stepNamePattern}
+				return map[string]any{"oneOf": []any{item, map[string]any{"type": "array", "items": item, "uniqueItems": true}}}
+			}, example: "[]"},
+		{name: "when", doc: "The condition under which the step runs, as when: { if: <expression> }.",
+			shape: ref("when"), example: "{ if: \"flight.branch == 'main'\" }"},
+		{name: "timeout", doc: "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
+			shape: durationShape(), example: "10m"},
+		{name: "env", doc: "Variables of the step. Names starting LAUNCHWAY_ are reserved.", shape: envShape(), example: "{ GOFLAGS: -mod=readonly }"},
+		{name: "secrets", doc: "Variable name to a reference (store, key, field) resolved on the Station. Never a value.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "object", "maxProperties": l.Secrets,
+					"propertyNames":        map[string]any{"pattern": envNamePattern},
+					"additionalProperties": ref("secret")(l)}
+			}, example: "{ TOKEN: { store: kube, key: registry-token } }"},
+		{name: "artifacts", doc: "Files to keep from the workspace, by name.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "array", "maxItems": l.Artifacts, "items": ref("artifact")(l)}
+			}, example: "[{ name: report, paths: [out/] }]"},
+	}
+}
+
+func whenObject() object {
+	return object{id: "when", title: "when", keys: withLater([]keySpec{
+		{name: "if", doc: "A CEL expression over flight.* that must be true for the step to run.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "string", "minLength": 1} }, example: "\"flight.branch == 'main'\""},
+	},
+		later("testing the branch with a list is not supported yet; write when: { if: \"flight.branch == 'main'\" }", "branch"),
+		later("testing the tag with a list is not supported yet; write when: { if: \"flight.tag != ''\" }", "tag"),
+		later("testing the event with a list is not supported yet; write when: { if: \"flight.event == 'push'\" }", "event"),
+		later("inputs are not supported yet", "input"),
+		later("outputs are not supported yet", "output"),
+		later("inputs and outputs are not supported yet", "equals"),
+		later("testing how the needed steps ended is not supported yet", "upstream"),
+		later("testing the changed files is not supported yet", "changed"),
+	)}
+}
+
+func secretObject() object {
+	text := func(l Limits) map[string]any {
+		return map[string]any{"type": "string", "minLength": 1, "maxLength": l.ReferenceBytes}
+	}
+	return object{id: "secret", title: "a secret reference", keys: []keySpec{
+		{name: "store", doc: "The secret store configured on the Station.",
+			shape: func(Limits) map[string]any { return stringShape(storeNamePattern, 63) }, example: "kube"},
+		{name: "key", doc: "The secret's name in the store.", shape: text, example: "registry-token"},
+		{name: "field", doc: "A field of the secret, when it holds several.", shape: text, example: "password"},
+	}}
+}
+
+func artifactObject() object {
+	return object{id: "artifact", title: "an artifact", keys: withLater([]keySpec{
+		{name: "name", doc: "The name later steps and people fetch the files by. Unique in the step.",
+			shape: func(Limits) map[string]any { return stringShape(artifactNamePattern, 63) }, example: "report"},
+		{name: "paths", doc: "Files and directories of the workspace, relative to its root.", shape: patternList(), example: "[out/]"},
+	}, later("choosing when files are kept (on success, on failure or always) is not supported yet", "when"),
+		later("choosing how long files are kept is not supported yet", "retain"))}
+}
+
+// foreignHint is what to write instead of a key other tools use, or an old spelling of one.
+type foreignHint struct {
+	names []string
+	hint  string
+}
+
+func topForeign() []foreignHint {
+	return []foreignHint{
+		{[]string{"jobs", "job", "tasks", "stage_list"}, "the work is written as steps: a mapping of step names to what each runs"},
+		{[]string{"name"}, "the pipeline's name is written pipeline:"},
+		{[]string{"variables", "env", "environment", "vars"}, "variables for every step go under defaults, as defaults: { env: { TZ: UTC } }"},
+		{[]string{"runner", "runs_on", "agent", "tags", "labels", "pool"}, "choosing where the pipeline runs is called station, and it is not supported yet"},
+		{[]string{"trigger", "triggers", "when", "only", "branches"}, "what starts a Flight is written under on:, for example on: { push: { branches: [main] } }"},
+		{[]string{"include", "includes", "import", "extends", "anchors", "templates"}, "a file cannot include another or use anchors: repeat the value, or put it under defaults"},
+		{[]string{"version", "schema", "format"}, "a file has no version: the version of the format is worked out from the keys it uses"},
+		{[]string{"matrix", "strategy", "parallel"}, "repeating steps over lists is not supported yet"},
+		{[]string{"concurrency"}, "concurrency groups are not supported yet"},
+	}
+}
+
+func stepForeign() []foreignHint {
+	return []foreignHint{
+		{[]string{"script", "scripts", "commands", "command", "cmd", "exec", "sh", "bash", "entrypoint"}, "the commands a step runs are written as run:"},
+		{[]string{"requires", "depends_on", "dependson", "depends", "after", "dependencies"}, "the steps that must finish first are written as needs: [other-step]"},
+		{[]string{"if", "condition", "only", "rules", "unless", "except"}, "a step runs only when its condition holds: write when: { if: \"<expression>\" }"},
+		{[]string{"variables", "vars", "envs", "environment"}, "variables of a step are written as env: { NAME: value }"},
+		{[]string{"secret"}, "secret references are written under secrets:, one entry for each variable"},
+		{[]string{"docker", "container_image", "base_image", "from"}, "the image a step runs in is written as image:"},
+		{[]string{"name", "id", "title", "label"}, "a step is named by its key under steps; write a sentence under description:"},
+		{[]string{"timeout_minutes", "timeout_seconds", "time_limit"}, "write timeout: with a unit, for example timeout: 10m"},
+		{[]string{"allow_failure", "continue_on_error", "ignore_failure"}, "letting a failed step pass is not supported yet"},
+		{[]string{"runs_on", "runner", "tags", "labels", "agent"}, "choosing a Station for one step is called station, and it is not supported yet"},
+		{[]string{"shell", "interpreter", "language"}, "run is run with sh -e; to use another language start its interpreter from run, for example python3 script.py"},
+		{[]string{"working_directory", "workdir", "working_dir", "cwd"}, "there is no working directory key: start run with cd <directory>"},
+		{[]string{"artifact", "outputs_files", "upload"}, "files to keep are written under artifacts:"},
+		{[]string{"matrix", "strategy", "parallel", "parallelism"}, "repeating a step over lists is not supported yet"},
+		{[]string{"before_script", "after_script", "pre", "post"}, "write every command in run:, and use a separate step for work that must happen after another"},
+	}
+}
+
+func smallForeign(objectID string) []foreignHint {
+	switch objectID {
+	case "secret":
+		return []foreignHint{{[]string{"value", "password", "token", "secret", "data", "content"},
+			"a secret is never written in the file: name where the Station finds it, as { store: ..., key: ..., field: ... }"}}
+	case "pull_request":
+		return []foreignHint{{[]string{"branches", "tags"},
+			"a pull request has no branch or tag of its own to filter: to match the branch it targets, write into: [main]"}}
+	case "push":
+		return []foreignHint{{[]string{"into", "branches_ignore", "ignore", "exclude"},
+			"to leave branches out, list the ones to start for; to leave files out, write paths_ignore"}}
+	case "defaults":
+		return []foreignHint{{[]string{"run", "script", "steps"}, "defaults holds only image, env and timeout; commands are written on each step"}}
+	}
+	return nil
+}
+
+// foreign finds what to write here instead of a key other tools use. It is checked before the closest-key
+// search, because a word that means something else in another tool is not a typo.
+func foreign(objectID, key string) (string, bool) {
+	k := strings.ToLower(strings.ReplaceAll(key, "-", "_"))
+	var table []foreignHint
+	switch objectID {
+	case "pipeline":
+		table = topForeign()
+	case "step":
+		table = stepForeign()
+	default:
+		table = smallForeign(objectID)
+	}
+	for _, e := range table {
+		if slices.Contains(e.names, k) {
+			return e.hint, true
+		}
+	}
+	return "", false
+}
+
+// closest returns the candidate nearest to word when it is near enough to be a slip of the keys: a different
+// case, a hyphen for an underscore, a missing, extra, wrong or swapped letter. It returns "" otherwise.
+func closest(word string, candidates []string) string {
+	norm := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "-", "_")) }
+	w := norm(word)
+	best, bestDist := "", len(w)/3+1
+	if len(w) <= 3 {
+		bestDist = 1
+	}
+	for _, c := range candidates {
+		d := editDistance(w, norm(c))
+		if len(w) >= 3 && strings.HasPrefix(norm(c), w) {
+			d = min(d, 1) // the start of a key is a slip of the keys, not a different word
+		}
+		if d < bestDist || (d == bestDist && best != "" && c < best) {
+			best, bestDist = c, d
+		}
+	}
+	if best == word {
+		return ""
+	}
+	return best
+}
+
+// editDistance is the number of insertions, deletions, substitutions and swaps of neighbouring letters between
+// a and b (the optimal string alignment distance).
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev2 := make([]int, len(rb)+1)
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
+				cur[j] = min(cur[j], prev2[j-2]+1)
+			}
+		}
+		prev2, prev, cur = prev, cur, prev2
+	}
+	return prev[len(rb)]
+}
+
+// sortedCopy returns the names sorted, for stable messages.
+func sortedCopy(names []string) []string {
+	out := slices.Clone(names)
+	slices.Sort(out)
+	return out
+}

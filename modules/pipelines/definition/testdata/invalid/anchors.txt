@@ -1,0 +1,6 @@
+.launchway/pipeline.yaml:3:6: steps.a: the anchor &base is not supported: a reviewer reads the file as it runs, and an anchor hides what a step takes (repeat the value, or put what steps share under defaults)
+  3 |   a: &base { image: "registry.example/t:1", run: x }
+    |      ^^^^^
+.launchway/pipeline.yaml:4:6: steps.b: an alias (*name) is not supported: a reviewer reads the file as it runs, and an alias hides what a step takes (repeat the value, or put what steps share under defaults)
+  4 |   b: *base
+    |      ^^^^^

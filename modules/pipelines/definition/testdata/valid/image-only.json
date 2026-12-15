@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "name": "image-job",
+  "on": {},
+  "checkout": {
+    "enabled": false,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "run-job",
+      "image": {
+        "ref": "registry.example/jobs/report@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "registry": "registry.example",
+        "repository": "jobs/report",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "pinned": true
+      },
+      "run": "/app/report --since yesterday",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {
+        "REPORT_TOKEN": {
+          "store": "kube",
+          "key": "report-token"
+        }
+      },
+      "artifacts": []
+    }
+  ]
+}

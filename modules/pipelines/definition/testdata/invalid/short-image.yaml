@@ -1,0 +1,5 @@
+pipeline: api
+steps:
+  build:
+    image: alpine:3.22
+    run: echo hi

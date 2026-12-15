@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "name": "build",
+  "on": {
+    "push": {
+      "branches": [
+        "main"
+      ],
+      "tags": [],
+      "paths": [],
+      "paths_ignore": []
+    }
+  },
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "test",
+      "image": {
+        "ref": "registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "registry": "registry.example",
+        "repository": "tools/go",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "pinned": true
+      },
+      "run": "go test ./...\n",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "package",
+      "image": {
+        "ref": "registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "registry": "registry.example",
+        "repository": "tools/go",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "pinned": true
+      },
+      "run": "mkdir -p out\ngo build -o out/app ./cmd/app\nsha256sum out/app > out/app.sha256\n",
+      "needs": [
+        "test"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [
+        {
+          "name": "app",
+          "paths": [
+            "out/app",
+            "out/app.sha256"
+          ]
+        }
+      ]
+    }
+  ]
+}

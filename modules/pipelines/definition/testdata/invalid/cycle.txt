@@ -1,0 +1,3 @@
+.launchway/pipeline.yaml:3:55: steps.a.needs[0]: steps need each other in a loop: a needs c, c needs b, b needs a (remove one of these needs)
+  3 |   a: { image: "registry.example/t:1", run: x, needs: [c] }
+    |                                                       ^

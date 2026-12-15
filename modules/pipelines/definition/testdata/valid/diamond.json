@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "name": "diamond",
+  "on": {},
+  "checkout": {
+    "enabled": false,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "prepare",
+      "image": {
+        "ref": "registry.example/t:1",
+        "registry": "registry.example",
+        "repository": "t",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "./prepare",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "left",
+      "image": {
+        "ref": "registry.example/t:1",
+        "registry": "registry.example",
+        "repository": "t",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "./left",
+      "needs": [
+        "prepare"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "right",
+      "image": {
+        "ref": "registry.example/t:1",
+        "registry": "registry.example",
+        "repository": "t",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "./right",
+      "needs": [
+        "prepare"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "join",
+      "image": {
+        "ref": "registry.example/t:1",
+        "registry": "registry.example",
+        "repository": "t",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "./join",
+      "needs": [
+        "left",
+        "right"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    }
+  ]
+}

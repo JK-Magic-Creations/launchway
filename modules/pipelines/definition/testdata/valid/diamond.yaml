@@ -1,0 +1,7 @@
+pipeline: diamond
+checkout: false
+steps:
+  prepare: { image: "registry.example/t:1", run: ./prepare }
+  left:    { image: "registry.example/t:1", run: ./left,  needs: prepare }
+  right:   { image: "registry.example/t:1", run: ./right, needs: prepare }
+  join:    { image: "registry.example/t:1", run: ./join,  needs: [right, left] }

@@ -1,0 +1,4 @@
+pipeline: ci
+steps:
+  a: &base { image: "registry.example/t:1", run: x }
+  b: *base

@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "name": "full",
+  "on": {
+    "push": {
+      "branches": [
+        "main",
+        "release/**"
+      ],
+      "tags": [
+        "v*"
+      ],
+      "paths": [],
+      "paths_ignore": [
+        "**/*.md",
+        "docs/**"
+      ]
+    },
+    "pull_request": {
+      "into": [
+        "main"
+      ],
+      "paths": [
+        "go.mod",
+        "src/**"
+      ],
+      "paths_ignore": []
+    }
+  },
+  "checkout": {
+    "enabled": true,
+    "depth": 0,
+    "sparse": [
+      "go.mod",
+      "src/"
+    ],
+    "submodules": "recursive",
+    "large_files": true
+  },
+  "steps": [
+    {
+      "name": "test",
+      "description": "Run the unit tests",
+      "image": {
+        "ref": "registry.example:5000/tools/go:1.24",
+        "registry": "registry.example:5000",
+        "repository": "tools/go",
+        "tag": "1.24",
+        "pinned": false
+      },
+      "run": "go vet ./...\ngo test ./...\n",
+      "needs": [],
+      "timeout_seconds": 2700,
+      "env": {
+        "CGO_ENABLED": "0",
+        "GOFLAGS": "-mod=readonly"
+      },
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "publish",
+      "description": "Push the image",
+      "image": {
+        "ref": "registry.example/tools/builder:2",
+        "registry": "registry.example",
+        "repository": "tools/builder",
+        "tag": "2",
+        "pinned": false
+      },
+      "run": "./scripts/publish.sh",
+      "needs": [
+        "test"
+      ],
+      "when": {
+        "if": "flight.branch == 'main' && flight.event != 'pull_request'",
+        "language": 1
+      },
+      "timeout_seconds": 1200,
+      "env": {
+        "CGO_ENABLED": "0"
+      },
+      "secrets": {
+        "REGISTRY_PASSWORD": {
+          "store": "kube",
+          "key": "registry-credentials",
+          "field": "password"
+        },
+        "REGISTRY_USER": {
+          "store": "kube",
+          "key": "registry-credentials",
+          "field": "username"
+        }
+      },
+      "artifacts": [
+        {
+          "name": "digest",
+          "paths": [
+            "out/digest.txt"
+          ]
+        },
+        {
+          "name": "sbom",
+          "paths": [
+            "out/licenses/",
+            "out/sbom.json"
+          ]
+        }
+      ]
+    }
+  ]
+}

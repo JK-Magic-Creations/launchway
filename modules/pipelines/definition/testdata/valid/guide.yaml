@@ -1,0 +1,20 @@
+# .launchway/pipeline.yaml: the example of the guide "Using pipelines"
+pipeline: build
+on:
+  push:
+    branches: [main]
+steps:
+  test:
+    image: registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    run: |
+      go test ./...
+  package:
+    needs: test
+    image: registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    run: |
+      mkdir -p out
+      go build -o out/app ./cmd/app
+      sha256sum out/app > out/app.sha256
+    artifacts:
+      - name: app
+        paths: [out/app, out/app.sha256]

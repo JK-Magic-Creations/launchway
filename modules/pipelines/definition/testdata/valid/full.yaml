@@ -1,0 +1,44 @@
+# Every key of the format that is supported, once.
+pipeline: full
+on:
+  push:
+    branches: [main, "release/**"]
+    tags: ["v*"]
+    paths_ignore: ["docs/**", "**/*.md"]
+  pull_request:
+    into: [main]
+    paths: ["src/**", go.mod]
+checkout:
+  depth: 0
+  sparse: [src/, go.mod]
+  submodules: recursive
+  large_files: true
+defaults:
+  image: registry.example:5000/tools/go:1.24
+  env:
+    CGO_ENABLED: 0
+  timeout: 45m
+steps:
+  test:
+    description: Run the unit tests
+    run: |
+      go vet ./...
+      go test ./...
+    env:
+      GOFLAGS: -mod=readonly
+  publish:
+    description: Push the image
+    needs: [test]
+    image: registry.example/tools/builder:2
+    when:
+      if: flight.branch == 'main' && flight.event != 'pull_request'
+    timeout: 20m
+    secrets:
+      REGISTRY_USER: { store: kube, key: registry-credentials, field: username }
+      REGISTRY_PASSWORD: { store: kube, key: registry-credentials, field: password }
+    artifacts:
+      - name: digest
+        paths: [out/digest.txt]
+      - name: sbom
+        paths: [out/sbom.json, out/licenses/]
+    run: ./scripts/publish.sh

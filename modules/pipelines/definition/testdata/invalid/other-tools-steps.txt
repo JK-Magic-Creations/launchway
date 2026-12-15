@@ -1,0 +1,24 @@
+.launchway/pipeline.yaml:3:3: steps.test.run: the step "test" has no commands to run (write run: with the commands, for example run: make test)
+  3 |   test:
+    |   ^^^^
+.launchway/pipeline.yaml:4:12: steps.test.image: "golang:1.24" does not say which registry the image comes from: a short name silently means a public registry, and an image must come from a registry the Organization connected (write the registry first, for example registry.example/golang:1.24)
+  4 |     image: golang:1.24
+    |            ^^^^^^
+.launchway/pipeline.yaml:5:5: steps.test.script: "script" is not a key of a step: the commands a step runs are written as run:
+  5 |     script: go test ./...
+    |     ^^^^^^
+.launchway/pipeline.yaml:6:5: steps.test.requires: "requires" is not a key of a step: the steps that must finish first are written as needs: [other-step]
+  6 |     requires: [lint]
+    |     ^^^^^^^^
+.launchway/pipeline.yaml:7:5: steps.test.if: "if" is not a key of a step: a step runs only when its condition holds: write when: { if: "<expression>" }
+  7 |     if: flight.branch == 'main'
+    |     ^^
+.launchway/pipeline.yaml:8:5: steps.test.variables: "variables" is not a key of a step: variables of a step are written as env: { NAME: value }
+  8 |     variables: { A: 1 }
+    |     ^^^^^^^^^
+.launchway/pipeline.yaml:9:5: steps.test.shell: "shell" is not a key of a step: run is run with sh -e; to use another language start its interpreter from run, for example python3 script.py
+  9 |     shell: python
+    |     ^^^^^
+.launchway/pipeline.yaml:10:5: steps.test.allow_failure: "allow_failure" is not a key of a step: letting a failed step pass is not supported yet
+  10 |     allow_failure: true
+     |     ^^^^^^^^^^^^^

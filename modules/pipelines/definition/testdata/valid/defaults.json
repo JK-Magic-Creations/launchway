@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "name": "with-defaults",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "lint",
+      "image": {
+        "ref": "registry.example/tools/base:1.4",
+        "registry": "registry.example",
+        "repository": "tools/base",
+        "tag": "1.4",
+        "pinned": false
+      },
+      "run": "make lint",
+      "needs": [],
+      "timeout_seconds": 1800,
+      "env": {
+        "LOG_LEVEL": "info",
+        "TZ": "UTC"
+      },
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "test",
+      "image": {
+        "ref": "registry.example/tools/base:1.4",
+        "registry": "registry.example",
+        "repository": "tools/base",
+        "tag": "1.4",
+        "pinned": false
+      },
+      "run": "make test",
+      "needs": [
+        "lint"
+      ],
+      "timeout_seconds": 5400,
+      "env": {
+        "GO_VERSION": "1.10",
+        "LOG_LEVEL": "debug",
+        "TZ": "UTC"
+      },
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "package",
+      "image": {
+        "ref": "registry.example/tools/builder@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "registry": "registry.example",
+        "repository": "tools/builder",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "pinned": true
+      },
+      "run": "make package",
+      "needs": [
+        "lint",
+        "test"
+      ],
+      "timeout_seconds": 1800,
+      "env": {
+        "LOG_LEVEL": "info",
+        "TZ": "UTC"
+      },
+      "secrets": {},
+      "artifacts": []
+    }
+  ]
+}

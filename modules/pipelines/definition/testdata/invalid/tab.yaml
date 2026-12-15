@@ -1,0 +1,4 @@
+pipeline: ci
+steps:
+  build:
+	image: registry.example/t:1

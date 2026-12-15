@@ -1,0 +1,220 @@
+package definition
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+)
+
+// SchemaVersion is the highest version of the normalized definition this package reads and writes. The version
+// of one Definition is the lowest that can read it (see Definition.Schema): it rises only when a definition
+// uses a key that an older reader would misread, so a definition written today stays readable as the format
+// grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
+const SchemaVersion = 1
+
+// ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
+var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
+
+// Definition is a pipeline definition after it has been read, checked and normalized: defaults are applied to
+// every step, every list is present (empty, never null), and nothing of the file's layout (comments, order of
+// keys, flow or block style, positions) is kept. Its JSON form is stable: the same meaning always gives the
+// same bytes, so it can be stored by hash and sent to a Station.
+//
+// A Definition holds no secret value and no value of any expression: a secret is a reference to be resolved
+// on the Station, and a condition is text with the version of the language it was checked under.
+type Definition struct {
+	// Schema is the lowest version of this format that can read the definition.
+	Schema int `json:"schema"`
+	// Name is the pipeline's name: the pipeline key of the file, or the file's name when the file gives none.
+	Name string `json:"name"`
+	// On says what starts a Flight. Empty means manual start only.
+	On Triggers `json:"on"`
+	// Checkout is the clone step the planner adds (PIPE-26).
+	Checkout Checkout `json:"checkout"`
+	// Steps are the steps in the order the file wrote them.
+	Steps []Step `json:"steps"`
+}
+
+// Triggers are the events that start a Flight. A nil trigger is not set.
+type Triggers struct {
+	Push        *PushTrigger        `json:"push,omitempty"`
+	PullRequest *PullRequestTrigger `json:"pull_request,omitempty"`
+}
+
+// PushTrigger starts a Flight on a push. With no branches and no tags it matches every branch and no tag.
+type PushTrigger struct {
+	Branches    []string `json:"branches"`
+	Tags        []string `json:"tags"`
+	Paths       []string `json:"paths"`
+	PathsIgnore []string `json:"paths_ignore"`
+}
+
+// PullRequestTrigger starts a Flight for a pull request. With no Into it matches every pull request.
+type PullRequestTrigger struct {
+	Into        []string `json:"into"`
+	Paths       []string `json:"paths"`
+	PathsIgnore []string `json:"paths_ignore"`
+}
+
+// Submodules values of Checkout.Submodules.
+const (
+	SubmodulesOff       = "off"
+	SubmodulesOn        = "on"
+	SubmodulesRecursive = "recursive"
+)
+
+// Checkout is the options of the clone step. When Enabled is false the file wrote checkout: false and the
+// other fields are the defaults, which mean nothing. A step the file names checkout replaces the clone step
+// too (PIPE-26); that is the planner's to see, because it is a fact about the steps.
+type Checkout struct {
+	Enabled bool `json:"enabled"`
+	// Depth is the number of commits fetched: 1 by default, 0 for the whole history.
+	Depth      int      `json:"depth"`
+	Sparse     []string `json:"sparse"`
+	Submodules string   `json:"submodules"`
+	LargeFiles bool     `json:"large_files"`
+}
+
+// Step is one step: an image and the commands run in it.
+type Step struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Image       Image  `json:"image"`
+	// Run is the commands, run with sh -e. It is text: nothing is ever placed into it (PIPE-7).
+	Run string `json:"run"`
+	// Needs are the steps that must finish first, in the order the file wrote them.
+	Needs []string `json:"needs"`
+	// When is the condition under which the step runs; nil means always.
+	When           *Condition           `json:"when,omitempty"`
+	TimeoutSeconds int                  `json:"timeout_seconds"`
+	Env            map[string]string    `json:"env"`
+	Secrets        map[string]SecretRef `json:"secrets"`
+	Artifacts      []Artifact           `json:"artifacts"`
+}
+
+// Image is an image reference that names its registry and is either pinned by a digest or a tag the Station
+// pins to a digest when the step starts (STN-7). Whether the registry is one the Organization connected is the
+// planner's to decide: it has the connections, this package has only the file.
+type Image struct {
+	// Ref is the reference as written.
+	Ref        string `json:"ref"`
+	Registry   string `json:"registry"`
+	Repository string `json:"repository"`
+	Tag        string `json:"tag,omitempty"`
+	Digest     string `json:"digest,omitempty"`
+	// Pinned is true when the reference carries a digest, so nothing is left to resolve at start.
+	Pinned bool `json:"pinned"`
+}
+
+// SecretRef names where a Station finds a secret. It has no field that can hold a value (PIPE-25).
+type SecretRef struct {
+	Store string `json:"store"`
+	Key   string `json:"key"`
+	Field string `json:"field,omitempty"`
+}
+
+// Condition is a CEL expression that decides whether a step runs. Language is the version of the expression
+// language it was checked under, which it keeps for as long as it is stored (EXP-7).
+type Condition struct {
+	If       string `json:"if"`
+	Language int    `json:"language"`
+}
+
+// Artifact is a set of files a step keeps for download, taken from the workspace.
+type Artifact struct {
+	Name  string   `json:"name"`
+	Paths []string `json:"paths"`
+}
+
+// JSON returns the stable JSON form of the definition, indented for reading and storage by hash.
+func (d *Definition) JSON() ([]byte, error) {
+	return marshal(d)
+}
+
+// marshal writes v as indented JSON that keeps < > & as they are, and ends with a newline.
+func marshal(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return nil, fmt.Errorf("writing JSON: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// Decode reads the JSON form back. It refuses an unknown field and a definition that needs a newer reader
+// (ErrNewerSchema): a reader must not run what it does not understand. It trusts the rest: the text it reads
+// was written by JSON after a check, and Decode does not check it again.
+func Decode(data []byte) (*Definition, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var probe struct {
+		Schema int `json:"schema"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		return nil, fmt.Errorf("reading the definition: %w", err)
+	}
+	if probe.Schema > SchemaVersion {
+		return nil, fmt.Errorf("%w: it needs version %d and this reader knows %d", ErrNewerSchema, probe.Schema, SchemaVersion)
+	}
+	var d Definition
+	if err := dec.Decode(&d); err != nil {
+		return nil, fmt.Errorf("reading the definition: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("reading the definition: text after the end of the definition")
+	}
+	if d.Schema < 1 {
+		return nil, errors.New("reading the definition: it has no schema version")
+	}
+	return &d, nil
+}
+
+// schemaRequired is the lowest version of the format that can read the definition. Every key of version 1 is
+// in the format from the start, so it is always 1 today; a later key that older readers would misread raises
+// it for the definitions that use that key and no others.
+func schemaRequired(*Definition) int { return 1 }
+
+// size estimates the bytes of text the definition holds, for the limit on its growth.
+func (d *Definition) size() int {
+	n := len(d.Name)
+	add := func(ss ...string) {
+		for _, s := range ss {
+			n += len(s) + 8
+		}
+	}
+	if d.On.Push != nil {
+		add(d.On.Push.Branches...)
+		add(d.On.Push.Tags...)
+		add(d.On.Push.Paths...)
+		add(d.On.Push.PathsIgnore...)
+	}
+	if d.On.PullRequest != nil {
+		add(d.On.PullRequest.Into...)
+		add(d.On.PullRequest.Paths...)
+		add(d.On.PullRequest.PathsIgnore...)
+	}
+	add(d.Checkout.Sparse...)
+	for _, s := range d.Steps {
+		add(s.Name, s.Description, s.Image.Ref, s.Image.Registry, s.Image.Repository, s.Image.Tag, s.Image.Digest, s.Run)
+		add(s.Needs...)
+		if s.When != nil {
+			add(s.When.If)
+		}
+		for k, v := range s.Env {
+			add(k, v)
+		}
+		for k, r := range s.Secrets {
+			add(k, r.Store, r.Key, r.Field)
+		}
+		for _, a := range s.Artifacts {
+			add(a.Name)
+			add(a.Paths...)
+		}
+		n += 128
+	}
+	return n
+}

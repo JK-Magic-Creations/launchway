@@ -1,0 +1,426 @@
+package definition
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+
+	"gopkg.in/yaml.v3"
+)
+
+// stepRead is a step with the nodes the checks across steps need.
+type stepRead struct {
+	step Step
+	key  *yaml.Node
+	path string
+	// needs are the needs as written, with where each is.
+	needs []listItem
+}
+
+func stepPath(name string) string { return join("steps", name) }
+
+func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
+	if isNull(n) || n.Kind == yaml.MappingNode && len(n.Content) == 0 {
+		p.fail(n, "steps", CodeRequired, "steps is empty: a pipeline needs at least one step", "write steps: { build: { image: registry.example/tool:1, run: make } }")
+		return
+	}
+	if n.Kind == yaml.SequenceNode {
+		p.fail(n, "steps", CodeType, "steps is a mapping of step names to steps, but this is a list",
+			"name each step: steps: { build: { image: ..., run: ... } } — the name is how other steps say needs: build")
+		return
+	}
+	var reads []*stepRead
+	p.object2(n, "steps", "steps", func(k, v *yaml.Node) {
+		if len(reads) >= p.limits.Steps {
+			if len(reads) == p.limits.Steps {
+				p.failLimit(k, "steps", "steps", fmt.Sprintf("the file writes more than %d steps", p.limits.Steps), "split the pipeline into several files")
+				reads = append(reads, nil)
+			}
+			return
+		}
+		if r := p.parseStep(k, v, def); r != nil {
+			reads = append(reads, r)
+		}
+	})
+	var ok []*stepRead
+	for _, r := range reads {
+		if r != nil {
+			ok = append(ok, r)
+		}
+	}
+	p.checkNeeds(ok)
+	for _, r := range ok {
+		d.Steps = append(d.Steps, r.step)
+	}
+}
+
+// stepFields are what reading the keys of a step found, before defaults are applied.
+type stepFields struct {
+	imageNode, runNode, secretsNode, envNode *yaml.Node
+	image                                    *Image
+	runOK                                    bool
+	timeout                                  int
+	hasTimeout                               bool
+	env                                      map[string]string
+}
+
+func (p *parser) parseStep(k, v *yaml.Node, def defaultsRead) *stepRead {
+	name := k.Value
+	at := stepPath(name)
+	switch {
+	case !stepNameRe.MatchString(name):
+		p.fail(k, at, CodeValue, fmt.Sprintf("%q is not a valid step name", name), "use lower-case letters, digits, hyphens and underscores, starting with a letter or digit, at most 63 characters")
+	case reservedStepName(name):
+		p.fail(k, at, CodeReserved, fmt.Sprintf("the step name %q is reserved: the platform adds that step itself", name), "choose another name")
+	}
+	r := &stepRead{key: k, path: at, step: Step{Name: name, Needs: []string{}, Env: map[string]string{}, Secrets: map[string]SecretRef{}, Artifacts: []Artifact{}}}
+	if isNull(v) {
+		p.fail(k, at, CodeRequired, fmt.Sprintf("the step %q has no keys", name), "a step needs run: the commands to run, and an image unless defaults.image is set")
+		return nil
+	}
+	f := &stepFields{runOK: true, env: map[string]string{}}
+	if !p.object(v, at, p.g.step, func(key string, _, val *yaml.Node) { p.stepField(r, f, key, val) }) || hasMergeKey(v) {
+		// a merge key was refused where it stands; what it would have given is not known
+		return nil
+	}
+	p.finishStep(r, f, def)
+	return r
+}
+
+// stepField reads one supported key of a step.
+func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Node) {
+	kp := r.path + "." + key
+	switch key {
+	case "description":
+		p.description(r, val, kp)
+	case "image":
+		f.imageNode, f.image = val, p.image(val, kp)
+	case "run":
+		f.runNode = val
+		if text, ok := p.text(val, kp); ok {
+			r.step.Run = text
+			p.checkText(val, kp, text, 0)
+		} else {
+			f.runOK = false
+		}
+	case "needs":
+		r.needs, _ = p.stringList(val, kp)
+	case "when":
+		r.step.When = p.parseWhen(val, kp)
+	case "timeout":
+		f.timeout, f.hasTimeout = p.duration(val, kp)
+	case "env":
+		f.envNode = val
+		f.env, _ = p.parseEnv(val, kp)
+	case "secrets":
+		f.secretsNode = val
+	case "artifacts":
+		r.step.Artifacts = p.parseArtifacts(val, kp)
+	}
+}
+
+// finishStep applies defaults to a step and checks what a step must have.
+func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
+	k, name, at := r.key, r.step.Name, r.path
+	switch {
+	case f.image != nil:
+		r.step.Image = *f.image
+	case f.imageNode != nil:
+		// written but refused: already reported
+	case def.image != nil:
+		r.step.Image = *def.image
+	default:
+		p.fail(k, at+".image", CodeRequired, fmt.Sprintf("the step %q has no image to run in", name),
+			"write image: registry.example/team/tool:1.2 on the step, or set defaults.image once for every step")
+	}
+	switch {
+	case f.runNode == nil:
+		p.fail(k, at+".run", CodeRequired, fmt.Sprintf("the step %q has no commands to run", name), "write run: with the commands, for example run: make test")
+	case f.runOK && strings.TrimSpace(r.step.Run) == "":
+		p.fail(f.runNode, at+".run", CodeRequired, "run is empty: a step needs commands to run", "write the commands, or call a script of the repository: run: ./scripts/test.sh")
+	}
+	switch {
+	case f.hasTimeout:
+		r.step.TimeoutSeconds = f.timeout
+	case def.hasTimeout:
+		r.step.TimeoutSeconds = def.timeout
+	default:
+		r.step.TimeoutSeconds = int(p.limits.DefaultTimeout.Seconds())
+	}
+	// environment: defaults first, the step's own value wins
+	maps.Copy(r.step.Env, def.env)
+	maps.Copy(r.step.Env, f.env)
+	p.envLimits(r, f.envNode, k)
+	if f.secretsNode != nil {
+		r.step.Secrets = p.parseSecrets(f.secretsNode, at+".secrets", r.step.Env)
+	}
+}
+
+// envLimits checks the number and size of the variables a step ends up with.
+func (p *parser) envLimits(r *stepRead, envNode, key *yaml.Node) {
+	total := 0
+	for name, v := range r.step.Env {
+		total += len(name) + len(v)
+	}
+	where := envNode
+	if where == nil {
+		where = key
+	}
+	switch {
+	case len(r.step.Env) > p.limits.EnvVars:
+		p.failLimit(where, r.path+".env", "env_vars", fmt.Sprintf("the step ends up with %d variables (defaults included) and the most allowed is %d", len(r.step.Env), p.limits.EnvVars), "")
+	case total > p.limits.EnvBytes:
+		p.failLimit(where, r.path+".env", "env_bytes", fmt.Sprintf("the variables of the step (defaults included) hold %d bytes and the most allowed is %d", total, p.limits.EnvBytes),
+			"keep large values in files of the repository")
+	}
+}
+
+func (p *parser) description(r *stepRead, n *yaml.Node, at string) {
+	text, ok := p.text(n, at)
+	if !ok {
+		return
+	}
+	text = strings.TrimSpace(text)
+	switch {
+	case strings.ContainsAny(text, "\r\n"):
+		p.fail(n, at, CodeValue, "a description is one line", "put longer notes in a comment")
+	case runeLen(text) > p.limits.DescriptionRunes:
+		p.failLimit(n, at, "description_runes", fmt.Sprintf("the description is %d characters long and the longest allowed is %d", runeLen(text), p.limits.DescriptionRunes), "")
+	default:
+		r.step.Description = text
+		p.checkText(n, at, text, 0)
+	}
+}
+
+func (p *parser) parseWhen(n *yaml.Node, at string) *Condition {
+	if n.Kind == yaml.ScalarNode && !isNull(n) {
+		p.fail(n, at, CodeType, "when is a mapping, but this is text", `write the expression under if: when: { if: "flight.branch == 'main'" }`)
+		return nil
+	}
+	if isNull(n) || n.Kind == yaml.MappingNode && len(n.Content) == 0 {
+		p.fail(n, at, CodeRequired, "when has no condition", "write when: { if: \"<expression>\" }, or remove when for a step that always runs")
+		return nil
+	}
+	var cond *Condition
+	p.object(n, at, p.g.when, func(name string, _, v *yaml.Node) {
+		if name == "if" {
+			cond = p.parseIf(v, at+".if")
+		}
+	})
+	return cond
+}
+
+// parseIf checks the expression of a condition through the kernel's expression package.
+func (p *parser) parseIf(n *yaml.Node, at string) *Condition {
+	text, ok := p.text(n, at)
+	if !ok {
+		return nil
+	}
+	if kind, off := findSecret(text); kind != "" {
+		line, col := p.offsetPosition(n, text, off)
+		p.record(Problem{Severity: SeverityError, Code: CodeInlineSecret, File: p.file, Line: line, Column: col, Path: at,
+			Message:    fmt.Sprintf("this looks like %s, and a definition is stored in Git where everyone with access reads it", kind),
+			Suggestion: "a condition tests facts of the Flight; it never needs a credential"})
+		return nil
+	}
+	checked, problems, err := checkCondition(text)
+	if err != nil {
+		p.internal = err
+		p.fail(n, at, CodeExpression, "the expression language is not available in this build", "this is a fault in the server, not in the file")
+		return nil
+	}
+	if len(problems) > 0 {
+		for _, pr := range problems {
+			line, col := n.Line, n.Column
+			if pr.Line > 1 || pr.Column > 1 { // a problem about the whole text points at the text
+				line, col = p.inScalar(n, pr.Line, pr.Column)
+			}
+			p.record(Problem{Severity: SeverityError, Code: CodeExpression, File: p.file, Line: line, Column: col, Path: at,
+				Message: pr.Message, Suggestion: pr.Suggestion})
+		}
+		return nil
+	}
+	return &Condition{If: text, Language: checked.LibraryVersion()}
+}
+
+func (p *parser) parseSecrets(n *yaml.Node, at string, env map[string]string) map[string]SecretRef {
+	out := map[string]SecretRef{}
+	if isNull(n) {
+		return out
+	}
+	count := 0
+	p.object2(n, at, "secret references", func(k, v *yaml.Node) {
+		kp := join(at, k.Value)
+		if count++; count > p.limits.Secrets {
+			if count == p.limits.Secrets+1 {
+				p.failLimit(k, at, "secrets", fmt.Sprintf("the step names more than %d secrets", p.limits.Secrets), "")
+			}
+			return
+		}
+		if !p.envName(k, kp) {
+			return
+		}
+		if _, clash := env[k.Value]; clash {
+			p.fail(k, kp, CodeEnvConflict, fmt.Sprintf("%s is set under env and under secrets: a variable comes from one or the other", k.Value), "remove one of them")
+			return
+		}
+		if v.Kind == yaml.ScalarNode {
+			p.fail(v, kp, CodeInlineSecret, "a secret is a reference, never a value: this is text where a reference belongs",
+				"write "+k.Value+": { store: <store>, key: <name of the secret>, field: <field, if any> }; the Station reads the value from its own store")
+			return
+		}
+		if ref, ok := p.secretRef(k, v, kp); ok {
+			out[k.Value] = ref
+		}
+	})
+	return out
+}
+
+// secretRef reads the store, key and field of one reference.
+func (p *parser) secretRef(k, v *yaml.Node, kp string) (SecretRef, bool) {
+	var ref SecretRef
+	wrote := map[string]bool{}
+	ok := p.object(v, kp, p.g.secret, func(name string, _, val *yaml.Node) {
+		wrote[name] = true
+		if text, good := p.secretText(val, kp+"."+name); good {
+			p.setSecretField(&ref, name, text, val, kp+"."+name)
+		}
+	})
+	if !ok {
+		return ref, false
+	}
+	if !wrote["store"] {
+		p.fail(k, kp+".store", CodeRequired, "a secret reference needs a store", "write store: <name of a store on the Station>, for example kube")
+	}
+	if !wrote["key"] {
+		p.fail(k, kp+".key", CodeRequired, "a secret reference needs a key", "write key: <the name of the secret in the store>")
+	}
+	return ref, ref.Store != "" && ref.Key != ""
+}
+
+// secretText reads the text of a part of a reference: not too long, no control character, and not the shape of a
+// credential.
+func (p *parser) secretText(val *yaml.Node, fp string) (string, bool) {
+	text, good := p.text(val, fp)
+	if !good {
+		return "", false
+	}
+	if len(text) > p.limits.ReferenceBytes {
+		p.failLimit(val, fp, "reference_bytes", fmt.Sprintf("%s is %d bytes long and the longest allowed is %d", fp, len(text), p.limits.ReferenceBytes), "")
+		return "", false
+	}
+	if kind, _ := findSecret(text); kind != "" {
+		p.fail(val, fp, CodeInlineSecret, fmt.Sprintf("this looks like %s, but only the name of a secret belongs here, never its value", kind),
+			"put the value in the store, and write its name")
+		return "", false
+	}
+	if strings.IndexFunc(text, unicode.IsControl) >= 0 {
+		p.fail(val, fp, CodeValue, fp+" holds a control character", "")
+		return "", false
+	}
+	return text, true
+}
+
+func (p *parser) setSecretField(ref *SecretRef, name, text string, val *yaml.Node, fp string) {
+	switch name {
+	case "store":
+		if !storeNameRe.MatchString(text) {
+			p.fail(val, fp, CodeValue, fmt.Sprintf("%q is not a store name", text), "name the store the Station has configured, in lower case, for example kube")
+			return
+		}
+		ref.Store = text
+	case "key":
+		if strings.TrimSpace(text) == "" {
+			p.fail(val, fp, CodeRequired, "key is empty", "name the secret in the store")
+			return
+		}
+		ref.Key = text
+	case "field":
+		if strings.TrimSpace(text) == "" {
+			p.fail(val, fp, CodeValue, "field is empty", "remove it, or name the field of the secret")
+			return
+		}
+		ref.Field = text
+	}
+}
+
+func (p *parser) parseArtifacts(n *yaml.Node, at string) []Artifact {
+	out := []Artifact{}
+	if isNull(n) {
+		return out
+	}
+	if n.Kind != yaml.SequenceNode {
+		if n.Kind != yaml.AliasNode {
+			p.fail(n, at, CodeType, fmt.Sprintf("%s must be a list of artifacts, but this is %s", at, describe(n)), "write artifacts: [{ name: report, paths: [out/] }]")
+		}
+		return out
+	}
+	if len(n.Content) > p.limits.Artifacts {
+		p.failLimit(n, at, "artifacts", fmt.Sprintf("the step keeps %d sets of files and the most allowed is %d", len(n.Content), p.limits.Artifacts), "put the files in fewer sets")
+		return out
+	}
+	names := map[string]*yaml.Node{}
+	for i, item := range n.Content {
+		if a, ok := p.parseArtifact(item, index(at, i), names); ok {
+			out = append(out, a)
+		}
+	}
+	// the sets are named and the names are unique, so their order is not kept
+	slices.SortFunc(out, func(a, b Artifact) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// parseArtifact reads one set of files. names holds the names of the sets read so far.
+func (p *parser) parseArtifact(item *yaml.Node, ip string, names map[string]*yaml.Node) (Artifact, bool) {
+	a := Artifact{Paths: []string{}}
+	var hasName, hasPaths bool
+	wrote := map[string]bool{}
+	if !p.object(item, ip, p.g.artifact, func(name string, _, v *yaml.Node) {
+		wrote[name] = true
+		switch name {
+		case "name":
+			hasName = p.artifactName(&a, v, ip+".name", names)
+		case "paths":
+			a.Paths = p.patterns(v, ip+".paths", true)
+			hasPaths = len(a.Paths) > 0
+		}
+	}) {
+		return a, false
+	}
+	if !wrote["name"] {
+		p.fail(item, ip+".name", CodeRequired, "an artifact needs a name", "write name: report")
+	}
+	if !wrote["paths"] {
+		p.fail(item, ip+".paths", CodeRequired, "an artifact needs paths", "list the files or directories to keep: paths: [out/]")
+	}
+	return a, hasName && hasPaths
+}
+
+func (p *parser) artifactName(a *Artifact, v *yaml.Node, at string, names map[string]*yaml.Node) bool {
+	text, ok := p.text(v, at)
+	switch {
+	case !ok:
+		return false
+	case !artifactNameRe.MatchString(text):
+		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a valid artifact name", text), "use lower-case letters, digits, dots, hyphens and underscores, at most 63 characters")
+		return false
+	case names[text] != nil:
+		p.fail(v, at, CodeDuplicateKey, fmt.Sprintf("the artifact %q is written twice in this step (the first is on line %d)", text, names[text].Line), "give each set of files its own name")
+		return false
+	}
+	a.Name = text
+	names[text] = v
+	return true
+}
+
+// hasMergeKey reports whether a mapping has a merge key (<<).
+func hasMergeKey(m *yaml.Node) bool {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Tag == "!!merge" {
+			return true
+		}
+	}
+	return false
+}

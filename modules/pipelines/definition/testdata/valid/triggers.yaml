@@ -1,0 +1,6 @@
+pipeline: triggers
+on:
+  push: {}
+  pull_request:
+steps:
+  s: { image: "registry.example/t:1", run: x }

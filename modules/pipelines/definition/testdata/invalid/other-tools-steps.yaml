@@ -1,0 +1,10 @@
+pipeline: build
+steps:
+  test:
+    image: golang:1.24
+    script: go test ./...
+    requires: [lint]
+    if: flight.branch == 'main'
+    variables: { A: 1 }
+    shell: python
+    allow_failure: true

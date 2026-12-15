@@ -1,0 +1,10 @@
+pipeline: ci
+steps:
+  build:
+    image: registry.example/t:1
+    run: make
+    when: { if: "flight.brnch == 'main' && flight.tag" }
+  other:
+    image: registry.example/t:1
+    run: make
+    when: flight.branch == 'main'

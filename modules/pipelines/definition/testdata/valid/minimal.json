@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "name": "hello",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "say",
+      "image": {
+        "ref": "registry.example/tools/shell:1",
+        "registry": "registry.example",
+        "repository": "tools/shell",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "echo hello",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    }
+  ]
+}

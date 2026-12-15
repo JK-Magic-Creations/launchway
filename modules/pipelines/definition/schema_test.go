@@ -1,0 +1,236 @@
+package definition
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// place writes a valid file that holds key: value inside the mapping of the given kind, so that a test can
+// try one key at a time. The keys a mapping needs are written beside it, and are replaced by the tested key.
+func place(object, key, value string) string {
+	const img = okImage
+	pairs := func(base [][2]string, indent string) string {
+		var b strings.Builder
+		done := false
+		for _, kv := range base {
+			if kv[0] == key {
+				kv[1], done = value, true
+			}
+			b.WriteString(indent + kv[0] + ": " + kv[1] + "\n")
+		}
+		if !done {
+			b.WriteString(indent + key + ": " + value + "\n")
+		}
+		return b.String()
+	}
+	stepBase := [][2]string{{"image", img}, {"run", "x"}}
+	other := "  other: { image: " + img + ", run: x }\n"
+	head := "pipeline: p\n"
+	steps := "steps:\n  s: { image: " + img + ", run: x }\n" + other
+	switch object {
+	case "pipeline":
+		return pairs([][2]string{{"pipeline", "p"}, {"steps", "{ s: { image: " + img + ", run: x }, other: { image: " + img + ", run: x } }"}}, "")
+	case "on":
+		return head + "on:\n" + pairs(nil, "  ") + steps
+	case "push":
+		return head + "on:\n  push:\n" + pairs(nil, "    ") + steps
+	case "pull_request":
+		return head + "on:\n  pull_request:\n" + pairs(nil, "    ") + steps
+	case "checkout":
+		return head + "checkout:\n" + pairs(nil, "  ") + steps
+	case "defaults":
+		return head + "defaults:\n" + pairs(nil, "  ") + steps
+	case "step":
+		return head + "steps:\n  s:\n" + pairs(stepBase, "    ") + other
+	case "when":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    when:\n" + pairs(nil, "      ") + other
+	case "secret":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    secrets:\n      T:\n" + pairs([][2]string{{"store", "kube"}, {"key", "k"}}, "        ") + other
+	case "artifact":
+		item := pairs([][2]string{{"name", "a"}, {"paths", "[x]"}}, "        ")
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    artifacts:\n      - " + item[len("        "):] + other
+	}
+	return ""
+}
+
+// keyPath is where the parser reports a problem with key in a mapping of the given kind.
+func keyPath(object, key string) string {
+	switch object {
+	case "pipeline":
+		return key
+	case "on":
+		return "on." + key
+	case "push":
+		return "on.push." + key
+	case "pull_request":
+		return "on.pull_request." + key
+	case "checkout", "defaults":
+		return object + "." + key
+	case "step":
+		return "steps.s." + key
+	case "when":
+		return "steps.s.when." + key
+	case "secret":
+		return "steps.s.secrets.T." + key
+	case "artifact":
+		return "steps.s.artifacts[0]." + key
+	}
+	return key
+}
+
+// The keys of the tables and the keys of the parser are the same keys (PIPE-21): a key of a table is read by
+// the parser, an example of it is accepted, a key that is not supported yet is refused, and any other is
+// unknown.
+func TestTheKeyTablesAreTheKeysTheParserReads(t *testing.T) {
+	for _, o := range theGrammar().objects() {
+		for _, k := range o.keys {
+			t.Run(o.id+"."+k.name, func(t *testing.T) {
+				if k.later != "" {
+					checkRefused(t, o.id, k)
+				} else {
+					checkRead(t, o.id, k)
+				}
+			})
+		}
+		t.Run(o.id+" unknown key", func(t *testing.T) {
+			src := place(o.id, "zzzzzz", "1")
+			r := parseText(src)
+			path := keyPath(o.id, "zzzzzz")
+			if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeUnknownKey && p.Path == path }) {
+				t.Fatalf("got:\n%s", r.Problems.Format([]byte(src)))
+			}
+		})
+	}
+}
+
+func checkRefused(t *testing.T, object string, k keySpec) {
+	t.Helper()
+	src := place(object, k.name, "1")
+	r := parseText(src)
+	path := keyPath(object, k.name)
+	if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeNotYet && p.Path == path }) {
+		t.Fatalf("a key that is not supported yet was not refused as such:\n%s", r.Problems.Format([]byte(src)))
+	}
+}
+
+func checkRead(t *testing.T, object string, k keySpec) {
+	t.Helper()
+	if k.example == "" || k.shape == nil || k.doc == "" {
+		t.Fatalf("a supported key needs a doc, a shape and an example")
+	}
+	src := place(object, k.name, k.example)
+	if r := parseText(src); len(r.Problems) != 0 {
+		t.Fatalf("the example %q was not accepted:\n%s", k.example, r.Problems.Format([]byte(src)))
+	}
+	// a value that is right for no key is a problem at that key or below it: the key is read
+	src = place(object, k.name, "{ zzz: [ 1 ] }")
+	path := keyPath(object, k.name)
+	r := parseText(src)
+	if !slices.ContainsFunc(r.Problems, func(p Problem) bool {
+		return p.Severity == SeverityError && (p.Path == path || strings.HasPrefix(p.Path, path+".") || strings.HasPrefix(p.Path, path+"["))
+	}) {
+		t.Fatalf("the parser does not read the key %s:\n%s", path, r.Problems.Format([]byte(src)))
+	}
+}
+
+type schemaDef struct {
+	Properties map[string]json.RawMessage `json:"properties"`
+	Additional *bool                      `json:"additionalProperties"`
+	NotYet     map[string]string          `json:"x-not-yet-supported"`
+	Required   []string                   `json:"required"`
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestTheSchemaListsTheKeysOfTheParser(t *testing.T) {
+	out, err := Schema(Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(out) {
+		t.Fatal("the schema is not JSON")
+	}
+	var doc struct {
+		Defs map[string]schemaDef `json:"$defs"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	keys, later := Keys(), NotYetSupported()
+	for _, o := range theGrammar().objects() {
+		def, ok := doc.Defs[o.id]
+		if !ok {
+			t.Fatalf("no definition of %s in the schema", o.id)
+		}
+		checkSchemaDef(t, o.id, def, keys[o.id], later[o.id])
+	}
+}
+
+func checkSchemaDef(t *testing.T, id string, def schemaDef, keys, later []string) {
+	t.Helper()
+	if props := sortedKeys(def.Properties); !slices.Equal(props, keys) {
+		t.Errorf("%s: the schema has %v, the parser reads %v", id, props, keys)
+	}
+	if notYet := sortedKeys(def.NotYet); len(notYet)+len(later) > 0 && !slices.Equal(notYet, later) {
+		t.Errorf("%s: the schema lists %v as not yet supported, the parser refuses %v", id, notYet, later)
+	}
+	if def.Additional == nil || *def.Additional {
+		t.Errorf("%s: the schema allows keys that the parser refuses", id)
+	}
+	for _, k := range def.Required {
+		if _, ok := def.Properties[k]; !ok {
+			t.Errorf("%s: %s is required and is not a property", id, k)
+		}
+	}
+	for _, k := range keys {
+		if slices.Contains(later, k) {
+			t.Errorf("%s: %s is both supported and not yet supported", id, k)
+		}
+	}
+}
+
+func TestTheSchemaMatchesItsGoldenFile(t *testing.T) {
+	out, err := Schema(Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "testdata/schema.json", out)
+}
+
+func TestTheSchemaFollowsTheLimits(t *testing.T) {
+	out, err := Schema(Limits{Steps: 7, Artifacts: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{`"maxProperties": 7`, `"maxItems": 3`} {
+		if !strings.Contains(string(out), part) {
+			t.Errorf("the schema does not carry %s", part)
+		}
+	}
+}
+
+func TestEveryProblemCodeIsListed(t *testing.T) {
+	codes := Codes()
+	seen := map[Code]bool{}
+	for _, c := range codes {
+		if seen[c] || c == "" {
+			t.Errorf("code %q is empty or listed twice", c)
+		}
+		seen[c] = true
+	}
+	// every code the parser can give appears in the fixtures or the tests, so none is dead
+	for _, c := range []Code{CodeSyntax, CodeUnknownKey, CodeNeedsCycle, CodeLimitExceeded} {
+		if !seen[c] {
+			t.Errorf("%s is not listed", c)
+		}
+	}
+}

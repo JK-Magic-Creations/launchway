@@ -1,0 +1,7 @@
+pipeline: ci
+steps:
+  build: { image: "registry.example/t:1", run: x }
+  test:
+    image: registry.example/t:1
+    run: x
+    needs: [buid, test]

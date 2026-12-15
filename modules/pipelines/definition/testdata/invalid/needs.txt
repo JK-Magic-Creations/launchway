@@ -1,0 +1,6 @@
+.launchway/pipeline.yaml:7:13: steps.test.needs[0]: needs "buid", but no step has that name (did you mean "build"?)
+  7 |     needs: [buid, test]
+    |             ^^^^
+.launchway/pipeline.yaml:7:19: steps.test.needs[1]: the step "test" needs itself (remove it)
+  7 |     needs: [buid, test]
+    |                   ^^^^

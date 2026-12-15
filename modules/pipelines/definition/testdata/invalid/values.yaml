@@ -1,0 +1,11 @@
+pipeline: ci
+steps:
+  a:
+    image: registry.example/t:1
+    run: x
+    timeout: 25h
+    description: "one
+      two"
+    artifacts:
+      - name: a
+        paths: [../etc/passwd]
