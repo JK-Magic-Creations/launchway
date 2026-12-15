@@ -308,6 +308,10 @@
           "title": "Adopt and convert machines"
         },
         {
+          "slug": "architecture/server-roles",
+          "title": "Server roles and placement"
+        },
+        {
           "slug": "architecture/devices/index",
           "title": "Device management"
         },

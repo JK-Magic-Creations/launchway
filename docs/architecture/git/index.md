@@ -102,7 +102,7 @@ After a rename the old name leads reads to the repository and is reserved for it
 
 ### Git servers
 
-Git hosting is two servers. The main server keeps the records: repositories, their names and old names, the trash, rules, pull requests and the ledger. A Git server keeps the repository data: it runs Git, serves clone and push, and runs whatever reads the content. The two are the same in every case; only who runs the Git server changes:
+Git hosting is two servers. The main server keeps the records: repositories, their names and old names, the trash, rules, pull requests and the ledger. A Git server keeps the repository data: it runs Git, serves clone and push, and runs whatever reads the content. The Git server is a [role server](../server-roles.md): it meets the [role test](../server-roles.md#the-role-test) by facing the internet, holding code and carrying a load of long transfers. How it runs, is placed, joins and talks to the main server is on [Server roles and placement](../server-roles.md). The two servers are the same in every case; only who runs the Git server changes:
 
 | Who runs the Git server | Where the code is |
 |---|---|
@@ -110,9 +110,9 @@ Git hosting is two servers. The main server keeps the records: repositories, the
 | The customer, beside a hosted main server | On the customer's side, inside their own network |
 | The customer, who runs everything | On the customer's side, main server included |
 
-The default installation runs one Git server beside the main server, with no setup. Every repository names the Git server that holds it. An Organization has a default Git server, run by the platform and made with its first repository, so a person who starts out chooses nothing. A Git server the customer runs is registered by name and waits until it connects; a repository is refused on a Git server that is not ready, or not registered with the Organization, with the reason in words. There is no special case for either side in the record or the contract.
+The default installation runs one Git server in the same process as the main server, with no setup and with its own credentials ([single-process mode](../server-roles.md#single-process-mode)). Every repository names the Git server that holds it. An Organization has a default Git server, run by the platform and made with its first repository, so a person who starts out chooses nothing. A Git server the customer runs is registered by name and waits until it connects; a repository is refused on a Git server that is not ready, or not registered with the Organization, with the reason in words. There is no special case for either side in the record or the contract.
 
-Planned for the Git server: it opens an outbound connection to the main server, as a Station does, under its own identity; each repository has one writer at a time on it; its data is replicated and backed up. It runs receive and upload for clone and push, the hooks and the protection checks, browsing, search and the indexing of the code graph. The main server runs no Git program. A Station is never a Git server: it stays stateless and is only ever a Git client.
+Planned for the Git server: it opens an outbound connection to the main server, as a Station does, under its own [identity](../server-roles.md#identity-of-a-role-server); each repository has one writer at a time on it; its data is replicated and backed up. It runs receive and upload for clone and push, the hooks and the protection checks, browsing, search and the indexing of the code graph. The main server runs no Git program. A Station is never a Git server: it stays stateless and is only ever a Git client.
 
 ### Storage
 

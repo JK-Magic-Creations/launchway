@@ -91,6 +91,12 @@ The OpenAPI 3.1 document built from the core and the module fragments (`api/open
 
 See [API framework](architecture/api/index.md)
 
+### Control plane
+
+Next. The main server: records, rules, permissions, the ledger and the software graph. It runs no Git program and speaks no device protocol, and it never opens a connection to a role server.
+
+See [Server roles and placement](architecture/server-roles.md)
+
 ### Device
 
 A phone, tablet, laptop or desktop workstation that an Organization manages or tracks, recorded as an asset in the software graph. Next: not built.
@@ -229,6 +235,12 @@ The steps a person defines to build, test and deliver the code of a repository. 
 
 See [Your pipeline is yours](concepts/your-pipeline-is-yours.md)
 
+### Placement
+
+Next. The record that says which role server holds an Organization's data for a role, and for Git which server holds each repository: run by the platform, run by the Organization, or run with everything else by a self-hosting customer.
+
+See [Server roles and placement](architecture/server-roles.md)
+
 ### Project
 
 A folder of repositories inside an Organization. Named in the web application; no server code exists for it.
@@ -258,6 +270,12 @@ See [Data layer](architecture/data/index.md)
 One Git repository held by a Project. Named in the web application; no server code exists for it.
 
 See [Product model](concepts/product-model.md)
+
+### Role server
+
+Next. A server program started in a role, such as the Git server or the device server, that accepts connections from its own clients, holds data or keys the control plane does not, and speaks one protocol to the control plane. It joins with a join code, signs every request with its own key and only dials out.
+
+See [Server roles and placement](architecture/server-roles.md)
 
 ### Round
 

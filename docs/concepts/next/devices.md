@@ -71,4 +71,4 @@ It does not force changes on phones and tablets: their vendors decide when a dev
 
 - [Device management architecture](../../architecture/devices/index.md), [Setup profiles](../../architecture/devices/setup-profiles.md).
 - [Set up devices for a small office](../../guide/small-office-devices.md).
-- [Feature ledger: Device management](../../reference/features/devices.md), the [roadmap](../../roadmap.md) and the open question on the device server in [decisions](../../open-decisions.md#open-questions).
+- [Feature ledger: Device management](../../reference/features/devices.md), the [roadmap](../../roadmap.md) and the decision on the device server in [decisions](../../open-decisions.md#questions-decided-later).

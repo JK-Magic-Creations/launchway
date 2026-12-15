@@ -284,6 +284,7 @@ export default defineConfig({
           { text: "Architecture", link: '/architecture/' },
           { text: "Security", link: '/architecture/security' },
           { text: "Scale", link: '/architecture/scale' },
+          { text: "Server roles and placement", link: '/architecture/server-roles' },
           { text: "Data layer", collapsed: true, items: [
             { text: "Data layer", link: '/architecture/data/' },
             { text: "Transactions", link: '/architecture/data/transactions' },
