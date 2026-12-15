@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-54 tables and 514 columns.
+59 tables and 557 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 9 |
+| secret | 10 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 481 |
+| operational | 523 |
 | public | 2 |
 
 ## Tables
@@ -82,6 +82,11 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
 | `kernel.sessions` | secret | the sessions of the operators |
+| `kernel.station_items` | operational | the work queued for the Stations of an Organization and its claims |
+| `kernel.station_join_codes` | secret | the one-time codes a Station joins a pool with |
+| `kernel.station_pools` | operational | the pools an Organization keeps its Stations in |
+| `kernel.station_seen` | operational | when each Station of an Organization was last seen |
+| `kernel.stations` | operational | the Stations of an Organization and the public keys they sign their requests with |
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 
 ## Columns
@@ -598,6 +603,49 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.sessions` | `last_seen_at` | operational | clear | - | - | - |
 | `kernel.sessions` | `ended_at` | operational | clear | - | - | - |
 | `kernel.sessions` | `end_reason` | operational | clear | - | - | - |
+| `kernel.station_items` | `org_id` | operational | clear | - | - | - |
+| `kernel.station_items` | `id` | operational | clear | - | - | - |
+| `kernel.station_items` | `pool_id` | operational | clear | - | - | - |
+| `kernel.station_items` | `topic` | operational | clear | - | - | what the work is, a code the code that queues the item declares |
+| `kernel.station_items` | `subject` | operational | clear | - | - | the id of a row of the code that queued the item |
+| `kernel.station_items` | `labels` | operational | clear | - | - | the capability labels a Station must have to claim the item |
+| `kernel.station_items` | `state` | operational | clear | - | - | - |
+| `kernel.station_items` | `due_at` | operational | clear | - | - | - |
+| `kernel.station_items` | `fence` | operational | clear | - | - | - |
+| `kernel.station_items` | `station_id` | operational | clear | - | - | - |
+| `kernel.station_items` | `lease_expires_at` | operational | clear | - | - | - |
+| `kernel.station_items` | `attempts` | operational | clear | - | - | - |
+| `kernel.station_items` | `max_attempts` | operational | clear | - | - | - |
+| `kernel.station_items` | `outcome` | operational | clear | - | - | - |
+| `kernel.station_items` | `result_code` | operational | clear | - | - | a machine code the Station reports, never text it read |
+| `kernel.station_items` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_items` | `finished_at` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `org_id` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `id` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `pool_id` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `verifier_sealed` | secret | sealed | checking the secret of a join code | `row-lifetime` | the SHA-256 of the secret, sealed under the Organization key with the row id as the row |
+| `kernel.station_join_codes` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization |
+| `kernel.station_join_codes` | `uses_left` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `expires_at` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_pools` | `org_id` | operational | clear | - | - | - |
+| `kernel.station_pools` | `id` | operational | clear | - | - | - |
+| `kernel.station_pools` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, like an Organization slug |
+| `kernel.station_pools` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_seen` | `org_id` | operational | clear | - | - | - |
+| `kernel.station_seen` | `id` | operational | clear | - | - | the id of the Station |
+| `kernel.station_seen` | `seen_at` | operational | clear | - | - | - |
+| `kernel.stations` | `org_id` | operational | clear | - | - | - |
+| `kernel.stations` | `id` | operational | clear | - | - | - |
+| `kernel.stations` | `pool_id` | operational | clear | - | - | - |
+| `kernel.stations` | `join_code_id` | operational | clear | - | - | the join code the Station joined with |
+| `kernel.stations` | `public_key` | operational | clear | - | - | a public key: it proves a signature and lets nobody in |
+| `kernel.stations` | `key_version` | operational | clear | - | - | - |
+| `kernel.stations` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization |
+| `kernel.stations` | `joined_at` | operational | clear | - | - | - |
+| `kernel.stations` | `rotated_at` | operational | clear | - | - | - |
+| `kernel.stations` | `revoked_at` | operational | clear | - | - | - |
 | `ping.echoes` | `org_id` | operational | clear | - | - | - |
 | `ping.echoes` | `id` | operational | clear | - | - | - |
 | `ping.echoes` | `message_length` | operational | clear | - | - | the length of the message in characters, not the message |
