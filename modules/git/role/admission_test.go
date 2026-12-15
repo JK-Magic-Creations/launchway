@@ -38,14 +38,35 @@ func TestTheRateOfOneCallerIsLimitedAndFillsAgainWithTime(t *testing.T) {
 	if _, ok = l.allow("a"); ok {
 		t.Fatal("more than the rate was allowed")
 	}
-	// A caller whose allowance is full again is forgotten, so the table does not grow with the callers that have been.
 	clk.Advance(time.Minute)
+	for i := range 2 {
+		if _, ok = l.allow("a"); !ok {
+			t.Fatalf("request %d after the allowance filled again was refused", i+1)
+		}
+	}
+}
+
+func TestAFullRateTableEvictsItsLeastRecentlyUsedCaller(t *testing.T) {
+	clk := clock.NewFake(time.Unix(0, 0))
+	l := newLimiter(Limits{MaxConcurrent: 1, MaxPerCaller: 1, MaxPending: 1, RatePerCaller: 1, RateBurst: 1}, clk)
+	for i := range bucketsToKeep {
+		if _, ok := l.allow("caller-" + itoa(i)); !ok {
+			t.Fatalf("caller %d's first request was refused", i)
+		}
+	}
+	clk.Advance(time.Second)
+	if _, ok := l.allow("caller-1"); !ok {
+		t.Fatal("making an old caller recent refused its request")
+	}
+	if _, ok := l.allow("new"); !ok {
+		t.Fatal("a new caller was refused when the table was full")
+	}
 	l.mu.Lock()
-	l.prune(clk.Now())
-	n := len(l.buckets)
-	l.mu.Unlock()
-	if n != 0 {
-		t.Fatalf("%d callers are still tracked after they all rested", n)
+	defer l.mu.Unlock()
+	_, oldestKept := l.buckets["caller-0"]
+	_, recentKept := l.buckets["caller-1"]
+	if oldestKept || !recentKept || len(l.buckets) != bucketsToKeep || l.recent.Len() != bucketsToKeep {
+		t.Fatalf("after eviction: oldest kept=%v, recent kept=%v, %d buckets and %d LRU entries", oldestKept, recentKept, len(l.buckets), l.recent.Len())
 	}
 }
 
@@ -243,6 +264,21 @@ func TestTheClientAddressIsReadOnlyThroughTrustedProxiesFromTheRightHand(t *test
 	}
 	if got := addressKey(netip.MustParseAddr("192.0.2.9")); got != "192.0.2.9" {
 		t.Errorf("an IPv4 client is keyed by %s", got)
+	}
+}
+
+func TestTrustedProxiesAreCopiedAndValidatedWhenTheServerIsMade(t *testing.T) {
+	proxies := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	h := newHarness(t, func(c *Config) { c.TrustedProxies = proxies })
+	proxies[0] = netip.MustParsePrefix("10.0.0.0/8")
+	if got := h.srv.trusted[0]; got != netip.MustParsePrefix("127.0.0.0/8") {
+		t.Fatalf("the caller changed the server's proxies to %s after construction", got)
+	}
+	for _, p := range []netip.Prefix{{}, netip.MustParsePrefix("127.0.0.1/8")} {
+		_, err := NewServer(Config{Storage: h.storage, Authorizer: h.auth, Clock: machineClock{}, Context: t.Context(), TrustedProxies: []netip.Prefix{p}})
+		if err == nil {
+			t.Errorf("trusted proxy %q was accepted; want an invalid or unmasked network refused", p)
+		}
 	}
 }
 

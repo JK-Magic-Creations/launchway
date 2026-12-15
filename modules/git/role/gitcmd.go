@@ -84,9 +84,9 @@ func hookEvents() []string {
 func supportedFilters() []string { return []string{"blob:none", "blob:limit"} }
 
 // pinnedConfig is what Git is told on its command line. A setting given there beats every configuration file, so a repository's
-// own config cannot turn any of these back: hooks never run, nothing is fetched or run for a filter or a monitor, objects are
-// checked as they arrive and as they leave, and nothing runs in the background after a push (maintenance is the server's, not a
-// side effect of a push that outlives its request).
+// own config cannot turn any of these back: hooks never run, nothing is fetched or run for a filter or a monitor, objects received
+// by a push are checked, and nothing runs in the background after a push (maintenance is the server's, not a side effect of a push
+// that outlives its request). transfer.fsckObjects does not make upload-pack fsck the objects it sends.
 //
 // The command line cannot remove a setting, and some settings that matter have no safe value to pin (a list of ref prefixes that
 // hand updates to a program, the program that fills a filter's blobs, an include of another file): those are kept out of a

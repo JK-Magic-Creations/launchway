@@ -24,31 +24,46 @@ func (r versionRunner) Run(_ context.Context, p Process) error {
 func TestAGitOlderThanTheMinimumIsRefusedWhenTheStorageIsOpened(t *testing.T) {
 	gitPath := "/usr/bin/git"
 	for out, want := range map[string]string{
-		"git version 2.54.0\n":             "refused",
-		"git version 2.55.0\n":             "refused",
-		"git version 2.50.2\n":             "refused",
-		"git version 1.9.9\n":              "refused",
-		"git version 2.55.1\n":             "2.55.1",
-		"git version 2.56.1\n":             "2.56.1",
-		"git version 2.56.1.windows.1\n":   "2.56.1",
-		"git version 2.100.0\n":            "2.100.0",
-		"git version 3.0.0-rc1\n":          "refused", // a release candidate is not a release the server runs
-		"git version 3.0.0\n":              "3.0.0",
-		"git version 2.56\n":               "2.56.0",
-		"something else entirely\n":        "refused",
-		"":                                 "refused",
-		"git version 2.x.1\n":              "refused",
-		"git version 2.56.1 (Apple Git)\n": "2.56.1",
+		"git version 2.54.0\n":                 "refused",
+		"git version 2.55.0\n":                 "refused",
+		"git version 2.50.2\n":                 "refused",
+		"git version 1.9.9\n":                  "refused",
+		"git version 2.55.1\n":                 "2.55.1",
+		"git version 2.56.1\n":                 "2.56.1",
+		"git version 2.56.1-1\n":               "2.56.1", // a Debian package revision
+		"git version 2.56.1-1.fc45\n":          "2.56.1", // a Fedora package revision
+		"git version 2.56.1 (Apple Git-155)\n": "2.56.1",
+		"git version 2.56.1.windows.1\n":       "refused",
+		"git version 2.100.0\n":                "2.100.0",
+		"git version 3.0.0-rc1\n":              "refused", // a release candidate is not a release the server runs
+		"git version 2.56.1rc1\n":              "refused",
+		"git version 2.56.1-rc1\n":             "refused",
+		"git version 2.56.1.rc1\n":             "refused",
+		"git version 2.56.1.g0123abcdef\n":     "refused", // git describe output is not a release
+		"git version 2.56.1-dirty\n":           "refused",
+		"git version 2.56.1-1-g0123abcdef\n":   "refused",
+		"git version 2.56.1-1.fc45 extra\n":    "refused",
+		"git version 3.0.0\n":                  "3.0.0",
+		"git version 2.56\n":                   "refused",
+		"git version 2.56.1.0\n":               "refused",
+		"something else entirely\n":            "refused",
+		"":                                     "refused",
+		"git version 2.x.1\n":                  "refused",
+		"git version 2.56.1 (Apple Git)\n":     "refused",
 	} {
-		s, err := NewStorage(t.Context(), t.TempDir(), gitPath, versionRunner{out: out})
+		s, err := NewStorage(t.Context(), storageRoot(t), gitPath, versionRunner{out: out})
 		if want == "refused" {
 			if !errors.Is(err, ErrGitVersion) {
 				t.Errorf("%q: opened the storage (%v), want ErrGitVersion", out, err)
 			}
 			continue
 		}
-		if err != nil || s.GitVersion() != want {
-			t.Errorf("%q: %v, version %q, want %q", out, err, s.GitVersion(), want)
+		if err != nil {
+			t.Errorf("%q: %v, want version %q", out, err, want)
+			continue
+		}
+		if s.GitVersion() != want {
+			t.Errorf("%q: version %q, want %q", out, s.GitVersion(), want)
 		}
 	}
 }

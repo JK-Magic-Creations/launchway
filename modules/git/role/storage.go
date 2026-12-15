@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,6 +62,7 @@ const commandTimeout = time.Minute
 // Anything that puts a repository on disk later (an import, a restore) has to produce one that passes inspect.
 type Storage struct {
 	root string
+	dirs *os.Root
 	git  *git
 
 	version string
@@ -69,34 +71,118 @@ type Storage struct {
 	leases map[repoKey]*leaseGroup
 }
 
-// NewStorage opens the storage under root, making its directories, to run Git at the absolute path binary through runner. The
-// directories are private to the server's user. It asks the program its version and refuses one older than the minimum the server
-// runs (ErrGitVersion): a server must not serve repositories with a Git that lacks a security fix or a switch it relies on.
-func NewStorage(ctx context.Context, root, binary string, runner Runner) (*Storage, error) {
+// storageDirectories are the housekeeping directories the service itself owns directly below its root.
+func storageDirectories() []string {
+	return []string{"repositories", ".tmp", ".removed", ".home", ".staging"}
+}
+
+// NewStorage opens the storage under root, making its directories, to run Git at the absolute path binary through runner. The root
+// and every directory the service makes directly below it must be ordinary 0700 directories owned by the server's user, never
+// links; that is checked here and again before use. It asks the program its version and refuses one older than the minimum the
+// server runs (ErrGitVersion): a server must not serve repositories with a Git that lacks a security fix or a switch it relies on.
+func NewStorage(ctx context.Context, root, binary string, runner Runner) (_ *Storage, err error) {
 	if !filepath.IsAbs(root) {
 		return nil, fmt.Errorf("role: the storage root must be an absolute path, not %q", root)
 	}
 	root = filepath.Clean(root)
-	for _, d := range []string{"repositories", ".tmp", ".removed", ".home", ".staging"} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
+	if err = os.MkdirAll(root, 0o700); err != nil {
+		return nil, fmt.Errorf("role: make the storage root: %w", err)
+	}
+	dirs, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("role: open the storage root: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, dirs.Close())
+		}
+	}()
+	s := &Storage{root: root, dirs: dirs, leases: map[repoKey]*leaseGroup{}}
+	if err = s.checkRoot(); err != nil {
+		return nil, err
+	}
+	for _, d := range storageDirectories() {
+		if info, lookErr := dirs.Lstat(d); lookErr == nil {
+			if err = privateDirectory(info, d); err != nil {
+				return nil, err
+			}
+		} else if !errors.Is(lookErr, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%w: look at %s: %w", ErrUnsafe, d, lookErr)
+		}
+		if err = dirs.MkdirAll(d, 0o700); err != nil {
 			return nil, fmt.Errorf("role: make the storage directory %s: %w", d, err)
 		}
 	}
-	// The root is the one place a link is accepted, and it is resolved here, once: every directory below it is checked not to be
-	// one each time a repository is opened.
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, fmt.Errorf("role: resolve the storage root: %w", err)
+	if err = s.checkRoots(); err != nil {
+		return nil, err
 	}
 	g, err := newGit(binary, runner, filepath.Join(root, ".home"), filepath.Join(root, ".tmp"))
 	if err != nil {
 		return nil, err
 	}
-	s := &Storage{root: root, git: g, leases: map[repoKey]*leaseGroup{}}
+	s.git = g
 	if err = s.checkVersion(ctx); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// checkRoot anchors the path Git is given to the descriptor-relative tree the storage uses.
+func (s *Storage) checkRoot() error {
+	outside, err := os.Lstat(s.root)
+	if err != nil {
+		return fmt.Errorf("%w: look at the storage root: %w", ErrUnsafe, err)
+	}
+	if err = privateDirectory(outside, "the storage root"); err != nil {
+		return err
+	}
+	inside, err := s.dirs.Lstat(".")
+	if err != nil || !os.SameFile(outside, inside) {
+		return fmt.Errorf("%w: the storage root was replaced while it was opened", ErrUnsafe)
+	}
+	return nil
+}
+
+// checkRoots revalidates the service-owned part of the layout before it is used.
+func (s *Storage) checkRoots() error {
+	if err := s.checkRoot(); err != nil {
+		return err
+	}
+	for _, d := range storageDirectories() {
+		info, err := s.dirs.Lstat(d)
+		if err != nil {
+			return fmt.Errorf("%w: look at %s: %w", ErrUnsafe, d, err)
+		}
+		if err = privateDirectory(info, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// privateDirectory requires one of the service's own directories, not a link, another user's directory or a shared one.
+func privateDirectory(info os.FileInfo, name string) error {
+	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %s is not a plain directory", ErrUnsafe, name)
+	}
+	if info.Mode().Perm() != 0o700 {
+		return fmt.Errorf("%w: %s has mode %04o, want 0700", ErrUnsafe, name, info.Mode().Perm())
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	uid, err := strconv.ParseUint(strconv.Itoa(os.Geteuid()), 10, 32)
+	if !ok || err != nil || uint64(stat.Uid) != uid {
+		return fmt.Errorf("%w: %s is not owned by the server's user", ErrUnsafe, name)
+	}
+	return nil
+}
+
+// relative turns one of the storage's absolute paths into the name used through its verified root handle.
+func (s *Storage) relative(path string) (string, error) {
+	rel, err := filepath.Rel(s.root, path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%w: %q is not under the storage root", ErrUnsafe, path)
+	}
+	return rel, nil
 }
 
 // GitVersion is the version of the Git program the storage runs, as the program names it ("2.56.1").
@@ -134,21 +220,25 @@ func (v gitVersion) before(o gitVersion) bool {
 	return false
 }
 
-// parseGitVersion reads "git version 2.56.1" (a vendor may add more after the third number). A version whose numbers are not
-// numbers, such as a release candidate's, is not one the server runs.
+// releaseVersion is a final three-part release, with only the package revisions and the vendor suffix the server supports.
+// In particular it has no release-candidate, describe or dirty-development form.
+var releaseVersion = regexp.MustCompile(`^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9]+(\.fc[0-9]+)?| \(Apple Git-[0-9]+\))?$`)
+
+// parseGitVersion reads a final release such as "git version 2.56.1", "git version 2.56.1-1.fc45" or
+// "git version 2.56.1 (Apple Git-155)". The whole output must match; a suffix is not a place to hide a prerelease.
 func parseGitVersion(out string) (gitVersion, bool) {
 	var v gitVersion
 	rest, ok := strings.CutPrefix(strings.TrimSpace(out), "git version ")
 	if !ok {
 		return v, false
 	}
-	fields := strings.SplitN(strings.Fields(rest + " ")[0], ".", 4)
+	parts := releaseVersion.FindStringSubmatch(rest)
+	if parts == nil {
+		return v, false
+	}
 	for i := range v {
-		if i >= len(fields) {
-			break
-		}
-		n, err := strconv.Atoi(fields[i])
-		if err != nil || n < 0 {
+		n, err := strconv.Atoi(parts[i+1])
+		if err != nil || strconv.Itoa(n) != parts[i+1] {
 			return v, false
 		}
 		v[i] = n
@@ -184,15 +274,23 @@ func (s *Storage) CreateFormat(ctx context.Context, org, repo uuid.UUID, default
 	if err != nil {
 		return err
 	}
-	if _, err = os.Lstat(final); err == nil {
+	if err = s.checkRoots(); err != nil {
+		return err
+	}
+	key := repoKey{org, repo}
+	s.mu.Lock()
+	reserved := s.leases[key] != nil
+	s.mu.Unlock()
+	if reserved {
 		return ErrExists
 	}
-	work, err := os.MkdirTemp(filepath.Join(s.root, ".tmp"), "new-")
-	if err != nil {
+	workRel := filepath.Join(".tmp", "new-"+uuid.NewString())
+	if err = s.dirs.Mkdir(workRel, 0o700); err != nil {
 		return fmt.Errorf("role: make a place to build the repository: %w", err)
 	}
+	work := filepath.Join(s.root, workRel)
 	defer func() {
-		if cleanErr := os.RemoveAll(work); cleanErr != nil {
+		if cleanErr := s.dirs.RemoveAll(workRel); cleanErr != nil {
 			err = errors.Join(err, fmt.Errorf("role: remove the place the repository was built: %w", cleanErr))
 		}
 	}()
@@ -200,14 +298,38 @@ func (s *Storage) CreateFormat(ctx context.Context, org, repo uuid.UUID, default
 	if err = s.build(ctx, built, defaultBranch, f); err != nil {
 		return err
 	}
-	if err = os.MkdirAll(filepath.Dir(final), 0o700); err != nil {
+	finalRel, err := s.relative(final)
+	if err != nil {
+		return err
+	}
+	if err = s.dirs.MkdirAll(filepath.Dir(finalRel), 0o700); err != nil {
 		return fmt.Errorf("role: make the directory of the repository: %w", err)
 	}
 	if err = s.checkAncestors(final); err != nil {
 		return err
 	}
-	if err = os.Rename(built, final); err != nil {
-		if _, lerr := os.Lstat(final); lerr == nil || errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, fs.ErrExist) {
+	builtRel, err := s.relative(built)
+	if err != nil {
+		return err
+	}
+	return s.publish(key, builtRel, finalRel)
+}
+
+// publish serializes a new generation with acquire and Delete. A retired key stays reserved until every old start and process
+// has returned its lease, even when Delete has stopped waiting and returned.
+func (s *Storage) publish(key repoKey, built, final string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.leases[key] != nil {
+		return ErrExists
+	}
+	if _, err := s.dirs.Lstat(final); err == nil {
+		return ErrExists
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return lookFailed(err, "the repository")
+	}
+	if err := s.dirs.Rename(built, final); err != nil {
+		if errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, fs.ErrExist) {
 			return ErrExists
 		}
 		return fmt.Errorf("role: put the repository in place: %w", err)
@@ -228,6 +350,13 @@ func (s *Storage) build(ctx context.Context, dir, defaultBranch string, f repoFo
 			return fmt.Errorf("%w: %q", ErrBranch, defaultBranch)
 		}
 		return fmt.Errorf("role: make the repository: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	rel, err := s.relative(dir)
+	if err != nil {
+		return err
+	}
+	if err = s.dirs.Chmod(rel, 0o700); err != nil {
+		return fmt.Errorf("role: make the repository private: %w", err)
 	}
 	if err := writeCanonicalConfig(dir, f); err != nil {
 		return err
@@ -256,7 +385,9 @@ const drainTime = 30 * time.Second
 // will find the repository gone), the directory is renamed out of the way, and what remains is erased once those requests have
 // ended. An erasure that fails returns ErrLeftover and leaves the renamed directory under .removed for Sweep.
 //
-// A repository made again with the same ids is another repository: no request that began before the Delete is served from it.
+// It waits up to drainTime for old requests after ending them. If that wait expires, their key remains reserved and Create returns
+// ErrExists until their starts and processes have actually drained. A repository made again with the same ids is another generation:
+// no request that began before the Delete can open it, including one already between its final verification and process start.
 func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
 	final, err := s.path(org, repo)
 	if err != nil {
@@ -265,8 +396,8 @@ func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
 	if err = s.checkAncestors(final); err != nil {
 		return err
 	}
-	gone := filepath.Join(s.root, ".removed", repo.String()+"-"+uuid.NewString())
-	group, err := s.move(repoKey{org, repo}, final, gone)
+	goneRel := filepath.Join(".removed", repo.String()+"-"+uuid.NewString())
+	group, err := s.move(repoKey{org, repo}, final, goneRel)
 	if err != nil {
 		return err
 	}
@@ -278,33 +409,38 @@ func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
 		}
 		cancel()
 	}
-	if err = os.RemoveAll(gone); err != nil {
+	if err = s.dirs.RemoveAll(goneRel); err != nil {
 		return fmt.Errorf("%w: %w", ErrLeftover, err)
 	}
 	return nil
 }
 
-// move renames a repository out of its address and retires the leases on it, in one step with respect to acquire: a request that
-// takes a lease either does so before, and is ended, or after, and finds nothing.
+// move renames a repository out of its address and retires the leases on it, in one step with respect to acquire and publish: a
+// request either takes a lease before, and is ended, or after, and finds nothing. The dead group stays in the map until its last
+// lease drains so no new generation can be published at the old process's path.
 func (s *Storage) move(key repoKey, final, gone string) (*leaseGroup, error) {
+	finalRel, err := s.relative(final)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := os.Lstat(final); err != nil {
+	if _, err = s.dirs.Lstat(finalRel); err != nil {
 		return nil, lookFailed(err, "the repository")
 	}
-	if err := os.Rename(final, gone); err != nil {
+	if err = s.dirs.Rename(finalRel, gone); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("role: move the repository out of its address: %w", err)
 	}
 	group := s.leases[key]
-	delete(s.leases, key)
 	if group != nil {
 		group.dead = true
 		close(group.gone)
 		if group.refs == 0 {
 			close(group.drained)
+			delete(s.leases, key)
 		}
 	}
 	return group, nil
@@ -364,6 +500,10 @@ func (s *Storage) acquire(org, repo uuid.UUID) (*lease, error) {
 	key := repoKey{org, repo}
 	s.mu.Lock()
 	g := s.leases[key]
+	if g != nil && g.dead {
+		s.mu.Unlock()
+		return nil, ErrNotFound
+	}
 	if g == nil {
 		g = &leaseGroup{gone: make(chan struct{}), drained: make(chan struct{})}
 		s.leases[key] = g
@@ -411,6 +551,9 @@ func (l *lease) release() {
 		}
 		if g.dead {
 			close(g.drained)
+			if s.leases[l.key] == g {
+				delete(s.leases, l.key)
+			}
 			return
 		}
 		delete(s.leases, l.key)
@@ -420,7 +563,10 @@ func (l *lease) release() {
 // stage opens an empty file for a push to be held in while it is read to its end. It is under the storage's own staging
 // directory, private to the server's user.
 func (s *Storage) stage() (*os.File, error) {
-	f, err := os.CreateTemp(filepath.Join(s.root, ".staging"), "push-")
+	if err := s.checkRoots(); err != nil {
+		return nil, err
+	}
+	f, err := s.dirs.OpenFile(filepath.Join(".staging", "push-"+uuid.NewString()), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("role: make a place to hold the push: %w", err)
 	}
@@ -436,15 +582,21 @@ func unstage(f *os.File) error {
 // unfinished ones under .tmp and the pushes that were being held under .staging. It must not run while a Create or a request is in
 // progress.
 func (s *Storage) Sweep() error {
+	if err := s.checkRoots(); err != nil {
+		return err
+	}
 	var errs []error
 	for _, d := range []string{".removed", ".tmp", ".staging"} {
-		entries, err := os.ReadDir(filepath.Join(s.root, d))
+		dir, err := s.dirs.Open(d)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
+		entries, readErr := dir.ReadDir(-1)
+		errs = append(errs, readErr, dir.Close())
 		for _, e := range entries {
-			errs = append(errs, os.RemoveAll(filepath.Join(s.root, d, e.Name())))
+			// Removal is relative to the verified root, so a path swap cannot turn it into deletion outside the storage tree.
+			errs = append(errs, s.dirs.RemoveAll(filepath.Join(d, e.Name())))
 		}
 	}
 	return errors.Join(errs...)

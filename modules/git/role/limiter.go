@@ -2,6 +2,7 @@ package role
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"errors"
 	"sync"
@@ -38,17 +39,19 @@ type limiter struct {
 	moved   chan struct{}
 	pending int
 	buckets map[string]*bucket
+	recent  *list.List
 }
 
 // bucket is a caller's allowance of requests: tokens that fill at the limiter's rate up to its burst.
 type bucket struct {
-	tokens float64
-	at     time.Time
+	tokens  float64
+	at      time.Time
+	element *list.Element
 }
 
 func newLimiter(l Limits, clk clock.Clock) *limiter {
 	return &limiter{slots: make(chan struct{}, l.MaxConcurrent), perCaller: l.MaxPerCaller, maxPending: l.MaxPending,
-		rate: float64(l.RatePerCaller), burst: float64(l.RateBurst), clock: clk, callers: map[string]int{}, buckets: map[string]*bucket{}}
+		rate: float64(l.RatePerCaller), burst: float64(l.RateBurst), clock: clk, callers: map[string]int{}, buckets: map[string]*bucket{}, recent: list.New()}
 }
 
 // admit counts a request that is waiting to run, and refuses it when as many are waiting as may. The returned function says the
@@ -78,13 +81,19 @@ func (l *limiter) allow(key string) (time.Duration, bool) {
 	b := l.buckets[key]
 	if b == nil {
 		if len(l.buckets) >= bucketsToKeep {
-			l.prune(now)
-		}
-		if len(l.buckets) >= bucketsToKeep {
-			return 0, true
+			oldest := l.recent.Back()
+			oldestKey, ok := oldest.Value.(string)
+			if !ok {
+				return 0, false
+			}
+			delete(l.buckets, oldestKey)
+			_ = l.recent.Remove(oldest)
 		}
 		b = &bucket{tokens: l.burst, at: now}
+		b.element = l.recent.PushFront(key)
 		l.buckets[key] = b
+	} else {
+		l.recent.MoveToFront(b.element)
 	}
 	b.tokens = min(l.burst, b.tokens+now.Sub(b.at).Seconds()*l.rate)
 	b.at = now
@@ -93,15 +102,6 @@ func (l *limiter) allow(key string) (time.Duration, bool) {
 	}
 	b.tokens--
 	return 0, true
-}
-
-// prune forgets the callers whose allowance is full again: a caller that comes back starts with a full one in any case.
-func (l *limiter) prune(now time.Time) {
-	for k, b := range l.buckets {
-		if b.tokens+now.Sub(b.at).Seconds()*l.rate >= l.burst {
-			delete(l.buckets, k)
-		}
-	}
 }
 
 // errGone is a wait for a slot that ended because the repository the request waited for was deleted.

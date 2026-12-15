@@ -37,7 +37,8 @@ type Config struct {
 	Observer Observer
 	// Context is the context of the server's own life, which ends when the server is stopped. The workers that run a push that has been
 	// received are bound to it, and not to the request, so that a client that leaves does not stop Git in the middle of changing refs;
-	// they are still bound by the request's total time. Wait waits for them after it ends.
+	// they are still bound by the request's total time. Other request stages end with it too, and Wait drains handlers, workers and
+	// outstanding callbacks after it ends.
 	Context context.Context
 	// Clock moves the connection's deadlines and times each request: clock.Real() in the server's wiring. A deadline is set on a
 	// real connection, so the clock must be one that moves with the machine's.
@@ -46,7 +47,8 @@ type Config struct {
 	Pacer  wait.Pacer
 	Logger *slog.Logger
 	Limits Limits
-	// TrustedProxies are the networks of the proxies in front of the server. Only a request whose socket peer is in one of them
+	// TrustedProxies are the valid, masked networks of the proxies in front of the server. The slice is copied and checked when the
+	// server is made. Only a request whose socket peer is in one of them
 	// has its X-Forwarded-For read, to find the client's address; every other request is the peer's address, whatever it claims.
 	// The default is none, and a client's address is then always the socket's.
 	TrustedProxies []netip.Prefix
@@ -67,21 +69,23 @@ type Config struct {
 //
 // Protocol version 2 is served whenever the client asks for it, which every Git client since 2.26 does by default.
 type Server struct {
-	pushes  chan *pushJob
-	stopped <-chan struct{}
-	workers []*spawn.Task
-	storage *Storage
-	auth    Authorizer
-	notify  Notifier
-	gate    Gate
-	observe Observer
-	clock   clock.Clock
-	pacer   wait.Pacer
-	log     *slog.Logger
-	limits  Limits
-	realm   string
-	trusted []netip.Prefix
-	slots   *limiter
+	pushes    chan *pushJob
+	stopped   <-chan struct{}
+	workers   []*spawn.Task
+	storage   *Storage
+	auth      Authorizer
+	notify    Notifier
+	gate      Gate
+	observe   Observer
+	clock     clock.Clock
+	pacer     wait.Pacer
+	log       *slog.Logger
+	limits    Limits
+	realm     string
+	trusted   []netip.Prefix
+	slots     *limiter
+	requests  activity
+	callbacks activity
 }
 
 // NewServer makes a Server.
@@ -93,8 +97,14 @@ func NewServer(c Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	trusted := append([]netip.Prefix(nil), c.TrustedProxies...)
+	for _, p := range trusted {
+		if !p.IsValid() || p != p.Masked() {
+			return nil, fmt.Errorf("role: trusted proxy %q is not a valid masked network", p)
+		}
+	}
 	s := &Server{pushes: make(chan *pushJob), stopped: c.Context.Done(), storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
-		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, trusted: c.TrustedProxies, slots: newLimiter(limits, c.Clock)}
+		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, trusted: trusted, slots: newLimiter(limits, c.Clock)}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
 	}
@@ -110,13 +120,19 @@ func NewServer(c Config) (*Server, error) {
 	return s, nil
 }
 
-// Wait waits for the server's workers, which end when the Context the server was made with ends. A push that was being run is
-// finished or ended first.
+// Wait waits for the server's workers, request stages and callbacks, which end when the Context the server was made with ends.
+// A callback that ignored cancellation is still counted until it actually returns; ctx bounds only the caller's wait, not the work.
 func (s *Server) Wait(ctx context.Context) error {
+	select {
+	case <-s.stopped:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	var errs []error
 	for _, w := range s.workers {
 		errs = append(errs, w.Wait(ctx))
 	}
+	errs = append(errs, s.requests.wait(ctx), s.callbacks.wait(ctx))
 	return errors.Join(errs...)
 }
 
@@ -157,9 +173,11 @@ type call struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	// stop ends the guard of the stage that is running, which holds the connection's deadlines; abort says the answer is to be
-	// cut short, so that the client sees a transfer that failed.
-	stop  func()
-	abort bool
+	// cut short, so that the client sees a transfer that failed. closeBody bounds net/http's last drain of an unread body.
+	stop      func()
+	abort     bool
+	closeBody bool
+	http1     bool
 }
 
 // settle ends the guard that is running, so that the connection's deadlines are the caller's again.
@@ -196,7 +214,13 @@ func (w *respWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (s *Server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	start := s.clock.Now()
 	w := &respWriter{ResponseWriter: rw}
-	c := &call{outcome: OutcomeError, out: new(atomic.Int64), rc: http.NewResponseController(w)}
+	c := &call{outcome: OutcomeError, out: new(atomic.Int64), rc: http.NewResponseController(w), http1: r.ProtoMajor == 1}
+	if !s.requests.begin(s.stopped, 0) {
+		defer s.finish(w, c, start)
+		s.refuse(w, c, OutcomeBusy, http.StatusServiceUnavailable, "This Git server is stopping. Try again in a minute.")
+		return
+	}
+	defer s.requests.done()
 	defer s.finish(w, c, start)
 	s.serve(w, r, c)
 }
@@ -210,6 +234,10 @@ func (s *Server) finish(w *respWriter, c *call, start time.Time) {
 	c.settle()
 	if c.cancel != nil {
 		c.cancel()
+	}
+	if c.closeBody || c.abort {
+		// The handler is over, but net/http may otherwise drain an unread HTTP/1 body before it finishes the connection.
+		note(s.log, "end the final request-body drain", c.rc.SetReadDeadline(s.clock.Now()))
 	}
 	if c.abort {
 		note(s.log, "cut an answer short", c.rc.SetWriteDeadline(s.clock.Now()))
@@ -250,16 +278,23 @@ func note(log *slog.Logger, what string, err error) {
 // deadlines say: a refusal for running out of time has to be sent after the time is gone.
 const answerGrace = 10 * time.Second
 
-// readyToAnswer settles the guard of the stage that was running and gives the answer a write deadline of its own.
-func (s *Server) readyToAnswer(c *call) {
+// readyToAnswer settles the guard of the stage that was running and gives the answer deadlines of its own. A refusal closes an
+// HTTP/1 connection rather than letting net/http wait indefinitely to drain a body the client may never send.
+func (s *Server) readyToAnswer(w http.ResponseWriter, c *call) {
 	c.settle()
-	note(s.log, "set the deadline of an answer", c.rc.SetWriteDeadline(s.clock.Now().Add(min(answerGrace, s.limits.IdleTimeout))))
+	c.closeBody = true
+	if c.http1 {
+		w.Header().Set("Connection", "close")
+	}
+	deadline := s.clock.Now().Add(min(answerGrace, s.limits.IdleTimeout))
+	note(s.log, "bound the rest of a refused request's body", c.rc.SetReadDeadline(deadline))
+	note(s.log, "set the deadline of an answer", c.rc.SetWriteDeadline(deadline))
 }
 
 // refuse answers with a status and a sentence. The sentence is plain text. For a transfer (the POST of a fetch or a push) that Git
 // started, a refusal that the person can act on is sent as refuseTransfer does, so that Git shows it.
 func (s *Server) refuse(w http.ResponseWriter, c *call, outcome Outcome, status int, msg string) {
-	s.readyToAnswer(c)
+	s.readyToAnswer(w, c)
 	if c.req.service != "" && !c.req.advertise {
 		switch status {
 		case http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusRequestEntityTooLarge, http.StatusGatewayTimeout:
@@ -320,8 +355,7 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 		return
 	}
 	total := s.totalTime(c)
-	parent, cancel := context.WithTimeout(r.Context(), total)
-	c.ctx, c.cancel, c.abs = parent, cancel, s.clock.Now().Add(total)
+	s.bindRequest(r, c, total)
 	c.client = clientAddress(r, s.trusted)
 	if !s.rateAllowed(w, c, "address "+addressKey(c.client)) {
 		return
@@ -345,7 +379,44 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 	}
 	defer release()
 	leave()
-	s.transfer(parent, w, r, c, lease, protocol, limit)
+	s.transfer(c.ctx, w, r, c, lease, protocol, limit)
+}
+
+var errServerStopped = errors.New("role: the Git server is stopping")
+
+func isStopped(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// bindRequest gives a request both its own total-time context and the server's shutdown. The linking task is joined when the
+// handler finishes, so no request-local watcher is left behind.
+func (s *Server) bindRequest(r *http.Request, c *call, total time.Duration) {
+	timed, cancelTime := context.WithTimeout(r.Context(), total)
+	ctx, cancel := context.WithCancelCause(timed)
+	finished := make(chan struct{})
+	task := spawn.Go(ctx, "git request shutdown", func(context.Context) error {
+		defer close(finished)
+		select {
+		case <-s.stopped:
+			cancel(errServerStopped)
+		case <-ctx.Done():
+		}
+		return nil
+	})
+	c.ctx, c.abs = ctx, s.clock.Now().Add(total)
+	c.cancel = func() {
+		cancel(nil)
+		cancelTime()
+		<-finished
+		if err := task.Wait(ctx); err != nil && ctx.Err() == nil {
+			s.log.Error("joining the request's shutdown link", "error", err)
+		}
+	}
 }
 
 // rateAllowed counts a request against the rate of one caller, which is an address before anyone is asked and the caller after.
@@ -457,7 +528,7 @@ func (s *Server) authorize(w *respWriter, r *http.Request, c *call) bool {
 		access.ClientAddr = c.client.String()
 	}
 	var decision Decision
-	err := bounded(c.ctx, "git authorize", func(ctx context.Context) (err error) {
+	err := s.bounded(c.ctx, "git authorize", func(ctx context.Context) (err error) {
 		decision, err = s.auth.Authorize(ctx, access)
 		return err
 	})
@@ -482,12 +553,20 @@ func (s *Server) authorize(w *respWriter, r *http.Request, c *call) bool {
 	return false
 }
 
-// bounded calls fn with ctx and returns its error, or ctx's when ctx ends first, whether or not fn heeds it: a callback that blocks,
-// or ignores the context, cannot hold the request past its time. fn gives its results to the caller through variables of its own,
-// which the caller reads only after bounded returns nil. A callback that ignores the context runs on after the request is answered
-// and is not waited for; one that panics is a failure of the callback.
-func bounded(ctx context.Context, name string, fn func(context.Context) error) error {
-	task := spawn.Go(ctx, name, func(c context.Context) error { return fn(c) })
+var errCallbacksFull = errors.New("role: too many callbacks have not exited")
+
+// bounded calls fn with ctx and returns its error, or ctx's when ctx ends first, whether or not fn heeds it: a callback that blocks
+// cannot hold the request past its time. The callback count is held until fn actually returns, not merely until its context ends,
+// so abandoned callbacks cannot grow without bound and Server.Wait can drain them. fn gives results through variables the caller
+// reads only after bounded returns nil. A panic is a failure of the callback.
+func (s *Server) bounded(ctx context.Context, name string, fn func(context.Context) error) error {
+	if !s.callbacks.begin(s.stopped, s.limits.MaxPending) {
+		return errCallbacksFull
+	}
+	task := spawn.Go(ctx, name, func(c context.Context) error {
+		defer s.callbacks.done()
+		return fn(c)
+	})
 	if err := task.Wait(ctx); err != nil {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
@@ -500,6 +579,8 @@ func bounded(ctx context.Context, name string, fn func(context.Context) error) e
 // endedEarly answers a request whose time is over, or whose client has gone, and says whether it did.
 func (s *Server) endedEarly(w http.ResponseWriter, r *http.Request, c *call) bool {
 	switch {
+	case isStopped(s.stopped):
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "This Git server is stopping. Try again in a minute.")
 	case r.Context().Err() != nil:
 		c.outcome = OutcomeCanceled
 	case c.ctx.Err() != nil:

@@ -218,7 +218,8 @@ func TestAReportSaysProcessSuccessPerRefRefusalOrUnknownCommitState(t *testing.T
 		refused int
 		unknown int
 	}{
-		"every ref updated":                  {pkt("unpack ok\n") + pkt("ok refs/heads/one\n") + pkt("ok refs/heads/two\n") + "0000", PushDone, 2, 0, 0},
+		"every command acknowledged":         {pkt("unpack ok\n") + pkt("ok refs/heads/one\n") + pkt("ok refs/heads/two\n") + "0000", PushDone, 2, 0, 0},
+		"every status but no terminal flush": {pkt("unpack ok\n") + pkt("ok refs/heads/one\n") + pkt("ok refs/heads/two\n"), PushUnknown, 2, 0, 0},
 		"one ref refused":                    {pkt("unpack ok\n") + pkt("ok refs/heads/one\n") + pkt("ng refs/heads/two hook declined\n") + "0000", PushRefused, 1, 1, 0},
 		"a pack that did not unpack":         {pkt("unpack index-pack abnormal exit\n") + pkt("ng refs/heads/one unpacker error\n") + "0000", PushRefused, 0, 2, 0},
 		"a report cut after the first ref":   {pkt("unpack ok\n") + pkt("ok refs/heads/one\n"), PushUnknown, 1, 0, 1},
@@ -234,6 +235,17 @@ func TestAReportSaysProcessSuccessPerRefRefusalOrUnknownCommitState(t *testing.T
 			t.Errorf("%s: state %v with %d updated, %d refused, %d unknown; want %v %d %d %d", name, res.State, len(res.Updates), len(res.Refused), len(res.Unknown),
 				tc.state, tc.updated, tc.refused, tc.unknown)
 		}
+	}
+}
+
+func TestAnAcknowledgedNoOpDeletionIsACommandNotAConfirmedChange(t *testing.T) {
+	// Git acknowledges deleting a ref that did not exist. Its "ok" line is an acknowledgment of this command, not evidence that a ref moved.
+	u := RefUpdate{Ref: "refs/heads/already-gone", Old: zeroID, New: zeroID}
+	r := newReport(false)
+	r.write([]byte(pkt("unpack ok\n") + pkt("ok "+u.Ref+"\n") + "0000"))
+	res := r.result([]RefUpdate{u})
+	if res.State != PushDone || len(res.Updates) != 1 || res.Updates[0] != u {
+		t.Fatalf("an acknowledged no-op deletion came to %+v, want the command acknowledged with a complete report", res)
 	}
 }
 

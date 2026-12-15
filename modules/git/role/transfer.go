@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 )
 
 // notifyTimeout is how long the Notifier has to take a push's notice, whatever became of the request's own time.
@@ -168,11 +170,39 @@ func (s *Server) worker(ctx context.Context) error {
 	for {
 		select {
 		case job := <-s.pushes:
-			s.runPush(ctx, job)
-			close(job.done)
+			s.runJob(ctx, job)
 		case <-ctx.Done():
 			return nil
 		}
+	}
+}
+
+// runJob gives one push its own panic boundary. The job itself closes done on every path, and a panic is never allowed to leave
+// the handler waiting or to turn an uncertain push into a success.
+func (s *Server) runJob(life context.Context, job *pushJob) {
+	defer close(job.done)
+	finished := make(chan struct{})
+	returned := false
+	task := spawn.Go(life, "git push job", func(ctx context.Context) error {
+		defer close(finished)
+		s.runPush(ctx, job)
+		returned = true
+		return nil
+	})
+	<-finished // the push has returned or panicked; its defers have released the stage
+	err := task.Wait(life)
+	if !returned {
+		// A panic is unknown even when shutdown wins Task.Wait's select and hides the PanicError behind cancellation.
+		w, c := job.w, job.c
+		s.log.Error("a push job ended badly", "organization", c.req.org, "repository", c.req.repo, "error", err)
+		c.push, c.outcome = PushUnknown, OutcomeUnknown
+		s.notifyPush(life, c, PushResult{State: PushUnknown, Unknown: append([]RefUpdate(nil), job.held.req.updates...)})
+		if w.status != 0 {
+			c.abort = true
+			return
+		}
+		s.refuse(w, c, OutcomeUnknown, http.StatusInternalServerError,
+			"Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again.")
 	}
 }
 
@@ -195,7 +225,7 @@ func (s *Server) receive(parent context.Context, w *respWriter, r *http.Request,
 		return nil, false
 	}
 	c.sideband = req.sideband
-	if !s.allowPush(w, r, c, req) {
+	if !s.allowPush(ctx, w, r, c, req) {
 		return nil, false
 	}
 	f, err := s.storage.stage()
@@ -309,10 +339,9 @@ func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string,
 }
 
 // command is the git command for a request. The repository is the exact path the lease was taken on, given as the argument of the
-// pack service. upload-pack is told not to try <path>/.git (--strict). receive-pack has no such option, and looks for <path>/.git
-// first and follows a file there wherever it points, even with GIT_DIR set; Git has no strict lookup for it, so what binds it to the
-// repository that was authorized is the check that no such file is there, which is the server's (see inspect) and is made again
-// before each run.
+// pack service. upload-pack --strict disables fallback lookup. receive-pack has no strict option: enter_repo tries <path>/.git,
+// <path>, <path>.git/.git and <path>.git. Inspection refuses every candidate, and a retired lease key is not published again until
+// all old starts and processes have drained, so a delete between verification and process start leaves no repository to fall back to.
 func command(req request, path, protocol string, limit int64) gitCommand {
 	args := []string{strings.TrimPrefix(req.service, "git-"), "--stateless-rpc"}
 	if req.advertise {
@@ -345,8 +374,9 @@ func prepareAnswer(w http.ResponseWriter, out *streamWriter, req request, protoc
 	}
 }
 
-// notifyPush tells the Notifier, within the server's own life and not the request's, which may be over, what Git reported of a push: the refs it updated, the ones it refused, and the ones it said nothing
-// of if it stopped. A push that moved nothing and has nothing unknown is not told.
+// notifyPush tells the Notifier, within the server's own life and not the request's, which may be over, what Git reported of a push:
+// the commands it acknowledged, the ones it refused, and the ones it said nothing of if it stopped. A push with no acknowledgment
+// and nothing unknown is not told.
 func (s *Server) notifyPush(life context.Context, c *call, res PushResult) {
 	if s.notify == nil || (len(res.Updates) == 0 && res.State != PushUnknown) {
 		return
@@ -354,7 +384,7 @@ func (s *Server) notifyPush(life context.Context, c *call, res PushResult) {
 	res.Push = Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: res.Updates}
 	ctx, cancel := context.WithTimeout(life, notifyTimeout)
 	defer cancel()
-	if err := bounded(ctx, "git notify", func(ctx context.Context) error { return s.notify.PushReceived(ctx, res) }); err != nil {
+	if err := s.bounded(ctx, "git notify", func(ctx context.Context) error { return s.notify.PushReceived(ctx, res) }); err != nil {
 		s.log.Error("telling that a push was received", "organization", c.req.org, "repository", c.req.repo, "error", err)
 	}
 }
@@ -377,22 +407,26 @@ func (s *Server) openBody(ctx context.Context, w *respWriter, r *http.Request, c
 }
 
 // allowPush checks a push's list of refs against the Gate, within the request's time, and answers when it refuses.
-func (s *Server) allowPush(w http.ResponseWriter, r *http.Request, c *call, req pushRequest) bool {
+func (s *Server) allowPush(ctx context.Context, w http.ResponseWriter, r *http.Request, c *call, req pushRequest) bool {
 	if !req.reportStatus {
-		s.refuse(w, c, OutcomeBadRequest, http.StatusBadRequest, "This push did not ask the server for the status of each ref, which the server needs to record what moved. Update your Git client.")
+		s.refuse(w, c, OutcomeBadRequest, http.StatusBadRequest, "This push did not ask the server for the status of each ref, which the server needs to report how Git answered each command. Update your Git client.")
 		return false
 	}
 	if s.gate == nil {
 		return true
 	}
 	push := Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: req.updates}
-	err := bounded(c.ctx, "git gate", func(ctx context.Context) error { return s.gate.BeforePush(ctx, push) })
+	err := s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.gate.BeforePush(ctx, push) })
 	var refusal *Refusal
 	switch {
 	case err == nil:
 		return true
 	case errors.As(err, &refusal):
 		s.refuse(w, c, OutcomeRefused, http.StatusForbidden, refusal.Message)
+	case errors.Is(context.Cause(ctx), errDeleted):
+		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
+	case errors.Is(context.Cause(ctx), errIdle):
+		s.refuse(w, c, OutcomeTimeout, http.StatusGatewayTimeout, s.idleMessage())
 	case s.endedEarly(w, r, c):
 	default:
 		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
@@ -411,14 +445,26 @@ func (s *Server) refuseBody(ctx context.Context, w http.ResponseWriter, r *http.
 	s.refuse(w, c, outcome, status, msg)
 }
 
+// stageProblem classifies cancellation raised by a stage itself rather than by the process or body it was running.
+func (s *Server) stageProblem(ctx context.Context) (int, Outcome, string, bool) {
+	switch cause := context.Cause(ctx); {
+	case errors.Is(cause, errServerStopped):
+		return http.StatusServiceUnavailable, OutcomeError, "This Git server is stopping. Try again in a minute.", true
+	case errors.Is(cause, errDeleted):
+		return http.StatusNotFound, OutcomeNotFound, msgNotFound, true
+	case errors.Is(cause, errIdle):
+		return http.StatusGatewayTimeout, OutcomeTimeout, s.idleMessage(), true
+	}
+	return 0, OutcomeError, "", false
+}
+
 // bodyProblem says how a request whose body failed ended: with the outcome, the status and the sentence.
 func (s *Server) bodyProblem(ctx context.Context, r *http.Request, c *call, err error, limit int64) (Outcome, int, string) {
+	if status, outcome, msg, ok := s.stageProblem(ctx); ok {
+		return outcome, status, msg
+	}
 	svc := c.req.service
 	switch {
-	case errors.Is(context.Cause(ctx), errDeleted):
-		return OutcomeNotFound, http.StatusNotFound, msgNotFound
-	case errors.Is(context.Cause(ctx), errIdle):
-		return OutcomeTimeout, http.StatusGatewayTimeout, s.idleMessage()
 	case isDeadline(err) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 		if !s.clock.Now().Before(c.abs) {
 			return OutcomeTimeout, http.StatusGatewayTimeout, fmt.Sprintf("The request took longer than the %s one request may last and was ended. Try again; a push can be made in smaller steps.", s.totalTime(c))
@@ -492,11 +538,10 @@ func (s *Server) failed(ctx context.Context, w *respWriter, r *http.Request, c *
 
 // classify says how a transfer that failed ended, from what was seen while it ran.
 func (s *Server) classify(ctx context.Context, r *http.Request, c *call, track *trackReader, runErr error, limit int64) (int, Outcome, string) {
+	if status, outcome, msg, ok := s.stageProblem(ctx); ok {
+		return status, outcome, msg
+	}
 	switch {
-	case errors.Is(context.Cause(ctx), errDeleted):
-		return http.StatusNotFound, OutcomeNotFound, msgNotFound
-	case errors.Is(context.Cause(ctx), errIdle):
-		return http.StatusGatewayTimeout, OutcomeTimeout, s.idleMessage()
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) && c.req.advertise:
 		return http.StatusGatewayTimeout, OutcomeTimeout, fmt.Sprintf("Listing the refs took longer than %s and was ended. Try again; if it keeps happening the repository has too many refs, and the administrator can raise the advertisement limit.", s.limits.AdvertiseTimeout)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):

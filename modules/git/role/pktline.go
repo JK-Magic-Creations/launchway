@@ -293,6 +293,7 @@ type report struct {
 	// unpack is what Git said of the pack, the rest of its "unpack" line, and seen says it said anything.
 	unpack string
 	seen   bool
+	ended  bool
 	ok     map[string]bool
 	ng     map[string]bool
 }
@@ -316,6 +317,7 @@ func (r *report) write(p []byte) {
 
 func (r *report) line(payload []byte, flush bool) {
 	if flush {
+		r.ended = true
 		return
 	}
 	text := strings.TrimSuffix(string(payload), "\n")
@@ -330,9 +332,10 @@ func (r *report) line(payload []byte, flush bool) {
 	}
 }
 
-// result says what the report comes to for the refs the push asked to move. Without an "unpack" line there is no report and every
-// ref is unknown. A pack that did not unpack moved nothing, and each ref is refused. Otherwise a ref Git said "ok" to is updated,
-// one it said "ng" to is refused, and any ref it said nothing of before it stopped is unknown.
+// result says what the report comes to for the commands the push asked Git to apply. Without an "unpack" line there is no report
+// and every command is unknown. A pack that did not unpack refused every command. Otherwise "ok" acknowledges a command (which may
+// have been a no-op) and "ng" refuses one; acknowledgment is not independent proof that a ref changed. The report is complete only
+// with its terminal flush. Without that flush its state is unknown, even when every command has a status line.
 func (r *report) result(asked []RefUpdate) PushResult {
 	var res PushResult
 	for _, u := range asked {
@@ -350,6 +353,8 @@ func (r *report) result(asked []RefUpdate) PushResult {
 		}
 	}
 	switch {
+	case !r.seen || !r.ended:
+		res.State = PushUnknown
 	case len(res.Unknown) > 0:
 		res.State = PushUnknown
 	case len(res.Refused) > 0:

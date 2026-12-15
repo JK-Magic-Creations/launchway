@@ -78,8 +78,9 @@ type Authorizer interface {
 	Authorize(ctx context.Context, a Access) (Decision, error)
 }
 
-// RefUpdate is one ref a push moves. Old and New are object ids in hex; the all-zero id stands for no object, so a ref that is
-// created has a zero Old and one that is deleted has a zero New.
+// RefUpdate is one command a push asks Git to apply to a ref. Old and New are object ids in hex; the all-zero id stands for no
+// object, so a create command has a zero Old and a delete command a zero New. An acknowledged command need not have changed a ref:
+// deleting a ref that was already absent is one example.
 type RefUpdate struct {
 	Ref string
 	Old string
@@ -94,7 +95,7 @@ func (u RefUpdate) Deleted() bool { return isZeroID(u.New) }
 
 func isZeroID(id string) bool { return id != "" && strings.Trim(id, "0") == "" }
 
-// Push is the refs one push moves.
+// Push is the ref commands one push asks Git to apply.
 type Push struct {
 	Organization uuid.UUID
 	Repository   uuid.UUID
@@ -110,14 +111,15 @@ type PushState int
 
 // The three states. The zero PushState is none of them.
 const (
-	// PushDone says Git ended its report and said every ref was updated.
+	// PushDone says Git's complete report, terminal flush included, acknowledged every command. It does not prove every command
+	// changed a ref: Git also acknowledges a no-op.
 	PushDone PushState = iota + 1
-	// PushRefused says Git ended its report and said the pack could not be used or at least one ref was refused; Updates holds
-	// the refs it said were updated, if any, and Refused the others.
+	// PushRefused says Git's complete report said the pack could not be used or at least one command was refused; Updates holds
+	// the commands it acknowledged, if any, and Refused the others.
 	PushRefused
-	// PushUnknown says Git's report is incomplete: it was killed, it failed, or the report could not be read. Refs may or may not
-	// have moved. Updates holds the refs Git reported as updated before it stopped, Refused those it reported as refused, and
-	// Unknown the rest.
+	// PushUnknown says Git's report is incomplete, terminal flush included: it was killed, it failed, or the report could not be
+	// read. Refs may or may not have moved. Updates holds the commands Git acknowledged before it stopped, Refused those it
+	// reported as refused, and Unknown the rest.
 	PushUnknown
 )
 
@@ -134,7 +136,8 @@ func (p PushState) String() string {
 	return "none"
 }
 
-// PushResult is what a push came to, as Git reported it. Push.Updates holds the refs Git reported as updated.
+// PushResult is what a push came to, as Git reported it. Push.Updates holds the commands Git acknowledged with "ok", not refs
+// independently confirmed to have changed.
 type PushResult struct {
 	Push
 	State PushState
@@ -143,10 +146,10 @@ type PushResult struct {
 	Unknown []RefUpdate
 }
 
-// A Notifier is told after a push, with what Git reported: the refs it said were updated, the ones it refused and, when its report
-// is incomplete, the ones whose fate is not known. A push that moved nothing and has nothing unknown is not reported at all. It is
-// called after Git has finished, whether or not the client is still there to hear, and before the request ends, so the refs have
-// moved when it runs. An error is logged and changes nothing: the push is done.
+// A Notifier is told after a push, with what Git reported: the commands it acknowledged, the ones it refused and, when its report
+// is incomplete (terminal flush included), the ones whose fate is not known. A push with no acknowledged commands and nothing
+// unknown is not reported at all. It is called after Git has finished, whether or not the client is still there to hear, and before
+// the request ends. An error is logged and changes nothing.
 //
 // The notice describes Git's report, read from the answer it sent the client; it is not a record the server committed, and a
 // Notifier that must record a push before the client hears of it cannot be built on this: it needs the commit point inside Git's

@@ -199,11 +199,20 @@ type harness struct {
 	log     *bytes.Buffer
 }
 
+func storageRoot(t *testing.T) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "storage")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
 func newHarness(t *testing.T, tune ...func(*Config)) *harness {
 	t.Helper()
 	gitPath := testlib.NeedTool(t, "git")
 	runner := &recordingRunner{inner: execRunner{binary: gitPath}}
-	storage, err := NewStorage(t.Context(), t.TempDir(), gitPath, runner)
+	storage, err := NewStorage(t.Context(), storageRoot(t), gitPath, runner)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -242,6 +242,35 @@ func (r notifyingHang) Run(ctx context.Context, _ Process) error {
 	return context.Cause(ctx)
 }
 
+func TestARefusedHTTP1RequestDoesNotWaitForItsUnsentBody(t *testing.T) {
+	h := newHarness(t)
+	org, repo := newID(t), newID(t)
+	conn := dialRaw(t, h)
+	conn.head(t, "POST /"+org.String()+"/"+repo.String()+".git/git-receive-pack HTTP/1.1", map[string]string{
+		"Host": "x", "Content-Type": "application/x-git-receive-pack-request", "Content-Length": "100000",
+	})
+	// The request is refused without an authorizer allowing it, and none of its declared body ever arrives.
+	if err := conn.c.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.ReadResponse(conn.r, &http.Request{Method: http.MethodPost})
+	if err != nil {
+		t.Fatalf("the refusal waited for the body that was withheld: %v", err)
+	}
+	_, readErr := io.Copy(io.Discard, res.Body)
+	closeErr := res.Body.Close()
+	if err = errors.Join(readErr, closeErr); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusUnauthorized || !res.Close {
+		t.Fatalf("answered %d with Close=%v, want 401 and the connection closed", res.StatusCode, res.Close)
+	}
+	var one [1]byte
+	if n, err := conn.c.Read(one[:]); n != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("after the refusal, read (%d, %v), want EOF so net/http did not remain in its final body drain", n, err)
+	}
+}
+
 func TestACutShortAnswerIsAnErrorToAClientOverHTTP1AndHTTP2Alike(t *testing.T) {
 	for _, h2 := range []bool{false, true} {
 		h := newHarness(t, func(c *Config) { c.Limits.MaxFetchBytes = 4 << 10 })

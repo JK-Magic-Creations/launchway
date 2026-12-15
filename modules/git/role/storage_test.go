@@ -18,7 +18,7 @@ import (
 func newStorage(t *testing.T) *Storage {
 	t.Helper()
 	gitPath := testlib.NeedTool(t, "git")
-	s, err := NewStorage(t.Context(), t.TempDir(), gitPath, execRunner{binary: gitPath})
+	s, err := NewStorage(t.Context(), storageRoot(t), gitPath, execRunner{binary: gitPath})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,10 +183,10 @@ func TestStorageNeedsAbsolutePathsAndARunner(t *testing.T) {
 	if _, err := NewStorage(t.Context(), "relative/root", gitPath, execRunner{binary: gitPath}); err == nil {
 		t.Fatal("a relative root was accepted")
 	}
-	if _, err := NewStorage(t.Context(), t.TempDir(), "git", execRunner{binary: gitPath}); !errors.Is(err, errBinary) {
+	if _, err := NewStorage(t.Context(), storageRoot(t), "git", execRunner{binary: gitPath}); !errors.Is(err, errBinary) {
 		t.Fatalf("a binary found on the search path gave %v, want errBinary", err)
 	}
-	if _, err := NewStorage(t.Context(), t.TempDir(), gitPath, nil); err == nil {
+	if _, err := NewStorage(t.Context(), storageRoot(t), gitPath, nil); err == nil {
 		t.Fatal("no runner was accepted")
 	}
 }
@@ -334,21 +334,13 @@ func TestAFailureToLookIsNotAnAbsence(t *testing.T) {
 	}
 }
 
-func TestAStorageRootThatIsALinkIsResolvedOnceAndServed(t *testing.T) {
+func TestAStorageRootThatIsALinkIsRefused(t *testing.T) {
 	gitPath := testlib.NeedTool(t, "git")
 	target := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
 	symlink(t, target, link)
-	s, err := NewStorage(t.Context(), link, gitPath, execRunner{binary: gitPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	org, repo := newID(t), newID(t)
-	if err = s.Create(t.Context(), org, repo, "main"); err != nil {
-		t.Fatal(err)
-	}
-	if ok, eerr := s.Exists(org, repo); eerr != nil || !ok {
-		t.Fatalf("a repository under a root that is a link: %v, %v", ok, eerr)
+	if _, err := NewStorage(t.Context(), link, gitPath, execRunner{binary: gitPath}); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("a storage root that is a link gave %v, want ErrUnsafe", err)
 	}
 }
 
@@ -381,6 +373,13 @@ func makeRepository(t *testing.T, s *Storage, org, repo uuid.UUID, format string
 	cmd := gitCommand{args: []string{"init", "--bare", "--quiet", "--template=", "--initial-branch=main", "--object-format=" + format, "--ref-format=files", p}}
 	if err := s.run(t.Context(), cmd, nil, &stderr); err != nil {
 		t.Fatalf("%v: %s", err, stderr.String())
+	}
+	rel, err := s.relative(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.dirs.Chmod(rel, 0o700); err != nil {
+		t.Fatal(err)
 	}
 	f := defaultFormat
 	if format == "sha256" {

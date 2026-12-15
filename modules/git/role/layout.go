@@ -125,14 +125,23 @@ func (s *Storage) inspect(dir string) (repoState, error) {
 	if err := s.checkAncestors(dir); err != nil {
 		return st, err
 	}
-	info, err := os.Lstat(dir)
+	rel, err := s.relative(dir)
+	if err != nil {
+		return st, err
+	}
+	info, err := s.dirs.Lstat(rel)
 	if err != nil {
 		return st, lookFailed(err, "the repository")
 	}
-	if !info.IsDir() {
-		return st, fmt.Errorf("%w: it is not a directory", ErrUnsafe)
+	if err = privateDirectory(info, "the repository"); err != nil {
+		return st, err
 	}
 	st.dir = info
+	// receive-pack has no strict mode: if the exact directory cannot be used it also tries dir/.git, dir.git/.git and dir.git.
+	// The first is a redirection below; refusing the suffixed path rules out both of the last two.
+	if err = mustNotExist(dir+".git", "the suffixed fallback repository"); err != nil {
+		return st, err
+	}
 	for _, name := range append(redirections(), borrowings()...) {
 		if err = mustNotExist(filepath.Join(dir, filepath.FromSlash(name)), name); err != nil {
 			return st, err
@@ -144,7 +153,37 @@ func (s *Storage) inspect(dir string) (repoState, error) {
 	if err = checkRefStorage(dir, st.format.refs); err != nil {
 		return st, err
 	}
-	return st, checkParts(dir)
+	if err = checkParts(dir); err != nil {
+		return st, err
+	}
+	return st, s.checkNested(rel)
+}
+
+// maxLayoutEntries bounds the symlink walk of one repository. A repository beyond it is refused rather than served with an
+// incomplete check; the server's import and restore contract re-creates the layout instead of copying arbitrary trees.
+const maxLayoutEntries = 1 << 20
+
+// checkNested refuses links among refs, packs, loose objects, reftables and every other nested entry. fs.WalkDir reports a link
+// itself and never follows it, and the storage's os.Root keeps every lookup in the verified tree.
+func (s *Storage) checkNested(rel string) error {
+	entries := 0
+	err := fs.WalkDir(s.dirs.FS(), filepath.ToSlash(rel), func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		entries++
+		if entries > maxLayoutEntries {
+			return fmt.Errorf("%w: it has more than %d directory entries", ErrUnsafe, maxLayoutEntries)
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%w: nested entry %s is a link", ErrUnsafe, name)
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, ErrUnsafe) {
+		return fmt.Errorf("role: inspect the repository's nested entries: %w", err)
+	}
+	return err
 }
 
 // checkParts checks that the parts of a repository that Git reads are what the server made: real directories and ordinary files,
@@ -169,23 +208,26 @@ func checkParts(dir string) error {
 	return nil
 }
 
-// checkAncestors checks that every directory between the storage root and the repository is a real directory. The root itself was
-// resolved when the storage was opened; below it, a link would let Git be pointed at another place by anyone who can write there.
+// checkAncestors checks that every directory between the storage root and the repository is private and real. The root itself is
+// compared with the open os.Root on every use; below it, a link would let Git be pointed at another place by anyone who can write there.
 func (s *Storage) checkAncestors(dir string) error {
-	rel, err := filepath.Rel(s.root, dir)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		return fmt.Errorf("%w: %q is not under the storage root", ErrUnsafe, dir)
+	if err := s.checkRoots(); err != nil {
+		return err
+	}
+	rel, err := s.relative(dir)
+	if err != nil {
+		return err
 	}
 	parts := strings.Split(rel, string(filepath.Separator))
-	cur := s.root
+	cur := ""
 	for _, part := range parts[:len(parts)-1] {
 		cur = filepath.Join(cur, part)
-		info, lerr := os.Lstat(cur)
-		switch {
-		case lerr != nil:
+		info, lerr := s.dirs.Lstat(cur)
+		if lerr != nil {
 			return lookFailed(lerr, "a directory above the repository")
-		case !info.IsDir():
-			return fmt.Errorf("%w: %s above the repository is not a plain directory", ErrUnsafe, part)
+		}
+		if err = privateDirectory(info, part+" above the repository"); err != nil {
+			return err
 		}
 	}
 	return nil

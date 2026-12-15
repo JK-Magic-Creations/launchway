@@ -6,8 +6,8 @@
 // answers allow, deny or not found for an Organization, a repository id and an operation (read or write), and the answer for a
 // caller who has not signed in is the same whether the repository is private or does not exist. A repository is stored by the id
 // of its Organization and its own id, never by name, so a rename moves nothing on disk. After a push, a Notifier is told what Git
-// reported of it (done, refused or unknown, with the refs); a Gate, called before Git runs, is the place where later rules refuse a
-// push by the names of its refs.
+// reported of it (done, refused or unknown, with the commands acknowledged, refused or unknown); acknowledgment is not independent
+// proof that a ref changed. A Gate, called before Git runs, is the place where later rules refuse a push by the names of its refs.
 //
 // A repository is served only if its configuration is the file this package writes and nothing in its directory sends Git elsewhere.
 // Git is run only through a Runner, with an environment built here from a short fixed list, command-line settings that no
