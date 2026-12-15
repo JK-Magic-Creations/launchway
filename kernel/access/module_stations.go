@@ -203,18 +203,35 @@ func (*Service) listPoolsCall(ctx context.Context, call *api.PartCall, _ api.Non
 	return out, nil
 }
 
-func (s *Service) issueJoinCodeCall(ctx context.Context, call *api.PartCall, in StationJoinCodeNew) (JoinCode, error) {
+// StationJoinCodeAnswer is the answer of the issue of a join code. The code is in the first answer only: a retry under the same
+// Idempotency-Key is answered from the retry record, which never holds it, with what is not secret and a note.
+type StationJoinCodeAnswer struct {
+	ID        uuid.UUID `json:"id"`
+	Code      string    `json:"code,omitempty"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Uses      int       `json:"uses"`
+	Note      string    `json:"note,omitempty"`
+}
+
+// joinCodeRetryNote is what a retry of the issue of a join code is told in place of the code.
+const joinCodeRetryNote = "The code is shown once, in the first answer to this request, and is not kept anywhere it could be shown again. Issue another if it was lost."
+
+func (s *Service) issueJoinCodeCall(ctx context.Context, call *api.PartCall, in StationJoinCodeNew) (StationJoinCodeAnswer, error) {
 	pool, err := uuid.Parse(call.Path("pool"))
 	if err != nil {
-		return JoinCode{}, stationAnswer(ErrNotFound)
+		return StationJoinCodeAnswer{}, stationAnswer(ErrNotFound)
 	}
 	code, err := s.IssueJoinCode(ctx, call.Tx, call.Scope, pool, in.Labels, in.Uses, time.Duration(in.LifeSeconds)*time.Second)
 	if err != nil {
-		return JoinCode{}, stationAnswer(err)
+		return StationJoinCodeAnswer{}, stationAnswer(err)
 	}
-	code.ExpiresAt = code.ExpiresAt.UTC()
+	expires := code.ExpiresAt.UTC()
+	// The retry record of an Idempotency-Key is sealed, but whoever may open it can read a redeemable code: it keeps only this.
+	if err = api.KeepAnswerAs(call.Call, StationJoinCodeAnswer{ID: code.ID, ExpiresAt: expires, Uses: in.Uses, Note: joinCodeRetryNote}); err != nil {
+		return StationJoinCodeAnswer{}, err
+	}
 	call.SetStatus(201)
-	return code, nil
+	return StationJoinCodeAnswer{ID: code.ID, Code: code.Code, ExpiresAt: expires, Uses: in.Uses}, nil
 }
 
 func (*Service) listStationsCall(ctx context.Context, call *api.PartCall, _ api.None) (StationPage, error) {

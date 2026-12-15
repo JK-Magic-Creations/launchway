@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationkey"
@@ -122,5 +124,36 @@ func TestTheJoinRouteRefusesAWrongCodeTheSameWayAndAnAddressThatTriesTooOften(t 
 	// A try beyond the address's tries is refused without being compared, so the right code is refused too.
 	if r := send(code.Code, stationkey.JoinProof(st.key, code.Code)); r.status == 200 {
 		t.Errorf("the right code from an address that tried too often: %d %s", r.status, r.body)
+	}
+}
+
+// A join code is shown once: the retry record of an Idempotency-Key does not hold it, so a retry of the issue is answered with the
+// code's id, its end, its uses and a note, and nothing a Station could join with; the code of the first answer still joins.
+func TestARetryOfTheIssueOfAJoinCodeIsAnsweredWithoutTheCode(t *testing.T) {
+	f := newAPIWorld(t, wall.Pool{})
+	path := poolsPath + "/" + f.pool.ID.String() + "/join-codes"
+	body := map[string]any{"labels": []string{"linux"}, "uses": 2}
+	first := f.s.do(f.owner, "POST", path, body, "Idempotency-Key", "retry-aaaa-0001")
+	retry := f.s.do(f.owner, "POST", path, body, "Idempotency-Key", "retry-aaaa-0001")
+	var a, b access.StationJoinCodeAnswer
+	if first.status != 201 || json.Unmarshal(first.body, &a) != nil || a.Code == "" || a.Uses != 2 {
+		t.Fatalf("the first answer: %d %s", first.status, first.body)
+	}
+	if retry.status != 201 || retry.header.Get("Idempotency-Replayed") != "true" || json.Unmarshal(retry.body, &b) != nil {
+		t.Fatalf("the retry: %d %s", retry.status, retry.body)
+	}
+	if b.Code != "" || strings.Contains(string(retry.body), "lwj_") || b.ID != a.ID || !b.ExpiresAt.Equal(a.ExpiresAt) || b.Uses != 2 || b.Note == "" {
+		t.Errorf("the retry was answered %s, want the id, the end and the uses of %s, a note, and no code", retry.body, first.body)
+	}
+	f.codeStillJoinsAndWasIssuedOnce(a.Code)
+}
+
+// codeStillJoinsAndWasIssuedOnce checks that the code of the first answer joins a Station and that the retry issued no other.
+func (f *apiWorld) codeStillJoinsAndWasIssuedOnce(code string) {
+	if st := f.join(code); st.joined.Station == uuid.Nil {
+		f.t.Error("the code of the first answer did not join a Station")
+	}
+	if kinds := f.w.ledgerKinds(f.scope); kinds[access.KindStationCodeIssued] != 1 {
+		f.t.Errorf("the retry issued another code: %v", kinds)
 	}
 }

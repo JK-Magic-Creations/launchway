@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
@@ -42,6 +43,21 @@ type Call struct {
 	address   string
 	read      entry.Ref
 	readFacts map[string]any
+	// kept, when set, is what an idempotency key keeps of the answer instead of the answer's body (KeepAnswerAs).
+	kept []byte
+}
+
+// KeepAnswerAs says what the retry record of an idempotency key keeps of this call's answer: v, in place of the body the handler
+// returns, so that an answer that holds a secret shown once is never kept where a retry could read it again. The first answer is
+// the handler's own; a retry under the same key gets v. It is a function of the kernel, not a method of Call, so a module does not
+// reach it. Without a key nothing is kept and this does nothing.
+func KeepAnswerAs(c *Call, v any) error {
+	text, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	c.kept = text
+	return nil
 }
 
 // ClientAddress is the address the request is counted against by the rate limits: the peer of the connection, or, only when that

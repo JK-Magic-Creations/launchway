@@ -236,7 +236,11 @@ func (p *pipe) runAndStore(ctx context.Context, tx tenancy.Tx, oc *OrgCall, q *a
 	if err != nil {
 		return nil, err
 	}
-	plain, err := json.Marshal(storedAnswer{Fingerprint: hash, Body: resp.body, ETag: resp.etag, Location: resp.location})
+	kept := resp.body
+	if oc.kept != nil {
+		kept = oc.kept
+	}
+	plain, err := json.Marshal(storedAnswer{Fingerprint: hash, Body: kept, ETag: resp.etag, Location: resp.location})
 	if err != nil {
 		return nil, internal().WithCause(err)
 	}

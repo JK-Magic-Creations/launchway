@@ -3527,7 +3527,7 @@ paths:
         - access
       operationId: issueStationJoinCode
       summary: Issue a join code for a pool of Stations
-      description: 'Issues a join code that lets at most the number of uses of Stations join the pool, each with the labels given, until it expires. The code is in the answer once and is never kept: the server holds only a sealed check of it, so it cannot be read again. Whoever has the code can join a Station of their own, so it is handed on only to the people who set up Stations.'
+      description: 'Issues a join code that lets at most the number of uses of Stations join the pool, each with the labels given, until it expires. The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can join a Station of their own, so it is handed on only to the people who set up Stations.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -3555,6 +3555,7 @@ paths:
                 code: lwj_abcd
                 expires_at: "2026-01-02T04:04:05Z"
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a73
+                uses: 3
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -5839,16 +5840,16 @@ components:
           type: string
           maxLength: 128
     StationJoinCode:
-      description: A join code that was issued.
+      description: 'A join code that was issued. The code is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it.'
       required:
         - id
-        - code
         - expires_at
+        - uses
       type: object
       additionalProperties: false
       properties:
         code:
-          description: The code. It is shown once and the server cannot show it again.
+          description: The code. It is shown once and the server cannot show it again; a retry's answer leaves it out.
           type: string
           maxLength: 256
         expires_at:
@@ -5859,6 +5860,15 @@ components:
           description: The code's id.
           type: string
           format: uuid
+        note:
+          description: Said in place of the code to a retry under the same Idempotency-Key.
+          type: string
+          maxLength: 256
+        uses:
+          description: How many Stations may join with the code.
+          type: integer
+          maximum: 1000
+          minimum: 1
     StationJoinCodeNew:
       description: A join code to issue.
       required:

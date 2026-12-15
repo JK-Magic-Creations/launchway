@@ -644,14 +644,18 @@ export interface Schemas {
     /** The Station's Ed25519 public key, 32 bytes in base64url without padding. */
     readonly public_key: string;
   };
-  /** A join code that was issued. */
+  /** A join code that was issued. The code is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it. */
   readonly StationJoinCode: {
-    /** The code. It is shown once and the server cannot show it again. */
-    readonly code: string;
+    /** The code. It is shown once and the server cannot show it again; a retry's answer leaves it out. */
+    readonly code?: string;
     /** When the code stops joining Stations. */
     readonly expires_at: string;
     /** The code's id. */
     readonly id: string;
+    /** Said in place of the code to a retry under the same Idempotency-Key. */
+    readonly note?: string;
+    /** How many Stations may join with the code. */
+    readonly uses: number;
   };
   /** A join code to issue. */
   readonly StationJoinCodeNew: {
