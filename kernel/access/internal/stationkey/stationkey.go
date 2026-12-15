@@ -13,6 +13,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,8 +31,14 @@ type Claims struct {
 	// KeyVersion is the version of the Station's key that signed it: an assertion signed under a key the Station rotated away from
 	// is refused, whatever its times.
 	KeyVersion int32 `json:"kv"`
-	// Audience is the id of the operation the assertion is for: an assertion for one operation is refused at another.
+	// Audience is the request the assertion is for, as Audience writes it: the method, the path and the canonical query. An
+	// assertion for one request is refused at another.
 	Audience string `json:"aud"`
+	// BodyDigest is BodyDigest of the exact bytes of the request's body (of no bytes when it has none), and IdempotencyKey the
+	// request's Idempotency-Key header when it has one: the server refuses a request whose body or key is not the one the Station
+	// signed, so an assertion captured in flight cannot be used for a changed request.
+	BodyDigest     string `json:"bd"`
+	IdempotencyKey string `json:"ik,omitempty"`
 	// IssuedAt and Expires are Unix seconds.
 	IssuedAt int64 `json:"iat"`
 	Expires  int64 `json:"exp"`
@@ -77,15 +85,87 @@ func Sign(key ed25519.PrivateKey, c Claims) (string, error) {
 	return signed + "." + b64().EncodeToString(ed25519.Sign(key, []byte(signed))), nil
 }
 
-// New makes an assertion of a Station for an operation, valid from now for life, with a new unique id.
+// Request is a request as an assertion binds it: everything of it the server can change its effect with. It is defined here and
+// nowhere else, so the Station that signs it and the server that checks it agree.
+type Request struct {
+	// Method is the HTTP method, Path the escaped path and RawQuery the query as sent.
+	Method, Path, RawQuery string
+	// IdempotencyKey is the Idempotency-Key header, "" when the request has none.
+	IdempotencyKey string
+	// Body is the exact bytes of the body, nil when there is none.
+	Body []byte
+}
+
+// ErrQuery is a query that is not a valid one: no request of a Station has one.
+var ErrQuery = errors.New("stationkey: the query is not valid")
+
+// CanonicalQuery is a query in its one written form: the names in order, the values of a name in order, all percent-encoded as
+// url.Values.Encode does. Two queries that ask the same are one text, so a Station and the server need not agree on the order.
+func CanonicalQuery(raw string) (string, error) {
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return "", ErrQuery
+	}
+	for _, v := range values {
+		sort.Strings(v)
+	}
+	return values.Encode(), nil
+}
+
+// Audience is the text an assertion names for a request: the method, a space, the path, and when there is a query a question mark
+// and the canonical query.
+func Audience(method, path, rawQuery string) (string, error) {
+	q, err := CanonicalQuery(rawQuery)
+	if err != nil {
+		return "", err
+	}
+	if q != "" {
+		path += "?" + q
+	}
+	return method + " " + path, nil
+}
+
+// BodyDigest is the SHA-256 digest of a body, in URL-safe base64: of no bytes when there is no body.
+func BodyDigest(body []byte) string {
+	sum := sha256.Sum256(body)
+	return b64().EncodeToString(sum[:])
+}
+
+// Binding is the claims that bind a request: its audience, its body digest and its idempotency key.
+func Binding(r Request) (audience, digest, key string, err error) {
+	audience, err = Audience(r.Method, r.Path, r.RawQuery)
+	return audience, BodyDigest(r.Body), r.IdempotencyKey, err
+}
+
+// BindsBody says whether the assertion was signed for these exact bytes of body.
+func (c Claims) BindsBody(body []byte) bool { return c.BodyDigest == BodyDigest(body) }
+
+// BindsKey says whether the assertion was signed for this Idempotency-Key header ("" for none).
+func (c Claims) BindsKey(key string) bool { return c.IdempotencyKey == key }
+
+// New makes an assertion of a Station for an operation, valid from now for life, with a new unique id. The request it binds is
+// the audience given with no body and no idempotency key.
 func New(key ed25519.PrivateKey, org, station uuid.UUID, version int32, audience string, now time.Time, life time.Duration) (string, error) {
+	return sign(key, org, station, version, audience, BodyDigest(nil), "", now, life)
+}
+
+// NewFor makes an assertion of a Station for a request, binding its method, path, canonical query, body and idempotency key.
+func NewFor(key ed25519.PrivateKey, org, station uuid.UUID, version int32, r Request, now time.Time, life time.Duration) (string, error) {
+	audience, digest, idem, err := Binding(r)
+	if err != nil {
+		return "", err
+	}
+	return sign(key, org, station, version, audience, digest, idem, now, life)
+}
+
+func sign(key ed25519.PrivateKey, org, station uuid.UUID, version int32, audience, digest, idem string, now time.Time, life time.Duration) (string, error) {
 	jti, err := Random(16)
 	if err != nil {
 		return "", err
 	}
 	return Sign(key, Claims{
 		Issuer: station.String(), Subject: station.String(), Organization: org.String(), KeyVersion: version, Audience: audience,
-		IssuedAt: now.Unix(), Expires: now.Add(life).Unix(), ID: jti,
+		BodyDigest: digest, IdempotencyKey: idem, IssuedAt: now.Unix(), Expires: now.Add(life).Unix(), ID: jti,
 	})
 }
 

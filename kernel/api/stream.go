@@ -98,6 +98,19 @@ func (c *StreamCall) Work(ctx context.Context, readOnly bool, fn func(ctx contex
 	})
 }
 
+// PartWork is Work for the stream of a kernel part (bound with HandleOrgStream by a part the server composes): the piece of work is
+// given as a PartCall, which passes the unit's transaction and the Organization's Scope to the part's own functions, as HandlePart
+// does for a request. It is a function, not a method of StreamCall, so that a module handed its StreamCall cannot reach it; it is
+// not on the surface of a module, and the type it hands out is the one rule part-call keeps to the kernel parts.
+func PartWork(ctx context.Context, c *StreamCall, readOnly bool, fn func(ctx context.Context, call *PartCall) error) error {
+	if !c.inOrg {
+		return ErrNoOrganization
+	}
+	return door.Org(ctx, c.scope, readOnly, c.rec, c.unit, c.caller, func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+		return false, fn(ctx, &PartCall{OrgCall: &OrgCall{Call: c.Call, Unit: u, scope: c.scope}, Tx: u.Tx(), Scope: c.scope})
+	})
+}
+
 // Stream is the way a handler sends events. It is safe to call from several goroutines. The buffer is bounded by the
 // contract (buffer-events): a client that does not read is disconnected, never waited for.
 type Stream struct {

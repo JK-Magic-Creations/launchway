@@ -27,7 +27,13 @@ describe("readReference, on the contract the server serves", () => {
   });
 
   it("knows whose session sends each operation", () => {
-    expect(ref.operations.filter((o) => o.sender === null).map((o) => o.id)).toEqual([]);
+    // Only a Station's operations need a credential that is neither: it signs each request itself, which a page cannot.
+    expect(
+      ref.operations
+        .filter((o) => o.sender === null)
+        .map((o) => o.id)
+        .sort(),
+    ).toEqual(["claimStationItems", "finishStationItem", "releaseStationItem", "renewStationItem", "rotateStationKey"]);
     const by = (id: string) => ref.operations.find((o) => o.id === id);
     expect(by("getHealth")?.sender).toBe("none");
     expect(by("listOrganizations")?.sender).toBe("operator");

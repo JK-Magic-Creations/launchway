@@ -102,10 +102,13 @@ type Config struct {
 	Organizations Organizations
 	// Permissions is the contract's catalogue: the roles that hold each permission.
 	Permissions []contract.Permission
-	// Stations are the settings of the Stations' identity; Queue, when set, is the queue of station items whose items a revoked
-	// Station held are made claimable in the revocation's transaction.
+	// Stations are the settings of the Stations' identity; Queue, when set, is the queue of station items: its items a revoked
+	// Station held are made claimable in the revocation's transaction, and the operations of the Stations that claim and finish
+	// them work on it. Waiters, when set, is where a claim that finds nothing waits (stations.Waiters); without it a claim does not
+	// wait.
 	Stations StationLimits
 	Queue    *stations.Queue
+	Waiters  *stations.Waiters
 	// NoticeKinds are the kinds of the entries queued for an Organization's ledger that this part delivers (Notify): its own,
 	// which it adds itself, and those of the operators' part on Organizations.
 	NoticeKinds []entry.Spec
@@ -159,6 +162,7 @@ type Service struct {
 	joinTries     *addressTries
 	replays       *replays
 	queue         *stations.Queue
+	waiters       *stations.Waiters
 }
 
 // columns are the sealed columns of the identity part.
@@ -205,7 +209,7 @@ func New(cfg Config) (*Service, error) {
 		holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	s.stationLimits = cfg.Stations.withDefaults()
-	s.joinTries, s.replays, s.queue = newAddressTries(), newReplays(s.stationLimits.ReplayMemory), cfg.Queue
+	s.joinTries, s.replays, s.queue, s.waiters = newAddressTries(), newReplays(s.stationLimits.ReplayMemory), cfg.Queue, cfg.Waiters
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {
 			continue

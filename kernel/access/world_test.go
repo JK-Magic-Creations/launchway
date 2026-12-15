@@ -91,9 +91,12 @@ func (l *lockedBuffer) String() string {
 
 // server is one server of the installation: its key service, its identity part with its own memory, and its API.
 type server struct {
-	t        testing.TB
-	svc      *access.Service
-	queue    *stations.Queue
+	t       testing.TB
+	svc     *access.Service
+	queue   *stations.Queue
+	waiters *stations.Waiters
+	// pace is the beat of the heartbeat of the streams the server serves: one send on it is one beat of each.
+	pace     chan struct{}
 	keys     *crypt.Service
 	cell     *wall.Cell
 	srv      *api.Server
@@ -171,13 +174,14 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	log := slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	pacer := wait.NewFakePacer()
 	polls, backlogs := make(chan error, 1), make(chan access.NoticeBacklog, 1)
-	queue, err := stations.New(stations.Config{Clock: w.clk, Recorder: rec})
+	waiters := stations.NewWaiters(stations.WaitLimits{})
+	queue, err := stations.New(stations.Config{Clock: w.clk, Recorder: rec, Wake: waiters.Wake})
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	svc, err := access.New(access.Config{
-		Queue: queue,
-		Door:  w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
+		Queue: queue, Waiters: waiters,
+		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
 		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, Permissions: permissions(w.t),
 	})
 	if err != nil {
@@ -186,14 +190,23 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	if err = svc.Provision(w.t.Context()); err != nil {
 		w.t.Fatal(err)
 	}
+	pace := make(chan struct{})
 	srv, err := api.NewServer(w.t.Context(), api.Config{
 		Identity: svc, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: svc, Organizations: w.orgs, Platform: w.platform,
 		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
+		Pause: func(ctx context.Context, _ time.Duration) error {
+			select {
+			case <-pace:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
 	})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return &server{t: w.t, svc: svc, queue: queue, keys: keys, cell: w.cell, srv: srv, provider: provider, pacer: pacer, polls: polls, backlogs: backlogs}
+	return &server{t: w.t, svc: svc, queue: queue, waiters: waiters, pace: pace, keys: keys, cell: w.cell, srv: srv, provider: provider, pacer: pacer, polls: polls, backlogs: backlogs}
 }
 
 // offer keeps the first state the loop tells until a test takes it, and drops the later ones, so a loop is never held.

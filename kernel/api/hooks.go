@@ -63,6 +63,28 @@ type Authenticator interface {
 	Authenticate(ctx context.Context, r *http.Request) (Principal, error)
 }
 
+// StationStreamRechecker is what an Authenticator may add for the streams a Station holds open: the check of a Station's
+// credential again, once the stream was accepted, every recheck-ms. A Station's request is signed for one use, and the Authenticator
+// remembers that it saw it (a request signed twice is refused), so asking Authenticate again with the request that opened the
+// stream would refuse a Station that has done nothing wrong. This is the one path that asks again, and only the recheck of an open
+// stream of a route that accepts a Station's credential takes it, never the accept of a request: it is given the principal that
+// was accepted, and says whether the credential still holds for that same caller (not revoked, not moved to another key), without
+// accepting the request a second time. It returns ErrUnauthenticated (or wraps it) when it does not; any other error is a failure
+// to ask, as for Authenticate. An Authenticator without it is asked with Authenticate, which refuses the Station's second look
+// at its own request: the stream then ends at its first recheck, and the Station asks again.
+type StationStreamRechecker interface {
+	RecheckStationStream(ctx context.Context, r *http.Request, who Principal) error
+}
+
+// StationBodyChecker is what an Authenticator may add to bind a Station's credential to the body of its request: the Authenticator
+// must not read the body, so the server gives it the body once it has been read, for every request of a route that accepts a
+// Station's credential (a stream has none, and is given nil), after the request was authenticated and before the body is checked
+// against the contract and any handler runs. It returns ErrUnauthenticated (or wraps it) when the credential was not made for
+// exactly these bytes. An Authenticator without it binds nothing to the body.
+type StationBodyChecker interface {
+	CheckStationBody(ctx context.Context, r *http.Request, who Principal, body []byte) error
+}
+
 // refuseAll is the authenticator a server has when none is configured: nobody is let in.
 type refuseAll struct{}
 

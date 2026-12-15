@@ -323,9 +323,23 @@ func (run *streamRun) recheck() string {
 // recheckIdentity asks whether the credential is still accepted, and is still the same caller's, bound the same way.
 func (run *streamRun) recheckIdentity() string {
 	p := run.p
+	if rc, ok := p.s.cfg.Authenticator.(StationStreamRechecker); ok && p.rt.op.Credential == CredentialStation {
+		return run.identityHolds(rc.RecheckStationStream(run.authCtx, p.r, p.principal))
+	}
 	who, err := p.s.cfg.Authenticator.Authenticate(run.authCtx, p.r)
 	switch {
 	case errors.Is(err, ErrUnauthenticated) || err == nil && (who.IsZero() || who != p.principal):
+		return ReasonIdentityRevoked
+	case err != nil:
+		run.askFailed("authenticate", err)
+	}
+	return ""
+}
+
+// identityHolds is the answer of a recheck of a Station's credential (StationStreamRechecker): the stream ends when it is refused.
+func (run *streamRun) identityHolds(err error) string {
+	switch {
+	case errors.Is(err, ErrUnauthenticated):
 		return ReasonIdentityRevoked
 	case err != nil:
 		run.askFailed("authenticate", err)

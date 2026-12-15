@@ -139,6 +139,7 @@ func (s *Service) Register(r *api.Registry) error {
 		api.Handle(r, "finishOperatorPasskey", s.finishPasskey),
 		api.Handle(r, "removeOperatorPasskey", s.removePasskey),
 		s.registerPeople(r),
+		s.registerStations(r),
 	)
 }
 

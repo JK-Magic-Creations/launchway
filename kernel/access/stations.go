@@ -408,23 +408,28 @@ func stationAssertion(r *http.Request) (string, bool) {
 	return token, ok && token != ""
 }
 
-// StationAudience is what a Station's assertion must name for a request: its method and its path.
-func StationAudience(r *http.Request) string { return r.Method + " " + r.URL.EscapedPath() }
+// StationAudience is what a Station's assertion must name for a request (stationkey.Audience): its method, its path and its
+// canonical query. ok is false for a query no request of a Station has.
+func StationAudience(r *http.Request) (audience string, ok bool) {
+	audience, err := stationkey.Audience(r.Method, r.URL.EscapedPath(), r.URL.RawQuery)
+	return audience, err == nil
+}
 
-// authenticateStation turns a Station's signed request into its principal: the assertion verifies under the Station's current key,
-// for this request's method and path, within its times, its id unseen by this server; the Station exists in the Organization the
-// assertion names and is not revoked. Every refusal is the same api.ErrUnauthenticated.
-func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api.Principal, error) {
-	token, ok := stationAssertion(r)
-	if !ok {
-		return api.Principal{}, api.ErrUnauthenticated
+// stationIdempotencyKey is the request's Idempotency-Key header, which an assertion binds; ok is false when it is sent twice.
+func stationIdempotencyKey(r *http.Request) (key string, ok bool) {
+	values := r.Header.Values("Idempotency-Key")
+	switch len(values) {
+	case 0:
+		return "", true
+	case 1:
+		return values[0], true
 	}
-	_, org, station, err := stationkey.Peek(token)
-	if err != nil {
-		return api.Principal{}, api.ErrUnauthenticated
-	}
-	var row stationdb.GetStationRow
-	found := false
+	return "", false
+}
+
+// readStation reads the Station an assertion names from its Organization, on every request: found is false when the Organization
+// does not have it, and an Organization that is gone is a Station that is not found.
+func (s *Service) readStation(ctx context.Context, org, station uuid.UUID) (row stationdb.GetStationRow, found bool, err error) {
 	err = s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
 		var gerr error
 		row, gerr = stationdb.New(tx).GetStation(ctx, stationdb.GetStationParams{OrgID: org, ID: station})
@@ -434,19 +439,86 @@ func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api
 		found = gerr == nil
 		return gerr
 	})
-	if isRefusal(gone(err)) || err == nil && !found {
+	if isRefusal(gone(err)) {
+		return row, false, nil
+	}
+	return row, found, err
+}
+
+// authenticateStation turns a Station's signed request into its principal: the assertion verifies under the Station's current key,
+// for this request's method, path and canonical query and its Idempotency-Key, within its times, its id unseen by this server; the
+// Station exists in the Organization the assertion names and is not revoked. The body, which the Authenticator does not read, is
+// checked by CheckStationBody before any handler runs. Every refusal is the same api.ErrUnauthenticated.
+func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api.Principal, error) {
+	token, ok := stationAssertion(r)
+	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
+	_, org, station, err := stationkey.Peek(token)
+	if err != nil {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
+	row, found, err := s.readStation(ctx, org, station)
 	if err != nil {
 		return api.Principal{}, err
 	}
+	if !found {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
 	l := s.stationLimits
 	now := s.clock.Now()
-	c, err := stationkey.Verify(token, ed25519.PublicKey(row.PublicKey), StationAudience(r), now, stationkey.Limits{MaxLife: l.AssertionLife, MaxSkew: l.MaxSkew})
-	if err != nil || row.RevokedAt != nil || c.KeyVersion != row.KeyVersion || !s.replays.take(station.String()+"/"+c.ID, stationkey.KeepUntil(c, stationkey.Limits{MaxLife: l.AssertionLife, MaxSkew: l.MaxSkew}), now) {
+	audience, queryOK := StationAudience(r)
+	idem, idemOK := stationIdempotencyKey(r)
+	c, err := stationkey.Verify(token, ed25519.PublicKey(row.PublicKey), audience, now, stationkey.Limits{MaxLife: l.AssertionLife, MaxSkew: l.MaxSkew})
+	// The binding is checked before the replay memory takes the assertion, so a request that is not the one signed uses none of it up.
+	if err != nil || !queryOK || !idemOK || !c.BindsKey(idem) || row.RevokedAt != nil || c.KeyVersion != row.KeyVersion ||
+		!s.replays.take(station.String()+"/"+c.ID, stationkey.KeepUntil(c, stationkey.Limits{MaxLife: l.AssertionLife, MaxSkew: l.MaxSkew}), now) {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
 	return api.Principal{ID: station, Kind: entry.ActorStation, Via: entry.ViaStation, TokenRef: stationKeyRef(station, row.KeyVersion), Organization: org.String()}, nil
+}
+
+// RecheckStationStream is the API's recheck of a Station's credential while a stream it opened is open (api.StationStreamRechecker),
+// and the one place a request of a Station is looked at again after it was accepted. It reads what a revocation and a rotation
+// change, and only that: the Station's row, by its key, must still be there, not revoked, on the key version the principal was
+// accepted under. It does not take the replay memory (the request was accepted once, which is what the memory is for, and the
+// assertion has since expired), nor verify the signature again (the key it was verified under is the key of that version). The
+// request must be the Station's own, so that nothing but the stream that was opened for it can use this. Whatever is wrong, the same
+// api.ErrUnauthenticated.
+func (s *Service) RecheckStationStream(ctx context.Context, r *http.Request, who api.Principal) error {
+	token, ok := stationAssertion(r)
+	if !ok || who.Kind != entry.ActorStation || who.Via != entry.ViaStation {
+		return api.ErrUnauthenticated
+	}
+	_, org, station, err := stationkey.Peek(token)
+	if err != nil || station != who.ID || org.String() != who.Organization {
+		return api.ErrUnauthenticated
+	}
+	row, found, err := s.readStation(ctx, org, station)
+	if err != nil {
+		return err
+	}
+	if !found || row.RevokedAt != nil || stationKeyRef(station, row.KeyVersion) != who.TokenRef {
+		return api.ErrUnauthenticated
+	}
+	return nil
+}
+
+// CheckStationBody is the API's check of the body of a Station's request (api.StationBodyChecker), made once the body is read and
+// before any handler runs: the assertion that was accepted must have been signed for the digest of exactly these bytes (none, for a
+// request with no body, and for a stream, which takes none). It reads the assertion's claims only, because the signature was
+// verified when the request was accepted, and takes nothing from the replay memory. Whatever is wrong, the same
+// api.ErrUnauthenticated.
+func (*Service) CheckStationBody(_ context.Context, r *http.Request, who api.Principal, body []byte) error {
+	token, ok := stationAssertion(r)
+	if !ok || who.Kind != entry.ActorStation || who.Via != entry.ViaStation {
+		return api.ErrUnauthenticated
+	}
+	c, org, station, err := stationkey.Peek(token)
+	if err != nil || station != who.ID || org.String() != who.Organization || !c.BindsBody(body) {
+		return api.ErrUnauthenticated
+	}
+	return nil
 }
 
 // stationKeyRef names the key a Station signed with, for the ledger: never the key, a stable id of the Station's key version.

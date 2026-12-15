@@ -10,6 +10,17 @@ x-launchway-permissions:
     description: "Lets a member give the Organization's members other roles."
     held: organization
     roles: [owner, people_admin]
+  stations.read:
+    description: "Lets a member list the pools of Stations of the Organization and the Stations in them: their labels, key versions and when they were seen."
+    held: organization
+    roles: [developer, maintainer, owner, auditor]
+  stations.manage:
+    description: "Lets a member make pools of Stations, issue the join codes that let Stations join them, and revoke Stations."
+    held: organization
+    roles: [maintainer, owner]
+  stations.work:
+    description: "Lets a Station claim, renew, finish and hand back the work of its own pool and Organization, and rotate its own key: held by Stations only, and no role holds it."
+    held: station
   installation.read:
     description: "Lets an operator read the state of the installation: its cell and how many operators it has."
     held: installation
@@ -1283,6 +1294,527 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/stations/join:
+    post:
+      operationId: joinStation
+      summary: Join a pool of Stations with a join code
+      description: "Exchanges a join code, the Station's own public key and a proof that it holds the private key (its signature over the code and the key) for the Station's identity in the code's pool. The Station keeps the private key; the server stores the public key only. Every request the Station makes afterwards is signed with the key and names its Organization, so the answer says which. A code or proof that is wrong, used up, voided or expired is refused the same way. Each address has a few tries, then one every ten seconds, and a try beyond that is refused without being compared."
+      tags: [access]
+      x-launchway-class: ceremony
+      x-launchway-scope: global
+      x-launchway-auth: none
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-ceremony: station_join
+      x-launchway-error-codes: [rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationJoin"
+            example:
+              code: lwj_abcd
+              public_key: 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo
+              proof: aGVsbG8
+      responses:
+        "200":
+          description: "The Station joined the pool."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationIdentity"
+              example:
+                station: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71
+                pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                key_version: 1
+                labels: [linux, x64]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /v1/organizations/{organization}/station-pools:
+    get:
+      operationId: listStationPools
+      summary: List the pools of Stations of an Organization
+      description: "Returns a page of the pools of Stations of the Organization in the order of their ids, with a cursor for the next page."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: stations.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: "The most pools a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: "The order of the list."
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: "A page of pools."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationPoolPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                    name: builders
+                    created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createStationPool
+      summary: Make a pool of Stations
+      description: "Makes a pool of Stations in the Organization: a named set that join codes are issued for and that work is queued for. The name is lower-case words joined by dashes, and unique in the Organization."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: stations.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationPoolNew"
+            example:
+              name: builders
+      responses:
+        "201":
+          description: "The pool was made."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationPool"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                name: builders
+                created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/station-pools/{pool}/join-codes:
+    post:
+      operationId: issueStationJoinCode
+      summary: Issue a join code for a pool of Stations
+      description: "Issues a join code that lets at most the number of uses of Stations join the pool, each with the labels given, until it expires. The code is in the answer once and is never kept: the server holds only a sealed check of it, so it cannot be read again. Whoever has the code can join a Station of their own, so it is handed on only to the people who set up Stations."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: stations.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Pool"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationJoinCodeNew"
+            example:
+              labels: [linux, x64]
+              uses: 3
+      responses:
+        "201":
+          description: "The code was issued."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationJoinCode"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a73
+                code: lwj_abcd
+                expires_at: "2026-01-02T04:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/station-pools/{pool}/stations:
+    get:
+      operationId: listStations
+      summary: List the Stations of a pool
+      description: "Returns a page of the Stations of the pool in the order of their ids, with their labels, key versions and when each was last seen, and whether it is revoked. A revoked Station stays in the list."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: stations.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Pool"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: "The most Stations a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: "The order of the list."
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: "A page of Stations."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                    pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                    key_version: 1
+                    labels: [linux, x64]
+                    joined_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/stations/{station}:
+    delete:
+      operationId: revokeStation
+      summary: Revoke a Station
+      description: "Revokes a Station of the Organization: every request it signs is refused from the moment this commits, on every server, and the items it held may be claimed by another Station at once; the Station stays in the list, marked revoked. A Station that is not in the Organization, or is revoked already, is not found."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: stations.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Station"
+      responses:
+        "204":
+          description: "The Station is revoked."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/station-claims:
+    get:
+      operationId: claimStationItems
+      summary: Claim work as a Station, waiting for it
+      description: "A Station asks for work: the stream claims up to limit items of the Station's pool whose labels the Station has, and when there are none waits, holding no transaction, until some are queued or the wait ends (wait seconds, at most thirty). It sends one claimed event with the items it took, each with the fence every later write of the claim names and the end of its lease, or one empty event when the wait ended with none, and then closes: the Station asks again. The request is signed by the Station (Authorization: Station and a token for this request: its method, path and query, the digest of its body, and its Idempotency-Key when it has one; a token is accepted once); a revoked Station, or one on another key, is cut off at the next check of the stream. It changes something although it is a GET: it takes the items for the Station."
+      tags: [access]
+      x-launchway-class: stream
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found, rate_limited, unavailable]
+      x-launchway-stream:
+        events: [claimed, empty]
+        heartbeat-ms: 10000
+        idle-ms: 120000
+        recheck-ms: 10000
+        write-timeout-ms: 10000
+        buffer-events: 4
+        max-event-bytes: 65536
+        reconnect-ms: 2000
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: limit
+          in: query
+          required: false
+          description: "The most items to claim, one to thirty-two. The default is one."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 32
+        - name: wait
+          in: query
+          required: false
+          description: "The most seconds to wait when there is nothing to claim, none to thirty. The default is twenty."
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 30
+      responses:
+        "200":
+          description: "The stream is open. Events are claimed with the items, or empty."
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: "Server-sent events."
+              example: "event: claimed\ndata: {\"items\":[{\"item\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74\",\"kind\":\"build\",\"subject\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75\",\"fence\":1,\"attempt\":1,\"lease_expires_at\":\"2026-01-02T03:05:35Z\"}]}\n\n"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/organizations/{organization}/station-items/{item}/lease:
+    put:
+      operationId: renewStationItem
+      summary: Renew the lease of an item a Station holds
+      description: "Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [conflict, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Item"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationFence"
+            example:
+              fence: 1
+      responses:
+        "200":
+          description: "The lease is renewed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationLease"
+              example:
+                lease_expires_at: "2026-01-02T03:06:35Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/station-items/{item}/result:
+    put:
+      operationId: finishStationItem
+      summary: Finish an item a Station holds
+      description: "Ends an item the calling Station holds under the fence it names, with its outcome and a result code, and records it in the Organization's ledger. It takes effect once: the same finish sent again under the same fence changes nothing and answers replayed; another outcome or code under that fence, or an item the Station does not hold under that fence (or no such item), is a conflict."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Item"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationResult"
+            example:
+              fence: 1
+              outcome: succeeded
+              code: ok
+      responses:
+        "200":
+          description: "The item is finished."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationFinished"
+              example:
+                replayed: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/station-items/{item}/claim:
+    delete:
+      operationId: releaseStationItem
+      summary: Hand back an item a Station holds
+      description: "Hands back an item the calling Station holds under the fence it names: it is queued again at once, and the claim is not counted against the item's attempts. An item the Station does not hold under that fence (or no such item) is a conflict."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [conflict, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Item"
+        - name: fence
+          in: query
+          required: true
+          description: "The fence of the claim, as the claim gave it."
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 9007199254740991
+      responses:
+        "204":
+          description: "The item is handed back."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/station-key:
+    put:
+      operationId: rotateStationKey
+      summary: Move the calling Station to a new key
+      description: "Moves the calling Station to a new public key. The request is signed by the current key and its token names the new key; the Station-Key-Proof header carries the new key's signature over that token, so each key vouches for the other. The key version grows by one, and a request signed under the old key is refused from the moment this commits, on every server. The token binds the request's body, which is empty, so the proof cannot be in it. A token that names no new key, or a proof that does not fit, is refused as a credential that is not accepted."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: Authorization
+          in: header
+          required: true
+          description: "The Station's signed token, Station and the token: the handler reads it to check the new key's proof against the token that names the key."
+          schema:
+            type: string
+            maxLength: 2048
+        - name: Station-Key-Proof
+          in: header
+          required: true
+          description: "The new key's signature, in base64url without padding, over the token of the Authorization header."
+          schema:
+            type: string
+            maxLength: 256
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "200":
+          description: "The Station is on the new key."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationKeyVersion"
+              example:
+                key_version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
     CeremonyCookie:
@@ -1342,6 +1874,30 @@ components:
       in: path
       required: true
       description: "The id of a passkey."
+      schema:
+        type: string
+        format: uuid
+    Pool:
+      name: pool
+      in: path
+      required: true
+      description: "The id of a pool of Stations."
+      schema:
+        type: string
+        format: uuid
+    Station:
+      name: station
+      in: path
+      required: true
+      description: "The id of a Station."
+      schema:
+        type: string
+        format: uuid
+    Item:
+      name: item
+      in: path
+      required: true
+      description: "The id of a station item."
       schema:
         type: string
         format: uuid
@@ -1661,3 +2217,150 @@ components:
       required: [role]
       properties:
         role: {type: string, description: "The role.", enum: [owner, viewer]}
+    StationJoin:
+      type: object
+      description: "A Station's request to join a pool."
+      additionalProperties: false
+      required: [code, public_key, proof]
+      properties:
+        code: {type: string, description: "The join code.", maxLength: 256}
+        public_key: {type: string, description: "The Station's Ed25519 public key, 32 bytes in base64url without padding.", maxLength: 128}
+        proof: {type: string, description: "The Station's signature, in base64url without padding, over the code and the key: it shows that it holds the private key.", maxLength: 256}
+    StationIdentity:
+      type: object
+      description: "The identity a Station received: it signs every request it makes with its key for the Organization, under the key version."
+      additionalProperties: false
+      required: [station, organization, pool, key_version, labels]
+      properties:
+        station: {type: string, format: uuid, description: "The Station."}
+        organization: {type: string, format: uuid, description: "The Organization the Station joined; the id its tokens name."}
+        pool: {type: string, format: uuid, description: "The pool the Station joined."}
+        key_version: {type: integer, description: "The version of the key it joined with.", minimum: 1}
+        labels:
+          type: array
+          description: "The labels the join code gave the Station."
+          maxItems: 32
+          items: {type: string, description: "A label.", maxLength: 63}
+    StationPoolNew:
+      type: object
+      description: "A pool to make."
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, description: "The name: lower-case words joined by dashes, up to forty characters, beginning with a letter.", pattern: "^[a-z][a-z0-9-]{0,39}$", maxLength: 40}
+    StationPool:
+      type: object
+      description: "A pool of Stations."
+      additionalProperties: false
+      required: [id, name, created_at]
+      properties:
+        id: {type: string, format: uuid, description: "The pool."}
+        name: {type: string, description: "Its name.", maxLength: 40}
+        created_at: {type: string, format: date-time, description: "When it was made."}
+    StationPoolPage:
+      type: object
+      description: "A page of pools."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The pools, in the order of their ids."
+          maxItems: 100
+          items: {$ref: "#/components/schemas/StationPool"}
+        next_cursor:
+          type: string
+          description: "The cursor of the next page; left out on the last."
+          maxLength: 1024
+    StationJoinCodeNew:
+      type: object
+      description: "A join code to issue."
+      additionalProperties: false
+      required: [uses]
+      properties:
+        labels:
+          type: array
+          description: "The labels every Station that joins with the code has. None by default."
+          maxItems: 32
+          items: {type: string, description: "A label: lower-case letters, digits, dots, dashes and equals signs.", pattern: "^[a-z0-9][a-z0-9.=-]{0,62}$", maxLength: 63}
+        uses: {type: integer, description: "How many Stations may join with the code.", minimum: 1, maximum: 1000}
+        life_seconds: {type: integer, description: "How long the code lives, from one minute to seven days; the installation's default when left out.", minimum: 60, maximum: 604800}
+    StationJoinCode:
+      type: object
+      description: "A join code that was issued."
+      additionalProperties: false
+      required: [id, code, expires_at]
+      properties:
+        id: {type: string, format: uuid, description: "The code's id."}
+        code: {type: string, description: "The code. It is shown once and the server cannot show it again.", maxLength: 256}
+        expires_at: {type: string, format: date-time, description: "When the code stops joining Stations."}
+    StationInfo:
+      type: object
+      description: "A Station in a list: never its key."
+      additionalProperties: false
+      required: [id, pool, key_version, labels, joined_at]
+      properties:
+        id: {type: string, format: uuid, description: "The Station."}
+        pool: {type: string, format: uuid, description: "Its pool."}
+        key_version: {type: integer, description: "The version of its key.", minimum: 1}
+        labels:
+          type: array
+          description: "Its labels."
+          maxItems: 32
+          items: {type: string, description: "A label.", maxLength: 63}
+        joined_at: {type: string, format: date-time, description: "When it joined."}
+        rotated_at: {type: string, format: date-time, description: "When it last moved to a new key; left out if never."}
+        revoked_at: {type: string, format: date-time, description: "When it was revoked; left out if it is not."}
+        seen_at: {type: string, format: date-time, description: "When a request of it was last seen, to the minute; left out if none."}
+    StationPage:
+      type: object
+      description: "A page of Stations."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The Stations, in the order of their ids."
+          maxItems: 100
+          items: {$ref: "#/components/schemas/StationInfo"}
+        next_cursor:
+          type: string
+          description: "The cursor of the next page; left out on the last."
+          maxLength: 1024
+    StationFence:
+      type: object
+      description: "The fence of a claim."
+      additionalProperties: false
+      required: [fence]
+      properties:
+        fence: {type: integer, format: int64, description: "The fence the claim gave.", minimum: 1, maximum: 9007199254740991}
+    StationLease:
+      type: object
+      description: "The new end of a lease."
+      additionalProperties: false
+      required: [lease_expires_at]
+      properties:
+        lease_expires_at: {type: string, format: date-time, description: "When the lease ends unless it is renewed again."}
+    StationResult:
+      type: object
+      description: "How an item ended."
+      additionalProperties: false
+      required: [fence, outcome, code]
+      properties:
+        fence: {type: integer, format: int64, description: "The fence the claim gave.", minimum: 1, maximum: 9007199254740991}
+        outcome: {type: string, description: "Whether the work succeeded or failed.", enum: [succeeded, failed]}
+        code: {type: string, description: "A result code of the work: lower-case words, dots, dashes and underscores, beginning with a letter.", pattern: "^[a-z][a-z0-9_.-]{0,63}$", maxLength: 64}
+    StationFinished:
+      type: object
+      description: "The answer of a finish."
+      additionalProperties: false
+      required: [replayed]
+      properties:
+        replayed: {type: boolean, description: "True when the same finish was made before under the same fence and nothing changed now."}
+    StationKeyVersion:
+      type: object
+      description: "The version of the key a Station moved to."
+      additionalProperties: false
+      required: [key_version]
+      properties:
+        key_version: {type: integer, description: "The new version of the key.", minimum: 2}

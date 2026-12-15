@@ -119,3 +119,36 @@ func TestTheJoinAndRotationProofsBindTheirKeyAndWhatTheySign(t *testing.T) {
 		t.Fatalf("short key: %v", derr)
 	}
 }
+
+// A request has one written form: the same query in another order is the same text, a query that asks something else is another,
+// and a query that cannot be read is refused.
+func TestTheCanonicalFormOfARequestIsOneText(t *testing.T) {
+	a, err := Audience("GET", "/v1/organizations/acme/station-claims", "wait=0&limit=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Audience("GET", "/v1/organizations/acme/station-claims", "limit=2&wait=0")
+	if err != nil || a != b || a != "GET /v1/organizations/acme/station-claims?limit=2&wait=0" {
+		t.Fatalf("the same query in two orders: %q and %q (%v)", a, b, err)
+	}
+	if c, cerr := Audience("GET", "/v1/organizations/acme/station-claims", "wait=0&limit=3"); cerr != nil || c == a {
+		t.Errorf("two queries that ask different things: %q and %q (%v)", c, a, cerr)
+	}
+	if d, derr := Audience("GET", "/p", ""); derr != nil || d != "GET /p" {
+		t.Errorf("a request with no query is %q (%v)", d, derr)
+	}
+	if _, err = Audience("GET", "/p", "a=%zz"); err == nil {
+		t.Error("a query that cannot be read was accepted")
+	}
+}
+
+// The digest of a body is of its exact bytes, and claims bind exactly the body and the key they were made for.
+func TestTheDigestOfABodyIsOfItsExactBytesAndClaimsBindThem(t *testing.T) {
+	if BodyDigest([]byte(`{"a":1}`)) == BodyDigest([]byte(`{"a": 1}`)) || BodyDigest(nil) != BodyDigest([]byte{}) {
+		t.Error("the digest of a body is not of its exact bytes, or the empty body has two")
+	}
+	c := Claims{BodyDigest: BodyDigest([]byte("x")), IdempotencyKey: "k"}
+	if !c.BindsBody([]byte("x")) || c.BindsBody([]byte("y")) || !c.BindsKey("k") || c.BindsKey("") || c.BindsKey("j") {
+		t.Error("the claims do not bind exactly their body and key")
+	}
+}

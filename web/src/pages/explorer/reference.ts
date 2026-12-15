@@ -178,6 +178,9 @@ function senderOf(op: Readonly<Record<string, unknown>>): Sender | null {
   if (op["x-launchway-auth"] === "none") {
     return "none";
   }
+  if (op["x-launchway-credential"] === "station") {
+    return null;
+  }
   if (op["x-launchway-credential"] === "operator") {
     return "operator";
   }

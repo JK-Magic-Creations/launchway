@@ -593,6 +593,122 @@ export interface Schemas {
     readonly ceremony: string;
     readonly options: Schemas["RequestOptions"];
   };
+  /** The fence of a claim. */
+  readonly StationFence: {
+    /** The fence the claim gave. */
+    readonly fence: number;
+  };
+  /** The answer of a finish. */
+  readonly StationFinished: {
+    /** True when the same finish was made before under the same fence and nothing changed now. */
+    readonly replayed: boolean;
+  };
+  /** The identity a Station received: it signs every request it makes with its key for the Organization, under the key version. */
+  readonly StationIdentity: {
+    /** The version of the key it joined with. */
+    readonly key_version: number;
+    /** The labels the join code gave the Station. */
+    readonly labels: readonly string[];
+    /** The Organization the Station joined; the id its tokens name. */
+    readonly organization: string;
+    /** The pool the Station joined. */
+    readonly pool: string;
+    /** The Station. */
+    readonly station: string;
+  };
+  /** A Station in a list: never its key. */
+  readonly StationInfo: {
+    /** The Station. */
+    readonly id: string;
+    /** When it joined. */
+    readonly joined_at: string;
+    /** The version of its key. */
+    readonly key_version: number;
+    /** Its labels. */
+    readonly labels: readonly string[];
+    /** Its pool. */
+    readonly pool: string;
+    /** When it was revoked; left out if it is not. */
+    readonly revoked_at?: string;
+    /** When it last moved to a new key; left out if never. */
+    readonly rotated_at?: string;
+    /** When a request of it was last seen, to the minute; left out if none. */
+    readonly seen_at?: string;
+  };
+  /** A Station's request to join a pool. */
+  readonly StationJoin: {
+    /** The join code. */
+    readonly code: string;
+    /** The Station's signature, in base64url without padding, over the code and the key: it shows that it holds the private key. */
+    readonly proof: string;
+    /** The Station's Ed25519 public key, 32 bytes in base64url without padding. */
+    readonly public_key: string;
+  };
+  /** A join code that was issued. */
+  readonly StationJoinCode: {
+    /** The code. It is shown once and the server cannot show it again. */
+    readonly code: string;
+    /** When the code stops joining Stations. */
+    readonly expires_at: string;
+    /** The code's id. */
+    readonly id: string;
+  };
+  /** A join code to issue. */
+  readonly StationJoinCodeNew: {
+    /** The labels every Station that joins with the code has. None by default. */
+    readonly labels?: readonly string[];
+    /** How long the code lives, from one minute to seven days; the installation's default when left out. */
+    readonly life_seconds?: number;
+    /** How many Stations may join with the code. */
+    readonly uses: number;
+  };
+  /** The version of the key a Station moved to. */
+  readonly StationKeyVersion: {
+    /** The new version of the key. */
+    readonly key_version: number;
+  };
+  /** The new end of a lease. */
+  readonly StationLease: {
+    /** When the lease ends unless it is renewed again. */
+    readonly lease_expires_at: string;
+  };
+  /** A page of Stations. */
+  readonly StationPage: {
+    /** The Stations, in the order of their ids. */
+    readonly items: readonly Schemas["StationInfo"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** A pool of Stations. */
+  readonly StationPool: {
+    /** Its name. */
+    readonly name: string;
+    /** When it was made. */
+    readonly created_at: string;
+    /** The pool. */
+    readonly id: string;
+  };
+  /** A pool to make. */
+  readonly StationPoolNew: {
+    /** The name: lower-case words joined by dashes, up to forty characters, beginning with a letter. */
+    readonly name: string;
+  };
+  /** A page of pools. */
+  readonly StationPoolPage: {
+    /** The pools, in the order of their ids. */
+    readonly items: readonly Schemas["StationPool"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** How an item ended. */
+  readonly StationResult: {
+    /** A result code of the work: lower-case words, dots, dashes and underscores, beginning with a letter. */
+    readonly code: string;
+    /** The fence the claim gave. */
+    readonly fence: number;
+    /** Whether the work succeeded or failed. */
+    readonly outcome: "succeeded" | "failed";
+  };
   /** Why an Organization is suspended or resumed. */
   readonly StepReason: {
     /** The reason, from a closed list. */
@@ -1417,6 +1533,168 @@ export interface Operations {
     readonly body: Schemas["RoleChange"];
     readonly result: undefined;
   };
+  /** Claim work as a Station, waiting for it */
+  readonly claimStationItems: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The most items to claim, one to thirty-two. The default is one. */
+      readonly limit?: number;
+      /** The most seconds to wait when there is nothing to claim, none to thirty. The default is twenty. */
+      readonly wait?: number;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: string;
+  };
+  /** Hand back an item a Station holds */
+  readonly releaseStationItem: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a station item. */
+      readonly item: string;
+    };
+    readonly query: {
+      /** The fence of the claim, as the claim gave it. */
+      readonly fence: number;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Renew the lease of an item a Station holds */
+  readonly renewStationItem: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a station item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StationFence"];
+    readonly result: Schemas["StationLease"];
+  };
+  /** Finish an item a Station holds */
+  readonly finishStationItem: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a station item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StationResult"];
+    readonly result: Schemas["StationFinished"];
+  };
+  /** Move the calling Station to a new key */
+  readonly rotateStationKey: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** The Station's signed token, Station and the token: the handler reads it to check the new key's proof against the token that names the key. */
+      readonly Authorization: string;
+      /** The new key's signature, in base64url without padding, over the token of the Authorization header. */
+      readonly "Station-Key-Proof": string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["StationKeyVersion"];
+  };
+  /** List the pools of Stations of an Organization */
+  readonly listStationPools: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most pools a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["StationPoolPage"];
+  };
+  /** Make a pool of Stations */
+  readonly createStationPool: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["StationPoolNew"];
+    readonly result: Schemas["StationPool"];
+  };
+  /** Issue a join code for a pool of Stations */
+  readonly issueStationJoinCode: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a pool of Stations. */
+      readonly pool: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["StationJoinCodeNew"];
+    readonly result: Schemas["StationJoinCode"];
+  };
+  /** List the Stations of a pool */
+  readonly listStations: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a pool of Stations. */
+      readonly pool: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most Stations a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["StationPage"];
+  };
+  /** Revoke a Station */
+  readonly revokeStation: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a Station. */
+      readonly station: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** Open a stream that says hello and counts */
   readonly watch: {
     readonly path: {
@@ -1457,6 +1735,14 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["Health"];
+  };
+  /** Join a pool of Stations with a join code */
+  readonly joinStation: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StationJoin"];
+    readonly result: Schemas["StationIdentity"];
   };
 }
 
@@ -2155,6 +2441,116 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  claimStationItems: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/station-claims",
+    pathParams: ["organization"],
+    queryParams: ["limit", "wait"],
+    headerParams: [],
+    answer: "stream",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  releaseStationItem: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/station-items/{item}/claim",
+    pathParams: ["organization", "item"],
+    queryParams: ["fence"],
+    headerParams: [],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  renewStationItem: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-items/{item}/lease",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  finishStationItem: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-items/{item}/result",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  rotateStationKey: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-key",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["Authorization", "Station-Key-Proof"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listStationPools: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/station-pools",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  createStationPool: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/station-pools",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  issueStationJoinCode: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/station-pools/{pool}/join-codes",
+    pathParams: ["organization", "pool"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  listStations: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/station-pools/{pool}/stations",
+    pathParams: ["organization", "pool"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  revokeStation: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/stations/{station}",
+    pathParams: ["organization", "station"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   watch: {
     method: "GET",
     path: "/v1/organizations/{organization}/watch",
@@ -2198,6 +2594,17 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 5000,
+  },
+  joinStation: {
+    method: "POST",
+    path: "/v1/stations/join",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
   },
 } as const;
 

@@ -39,10 +39,10 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 		p.values["path:"+k] = v
 	}
 	steps := []func(context.Context) *Error{
-		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.checkBody,
+		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.bindBody, p.checkBody,
 	}
 	if rq.route.stream != nil {
-		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.slots}
+		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.bindBody, p.slots}
 	}
 	for _, step := range steps {
 		if e := step(ctx); e != nil {
@@ -356,6 +356,28 @@ func (p *pipe) readBody(_ context.Context) *Error {
 	}
 	p.body, p.hasBody = data, len(data) > 0
 	return nil
+}
+
+// bindBody gives the Authenticator the body that was read (nil for a stream, which has none) when the route accepts a Station's
+// credential and the Authenticator binds it (StationBodyChecker): a credential made for another body is a credential refused,
+// counted like any, and no handler runs.
+func (p *pipe) bindBody(ctx context.Context) *Error {
+	bc, ok := p.s.cfg.Authenticator.(StationBodyChecker)
+	if !ok || p.rt.op.Credential != CredentialStation || p.rt.op.Auth != "required" {
+		return nil
+	}
+	err := bc.CheckStationBody(ctx, p.r, p.principal, p.body)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrUnauthenticated):
+		fingerprint, _ := credentialFingerprint(p.r)
+		if e := p.recordRefusal(ctx, RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}, RateKey{Address: p.rq.addr, Failed: true}); e != nil {
+			return e
+		}
+		return NewError("unauthenticated", "A valid credential is required.")
+	}
+	return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(err).WithRetryAfter(1)
 }
 
 // checkBody checks the body against the contract: the media type, that it is JSON with no repeated name, and its schema.
