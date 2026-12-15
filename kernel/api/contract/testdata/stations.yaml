@@ -1,0 +1,58 @@
+tags:
+  - name: station-tests
+    description: A made-up route a Station calls, that the tests of the lint use.
+x-launchway-permissions:
+  test.work:
+    description: "Lets a Station call the made-up route of the tests: held by Stations only, never by a role."
+    held: station
+  test.manage:
+    description: "Lets a member call the made-up route of the tests for people."
+    held: organization
+    roles: [maintainer, owner]
+paths:
+  /v1/organizations/{organization}/test-stations/work:
+    delete:
+      operationId: workTestStation
+      summary: Do made-up work as a Station
+      description: A route inside an Organization that a Station calls with a request it signed, the shape of every Station route.
+      tags: [station-tests]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: test.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "204":
+          description: The work is done.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/test-stations/people:
+    delete:
+      operationId: manageTestStations
+      summary: Do made-up work as a member
+      description: A route inside an Organization that a member calls, the shape of every route that manages Stations.
+      tags: [station-tests]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: test.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "204":
+          description: The work is done.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"

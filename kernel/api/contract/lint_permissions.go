@@ -20,11 +20,12 @@ const (
 	CredentialStation  = "station"
 )
 
-// Where a permission of the catalogue is held: in an Organization, by its members through their roles; or in the installation,
-// by its operators.
+// Where a permission of the catalogue is held: in an Organization, by its members through their roles; in the installation, by its
+// operators; or by Stations, which hold it as Stations and no role holds it.
 const (
 	HeldInOrganization = "organization"
 	HeldInInstallation = "installation"
+	HeldByStations     = "station"
 )
 
 // RoleOwner is the built-in role that holds every permission of an Organization.
@@ -42,10 +43,10 @@ type Permission struct {
 	Name string
 	// Description says what the permission allows.
 	Description string
-	// Held is where it is held: HeldInOrganization or HeldInInstallation.
+	// Held is where it is held: HeldInOrganization, HeldInInstallation or HeldByStations.
 	Held string
 	// Roles are the built-in roles that hold it, for one held in an Organization (Owner always among them); none for one held in
-	// the installation, which only operators hold.
+	// the installation, which only operators hold, and none for one held by Stations.
 	Roles []string
 }
 
@@ -71,7 +72,8 @@ func (d *Document) Permission(name string) (Permission, bool) {
 }
 
 // catalogue checks each entry of the catalogue: a name in the grammar, a description, where it is held, and the built-in roles that
-// hold it: Owner and others of the closed list for one held in an Organization, none for one held in the installation.
+// hold it: Owner and others of the closed list for one held in an Organization, none for one held in the installation or by
+// Stations.
 func (l *linter) catalogue() {
 	all := getNode(l.doc.root, permissionsKey)
 	for _, name := range sortedKeys(all) {
@@ -98,6 +100,18 @@ func (l *linter) catalogueEntry(name string, e node) {
 	if len(p.Description) < 20 {
 		l.add("", "permissions", "permission %s needs a description of at least 20 characters", name)
 	}
+	l.heldBy(name, p, e)
+	for _, r := range getList(e, "roles") {
+		s, isText := r.(string)
+		if !isText || !slices.Contains(BuiltInRoles(), s) {
+			l.add("", "permissions", "permission %s names a role that is not one of %s", name, strings.Join(BuiltInRoles(), ", "))
+		}
+	}
+}
+
+// heldBy checks where a permission is held against the roles that hold it: Owner and others for one held in an Organization, no role
+// for one held in the installation or by Stations.
+func (l *linter) heldBy(name string, p Permission, e node) {
 	switch p.Held {
 	case HeldInOrganization:
 		if !slices.Contains(p.Roles, RoleOwner) {
@@ -107,20 +121,18 @@ func (l *linter) catalogueEntry(name string, e node) {
 		if len(getList(e, "roles")) != 0 {
 			l.add("", "permissions", "permission %s is held in the installation, by operators only, so no role of an Organization holds it", name)
 		}
-	default:
-		l.add("", "permissions", "permission %s is held in the %s or the %s", name, HeldInOrganization, HeldInInstallation)
-	}
-	for _, r := range getList(e, "roles") {
-		s, isText := r.(string)
-		if !isText || !slices.Contains(BuiltInRoles(), s) {
-			l.add("", "permissions", "permission %s names a role that is not one of %s", name, strings.Join(BuiltInRoles(), ", "))
+	case HeldByStations:
+		if len(getList(e, "roles")) != 0 {
+			l.add("", "permissions", "permission %s is held by Stations, so no role of an Organization holds it", name)
 		}
+	default:
+		l.add("", "permissions", "permission %s is held in the %s, in the %s or by Stations (%s)", name, HeldInOrganization, HeldInInstallation, HeldByStations)
 	}
 }
 
 // credential holds x-launchway-credential to its one place: every route outside any Organization that needs authentication names
-// the one kind of credential it accepts; a route inside an Organization accepts a person's and may say only that; a route open to
-// all names none.
+// the one kind of credential it accepts; a route inside an Organization accepts a person's, or a Station's when it says so; a route
+// open to all names none.
 func (l *linter) credential(id string, op Operation) {
 	raw := l.doc.rawOperation(op)
 	_, declared := raw[acceptsKey]
@@ -128,8 +140,9 @@ func (l *linter) credential(id string, op Operation) {
 	case op.Auth != "required" && declared:
 		l.add(id, "credential", "a route open to all accepts no credential")
 	case op.Auth != "required":
-	case op.Scope == "organization" && op.Credential != CredentialPerson:
-		l.add(id, "credential", "a route inside an Organization accepts a %s's credential", CredentialPerson)
+	case op.Scope == "organization" && op.Credential != CredentialPerson && op.Credential != CredentialStation:
+		l.add(id, "credential", "a route inside an Organization accepts a %s's credential, or a %s's when it says %s: %s", CredentialPerson, CredentialStation, acceptsKey, CredentialStation)
+	case op.Scope == "organization":
 	case op.Credential != CredentialOperator && op.Credential != CredentialPerson:
 		l.add(id, "credential", "a route outside any Organization that needs authentication says %s: %s or %s", acceptsKey, CredentialOperator, CredentialPerson)
 	}
@@ -137,14 +150,17 @@ func (l *linter) credential(id string, op Operation) {
 }
 
 // held requires the permission an authenticated route needs and holds it to where it is held: a route inside an Organization names
-// a permission held in an Organization; an operator's route names one held in the installation; a person's route outside any
-// Organization is the person's own account and names none.
+// a permission held in an Organization, and one that accepts a Station's credential names one held by Stations, which no person's
+// route may name; an operator's route names one held in the installation; a person's route outside any Organization is the
+// person's own account and names none.
 func (l *linter) held(id string, op Operation) {
 	if op.Auth != "required" {
 		return
 	}
 	want := ""
 	switch {
+	case op.Scope == "organization" && op.Credential == CredentialStation:
+		want = HeldByStations
 	case op.Scope == "organization":
 		want = HeldInOrganization
 	case op.Credential == CredentialOperator:

@@ -26,7 +26,7 @@ const MaxStepUpSeconds = 900
 func CeremonySteps() []string {
 	return []string{
 		"setup_start", "setup_finish", "sign_in_start", "sign_in_finish", "invitation_start", "invitation_finish",
-		"member_sign_in_start", "member_sign_in_finish", "member_recovery_start", "member_recovery_finish",
+		"member_sign_in_start", "member_sign_in_finish", "member_recovery_start", "member_recovery_finish", "station_join",
 	}
 }
 
@@ -87,12 +87,13 @@ const CSRFHeader = "X-Launchway-CSRF"
 // csrf holds every route that needs authentication and changes something to the header against requests forged by another
 // site, which the server requires when the caller is authenticated by a session cookie: declared, with the one value 1. A route
 // of an Organization leaves it optional, so that a credential other than the session need not send it once one exists; the
-// identity part's routes require it. The contract does not yet say which credentials a route accepts, so outside any
+// identity part's routes require it. A route that accepts a Station's credential is outside the rule: a Station sends no cookie,
+// every request it makes is signed for its own method and path, so there is no session for another site to ride on. The contract does not yet say which credentials a route accepts, so outside any
 // Organization the rule accepts both, and a route there that accepts only the session cookie can declare the header optional
 // unrefused. This gap closes when routes declare the credentials they accept: the rule will then require the header exactly
 // where the session cookie is the only one.
 func (l *linter) csrf(id string, op Operation) {
-	if op.Auth != "required" || op.Safe() {
+	if op.Auth != "required" || op.Safe() || op.Credential == CredentialStation {
 		return
 	}
 	p, ok := op.Param("header", CSRFHeader)

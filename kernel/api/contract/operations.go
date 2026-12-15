@@ -55,7 +55,8 @@ type Operation struct {
 	// are not recorded.
 	RecordedRead string
 	// Credential is the kind of credential the operation accepts: on a route outside any Organization that needs authentication,
-	// x-launchway-credential (operator or person); on a route inside an Organization, a person's. Empty for a route open to all.
+	// x-launchway-credential (operator or person); on a route inside an Organization, a person's unless it says station. Empty for a
+	// route open to all.
 	Credential string
 }
 

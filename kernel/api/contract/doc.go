@@ -18,9 +18,9 @@
 //     x-launchway-idempotency (none, optional or required), x-launchway-concurrency (none or etag),
 //     x-launchway-error-codes and x-launchway-list (operation): how the operation is served.
 //   - x-launchway-permission (operation): the permission the caller needs, handed to the Authorizer with each request.
-//   - x-launchway-credential (operation outside any Organization that needs authentication): operator or person, the one kind
-//     of credential the route accepts; a route inside an Organization accepts a person's.
+//   - x-launchway-credential (operation that needs authentication): the one kind of credential the route accepts: operator or
+//     person outside any Organization; inside one a person's, or station for a route a Station calls with a request it signed.
 //   - x-launchway-permissions (top level of a fragment): the catalogue of permissions, each with what it allows, where it is
-//     held (organization or installation) and the built-in roles that hold it.
+//     held (organization, installation or station) and the built-in roles that hold it (none unless held in an Organization).
 //   - x-launchway-recorded-read (operation, a read inside an Organization): each or windowed; the read itself is recorded in the ledger.
 package contract
