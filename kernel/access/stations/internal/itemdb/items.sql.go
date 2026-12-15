@@ -13,16 +13,7 @@ import (
 )
 
 const claimItems = `-- name: ClaimItems :many
-UPDATE kernel.station_items i SET
-    fence = i.fence + 1,
-    state = CASE WHEN c.lost THEN 'failed' ELSE 'leased' END,
-    station_id = CASE WHEN c.lost THEN NULL ELSE $1::uuid END,
-    lease_expires_at = CASE WHEN c.lost THEN NULL ELSE $2::timestamptz END,
-    due_at = CASE WHEN c.lost THEN i.due_at ELSE $2::timestamptz END,
-    attempts = CASE WHEN c.lost THEN i.attempts ELSE i.attempts + 1 END,
-    outcome = CASE WHEN c.lost THEN 'lost' END,
-    finished_at = CASE WHEN c.lost THEN $3::timestamptz END
-FROM (
+WITH c AS MATERIALIZED (
     SELECT q.org_id, q.id, (q.state = 'leased' AND q.attempts >= q.max_attempts) AS lost
     FROM kernel.station_items q
     WHERE q.org_id = $4
@@ -32,7 +23,17 @@ FROM (
     ORDER BY q.due_at
     LIMIT $5
     FOR UPDATE SKIP LOCKED
-) c
+)
+UPDATE kernel.station_items i SET
+    fence = i.fence + 1,
+    state = CASE WHEN c.lost THEN 'failed' ELSE 'leased' END,
+    station_id = CASE WHEN c.lost THEN NULL ELSE $1::uuid END,
+    lease_expires_at = CASE WHEN c.lost THEN NULL ELSE $2::timestamptz END,
+    due_at = CASE WHEN c.lost THEN i.due_at ELSE $2::timestamptz END,
+    attempts = CASE WHEN c.lost THEN i.attempts ELSE i.attempts + 1 END,
+    outcome = CASE WHEN c.lost THEN 'lost' END,
+    finished_at = CASE WHEN c.lost THEN $3::timestamptz END
+FROM c
 WHERE i.org_id = c.org_id AND i.id = c.id
 RETURNING i.id, i.topic, i.subject, i.state, i.fence, i.attempts, i.lease_expires_at
 `
@@ -61,6 +62,8 @@ type ClaimItemsRow struct {
 // fence, and returned with state failed so the caller drops it. A revoked Station claims nothing.
 // The Station's pool and labels are read once, before the scan, so the scan is an ordered range of the pool's index that stops at
 // the first want rows it can lock; the Station's row is read, not locked.
+// The rows to take are chosen in a materialized step, which the update reads: a subquery joined to the update can be run again for
+// each row the update visits, and each run takes its own want rows, so more than want would be claimed.
 func (q *Queries) ClaimItems(ctx context.Context, arg ClaimItemsParams) ([]ClaimItemsRow, error) {
 	rows, err := q.db.Query(ctx, claimItems,
 		arg.StationID,

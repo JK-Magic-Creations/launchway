@@ -306,6 +306,24 @@ func (f *fixture) claim(st uuid.UUID, want int) []stations.Claim {
 
 // A queued item wakes its waiters; a claim of none takes nothing; a claim of more than the setting takes what there is under a
 // lease of the setting; a renewal extends it from now; a hand-back queues it again, not counted.
+// A claim of want items takes exactly want, however few items the pool has: the rows to take are chosen once (a claim whose choice
+// was run again for each row it updated took want more each time, and a Station was given more than it asked for).
+func TestAClaimTakesNoMoreItemsThanItAsksFor(t *testing.T) {
+	f := newFixture(t)
+	st := f.station([]string{}...)
+	for range 3 {
+		f.enqueue()
+	}
+	for _, want := range []int{1, 2} {
+		if got := f.claim(st, want); len(got) != want {
+			t.Fatalf("a claim of %d took %d", want, len(got))
+		}
+	}
+	if got := f.claim(st, 5); len(got) != 0 {
+		t.Fatalf("a Station that took all three claimed %d more", len(got))
+	}
+}
+
 func TestTheQueueClaimsRenewsAndHandsBack(t *testing.T) {
 	f := newFixture(t)
 	st := f.station("linux")
