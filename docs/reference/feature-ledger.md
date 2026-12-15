@@ -21,7 +21,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 
 | Area | Rows | Built | Building | Planned |
 |---|---|---|---|---|
-| [Pipeline definition](features/pipeline-definition.md) | 36 | 23 | 0 | 13 |
+| [Pipeline definition](features/pipeline-definition.md) | 36 | 31 | 3 | 2 |
 | [Pipelines](features/pipelines.md) | 21 | 1 | 1 | 19 |
 | [Pipeline execution](features/pipeline-execution.md) | 80 | 2 | 1 | 77 |
 | [Kernel parts](features/kernel-parts.md) | 43 | 21 | 18 | 4 |
@@ -29,7 +29,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Git hosting](features/git-hosting.md) | 41 | 1 | 12 | 28 |
 | [Git access and integration](features/git-access-and-integration.md) | 20 | 3 | 2 | 15 |
 | [Device management](features/devices.md) | 9 | 0 | 0 | 9 |
-| **All areas** | **251** | **52** | **34** | **165** |
+| **All areas** | **251** | **60** | **37** | **154** |
 
 There are no rows yet for the shared library, extensions, pull requests and review, or machines and images: nothing in them is built or scheduled in the next four weeks. Their design is on the [Architecture](../architecture/index.md) pages.
 

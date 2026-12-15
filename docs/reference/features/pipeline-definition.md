@@ -15,29 +15,29 @@ question: "Which capabilities does the platform specify in pipeline definition, 
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Default pipeline file at a fixed location in the repository, with a file size limit | - | [Pipeline definition: Files and identity](../../architecture/pipelines/definition.md#files-and-identity) | Planned |
+| Default pipeline file at a fixed location in the repository, with a file size limit | - | [Pipeline definition: Files and identity](../../architecture/pipelines/definition.md#files-and-identity) | Built |
 | Each Flight records the pipeline it ran, so history follows the pipeline across commits | - | [Pipeline definition: Files and identity](../../architecture/pipelines/definition.md#files-and-identity) | Planned |
 | Pipelines live in Git at the commit the Flight is for; each branch runs its own pipeline text | No sync engine; the database only caches Git | [Pipeline definition: Files and identity](../../architecture/pipelines/definition.md#files-and-identity) | Planned |
-| Pipeline file is plain data with a typed graph and closed conditions, no program logic in the file | Conditions stay data; CEL supplies meaning where a value must be computed | [Pipeline definition: Files and identity](../../architecture/pipelines/definition.md#files-and-identity) | Planned |
+| Pipeline file is plain data with a typed graph and closed conditions, no program logic in the file | Conditions stay data; CEL supplies meaning where a value must be computed | [Pipeline definition: Files and identity](../../architecture/pipelines/definition.md#files-and-identity) | Built |
 
 ### Top-level keys
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Pipeline name that is required and follows a fixed pattern and length | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Planned |
-| On: what starts a Flight; absent means manual only | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Planned |
-| Defaults block applying image, container, environment, timeout, retry and cache to every plain step unless it sets its own, with environment merged key by key | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Planned |
-| Steps mapping with at least one step and a cap on the count | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Planned |
+| Pipeline name that is required and follows a fixed pattern and length | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Built |
+| On: what starts a Flight; absent means manual only | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Built |
+| Defaults block applying image, container, environment, timeout, retry and cache to every plain step unless it sets its own, with environment merged key by key | Image, environment and timeout are read; container, retry and cache are refused as not yet supported | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Building |
+| Steps mapping with at least one step and a cap on the count | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Built |
 
 ### Steps
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Steps as a mapping keyed by name, with a name rule and a one-line description | - | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Planned |
-| Script step that runs commands in exactly one image or named container, with environment, working directory and shell | - | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Planned |
-| Values reach scripts only as environment variables and are never pasted into script text | - | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Planned |
-| Per-step environment values merged with defaults, with a reserved platform prefix protected | - | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Planned |
-| Per-attempt step timeout with a different default for each step kind, and separate waiting timeouts for input and approval steps | Defaults and maximums are visible settings | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Planned |
+| Steps as a mapping keyed by name, with a name rule and a one-line description | - | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Built |
+| Script step that runs commands in exactly one image or named container, with environment, working directory and shell | Image, commands and environment are read; the working directory, the shell and named containers are not yet supported | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Building |
+| Values reach scripts only as environment variables and are never pasted into script text | - | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Built |
+| Per-step environment values merged with defaults, with a reserved platform prefix protected | - | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Built |
+| Per-attempt step timeout with a different default for each step kind, and separate waiting timeouts for input and approval steps | Plain steps are read, with their default and maximum as settings; approval and input steps are not yet supported | [Pipeline definition: Steps](../../architecture/pipelines/definition.md#steps) | Building |
 
 ### Order and conditions
 
