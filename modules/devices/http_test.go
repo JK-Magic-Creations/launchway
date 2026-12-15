@@ -391,7 +391,7 @@ func TestTheAssignmentOperationsHoldInPlaceWhatTheyName(t *testing.T) {
 	expect(t, "assign", asg, 201, "profile_version", "1", "state", "live")
 	aid := fmt.Sprint(asg.body["id"])
 	expect(t, "assign again", w.call(t, "POST", "/device-assignments", fmt.Sprintf(`{"target":"%s","profile":"%s","profile_version":2}`, tid, id), "Idempotency-Key", key()), 409, "code", "already_exists")
-	expect(t, "assign a version that is not there", w.call(t, "POST", "/device-assignments", fmt.Sprintf(`{"target":"%s","profile":"%s","profile_version":9}`, tid, id), "Idempotency-Key", key()), 422)
+	expect(t, "assign a version that is not there", w.call(t, "POST", "/device-assignments", fmt.Sprintf(`{"target":"%s","profile":"%s","profile_version":9}`, tid, id), "Idempotency-Key", key()), 404)
 	cur := w.call(t, "GET", "/device-profiles/"+id, "")
 	expect(t, "retire an assigned profile", w.call(t, "DELETE", "/device-profiles/"+id, "", "If-Match", cur.etag), 409, "code", "conflict")
 	expect(t, "retire an assigned version", w.call(t, "DELETE", "/device-profiles/"+id+"/versions/1", ""), 409)

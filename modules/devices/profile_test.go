@@ -258,9 +258,9 @@ func TestAnAssignmentNamesOneVersionOfOneProfileOnce(t *testing.T) {
 	other := w.profile(t, w.b, "baseline")
 	w.mustVersion(t, w.b, other, `{"a":1}`)
 	_, err := w.assign(t, w.a, tg, p, 3)
-	wantErr(t, "a version that does not exist", err, devices.ErrInvalid)
+	wantErr(t, "a version that does not exist", err, devices.ErrNotFound)
 	_, err = w.assign(t, w.a, tg, other, 1)
-	wantErr(t, "another Organization's profile", err, devices.ErrInvalid)
+	wantErr(t, "another Organization's profile", err, devices.ErrNotFound)
 	_, err = w.assign(t, w.a, tg, p, 2)
 	wantErr(t, "a second assignment of the profile", err, devices.ErrTaken)
 }

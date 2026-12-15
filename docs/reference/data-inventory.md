@@ -155,7 +155,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.profile_versions` | `id` | operational | clear | - | - | - |
 | `devices.profile_versions` | `profile_id` | operational | clear | - | - | - |
 | `devices.profile_versions` | `number` | operational | clear | - | - | - |
-| `devices.profile_versions` | `content` | operational | clear | - | - | the settings, required apps and update rules as a JSON object of at most 65536 bytes, with no secret in it: a setting that needs one names it by reference |
+| `devices.profile_versions` | `content` | operational | clear | - | - | the settings, required apps and update rules as a JSON object, kept as the text the checksum is of (keys in order, no space, each number as written) and shown as it is, at most 65536 bytes, with no secret in it: a setting that needs one names it by reference |
 | `devices.profile_versions` | `content_sha256` | operational | clear | - | - | the SHA-256 of the content, in hexadecimal |
 | `devices.profile_versions` | `origin` | operational | clear | - | - | platform for a version written in the product, repository for one read from a repository |
 | `devices.profile_versions` | `origin_ref` | operational | clear | - | - | where in the repository the version was read, such as a commit and a path |

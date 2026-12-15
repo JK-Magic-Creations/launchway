@@ -208,6 +208,7 @@ COMMENT ON COLUMN devices.profiles.updated_at IS 'class=operational';
 
 -- A version of a profile: the settings as they were when the version was made, numbered from one. No statement of the module
 -- changes the content, its checksum or the origin of a version; only retired_at is set, to stop the version being assigned anew.
+-- The content is kept as text, not as jsonb, which would write numbers back in another form (1e2 as 100) than the one hashed.
 -- The checksum is the SHA-256 of the content with its keys in order and no space, so a reviewer, an approval or an export can
 -- bind to exactly this content. A version made from a repository names where (a commit and a path, say) in origin_ref.
 CREATE TABLE devices.profile_versions (
@@ -215,7 +216,7 @@ CREATE TABLE devices.profile_versions (
     id uuid NOT NULL,
     profile_id uuid NOT NULL,
     number integer NOT NULL,
-    content jsonb NOT NULL,
+    content text NOT NULL,
     content_sha256 text NOT NULL,
     origin text NOT NULL,
     origin_ref text,
@@ -225,7 +226,7 @@ CREATE TABLE devices.profile_versions (
     CONSTRAINT profile_versions_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT profile_versions_profile_id_fkey FOREIGN KEY (org_id, profile_id) REFERENCES devices.profiles (org_id, id) ON DELETE CASCADE,
     CONSTRAINT profile_versions_number_check CHECK (number > 0),
-    CONSTRAINT profile_versions_content_check CHECK (jsonb_typeof(content) = 'object' AND octet_length(content::text) <= 65536),
+    CONSTRAINT profile_versions_content_check CHECK (octet_length(content) BETWEEN 2 AND 65536),
     CONSTRAINT profile_versions_content_sha256_check CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
     CONSTRAINT profile_versions_origin_check CHECK (origin IN ('platform', 'repository')),
     CONSTRAINT profile_versions_origin_ref_check CHECK ((origin = 'repository') = (origin_ref IS NOT NULL) AND (origin_ref IS NULL OR length(origin_ref) BETWEEN 1 AND 200)),
@@ -242,7 +243,7 @@ COMMENT ON COLUMN devices.profile_versions.org_id IS 'class=operational';
 COMMENT ON COLUMN devices.profile_versions.id IS 'class=operational';
 COMMENT ON COLUMN devices.profile_versions.profile_id IS 'class=operational';
 COMMENT ON COLUMN devices.profile_versions.number IS 'class=operational';
-COMMENT ON COLUMN devices.profile_versions.content IS 'class=operational; note=the settings, required apps and update rules as a JSON object of at most 65536 bytes, with no secret in it: a setting that needs one names it by reference';
+COMMENT ON COLUMN devices.profile_versions.content IS 'class=operational; note=the settings, required apps and update rules as a JSON object, kept as the text the checksum is of (keys in order, no space, each number as written) and shown as it is, at most 65536 bytes, with no secret in it: a setting that needs one names it by reference';
 COMMENT ON COLUMN devices.profile_versions.content_sha256 IS 'class=operational; note=the SHA-256 of the content, in hexadecimal';
 COMMENT ON COLUMN devices.profile_versions.origin IS 'class=operational; note=platform for a version written in the product, repository for one read from a repository';
 COMMENT ON COLUMN devices.profile_versions.origin_ref IS 'class=operational; note=where in the repository the version was read, such as a commit and a path';

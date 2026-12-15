@@ -56,7 +56,7 @@ func (q *Queries) CreateProfile(ctx context.Context, arg CreateProfileParams) (D
 
 const createVersion = `-- name: CreateVersion :one
 INSERT INTO devices.profile_versions (org_id, id, profile_id, number, content, content_sha256, origin, origin_ref, note, created_at)
-SELECT p.org_id, $1, p.id, $2::int, $3::jsonb, $4::text, $5::text, $6::text, $7::text, now()
+SELECT p.org_id, $1, p.id, $2::int, $3::text, $4::text, $5::text, $6::text, $7::text, now()
 FROM devices.profiles p WHERE p.org_id = $8 AND p.id = $9
 RETURNING org_id, id, profile_id, number, content, content_sha256, origin, origin_ref, note, retired_at, created_at
 `
@@ -64,7 +64,7 @@ RETURNING org_id, id, profile_id, number, content, content_sha256, origin, origi
 type CreateVersionParams struct {
 	ID            uuid.UUID
 	Number        int32
-	Content       []byte
+	Content       string
 	ContentSha256 string
 	Origin        string
 	OriginRef     *string
@@ -397,6 +397,37 @@ func (q *Queries) RetireVersion(ctx context.Context, arg RetireVersionParams) (D
 		&i.Note,
 		&i.RetiredAt,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const shareProfile = `-- name: ShareProfile :one
+SELECT org_id, id, name, name_key, description, platform, state, latest_number, version, retired_at, created_at, updated_at FROM devices.profiles WHERE org_id = $1 AND id = $2 FOR SHARE
+`
+
+type ShareProfileParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A profile locked against its retirement, and the retirement of its versions, while a change that names it is made: both take the
+// lock for update, so one of the two waits for the other and then sees what it did.
+func (q *Queries) ShareProfile(ctx context.Context, arg ShareProfileParams) (DevicesProfile, error) {
+	row := q.db.QueryRow(ctx, shareProfile, arg.OrgID, arg.ID)
+	var i DevicesProfile
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Description,
+		&i.Platform,
+		&i.State,
+		&i.LatestNumber,
+		&i.Version,
+		&i.RetiredAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }

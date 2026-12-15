@@ -2,6 +2,7 @@ package devices
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,21 +67,25 @@ type NewAssignment struct {
 	Number  int
 }
 
-// assignable finds a version of a live profile that has not been retired.
+// assignable finds a version of a live profile that has not been retired, holding the profile against its retirement and the
+// retirement of its versions until the unit ends: a retirement takes the same lock for update, so it waits for this change, or
+// this change waits for it and then sees the profile or the version retired. A profile or a version that is not the
+// Organization's is no such record, the same answer as one that does not exist.
 func assignable(ctx context.Context, q *devicesdb.Queries, org, profile uuid.UUID, number int) (devicesdb.DevicesProfileVersion, error) {
-	p, err := q.GetProfile(ctx, devicesdb.GetProfileParams{OrgID: org, ID: profile})
+	var none devicesdb.DevicesProfileVersion
+	p, err := q.ShareProfile(ctx, devicesdb.ShareProfileParams{OrgID: org, ID: profile})
 	if err != nil {
-		return devicesdb.DevicesProfileVersion{}, refuse(ErrInvalid, "there is no such profile")
+		return none, notFound(err)
 	}
 	if p.State != "live" {
-		return devicesdb.DevicesProfileVersion{}, refuse(ErrRetired, "the profile is retired")
+		return none, refuse(ErrRetired, "the profile is retired")
 	}
 	if number < 1 || number > 1<<30 {
-		return devicesdb.DevicesProfileVersion{}, refuse(ErrInvalid, "there is no such version of the profile")
+		return none, ErrNotFound
 	}
 	v, err := q.VersionByNumber(ctx, devicesdb.VersionByNumberParams{OrgID: org, ProfileID: profile, Number: int32(number)})
 	if err != nil {
-		return v, refuse(ErrInvalid, "there is no such version of the profile")
+		return none, notFound(err)
 	}
 	if v.RetiredAt != nil {
 		return v, refuse(ErrRetired, "that version of the profile is retired")
@@ -89,12 +94,13 @@ func assignable(ctx context.Context, q *devicesdb.Queries, org, profile uuid.UUI
 }
 
 // CreateAssignment assigns a version of a live profile to a live target of the unit's Organization, and records it. A target has
-// at most one live assignment of a profile: to give it another version, move the assignment.
+// at most one live assignment of a profile: to give it another version, move the assignment. The records it names are locked in
+// one order everywhere, the target, then the profile, then the assignment, so a retirement and this change never both pass.
 func (*Records) CreateAssignment(ctx context.Context, u *work.Unit, in NewAssignment) (Assignment, error) {
 	q, org := devicesdb.New(u.Tx()), u.Organization()
-	t, err := q.GetTarget(ctx, devicesdb.GetTargetParams{OrgID: org, ID: in.Target})
+	t, err := q.ShareTarget(ctx, devicesdb.ShareTargetParams{OrgID: org, ID: in.Target})
 	if err != nil {
-		return Assignment{}, refuse(ErrInvalid, "there is no such target")
+		return Assignment{}, notFound(err)
 	}
 	if t.State != "live" {
 		return Assignment{}, refuse(ErrRetired, "the target is retired")
@@ -145,9 +151,17 @@ func (*Records) ListAssignments(ctx context.Context, u *work.Unit, target uuid.U
 }
 
 // MoveAssignment gives a live assignment of the unit's Organization another version of its profile, made against version, and
-// records it.
+// records it. The profile is locked before the assignment, as everywhere (see CreateAssignment).
 func (*Records) MoveAssignment(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, number int) (Assignment, error) {
 	q, org := devicesdb.New(u.Tx()), u.Organization()
+	read, err := q.GetAssignment(ctx, devicesdb.GetAssignmentParams{OrgID: org, ID: id})
+	if err != nil {
+		return Assignment{}, notFound(err)
+	}
+	v, err := assignable(ctx, q, org, read.ProfileID, number)
+	if err != nil {
+		return Assignment{}, err
+	}
 	row, err := q.LockAssignment(ctx, devicesdb.LockAssignmentParams{OrgID: org, ID: id})
 	if err != nil {
 		return Assignment{}, notFound(err)
@@ -155,16 +169,15 @@ func (*Records) MoveAssignment(ctx context.Context, u *work.Unit, id uuid.UUID, 
 	if err = liveAt(row.State, row.Version, version, "assignment"); err != nil {
 		return Assignment{}, err
 	}
-	v, err := assignable(ctx, q, org, row.ProfileID, number)
-	if err != nil {
-		return Assignment{}, err
-	}
 	if v.ID == row.ProfileVersionID {
 		return assignmentOf(row, number), nil
 	}
 	from, err := q.VersionNumbers(ctx, devicesdb.VersionNumbersParams{OrgID: org, Ids: []uuid.UUID{row.ProfileVersionID}})
-	if err != nil || len(from) != 1 {
+	if err != nil {
 		return Assignment{}, err
+	}
+	if len(from) != 1 {
+		return Assignment{}, fmt.Errorf("devices: the version %s of assignment %s is gone", row.ProfileVersionID, id)
 	}
 	moved, err := q.MoveAssignment(ctx, devicesdb.MoveAssignmentParams{OrgID: org, ID: id, Version: version, ProfileVersionID: v.ID})
 	if err != nil {

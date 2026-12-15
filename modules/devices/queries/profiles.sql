@@ -41,7 +41,7 @@ RETURNING *;
 -- A version of a profile, with the number the profile gave it.
 -- No row when the profile is not one of the Organization's.
 INSERT INTO devices.profile_versions (org_id, id, profile_id, number, content, content_sha256, origin, origin_ref, note, created_at)
-SELECT p.org_id, @id, p.id, @number::int, @content::jsonb, @content_sha256::text, @origin::text, sqlc.narg('origin_ref')::text, @note::text, now()
+SELECT p.org_id, @id, p.id, @number::int, @content::text, @content_sha256::text, @origin::text, sqlc.narg('origin_ref')::text, @note::text, now()
 FROM devices.profiles p WHERE p.org_id = @org_id AND p.id = @profile_id
 RETURNING *;
 
@@ -81,3 +81,8 @@ WHERE devices.profiles.org_id = @org_id::uuid AND devices.profiles.id IN (
 -- name: VersionNumbers :many
 -- The numbers of a set of versions of profiles.
 SELECT id, number FROM devices.profile_versions WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: ShareProfile :one
+-- A profile locked against its retirement, and the retirement of its versions, while a change that names it is made: both take the
+-- lock for update, so one of the two waits for the other and then sees what it did.
+SELECT * FROM devices.profiles WHERE org_id = @org_id AND id = @id FOR SHARE;

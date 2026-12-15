@@ -166,8 +166,8 @@ type DevicesProfileVersion struct {
 	ProfileID uuid.UUID
 	// class=operational
 	Number int32
-	// class=operational; note=the settings, required apps and update rules as a JSON object of at most 65536 bytes, with no secret in it: a setting that needs one names it by reference
-	Content []byte
+	// class=operational; note=the settings, required apps and update rules as a JSON object, kept as the text the checksum is of (keys in order, no space, each number as written) and shown as it is, at most 65536 bytes, with no secret in it: a setting that needs one names it by reference
+	Content string
 	// class=operational; note=the SHA-256 of the content, in hexadecimal
 	ContentSha256 string
 	// class=operational; note=platform for a version written in the product, repository for one read from a repository

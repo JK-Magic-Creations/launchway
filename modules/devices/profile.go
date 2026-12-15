@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"time"
 
 	"github.com/google/uuid"
@@ -215,15 +217,11 @@ type ProfileVersion struct {
 	CreatedAt time.Time
 }
 
-// versionOf shows a row as a version. The database keeps the content as jsonb, which writes it back with spaces and its own order of
-// keys, so the content is put in the canonical form again: what is shown is what the checksum is of.
+// versionOf shows a row as a version. The content is the text the checksum was made of, kept as it was, so what is shown is what
+// the checksum is of.
 func versionOf(r devicesdb.DevicesProfileVersion) ProfileVersion {
-	content := json.RawMessage(r.Content)
-	if c, _, err := canonical(content); err == nil {
-		content = c
-	}
 	return ProfileVersion{
-		ID: r.ID, Profile: r.ProfileID, Number: int(r.Number), Content: content, Checksum: r.ContentSha256, Origin: r.Origin,
+		ID: r.ID, Profile: r.ProfileID, Number: int(r.Number), Content: json.RawMessage(r.Content), Checksum: r.ContentSha256, Origin: r.Origin,
 		OriginRef: deref(r.OriginRef), Note: r.Note, RetiredAt: r.RetiredAt, CreatedAt: r.CreatedAt,
 	}
 }
@@ -244,8 +242,9 @@ func canonical(content json.RawMessage) ([]byte, string, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, "", refuse(ErrInvalid, "the content is not JSON")
 	}
-	if _, err := dec.Token(); err == nil {
-		return nil, "", refuse(ErrInvalid, "the content is one JSON object")
+	// Nothing may follow the object: not a second value, not text that is no JSON.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, "", refuse(ErrInvalid, "the content is one JSON object and nothing after it")
 	}
 	if _, ok := v.(map[string]any); !ok {
 		return nil, "", refuse(ErrInvalid, "the content is a JSON object")
@@ -299,7 +298,7 @@ func (*Records) CreateVersion(ctx context.Context, u *work.Unit, profile uuid.UU
 	if err != nil {
 		return ProfileVersion{}, err
 	}
-	p := devicesdb.CreateVersionParams{OrgID: org, ID: id, ProfileID: profile, Number: bumped.LatestNumber, Content: content, ContentSha256: sum, Origin: in.Origin, Note: in.Note}
+	p := devicesdb.CreateVersionParams{OrgID: org, ID: id, ProfileID: profile, Number: bumped.LatestNumber, Content: string(content), ContentSha256: sum, Origin: in.Origin, Note: in.Note}
 	if in.OriginRef != "" {
 		p.OriginRef = &in.OriginRef
 	}

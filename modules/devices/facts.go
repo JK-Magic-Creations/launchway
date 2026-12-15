@@ -22,9 +22,9 @@ const (
 	SourceImport = "import"
 )
 
-// skew is how far ahead of the clock a time seen may be: a fact "seen" in the future would hold a device's "as of" ahead of the
-// truth.
-const skew = 5 * time.Minute
+// MaxFactsPerReport is the most facts one report holds; the contract says the same, and a report over it is refused before the
+// device is looked up or any fact is read.
+const MaxFactsPerReport = 100
 
 // Fact is one fact about a device from one source.
 type Fact struct {
@@ -51,29 +51,40 @@ type Report struct {
 	Stale int
 }
 
-// collectable says whether a device at a control level may be asked for a fact of the name. Location is off for every device
-// until the Organization can turn it on; the apps outside the work part of a personal device are never listed.
-func collectable(level ControlLevel, name string) error {
+// protectedName is a fact name as the namespaces below are matched: in lower case, with an underscore or a dash read as a dot, so
+// location_latitude and location-latitude are the namespace location.latitude.
+func protectedName(name string) string {
+	return strings.NewReplacer("_", ".", "-", ".").Replace(strings.ToLower(name))
+}
+
+func inNamespace(name, space string) bool { return name == space || strings.HasPrefix(name, space+".") }
+
+// collectable says whether a fact of the name may be written for a device of the ownership. Location is off for every device until
+// the Organization can turn it on; the apps outside the work part of a personal device are never listed, whatever its control
+// level. This holds the NAME of a fact and nothing else: what a value holds is not looked at, so a value can carry what the name
+// of its fact does not allow, and the module promises nothing about it.
+func collectable(ownership Ownership, name string) error {
+	n := protectedName(name)
 	switch {
-	case name == "location" || strings.HasPrefix(name, "location."):
+	case inNamespace(n, "location"):
 		return refuse(ErrInvalid, "location is not collected: it is off until the Organization turns it on")
-	case level == WorkProfile && (name == "apps" || strings.HasPrefix(name, "apps.")) && !strings.HasPrefix(name, "apps.work."):
+	case ownership == Personal && inNamespace(n, "apps") && !inNamespace(n, "apps.work"):
 		return refuse(ErrInvalid, "a personal device lists only the apps of its work part (apps.work.*), not %s", name)
 	}
 	return nil
 }
 
-func checkFact(level ControlLevel, f FactIn, now time.Time) error {
+func checkFact(ownership Ownership, f FactIn, now time.Time) error {
 	if !factPattern.MatchString(f.Name) {
 		return refuse(ErrInvalid, "a fact name is lower-case words joined by dots, such as os.version")
 	}
-	if err := collectable(level, f.Name); err != nil {
+	if err := collectable(ownership, f.Name); err != nil {
 		return err
 	}
 	if f.SeenAt.IsZero() {
 		return refuse(ErrInvalid, "the fact %s has no time it was seen", f.Name)
 	}
-	if f.SeenAt.After(now.Add(skew)) {
+	if f.SeenAt.After(now) {
 		return refuse(ErrInvalid, "the fact %s was seen in the future", f.Name)
 	}
 	if len(f.Value) == 0 || len(f.Value) > factValueBound || !json.Valid(f.Value) || strings.TrimSpace(string(f.Value)) == "null" {
@@ -82,22 +93,22 @@ func checkFact(level ControlLevel, f FactIn, now time.Time) error {
 	return nil
 }
 
-// checkReport holds a report to the rules of the device it is for: who may report under the source, what may be collected at
-// the device's control level, and the time of each fact. It returns the newest time seen.
-func checkReport(actor entry.ActorKind, level ControlLevel, source string, facts []FactIn, now time.Time) (time.Time, error) {
+// checkReport holds a report to the rules of the device it is for: who may report under the source, what may be collected for its
+// ownership, and the time of each fact. It returns the newest time seen.
+func checkReport(actor entry.ActorKind, ownership Ownership, source string, facts []FactIn, now time.Time) (time.Time, error) {
 	if !wordPattern.MatchString(source) {
 		return time.Time{}, refuse(ErrInvalid, "the source is a lower-case word")
 	}
 	if source != SourceManual && source != SourceImport && actor == entry.ActorPerson {
 		return time.Time{}, refuse(ErrSource, "a person writes facts as %s or %s, not as %s", SourceManual, SourceImport, source)
 	}
-	if len(facts) == 0 {
-		return time.Time{}, refuse(ErrInvalid, "a report holds at least one fact")
+	if len(facts) == 0 || len(facts) > MaxFactsPerReport {
+		return time.Time{}, refuse(ErrInvalid, "a report holds between one and %d facts", MaxFactsPerReport)
 	}
 	var newest time.Time
 	seen := map[string]bool{}
 	for _, f := range facts {
-		if err := checkFact(level, f, now); err != nil {
+		if err := checkFact(ownership, f, now); err != nil {
 			return time.Time{}, err
 		}
 		if seen[f.Name] {
@@ -139,6 +150,9 @@ func storeFacts(ctx context.Context, u *work.Unit, q *devicesdb.Queries, device 
 // whole report is refused when one fact is not allowed, so a report is never half taken. One entry records the report, naming the
 // source and the counts, not the values.
 func (r *Records) ReportFacts(ctx context.Context, u *work.Unit, device uuid.UUID, source string, facts []FactIn) (Report, error) {
+	if len(facts) > MaxFactsPerReport {
+		return Report{}, refuse(ErrInvalid, "a report holds between one and %d facts", MaxFactsPerReport)
+	}
 	q, org := devicesdb.New(u.Tx()), u.Organization()
 	row, err := q.LockDevice(ctx, devicesdb.LockDeviceParams{OrgID: org, ID: device})
 	if err != nil {
@@ -147,7 +161,7 @@ func (r *Records) ReportFacts(ctx context.Context, u *work.Unit, device uuid.UUI
 	if State(row.State) == Retired {
 		return Report{}, refuse(ErrRetired, "a retired device takes no facts")
 	}
-	newest, err := checkReport(u.Actor().Kind, ControlLevel(row.ControlLevel), source, facts, u.Now())
+	newest, err := checkReport(u.Actor().Kind, Ownership(row.Ownership), source, facts, u.Now())
 	if err != nil {
 		return Report{}, err
 	}

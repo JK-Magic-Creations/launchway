@@ -37,3 +37,8 @@ DELETE FROM devices.targets
 WHERE devices.targets.org_id = @org_id::uuid AND devices.targets.id IN (
     SELECT t.id FROM devices.targets t WHERE t.org_id = @org_id::uuid ORDER BY t.id LIMIT @batch::int
 );
+
+-- name: ShareTarget :one
+-- A target locked against its retirement while a change that names it is made: a retirement takes the lock for update, so one of
+-- the two waits for the other and then sees what it did.
+SELECT * FROM devices.targets WHERE org_id = @org_id AND id = @id FOR SHARE;

@@ -209,6 +209,36 @@ func (q *Queries) RetireTarget(ctx context.Context, arg RetireTargetParams) (Dev
 	return i, err
 }
 
+const shareTarget = `-- name: ShareTarget :one
+SELECT org_id, id, name, name_key, description, expression, state, version, retired_at, created_at, updated_at FROM devices.targets WHERE org_id = $1 AND id = $2 FOR SHARE
+`
+
+type ShareTargetParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A target locked against its retirement while a change that names it is made: a retirement takes the lock for update, so one of
+// the two waits for the other and then sees what it did.
+func (q *Queries) ShareTarget(ctx context.Context, arg ShareTargetParams) (DevicesTarget, error) {
+	row := q.db.QueryRow(ctx, shareTarget, arg.OrgID, arg.ID)
+	var i DevicesTarget
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Description,
+		&i.Expression,
+		&i.State,
+		&i.Version,
+		&i.RetiredAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateTarget = `-- name: UpdateTarget :one
 UPDATE devices.targets
 SET name = $1, name_key = $2, description = $3, expression = $4, version = version + 1, updated_at = now()

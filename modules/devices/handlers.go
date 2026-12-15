@@ -286,6 +286,21 @@ func (h *handlers) deviceBody(ctx context.Context, call *api.OrgCall, d Device) 
 	return deviceBodyOf(d, call.Unit.Now(), window), nil
 }
 
+// deviceETag is the version of a device as the API names it: its version and whether it is reporting, which the clock decides, so
+// a representation that says "reporting" is never taken for the same one after the window ended.
+func deviceETag(d Device, reporting string) string {
+	return api.ETagOf(d.ID.String(), strconv.FormatInt(d.Version, 10), reporting)
+}
+
+// shownDevice shows a device, with the ETag of what it shows.
+func (h *handlers) shownDevice(ctx context.Context, call *api.OrgCall, d Device) (DeviceBody, error) {
+	b, err := h.deviceBody(ctx, call, d)
+	if err == nil {
+		call.SetETag(deviceETag(d, b.Reporting))
+	}
+	return b, err
+}
+
 func deviceBodyOf(d Device, now time.Time, window time.Duration) DeviceBody {
 	b := DeviceBody{
 		ID: d.ID.String(), Name: d.Name, Platform: d.Platform, Form: d.Form, Ownership: string(d.Ownership), ControlLevel: string(d.ControlLevel),
@@ -517,9 +532,8 @@ func (h *handlers) createDevice(ctx context.Context, call *api.OrgCall, in NewDe
 		return DeviceBody{}, problem(err)
 	}
 	call.SetStatus(201)
-	call.SetETag(etagOf(d.ID, d.Version))
 	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/devices/" + d.ID.String())
-	return h.deviceBody(ctx, call, d)
+	return h.shownDevice(ctx, call, d)
 }
 
 func (h *handlers) getDevice(ctx context.Context, call *api.OrgCall, _ api.None) (DeviceBody, error) {
@@ -531,8 +545,7 @@ func (h *handlers) getDevice(ctx context.Context, call *api.OrgCall, _ api.None)
 	if err != nil {
 		return DeviceBody{}, problem(err)
 	}
-	call.SetETag(etagOf(d.ID, d.Version))
-	return h.deviceBody(ctx, call, d)
+	return h.shownDevice(ctx, call, d)
 }
 
 // currentDevice finds the device of the route and checks If-Match against its version.
@@ -545,7 +558,11 @@ func (h *handlers) currentDevice(ctx context.Context, call *api.OrgCall) (Device
 	if err != nil {
 		return Device{}, problem(err)
 	}
-	return d, call.CheckIfMatch(etagOf(d.ID, d.Version))
+	b, err := h.deviceBody(ctx, call, d)
+	if err != nil {
+		return d, err
+	}
+	return d, call.CheckIfMatch(deviceETag(d, b.Reporting))
 }
 
 func (h *handlers) updateDevice(ctx context.Context, call *api.OrgCall, in DeviceChangeBody) (DeviceBody, error) {
@@ -582,8 +599,7 @@ func (h *handlers) updateDevice(ctx context.Context, call *api.OrgCall, in Devic
 			return DeviceBody{}, problem(err)
 		}
 	}
-	call.SetETag(etagOf(d.ID, d.Version))
-	return h.deviceBody(ctx, call, d)
+	return h.shownDevice(ctx, call, d)
 }
 
 func (h *handlers) retireDevice(ctx context.Context, call *api.OrgCall, in RetireBody) (DeviceBody, error) {
@@ -595,8 +611,7 @@ func (h *handlers) retireDevice(ctx context.Context, call *api.OrgCall, in Retir
 	if err != nil {
 		return DeviceBody{}, problem(err)
 	}
-	call.SetETag(etagOf(d.ID, d.Version))
-	return h.deviceBody(ctx, call, d)
+	return h.shownDevice(ctx, call, d)
 }
 
 func (h *handlers) listHistory(ctx context.Context, call *api.OrgCall, _ api.None) (HistoryPage, error) {

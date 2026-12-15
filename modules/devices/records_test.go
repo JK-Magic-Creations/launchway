@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -124,11 +125,15 @@ func TestEveryWriteOfAProfileATargetAndAnAssignmentRecordsItsEntry(t *testing.T)
 	}, devices.KindTargetRetired)
 }
 
-// A write to a table of the module that records no entry does not commit: a raw query on the unit's transaction that changes a
-// row and leaves no entry is refused at the unit's end, for every table of the module, and nothing of it is kept.
+// A write to a table of the module that records no entry does not commit: a raw query on the unit's transaction that changes a row
+// and leaves no entry is refused at the unit's end, for each of the eight tables, the refusal names that table, and nothing of it
+// is kept.
 func TestAWriteOfAnyTableWithNoEntryDoesNotCommit(t *testing.T) {
 	w := newWorld(t)
 	d := w.mustCreate(t, w.a, laptop("front-desk"))
+	p := w.profile(t, w.a, "baseline")
+	v := w.mustVersion(t, w.a, p, `{"a":1}`)
+	tg := w.target(t, w.a, "clinic")
 	before := len(w.rec.Entries())
 	writes := map[string]func(ctx context.Context, q *devicesdb.Queries, org uuid.UUID) error{
 		"devices": func(ctx context.Context, q *devicesdb.Queries, org uuid.UUID) error {
@@ -150,16 +155,28 @@ func TestAWriteOfAnyTableWithNoEntryDoesNotCommit(t *testing.T) {
 			_, err := q.CreateProfile(ctx, devicesdb.CreateProfileParams{OrgID: org, ID: uuid.New(), Name: "x", NameKey: []byte("x"), Platform: "any"})
 			return err
 		},
+		"profile_versions": func(ctx context.Context, q *devicesdb.Queries, org uuid.UUID) error {
+			_, err := q.CreateVersion(ctx, devicesdb.CreateVersionParams{OrgID: org, ID: uuid.New(), ProfileID: p.ID, Number: 99, Content: `{}`, ContentSha256: sha, Origin: "platform"})
+			return err
+		},
 		"targets": func(ctx context.Context, q *devicesdb.Queries, org uuid.UUID) error {
 			_, err := q.CreateTarget(ctx, devicesdb.CreateTargetParams{OrgID: org, ID: uuid.New(), Name: "x", NameKey: []byte("x"), Expression: "true"})
 			return err
 		},
+		"assignments": func(ctx context.Context, q *devicesdb.Queries, org uuid.UUID) error {
+			_, err := q.CreateAssignment(ctx, devicesdb.CreateAssignmentParams{OrgID: org, ID: uuid.New(), TargetID: tg.ID, ProfileID: p.ID, ProfileVersionID: v.ID})
+			return err
+		},
+	}
+	if len(writes) != 8 {
+		t.Fatalf("the test writes %d tables, the module has eight", len(writes))
 	}
 	for table, write := range writes {
 		err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
 			return write(ctx, devicesdb.New(u.Tx()), u.Organization())
 		})
-		if !errors.Is(err, work.ErrUnrecorded) {
+		var unrecorded *work.UnrecordedError
+		if !errors.Is(err, work.ErrUnrecorded) || !errors.As(err, &unrecorded) || !slices.Equal(unrecorded.Tables, []string{"devices." + table}) {
 			t.Errorf("an unrecorded write to %s: %v", table, err)
 		}
 	}

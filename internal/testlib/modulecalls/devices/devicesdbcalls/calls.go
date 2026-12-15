@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/devices/devicesdb.
 func Calls() call.Table[devicesdb.Queries] {
 	return call.Table[devicesdb.Queries]{
-		Names: []string{"AddHistory", "AddIdentifier", "CountFacts", "CreateAssignment", "CreateDevice", "CreateProfile", "CreateTarget", "CreateVersion", "EraseAssignments", "EraseDevices", "EraseFacts", "EraseHistory", "EraseIdentifiers", "EraseProfiles", "EraseTargets", "EraseVersions", "GetAssignment", "GetDevice", "GetProfile", "GetTarget", "IdentifierOwner", "IdentifiersOf", "ListAssignments", "ListAssignmentsByTarget", "ListDevices", "ListDevicesByHolder", "ListDevicesByState", "ListFacts", "ListHistory", "ListProfiles", "ListTargets", "ListVersions", "LiveAssignmentOfProfile", "LiveAssignmentOfTarget", "LiveAssignmentOfVersion", "LockAssignment", "LockDevice", "LockProfile", "LockTarget", "MoveAssignment", "NextVersionNumber", "NoteReport", "RetireAssignment", "RetireProfile", "RetireTarget", "RetireVersion", "SetDeviceState", "UpdateDevice", "UpdateProfile", "UpdateTarget", "UpsertFact", "VersionByID", "VersionByNumber", "VersionNumbers"},
+		Names: []string{"AddHistory", "AddIdentifier", "CountFacts", "CreateAssignment", "CreateDevice", "CreateProfile", "CreateTarget", "CreateVersion", "EraseAssignments", "EraseDevices", "EraseFacts", "EraseHistory", "EraseIdentifiers", "EraseProfiles", "EraseTargets", "EraseVersions", "GetAssignment", "GetDevice", "GetProfile", "GetTarget", "IdentifierOwner", "IdentifiersOf", "ListAssignments", "ListAssignmentsByTarget", "ListDevices", "ListDevicesByHolder", "ListDevicesByState", "ListFacts", "ListHistory", "ListProfiles", "ListTargets", "ListVersions", "LiveAssignmentOfProfile", "LiveAssignmentOfTarget", "LiveAssignmentOfVersion", "LockAssignment", "LockDevice", "LockProfile", "LockTarget", "MoveAssignment", "NextVersionNumber", "NoteReport", "RetireAssignment", "RetireProfile", "RetireTarget", "RetireVersion", "SetDeviceState", "ShareProfile", "ShareTarget", "UpdateDevice", "UpdateProfile", "UpdateTarget", "UpsertFact", "VersionByID", "VersionByNumber", "VersionNumbers"},
 		Calls: []call.Call[devicesdb.Queries]{
 			{Name: "AddHistory", Run: runAddHistory},
 			{Name: "AddIdentifier", Run: runAddIdentifier},
@@ -61,6 +61,8 @@ func Calls() call.Table[devicesdb.Queries] {
 			{Name: "RetireTarget", Run: runRetireTarget},
 			{Name: "RetireVersion", Run: runRetireVersion},
 			{Name: "SetDeviceState", Run: runSetDeviceState},
+			{Name: "ShareProfile", Run: runShareProfile},
+			{Name: "ShareTarget", Run: runShareTarget},
 			{Name: "UpdateDevice", Run: runUpdateDevice},
 			{Name: "UpdateProfile", Run: runUpdateProfile},
 			{Name: "UpdateTarget", Run: runUpdateTarget},
@@ -587,6 +589,28 @@ func runSetDeviceState(ctx context.Context, qr *devicesdb.Queries, v call.Values
 	return out
 }
 
+func runShareProfile(ctx context.Context, qr *devicesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedevicesdbShareProfileParams(v)
+	call.Tune(tune, "ShareProfile", &a1)
+	collectdevicesdbShareProfileParams(&out.Given, a1)
+	r0, err := qr.ShareProfile(ctx, a1)
+	out.Err = err
+	collectdevicesdbDevicesProfile(&out.Returned, r0)
+	return out
+}
+
+func runShareTarget(ctx context.Context, qr *devicesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedevicesdbShareTargetParams(v)
+	call.Tune(tune, "ShareTarget", &a1)
+	collectdevicesdbShareTargetParams(&out.Given, a1)
+	r0, err := qr.ShareTarget(ctx, a1)
+	out.Err = err
+	collectdevicesdbDevicesTarget(&out.Returned, r0)
+	return out
+}
+
 func runUpdateDevice(ctx context.Context, qr *devicesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makedevicesdbUpdateDeviceParams(v)
@@ -858,7 +882,7 @@ func makedevicesdbCreateVersionParams(v call.Values) devicesdb.CreateVersionPara
 	var out devicesdb.CreateVersionParams
 	out.ID = v.ID()
 	out.Number = int32(100)
-	out.Content = []byte(nil)
+	out.Content = v.Text()
 	out.ContentSha256 = v.Text()
 	out.Origin = v.Text()
 	out.OriginRef = call.Ptr(v.Text())
@@ -870,7 +894,7 @@ func makedevicesdbCreateVersionParams(v call.Values) devicesdb.CreateVersionPara
 
 func collectdevicesdbCreateVersionParams(dst *[]string, v devicesdb.CreateVersionParams) {
 	call.ID(dst, v.ID)
-	call.Bytes(dst, v.Content)
+	call.Text(dst, v.Content)
 	call.Text(dst, v.ContentSha256)
 	call.Text(dst, v.Origin)
 	call.TextPtr(dst, v.OriginRef)
@@ -883,7 +907,7 @@ func collectdevicesdbDevicesProfileVersion(dst *[]string, v devicesdb.DevicesPro
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.ID(dst, v.ProfileID)
-	call.Bytes(dst, v.Content)
+	call.Text(dst, v.Content)
 	call.Text(dst, v.ContentSha256)
 	call.Text(dst, v.Origin)
 	call.TextPtr(dst, v.OriginRef)
@@ -1402,6 +1426,30 @@ func makedevicesdbSetDeviceStateParams(v call.Values) devicesdb.SetDeviceStatePa
 
 func collectdevicesdbSetDeviceStateParams(dst *[]string, v devicesdb.SetDeviceStateParams) {
 	call.Text(dst, v.State)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makedevicesdbShareProfileParams(v call.Values) devicesdb.ShareProfileParams {
+	var out devicesdb.ShareProfileParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectdevicesdbShareProfileParams(dst *[]string, v devicesdb.ShareProfileParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makedevicesdbShareTargetParams(v call.Values) devicesdb.ShareTargetParams {
+	var out devicesdb.ShareTargetParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectdevicesdbShareTargetParams(dst *[]string, v devicesdb.ShareTargetParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }

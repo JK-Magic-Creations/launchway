@@ -47,7 +47,7 @@ func TestTheWallSuitePassesTheDevicesModule(t *testing.T) {
 			case *devicesdb.UpdateProfileParams:
 				p.Name, p.NameKey, p.Platform = "tuned", []byte("tuned"), "any"
 			case *devicesdb.CreateVersionParams:
-				p.Number, p.Content, p.ContentSha256, p.Origin, p.OriginRef = 1, []byte(`{}`), sha, "platform", nil
+				p.Number, p.Content, p.ContentSha256, p.Origin, p.OriginRef = 1, `{}`, sha, "platform", nil
 			case *devicesdb.CreateTargetParams:
 				p.Name, p.NameKey, p.Expression = "tuned", []byte("tuned"), "true"
 			case *devicesdb.UpdateTargetParams:
@@ -86,7 +86,7 @@ func seed(ctx context.Context, q *devicesdb.Queries, org uuid.UUID, tag string) 
 		return err
 	}
 	version, err := q.CreateVersion(ctx, devicesdb.CreateVersionParams{
-		OrgID: org, ID: uuid.New(), ProfileID: profile.ID, Number: 1, Content: []byte(`{"tag":"` + tag + `"}`), ContentSha256: sha, Origin: "platform",
+		OrgID: org, ID: uuid.New(), ProfileID: profile.ID, Number: 1, Content: `{"tag":"` + tag + `"}`, ContentSha256: sha, Origin: "platform",
 	})
 	if err != nil {
 		return err
