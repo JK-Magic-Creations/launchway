@@ -37,9 +37,10 @@ type SchemaState struct {
 	// them. This build runs on such a schema (it only gained what this build does not read), which is what lets a rollout start
 	// new servers while older ones still serve, and lets an operator go back to the previous build.
 	Ahead []string
-	// Left are the sources the database holds migrations of and this build has none of, by name: a module that left the build, or
-	// one a newer build added. The source's schema, its tables and the rows in them are still in the database; nothing removes
-	// them, and this only says they are there.
+	// Left are the sources the ledger of migrations records and this build has no migration of, by name: a module that left the
+	// build, or one a newer build added. It is an inference from the ledger alone: the check does not look for the schema, its
+	// tables or its rows in the database, so a schema that was dropped by hand while its rows stayed in the ledger is named as well.
+	// The schema of a source is presumed to be still there; nothing removes it, and this only says the build does not serve it.
 	Left []string
 	// Waiting are the removing migrations of this build that are not applied yet, as source/NNNN_name: they wait for the job after
 	// the rollout, and nothing this build reads depends on them.
@@ -57,7 +58,7 @@ func (s SchemaState) String() string {
 		out += "; ahead of this build (expanding only): " + strings.Join(s.Ahead, ", ")
 	}
 	if len(s.Left) > 0 {
-		out += "; schemas left behind by sources this build does not have (kept, not removed): " + strings.Join(s.Left, ", ")
+		out += "; sources recorded in the ledger of migrations that this build does not have, their schemas presumably left behind (kept, not removed): " + strings.Join(s.Left, ", ")
 	}
 	if len(s.Waiting) > 0 {
 		out += "; removing migrations waiting for the job after the rollout: " + strings.Join(s.Waiting, ", ")
@@ -71,7 +72,8 @@ func (s SchemaState) String() string {
 //   - ErrAhead: the database holds a removing migration this build does not know (a newer build removed something);
 //   - ErrChanged, ErrOutOfOrder, ErrInvalidMigration: an applied migration was edited, or the files are broken.
 //
-// A source of the ledger that the build has no migration of is a schema left behind (SchemaState.Left): reported, never removed.
+// A source of the ledger that the build has no migration of is named as a schema presumably left behind (SchemaState.Left, read from
+// the ledger, not from the database's schemas): reported, never removed.
 //
 // It accepts, and reports in SchemaState, expanding migrations ahead of the build and this build's own removing migrations that
 // wait for the job after the rollout: migrations run before the rollout (expanding) and after it (removing), so both are normal

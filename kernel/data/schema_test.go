@@ -65,7 +65,7 @@ func TestCheckSchemaNamesASchemaLeftBehind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(s.Left, []string{"probe"}) || len(s.Ahead) != 3 || !strings.Contains(s.String(), "schemas left behind by sources this build does not have (kept, not removed): probe") {
+	if !slices.Equal(s.Left, []string{"probe"}) || len(s.Ahead) != 3 || !strings.Contains(s.String(), "sources recorded in the ledger of migrations that this build does not have, their schemas presumably left behind (kept, not removed): probe") {
 		t.Errorf("a source the build does not have: %+v", s)
 	}
 	again, err := pool.CheckSchema(t.Context())
