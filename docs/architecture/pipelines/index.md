@@ -253,7 +253,7 @@ Queued steps are rows of the kernel queue in its remote-claim mode, deleted when
 
 ## Limits
 
-Every limit is a visible setting with a default; none is a code constant. The defaults below are the original product's values, carried as the starting point.
+Every limit is a visible setting with a default; none is a code constant. The defaults below are the starting point.
 
 | Limit | Planned default |
 |---|---|

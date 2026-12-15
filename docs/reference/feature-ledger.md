@@ -2,43 +2,38 @@
 title: "Feature ledger"
 level: reference
 status: next
-question: "Which capabilities of the original Launchway does the rebuild keep, improve or replace, and where is each specified?"
+question: "Which capabilities does the platform specify, and where is each specified?"
 ---
 
 # Feature ledger
 
-**Question.** Which capabilities of the original Launchway does the rebuild keep, improve or replace, and where is each specified?
+**Question.** Which capabilities does the platform specify, and where is each specified?
 
-The rebuild loses no capability of the original. The pages below list every capability of the original's pipelines, delivery, Stations, shared library, extensions and Git hosting, one row each, with what the rebuild does with it and the section that specifies it. Each Outcome is one of:
-
-- **Kept**: the rebuild does the same.
-- **Improved**: the rebuild does it with a change stated in the row.
-- **Replaced by**: another capability covers the need, named in the row.
-- **New**: a capability the original did not have, agreed in the design of the rebuild. Areas made only of new capabilities list them so that nothing agreed is forgotten.
+The pages below list the capabilities of pipelines, delivery, Stations, the shared library, extensions, Git hosting, machines and devices, one row each, with the section that specifies it. A design note states what the design does beyond the plain capability; a dash means the row needs none. Nothing agreed in the design goes unlisted.
 
 Status is **Planned** (specified, not built), **Building** (on a branch or partly on `main`) or **Built** (on `main`, carried by the kernel part linked). A row that names a planned capability does not describe working software.
 
-Capabilities the original promised but never finished are listed with the outcome the rebuild gives them. Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-decisions.md); the order of work is on the [roadmap](../roadmap.md).
+Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-decisions.md); the order of work is on the [roadmap](../roadmap.md).
 
 **Up:** [Reference](index.md) · [Roadmap](../roadmap.md)
 
 ## Areas
 
-| Area | Rows | Kept | Improved | Replaced | New | Built | Building | Planned |
-|---|---|---|---|---|---|---|---|---|
-| [Pipeline definition](features/pipeline-definition.md) | 303 | 199 | 78 | 26 | 0 | 25 | 0 | 278 |
-| [Pipelines](features/pipelines.md) | 319 | 252 | 65 | 2 | 0 | 1 | 1 | 317 |
-| [Pipeline execution](features/pipeline-execution.md) | 381 | 277 | 100 | 4 | 0 | 2 | 1 | 378 |
-| [Shared library](features/shared-library.md) | 85 | 68 | 17 | 0 | 0 | 0 | 0 | 85 |
-| [Extensions](features/extensions.md) | 22 | 14 | 2 | 6 | 0 | 0 | 0 | 22 |
-| [Kernel parts](features/kernel-parts.md) | 101 | 81 | 17 | 3 | 0 | 23 | 18 | 60 |
-| [Delivery](features/delivery.md) | 860 | 693 | 156 | 11 | 0 | 2 | 0 | 858 |
-| [Git hosting](features/git-hosting.md) | 115 | 59 | 53 | 3 | 0 | 1 | 12 | 102 |
-| [Pull requests and review](features/pull-requests-and-review.md) | 79 | 46 | 33 | 0 | 0 | 0 | 0 | 79 |
-| [Git access and integration](features/git-access-and-integration.md) | 136 | 80 | 53 | 3 | 0 | 3 | 2 | 131 |
-| [Machines and images](features/machines-and-images.md) | 52 | 0 | 0 | 0 | 52 | 0 | 0 | 52 |
-| [Device management](features/devices.md) | 46 | 0 | 0 | 0 | 46 | 0 | 0 | 46 |
-| **All areas** | **2499** | **1769** | **574** | **58** | **98** | **57** | **34** | **2408** |
+| Area | Rows | Built | Building | Planned |
+|---|---|---|---|---|
+| [Pipeline definition](features/pipeline-definition.md) | 301 | 23 | 0 | 278 |
+| [Pipelines](features/pipelines.md) | 319 | 1 | 1 | 317 |
+| [Pipeline execution](features/pipeline-execution.md) | 381 | 2 | 1 | 378 |
+| [Shared library](features/shared-library.md) | 85 | 0 | 0 | 85 |
+| [Extensions](features/extensions.md) | 21 | 0 | 0 | 21 |
+| [Kernel parts](features/kernel-parts.md) | 99 | 21 | 18 | 60 |
+| [Delivery](features/delivery.md) | 859 | 1 | 0 | 858 |
+| [Git hosting](features/git-hosting.md) | 113 | 1 | 12 | 100 |
+| [Pull requests and review](features/pull-requests-and-review.md) | 79 | 0 | 0 | 79 |
+| [Git access and integration](features/git-access-and-integration.md) | 136 | 3 | 2 | 131 |
+| [Machines and images](features/machines-and-images.md) | 52 | 0 | 0 | 52 |
+| [Device management](features/devices.md) | 46 | 0 | 0 | 46 |
+| **All areas** | **2491** | **52** | **34** | **2405** |
 
 ## What each area covers
 

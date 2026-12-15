@@ -52,7 +52,7 @@ The server is one program over PostgreSQL. It is split into **cells**: each cell
 
 ## Where it stands
 
-Launchway is being rebuilt in the open, foundation first. Every page shows its status at the top:
+Launchway is being built in the open, foundation first. Every page shows its status at the top:
 
 - **Built**: on the main branch and covered by the checks.
 - **Building**: on a branch or partly merged; details can change.

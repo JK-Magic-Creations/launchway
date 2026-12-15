@@ -55,7 +55,7 @@ The Status column uses the words of the [roadmap](../roadmap.md): **Exists** is 
 | [Machines and images](next/machines.md) | Next | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
 | [Device management](next/devices.md) | Next | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
 
-Pipelines, Git hosting and the shared library are specified for the code to be written against, and nothing of them is built. What the rebuild keeps from the original Launchway is listed on the [feature ledger](../reference/feature-ledger.md); the design questions that were open are decided, and recorded on [decisions](../open-decisions.md).
+Pipelines, Git hosting and the shared library are specified for the code to be written against, and nothing of them is built. Every capability of these areas is listed on the [feature ledger](../reference/feature-ledger.md); the design questions that were open are decided, and recorded on [decisions](../open-decisions.md).
 
 ## Your pipeline
 

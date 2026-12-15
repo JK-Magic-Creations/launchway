@@ -455,7 +455,7 @@ No record and no contract changes. What differs is the transport and the host.
 
 ### The Organization wall inside a role server
 
-A platform-run role server serves many Organizations, so the wall that the database gives the control plane is rebuilt in the role's own store.
+A platform-run role server serves many Organizations, so the wall that the database gives the control plane is reproduced in the role's own store.
 
 1. Each request is bound to one Organization when it enters: the control plane's decision names it for Git, and the Organization's own device certificate authority names it for a device, so one Organization's device certificate is never valid for another.
 2. Every path, row and object key starts with the Organization's id. The role's code reaches data only through an `OrgScope` made at that entry.
