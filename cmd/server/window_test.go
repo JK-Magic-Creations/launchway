@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,9 +71,26 @@ func TestTheBuildStartsWhileEachRemovingMigrationIsHeld(t *testing.T) {
 
 // The server itself, not the check alone, starts and serves on the database a rollout leaves before the kernel's removing migration
 // that adds the trigger of the module settings, answers its readiness check, says in its log that the migration waits, and stops cleanly.
+//
+// While that migration is the last of the kernel's the server serves. A kernel migration that adds something after it makes the build
+// behind by the rule above, however the others are: the server then refuses to start, and says the schema is behind, until the run
+// that applies the removing migration has been made. The test holds to whichever of the two the build is.
 func TestTheServerServesWhileTheSettingsTriggerIsHeld(t *testing.T) {
 	const held = "kernel/0036_contract_module_settings_recorded"
-	s := setupOn(t, testlib.DatabaseURLBeforeKernel(t, "contract_module_settings_recorded", moduleSources(t)...))
+	sources := moduleSources(t)
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(files, func(m data.Migration) bool { return strings.HasPrefix(m.Source+"/"+m.File(), held) }); i >= 0 && followedByExpanding(files[i:]) {
+		behind := setupOn(t, testlib.DatabaseURLBeforeKernel(t, "contract_module_settings_recorded", sources...))
+		var out, errOut bytes.Buffer
+		if code := run(t.Context(), t.Context(), behind.args, &out, &errOut, wiring{}); code == 0 || !strings.Contains(errOut.String(), "behind") {
+			t.Errorf("a build with a migration after the removing one, on a database that lacks it: exit %d, %s", code, errOut.String())
+		}
+		return
+	}
+	s := setupOn(t, testlib.DatabaseURLBeforeKernel(t, "contract_module_settings_recorded", sources...))
 	logs := &logLines{told: make(chan struct{}, 1)}
 	ctx, stop := context.WithCancel(t.Context())
 	r := launchLogging(ctx, t, s, wiring{}, stop, logs)
