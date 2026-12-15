@@ -224,7 +224,7 @@ type bindRow struct{ state, homeCell string }
 // Unrecorded says whether err is the database's refusal of the commit of a unit of work (data.Unrecorded).
 func Unrecorded(err error) (tables []string, ok bool) { return data.Unrecorded(err) }
 
-// WallTriggers is the data layer's definition of the triggers of the wall (as RecordMark and UnitFunctions are those of the
+// WallTriggers is the data layer's definition of the triggers of the wall (as RecordMark and KernelSchema.UnitFunctions are those of the
 // ledger's record and of the functions of the check at commit), for the kernel's start-up check (kernel/work), which reaches the
 // data layer through this part.
 func WallTriggers(table, root string, leaf bool) []data.WallTrigger {
@@ -245,8 +245,14 @@ func WallPolicy(table string) string { return data.WallPolicy(table) }
 // KernelTriggers is data.KernelTriggers.
 func KernelTriggers() []string { return data.KernelTriggers() }
 
-// UnitFunctions is data.UnitFunctions.
-func UnitFunctions() (map[string]string, error) { return data.UnitFunctions() }
+// KernelSchema is data.KernelSchema, and KernelSchemaOf is data.KernelSchemaOf.
+type KernelSchema = data.KernelSchema
+
+// KernelSchemaOf is data.KernelSchemaOf.
+func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return data.KernelSchemaOf(recorded) }
+
+// UnitFunction is data.UnitFunction.
+type UnitFunction = data.UnitFunction
 
 // WallTrigger is data.WallTrigger.
 type WallTrigger = data.WallTrigger

@@ -292,7 +292,7 @@ func IsOutcomeUnknown(err error) bool { return core.IsOutcomeUnknown(err) }
 type WallTrigger = core.WallTrigger
 
 // WallTriggers are the triggers kernel.wall gives a table behind the wall (data.WallTriggers), RecordMark the ledger's trigger of the
-// record and UnitFunctions the bodies of the functions of the check at commit: what the kernel's start-up check (kernel/work)
+// record and KernelSchema.UnitFunctions the bodies of the functions of the check at commit: what the kernel's start-up check (kernel/work)
 // compares the database with. The kernel's own; no module names them.
 func WallTriggers(table, root string, leaf bool) []WallTrigger {
 	return core.WallTriggers(table, root, leaf)
@@ -313,5 +313,12 @@ func WallPolicy(table string) string { return core.WallPolicy(table) }
 // KernelTriggers is data.KernelTriggers.
 func KernelTriggers() []string { return core.KernelTriggers() }
 
-// UnitFunctions are the bodies of the functions of the check at commit (data.UnitFunctions).
-func UnitFunctions() (map[string]string, error) { return core.UnitFunctions() }
+// KernelSchema is the kernel's own migrations the database has applied and those it has not (data.KernelSchema): the triggers and
+// the functions of the check at commit the start-up check expects are the ones the applied migrations made.
+type KernelSchema = core.KernelSchema
+
+// KernelSchemaOf is data.KernelSchemaOf.
+func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return core.KernelSchemaOf(recorded) }
+
+// UnitFunction is the body of a function of the check at commit (data.UnitFunction).
+type UnitFunction = core.UnitFunction

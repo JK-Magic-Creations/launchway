@@ -1,5 +1,6 @@
--- The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: the rest read the catalogue
--- once when the server starts, and the end of a unit reads the transaction's own mark of what it wrote.
+-- The statements of the end of a unit of work (kernel/work). The only rows of a table any of them reads are those of the ledger of migrations, once when
+-- the server starts: the rest read the catalogue once when the server starts, and the end of a unit reads the transaction's own
+-- mark of what it wrote.
 
 -- name: WalledRoots :many
 -- Every table behind the wall that is not a partition of another: the tables a declaration of bookkeeping may name.
@@ -8,6 +9,14 @@ FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity AND NOT c.relispartition
 ORDER BY 1;
+
+-- name: KernelMigrations :many
+-- The versions of the kernel's own migrations (the source data.KernelName) that the ledger records as applied: which of the build's
+-- the database has, and so which triggers and functions of the kernel's it is to have.
+SELECT version
+FROM kernel.schema_migrations
+WHERE source = 'kernel'
+ORDER BY version;
 
 -- name: WallState :many
 -- Every table behind the wall, and every partition of one: its name, the name of its root, whether it holds rows, whether it is

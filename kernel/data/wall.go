@@ -5,7 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -69,29 +70,126 @@ func WallTriggers(table, root string, leaf bool) []WallTrigger {
 const RecordMark = "CREATE TRIGGER unit_recorded AFTER INSERT ON kernel.record_entries REFERENCING NEW TABLE AS recorded " +
 	"FOR EACH STATEMENT EXECUTE FUNCTION kernel.unit_recorded()"
 
-// UnitFunctions are the bodies of the functions of the mark and of the check at commit, by name, as the kernel's migration that
-// made them last wrote them: the start-up check compares the database's with them, so a function replaced in place is seen.
-func UnitFunctions() (map[string]string, error) {
-	text, err := fs.ReadFile(kernelMigrations, unitMigration)
+// KernelSchema is what the start-up check of units of work holds the database's own triggers and functions to: the kernel's own
+// migrations of this build, split by the ledger of the database into those it has applied and those it has not. A removing
+// migration is applied after the rollout of the build that made it, so a build started during the rollout runs on a database that
+// does not have it yet (see MigrateConfig.HoldRemoving); what such a migration adds is not there yet, and the check must not ask for
+// it. What the database has is always judged by what the applied migrations made; the kernel names no migration of its own here.
+type KernelSchema struct {
+	applied, held []Migration
+}
+
+// KernelSchemaOf splits the kernel's migrations of this build by recorded, the versions of the kernel's source the ledger of the
+// database holds (kernel.schema_migrations). A version the build does not know is a migration of a newer build and says nothing here.
+func KernelSchemaOf(recorded []int32) (KernelSchema, error) {
+	files, err := Load(KernelSource())
 	if err != nil {
-		return nil, err
+		return KernelSchema{}, err
 	}
-	out := map[string]string{}
-	for name, tag := range map[string]string{"unit_written": "$written$", "unit_recorded": "$recorded$", "unit_commit": "$commit$"} {
-		_, rest, ok := strings.Cut(string(text), "AS "+tag)
-		body, _, closed := strings.Cut(rest, tag)
-		if !ok || !closed {
+	var k KernelSchema
+	for _, m := range files {
+		if slices.Contains(recorded, m.Version) {
+			k.applied = append(k.applied, m)
+		} else {
+			k.held = append(k.held, m)
+		}
+	}
+	return k, nil
+}
+
+// Held names the kernel's migrations of this build the database has not applied, as NNNN_name.
+func (k KernelSchema) Held() []string {
+	var out []string
+	for _, m := range k.held {
+		out = append(out, fmt.Sprintf("%04d_%s", m.Version, m.Name))
+	}
+	return out
+}
+
+// createTrigger finds the name and the table of a trigger a statement creates, in a migration or as the database prints it (with
+// the table as the text writes it, schema included).
+var createTrigger = regexp.MustCompile(`(?is)\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+(\w+)\s+(?:BEFORE|AFTER|INSTEAD\s+OF)\s.*?\sON\s+([\w.]+)`)
+
+var lineComment = regexp.MustCompile(`(?m)--.*$`)
+
+// triggerKey is "<trigger> <table>" of the trigger a text creates, the table without its schema, or "" when it creates none.
+func triggerKey(text string) string {
+	m := createTrigger.FindStringSubmatch(text)
+	if m == nil {
+		return ""
+	}
+	_, table, _ := strings.Cut(m[2], ".")
+	return m[1] + " " + table
+}
+
+// Triggers are the kernel's own triggers besides those of the wall (KernelTriggers) that the database is to have, given have, those
+// it has ("<enabled> <definition>", the way KernelTriggers writes them): every one the applied migrations made, and those of a
+// migration it has not applied only when they are there, for such a migration is not there yet, and a trigger that is there must be
+// exactly the kernel's. The order is KernelTriggers's.
+func (k KernelSchema) Triggers(have []string) []string {
+	held := map[string]bool{}
+	for _, m := range k.held {
+		for _, stmt := range createTrigger.FindAllString(lineComment.ReplaceAllString(m.SQL, ""), -1) {
+			held[triggerKey(stmt)] = true
+		}
+	}
+	var out []string
+	for _, want := range KernelTriggers() {
+		if held[triggerKey(want)] && !slices.Contains(have, want) {
+			continue
+		}
+		out = append(out, want)
+	}
+	return out
+}
+
+// UnitFunction is the body of a function of the mark or of the check at commit as the kernel's migrations wrote it last.
+type UnitFunction struct {
+	Body string
+	// Optional says that only a migration the database has not applied writes it: the function is not there yet, and when it is it
+	// is held to Body.
+	Optional bool
+}
+
+// unitFunctionNames are the functions of the mark and of the check at commit.
+func unitFunctionNames() []string { return []string{"unit_written", "unit_recorded", "unit_commit"} }
+
+// functionBody is the body the SQL of a migration gives kernel.name, a function that takes no argument, between the dollar quotes
+// the statement opens its body with, as the database keeps it.
+func functionBody(sql, name string) (string, bool) {
+	head := regexp.MustCompile(`(?s)\bFUNCTION\s+kernel\.` + name + `\s*\(\s*\)\s+RETURNS.*?\sAS\s+(\$\w*\$)`).FindStringSubmatchIndex(sql)
+	if head == nil {
+		return "", false
+	}
+	quote, rest := sql[head[2]:head[3]], sql[head[1]:]
+	body, _, closed := strings.Cut(rest, quote)
+	return body, closed
+}
+
+// UnitFunctions are the functions of the mark and of the check at commit, by name, as the last applied migration that writes
+// each one wrote it: the start-up check compares the database's with them, so a function replaced in place is seen. A function
+// that only a migration not applied yet writes is Optional.
+func (k KernelSchema) UnitFunctions() (map[string]UnitFunction, error) {
+	out := map[string]UnitFunction{}
+	for _, name := range unitFunctionNames() {
+		for _, group := range []struct {
+			ms       []Migration
+			optional bool
+		}{{k.held, true}, {k.applied, false}} {
+			for _, m := range group.ms {
+				if body, ok := functionBody(m.SQL, name); ok {
+					out[name] = UnitFunction{Body: body, Optional: group.optional}
+				}
+			}
+		}
+		if _, ok := out[name]; !ok {
 			return nil, fmt.Errorf("%w: the body of kernel.%s", ErrUnitFunction, name)
 		}
-		out[name] = body
 	}
 	return out, nil
 }
 
-// unitMigration is the migration that last wrote the functions of the mark and of the check at commit.
-const unitMigration = "migrations/0033_unit_commit.sql"
-
-// ErrUnitFunction means the kernel's own migration lacks the body of a function of the mark or of the check at commit.
+// ErrUnitFunction means the kernel's own migrations lack the body of a function of the mark or of the check at commit.
 var ErrUnitFunction = errors.New("data: a function of the check at commit is missing from its migration")
 
 // WallPolicy is the one policy kernel.wall gives a table behind the wall ("schema.table"), as the start-up check reads every

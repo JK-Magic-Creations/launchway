@@ -107,6 +107,13 @@ func Apply(ctx context.Context, cfg MigrateConfig, sources ...Source) (res Appli
 	if err != nil {
 		return Applied{}, err
 	}
+	return ApplyFiles(ctx, cfg, files)
+}
+
+// ApplyFiles is Apply for migrations already loaded (Load), which a caller may have narrowed: a test that makes the schema a
+// database has in the middle of a rollout applies the files of the build up to a removing migration, and then the whole build
+// with MigrateConfig.HoldRemoving, as the run before the rollout does.
+func ApplyFiles(ctx context.Context, cfg MigrateConfig, files []Migration) (res Applied, err error) {
 	res.Done, res.Held, err = migrate(ctx, cfg, files)
 	return res, err
 }

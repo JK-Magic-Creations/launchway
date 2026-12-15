@@ -9,6 +9,35 @@ import (
 	"context"
 )
 
+const kernelMigrations = `-- name: KernelMigrations :many
+SELECT version
+FROM kernel.schema_migrations
+WHERE source = 'kernel'
+ORDER BY version
+`
+
+// The versions of the kernel's own migrations (the source data.KernelName) that the ledger records as applied: which of the build's
+// the database has, and so which triggers and functions of the kernel's it is to have.
+func (q *Queries) KernelMigrations(ctx context.Context) ([]int32, error) {
+	rows, err := q.db.Query(ctx, kernelMigrations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var version int32
+		if err := rows.Scan(&version); err != nil {
+			return nil, err
+		}
+		items = append(items, version)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const offTriggers = `-- name: OffTriggers :one
 SELECT pg_catalog.count(*)::bigint AS off
 FROM pg_catalog.pg_trigger g
@@ -215,8 +244,9 @@ WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity AND NOT c.relispartition
 ORDER BY 1
 `
 
-// The statements of the end of a unit of work (kernel/work). None reads or writes a row of any table: the rest read the catalogue
-// once when the server starts, and the end of a unit reads the transaction's own mark of what it wrote.
+// The statements of the end of a unit of work (kernel/work). The only rows of a table any of them reads are those of the ledger of migrations, once when
+// the server starts: the rest read the catalogue once when the server starts, and the end of a unit reads the transaction's own
+// mark of what it wrote.
 // Every table behind the wall that is not a partition of another: the tables a declaration of bookkeeping may name.
 func (q *Queries) WalledRoots(ctx context.Context) ([]string, error) {
 	rows, err := q.db.Query(ctx, walledRoots)

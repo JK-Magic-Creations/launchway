@@ -52,6 +52,9 @@ type Pool struct {
 	Transport testlib.Transport
 	// Erase gives the cell the erase login's pool, which the sweep of a deleted Organization needs to remove its ledger.
 	Erase bool
+	// Database is the address, as the application login, of a database the test made (testlib.DatabaseURLBefore); "" makes a fresh,
+	// fully migrated one with the sources.
+	Database string
 	// Settings checks the values the cell gives Organizations for the settings of modules (a module.Set); nil writes none.
 	Settings admin.SettingRule
 }
@@ -59,7 +62,10 @@ type Pool struct {
 // NewCellWith is NewCellAt with the write pool sized as the test says.
 func NewCellWith(t testing.TB, size Pool, sources ...data.Source) (cell *admin.Cell, appURL string) {
 	t.Helper()
-	url := testlib.DatabaseURL(t, sources...)
+	url := size.Database
+	if url == "" {
+		url = testlib.DatabaseURL(t, sources...)
+	}
 	testlib.Guard(t, url) // every database test is scanned: a sealed column holds an envelope in every row
 	writeURL := url
 	if size.Transport != "" {

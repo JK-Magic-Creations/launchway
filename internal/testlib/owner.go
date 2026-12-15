@@ -1,0 +1,74 @@
+package testlib
+
+import (
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+)
+
+// The changes of the kernel's triggers a test makes, as the owner login, to see what the start-up check refuses: each is a script
+// of ddl/ run on the database of an address of DatabaseURL.
+const (
+	// DropSettingsTrigger drops the trigger of the module settings (kernel.module_settings_recorded).
+	DropSettingsTrigger = "trigger_drop_settings"
+	// AddStrayTrigger adds a trigger the kernel does not list, on a table of the kernel's.
+	AddStrayTrigger = "trigger_stray"
+	// SettingsTriggerOnInsert makes the trigger of the module settings fire on inserts only; SettingsTriggerOff makes it as the
+	// kernel's and turns it off; SettingsTriggerOtherFunction makes it run another function. Each makes the trigger if it is absent.
+	SettingsTriggerOnInsert      = "trigger_settings_fewer_events"
+	SettingsTriggerOff           = "trigger_settings_off"
+	SettingsTriggerOtherFunction = "trigger_settings_other_function"
+)
+
+// ChangeTriggers runs one of the changes of triggers as the owner login on the database of appURL, as an administrator's change by
+// hand would be.
+func ChangeTriggers(t testing.TB, appURL, change string) {
+	t.Helper()
+	script := ddlText(change + ".sql")
+	if script == "" {
+		t.Fatalf("%q is not one of the changes of triggers", change)
+	}
+	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	defer pool.Close()
+	if _, err = pool.Exec(t.Context(), script, pgx.QueryExecModeSimpleProtocol); err != nil {
+		t.Fatalf("change the triggers (%s): %v", change, err)
+	}
+}
+
+// HasSettingsTrigger says whether the database of appURL has the trigger of the module settings.
+func HasSettingsTrigger(t testing.TB, appURL string) bool {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	defer pool.Close()
+	var n int
+	if err = pool.QueryRow(t.Context(), ddlText("trigger_settings_count.sql")).Scan(&n); err != nil {
+		t.Fatalf("count the triggers: %v", err)
+	}
+	return n > 0
+}
+
+// DatabaseURLBeforeKernel is DatabaseURLBefore for the removing migration of the kernel named name (the name without its number and
+// its extension, such as contract_module_settings_recorded).
+func DatabaseURLBeforeKernel(t testing.TB, name string, sources ...data.Source) string {
+	t.Helper()
+	files, err := data.Load(data.KernelSource())
+	if err != nil {
+		t.Fatalf("load the kernel's migrations: %v", err)
+	}
+	for _, m := range files {
+		if m.Name == name {
+			return DatabaseURLBefore(t, m.Source, m.Version, sources...)
+		}
+	}
+	t.Fatalf("the kernel has no migration %s", name)
+	return ""
+}

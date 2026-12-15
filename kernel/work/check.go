@@ -69,21 +69,37 @@ func NewChecker(ctx context.Context, tx tenancy.Tx, kept []Bookkeeping) (*Checke
 // marked refuses a database in which a write could commit without the check at commit seeing it (ErrNotMarked): a table behind
 // the wall, or a partition of one, that is not walled itself or whose triggers of the mark and of the check are not exactly the ones
 // kernel.wall makes, firing (compared with data.WallTriggers: the root they name, the events, the transition table, the deferral,
-// the condition that queues the check); any other trigger, on any table, that is not one of the kernel's own (data.KernelTriggers),
-// and any trigger turned off; any policy but the one kernel.wall gives each table behind the wall (data.WallPolicy); and a function
-// of the mark or of the check whose body, language, arguments, result, settings (its search path), rights or owner are not the
-// ones the kernel's migration made. What the definitions of the database's own functions do is outside it.
+// the condition that queues the check); any other trigger, on any table, that is not one of the kernel's own (data.KernelTriggers)
+// and any trigger turned off; a trigger of the kernel's own that is missing or changed; any policy but the one kernel.wall gives
+// each table behind the wall (data.WallPolicy); and a function of the mark or of the check whose body, language, arguments, result,
+// settings (its search path), rights or owner are not the ones the kernel's migration made. What the definitions of the database's
+// own functions do is outside it.
+//
+// The kernel's own are those of the migrations the database has applied: a removing migration is applied after the rollout of the
+// build that made it, and the build is started before (data.KernelSchema). What such a migration, not applied yet, would add may
+// be missing, and when it is there it must be exactly the kernel's. Until the removing migration is applied, the database lacks
+// what that migration adds: the check does not ask for it, and does not make up for it.
 func marked(ctx context.Context, q *workdb.Queries) error {
+	// The ledger is read before the catalogue: a removing migration applied in between only adds what the check then finds, which it
+	// accepts, where one read after it could ask for what the catalogue read before did not have.
+	recorded, err := q.KernelMigrations(ctx)
+	if err != nil {
+		return fmt.Errorf("work: read the ledger of migrations: %w", err)
+	}
+	schema, err := tenancy.KernelSchemaOf(recorded)
+	if err != nil {
+		return err
+	}
 	bad, err := wallState(ctx, q)
 	if err != nil {
 		return err
 	}
-	more, err := unitFunctions(ctx, q)
+	more, err := unitFunctions(ctx, q, schema)
 	if err != nil {
 		return err
 	}
 	bad = append(bad, more...)
-	more, err = foreignState(ctx, q)
+	more, err = foreignState(ctx, q, schema)
 	if err != nil {
 		return err
 	}
@@ -144,10 +160,11 @@ func wallTriggersHeld(table, root string, leaf bool, have []string) (bool, []str
 }
 
 // unitFunctions lists the functions of the mark and of the check that are not, in every part the start-up check reads, the ones
-// the kernel's migration made: three trigger functions in plpgsql that take no argument, run as the caller by the owner of the kernel's schema, with the search path fixed to
-// the server's own schema, with the body the migration wrote.
-func unitFunctions(ctx context.Context, q *workdb.Queries) ([]string, error) {
-	bodies, err := tenancy.UnitFunctions()
+// the kernel's migrations made: three trigger functions in plpgsql that take no argument, run as the caller by the owner of the kernel's schema, with the search path fixed to
+// the server's own schema, with the body the last migration the database has applied wrote. A function that only a migration not
+// applied yet writes (a removing one, held until after a rollout) may be missing; when it is there it is held to its body.
+func unitFunctions(ctx context.Context, q *workdb.Queries, schema tenancy.KernelSchema) ([]string, error) {
+	bodies, err := schema.UnitFunctions()
 	if err != nil {
 		return nil, err
 	}
@@ -156,26 +173,48 @@ func unitFunctions(ctx context.Context, q *workdb.Queries) ([]string, error) {
 		return nil, fmt.Errorf("work: read the functions of the check at commit: %w", err)
 	}
 	var bad []string
-	if len(functions) != len(bodies) {
-		bad = append(bad, "the functions of the check at commit")
-	}
+	odd, seen := false, map[string]bool{}
 	for _, f := range functions {
-		if f.Body != bodies[f.Name] || f.Language != "plpgsql" || f.Arguments != 0 || f.Result != "trigger" ||
-			f.Config != "{search_path=pg_catalog}" || f.Definer || !f.Owned {
+		want, known := bodies[f.Name]
+		odd = odd || !known || seen[f.Name]
+		seen[f.Name] = true
+		if !isTheKernels(f, want) {
 			bad = append(bad, "kernel."+f.Name)
 		}
+	}
+	if odd || lacksAny(bodies, seen) {
+		bad = append(bad, "the functions of the check at commit")
 	}
 	return bad, nil
 }
 
-// foreignState lists the triggers that are not the kernel's own and those it lacks, and says whether any trigger is turned off.
-func foreignState(ctx context.Context, q *workdb.Queries) ([]string, error) {
+// isTheKernels says whether a function of the database is the one the kernel's migration made: the form, the owner and the body.
+func isTheKernels(f workdb.UnitFunctionsRow, want tenancy.UnitFunction) bool {
+	return f.Body == want.Body && f.Language == "plpgsql" && f.Arguments == 0 && f.Result == "trigger" &&
+		f.Config == "{search_path=pg_catalog}" && !f.Definer && f.Owned
+}
+
+// lacksAny says whether a function the applied migrations made is not among those seen.
+func lacksAny(bodies map[string]tenancy.UnitFunction, seen map[string]bool) bool {
+	for name, want := range bodies {
+		if !seen[name] && !want.Optional {
+			return true
+		}
+	}
+	return false
+}
+
+// foreignState lists the triggers that are not the kernel's own and those it lacks, and says whether any trigger is turned off. The
+// kernel's own are those of the migrations the database has applied (tenancy.KernelSchema.Triggers): a trigger that only a
+// migration not applied yet adds (a removing one, held until after a rollout) may be missing, and when it is there it is held to its
+// definition, as every other.
+func foreignState(ctx context.Context, q *workdb.Queries, schema tenancy.KernelSchema) ([]string, error) {
 	others, err := q.OtherTriggers(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("work: read the triggers: %w", err)
 	}
 	var bad []string
-	if !slices.Equal(others, tenancy.KernelTriggers()) {
+	if !slices.Equal(others, schema.Triggers(others)) {
 		bad = append(bad, "the triggers outside the wall")
 	}
 	off, err := q.OffTriggers(ctx)

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -219,13 +220,47 @@ func OwnerURL(t testing.TB, appURL string) string {
 func cloneURL(t testing.TB, login string, sources []data.Source, empty bool) string {
 	t.Helper()
 	admin := NeedPostgres(t)
-	ctx := t.Context()
-	tmpl, err := ensureTemplate(ctx, admin, sources, empty)
+	tmpl, err := ensureTemplate(t.Context(), admin, sources, empty)
 	if err != nil {
 		t.Fatalf("template database: %v", err)
 	}
+	return cloneTemplate(t, admin, tmpl, login)
+}
+
+// DatabaseURLBefore is DatabaseURL for a database in the middle of a rollout: migrated with every migration of the build except
+// the removing migration of source numbered version and those that follow it in that source, which the run before the rollout
+// holds back (data.MigrateConfig.HoldRemoving) and the run after it applies. It fails the test when that migration is not a
+// removing one of this build.
+func DatabaseURLBefore(t testing.TB, source string, version int32, sources ...data.Source) string {
+	t.Helper()
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
+	if err != nil {
+		t.Fatalf("load the migrations: %v", err)
+	}
+	held := false
+	files = slices.DeleteFunc(files, func(m data.Migration) bool {
+		if m.Source == source && m.Version == version && m.Removing() {
+			held = true
+		}
+		return held && m.Source == source && m.Version >= version
+	})
+	if !held {
+		t.Fatalf("%s/%04d is not a removing migration of this build", source, version)
+	}
+	admin := NeedPostgres(t)
+	tmpl, err := ensureFilesTemplate(t.Context(), admin, files, false)
+	if err != nil {
+		t.Fatalf("template database: %v", err)
+	}
+	return cloneTemplate(t, admin, tmpl, AppLogin)
+}
+
+// cloneTemplate clones the template into a new database that is dropped when the test ends, and returns its address for the login.
+func cloneTemplate(t testing.TB, admin, tmpl, login string) string {
+	t.Helper()
+	ctx := t.Context()
 	var name string
-	err = serialised(ctx, admin, func(c *pgx.Conn) error {
+	err := serialised(ctx, admin, func(c *pgx.Conn) error {
 		seconds, qerr := serverTime(ctx, c)
 		if qerr != nil {
 			return qerr
@@ -361,6 +396,11 @@ func ensureTemplate(ctx context.Context, admin string, sources []data.Source, em
 			return "", err
 		}
 	}
+	return ensureFilesTemplate(ctx, admin, files, empty)
+}
+
+// ensureFilesTemplate is ensureTemplate for migrations already loaded, which may be a part of a build's (DatabaseURLBefore).
+func ensureFilesTemplate(ctx context.Context, admin string, files []data.Migration, empty bool) (string, error) {
 	name, err := templateName(files)
 	if err != nil {
 		return "", err
@@ -379,7 +419,7 @@ func ensureTemplate(ctx context.Context, admin string, sources []data.Source, em
 		if serr := sweep(ctx, c, name); serr != nil {
 			return serr
 		}
-		return buildTemplate(ctx, c, admin, name, sources, empty)
+		return buildTemplate(ctx, c, admin, name, files, empty)
 	})
 	if err != nil {
 		return "", err
@@ -433,7 +473,7 @@ func renderBoth() (string, error) {
 // buildTemplate makes the template under a temporary name, so a binary that dies half way leaves nothing another
 // binary mistakes for a finished one, then renames it. The migrations run through the data layer's own runner, as the
 // owner login.
-func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, sources []data.Source, empty bool) error {
+func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, files []data.Migration, empty bool) error {
 	building := name + "_building"
 	if _, err := c.Exec(ctx, rolesSQL, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return fmt.Errorf("make the logins: %w", err)
@@ -455,7 +495,7 @@ func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, sources
 		return fmt.Errorf("setup script: %w", err)
 	}
 	if !empty {
-		if _, err := data.Migrate(ctx, data.MigrateConfig{URL: loginURL(admin, OwnerLogin, building), Logins: Logins(), Clock: clock.NewFake(time.Unix(0, 0))}, sources...); err != nil {
+		if _, err := data.ApplyFiles(ctx, data.MigrateConfig{URL: loginURL(admin, OwnerLogin, building), Logins: Logins(), Clock: clock.NewFake(time.Unix(0, 0))}, files); err != nil {
 			return err
 		}
 	}

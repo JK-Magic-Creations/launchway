@@ -28,8 +28,24 @@ func TestTheDefinitionsOfTheWallAreTheDataLayers(t *testing.T) {
 	if tenancy.RecordMark != data.RecordMark {
 		t.Errorf("the record mark: %q, the data layer's %q", tenancy.RecordMark, data.RecordMark)
 	}
-	got, err := tenancy.UnitFunctions()
-	want, werr := data.UnitFunctions()
+	files, lerr := data.Load(data.KernelSource())
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	var all []int32
+	for _, m := range files {
+		all = append(all, m.Version)
+	}
+	schema, err := tenancy.KernelSchemaOf(all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataSchema, err := data.KernelSchemaOf(all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := schema.UnitFunctions()
+	want, werr := dataSchema.UnitFunctions()
 	if err != nil || werr != nil || len(got) != 3 || !maps.Equal(got, want) {
 		t.Errorf("the functions of the check: %v (%v), the data layer's %v (%v)", got, err, want, werr)
 	}
