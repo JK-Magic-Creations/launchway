@@ -101,7 +101,8 @@ func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Findi
 	case "fixture":
 		functions = append(functions, fixtureFunctions()...)
 	}
-	for _, raw := range tree.Stmts {
+	names := regexp.MustCompile(`(?m)^-- name: (\w+)`).FindAllStringSubmatch(body, -1)
+	for i, raw := range tree.Stmts {
 		switch raw.Stmt.Node.(type) {
 		case *pg.Node_SelectStmt, *pg.Node_InsertStmt, *pg.Node_UpdateStmt, *pg.Node_DeleteStmt:
 		default:
@@ -112,7 +113,11 @@ func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Findi
 			out = append(out, Finding{Rule: p.rule, Where: where, Message: p.text})
 		}
 		out = append(out, queryClauseProblems(where, dir, raw.Stmt, kind)...)
-		out = append(out, soleWriterProblems(where, dir, raw.Stmt)...)
+		name := ""
+		if len(names) == len(tree.Stmts) {
+			name = names[i][1]
+		}
+		out = append(out, soleWriterProblems(where, dir, name, raw.Stmt)...)
 		out = append(out, sealedQueryProblems(where, raw.Stmt, model)...)
 		out = append(out, flowProblems(where, raw.Stmt, model)...)
 		use.merge(protectedUse(raw.Stmt, model))
@@ -301,27 +306,41 @@ func tableProblems(where string, stmt *pg.Node, d QueryDir) []Finding {
 	return out
 }
 
-// soleWriters are the tables of the kernel that one directory of queries alone writes, each with that directory: the values the
-// operator gives an Organization for the settings of a module are written only by the tenancy part's queries, which its
-// operator's acts run with the entry of the installation's trail in the same transaction. The database refuses an unrecorded
-// change of the table only in a transaction marked as housekeeping; on the other doors this rule, with the test that the
-// statements are run only by those acts, is what holds it. Another writer would be a change of the table that no act records.
-func soleWriters() map[string]string {
-	return map[string]string{"kernel.module_settings": "kernel/tenancy/queries"}
+// soleWriters are the tables of the kernel that one directory of queries alone writes, each with that directory and the queries
+// of it that may write it: the values the operator gives an Organization for the settings of a module are written only by the
+// tenancy part's two acts, SetModuleSetting and ClearModuleSetting, which run with the entry of the installation's trail in the
+// same transaction. The database refuses an unrecorded change of the table only in a transaction marked as housekeeping; on the
+// other doors this rule, with the test that the statements are run only by those acts (kernel/tenancy/internal/core,
+// TestOnlyTheOperatorsActsRunTheStatementsThatWriteSettings), is what holds it. The queries are named here, not found: a third
+// query of the directory that writes the table is another writer no act records, and fails this rule until the owner adds it.
+func soleWriters() map[string]soleWriter {
+	return map[string]soleWriter{"kernel.module_settings": {dir: "kernel/tenancy/queries", queries: []string{"SetModuleSetting", "ClearModuleSetting"}}}
 }
 
-// soleWriterProblems refuses an INSERT, UPDATE or DELETE of a table of soleWriters from any directory but its writer's. A
-// table named without its schema is taken as the kernel's, as the search path of the kernel's logins would take it. A change
-// inside a WITH clause is a change too.
-func soleWriterProblems(where, dir string, stmt *pg.Node) []Finding {
+// soleWriter is the directory of queries that writes a table, and the names of its queries that may.
+type soleWriter struct {
+	dir     string
+	queries []string
+}
+
+// soleWriterProblems refuses an INSERT, UPDATE, DELETE or MERGE of a table of soleWriters, anywhere in the statement (a WITH
+// clause too), from any directory but its writer's or from a query of its writer's that is not one of the named. A table named
+// without its schema is taken as the kernel's, as the search path of the kernel's logins would take it. name is the name of the
+// query, empty when the file's statements and names do not match (a finding of its own).
+func soleWriterProblems(where, dir, name string, stmt *pg.Node) []Finding {
 	var out []Finding
 	check := func(target *pg.RangeVar, op string) {
 		if target == nil || (target.Schemaname != "" && target.Schemaname != "kernel") {
 			return
 		}
-		name := "kernel." + target.Relname
-		if writer, ok := soleWriters()[name]; ok && dir != writer {
-			out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: fmt.Sprintf("%s may not be the subject of a %s here: only %s writes it, in the acts that record each change in the same transaction", name, op, writer)})
+		table := "kernel." + target.Relname
+		writer, ok := soleWriters()[table]
+		switch {
+		case !ok:
+		case dir != writer.dir:
+			out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: fmt.Sprintf("%s may not be the subject of a %s here: only %s writes it, in the acts that record each change in the same transaction", table, op, writer.dir)})
+		case name != "" && !slices.Contains(writer.queries, name):
+			out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: fmt.Sprintf("%s may not be the subject of a %s in %s: only the queries %s write it, in the acts that record each change in the same transaction", table, op, name, strings.Join(writer.queries, " and "))})
 		}
 	}
 	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
@@ -332,6 +351,8 @@ func soleWriterProblems(where, dir string, stmt *pg.Node) []Finding {
 			check(n.Relation, "update")
 		case *pg.DeleteStmt:
 			check(n.Relation, "delete")
+		case *pg.MergeStmt:
+			check(n.Relation, "merge")
 		}
 	})
 	return out

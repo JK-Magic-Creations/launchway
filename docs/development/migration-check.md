@@ -105,6 +105,12 @@ The classification adds its own rules to the same run: the declaration rules, th
 
 Directory kinds, from `quality/rules.json` `query_dirs`: `system` (catalog reads and the migration lock), `tenancy` (the system's plus `pg_advisory_xact_lock`, `hashtextextended`, `set_config`, `kernel.sweep_batch`, `kernel.bind_for_write`) and `fixture` (the test fixture's own list). An application directory gets none of those. A directory of the `idempotency` kind (the API part's keys) or the `directory` kind (the identity part's global tables) lists the tables it may use and the statements it may run on each (`tables`), and a `system` directory may list them too and is then held to the list (the blob part's does): a query that names another table, or does more to one, is refused.
 
+### The sole writer of a table, and what is outside it
+
+The check names one table that a single directory writes: `kernel.module_settings` (the value an operator gives one Organization for a setting of a module). Only two queries of `kernel/tenancy/queries`, `SetModuleSetting` and `ClearModuleSetting`, may insert into, update, delete from or merge into it, anywhere in a statement (a `WITH` clause included); a query of another directory, or a third query of that one, is refused under `query-relation`. The names are in the check itself (`soleWriters` in `tools/migcheck`), so a new writer fails the gate until the owner adds it. The two acts that run them record each change in the installation's trail in the same transaction, which a test holds (`TestASettingAndItsEntryCommitTogether`), and a second test holds that no other function of the tenancy part runs them (`TestOnlyTheOperatorsActsRunTheStatementsThatWriteSettings`).
+
+The rule reads the `.sql` files of the directories of queries. It does not see what is sent as raw text: the rule `statement-call` lets the code of `kernel/data` (the migration runner, the wall and the partitioned builds) and `internal/testlib` send hand-written statements, a trusted exception this rule does not change and does not cover. The deletion of an Organization's rows by `kernel.sweep_batch` (a function the tenancy part calls, which empties every walled table, this one among them) is outside the rule too. The database itself refuses an unrecorded change of the table only under the mark of housekeeping ([Modules, known limits](../architecture/modules/index.md#known-limits)).
+
 ## State machine
 
 None. The check reads files and a database and holds no state between runs.

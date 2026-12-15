@@ -82,7 +82,7 @@ func funcName(d *ast.FuncDecl) string {
 // The statements that change the values the operator gives Organizations for the settings of modules are run by the operator's
 // two acts and nowhere else in the kernel's code: each of them writes the entry of the installation's trail in the same
 // transaction (TestASettingAndItsEntryCommitTogether), and the migration check lets no other directory of queries write the
-// table (rule query-relation). The database refuses an unrecorded change only in a transaction marked as housekeeping; on the
+// table (rule query-relation), and names the two queries of the tenancy part that may (a third fails it, soleWriters in tools/migcheck). The database refuses an unrecorded change only in a transaction marked as housekeeping; on the
 // other doors these two checks are what hold that every change is recorded. Only the tenancy part can reach its generated
 // queries (the package is internal), so the whole kernel is the tenancy part's packages.
 func TestOnlyTheOperatorsActsRunTheStatementsThatWriteSettings(t *testing.T) {
