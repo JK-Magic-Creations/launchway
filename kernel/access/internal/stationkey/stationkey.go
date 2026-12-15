@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
@@ -210,17 +211,36 @@ func Verify(token string, key ed25519.PublicKey, audience string, now time.Time,
 	}
 	life, skew, n := int64(l.MaxLife/time.Second), int64(l.MaxSkew/time.Second), now.Unix()
 	switch {
-	case c.Expires <= c.IssuedAt || c.Expires-c.IssuedAt > life:
+	case c.Expires <= c.IssuedAt || lifetimeExceeds(c.IssuedAt, c.Expires, life):
 		return c, ErrLifetime
-	case c.IssuedAt > n+skew, c.Expires < n-skew:
+	case c.IssuedAt > n+skew, !now.Before(AcceptedUntil(c, l)):
 		return c, ErrSkew
 	}
 	return c, nil
 }
 
-// KeepUntil is how long a server must remember an assertion's id to refuse it a second time: until no clock within the skew could
-// accept it.
-func KeepUntil(c Claims, l Limits) time.Time { return time.Unix(c.Expires, 0).Add(l.MaxSkew) }
+// lifetimeExceeds says whether exp, which is above iat, is more than life seconds after it. The numbers are a Station's choice, so
+// the difference may not fit: that is a lifetime above any limit.
+func lifetimeExceeds(iat, exp, life int64) bool {
+	if iat < 0 && exp > math.MaxInt64+iat {
+		return true
+	}
+	return exp-iat > life
+}
+
+// AcceptedUntil is the instant from which an assertion is no longer accepted: the end of the second its expiry and the skew reach,
+// so a server accepts it while its clock reads before this, at any fraction of a second. It is the one cutoff of acceptance, which
+// Verify and KeepUntil share; it is meaningful for an assertion Verify has not refused for its lifetime.
+func AcceptedUntil(c Claims, l Limits) time.Time {
+	return time.Unix(c.Expires, 0).Add(l.MaxSkew + time.Second)
+}
+
+// KeepUntil is how long a server must remember an assertion's id to refuse it a second time: until no server could accept it, which
+// is AcceptedUntil on the clock of the server that accepted it and, on the clock of another server that removes the memory, the
+// same instant and the inter-server skew budget more. The budget is MaxSkew: the servers of a cell are held to clocks that differ
+// by less than the skew a Station's clock may have, which is also what the Station's request is checked against. The memory of a
+// server and the record in the database both keep an assertion until this, and drop it when their own clock has passed it.
+func KeepUntil(c Claims, l Limits) time.Time { return AcceptedUntil(c, l).Add(l.MaxSkew) }
 
 // Random returns n random bytes, URL-safe base64 encoded.
 func Random(n int) (string, error) {

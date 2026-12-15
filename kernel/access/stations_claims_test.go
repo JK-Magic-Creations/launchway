@@ -498,3 +498,27 @@ func TestTheClaimsRememberedAreRemovedByTheNextClaimAndBySweep(t *testing.T) {
 		t.Errorf("%d claims were left (%v), want the last one", n, err)
 	}
 }
+
+// The record of a claim outlasts the claim's acceptance, so it is never dropped while a server whose clock is behind by up to the
+// skew between servers could still accept the assertion: at the instant a server with the latest clock removes records that ended,
+// the claim is still refused by the server whose clock is earliest; and it is removed after.
+func TestTheRecordOfAClaimOutlastsItsAcceptanceBySkewBetweenServers(t *testing.T) {
+	f := newAPIWorld(t, wall.Pool{})
+	org := f.scope.Organization().ID()
+	st := f.join(f.issue(f.owner, "acme", f.pool.ID, nil, 1).Code)
+	issued := f.w.clk.Now()
+	req := f.request(st, "GET", claimsPath+"?wait=0", nil)
+	expect(t, f.serve(req), 200, "the claim")
+	limits := access.DefaultStationLimits()
+	accepted := time.Unix(issued.Add(time.Minute).Unix(), 0).Add(limits.MaxSkew + time.Second) // the end of acceptance
+	kept := accepted.Add(limits.MaxSkew)
+	if n, err := f.s.svc.PurgeClaimsForTest(t.Context(), org, kept, 10); err != nil || n != 0 {
+		t.Fatalf("a server whose clock reads the end of the record removed %d (%v)", n, err)
+	}
+	if n, err := f.s.svc.PurgeClaimsForTest(t.Context(), org, accepted.Add(time.Second), 10); err != nil || n != 0 {
+		t.Fatalf("a server whose clock is just past the end of acceptance removed %d (%v)", n, err)
+	}
+	if n, err := f.s.svc.PurgeClaimsForTest(t.Context(), org, kept.Add(time.Millisecond), 10); err != nil || n != 1 {
+		t.Fatalf("a server past the end of the record removed %d (%v), want the claim's record", n, err)
+	}
+}

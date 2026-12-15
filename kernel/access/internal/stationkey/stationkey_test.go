@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -47,8 +48,11 @@ func TestAnAssertionIsAcceptedForItsKeyOperationAndTime(t *testing.T) {
 	if _, gotOrg, gotStation, perr := Peek(a); perr != nil || gotOrg != org || gotStation != station {
 		t.Fatalf("peek: %v %v %v", gotOrg, gotStation, perr)
 	}
-	if until := KeepUntil(c, limits); !until.Equal(time.Unix(c.Expires, 0).Add(limits.MaxSkew)) {
-		t.Fatalf("keep until %v", until)
+	if until := AcceptedUntil(c, limits); !until.Equal(time.Unix(c.Expires, 0).Add(limits.MaxSkew + time.Second)) {
+		t.Fatalf("accepted until %v", until)
+	}
+	if keep := KeepUntil(c, limits); !keep.Equal(AcceptedUntil(c, limits).Add(limits.MaxSkew)) {
+		t.Fatalf("keep until %v", keep)
 	}
 }
 
@@ -150,5 +154,60 @@ func TestTheDigestOfABodyIsOfItsExactBytesAndClaimsBindThem(t *testing.T) {
 	c := Claims{BodyDigest: BodyDigest([]byte("x")), IdempotencyKey: "k"}
 	if !c.BindsBody([]byte("x")) || c.BindsBody([]byte("y")) || !c.BindsKey("k") || c.BindsKey("") || c.BindsKey("j") {
 		t.Error("the claims do not bind exactly their body and key")
+	}
+}
+
+// One cutoff of acceptance: an assertion is accepted at any instant before AcceptedUntil, whatever the fraction of the second, and
+// refused from it. The record of an assertion outlasts it by the skew between servers, so it is never dropped while a server whose
+// clock is behind by up to that could still accept the assertion.
+func TestTheCutoffOfAcceptanceIsOneInstantAndTheRecordOutlastsIt(t *testing.T) {
+	pk, k := keyPair(t)
+	now := time.Unix(1_800_000_000, 0)
+	a, err := New(k, uuid.New(), uuid.New(), 1, "x", now, limits.MaxLife)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, _, err := Peek(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := AcceptedUntil(c, limits)
+	for name, at := range map[string]time.Time{
+		"the second the expiry and the skew reach": time.Unix(c.Expires, 0).Add(limits.MaxSkew),
+		"a fraction into that second":              time.Unix(c.Expires, 0).Add(limits.MaxSkew + 999*time.Millisecond),
+		"the last nanosecond before the cutoff":    end.Add(-time.Nanosecond),
+	} {
+		if _, verr := Verify(a, pk, "x", at, limits); verr != nil {
+			t.Errorf("%s: %v", name, verr)
+		}
+		if !KeepUntil(c, limits).After(at.Add(limits.MaxSkew - time.Nanosecond)) {
+			t.Errorf("%s: the record would be dropped by a server whose clock is ahead by the skew", name)
+		}
+	}
+	for name, at := range map[string]time.Time{"the cutoff": end, "after it": end.Add(time.Second)} {
+		if _, verr := Verify(a, pk, "x", at, limits); !errors.Is(verr, ErrSkew) {
+			t.Errorf("%s: %v", name, verr)
+		}
+	}
+}
+
+// A signed expiry and issue time chosen so that their difference overflows is refused for its lifetime, not accepted as a short one.
+func TestALifetimeThatOverflowsIsRefused(t *testing.T) {
+	pk, k := keyPair(t)
+	now := time.Unix(1_800_000_000, 0)
+	for name, c := range map[string]Claims{
+		"expiry at the largest, issue just before zero": {IssuedAt: -1, Expires: math.MaxInt64},
+		"issue at the smallest, expiry positive":        {IssuedAt: math.MinInt64, Expires: 1},
+		"both at the extremes":                          {IssuedAt: math.MinInt64, Expires: math.MaxInt64},
+	} {
+		c.Issuer, c.Subject, c.Organization, c.KeyVersion, c.Audience, c.ID = uuid.NewString(), "", uuid.NewString(), 1, "x", "id"
+		c.Subject = c.Issuer
+		a, err := Sign(k, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, verr := Verify(a, pk, "x", now, limits); !errors.Is(verr, ErrLifetime) {
+			t.Errorf("%s: %v", name, verr)
+		}
 	}
 }
