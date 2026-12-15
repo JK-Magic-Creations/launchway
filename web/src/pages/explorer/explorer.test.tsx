@@ -58,7 +58,14 @@ describe("the API explorer, its list", () => {
     expect(window.location.search).toBe("?q=create+organization");
     expect(screen.getByRole("link", { name: "Create an Organization" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Tell whether the server is running" })).toBeNull();
-    expect(screen.getByText(/^1 of \d+ operations$/)).toBeTruthy();
+    // Every word is looked for in the operation's id, summary, method, address and part, so a Git operation (its id has "create",
+    // its address "organization") is found as well: the count is that of the operations holding both words.
+    const found = readReference(served()).operations.filter((op) => {
+      const text = `${op.id} ${op.summary} ${op.method} ${op.path} ${op.part}`.toLowerCase();
+      return text.includes("create") && text.includes("organization");
+    });
+    expect(found.map((op) => op.id)).toContain("createOrganization");
+    expect(screen.getByText(new RegExp(`^${found.length} of \\d+ operations$`))).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Find an operation"), { target: { value: "no such thing at all" } });
     expect(screen.getByRole("heading", { level: 2, name: "No operation matches" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Find an operation"), { target: { value: "" } });
