@@ -116,6 +116,29 @@ func (r failingRecorder) RecordCell(ctx context.Context, tx data.DBTX, e CellEnt
 	return errRecorderBroke
 }
 
+// valueSeenBy is a check for failingRecorder: through the transaction it is handed, the value of notes.max of the Organization is the
+// one wanted (or there is none), and its other value, notes.keep, is there: seeing it proves the transaction is bound to the
+// Organization, as it must be to see the table behind the wall at all.
+func valueSeenBy(o Organization, want string, wantOK bool) func(ctx context.Context, tx data.DBTX) error {
+	return func(ctx context.Context, tx data.DBTX) error {
+		kept, ok, err := ModuleSetting(ctx, tx, OrgScope(o), "notes", "keep")
+		if err != nil {
+			return err
+		}
+		if !ok || kept != "1" {
+			return fmt.Errorf("the transaction does not see the Organization's other value: %q, %v", kept, ok)
+		}
+		got, ok, err := ModuleSetting(ctx, tx, OrgScope(o), "notes", "max")
+		if err != nil {
+			return err
+		}
+		if got != want || ok != wantOK {
+			return fmt.Errorf("the value is %q, %v; want %q, %v", got, ok, want, wantOK)
+		}
+		return nil
+	}
+}
+
 // A setting and its entry commit together: when the entry fails after the value was written (or removed) in the same
 // transaction, the act fails and leaves neither the change nor an entry. Each case sees the change in the transaction the entry is
 // recorded in, has the entry recorded there, then fails, and what is read from a fresh transaction is as it was before the act.
@@ -125,30 +148,14 @@ func TestASettingAndItsEntryCommitTogether(t *testing.T) {
 	if err := w.cell.SetModuleSetting(t.Context(), w.a, "notes", "max", "5"); err != nil {
 		t.Fatal(err)
 	}
-	// Each Organization has another value that no case touches: seeing it proves the check reads in a transaction bound to the
-	// Organization, as it must be to see the table behind the wall at all.
+	// Each Organization has another value that no case touches (see valueSeenBy).
 	for _, o := range []Organization{w.a, w.b} {
 		if err := w.cell.SetModuleSetting(t.Context(), o, "notes", "keep", "1"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	was := w.cell.recorder
-	// seen is the value read through the transaction handed to the recorder: what the act had written by then.
-	seen := func(o Organization, want string, wantOK bool) func(ctx context.Context, tx data.DBTX) error {
-		return func(ctx context.Context, tx data.DBTX) error {
-			if kept, ok, err := ModuleSetting(ctx, tx, OrgScope(o), "notes", "keep"); err != nil || !ok || kept != "1" {
-				return fmt.Errorf("the transaction does not see the Organization's other value: %q, %v, %v", kept, ok, err)
-			}
-			got, ok, err := ModuleSetting(ctx, tx, OrgScope(o), "notes", "max")
-			if err != nil {
-				return err
-			}
-			if got != want || ok != wantOK {
-				return fmt.Errorf("the value is %q, %v; want %q, %v", got, ok, want, wantOK)
-			}
-			return nil
-		}
-	}
+	seen := valueSeenBy
 	cases := []struct {
 		name  string
 		org   Organization
@@ -192,19 +199,10 @@ func TestAnOrganizationBeingDeletedIsGivenNoSetting(t *testing.T) {
 	}
 }
 
-// declaresNothing is the rule of a build that has dropped the settings of notes.
-type declaresNothing struct{}
-
-func (declaresNothing) CheckSetting(string, string, string) (string, error) {
-	return "", errors.New("refused")
-}
-
-func (declaresNothing) Declares(string, string) bool { return false }
-
-// A value stored for a setting the build no longer declares is listed, and the operator clears it: the clear is recorded, and
-// the list is empty again. Values the build declares, those of an Organization that is being deleted and a clear of a setting
-// with no value are not listed or recorded.
-func TestAValueOfASettingTheBuildNoLongerDeclaresIsListedAndCleared(t *testing.T) {
+// storedAndDropped is a world whose Organizations hold a value of notes.max, written when the build declared it, and whose cell's
+// rule has since dropped every setting.
+func storedAndDropped(t *testing.T) *world {
+	t.Helper()
 	w := newWorld(t)
 	w.cell.settings = rule{}
 	for _, o := range []Organization{w.a, w.b} {
@@ -212,23 +210,37 @@ func TestAValueOfASettingTheBuildNoLongerDeclaresIsListedAndCleared(t *testing.T
 			t.Fatal(err)
 		}
 	}
+	return w
+}
+
+// A value stored for a setting the build declares is not left over, and one for a setting it no longer declares is listed, but
+// not for an Organization that is being deleted.
+func TestAValueOfASettingTheBuildNoLongerDeclaresIsListed(t *testing.T) {
+	w := storedAndDropped(t)
 	scan, err := w.cell.LeftoverSettings(t.Context())
 	if err != nil || len(scan.Found) != 0 || !scan.Complete {
 		t.Fatalf("the values of a declared setting are left over: %+v, %v", scan, err)
 	}
-	w.cell.settings = declaresNothing{}
+	w.cell.settings = anyRule{}
 	if _, err = w.cell.BeginDeletion(t.Context(), w.b.ID()); err != nil {
 		t.Fatal(err)
 	}
 	want := []LeftoverSetting{{Org: w.a.ID(), Module: "notes", Name: "max"}}
 	if scan, err = w.cell.LeftoverSettings(t.Context()); err != nil || !slices.Equal(scan.Found, want) || !scan.Complete {
-		t.Fatalf("the left-over values: %+v, %v; want %v", scan, err, want)
+		t.Errorf("the left-over values: %+v, %v; want %v", scan, err, want)
 	}
+}
+
+// The operator clears such a value: the clear is recorded and the list is empty again; a clear of a setting with no value writes
+// nothing and records nothing.
+func TestAValueOfASettingTheBuildNoLongerDeclaresIsCleared(t *testing.T) {
+	w := storedAndDropped(t)
+	w.cell.settings = anyRule{}
 	before := len(eventsOf(t, w.cell))
-	if err = w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "max"); err != nil {
+	if err := w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "max"); err != nil {
 		t.Fatalf("a clear of a setting the build no longer declares: %v", err)
 	}
-	if err = w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "other"); err != nil {
+	if err := w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "other"); err != nil {
 		t.Fatalf("a clear of a setting with no value: %v", err)
 	}
 	if _, ok := settingOf(t, w.a, "notes", "max"); ok {
@@ -237,8 +249,9 @@ func TestAValueOfASettingTheBuildNoLongerDeclaresIsListedAndCleared(t *testing.T
 	if events := eventsOf(t, w.cell); len(events) != before+1 || events[before].Kind != reasonClearModuleSetting {
 		t.Errorf("the entries of the two clears: %+v", events[before:])
 	}
-	if scan, err = w.cell.LeftoverSettings(t.Context()); err != nil || len(scan.Found) != 0 || !scan.Complete {
-		t.Errorf("after the clear: %+v, %v", scan, err)
+	scan, err := w.cell.LeftoverSettings(t.Context())
+	if err != nil || !scan.Complete || !slices.Equal(scan.Found, []LeftoverSetting{{Org: w.b.ID(), Module: "notes", Name: "max"}}) {
+		t.Errorf("after the clear of one Organization's: %+v, %v", scan, err)
 	}
 }
 

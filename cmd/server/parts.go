@@ -243,7 +243,11 @@ func settingsLine(ctx context.Context, cell *admin.Cell, budget time.Duration) s
 	n, named, err := leftoverSettings(ctx, cell, budget)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("settings: scan incomplete (%v), %d values left over from settings this build does not declare found so far: %s", err, n, named)
+		why := "the database could not be read"
+		if errors.Is(err, context.DeadlineExceeded) {
+			why = "its time ran out"
+		}
+		return fmt.Sprintf("settings: scan incomplete (%s), %d values left over from settings this build does not declare found so far: %s", why, n, named)
 	case n == 0:
 		return "settings: no value left over from a setting this build does not declare"
 	default:
