@@ -284,6 +284,10 @@
           "title": "Git hosting"
         },
         {
+          "slug": "architecture/git/transport",
+          "title": "Git server transport"
+        },
+        {
           "slug": "architecture/git/review",
           "title": "Pull requests and review"
         },
