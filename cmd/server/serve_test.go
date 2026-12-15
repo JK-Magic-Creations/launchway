@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -336,6 +338,45 @@ func TestTheRealServerRefusesAGitOperationToARoleWithoutItsPermission(t *testing
 	}
 	if status := archive(maintainer); status != 200 {
 		t.Errorf("a change by a maintainer: %d", status)
+	}
+	// A refusal tells nothing: its answer, but for the id of the request, is the answer for an Organization that does not exist, and
+	// a refused caller is told the same about a repository that exists and one that does not.
+	problem := func(method, path, who, body string, headers ...string) string {
+		t.Helper()
+		status, text, _ := r.call(method, path, who, body, headers...)
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(text), &fields); err != nil {
+			t.Fatalf("%s %s: %d %s: %v", method, path, status, text, err)
+		}
+		delete(fields, "request_id")
+		out, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strconv.Itoa(status) + " " + string(out)
+	}
+	const missing = "/v1/organizations/nonesuch/git/repositories"
+	for _, c := range []struct {
+		what, method, path, body string
+		headers                  []string
+		denied, missingOrg       string // who is refused, and who asks of the Organization that does not exist
+	}{
+		{"a read of the repositories", "GET", repos, "", nil, outsider, outsider},
+		{"a read of a repository", "GET", repos + "/payments", "", nil, outsider, maintainer},
+		{"a creation", "POST", repos, newRepo("refused"), []string{"Idempotency-Key", "key-refused-answer"}, viewer, maintainer},
+		{"a change", "PATCH", repos + "/payments", `{"archived":true}`, []string{"If-Match", "*"}, developer, maintainer},
+	} {
+		inMissing := strings.Replace(c.path, "/v1/organizations/acme/git/repositories", missing, 1)
+		want := problem(c.method, inMissing, c.missingOrg, c.body, c.headers...)
+		if got := problem(c.method, c.path, c.denied, c.body, c.headers...); got != want || !strings.HasPrefix(got, "404 ") {
+			t.Errorf("%s by a caller without the permission: %s\nthe same for an Organization that does not exist: %s", c.what, got, want)
+		}
+		if c.path != repos {
+			other := strings.Replace(c.path, "/payments", "/nosuch", 1)
+			if got := problem(c.method, other, c.denied, c.body, c.headers...); got != want {
+				t.Errorf("%s of a repository that does not exist, by a caller without the permission: %s\nthe same for an Organization that does not exist: %s", c.what, got, want)
+			}
+		}
 	}
 	// Each operation declared the permission of its contract.
 	for _, want := range []string{"gitListRepositories git.read", "gitCreateRepository git.create", "gitUpdateRepository git.admin"} {
