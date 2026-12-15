@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -31,7 +32,8 @@ import (
 // compose is the job.
 //
 // Runs of it for the same object at once end in one object: a run that finds the object made by another is done, and one that met
-// another run on its way is ErrBusy (the job comes again, and finds it made).
+// another run on its way is ErrBusy (the job comes again, and finds it made). Meeting another run is also this: the store says the
+// upload is not there (another run completed it, and has not committed the object yet) while the store holds the whole object.
 func (s *Service) compose(ctx context.Context, scope tenancy.Scope, id uuid.UUID) error {
 	err := s.composeOnce(ctx, scope, id)
 	if err == nil || errors.Is(err, ErrIntegrity) || errors.Is(err, ErrSealMode) {
@@ -45,8 +47,42 @@ func (s *Service) compose(ctx context.Context, scope tenancy.Scope, id uuid.UUID
 		return nil // another run made it
 	case tenancy.IsDuplicate(err) || errors.Is(err, ErrSessionClosed):
 		return fmt.Errorf("%w: another run is making the object: %w", ErrBusy, err)
+	case errors.Is(err, store.ErrNotFound):
+		completed, cerr := s.completedAtStore(ctx, scope, id)
+		if cerr != nil {
+			return errors.Join(err, cerr)
+		}
+		if completed {
+			return fmt.Errorf("%w: another run completed the upload: %w", ErrBusy, err)
+		}
 	}
 	return err
+}
+
+// completedAtStore says whether the store holds the whole object of the session of a growing object being made: its upload is gone
+// because a run completed it, and that run has not committed the object yet. An upload that is gone without the object is lost, and
+// is not said to be completed.
+func (s *Service) completedAtStore(ctx context.Context, scope tenancy.Scope, id uuid.UUID) (bool, error) {
+	row, err := s.sessionRowOf(ctx, scope, id)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	spec, ok := s.cfg.Stores.get(row.Store)
+	if !ok {
+		return false, nil
+	}
+	_, lay, err := s.sessionOf(row)
+	if err != nil {
+		return false, err
+	}
+	size, err := storeCall(ctx, s.cfg.StoreTimeout, func(ctx context.Context) (int64, error) { return spec.Store.Stat(ctx, row.StoreKey) })
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && size == lay.stored(), err
 }
 
 // growingStateOf is the state of a growing object; "" when its row is gone.

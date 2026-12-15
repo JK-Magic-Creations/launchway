@@ -3,8 +3,10 @@ package blob_test
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,6 +153,86 @@ func TestRunsOfTheMakingOfOneObjectAtOnceEachEndCleanly(t *testing.T) {
 			t.Errorf("the run after them: %v, want done", err)
 		}
 		sameContent(t, gr, "after runs at once")
+	}
+}
+
+// stagedMaking is a store that holds two calls of the making of one object at the points the test names: the first part sent (a run
+// that read what the store holds before another sent it), and the completion of the upload once it has happened at the store (a run
+// that completed the upload and has not yet committed the object).
+type stagedMaking struct {
+	store.Store
+	armed      atomic.Bool
+	sent       atomic.Bool
+	once       sync.Once
+	sending    chan struct{}
+	send       chan struct{}
+	completed  chan struct{}
+	commitGate chan struct{}
+}
+
+func (m *stagedMaking) UploadPart(ctx context.Context, key, id string, n int, body io.Reader, size int64, sum string) (string, error) {
+	if m.armed.Load() && !m.sent.Swap(true) {
+		close(m.sending)
+		<-m.send
+	}
+	return m.Store.UploadPart(ctx, key, id, n, body, size, sum)
+}
+
+func (m *stagedMaking) CompleteUpload(ctx context.Context, key, id string, parts []store.Part) error {
+	err := m.Store.CompleteUpload(ctx, key, id, parts)
+	if m.armed.Load() && err == nil {
+		m.once.Do(func() { close(m.completed) })
+		<-m.commitGate
+	}
+	return err
+}
+
+// A run that sends a part to an upload which another run has completed at the store, and not yet committed, is ErrBusy: it met the
+// other run on its way, and its job comes again to find the object made. It is not the store's not-found of the part, which would
+// say the upload was lost.
+func TestARunThatSendsAPartToAnUploadAnotherRunCompletedIsBusyAndNotLost(t *testing.T) {
+	staged := &stagedMaking{sending: make(chan struct{}), send: make(chan struct{}), completed: make(chan struct{}), commitGate: make(chan struct{})}
+	w := buildWorld(t, worldOptions{WrapFS: func(s store.Store) store.Store { staged.Store = s; return staged }})
+	w.PlaceAll(w.A, FSStore)
+	gr := grown(w)
+	staged.armed.Store(true)
+	var lateErr, firstErr error
+	var runs sync.WaitGroup
+	lateEnded := make(chan struct{})
+	runs.Go(func() {
+		defer close(lateEnded)
+		lateErr = w.RunErr(w.A, blob.JobCompose, gr.g.ID)
+	})
+	<-staged.sending
+	runs.Go(func() { firstErr = w.RunErr(w.A, blob.JobCompose, gr.g.ID) })
+	<-staged.completed
+	close(staged.send)
+	// The late run ends while the other holds the commit back: it does not wait for it.
+	<-lateEnded
+	close(staged.commitGate)
+	runs.Wait()
+	if lateErr != nil && !errors.Is(lateErr, blob.ErrBusy) {
+		t.Errorf("a run that sent a part after the upload was completed: %v, want done or ErrBusy", lateErr)
+	}
+	if firstErr != nil {
+		t.Errorf("the run that completed the upload: %v, want done", firstErr)
+	}
+	if err := w.RunErr(w.A, blob.JobCompose, gr.g.ID); err != nil {
+		t.Errorf("the run after them: %v, want done", err)
+	}
+	sameContent(t, gr, "after the runs")
+}
+
+// A part sent to an upload the store lost, with no object made at the store, is the store's not-found: no other run is making the
+// object, so ErrBusy would send the job round again for ever.
+func TestAnUploadTheStoreLostIsNotSaidToBeAnotherRunsWork(t *testing.T) {
+	w := composeWorld(t, nil)
+	gr := grown(w)
+	w.Faulty.Err = store.ErrNotFound
+	w.Faulty.FailAt("UploadPart", 2)
+	err := w.RunErr(w.A, blob.JobCompose, gr.g.ID)
+	if !errors.Is(err, store.ErrNotFound) || errors.Is(err, blob.ErrBusy) {
+		t.Errorf("the making of an object whose upload the store lost: %v, want the store's not-found and not ErrBusy", err)
 	}
 }
 
