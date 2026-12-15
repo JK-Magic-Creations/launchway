@@ -45,6 +45,7 @@
     "pgconn",
     "pgtype",
     "pgxpool",
+    "pipedef",
     "Podman",
     "PostgreSQL",
     "rescan",
