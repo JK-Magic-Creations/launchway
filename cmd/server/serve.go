@@ -110,6 +110,11 @@ type wiring struct {
 	leftoverBudget time.Duration
 	// pacer, when set, replaces the real rhythm of the reading of the trails' indexes.
 	pacer wait.Pacer
+	// hooksOf, when set, gives the authenticator and the authorizer from the identity part the server made, which a test composes
+	// with its own: it replaces authenticator and authorizer.
+	hooksOf func(*access.Service) (api.Authenticator, api.Authorizer)
+	// composed, when set, is given the parts the server made, once they are made (a test's way to queue station items).
+	composed func(*parts)
 }
 
 func (w wiring) leftoverBudgetOr() time.Duration {
@@ -167,6 +172,9 @@ func (w wiring) step(name string) {
 
 // hooks are the authenticator and the authorizer: the identity part's, unless the wiring gives others.
 func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
+	if w.hooksOf != nil {
+		return w.hooksOf(ids)
+	}
 	authn, authz := api.Authenticator(ids), api.Authorizer(ids)
 	if w.authenticator != nil {
 		authn = w.authenticator
@@ -367,6 +375,9 @@ type parts struct {
 	started *module.Started
 	access  *access.Service
 	orgs    *orgs.Service
+	// stations is the queue of station items of this server, its waiting Stations and the notifier that tells the other servers of
+	// work queued.
+	stations stationParts
 }
 
 // ledger builds the registry of kinds and the ledger with the kinds of every part and module (refused when fewer than three months of it are left ahead,
@@ -450,22 +461,26 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err = checkStores(ctx, log, svc); err != nil {
 		return nil, err
 	}
-	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec)
+	sp, err := newStationParts(pool, clk, log, rec)
+	if err != nil {
+		return nil, err
+	}
+	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp)
 	if err != nil {
 		return nil, err
 	}
 	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, reg: reg, queue: queue, blob: svc, units: units, set: set,
-		started: started, access: ids, orgs: ops}, nil
+		started: started, access: ids, orgs: ops, stations: sp}, nil
 }
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
-func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder) (*access.Service, *orgs.Service, error) {
+func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts) (*access.Service, *orgs.Service, error) {
 	doc, err := servedContract(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions()})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, waiters: sp.waiters})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -597,6 +612,9 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
+	if w.composed != nil {
+		w.composed(p)
+	}
 	stop := &stopping{}
 	trailModule, watch, err := trailOf(base, log, p)
 	if err != nil {
@@ -643,6 +661,7 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 		return fmt.Errorf("start the job queue: %w", err)
 	}
 	stopIdentity := runIdentity(life, p.access)
+	stopStations := p.stations.run(life, w.pacerOr())
 	watching := spawn.Go(life, "trail-indexes", func(ctx context.Context) error {
 		return watch.Run(ctx, w.pacerOr(), func(before, after records.Searches, err error) { searchesSeen(ctx, log, before, after, err) })
 	})
@@ -662,7 +681,7 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 	endLife()
 	idCtx, idCancel := context.WithTimeout(base, identityGrace)
 	defer idCancel()
-	idErr := stopIdentity(idCtx)
+	idErr := errors.Join(stopIdentity(idCtx), stopStations(idCtx))
 	if werr := watching.Wait(idCtx); werr != nil && !errors.Is(werr, context.Canceled) {
 		idErr = errors.Join(idErr, werr)
 	}

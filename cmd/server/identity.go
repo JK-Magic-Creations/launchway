@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
@@ -44,13 +45,16 @@ type identityParts struct {
 	rec         access.Recorder
 	orgs        access.Organizations
 	permissions []contract.Permission
+	// queue and waiters are the queue of station items and where a claim waits; the host's commands serve no Station and give none.
+	queue   *stations.Queue
+	waiters *stations.Waiters
 }
 
 // identity is the identity part of the cell: the operators and the people, their passkeys and sessions, and the members.
 func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, pacer wait.Pacer, ip identityParts) (*access.Service, error) {
 	svc, err := access.New(access.Config{
 		Door: directory.New(cell), Keys: keys, Origin: a.origin, Cell: a.cell, Clock: clk, Pacer: pacer, Logger: log,
-		Recorder: ip.rec, Organizations: ip.orgs, Permissions: ip.permissions, NoticeKinds: orgs.NoticeKinds(),
+		Recorder: ip.rec, Organizations: ip.orgs, Permissions: ip.permissions, NoticeKinds: orgs.NoticeKinds(), Queue: ip.queue, Waiters: ip.waiters,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("the identity part (is -public-origin https://host?): %w", err)

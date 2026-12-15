@@ -1,0 +1,84 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+)
+
+// poolSignals is the database's channel between the servers of the cell (data.Pool.Signal and Listen) as the notifier of the
+// Stations' queue takes it.
+type poolSignals struct {
+	pool *data.Pool
+	log  *slog.Logger
+}
+
+func (p poolSignals) Signal(ctx context.Context, text string) error {
+	return p.pool.Signal(ctx, stations.NotifyChannel, text)
+}
+
+func (p poolSignals) Listen(ctx context.Context, heard func(text string), listening func()) error {
+	return p.pool.Listen(ctx, stations.NotifyChannel, data.Listening{
+		Heard: heard, Listening: listening,
+		Lost: func(err error) {
+			p.log.LogAttrs(ctx, slog.LevelWarn, "the listener of the Stations' work signals lost its connection; it listens again", slog.Any("error", err))
+		},
+	})
+}
+
+// stationParts are what a server of the cell has of the Stations: the queue of station items, the registry of Stations waiting on
+// this server for work, and the notifier between the servers.
+type stationParts struct {
+	queue    *stations.Queue
+	waiters  *stations.Waiters
+	notifier *stations.Notifier
+}
+
+// newStationParts makes them. An item queued on this server wakes the Stations waiting here once its transaction has committed
+// (the queue's after-commit wake), and is told to the other servers by the notifier.
+func newStationParts(pool *data.Pool, clk clock.Clock, log *slog.Logger, rec *records.Recorder) (stationParts, error) {
+	waiters := stations.NewWaiters(stations.WaitLimits{})
+	notifier, err := stations.NewNotifier(poolSignals{pool: pool, log: log}, waiters, stations.NotifyLimits{}, func(err error) {
+		log.Warn("a signal of work queued for Stations could not be sent; the waiting Stations find it at their next sweep", slog.Any("error", err))
+	})
+	if err != nil {
+		return stationParts{}, fmt.Errorf("the Stations' notifier: %w", err)
+	}
+	queue, err := stations.New(stations.Config{Clock: clk, Recorder: rec, Wake: func(org, pool uuid.UUID, labels []string) {
+		waiters.Wake(org, pool, labels)
+		notifier.Queued(org, pool, labels)
+	}})
+	if err != nil {
+		return stationParts{}, fmt.Errorf("the queue of station items: %w", err)
+	}
+	return stationParts{queue: queue, waiters: waiters, notifier: notifier}, nil
+}
+
+// run starts what the Stations' queue runs on every server: the notifier's hearing of the other servers' signals and its sending of
+// this server's, and the sweep of the waiters. They end with life; the function returned waits for them.
+func (sp stationParts) run(life context.Context, pacer wait.Pacer) func(context.Context) error {
+	tasks := []*spawn.Task{
+		spawn.Go(life, "stations-hear", sp.notifier.Hear),
+		spawn.Go(life, "stations-send", func(ctx context.Context) error { return sp.notifier.Send(ctx, pacer) }),
+		spawn.Go(life, "stations-sweep", func(ctx context.Context) error { return sp.waiters.Run(ctx, pacer) }),
+	}
+	return func(grace context.Context) error {
+		var err error
+		for _, t := range tasks {
+			if werr := t.Wait(grace); werr != nil && !errors.Is(werr, context.Canceled) {
+				err = errors.Join(err, werr)
+			}
+		}
+		return err
+	}
+}
