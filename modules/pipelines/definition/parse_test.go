@@ -467,8 +467,8 @@ func TestAPushTriggerListsWhatStartsIt(t *testing.T) {
 	}
 }
 
-// A key the format no longer has names the key that replaced it.
-func TestAKeyThatWasRenamedNamesTheNewOne(t *testing.T) {
+// A key the format does not have names the key to write.
+func TestAKeyOfAnotherFormNamesTheKeyToWrite(t *testing.T) {
 	cases := []struct{ name, src, old, current string }{
 		{"runner at the top", "pipeline: p\nrunner: { pool: a }\nsteps: { s: { image: " + okImage + ", run: x } }\n", "runner", "station"},
 		{"runner in a step", step("image: " + okImage + "\nrun: x\nrunner: a"), "runner", "station"},

@@ -177,9 +177,9 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | artifact | `when` | Choosing when files are kept (on success, on failure or always) is not supported yet |
 | artifact | `retain` | Choosing how long files are kept is not supported yet |
 
-## Keys that were renamed
+## Keys written another way
 
-A key the format no longer has is refused as `unknown_key`, and the problem suggests the key that replaced it. Source: `topForeign`, `stepForeign` and `smallForeign` in `modules/pipelines/definition/keys.go`.
+A key the format does not have is refused as `unknown_key`, and the problem suggests the key to write. Source: `topForeign`, `stepForeign` and `smallForeign` in `modules/pipelines/definition/keys.go`.
 
 | Key | Where | Write instead |
 |---|---|---|

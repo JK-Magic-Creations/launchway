@@ -17,7 +17,7 @@ The first slice of the parser is built in `modules/pipelines/definition`: the fi
 
 ## Problem and scope
 
-A person writes a pipeline as a YAML file in the repository. The file must be short for a one-step pipeline, complete for an enterprise delivery, readable by a reviewer, and checkable without running anything. This page lists every key the definition carries, grouped by purpose, with the keys of the original Launchway kept and the improvements the rebuild adds. The words `uses`, `with`, `on`, `needs` and `lane` keep their meaning.
+A person writes a pipeline as a YAML file in the repository. The file must be short for a one-step pipeline, complete for an enterprise delivery, readable by a reviewer, and checkable without running anything. This page lists every key the definition carries, grouped by purpose. The words `uses`, `with`, `on`, `needs` and `lane` keep their meaning.
 
 In scope: files and identity, top-level keys, steps, order and conditions, matrices, inputs and forms, variables and outputs, step kinds, resources and placement, validation and limits, expressions, and translation from other systems. Out of scope: how a Station runs a step ([Pipeline execution](execution.md)) and the library's own file ([Shared library](../library/index.md)).
 
@@ -99,9 +99,9 @@ flowchart LR
 | `uses`, `with` | The whole file is one use of a pipeline template (see [templates as contracts](../library/index.md#templates-as-contracts)). | |
 | `change`, `add` | Adapt the used template: `change` by template step name (`skip`, a mapping of that step's own keys, or `replace` with a whole step), `add` an ordinary step before or after a template step. | |
 
-The original key `runner` becomes `station`. What a template or a pipeline takes is called `inputs` (a template's `params` become `inputs`, `{param: x}` becomes `{input: x}`). The adaptation keys `skip`, `extend`, `replace`, `stages` and `resources` become `change` and `add`. The words `uses`, `with`, `on`, `needs`, `lane` and `supersede` keep their names and meaning, and no alias spellings exist.
+What a template or a pipeline takes is called `inputs`: `{input: x}` in a value and `LAUNCHWAY_INPUT_X` in a script. A template is adapted with `change` and `add`. The words `uses`, `with`, `on`, `needs`, `lane` and `supersede` keep their names and meaning, and no alias spellings exist.
 
-The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. A key the format no longer has (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key that replaced it. A file in `.launchway/pipelines/` that writes no `pipeline` takes its file name; the default file must write one, because it has no file name to take it from.
+The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. A key the format does not have (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key to write. A file in `.launchway/pipelines/` that writes no `pipeline` takes its file name; the default file must write one, because it has no file name to take it from.
 
 ### Steps
 
@@ -165,7 +165,7 @@ A step skipped by a path rule reports `not applicable` to a required check; it i
 | `serial` | Members one after another; a failure ends the line. | false |
 | `{each: key}` | The member's value in an image, a variable, a `with` value or a Station label. | |
 
-Improvement on the original: a list produced by an earlier step's typed output may drive a matrix, bounded by the same limits.
+A list produced by an earlier step's typed output may drive a matrix, bounded by the same limits.
 
 ### Inputs and forms
 
@@ -217,7 +217,7 @@ The parser of the first slice reports every problem in a file, not the first. A 
 
 ### Expressions
 
-CEL is the one language (PIPE-22), checked when saved and metered when run by [the expression language](../expressions.md). The surface of a step condition, `pipeline step condition`, is declared in `modules/pipelines/definition/condition.go`. It has one value, `flight`, a map of text with the keys `branch`, `commit`, `event`, `ref`, `short_commit` and `tag`; a key that does not apply is empty text. A condition is at most 1,024 bytes with a check cost of at most 100,000 steps, and is saved with the version of the language it was checked under. A misspelt key of `flight` is refused with the nearest key when the file is read, because a map of text cannot tell the language a key is missing. Each field that takes an expression declares a surface with the values it may read: the trigger and inputs for conditions, `me` and the form for inputs, the event body and headers for event sources, the finished Flight for result triggers, and the change for change-risk rules. The original's second language is retired; saved expressions of the original are translated to CEL on import.
+CEL is the one language (PIPE-22), checked when saved and metered when run by [the expression language](../expressions.md). The surface of a step condition, `pipeline step condition`, is declared in `modules/pipelines/definition/condition.go`. It has one value, `flight`, a map of text with the keys `branch`, `commit`, `event`, `ref`, `short_commit` and `tag`; a key that does not apply is empty text. A condition is at most 1,024 bytes with a check cost of at most 100,000 steps, and is saved with the version of the language it was checked under. A misspelt key of `flight` is refused with the nearest key when the file is read, because a map of text cannot tell the language a key is missing. Each field that takes an expression declares a surface with the values it may read: the trigger and inputs for conditions, `me` and the form for inputs, the event body and headers for event sources, the finished Flight for result triggers, and the change for change-risk rules. CEL is the only expression language.
 
 ### Import from other systems
 
@@ -256,7 +256,7 @@ The definition body is stored in `pipelines.definitions` by hash. The library ve
 
 ## Limits
 
-Each is a visible setting; the defaults are the original's. A built limit is a field of `Limits` in `modules/pipelines/definition/limits.go`, set from the Organization's settings by the module that calls the parser, and a refusal names it in `Problem.Limit`.
+Each is a visible setting; each has a default. A built limit is a field of `Limits` in `modules/pipelines/definition/limits.go`, set from the Organization's settings by the module that calls the parser, and a refusal names it in `Problem.Limit`.
 
 | Limit | Default | Setting | Status |
 |---|---|---|---|
