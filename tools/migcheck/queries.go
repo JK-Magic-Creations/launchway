@@ -112,6 +112,7 @@ func checkQueryFile(where, dir, body string, rules Rules, model *Model) ([]Findi
 			out = append(out, Finding{Rule: p.rule, Where: where, Message: p.text})
 		}
 		out = append(out, queryClauseProblems(where, dir, raw.Stmt, kind)...)
+		out = append(out, soleWriterProblems(where, dir, raw.Stmt)...)
 		out = append(out, sealedQueryProblems(where, raw.Stmt, model)...)
 		out = append(out, flowProblems(where, raw.Stmt, model)...)
 		use.merge(protectedUse(raw.Stmt, model))
@@ -295,6 +296,42 @@ func tableProblems(where string, stmt *pg.Node, d QueryDir) []Finding {
 			} else {
 				allowed(rel, "select")
 			}
+		}
+	})
+	return out
+}
+
+// soleWriters are the tables of the kernel that one directory of queries alone writes, each with that directory: the values the
+// operator gives an Organization for the settings of a module are written only by the tenancy part's queries, which its
+// operator's acts run with the entry of the installation's trail in the same transaction. The database refuses an unrecorded
+// change of the table only in a transaction marked as housekeeping; on the other doors this rule, with the test that the
+// statements are run only by those acts, is what holds it. Another writer would be a change of the table that no act records.
+func soleWriters() map[string]string {
+	return map[string]string{"kernel.module_settings": "kernel/tenancy/queries"}
+}
+
+// soleWriterProblems refuses an INSERT, UPDATE or DELETE of a table of soleWriters from any directory but its writer's. A
+// table named without its schema is taken as the kernel's, as the search path of the kernel's logins would take it. A change
+// inside a WITH clause is a change too.
+func soleWriterProblems(where, dir string, stmt *pg.Node) []Finding {
+	var out []Finding
+	check := func(target *pg.RangeVar, op string) {
+		if target == nil || (target.Schemaname != "" && target.Schemaname != "kernel") {
+			return
+		}
+		name := "kernel." + target.Relname
+		if writer, ok := soleWriters()[name]; ok && dir != writer {
+			out = append(out, Finding{Rule: RuleQueryRelation, Where: where, Message: fmt.Sprintf("%s may not be the subject of a %s here: only %s writes it, in the acts that record each change in the same transaction", name, op, writer)})
+		}
+	}
+	visit(stmt.ProtoReflect(), func(m protoreflect.ProtoMessage) {
+		switch n := m.(type) {
+		case *pg.InsertStmt:
+			check(n.Relation, "insert")
+		case *pg.UpdateStmt:
+			check(n.Relation, "update")
+		case *pg.DeleteStmt:
+			check(n.Relation, "delete")
 		}
 	})
 	return out

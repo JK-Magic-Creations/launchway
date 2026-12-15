@@ -98,7 +98,7 @@ The repository's rules list no global table outside the kernel's schema: every t
 | `query-kind` | A statement is `SELECT`, `INSERT`, `UPDATE` or `DELETE`; `SELECT INTO` is refused |
 | `query-call` | A query calls only the functions of its directory's kind; no query calls `set_config` on the mark of a unit's writes, `current_setting` of a `launchway.` setting is read only by the end check of units (the mark) and the policy, and `set_config` of a name given at run time only by the tenancy part |
 | `query-operator` | Operators come from the closed list |
-| `query-relation` | An application query does not read schema `kernel`, another module's schema, the catalog, `information_schema` or a `pg_*` relation, and a module's query names every table with its schema |
+| `query-relation` | An application query does not read schema `kernel`, another module's schema, the catalog, `information_schema` or a `pg_*` relation, and a module's query names every table with its schema; no directory but the tenancy part's writes `kernel.module_settings` |
 | `query-layout` | One root `sqlc.yaml`; output directories hold only `db.go`, `models.go` and `NAME.sql.go`; query and output directories are unique per entry |
 
 The classification adds its own rules to the same run: the declaration rules, the query rules `sealed-query`, `sealed-override` and `operational-flow`, and the catalog rule `class-catalogue`. They are in [The classification checks](../internals/classification/checks.md).

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
 // rule takes the values of one setting, notes.max, and keeps them as they are; it refuses "bad".
@@ -88,6 +90,51 @@ func TestAnOrganizationsSettingIsWrittenForItAloneAndRecorded(t *testing.T) {
 	}
 	if events = eventsOf(t, w.cell); len(events) != before+3 || events[before+2].Kind != reasonClearModuleSetting {
 		t.Errorf("a clear, and a clear that changed nothing: %+v", events[before+2:])
+	}
+}
+
+// failingRecorder fails every entry, after the change it records was written in the same transaction.
+type failingRecorder struct{ calls *int }
+
+const errRecorderBroke Err = "the recorder broke"
+
+func (r failingRecorder) RecordCell(context.Context, data.DBTX, CellEntry) error {
+	*r.calls++
+	return errRecorderBroke
+}
+
+// A setting and its entry commit together: when the entry fails after the value was written (or removed) in the same
+// transaction, the act fails and leaves neither the change nor an entry.
+func TestASettingAndItsEntryCommitTogether(t *testing.T) {
+	w := newWorld(t)
+	w.cell.settings = rule{}
+	if err := w.cell.SetModuleSetting(t.Context(), w.a, "notes", "max", "5"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(eventsOf(t, w.cell))
+	was, calls := w.cell.recorder, 0
+	w.cell.recorder = failingRecorder{calls: &calls}
+	if err := w.cell.SetModuleSetting(t.Context(), w.a, "notes", "max", "9"); !errors.Is(err, errRecorderBroke) {
+		t.Errorf("a change whose entry failed: %v", err)
+	}
+	if err := w.cell.SetModuleSetting(t.Context(), w.b, "notes", "max", "9"); !errors.Is(err, errRecorderBroke) {
+		t.Errorf("a first value whose entry failed: %v", err)
+	}
+	if err := w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "max"); !errors.Is(err, errRecorderBroke) {
+		t.Errorf("a clear whose entry failed: %v", err)
+	}
+	w.cell.recorder = was
+	if calls != 3 {
+		t.Fatalf("the entry was asked for %d times, not after each of the 3 writes", calls)
+	}
+	if got, ok := settingOf(t, w.a, "notes", "max"); got != "5" || !ok {
+		t.Errorf("after a failed change and a failed clear the value is %q, %v", got, ok)
+	}
+	if _, ok := settingOf(t, w.b, "notes", "max"); ok {
+		t.Error("a first value whose entry failed was kept")
+	}
+	if n := len(eventsOf(t, w.cell)); n != before {
+		t.Errorf("the failed acts left %d entries", n-before)
 	}
 }
 
