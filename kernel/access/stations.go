@@ -534,6 +534,14 @@ func (s *Service) verifiedStation(token string, row stationdb.GetStationRow, r *
 	return c, err == nil && queryOK && idemOK && c.BindsKey(idem) && row.RevokedAt == nil && c.KeyVersion == row.KeyVersion
 }
 
+// errAdmissionExpired rolls back an admission that came after the end of the assertion's acceptance.
+var errAdmissionExpired = errors.New("access: the assertion's acceptance ended before it was admitted")
+
+// expired says whether the assertion can no longer be accepted by this server's clock: the cutoff verification uses.
+func (s *Service) expired(c stationkey.Claims) bool {
+	return !s.clock.Now().Before(stationkey.AcceptedUntil(c, s.assertionLimits()))
+}
+
 // claimPurge is how many expired assertions of the Organization one admission removes before it remembers its own: as many as one
 // adds, and more, so what the claims leave never grows while Stations claim, whatever the sweep does.
 const claimPurge = 5
@@ -555,9 +563,20 @@ func (s *Service) takeClaimAssertion(ctx context.Context, org, station uuid.UUID
 		}
 		n, err := q.TakeClaimAssertion(ctx, stationdb.TakeClaimAssertionParams{OrgID: org, ID: claimAssertionID(station, c), ExpiresAt: stationkey.KeepUntil(c, s.assertionLimits())})
 		taken = n == 1
-		return err
+		if err != nil {
+			return err
+		}
+		// The assertion was verified before this transaction began, and another server may have removed its record (its clock passed
+		// the end of the record) since: a record that was not found is then no proof that the assertion was not admitted. The cutoff
+		// is asked of the clock again here, after the record was made and before the transaction commits, and a late admission rolls
+		// back, so the record is never made for an assertion that no server accepts any more.
+		if taken && s.expired(c) {
+			taken = false
+			return errAdmissionExpired
+		}
+		return nil
 	})
-	if isRefusal(gone(err)) {
+	if errors.Is(err, errAdmissionExpired) || isRefusal(gone(err)) {
 		return false, nil
 	}
 	return taken, err
@@ -605,11 +624,21 @@ func (s *Service) CheckStationBody(ctx context.Context, r *http.Request, who api
 	if err != nil || station != who.ID || org.String() != who.Organization || !c.BindsBody(body) {
 		return api.ErrUnauthenticated
 	}
+	if s.beforeAdmission != nil {
+		s.beforeAdmission("verified")
+	}
+	// The assertion was verified when the request was accepted, and time has passed: it is admitted only while it is still accepted.
+	if s.expired(c) {
+		return api.ErrUnauthenticated
+	}
 	// This server's memory costs nothing, so it is asked first: a request it has seen never reaches the database.
 	if !s.replays.take(station.String()+"/"+c.ID, stationkey.KeepUntil(c, s.assertionLimits()), s.clock.Now()) {
 		return api.ErrUnauthenticated
 	}
 	if sharedReplayGate(api.OperationID(ctx)) {
+		if s.beforeAdmission != nil {
+			s.beforeAdmission("recording")
+		}
 		taken, terr := s.takeClaimAssertion(ctx, org, station, c)
 		if terr != nil {
 			return terr

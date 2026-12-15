@@ -578,3 +578,52 @@ func TestAClaimWithABodyOrOfUnknownLengthIsRefusedAndSpendsNothing(t *testing.T)
 	}
 	expect(t, f.serve(f.signedWith(token, "GET", target, nil, "")), 200, "the same token with no body, which the refused ones did not spend")
 }
+
+// pastTheCutoff is what happens between the verification of a request and its admission, on a server whose clock is ahead: time
+// passes the end of the assertion's acceptance, and another server removes the assertion's record.
+func (f *apiWorld) pastTheCutoff(other *server, stage string) func(string) {
+	org := f.scope.Organization().ID()
+	return func(at string) {
+		if at != stage {
+			return
+		}
+		f.w.clk.Advance(10 * time.Minute)
+		if _, err := other.svc.PurgeClaimsForTest(f.t.Context(), org, f.w.clk.Now().Add(time.Hour), 100); err != nil {
+			f.t.Error(err)
+		}
+	}
+}
+
+// An assertion that was verified is not admitted after its acceptance ended, though another server removed its record meanwhile: the
+// record's absence is no proof it was not admitted. The cutoff is asked again after the record is made and before the transaction
+// commits, and a late admission rolls back, leaving no record; on a route that keeps no record it is refused before it is spent.
+func TestAnAssertionIsNotAdmittedAfterItsAcceptanceEndedAndItsRecordWasPurged(t *testing.T) {
+	f := newAPIWorld(t, wall.Pool{})
+	other := f.w.server()
+	st, item, fence := f.claimedForBinding()
+	lease, body := itemPath("acme", item, "lease"), map[string]int64{"fence": fence}
+	req := f.request(st, "PUT", lease, body)
+	token := tokenOf(req)
+	expect(t, f.serve(req), 200, "the renewal on the first server")
+	other.svc.BeforeAdmissionForTest(f.pastTheCutoff(other, "recording"))
+	expect(t, f.serveOn(other, f.signedWith(token, "PUT", lease, body, "")), 401, "the renewal sent to another server, whose clock passes the cutoff as it records it")
+	other.svc.BeforeAdmissionForTest(nil)
+	if n, err := other.svc.PurgeClaimsForTest(t.Context(), f.scope.Organization().ID(), f.w.clk.Now().Add(time.Hour), 100); err != nil || n != 0 {
+		t.Errorf("%d records were left by the refused admission (%v), want none", n, err)
+	}
+}
+
+// The same for a route with no record in the database: the memory of the server is no check of the cutoff, so it is asked of the
+// clock before the assertion is spent.
+func TestAnAssertionIsNotAdmittedByMemoryAloneAfterItsAcceptanceEnded(t *testing.T) {
+	f := newAPIWorld(t, wall.Pool{})
+	other := f.w.server()
+	st, item, fence := f.claimedForBinding()
+	result, fin := itemPath("acme", item, "result"), map[string]any{"fence": fence, "outcome": "succeeded", "code": "ok"}
+	token := tokenOf(f.request(st, "PUT", result, fin))
+	other.svc.BeforeAdmissionForTest(f.pastTheCutoff(other, "verified"))
+	expect(t, f.serveOn(other, f.signedWith(token, "PUT", result, fin, "")), 401, "the finish admitted after its acceptance ended")
+	if state := f.s.item(t, f.scope, item); state.State != "leased" {
+		t.Errorf("the item is %s after the refused finish", state.State)
+	}
+}

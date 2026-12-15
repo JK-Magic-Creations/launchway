@@ -321,3 +321,7 @@ func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenan
 func (s *Service) HoldStationForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal) error {
 	return s.holdStation(ctx, tx, scope, p)
 }
+
+// BeforeAdmissionForTest makes the service call fn, with the stage, in the gaps between the verification of an assertion and its
+// admission, in which time passes: "verified", and "recording" just before the record is made in the database.
+func (s *Service) BeforeAdmissionForTest(fn func(stage string)) { s.beforeAdmission = fn }
