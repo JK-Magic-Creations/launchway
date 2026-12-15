@@ -159,3 +159,20 @@ func TestAnOperationThatRequiresAKeyIsRefusedWithoutOne(t *testing.T) {
 		t.Errorf("a key: %d %s", with.status, with.body)
 	}
 }
+
+// A handler may say what the retry record keeps in place of its answer (api.KeepAnswerAs): a retry is answered with it, as the answer.
+// It is held to the response the contract declares, as the answer is, before it is stored: one that does not fit fails the request and
+// stores nothing, so a retry runs the handler again.
+func TestWhatAHandlerKeepsInPlaceOfItsAnswerIsAnsweredToARetryAndHeldToTheContract(t *testing.T) {
+	w := newWorld(t, options{})
+	first := w.do("POST", thingsPath, "alice", `{"name":"keep"}`, keyHeader, "key-0000011")
+	retry := w.do("POST", thingsPath, "alice", `{"name":"keep"}`, keyHeader, "key-0000011")
+	if first.status != 201 || !strings.Contains(string(first.body), `"keep"`) || retry.status != 201 || !strings.Contains(string(retry.body), `"kept-instead"`) || retry.header.Get("Idempotency-Replayed") != "true" {
+		t.Fatalf("the first answer %d %s, the retry %d %s", first.status, first.body, retry.status, retry.body)
+	}
+	bad := w.do("POST", thingsPath, "alice", `{"name":"keepbad"}`, keyHeader, "key-0000012")
+	again := w.do("POST", thingsPath, "alice", `{"name":"keepbad"}`, keyHeader, "key-0000012")
+	if bad.status != 500 || again.status != 500 || again.header.Get("Idempotency-Replayed") != "" {
+		t.Errorf("a replacement that does not fit the contract: %d %s, then %d %s: want a failure each time, nothing stored", bad.status, bad.body, again.status, again.body)
+	}
+}

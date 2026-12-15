@@ -298,6 +298,14 @@ func after(page api.PageRequest, row []string) bool {
 // thingCreated is the entry a new thing leaves: the things are kept in memory, so the entry is the change the transaction makes.
 const thingCreated entry.Kind = "things.created"
 
+// keepInstead says what the retry record keeps in place of the answer: a thing that fits the contract, or a value that does not.
+func keepInstead(call *api.OrgCall, name string) error {
+	if name == "keepbad" {
+		return api.KeepAnswerAs(call.Call, map[string]any{"name": 5})
+	}
+	return api.KeepAnswerAs(call.Call, thingNamed("kept-instead", 0))
+}
+
 func (m *things) create(ctx context.Context, call *api.OrgCall, in newThing) (thing, error) {
 	m.created.Add(1)
 	switch in.Name {
@@ -314,6 +322,10 @@ func (m *things) create(ctx context.Context, call *api.OrgCall, in newThing) (th
 	case "hold":
 		m.started <- struct{}{}
 		<-m.release
+	case "keep", "keepbad":
+		if err := keepInstead(call, in.Name); err != nil {
+			return thing{}, err
+		}
 	case "crlf":
 		call.SetLocation("/x\r\nSet-Cookie: a=b")
 		return thingNamed(in.Name, 0), nil

@@ -238,6 +238,12 @@ func (p *pipe) runAndStore(ctx context.Context, tx tenancy.Tx, oc *OrgCall, q *a
 	}
 	kept := resp.body
 	if oc.kept != nil {
+		// What is kept in place of the answer is answered to a retry as the answer, so it has to fit the response the contract declares.
+		if spec := p.rt.op.Responses[resp.status]; spec.Schema != nil && !p.s.cfg.UncheckedResponses {
+			if cerr := p.checkResponse(spec.Schema, oc.kept); cerr != nil {
+				return nil, cerr
+			}
+		}
 		kept = oc.kept
 	}
 	plain, err := json.Marshal(storedAnswer{Fingerprint: hash, Body: kept, ETag: resp.etag, Location: resp.location})
