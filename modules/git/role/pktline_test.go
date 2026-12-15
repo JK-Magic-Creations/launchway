@@ -3,6 +3,7 @@ package role
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -26,16 +27,15 @@ func commandPacket(oldID, newID, ref, caps string) string {
 
 func TestThePushRequestIsReadUpToItsFlushAndTheRestIsLeftAlone(t *testing.T) {
 	a, b := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	body := "shallow " + a
-	input := pkt(body+"\n") + commandPacket(strings.Repeat("0", 40), a, "refs/heads/main", "report-status-v2 side-band-64k atomic agent=git/2") +
+	input := pkt("shallow "+a+"\n") + commandPacket(strings.Repeat("0", 40), a, "refs/heads/main", "report-status-v2 side-band-64k atomic agent=git/2") +
 		commandPacket(a, b, "refs/tags/v1", "") + "0000" + "PACK-bytes-follow"
 	r := bytes.NewReader([]byte(input))
-	req, err := readPushRequest(r, 1<<20)
+	req, err := readPushRequest(r, 1<<20, formatSHA1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []RefUpdate{{Ref: "refs/heads/main", Old: strings.Repeat("0", 40), New: a}, {Ref: "refs/tags/v1", Old: a, New: b}}
-	if len(req.updates) != 2 || req.updates[0] != want[0] || req.updates[1] != want[1] {
+	if len(req.updates) != 2 || req.updates[0] != want[0] || req.updates[1] != want[1] || len(req.shallow) != 1 {
 		t.Fatalf("updates %+v, want %+v", req.updates, want)
 	}
 	if !req.reportStatus || !req.sideband {
@@ -45,8 +45,14 @@ func TestThePushRequestIsReadUpToItsFlushAndTheRestIsLeftAlone(t *testing.T) {
 	if _, err = rest.ReadFrom(r); err != nil {
 		t.Fatal(err)
 	}
-	if rest.String() != "PACK-bytes-follow" || string(req.head)+rest.String() != input {
-		t.Fatalf("what was read and what is left do not make the input: head %q rest %q", req.head, rest.String())
+	if rest.String() != "PACK-bytes-follow" {
+		t.Fatalf("what is left is %q", rest.String())
+	}
+	// Git is given the head in the server's own framing, with only the capabilities the server understands.
+	wantHead := pkt("shallow "+a) + pkt(strings.Repeat("0", 40)+" "+a+" refs/heads/main\x00report-status-v2 side-band-64k atomic") +
+		pkt(a+" "+b+" refs/tags/v1") + "0000"
+	if got := string(req.encode()); got != wantHead {
+		t.Fatalf("the head sent to Git is\n%q\nwant\n%q", got, wantHead)
 	}
 }
 
@@ -63,17 +69,109 @@ func TestAPushRequestThatIsNotCommandsOrTooLongIsRefused(t *testing.T) {
 		"not a command":       {pkt("hello world\n") + "0000", 1 << 20, errMalformed},
 		"a short id":          {pkt("abc def refs/heads/x\n") + "0000", 1 << 20, errMalformed},
 		"a signed push":       {pkt("push-cert\x00report-status\n") + "0000", 1 << 20, errMalformed},
-		"too many commands":   {strings.Repeat(commandPacket(a, a, "refs/heads/x", ""), 100) + "0000", 1000, errTooManyUpdates},
+		"too many commands":   {manyCommands(100, a) + "0000", 1000, errTooManyUpdates},
 		"empty":               {"", 1 << 20, errMalformed},
 		"a flush and no refs": {"", 0, errMalformed},
 	} {
-		if _, err := readPushRequest(strings.NewReader(tc.in), tc.max); !errors.Is(err, tc.is) {
+		if _, err := readPushRequest(strings.NewReader(tc.in), tc.max, formatSHA1); !errors.Is(err, tc.is) {
 			t.Errorf("%s: got %v, want %v", name, err, tc.is)
 		}
 	}
 	// A request that names no refs at all is a valid, empty push.
-	if req, err := readPushRequest(strings.NewReader("0000"), 1<<20); err != nil || len(req.updates) != 0 {
+	if req, err := readPushRequest(strings.NewReader("0000"), 1<<20, formatSHA1); err != nil || len(req.updates) != 0 {
 		t.Errorf("an empty push gave %+v, %v", req, err)
+	}
+}
+
+// manyCommands is n commands, each for a ref of its own.
+func manyCommands(n int, id string) string {
+	var b strings.Builder
+	for i := range n {
+		b.WriteString(commandPacket(id, id, fmt.Sprintf("refs/heads/x%d", i), ""))
+	}
+	return b.String()
+}
+
+func TestANameThatGitWouldReadDifferentlyFromTheServerIsRefused(t *testing.T) {
+	z, a := strings.Repeat("0", 40), strings.Repeat("a", 40)
+	first := commandPacket(z, a, "refs/heads/ok", "report-status")
+	for name, tc := range map[string]struct {
+		in string
+		is error
+	}{
+		// Git ends the name of any command at the first NUL and reads capabilities after it.
+		"a NUL in the name of a later command":          {first + commandPacket(z, a, "refs/heads/protected\x00junk", "") + "0000", errEmbeddedNUL},
+		"capabilities on a later command":               {first + commandPacket(z, a, "refs/heads/other", "report-status") + "0000", errEmbeddedNUL},
+		"a NUL in the name of the first command":        {commandPacket(z, a, "refs/heads/protected\x00x", "report-status") + "0000", errCapability},
+		"two NULs in the first command":                 {pkt(z+" "+a+" refs/heads/x\x00report-status\x00atomic\n") + "0000", errCapability},
+		"a NUL in a shallow line":                       {pkt("shallow "+a+"\x00report-status\n") + first + "0000", errObjectID},
+		"a name that is not a ref":                      {commandPacket(z, a, "HEAD", "report-status") + "0000", errRefName},
+		"a name outside refs":                           {commandPacket(z, a, "heads/x", "report-status") + "0000", errRefName},
+		"a name with a dot dot":                         {commandPacket(z, a, "refs/heads/a..b", "report-status") + "0000", errRefName},
+		"a name with a space in it":                     {pkt(z+" "+a+" refs/heads/a b\x00report-status\n") + "0000", errRefName},
+		"a name ending in lock":                         {commandPacket(z, a, "refs/heads/x.lock", "report-status") + "0000", errRefName},
+		"a name with a control character":               {commandPacket(z, a, "refs/heads/a\x01b", "report-status") + "0000", errRefName},
+		"a name with a newline inside":                  {pkt(z+" "+a+" refs/heads/a\nb\x00report-status\n") + "0000", errRefName},
+		"a ref named twice":                             {first + commandPacket(a, z, "refs/heads/ok", "") + "0000", errDuplicateRef},
+		"an upper-case id":                              {commandPacket(z, strings.Repeat("A", 40), "refs/heads/x", "report-status") + "0000", errObjectID},
+		"a SHA-256 id for a SHA-1 repository":           {commandPacket(strings.Repeat("0", 64), strings.Repeat("a", 64), "refs/heads/x", "report-status") + "0000", errMalformed},
+		"an id with a non-hex digit":                    {commandPacket(z, strings.Repeat("g", 40), "refs/heads/x", "report-status") + "0000", errObjectID},
+		"an object format that is not the repository's": {commandPacket(z, a, "refs/heads/x", "report-status object-format=sha256") + "0000", errCapability},
+		"a control character in a capability":           {commandPacket(z, a, "refs/heads/x", "report-status a\tb") + "0000", errCapability},
+	} {
+		if _, err := readPushRequest(strings.NewReader(tc.in), 1<<20, formatSHA1); !errors.Is(err, tc.is) {
+			t.Errorf("%s: got %v, want %v", name, err, tc.is)
+		}
+	}
+	// The same ids in the other format are read.
+	z64, a64 := strings.Repeat("0", 64), strings.Repeat("a", 64)
+	req, err := readPushRequest(strings.NewReader(commandPacket(z64, a64, "refs/heads/x", "report-status object-format=sha256")+"0000"), 1<<20, formatSHA256)
+	if err != nil || len(req.updates) != 1 || req.updates[0].New != a64 {
+		t.Errorf("a SHA-256 push was read as %+v, %v", req, err)
+	}
+}
+
+func TestOnlySideBand64kMeansSidebandAndOnlyKnownCapabilitiesArePassedOn(t *testing.T) {
+	z, a := strings.Repeat("0", 40), strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		caps     string
+		sideband bool
+		status   bool
+		passed   string
+	}{
+		{"report-status side-band-64k", true, true, "report-status side-band-64k"},
+		{"report-status side-band", false, true, "report-status"},
+		{"report-status-v2 side-band-64k-x", false, true, "report-status-v2"},
+		{"report-status  side-band-64k  agent=x push-options session-id=abc ofs-delta", true, true, "report-status side-band-64k"},
+		{"report-status atomic quiet object-format=sha1", false, true, "report-status atomic quiet object-format=sha1"},
+		{"side-band-64k", true, false, "side-band-64k"},
+		{"report-statusX", false, false, ""},
+		{"report-status=1", false, false, ""},
+	} {
+		req, err := readPushRequest(strings.NewReader(commandPacket(z, a, "refs/heads/x", tc.caps)+"0000"), 1<<20, formatSHA1)
+		if err != nil {
+			t.Errorf("%q: %v", tc.caps, err)
+			continue
+		}
+		if req.sideband != tc.sideband || req.reportStatus != tc.status || strings.Join(req.capabilities, " ") != tc.passed {
+			t.Errorf("%q: sideband %v status %v passed %q; want %v %v %q", tc.caps, req.sideband, req.reportStatus, strings.Join(req.capabilities, " "), tc.sideband, tc.status, tc.passed)
+		}
+	}
+}
+
+func TestRefNameRulesAgreeWithGitCheckRefFormat(t *testing.T) {
+	h := newHarness(t)
+	c := h.client("")
+	for _, name := range []string{"refs/heads/main", "refs/heads/a/b", "refs/tags/v1.0", "refs/heads/a.b", "refs/heads/a.", "refs/a./b", "refs/heads/-x",
+		"refs/heads/\u00e9", "refs/heads/a@b", "refs/heads/@", "refs/heads/a@{b", "refs/heads/.x", "refs/heads/x.lock", "refs/heads/x.lock/y",
+		"refs/heads/a..b", "refs/heads//x", "refs/heads/x/", "/refs/heads/x", "refs/heads/x.", "refs/heads/a b", "refs/heads/a~b", "refs/heads/a^b",
+		"refs/heads/a:b", "refs/heads/a?b", "refs/heads/a*b", "refs/heads/a[b", "refs/heads/a\\b", "refs", "HEAD", "@", "refs/heads/a\x7fb", "refs/heads/{a}"} {
+		out, err := c.run(t.TempDir(), "check-ref-format", name)
+		want := err == nil
+		_ = out
+		if got := validRefName(name); got != want {
+			t.Errorf("validRefName(%q) = %v, git check-ref-format says %v", name, got, want)
+		}
 	}
 }
 
@@ -99,27 +197,43 @@ func TestTheReportIsReadWithAndWithoutSidebandAndInAnyPieces(t *testing.T) {
 			for i := 0; i < len(tc.out); i += piece {
 				r.write([]byte(tc.out[i:min(i+piece, len(tc.out))]))
 			}
-			got := r.applied(asked)
-			if len(got) != 2 || got[0].Ref != "refs/heads/one" || got[1].Ref != "refs/heads/three" {
-				t.Errorf("%s (pieces of %d): applied %+v, want one and three", name, piece, got)
+			res := r.result(asked)
+			if len(res.Updates) != 2 || res.Updates[0].Ref != "refs/heads/one" || res.Updates[1].Ref != "refs/heads/three" {
+				t.Errorf("%s (pieces of %d): applied %+v, want one and three", name, piece, res.Updates)
 			}
-			if tc.sideband && !r.atBoundary() {
-				t.Errorf("%s: the report does not end on a packet boundary", name)
+			if len(res.Refused) != 1 || res.Refused[0].Ref != "refs/heads/two" || res.State != PushRefused {
+				t.Errorf("%s (pieces of %d): refused %+v, state %v; want two and refused", name, piece, res.Refused, res.State)
 			}
 		}
 	}
-	// A push whose pack could not be unpacked applied nothing, whatever else the report says.
-	r := newReport(false)
-	r.write([]byte(pkt("unpack error\n") + pkt("ng refs/heads/one unpacker error\n") + "0000"))
-	if got := r.applied(asked); len(got) != 0 {
-		t.Errorf("a failed unpack applied %+v", got)
-	}
-	// Garbage stops the reading and never panics.
-	r = newReport(true)
-	r.write([]byte("garbage that is not packets"))
-	r.write([]byte(sideband(1, pkt("unpack ok\n"))))
-	if got := r.applied(asked); len(got) != 0 {
-		t.Errorf("a stream that was not packets applied %+v", got)
+}
+
+func TestAReportSaysProcessSuccessPerRefRefusalOrUnknownCommitState(t *testing.T) {
+	a, b := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	asked := []RefUpdate{{Ref: "refs/heads/one", Old: a, New: b}, {Ref: "refs/heads/two", Old: a, New: b}}
+	for name, tc := range map[string]struct {
+		out     string
+		state   PushState
+		updated int
+		refused int
+		unknown int
+	}{
+		"every ref updated":                  {pkt("unpack ok\n") + pkt("ok refs/heads/one\n") + pkt("ok refs/heads/two\n") + "0000", PushDone, 2, 0, 0},
+		"one ref refused":                    {pkt("unpack ok\n") + pkt("ok refs/heads/one\n") + pkt("ng refs/heads/two hook declined\n") + "0000", PushRefused, 1, 1, 0},
+		"a pack that did not unpack":         {pkt("unpack index-pack abnormal exit\n") + pkt("ng refs/heads/one unpacker error\n") + "0000", PushRefused, 0, 2, 0},
+		"a report cut after the first ref":   {pkt("unpack ok\n") + pkt("ok refs/heads/one\n"), PushUnknown, 1, 0, 1},
+		"a report cut after the unpack line": {pkt("unpack ok\n"), PushUnknown, 0, 0, 2},
+		"no report at all":                   {"", PushUnknown, 0, 0, 2},
+		"garbage in place of a report":       {"this is not packets at all", PushUnknown, 0, 0, 2},
+		"a refusal and then a cut":           {pkt("unpack ok\n") + pkt("ng refs/heads/one failed\n"), PushUnknown, 0, 1, 1},
+	} {
+		r := newReport(false)
+		r.write([]byte(tc.out))
+		res := r.result(asked)
+		if res.State != tc.state || len(res.Updates) != tc.updated || len(res.Refused) != tc.refused || len(res.Unknown) != tc.unknown {
+			t.Errorf("%s: state %v with %d updated, %d refused, %d unknown; want %v %d %d %d", name, res.State, len(res.Updates), len(res.Refused), len(res.Unknown),
+				tc.state, tc.updated, tc.refused, tc.unknown)
+		}
 	}
 }
 

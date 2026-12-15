@@ -23,23 +23,34 @@ var errTooLarge = errors.New("role: the request body is larger than the server a
 // errIdle is the cause of a request ended because it made no progress.
 var errIdle = errors.New("role: the transfer made no progress")
 
-// deadlines moves the connection's deadlines forward each time bytes move, so a transfer that makes progress never times out and a
-// stalled one does, and tells the idle watch that the transfer is alive.
+// deadlines moves the connection's deadlines forward each time bytes move, so a transfer that makes progress never times out on
+// idleness and a stalled one does, and tells the idle watch that the transfer is alive. A deadline is never later than abs, the end
+// of the request's total time, so a transfer that is slow but never still cannot outlast it either.
 type deadlines struct {
 	rc    *http.ResponseController
 	clock clock.Clock
 	idle  time.Duration
+	abs   time.Time
 	touch func()
 	log   *slog.Logger
 }
 
+// next is the deadline for the next read or write: the idle time from now, or the end of the total time if that comes first.
+func (d deadlines) next() time.Time {
+	t := d.clock.Now().Add(d.idle)
+	if !d.abs.IsZero() && d.abs.Before(t) {
+		return d.abs
+	}
+	return t
+}
+
 func (d deadlines) read() {
-	note(d.log, "move the read deadline", d.rc.SetReadDeadline(d.clock.Now().Add(d.idle)))
+	note(d.log, "move the read deadline", d.rc.SetReadDeadline(d.next()))
 	d.touch()
 }
 
 func (d deadlines) write() {
-	note(d.log, "move the write deadline", d.rc.SetWriteDeadline(d.clock.Now().Add(d.idle)))
+	note(d.log, "move the write deadline", d.rc.SetWriteDeadline(d.next()))
 	d.touch()
 }
 
@@ -62,17 +73,12 @@ func (p *progressReader) Read(b []byte) (int, error) {
 type trackReader struct {
 	r   io.Reader
 	err error
-	// onTooLarge, when set, is called once when the body turns out to be over its limit.
-	onTooLarge func()
 }
 
 func (t *trackReader) Read(b []byte) (int, error) {
 	n, err := t.r.Read(b)
 	if err != nil && err != io.EOF && t.err == nil {
 		t.err = err
-		if t.onTooLarge != nil && isTooLarge(err) {
-			t.onTooLarge()
-		}
 	}
 	return n, err
 }
@@ -116,8 +122,10 @@ func inflate(r io.Reader, limit int64) (io.Reader, io.Closer, error) {
 // moving. The first write is preceded by prefix, which is how an advertisement is introduced without committing the response
 // before Git has said anything: a repository that cannot be read can still be answered with a status.
 //
-// Writes come from the goroutine that copies Git's output, and a message may be put in from another (see inject), so they are
-// serialized.
+// What Git writes goes to tee first, and then to the client. A push's status is decoded from it whether or not the client can
+// still be written to: a client that went away after refs were committed must not make the server lose what Git reported. When
+// keep is set and the client cannot be written to, the output is read and dropped so that Git finishes what it began; without it, an
+// error ends Git's work.
 type streamWriter struct {
 	w      http.ResponseWriter
 	d      deadlines
@@ -125,32 +133,44 @@ type streamWriter struct {
 	n      atomic.Int64
 	prefix []byte
 	tee    func([]byte)
-	// boundary, when set, says whether everything written so far ended on a whole packet.
-	boundary func() bool
-
-	mu      sync.Mutex
-	pending []byte
+	keep   bool
+	gone   bool
+	// err is the first error of writing to the client.
+	err error
 }
 
 func (s *streamWriter) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if s.tee != nil {
+		s.tee(p)
+	}
+	if s.gone {
+		s.d.touch()
+		return len(p), nil
+	}
 	s.d.write()
 	if err := s.start(); err != nil {
-		return 0, err
+		return s.lost(len(p), err)
 	}
 	n, err := s.w.Write(p)
 	s.n.Add(int64(n))
-	if s.tee != nil {
-		s.tee(p[:n])
+	if err != nil {
+		return s.lost(len(p), err)
 	}
-	if err == nil && s.pending != nil && s.boundary() {
-		err = s.sendPending()
+	note(s.log, "flush", s.d.rc.Flush())
+	return n, nil
+}
+
+// lost handles a write to a client that failed.
+func (s *streamWriter) lost(all int, err error) (int, error) {
+	if s.err == nil {
+		s.err = err
 	}
-	if err == nil {
-		note(s.log, "flush", s.d.rc.Flush())
+	if !s.keep {
+		return 0, err
 	}
-	return n, err
+	s.gone = true
+	note(s.log, "the client stopped receiving a push's answer", err)
+	return all, nil
 }
 
 // start writes the prefix once, before the first bytes.
@@ -163,30 +183,6 @@ func (s *streamWriter) start() error {
 	_, err := s.w.Write(prefix)
 	s.n.Add(int64(len(prefix)))
 	return err
-}
-
-func (s *streamWriter) sendPending() error {
-	msg := s.pending
-	s.pending = nil
-	_, err := s.w.Write(msg)
-	s.n.Add(int64(len(msg)))
-	return err
-}
-
-// inject puts a whole packet into the output between two of Git's: at once when Git's output ends on a packet, and otherwise as
-// soon as it does. It is how the reason a push was stopped reaches a client that is reading Git's own error. Without a way to know
-// where packets end, it sends nothing.
-func (s *streamWriter) inject(packet []byte) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.boundary == nil || s.pending != nil {
-		return
-	}
-	s.pending = packet
-	if s.n.Load() > 0 && s.boundary() {
-		note(s.log, "send a message into a push's answer", s.sendPending())
-		note(s.log, "flush", s.d.rc.Flush())
-	}
 }
 
 // watchIdle ends a transfer, by cancelling its context with errIdle, once nothing has moved for idle. It returns the function
@@ -207,6 +203,38 @@ func watchIdle(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Lo
 		stopWatch()
 		if err := task.Wait(ctx); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			log.Error("the idle watch of a transfer ended badly", "error", err)
+		}
+	}
+}
+
+// guard ends a request when it should end, and makes sure that what it was blocked on ends with it. When ctx ends, or when gone is
+// closed (the repository was deleted, which cancels the request), it moves the connection's read and write deadlines to the
+// present, so a read of the client's body or a write of the answer that is blocked on a client that has stopped returns at once
+// and the Runner, which kills the process when its context ends, is not held by a stream. It returns the function that stops the
+// guard, which waits until it has stopped: after it returns the deadlines are the caller's again.
+func guard(ctx context.Context, cancel context.CancelCauseFunc, gone <-chan struct{}, rc *http.ResponseController, clk clock.Clock, log *slog.Logger) func() {
+	stopped := make(chan struct{})
+	finished := make(chan struct{})
+	var once sync.Once
+	task := spawn.Go(ctx, "git guard", func(context.Context) error {
+		defer close(finished)
+		select {
+		case <-stopped:
+			return nil
+		case <-gone:
+			cancel(errDeleted)
+		case <-ctx.Done():
+		}
+		now := clk.Now()
+		note(log, "end a blocked read", rc.SetReadDeadline(now))
+		note(log, "end a blocked write", rc.SetWriteDeadline(now))
+		return nil
+	})
+	return func() {
+		once.Do(func() { close(stopped) })
+		<-finished
+		if err := task.Wait(ctx); err != nil && ctx.Err() == nil {
+			log.Error("the guard of a transfer ended badly", "error", err)
 		}
 	}
 }

@@ -132,7 +132,7 @@ func TestARepositoryWhoseConfigurationIsNotTheOneTheServerWroteIsNotServedAndNot
 }
 
 func TestEachKindOfRepositoryConfigurationThatCouldWeakenGitIsRefused(t *testing.T) {
-	for name, config := range map[string]string{
+	for why, text := range map[string]string{
 		"a configured hook":                 "[hook \"x\"]\n\tevent = pre-receive\n\tcommand = /bin/true\n",
 		"hooks disabled by the repository":  "[hook \"pre-receive\"]\n\tenabled = true\n",
 		"an include":                        "[include]\n\tpath = /etc/hostname\n",
@@ -151,15 +151,28 @@ func TestEachKindOfRepositoryConfigurationThatCouldWeakenGitIsRefused(t *testing
 		"a hooks path":                      "[core]\n\thooksPath = /tmp\n",
 		"a mismatched object format":        "[extensions]\n\tobjectFormat = sha256\n",
 		"a trailing blank line":             "\n",
+		"a command run for repacking":       "[gc]\n\trecentObjectsHook = /bin/true\n",
+		"a merge driver":                    "[merge \"x\"]\n\tdriver = /bin/true\n",
+		"an external diff":                  "[diff]\n\texternal = /bin/true\n",
+		"a filter":                          "[filter \"x\"]\n\tclean = /bin/true\n",
+		"an extension from the future":      "[extensions]\n\tsomethingFromTheFuture = yes\n",
+		"a section from the future":         "[somethingnew]\n\tkey = value\n",
+		"a URL rewrite":                     "[url \"http://127.0.0.1:1/\"]\n\tinsteadOf = http://example.test/\n",
+		"a helper program for sign-in":      "[credential]\n\thelper = /bin/true\n",
+		"a proxy command":                   "[core]\n\tgitProxy = /bin/true\n",
+		"advertised bundle URIs":            "[uploadpack]\n\tadvertiseBundleURIs = true\n",
+		"a trusted lazy fetch":              "[uploadpack]\n\tlazyFetchTrusted = true\n",
+		"a packed objects hook":             "[uploadpack]\n\tpackObjectsHook = /bin/true\n",
+		"an alternate refs command":         "[core]\n\talternateRefsCommand = /bin/true\n",
 	} {
 		s := newStorage(t)
 		org, repo := newID(t), newID(t)
 		if err := s.Create(t.Context(), org, repo, "main"); err != nil {
 			t.Fatal(err)
 		}
-		appendConfig(t, mustPath(t, s, org, repo), config)
+		appendConfig(t, mustPath(t, s, org, repo), text)
 		if _, err := s.Exists(org, repo); !errors.Is(err, ErrUnsafe) {
-			t.Errorf("%s: a repository with that configuration gave %v, want ErrUnsafe", name, err)
+			t.Errorf("%s: a repository with that configuration gave %v, want ErrUnsafe", why, err)
 		}
 	}
 }

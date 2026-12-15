@@ -7,8 +7,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 func TestARepositoryThatRedirectsGitToAnotherOneIsNotServedAndTheOtherIsNotChanged(t *testing.T) {
@@ -58,10 +56,8 @@ func TestARequestThatWaitedForItsTurnIsNotServedFromARepositoryMadeAfterItWasDel
 		defer wg.Done()
 		status, _, body = h.raw(t, "GET", h.url(org, repo)+"/info/refs?service=git-upload-pack", map[string]string{"Authorization": "Basic " + basic("u2")}, nil)
 	}()
-	for h.srv.slots.waiting() == 0 {
-		if err := wait.For(t.Context(), "the second request to queue", time.Millisecond); err != nil {
-			t.Fatal(err)
-		}
+	if err := h.srv.slots.waitUntilWaiting(t.Context(), 1); err != nil {
+		t.Fatal(err)
 	}
 	// The repository is deleted and made again under the same ids, with other content, while the request waits.
 	if err := h.storage.Delete(t.Context(), org, repo); err != nil {
@@ -104,10 +100,8 @@ func TestAnotherDirectoryInThePlaceOfTheRepositoryWhileARequestWaitsIsNotServed(
 		defer wg.Done()
 		status, _, _ = h.raw(t, "GET", h.url(org, repo)+"/info/refs?service=git-upload-pack", map[string]string{"Authorization": "Basic " + basic("u2")}, nil)
 	}()
-	for h.srv.slots.waiting() == 0 {
-		if err := wait.For(t.Context(), "the second request to queue", time.Millisecond); err != nil {
-			t.Fatal(err)
-		}
+	if err := h.srv.slots.waitUntilWaiting(t.Context(), 1); err != nil {
+		t.Fatal(err)
 	}
 	// Not by the server's Delete: by a move on the disk, which the server's own records of leases know nothing of.
 	p := mustPath(t, h.storage, org, repo)

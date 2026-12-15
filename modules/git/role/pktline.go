@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -37,7 +36,7 @@ func checkFirstPacket(r io.Reader) (io.Reader, error) {
 	var head [4]byte
 	n, err := io.ReadFull(r, head[:])
 	if err != nil {
-		return nil, fmt.Errorf("%w: the body is empty or shorter than one packet header", errMalformed)
+		return nil, readFailed(err, "the body is empty or shorter than one packet header")
 	}
 	if pktLen(head[:n]) < 0 {
 		return nil, fmt.Errorf("%w: the body does not start with a packet length", errMalformed)
@@ -78,101 +77,228 @@ func (s *pktScanner) feed(p []byte, fn func(payload []byte, flush bool)) {
 	}
 }
 
-// A ref update is "<old id> <new id> <ref>", the ids being 40 hex digits (SHA-1) or 64 (SHA-256).
-var commandPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) (\S+)$`)
+// Errors of reading a push's list of refs. Each is returned wrapped with errMalformed (see malformed).
+var (
+	// errRefName is a ref name that Git would read differently, or not at all.
+	errRefName = errors.New("role: a ref name is not valid")
+	// errObjectID is an object id that is not one of the repository's format.
+	errObjectID = errors.New("role: an object id is not valid for this repository")
+	// errDuplicateRef is a ref named by two of a push's commands.
+	errDuplicateRef = errors.New("role: a ref is named twice")
+	// errEmbeddedNUL is a NUL where only the first command's capabilities may follow one.
+	errEmbeddedNUL = errors.New("role: a NUL byte outside the capabilities of the first command")
+	// errCapability is a capability the client sent that cannot be read, or asks for what this repository is not.
+	errCapability = errors.New("role: the capabilities cannot be read")
+)
 
-// pushRequest is the head of a push: the refs it moves and what the client asked of Git.
+// malformed is a reason a request is not the protocol, which is also errMalformed.
+func malformed(reason error, detail string) error {
+	if detail == "" {
+		return fmt.Errorf("%w: %w", errMalformed, reason)
+	}
+	return fmt.Errorf("%w: %w: %s", errMalformed, reason, detail)
+}
+
+// maxCapabilities is the most capabilities a push may list.
+const maxCapabilities = 32
+
+// pushRequest is the head of a push: the refs it moves and what the client asked of Git. It is what the server read, checked, and
+// will send Git again in its own framing (see encode): Git is never given the bytes of the request's head, only these.
 type pushRequest struct {
+	format  objectFormat
 	updates []RefUpdate
-	// reportStatus says the client asked for the status of each ref, which the notification is made from; sideband says the
-	// status comes wrapped in sideband packets.
+	shallow []string
+	// reportStatus says the client asked for the status of each ref, which the notice is made from. sideband says the status comes
+	// wrapped in sideband packets, which Git does only for side-band-64k.
 	reportStatus bool
 	sideband     bool
-	// head is the bytes read, to be given to Git again ahead of the rest of the body.
-	head []byte
+	// capabilities are the ones the server passes on, in the order it passes them: the rest are not given to Git.
+	capabilities []string
 }
 
 // readPushRequest reads the refs a push moves, from the start of a receive-pack request: packets up to the first flush, each
-// "<old> <new> <ref>" with the client's capabilities after a NUL in the first, and "shallow <id>" lines. It reads no more than max
-// bytes. The pack that follows is left unread.
-func readPushRequest(r io.Reader, limit int64) (pushRequest, error) {
-	var req pushRequest
-	var raw bytes.Buffer
-	first := true
+// "<old> <new> <ref>" with the client's capabilities after a NUL in the first, and "shallow <id>" lines. It reads no more than
+// limit bytes. The pack that follows is left unread.
+//
+// Git ends a ref name at the first NUL of any command's packet, and reads capabilities after it, so a name that this reader took
+// whole and Git cut short would be judged as one ref and updated as another. A NUL is accepted only in the first command, after
+// the name, and every name and id is checked against the rules Git applies, in the repository's own object format.
+func readPushRequest(r io.Reader, limit int64, f objectFormat) (pushRequest, error) {
+	req := pushRequest{format: f}
+	seen := map[string]bool{}
+	var read int64
 	for {
-		var head [4]byte
-		if _, err := io.ReadFull(r, head[:]); err != nil {
-			return req, fmt.Errorf("%w: the list of refs ends before its flush", errMalformed)
+		payload, flush, err := readPacket(r, &read, limit)
+		if err != nil {
+			return req, err
 		}
-		raw.Write(head[:])
-		n := pktLen(head[:])
-		if n < 0 {
-			return req, fmt.Errorf("%w: a packet has no valid length", errMalformed)
+		if flush {
+			return req, nil
 		}
-		if n == 0 {
-			break
+		if err = req.addLine(strings.TrimSuffix(string(payload), "\n"), seen); err != nil {
+			return req, err
 		}
-		if int64(raw.Len())+int64(n) > limit {
-			return req, errTooManyUpdates
-		}
-		payload := make([]byte, n-4)
-		if _, err := io.ReadFull(r, payload); err != nil {
-			return req, fmt.Errorf("%w: a packet is cut short", errMalformed)
-		}
-		raw.Write(payload)
-		line := strings.TrimSuffix(string(payload), "\n")
-		if first {
-			line = req.readCapabilities(line)
-		}
-		if strings.HasPrefix(line, "shallow ") {
-			continue
-		}
-		first = false
-		m := commandPattern.FindStringSubmatch(line)
-		if m == nil {
-			return req, fmt.Errorf("%w: a ref update is not \"<old> <new> <ref>\"", errMalformed)
-		}
-		req.updates = append(req.updates, RefUpdate{Old: m[1], New: m[2], Ref: m[3]})
 	}
-	req.head = raw.Bytes()
-	return req, nil
 }
 
-// readCapabilities reads what the client asked of Git, which follows a NUL in the first line, and returns the line without it.
-func (req *pushRequest) readCapabilities(line string) string {
-	i := strings.IndexByte(line, 0)
-	if i < 0 {
-		return line
+// readPacket reads one packet, adding what it read to *read, which is held to limit.
+func readPacket(r io.Reader, read *int64, limit int64) (payload []byte, flush bool, err error) {
+	var head [4]byte
+	if _, err = io.ReadFull(r, head[:]); err != nil {
+		return nil, false, readFailed(err, "the list of refs ends before its flush")
 	}
-	for _, c := range strings.Fields(line[i+1:]) {
-		switch c {
-		case "report-status", "report-status-v2":
-			req.reportStatus = true
-		case "side-band-64k", "side-band":
-			req.sideband = true
+	n := pktLen(head[:])
+	if n < 0 {
+		return nil, false, fmt.Errorf("%w: a packet has no valid length", errMalformed)
+	}
+	if *read += int64(n); *read > limit {
+		return nil, false, errTooManyUpdates
+	}
+	if n == 0 {
+		return nil, true, nil
+	}
+	payload = make([]byte, n-4)
+	if _, err = io.ReadFull(r, payload); err != nil {
+		return nil, false, readFailed(err, "a packet is cut short")
+	}
+	return payload, false, nil
+}
+
+// readFailed is the error of a read that did not give a packet: a body that ended is a request that is not the protocol, and
+// any other failure (a deadline, a limit, a gzip stream that is not valid) is passed on as it is, so that the reason is not lost.
+func readFailed(err error, what string) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("%w: %s", errMalformed, what)
+	}
+	return err
+}
+
+// addLine reads one line of the head of a push.
+func (req *pushRequest) addLine(line string, seen map[string]bool) error {
+	if id, ok := strings.CutPrefix(line, "shallow "); ok {
+		if !validObjectID(id, req.format) {
+			return malformed(errObjectID, "")
+		}
+		req.shallow = append(req.shallow, id)
+		return nil
+	}
+	name, caps, hasCaps := strings.Cut(line, "\x00")
+	if hasCaps && len(req.updates) > 0 {
+		return malformed(errEmbeddedNUL, "")
+	}
+	u, err := req.format.parseCommand(name)
+	if err != nil {
+		return err
+	}
+	if seen[u.Ref] {
+		return malformed(errDuplicateRef, "")
+	}
+	seen[u.Ref] = true
+	req.updates = append(req.updates, u)
+	if hasCaps {
+		return req.readCapabilities(caps)
+	}
+	return nil
+}
+
+// parseCommand reads "<old id> <new id> <ref name>" with the ids in this format and a name that is a valid ref under refs/.
+func (f objectFormat) parseCommand(line string) (RefUpdate, error) {
+	n := f.hexLen()
+	if len(line) < 2*n+3 || line[n] != ' ' || line[2*n+1] != ' ' {
+		return RefUpdate{}, fmt.Errorf("%w: a ref update is not \"<old> <new> <ref>\"", errMalformed)
+	}
+	u := RefUpdate{Old: line[:n], New: line[n+1 : 2*n+1], Ref: line[2*n+2:]}
+	if !validObjectID(u.Old, f) || !validObjectID(u.New, f) {
+		return RefUpdate{}, malformed(errObjectID, "")
+	}
+	if !strings.HasPrefix(u.Ref, "refs/") || !validRefName(u.Ref) {
+		return RefUpdate{}, malformed(errRefName, "")
+	}
+	return u, nil
+}
+
+// readCapabilities reads what the client asked of Git, which follows the NUL of the first command. It follows the grammar of
+// Git's receive-pack: capabilities are separated by single spaces and are a name, or name=value, and side-band-64k is the only
+// sideband it uses. The server passes on the few it understands, and none of the rest.
+func (req *pushRequest) readCapabilities(caps string) error {
+	tokens := strings.Split(caps, " ")
+	if len(tokens) > maxCapabilities {
+		return malformed(errCapability, fmt.Sprintf("more than %d capabilities", maxCapabilities))
+	}
+	asked := map[string]bool{}
+	for _, tok := range tokens {
+		if tok == "" {
+			continue
+		}
+		if err := req.readCapability(tok, asked); err != nil {
+			return err
 		}
 	}
-	return line[:i]
+	req.reportStatus = asked["report-status"] || asked["report-status-v2"]
+	req.sideband = asked["side-band-64k"]
+	req.capabilities = nil
+	for _, c := range []string{"report-status", "report-status-v2", "side-band-64k", "atomic", "quiet", "object-format=" + string(req.format)} {
+		if asked[c] {
+			req.capabilities = append(req.capabilities, c)
+		}
+	}
+	return nil
+}
+
+// readCapability reads one capability into asked, the ones the server understands by their whole spelling.
+func (req *pushRequest) readCapability(tok string, asked map[string]bool) error {
+	for i := 0; i < len(tok); i++ {
+		if tok[i] <= ' ' || tok[i] == 0x7f {
+			return malformed(errCapability, "")
+		}
+	}
+	name, value, _ := strings.Cut(tok, "=")
+	switch {
+	case tok == "report-status", tok == "report-status-v2", tok == "side-band-64k", tok == "atomic", tok == "quiet":
+		asked[tok] = true
+	case name == "object-format":
+		if value != string(req.format) {
+			return malformed(errCapability, fmt.Sprintf("the push is in object format %q and the repository is %q", value, string(req.format)))
+		}
+		asked[tok] = true
+	}
+	return nil
+}
+
+// encode is the head of the push as the server sends it to Git: the shallow lines, each command and the flush, framed by the
+// server, with the capabilities after the first command's name.
+func (req pushRequest) encode() []byte {
+	var b bytes.Buffer
+	put := func(line string) { fmt.Fprintf(&b, "%04x%s", len(line)+4, line) }
+	for _, id := range req.shallow {
+		put("shallow " + id)
+	}
+	for i, u := range req.updates {
+		line := u.Old + " " + u.New + " " + u.Ref
+		if i == 0 && len(req.capabilities) > 0 {
+			line += "\x00" + strings.Join(req.capabilities, " ")
+		}
+		put(line)
+	}
+	b.WriteString("0000")
+	return b.Bytes()
 }
 
 // report reads the status Git writes at the end of a push, as it is written: "unpack ok", then "ok <ref>" or "ng <ref> <why>" for
-// each ref. It is the same stream the client reads, so what is reported here is what the client was told.
+// each ref. It reads the same bytes Git sends the client, and reads them whether or not the client is still there to receive them.
 type report struct {
 	sideband bool
 	outer    pktScanner
 	inner    pktScanner
-	unpackOK bool
-	ok       map[string]bool
+	// unpack is what Git said of the pack, the rest of its "unpack" line, and seen says it said anything.
+	unpack string
+	seen   bool
+	ok     map[string]bool
+	ng     map[string]bool
 }
 
-func newReport(sideband bool) *report { return &report{sideband: sideband, ok: map[string]bool{}} }
-
-// atBoundary says whether what has been read so far ended on a whole packet.
-func (r *report) atBoundary() bool {
-	if r.sideband {
-		return !r.outer.bad && len(r.outer.buf) == 0
-	}
-	return false
+func newReport(sideband bool) *report {
+	return &report{sideband: sideband, ok: map[string]bool{}, ng: map[string]bool{}}
 }
 
 func (r *report) write(p []byte) {
@@ -194,23 +320,42 @@ func (r *report) line(payload []byte, flush bool) {
 	}
 	text := strings.TrimSuffix(string(payload), "\n")
 	switch {
-	case text == "unpack ok":
-		r.unpackOK = true
+	case strings.HasPrefix(text, "unpack "):
+		r.seen, r.unpack = true, text[len("unpack "):]
 	case strings.HasPrefix(text, "ok "):
 		r.ok[text[3:]] = true
+	case strings.HasPrefix(text, "ng "):
+		ref, _, _ := strings.Cut(text[3:], " ")
+		r.ng[ref] = true
 	}
 }
 
-// applied returns the updates of the push that Git reported as done, in the order they were asked.
-func (r *report) applied(asked []RefUpdate) []RefUpdate {
-	if !r.unpackOK {
-		return nil
-	}
-	var out []RefUpdate
+// result says what the report comes to for the refs the push asked to move. Without an "unpack" line there is no report and every
+// ref is unknown. A pack that did not unpack moved nothing, and each ref is refused. Otherwise a ref Git said "ok" to is updated,
+// one it said "ng" to is refused, and any ref it said nothing of before it stopped is unknown.
+func (r *report) result(asked []RefUpdate) PushResult {
+	var res PushResult
 	for _, u := range asked {
-		if r.ok[u.Ref] {
-			out = append(out, u)
+		switch {
+		case !r.seen:
+			res.Unknown = append(res.Unknown, u)
+		case r.unpack != "ok":
+			res.Refused = append(res.Refused, u)
+		case r.ok[u.Ref]:
+			res.Updates = append(res.Updates, u)
+		case r.ng[u.Ref]:
+			res.Refused = append(res.Refused, u)
+		default:
+			res.Unknown = append(res.Unknown, u)
 		}
 	}
-	return out
+	switch {
+	case len(res.Unknown) > 0:
+		res.State = PushUnknown
+	case len(res.Refused) > 0:
+		res.State = PushRefused
+	default:
+		res.State = PushDone
+	}
+	return res
 }

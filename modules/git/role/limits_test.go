@@ -320,7 +320,7 @@ func TestATransferThatMakesNoProgressIsEndedByTheIdleWatchAndNotBeforeAnyBytesMo
 }
 
 func TestTheLimiterHoldsTheServersShareAndTheCallers(t *testing.T) {
-	l := newLimiter(2, 1)
+	l := newLimiter(Limits{MaxConcurrent: 2, MaxPerCaller: 1, MaxPending: 10, RatePerCaller: 1, RateBurst: 1}, clock.NewFake(time.Unix(0, 0)))
 	rel1, err := l.acquire(t.Context(), "a", time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +356,8 @@ func TestNegativeLimitsAreRefusedAndZeroTakesTheDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Limits{AdvertiseTimeout: time.Minute, IdleTimeout: 5 * time.Minute, MaxDuration: 6 * time.Hour, MaxPushBytes: 2 << 30,
-		MaxFetchBytes: 32 << 20, MaxCommandBytes: 8 << 20, MaxConcurrent: 32, MaxPerCaller: 16, QueueWait: 30 * time.Second}
+		MaxFetchBytes: 32 << 20, MaxCommandBytes: 8 << 20, MaxConcurrent: 32, MaxPerCaller: 16, QueueWait: 30 * time.Second,
+		MaxPending: 128, RatePerCaller: 50, RateBurst: 200, HeaderTimeout: 20 * time.Second}
 	if l != want {
 		t.Fatalf("the defaults are %+v, want %+v", l, want)
 	}

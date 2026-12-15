@@ -13,17 +13,25 @@ func validRefName(name string) bool {
 	if name == "" || name == "@" || len(name) > maxRefNameBytes {
 		return false
 	}
-	if strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".") ||
-		strings.Contains(name, "//") || strings.Contains(name, "..") || strings.Contains(name, "@{") {
+	if strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".") {
 		return false
 	}
-	for i := 0; i < len(name); i++ {
-		c := name[i]
-		if c < 0x20 || c == 0x7f || strings.IndexByte(" ~^:?*[\\", c) >= 0 {
+	for _, bad := range []string{"//", "..", "@{"} {
+		if strings.Contains(name, bad) {
 			return false
 		}
 	}
-	components := strings.Split(name, "/")
+	for i := 0; i < len(name); i++ {
+		if c := name[i]; c < 0x20 || c == 0x7f || strings.IndexByte(" ~^:?*[\\", c) >= 0 {
+			return false
+		}
+	}
+	return validRefComponents(strings.Split(name, "/"))
+}
+
+// validRefComponents checks the parts of a ref name between its slashes: there are at least two, none begins with a dot and none ends
+// in .lock.
+func validRefComponents(components []string) bool {
 	if len(components) < 2 {
 		return false
 	}
@@ -37,7 +45,7 @@ func validRefName(name string) bool {
 
 // validObjectID says whether id is an object id in lower-case hex of the length the format uses.
 func validObjectID(id string, f objectFormat) bool {
-	if len(id) != f.hexLen {
+	if len(id) != f.hexLen() {
 		return false
 	}
 	for i := 0; i < len(id); i++ {

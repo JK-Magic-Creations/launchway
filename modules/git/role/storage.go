@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -28,7 +30,16 @@ var (
 	ErrUnsafe = errors.New("role: the repository is not as the server made it")
 	// ErrBranch is a default branch name that Git does not accept.
 	ErrBranch = errors.New("role: the default branch is not a valid branch name")
+	// ErrGitVersion is a Git older than the server may run: it lacks a fix or a safety switch the server depends on.
+	ErrGitVersion = errors.New("role: the Git program is older than the minimum the server runs")
 )
+
+// minGitVersion is the oldest Git the server runs. 2.55 is the first release with the switch that turns off every hook defined in
+// configuration (hook.<event>.enabled), and 2.55.1 the first of that line with the security fixes of the release that followed
+// it. A Git below it is refused when the storage is opened, and the message says what to install.
+const minGitVersion = "2.55.1"
+
+func minVersion() gitVersion { return gitVersion{2, 55, 1} }
 
 // commandTimeout is the longest one of the server's own short Git commands (making a repository) may take.
 const commandTimeout = time.Minute
@@ -52,13 +63,16 @@ type Storage struct {
 	root string
 	git  *git
 
+	version string
+
 	mu     sync.Mutex
 	leases map[repoKey]*leaseGroup
 }
 
 // NewStorage opens the storage under root, making its directories, to run Git at the absolute path binary through runner. The
-// directories are private to the server's user.
-func NewStorage(root, binary string, runner Runner) (*Storage, error) {
+// directories are private to the server's user. It asks the program its version and refuses one older than the minimum the server
+// runs (ErrGitVersion): a server must not serve repositories with a Git that lacks a security fix or a switch it relies on.
+func NewStorage(ctx context.Context, root, binary string, runner Runner) (*Storage, error) {
 	if !filepath.IsAbs(root) {
 		return nil, fmt.Errorf("role: the storage root must be an absolute path, not %q", root)
 	}
@@ -78,7 +92,68 @@ func NewStorage(root, binary string, runner Runner) (*Storage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Storage{root: root, git: g, leases: map[repoKey]*leaseGroup{}}, nil
+	s := &Storage{root: root, git: g, leases: map[repoKey]*leaseGroup{}}
+	if err = s.checkVersion(ctx); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// GitVersion is the version of the Git program the storage runs, as the program names it ("2.56.1").
+func (s *Storage) GitVersion() string { return s.version }
+
+// checkVersion runs the Git program for its version and refuses one below the minimum.
+func (s *Storage) checkVersion(ctx context.Context) error {
+	var out, stderr bytes.Buffer
+	if err := s.run(ctx, gitCommand{args: []string{"version"}}, &out, &stderr); err != nil {
+		return fmt.Errorf("role: ask the Git program for its version: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	v, ok := parseGitVersion(out.String())
+	if !ok {
+		return fmt.Errorf("%w: it said %q, which is not a release version, and the minimum is %s", ErrGitVersion, strings.TrimSpace(out.String()), minGitVersion)
+	}
+	if v.before(minVersion()) {
+		return fmt.Errorf("%w: it is %s and the minimum is %s; install a newer Git and give its path", ErrGitVersion, v, minGitVersion)
+	}
+	s.version = v.String()
+	return nil
+}
+
+// gitVersion is a Git release as three numbers.
+type gitVersion [3]int
+
+func (v gitVersion) String() string { return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]) }
+
+// before says v is an older release than o.
+func (v gitVersion) before(o gitVersion) bool {
+	for i := range v {
+		if v[i] != o[i] {
+			return v[i] < o[i]
+		}
+	}
+	return false
+}
+
+// parseGitVersion reads "git version 2.56.1" (a vendor may add more after the third number). A version whose numbers are not
+// numbers, such as a release candidate's, is not one the server runs.
+func parseGitVersion(out string) (gitVersion, bool) {
+	var v gitVersion
+	rest, ok := strings.CutPrefix(strings.TrimSpace(out), "git version ")
+	if !ok {
+		return v, false
+	}
+	fields := strings.SplitN(strings.Fields(rest + " ")[0], ".", 4)
+	for i := range v {
+		if i >= len(fields) {
+			break
+		}
+		n, err := strconv.Atoi(fields[i])
+		if err != nil || n < 0 {
+			return v, false
+		}
+		v[i] = n
+	}
+	return v, true
 }
 
 // path is where a repository is kept. Both ids are UUIDs, so the path is made only of hex digits, dashes and the fixed names.
@@ -90,11 +165,21 @@ func (s *Storage) path(org, repo uuid.UUID) (string, error) {
 	return filepath.Join(s.root, "repositories", org.String(), id[len(id)-2:], id+".git"), nil
 }
 
-// Create makes an empty bare repository whose HEAD names the default branch, which must be a branch name Git accepts ("main", not
-// "refs/heads/main"). The repository appears whole or not at all: it is made in a directory of its own, given the configuration the
+// Create makes an empty bare repository in the default format (see Format), as CreateFormat does.
+func (s *Storage) Create(ctx context.Context, org, repo uuid.UUID, defaultBranch string) error {
+	return s.CreateFormat(ctx, org, repo, defaultBranch, Format{})
+}
+
+// CreateFormat makes an empty bare repository in the format given, whose HEAD names the default branch, which must be a branch name
+// Git accepts ("main", not "refs/heads/main"). Both formats are given to Git explicitly, never left to its defaults, and the
+// repository cannot change them later. The repository appears whole or not at all: it is made in a directory of its own, given the configuration the
 // server serves repositories with, checked as a request would check it, and moved into place. It is not given Git's sample hooks
 // or any template.
-func (s *Storage) Create(ctx context.Context, org, repo uuid.UUID, defaultBranch string) (err error) {
+func (s *Storage) CreateFormat(ctx context.Context, org, repo uuid.UUID, defaultBranch string, format Format) (err error) {
+	f, err := format.resolve()
+	if err != nil {
+		return err
+	}
 	final, err := s.path(org, repo)
 	if err != nil {
 		return err
@@ -112,7 +197,7 @@ func (s *Storage) Create(ctx context.Context, org, repo uuid.UUID, defaultBranch
 		}
 	}()
 	built := filepath.Join(work, repo.String()+".git")
-	if err = s.build(ctx, built, defaultBranch); err != nil {
+	if err = s.build(ctx, built, defaultBranch, f); err != nil {
 		return err
 	}
 	if err = os.MkdirAll(filepath.Dir(final), 0o700); err != nil {
@@ -131,19 +216,20 @@ func (s *Storage) Create(ctx context.Context, org, repo uuid.UUID, defaultBranch
 }
 
 // build makes the bare repository at dir and leaves it as inspect wants it.
-func (s *Storage) build(ctx context.Context, dir, defaultBranch string) error {
+func (s *Storage) build(ctx context.Context, dir, defaultBranch string, f repoFormat) error {
 	if strings.HasPrefix(defaultBranch, "-") {
 		return fmt.Errorf("%w: %q", ErrBranch, defaultBranch)
 	}
 	var stderr bytes.Buffer
-	cmd := gitCommand{args: []string{"init", "--bare", "--quiet", "--template=", "--initial-branch=" + defaultBranch, dir}}
-	if err := s.runShort(ctx, cmd, &stderr); err != nil {
+	cmd := gitCommand{args: []string{"init", "--bare", "--quiet", "--template=", "--initial-branch=" + defaultBranch,
+		"--object-format=" + string(f.object), "--ref-format=" + string(f.refs), dir}}
+	if err := s.run(ctx, cmd, nil, &stderr); err != nil {
 		if strings.Contains(stderr.String(), "invalid initial branch name") {
 			return fmt.Errorf("%w: %q", ErrBranch, defaultBranch)
 		}
 		return fmt.Errorf("role: make the repository: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	if err := writeCanonicalConfig(dir, formatSHA1); err != nil {
+	if err := writeCanonicalConfig(dir, f); err != nil {
 		return err
 	}
 	if _, err := s.inspect(dir); err != nil {
@@ -185,7 +271,6 @@ func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
 		return err
 	}
 	if group != nil {
-		group.cancel(errDeleted)
 		waitCtx, cancel := context.WithTimeout(ctx, drainTime)
 		select {
 		case <-group.drained:
@@ -217,6 +302,7 @@ func (s *Storage) move(key repoKey, final, gone string) (*leaseGroup, error) {
 	delete(s.leases, key)
 	if group != nil {
 		group.dead = true
+		close(group.gone)
 		if group.refs == 0 {
 			close(group.drained)
 		}
@@ -247,10 +333,10 @@ type repoKey struct{ org, repo uuid.UUID }
 // leaseGroup is the leases held on one repository at one time. It ends when the repository is deleted, which ends every request
 // that holds a lease.
 type leaseGroup struct {
-	ctx    context.Context
-	cancel context.CancelCauseFunc
-	refs   int
-	dead   bool
+	// gone is closed when the repository is deleted.
+	gone chan struct{}
+	refs int
+	dead bool
 	// drained is closed once the group is dead and the last lease on it is given back.
 	drained chan struct{}
 }
@@ -279,8 +365,7 @@ func (s *Storage) acquire(org, repo uuid.UUID) (*lease, error) {
 	s.mu.Lock()
 	g := s.leases[key]
 	if g == nil {
-		ctx, cancel := context.WithCancelCause(context.Background())
-		g = &leaseGroup{ctx: ctx, cancel: cancel, drained: make(chan struct{})}
+		g = &leaseGroup{gone: make(chan struct{}), drained: make(chan struct{})}
 		s.leases[key] = g
 	}
 	g.refs++
@@ -294,13 +379,15 @@ func (s *Storage) acquire(org, repo uuid.UUID) (*lease, error) {
 }
 
 // gone is closed when the repository is deleted.
-func (l *lease) gone() <-chan struct{} { return l.group.ctx.Done() }
+func (l *lease) gone() <-chan struct{} { return l.group.gone }
 
 // verify checks, just before Git is started, that the repository is still the one the lease was taken on: not deleted, as the
 // server made it, and the same directory.
 func (l *lease) verify() error {
-	if l.group.ctx.Err() != nil {
+	select {
+	case <-l.group.gone:
 		return ErrNotFound
+	default:
 	}
 	st, err := l.s.inspect(l.path)
 	if err != nil {
@@ -327,7 +414,6 @@ func (l *lease) release() {
 			return
 		}
 		delete(s.leases, l.key)
-		g.cancel(nil)
 	})
 }
 
@@ -364,9 +450,13 @@ func (s *Storage) Sweep() error {
 	return errors.Join(errs...)
 }
 
-// runShort runs one of the server's own short commands.
-func (s *Storage) runShort(ctx context.Context, c gitCommand, stderr *bytes.Buffer) error {
+// run runs one of the server's own short commands.
+func (s *Storage) run(ctx context.Context, c gitCommand, stdout, stderr *bytes.Buffer) error {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	return s.git.runner.Run(ctx, s.git.process(c, nil, nil, &limitedBuffer{buf: stderr, max: 64 << 10}))
+	var out io.Writer
+	if stdout != nil {
+		out = &limitedBuffer{buf: stdout, max: 64 << 10}
+	}
+	return s.git.runner.Run(ctx, s.git.process(c, nil, out, &limitedBuffer{buf: stderr, max: 64 << 10}))
 }

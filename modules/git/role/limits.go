@@ -29,6 +29,18 @@ type Limits struct {
 	MaxPerCaller int
 	// QueueWait is how long a request waits for a free slot before it is refused with a retry hint. Default 30 seconds.
 	QueueWait time.Duration
+	// MaxPending is how many requests may be past their first look and not yet running Git: being authorized, opened or waiting
+	// for a slot. A request past it is refused before anyone is asked whether it may go on, so a flood of requests cannot make
+	// the server's authorizer do the work. Default four times MaxConcurrent.
+	MaxPending int
+	// RatePerCaller is how many requests a second one caller may make, on average, and RateBurst how many it may make at once.
+	// The caller is the signed-in caller or, before anyone is asked, the address of the socket's peer (one address of an IPv4
+	// network, one /64 of an IPv6 one). Defaults 50 and 200.
+	RatePerCaller int
+	RateBurst     int
+	// HeaderTimeout is how long a client may take to send the headers of a request, when the Server is set up with ConfigureHTTP.
+	// Default 20 seconds.
+	HeaderTimeout time.Duration
 }
 
 // Default values of Limits.
@@ -41,6 +53,12 @@ const (
 	defaultMaxCommandBytes  = 8 << 20
 	defaultMaxConcurrent    = 32
 	defaultQueueWait        = 30 * time.Second
+	defaultRatePerCaller    = 50
+	defaultRateBurst        = 200
+	defaultHeaderTimeout    = 20 * time.Second
+	// maxHeaderBytes is the most the headers of a request may come to, when the Server is set up with ConfigureHTTP. The headers of
+	// a Git request are a handful of short ones and a credential.
+	maxHeaderBytes = 64 << 10
 )
 
 // ErrLimits is wrapped by the refusal of a negative limit.
@@ -54,6 +72,8 @@ func (l Limits) withDefaults() (Limits, error) {
 		{"AdvertiseTimeout", int64(l.AdvertiseTimeout)}, {"IdleTimeout", int64(l.IdleTimeout)}, {"MaxDuration", int64(l.MaxDuration)},
 		{"MaxPushBytes", l.MaxPushBytes}, {"MaxFetchBytes", l.MaxFetchBytes}, {"MaxCommandBytes", l.MaxCommandBytes},
 		{"MaxConcurrent", int64(l.MaxConcurrent)}, {"MaxPerCaller", int64(l.MaxPerCaller)}, {"QueueWait", int64(l.QueueWait)},
+		{"MaxPending", int64(l.MaxPending)}, {"RatePerCaller", int64(l.RatePerCaller)}, {"RateBurst", int64(l.RateBurst)},
+		{"HeaderTimeout", int64(l.HeaderTimeout)},
 	} {
 		if f.value < 0 {
 			return l, fmt.Errorf("%w: %s is %d", ErrLimits, f.name, f.value)
@@ -72,6 +92,16 @@ func (l Limits) withDefaults() (Limits, error) {
 	if l.MaxPerCaller == 0 {
 		l.MaxPerCaller = max(1, l.MaxConcurrent/2)
 	}
+	if l.MaxPending == 0 {
+		l.MaxPending = 4 * l.MaxConcurrent
+	}
+	if l.RatePerCaller == 0 {
+		l.RatePerCaller = defaultRatePerCaller
+	}
+	if l.RateBurst == 0 {
+		l.RateBurst = defaultRateBurst
+	}
+	l.HeaderTimeout = orDuration(l.HeaderTimeout, defaultHeaderTimeout)
 	return l, nil
 }
 

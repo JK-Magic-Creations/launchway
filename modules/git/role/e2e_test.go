@@ -309,3 +309,43 @@ func TestAnyObjectInTheRepositoryCanBeAskedForByIdSoHiddenRefsAreNotAConfidentia
 		t.Fatalf("a want of an object no ref reaches was answered %d %q", status, answer)
 	}
 }
+
+func TestARepositoryInEachFormatIsServedEndToEndWithIdsOfItsOwnLength(t *testing.T) {
+	for _, f := range []Format{{}, {Hash: "sha256"}, {Refs: "reftable"}, {Hash: "sha256", Refs: "reftable"}} {
+		h := newHarness(t)
+		org, repo := newID(t), newID(t)
+		h.repositoryFormat(org, repo, "main", f, policy{writers: people("alice")})
+		hash := "sha1"
+		if f.Hash != "" {
+			hash = f.Hash
+		}
+		wantLen := map[string]int{"sha1": 40, "sha256": 64}[hash]
+		alice := h.client("alice")
+		work := t.TempDir()
+		alice.must(work, "init", "--quiet", "--initial-branch=main", "--object-format="+hash)
+		alice.must(work, "remote", "add", "origin", h.url(org, repo))
+		first := alice.commit(work, "README", "hello\n", "first")
+		if len(first) != wantLen {
+			t.Fatalf("%+v: the client made an id of %d digits, want %d", f, len(first), wantLen)
+		}
+		alice.must(work, "push", "--quiet", "origin", "main")
+		second := alice.commit(work, "README", "again\n", "second")
+		alice.must(work, "push", "--quiet", "origin", "main")
+		got := h.rec.received()
+		if len(got) != 2 || got[1].Updates[0] != (RefUpdate{Ref: "refs/heads/main", Old: first, New: second}) || got[1].State != PushDone {
+			t.Fatalf("%+v: the pushes were reported as %+v", f, got)
+		}
+		dir := t.TempDir()
+		alice.must(dir, "clone", "--quiet", h.url(org, repo), "copy")
+		if head := strings.TrimSpace(alice.must(filepath.Join(dir, "copy"), "rev-parse", "HEAD")); head != second {
+			t.Fatalf("%+v: a clone is at %s, want %s", f, head, second)
+		}
+		// A push whose ids are of the other format is refused, whatever the client says.
+		other := strings.Repeat("a", 104-wantLen)
+		status, body, err := h.try(t, "POST", h.url(org, repo)+"/git-receive-pack", pushHeader("alice", nil),
+			strings.NewReader(commandPacket(strings.Repeat("0", 104-wantLen), other, "refs/heads/x", "report-status")+"0000"))
+		if err != nil || status != http.StatusOK || !strings.Contains(body, "ERR ") {
+			t.Fatalf("%+v: a push with ids of the wrong length was answered %d %q (%v)", f, status, body, err)
+		}
+	}
+}

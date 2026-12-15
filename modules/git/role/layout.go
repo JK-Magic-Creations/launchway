@@ -12,24 +12,83 @@ import (
 	"syscall"
 )
 
-// objectFormat is the hash a repository names its objects with. It decides how long an object id is, and it is part of what the
-// server writes into a repository's configuration.
-type objectFormat struct {
-	name string
-	// hexLen is the length of an object id in hex digits.
-	hexLen int
-	// config is the one configuration file the server serves a repository with in this format.
-	config string
-}
+// objectFormat is the hash a repository names its objects with, by the name Git gives it. It decides how long an object id is.
+type objectFormat string
 
-var (
-	formatSHA1   = objectFormat{name: "sha1", hexLen: 40, config: "[core]\n\trepositoryformatversion = 0\n\tbare = true\n"}
-	formatSHA256 = objectFormat{name: "sha256", hexLen: 64,
-		config: "[core]\n\trepositoryformatversion = 1\n\tbare = true\n[extensions]\n\tobjectformat = sha256\n"}
+// refFormat is how a repository stores its refs, by the name Git gives it.
+type refFormat string
+
+// The formats the server serves.
+const (
+	formatSHA1   objectFormat = "sha1"
+	formatSHA256 objectFormat = "sha256"
+	refsFiles    refFormat    = "files"
+	refsReftable refFormat    = "reftable"
 )
 
-// formats are the object formats the server serves.
-var formats = []objectFormat{formatSHA1, formatSHA256}
+// hexLen is the length of an object id in hex digits.
+func (f objectFormat) hexLen() int {
+	if f == formatSHA256 {
+		return 64
+	}
+	return 40
+}
+
+// repoFormat is what a repository's identity cannot change: its object format and the way it stores refs. Both are chosen when the
+// repository is made, recorded in its configuration, and never taken from a default of the Git that made it.
+type repoFormat struct {
+	object objectFormat
+	refs   refFormat
+}
+
+// Format names the hash and the ref storage of a repository to make. The zero Format is SHA-1 objects and files for refs, which
+// is what every Git client supports.
+type Format struct {
+	// Hash is "sha1" or "sha256". Empty is "sha1".
+	Hash string
+	// Refs is "files" or "reftable". Empty is "files".
+	Refs string
+}
+
+// ErrFormat is a Format the server does not make.
+var ErrFormat = errors.New("role: the repository format is not one the server serves")
+
+func (f Format) resolve() (repoFormat, error) {
+	out := repoFormat{object: formatSHA1, refs: refsFiles}
+	switch f.Hash {
+	case "", "sha1":
+	case "sha256":
+		out.object = formatSHA256
+	default:
+		return out, fmt.Errorf("%w: hash %q", ErrFormat, f.Hash)
+	}
+	switch f.Refs {
+	case "", "files":
+	case "reftable":
+		out.refs = refsReftable
+	default:
+		return out, fmt.Errorf("%w: refs %q", ErrFormat, f.Refs)
+	}
+	return out, nil
+}
+
+// config is the one configuration file the server serves a repository of this format with. The format version is 1 in every
+// case, so a Git that does not know an extension a repository names refuses it, instead of ignoring it, and both formats are named
+// in it so that nothing is left to a default.
+func (f repoFormat) config() string {
+	return "[core]\n\trepositoryformatversion = 1\n\tbare = true\n[extensions]\n\tobjectformat = " + string(f.object) + "\n\trefstorage = " + string(f.refs) + "\n"
+}
+
+// formats are the repository formats the server serves.
+func formats() []repoFormat {
+	var out []repoFormat
+	for _, o := range []objectFormat{formatSHA1, formatSHA256} {
+		for _, r := range []refFormat{refsFiles, refsReftable} {
+			out = append(out, repoFormat{object: o, refs: r})
+		}
+	}
+	return out
+}
 
 // maxConfigBytes is the most a repository's configuration may hold. The canonical files are far smaller, so anything larger is
 // not canonical and is refused without being read in full.
@@ -38,15 +97,19 @@ const maxConfigBytes = 1 << 10
 // redirections are names in a repository's directory with which Git would find its data somewhere else: a file named .git (which
 // receive-pack looks for before it tries the directory itself, and which can name any directory the server can read), the
 // directory of a linked working tree, and the file of per-working-tree configuration.
-var redirections = []string{".git", "commondir", "gitdir", "config.worktree", "worktrees", "reftable"}
+func redirections() []string {
+	return []string{".git", "commondir", "gitdir", "config.worktree", "worktrees"}
+}
 
 // borrowings are files under a repository that make Git read objects or history from elsewhere.
-var borrowings = []string{"objects/info/alternates", "objects/info/http-alternates", "info/grafts"}
+func borrowings() []string {
+	return []string{"objects/info/alternates", "objects/info/http-alternates", "info/grafts"}
+}
 
 // repoState is what is known of a repository after it was checked: its object format and the identity of its directory, so that a
 // directory put in its place later is known for another one.
 type repoState struct {
-	format objectFormat
+	format repoFormat
 	dir    os.FileInfo
 }
 
@@ -70,12 +133,7 @@ func (s *Storage) inspect(dir string) (repoState, error) {
 		return st, fmt.Errorf("%w: it is not a directory", ErrUnsafe)
 	}
 	st.dir = info
-	for _, name := range redirections {
-		if err = mustNotExist(filepath.Join(dir, name), name); err != nil {
-			return st, err
-		}
-	}
-	for _, name := range borrowings {
+	for _, name := range append(redirections(), borrowings()...) {
 		if err = mustNotExist(filepath.Join(dir, filepath.FromSlash(name)), name); err != nil {
 			return st, err
 		}
@@ -83,25 +141,32 @@ func (s *Storage) inspect(dir string) (repoState, error) {
 	if st.format, err = checkConfig(filepath.Join(dir, "config")); err != nil {
 		return st, err
 	}
-	if err = checkHead(filepath.Join(dir, "HEAD")); err != nil {
+	if err = checkRefStorage(dir, st.format.refs); err != nil {
 		return st, err
 	}
+	return st, checkParts(dir)
+}
+
+// checkParts checks that the parts of a repository that Git reads are what the server made: real directories and ordinary files,
+// and no link.
+func checkParts(dir string) error {
+	var err error
 	for _, d := range []string{"objects", "refs"} {
 		if err = mustBeDirectory(filepath.Join(dir, d), d, true); err != nil {
-			return st, err
+			return err
 		}
 	}
 	for _, d := range []string{"objects/pack", "objects/info", "info"} {
 		if err = mustBeDirectory(filepath.Join(dir, filepath.FromSlash(d)), d, false); err != nil {
-			return st, err
+			return err
 		}
 	}
 	for _, f := range []string{"packed-refs", "shallow"} {
 		if err = mustBeRegular(filepath.Join(dir, f), f); err != nil {
-			return st, err
+			return err
 		}
 	}
-	return st, nil
+	return nil
 }
 
 // checkAncestors checks that every directory between the storage root and the repository is a real directory. The root itself was
@@ -210,17 +275,41 @@ func readSmall(path, name string, limit int64) ([]byte, error) {
 // server writes: anything else could name a program to run (a hook, a monitor), relax the checks on pushed objects, route
 // updates through a hook, include another file, fetch from another place or send a client to another address, and Git applies
 // every such setting that the command line does not already pin.
-func checkConfig(path string) (objectFormat, error) {
+func checkConfig(path string) (repoFormat, error) {
 	data, err := readSmall(path, "config", maxConfigBytes)
 	if err != nil {
-		return objectFormat{}, err
+		return repoFormat{}, err
 	}
-	for _, f := range formats {
-		if bytes.Equal(data, []byte(f.config)) {
+	for _, f := range formats() {
+		if bytes.Equal(data, []byte(f.config())) {
 			return f, nil
 		}
 	}
-	return objectFormat{}, fmt.Errorf("%w: its configuration is not the one the server writes", ErrUnsafe)
+	return repoFormat{}, fmt.Errorf("%w: its configuration is not the one the server writes", ErrUnsafe)
+}
+
+// reftableHead is what HEAD holds in a repository whose refs are in reftable: a stub, since HEAD is kept in the tables.
+const reftableHead = "ref: refs/heads/.invalid\n"
+
+// checkRefStorage checks the parts of a repository that belong to the way it stores its refs: HEAD, and the reftable directory.
+func checkRefStorage(dir string, refs refFormat) error {
+	if refs == refsReftable {
+		if err := mustBeDirectory(filepath.Join(dir, "reftable"), "reftable", true); err != nil {
+			return err
+		}
+		data, err := readSmall(filepath.Join(dir, "HEAD"), "HEAD", 1<<10)
+		if err != nil {
+			return err
+		}
+		if string(data) != reftableHead {
+			return fmt.Errorf("%w: its HEAD is not the one a repository with reftable holds", ErrUnsafe)
+		}
+		return nil
+	}
+	if err := mustNotExist(filepath.Join(dir, "reftable"), "reftable"); err != nil {
+		return err
+	}
+	return checkHead(filepath.Join(dir, "HEAD"))
 }
 
 // checkHead checks that HEAD is an ordinary file that names a branch.
@@ -237,8 +326,8 @@ func checkHead(path string) error {
 }
 
 // writeCanonicalConfig puts the configuration the server serves a repository with in the directory, in place of what Git wrote.
-func writeCanonicalConfig(dir string, f objectFormat) error {
-	if err := os.WriteFile(filepath.Join(dir, "config"), []byte(f.config), 0o600); err != nil {
+func writeCanonicalConfig(dir string, f repoFormat) error {
+	if err := os.WriteFile(filepath.Join(dir, "config"), []byte(f.config()), 0o600); err != nil {
 		return fmt.Errorf("role: write the repository's configuration: %w", err)
 	}
 	return nil

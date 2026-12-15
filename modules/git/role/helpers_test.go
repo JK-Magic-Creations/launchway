@@ -121,14 +121,25 @@ func (a *fakeAuth) Authorize(_ context.Context, acc Access) (Decision, error) {
 
 type recorder struct {
 	mu     sync.Mutex
-	pushes []Push
+	pushes []PushResult
 	seen   []Observation
+	// changed is closed, and replaced, each time something is recorded, so that a test waits for an event and does not poll.
+	changed chan struct{}
 }
 
-func (r *recorder) PushReceived(_ context.Context, p Push) error {
+// signal wakes the tests that wait. It is called with the lock held.
+func (r *recorder) signal() {
+	if r.changed != nil {
+		close(r.changed)
+	}
+	r.changed = make(chan struct{})
+}
+
+func (r *recorder) PushReceived(_ context.Context, p PushResult) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.pushes = append(r.pushes, p)
+	r.signal()
 	return nil
 }
 
@@ -136,12 +147,37 @@ func (r *recorder) Observe(o Observation) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.seen = append(r.seen, o)
+	r.signal()
 }
 
-func (r *recorder) received() []Push {
+// until waits until cond holds of what was recorded, or fails the test when the time is up.
+func (r *recorder) until(t *testing.T, within time.Duration, what string, cond func(pushes int, seen int) bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), within)
+	defer cancel()
+	for {
+		r.mu.Lock()
+		if cond(len(r.pushes), len(r.seen)) {
+			r.mu.Unlock()
+			return
+		}
+		if r.changed == nil {
+			r.changed = make(chan struct{})
+		}
+		changed := r.changed
+		r.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatalf("after %s: %s did not happen", within, what)
+		}
+	}
+}
+
+func (r *recorder) received() []PushResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]Push{}, r.pushes...)
+	return append([]PushResult{}, r.pushes...)
 }
 
 func (r *recorder) observed() []Observation {
@@ -167,12 +203,12 @@ func newHarness(t *testing.T, tune ...func(*Config)) *harness {
 	t.Helper()
 	gitPath := testlib.NeedTool(t, "git")
 	runner := &recordingRunner{inner: execRunner{binary: gitPath}}
-	storage, err := NewStorage(t.TempDir(), gitPath, runner)
+	storage, err := NewStorage(t.Context(), t.TempDir(), gitPath, runner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := &harness{t: t, git: gitPath, storage: storage, runner: runner, auth: &fakeAuth{policies: map[[2]uuid.UUID]policy{}}, rec: &recorder{}, log: &bytes.Buffer{}}
-	cfg := Config{Storage: storage, Authorizer: h.auth, Notifier: h.rec, Observer: h.rec, Clock: machineClock{}}
+	cfg := Config{Storage: storage, Authorizer: h.auth, Notifier: h.rec, Observer: h.rec, Clock: machineClock{}, Context: t.Context()}
 	for _, f := range tune {
 		f(&cfg)
 	}
@@ -190,6 +226,17 @@ func newHarness(t *testing.T, tune ...func(*Config)) *harness {
 func (h *harness) repository(org, repo uuid.UUID, branch string, p policy) {
 	h.t.Helper()
 	if err := h.storage.Create(h.t.Context(), org, repo, branch); err != nil {
+		h.t.Fatal(err)
+	}
+	h.auth.mu.Lock()
+	h.auth.policies[[2]uuid.UUID{org, repo}] = p
+	h.auth.mu.Unlock()
+}
+
+// repositoryFormat is repository with a format.
+func (h *harness) repositoryFormat(org, repo uuid.UUID, branch string, f Format, p policy) {
+	h.t.Helper()
+	if err := h.storage.CreateFormat(h.t.Context(), org, repo, branch, f); err != nil {
 		h.t.Fatal(err)
 	}
 	h.auth.mu.Lock()

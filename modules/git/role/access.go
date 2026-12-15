@@ -51,8 +51,11 @@ type Access struct {
 	Operation    Operation
 	// Header holds the request's headers, which carry the credential. It must not be changed.
 	Header http.Header
-	// RemoteAddr is the address of the peer, as the HTTP server saw it.
+	// RemoteAddr is the address of the peer, as the HTTP server saw it: the socket's, never a header's.
 	RemoteAddr string
+	// ClientAddr is the address of the client the request came from: the socket peer's, unless that peer is one of the Config's
+	// trusted proxies, in which case it is the address the proxy reports in X-Forwarded-For. It is empty when it is not known.
+	ClientAddr string
 	// Secure says the request came over TLS. A server behind a proxy that ends TLS sees false and decides for itself whether to
 	// trust the proxy.
 	Secure bool
@@ -69,7 +72,8 @@ type Decision struct {
 
 // An Authorizer decides whether a request may go on. It is the only place a permission is read: this package has none of its
 // own. An error is a failure to decide, and the request is refused (the server fails closed) with an answer that says nothing of
-// the repository.
+// the repository. The context ends with the request's total time, and the request does not wait for an Authorizer past it, whether
+// or not it heeds the context.
 type Authorizer interface {
 	Authorize(ctx context.Context, a Access) (Decision, error)
 }
@@ -99,14 +103,56 @@ type Push struct {
 	Updates []RefUpdate
 }
 
-// A Notifier is told after a push. Updates holds only the refs Git reported as updated: a ref it refused is not in the list, and a
-// push that moved nothing is not reported at all. It is called after Git has finished and before the request ends, so the
-// refs have moved when it runs. An error is logged and changes nothing: the push is done, and the client has been told so.
+// PushState says what is known of a push once Git has ended, from the status Git reported to the client. It is Git's report, read
+// as it passed, and not a record the server holds: nothing here is a transaction the server committed, and a later part of the
+// push path, which commits refs inside Git's receive, is the trusted record.
+type PushState int
+
+// The three states. The zero PushState is none of them.
+const (
+	// PushDone says Git ended its report and said every ref was updated.
+	PushDone PushState = iota + 1
+	// PushRefused says Git ended its report and said the pack could not be used or at least one ref was refused; Updates holds
+	// the refs it said were updated, if any, and Refused the others.
+	PushRefused
+	// PushUnknown says Git's report is incomplete: it was killed, it failed, or the report could not be read. Refs may or may not
+	// have moved. Updates holds the refs Git reported as updated before it stopped, Refused those it reported as refused, and
+	// Unknown the rest.
+	PushUnknown
+)
+
+// String is the name of the state.
+func (p PushState) String() string {
+	switch p {
+	case PushDone:
+		return "done"
+	case PushRefused:
+		return "refused"
+	case PushUnknown:
+		return "unknown"
+	}
+	return "none"
+}
+
+// PushResult is what a push came to, as Git reported it. Push.Updates holds the refs Git reported as updated.
+type PushResult struct {
+	Push
+	State PushState
+	// Refused are the refs Git reported as refused, and Unknown the refs it said nothing of before it stopped.
+	Refused []RefUpdate
+	Unknown []RefUpdate
+}
+
+// A Notifier is told after a push, with what Git reported: the refs it said were updated, the ones it refused and, when its report
+// is incomplete, the ones whose fate is not known. A push that moved nothing and has nothing unknown is not reported at all. It is
+// called after Git has finished, whether or not the client is still there to hear, and before the request ends, so the refs have
+// moved when it runs. An error is logged and changes nothing: the push is done.
 //
-// A Notifier that must record a push before the client hears of it cannot be built on this: it needs the commit point inside
-// Git's receive, which is a later part of the push path.
+// The notice describes Git's report, read from the answer it sent the client; it is not a record the server committed, and a
+// Notifier that must record a push before the client hears of it cannot be built on this: it needs the commit point inside Git's
+// receive, which is a later part of the push path.
 type Notifier interface {
-	PushReceived(ctx context.Context, p Push) error
+	PushReceived(ctx context.Context, r PushResult) error
 }
 
 // A Gate is the hook point for the rules that refuse a push, and the only one. It is called with the refs a push asks to move,
@@ -116,7 +162,8 @@ type Notifier interface {
 // inside Git's receive, which sees the pushed objects while they are still held apart, and are a later part of the push path.
 //
 // A *Refusal refuses the push with its message, which the pusher is shown. Any other error is a failure to judge, and the push
-// is refused without saying why. A nil Gate allows every push.
+// is refused without saying why. The context the Gate is given ends with the request's time, and the request does not wait for a
+// Gate past it, whether or not the Gate heeds it. A nil Gate allows every push.
 type Gate interface {
 	BeforePush(ctx context.Context, p Push) error
 }
@@ -146,7 +193,13 @@ const (
 	OutcomeTimeout    Outcome = "timeout"
 	OutcomeCanceled   Outcome = "canceled"
 	OutcomeRefused    Outcome = "refused"
+	OutcomeLimited    Outcome = "rate_limited"
 	OutcomeError      Outcome = "error"
+	// OutcomeRefsRefused is a push whose Git process ended well and whose report said a ref, or the whole pack, was refused.
+	OutcomeRefsRefused Outcome = "refs_refused"
+	// OutcomeUnknown is a push whose Git process ended without a complete report and for which no other outcome says why: the
+	// refs may or may not have moved.
+	OutcomeUnknown Outcome = "unknown"
 )
 
 // Observation is what one request came to, reported to an Observer whatever way it ended, a refusal before any Git ran included.
@@ -166,6 +219,9 @@ type Observation struct {
 	Repository   uuid.UUID
 	Caller       string
 	Verdict      Verdict
+	// Push is what is known of a push's refs, from Git's report, whatever the Outcome says of why the request ended: a push that
+	// timed out after the pack was received is PushUnknown, and the Outcome is timeout. It is zero for every other request.
+	Push PushState
 }
 
 // An Observer receives an Observation of every request. It must not block.

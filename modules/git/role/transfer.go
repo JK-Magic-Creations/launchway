@@ -2,69 +2,317 @@ package role
 
 import (
 	"bytes"
+	"compress/flate"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os"
 	"strings"
+	"time"
 )
 
+// notifyTimeout is how long the Notifier has to take a push's notice, whatever became of the request's own time.
+const notifyTimeout = 30 * time.Second
+
 // transfer runs Git for an allowed request and streams the answer.
-func (s *Server) transfer(w *respWriter, r *http.Request, c *call, l *lease, protocol string, limit int64) {
-	path := l.path
-	req := c.req
-	timeout := s.limits.MaxDuration
-	if req.advertise {
-		timeout = s.limits.AdvertiseTimeout
+func (s *Server) transfer(parent context.Context, w *respWriter, r *http.Request, c *call, l *lease, protocol string, limit int64) {
+	switch {
+	case c.req.advertise:
+		s.advertise(parent, w, r, c, l, protocol)
+	case c.req.service == uploadPack:
+		s.fetch(parent, w, r, c, l, protocol, limit)
+	default:
+		s.push(parent, w, r, c, l, protocol, limit)
 	}
-	ctx, cancelTimeout := context.WithTimeout(r.Context(), timeout)
-	defer cancelTimeout()
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	touch, stop := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
-	defer stop()
-
-	d := deadlines{rc: http.NewResponseController(w), clock: s.clock, idle: s.limits.IdleTimeout, touch: touch, log: s.log}
-	out := &streamWriter{w: w, d: d, log: s.log}
-	c.out = &out.n
-
-	var stdin io.Reader
-	var track *trackReader
-	var push pushRequest
-	if !req.advertise {
-		var closeBody func()
-		stdin, track, push, closeBody = s.readRequest(w, r, c, d, limit)
-		if closeBody != nil {
-			defer closeBody()
-		}
-		if stdin == nil {
-			return
-		}
-	}
-	prepareAnswer(w, out, req, protocol)
-	var rep *report
-	if req.service == receivePack && !req.advertise {
-		rep = newReport(push.sideband)
-		out.tee, out.boundary = rep.write, rep.atBoundary
-		if track != nil && push.sideband {
-			track.onTooLarge = func() { tellTooLarge(c, out, limit) }
-		}
-	}
-
-	var stderr bytes.Buffer
-	runErr := s.storage.git.runner.Run(ctx, s.storage.git.process(command(req, path, protocol, limit), stdin, out, &limitedBuffer{buf: &stderr, max: 64 << 10}))
-	if rep != nil {
-		s.notifyPush(ctx, c, push, rep)
-	}
-	if runErr == nil {
-		c.outcome = OutcomeOK
-		return
-	}
-	s.failed(ctx, w, r, c, track, runErr, stderr.String(), limit)
 }
 
-// command is the git command for a request.
+// stage starts a stretch of a request that holds the connection's deadlines: a guard that ends what is blocked when the stretch is
+// ended, and the watch for idleness. It returns the context of the stretch, the deadlines to move as bytes move, and the function
+// that ends it. The guard is stopped before the context is cancelled, so that the end of a stretch that went well does not move
+// the deadlines of an answer that is still being written.
+func (s *Server) stage(parent context.Context, c *call, l *lease) (context.Context, deadlines, func()) {
+	ctx, cancel := context.WithCancelCause(parent)
+	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
+	stopGuard := guard(ctx, cancel, l.gone(), c.rc, s.clock, s.log)
+	c.stop = func() {
+		stopGuard()
+		stopIdle()
+	}
+	d := deadlines{rc: c.rc, clock: s.clock, idle: s.limits.IdleTimeout, abs: c.abs, touch: touch, log: s.log}
+	return ctx, d, func() {
+		c.settle()
+		cancel(nil)
+	}
+}
+
+// fullDuplex lets the request's body be read after the answer has begun, which a push needs for its status, and a fetch for the
+// check of what was left.
+func (s *Server) fullDuplex(c *call) {
+	note(s.log, "allow reading the body while answering", c.rc.EnableFullDuplex())
+}
+
+// advertise answers the request for the refs a client starts from.
+func (s *Server) advertise(parent context.Context, w *respWriter, r *http.Request, c *call, l *lease, protocol string) {
+	ctx, d, done := s.stage(parent, c, l)
+	defer done()
+	if !s.recheck(w, c, l) {
+		return
+	}
+	out := &streamWriter{w: w, d: d, log: s.log}
+	c.out = &out.n
+	prepareAnswer(w, out, c.req, protocol)
+	stderr, err := s.runGit(ctx, c, l, protocol, 0, nil, out)
+	if err != nil {
+		s.failed(ctx, w, r, c, nil, errors.Join(err, out.err), stderr, 0)
+		return
+	}
+	c.outcome = OutcomeOK
+}
+
+// fetch answers a fetch or a clone. Git reads the request as it is sent, and the whole of it is read to its end after Git is
+// done, so that a request that was not valid to its end (excess bytes, a gzip stream with a bad trailer) is not reported as served.
+func (s *Server) fetch(parent context.Context, w *respWriter, r *http.Request, c *call, l *lease, protocol string, limit int64) {
+	ctx, d, done := s.stage(parent, c, l)
+	defer done()
+	s.fullDuplex(c)
+	track, closeBody, ok := s.openBody(ctx, w, r, c, d, limit)
+	if !ok {
+		return
+	}
+	defer closeBody()
+	stdin, err := checkFirstPacket(track)
+	if err != nil {
+		s.refuseBody(ctx, w, r, c, err, limit)
+		return
+	}
+	if !s.recheck(w, c, l) {
+		return
+	}
+	out := &streamWriter{w: w, d: d, log: s.log}
+	c.out = &out.n
+	prepareAnswer(w, out, c.req, protocol)
+	stderr, runErr := s.runGit(ctx, c, l, protocol, 0, stdin, out)
+	if runErr != nil {
+		s.failed(ctx, w, r, c, track, errors.Join(runErr, out.err), stderr, limit)
+		return
+	}
+	if _, err = io.Copy(io.Discard, track); err != nil || track.err != nil {
+		s.inputFailed(ctx, r, c, errors.Join(err, track.err), limit)
+		return
+	}
+	c.outcome = OutcomeOK
+}
+
+// inputFailed ends a request whose answer is already sent, because the request proved not to be valid to its end: the outcome says
+// why and the answer is cut short, so the client sees a transfer that failed and not one that succeeded.
+func (s *Server) inputFailed(ctx context.Context, r *http.Request, c *call, err error, limit int64) {
+	outcome, _, _ := s.bodyProblem(ctx, r, c, err, limit)
+	s.log.Warn("a request was not valid to its end", "organization", c.req.org, "repository", c.req.repo, "service", c.req.service, "error", err)
+	c.outcome = outcome
+	c.abort = true
+}
+
+// heldPush is a push that was read to its end and is held in a file: the head the server checked and framed, and the rest of the
+// request as it was sent.
+type heldPush struct {
+	file *os.File
+	req  pushRequest
+}
+
+// push answers a push. The whole request is read, and checked to its end, before Git is started: Git updates refs as soon as it has
+// the pack, long before it has read the end of the request, so a request that is cut short, over its limit or not valid gzip to its
+// last byte would otherwise change refs. It is held in a file under the storage's own staging directory, which is at most the
+// push limit for each of the Git processes the server runs at once.
+func (s *Server) push(parent context.Context, w *respWriter, r *http.Request, c *call, l *lease, protocol string, limit int64) {
+	held, ok := s.receive(parent, w, r, c, l, limit)
+	if !ok {
+		return
+	}
+	defer func() {
+		if err := unstage(held.file); err != nil {
+			s.log.Error("removing a held push", "error", err)
+		}
+	}()
+	job := &pushJob{w: w, r: r, c: c, l: l, protocol: protocol, limit: limit, held: held, done: make(chan struct{})}
+	// A worker is waiting for every request that holds a slot, so this does not wait; it does not give up when the client leaves,
+	// which is the case it is here for.
+	select {
+	case s.pushes <- job:
+	case <-s.stopped:
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "This Git server is stopping. Try again in a minute.")
+		return
+	}
+	<-job.done // the worker writes the answer, so the handler may not return before it is done
+}
+
+// pushJob is a push that was held and is to be run by one of the server's workers.
+type pushJob struct {
+	w        *respWriter
+	r        *http.Request
+	c        *call
+	l        *lease
+	protocol string
+	limit    int64
+	held     *heldPush
+	done     chan struct{}
+}
+
+// worker runs the pushes that were held, under the context of the server's own life and not the request's. A push is received by
+// its handler, and Git is run on it here: what ends Git is the request's total time, the deletion of the repository or the server
+// stopping, and not the client leaving, which would kill it between two refs and lose what it reported.
+func (s *Server) worker(ctx context.Context) error {
+	for {
+		select {
+		case job := <-s.pushes:
+			s.runPush(ctx, job)
+			close(job.done)
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+// receive reads a push to its end into a file.
+func (s *Server) receive(parent context.Context, w *respWriter, r *http.Request, c *call, l *lease, limit int64) (*heldPush, bool) {
+	ctx, d, done := s.stage(parent, c, l)
+	defer done()
+	s.fullDuplex(c)
+	if !s.recheck(w, c, l) {
+		return nil, false
+	}
+	track, closeBody, ok := s.openBody(ctx, w, r, c, d, limit)
+	if !ok {
+		return nil, false
+	}
+	defer closeBody()
+	req, err := readPushRequest(track, s.limits.MaxCommandBytes, l.state.format.object)
+	if err != nil {
+		s.refuseBody(ctx, w, r, c, err, limit)
+		return nil, false
+	}
+	c.sideband = req.sideband
+	if !s.allowPush(w, r, c, req) {
+		return nil, false
+	}
+	f, err := s.storage.stage()
+	if err != nil {
+		s.log.Error("holding a push", "error", err)
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "This Git server cannot hold your push just now. Try again in a minute.")
+		return nil, false
+	}
+	if err = hold(f, req, track); err != nil {
+		s.discardFailed(f)
+		if _, isDisk := errors.AsType[*diskError](err); isDisk {
+			s.log.Error("holding a push", "error", err)
+			s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "This Git server cannot hold your push just now. Try again in a minute.")
+			return nil, false
+		}
+		s.refuseBody(ctx, w, r, c, err, limit)
+		return nil, false
+	}
+	return &heldPush{file: f, req: req}, true
+}
+
+func (s *Server) discardFailed(f *os.File) {
+	if err := unstage(f); err != nil {
+		s.log.Error("removing a push that was not held", "error", err)
+	}
+}
+
+// diskError is a failure to write the file a push is held in, which is the server's and not the client's.
+type diskError struct{ err error }
+
+func (e *diskError) Error() string { return "role: write the held push: " + e.err.Error() }
+func (e *diskError) Unwrap() error { return e.err }
+
+// diskWriter tells a failure to write apart from a failure to read, which io.Copy does not.
+type diskWriter struct{ f *os.File }
+
+func (d diskWriter) Write(p []byte) (int, error) {
+	n, err := d.f.Write(p)
+	if err != nil {
+		return n, &diskError{err}
+	}
+	return n, nil
+}
+
+// hold writes the head the server framed and then the rest of the request, to its end, and rewinds the file. The reader checks the
+// body as it is read: its size as sent and as inflated, and the end of a gzip stream with its checksum.
+func hold(f *os.File, req pushRequest, rest io.Reader) error {
+	w := diskWriter{f}
+	if _, err := w.Write(req.encode()); err != nil {
+		return err
+	}
+	if _, err := io.Copy(w, rest); err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return &diskError{err}
+	}
+	return nil
+}
+
+// runPush runs Git on a push that was held. The refs of the push move as soon as Git has the pack, so from here Git is stopped only
+// by the request's time, the repository's deletion or the server's stop. What Git says is read whether or not it can be delivered,
+// and the Notifier is told what Git reported.
+func (s *Server) runPush(life context.Context, j *pushJob) {
+	w, r, c, l := j.w, j.r, j.c, j.l
+	remaining := c.abs.Sub(s.clock.Now())
+	if remaining <= 0 {
+		s.refuse(w, c, OutcomeTimeout, http.StatusGatewayTimeout, fmt.Sprintf(
+			"The push took longer than the %s one request may last to be received, and nothing was changed. Push less at a time.", s.limits.MaxDuration))
+		return
+	}
+	base, cancelBase := context.WithTimeout(life, remaining)
+	defer cancelBase()
+	ctx, d, done := s.stage(base, c, l)
+	defer done()
+	if !s.recheck(w, c, l) {
+		return
+	}
+	rep := newReport(j.held.req.sideband)
+	out := &streamWriter{w: w, d: d, log: s.log, tee: rep.write, keep: true}
+	c.out = &out.n
+	prepareAnswer(w, out, c.req, j.protocol)
+	stderr, runErr := s.runGit(ctx, c, l, j.protocol, j.limit, j.held.file, out)
+	res := rep.result(j.held.req.updates)
+	c.push = res.State
+	s.notifyPush(life, c, res)
+	if runErr != nil {
+		s.failed(ctx, w, r, c, nil, errors.Join(runErr, out.err), stderr, j.limit)
+		if res.State == PushUnknown && (c.outcome == OutcomeBadRequest || c.outcome == OutcomeError) {
+			c.outcome = OutcomeUnknown
+		}
+		return
+	}
+	switch res.State {
+	case PushDone:
+		c.outcome = OutcomeOK
+	case PushRefused:
+		c.outcome = OutcomeRefsRefused
+	default:
+		c.outcome = OutcomeUnknown
+	}
+}
+
+// runGit runs Git for a request. Every caller has checked the repository again (recheck) immediately before, so that the
+// configuration Git reads is the one the server wrote at the moment it starts, and not only when the request began.
+func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string, limit int64, stdin io.Reader, out io.Writer) (string, error) {
+	var stderr bytes.Buffer
+	proc := s.storage.git.process(command(c.req, l.path, protocol, limit), stdin, out, &limitedBuffer{buf: &stderr, max: 64 << 10})
+	err := s.storage.git.runner.Run(ctx, proc)
+	return stderr.String(), err
+}
+
+// command is the git command for a request. The repository is the exact path the lease was taken on, given as the argument of the
+// pack service. upload-pack is told not to try <path>/.git (--strict). receive-pack has no such option, and looks for <path>/.git
+// first and follows a file there wherever it points, even with GIT_DIR set; Git has no strict lookup for it, so what binds it to the
+// repository that was authorized is the check that no such file is there, which is the server's (see inspect) and is made again
+// before each run.
 func command(req request, path, protocol string, limit int64) gitCommand {
 	args := []string{strings.TrimPrefix(req.service, "git-"), "--stateless-rpc"}
 	if req.advertise {
@@ -97,77 +345,55 @@ func prepareAnswer(w http.ResponseWriter, out *streamWriter, req request, protoc
 	}
 }
 
-// tellTooLarge puts the reason a push was stopped into Git's own answer. Git only says that its input ended early; a client that
-// reads sideband packets shows band 3 as the remote's error, so the reason and what to do about it are said between Git's packets.
-func tellTooLarge(c *call, out *streamWriter, limit int64) {
-	pkt := "\x03" + tooLargeMessage(c.req, limit) + "\n"
-	c.told.Store(true)
-	out.inject([]byte(fmt.Sprintf("%04x%s", len(pkt)+4, pkt)))
-}
-
-// notifyPush tells the Notifier the refs Git reported as updated.
-func (s *Server) notifyPush(ctx context.Context, c *call, push pushRequest, rep *report) {
-	applied := rep.applied(push.updates)
-	if s.notify == nil || len(applied) == 0 {
+// notifyPush tells the Notifier, within the server's own life and not the request's, which may be over, what Git reported of a push: the refs it updated, the ones it refused, and the ones it said nothing
+// of if it stopped. A push that moved nothing and has nothing unknown is not told.
+func (s *Server) notifyPush(life context.Context, c *call, res PushResult) {
+	if s.notify == nil || (len(res.Updates) == 0 && res.State != PushUnknown) {
 		return
 	}
-	p := Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: applied}
-	if err := s.notify.PushReceived(ctx, p); err != nil {
+	res.Push = Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: res.Updates}
+	ctx, cancel := context.WithTimeout(life, notifyTimeout)
+	defer cancel()
+	if err := bounded(ctx, "git notify", func(ctx context.Context) error { return s.notify.PushReceived(ctx, res) }); err != nil {
 		s.log.Error("telling that a push was received", "organization", c.req.org, "repository", c.req.repo, "error", err)
 	}
 }
 
-// readRequest opens the body of a transfer request: the limits on its size, as sent and as inflated, the check that it is the
-// Git protocol, and for a push the read of the refs it names and the Gate. It returns the stream Git is to read, or nil when it has
-// already answered.
-func (s *Server) readRequest(w *respWriter, r *http.Request, c *call, d deadlines, limit int64) (io.Reader, *trackReader, pushRequest, func()) {
+// openBody opens the body of a transfer request: the limits on its size, as sent and as inflated, with every read bound by the
+// connection's deadlines. It answers when the body is gzip and is not.
+func (s *Server) openBody(ctx context.Context, w *respWriter, r *http.Request, c *call, d deadlines, limit int64) (*trackReader, func(), bool) {
 	var in io.Reader = &progressReader{r: http.MaxBytesReader(w, r.Body, limit), d: d, n: &c.in}
-	var closeBody func()
+	closeBody := func() {}
 	if strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") {
+		c.gzip = true
 		inflated, gz, err := inflate(in, limit)
 		if err != nil {
-			s.refuse(w, c, OutcomeBadRequest, http.StatusBadRequest, "The request body is not valid gzip. Use a Git client.")
-			return nil, nil, pushRequest{}, nil
+			s.refuseBody(ctx, w, r, c, err, limit)
+			return nil, nil, false
 		}
 		in, closeBody = inflated, func() { note(s.log, "close the gzip reader", gz.Close()) }
 	}
-	track := &trackReader{r: in}
-	if c.req.service == uploadPack {
-		stdin, err := checkFirstPacket(track)
-		if err != nil {
-			s.badBody(w, c, track, err, limit)
-			return nil, nil, pushRequest{}, closeBody
-		}
-		return stdin, track, pushRequest{}, closeBody
-	}
-	push, err := readPushRequest(track, s.limits.MaxCommandBytes)
-	if err != nil {
-		s.badBody(w, c, track, err, limit)
-		return nil, nil, pushRequest{}, closeBody
-	}
-	c.sideband = push.sideband
-	if !s.allowPush(w, r, c, push) {
-		return nil, nil, pushRequest{}, closeBody
-	}
-	return io.MultiReader(bytes.NewReader(push.head), track), track, push, closeBody
+	return &trackReader{r: in}, closeBody, true
 }
 
-// allowPush checks a push's list of refs against what the server needs of it and against the Gate, and answers when it refuses.
-func (s *Server) allowPush(w http.ResponseWriter, r *http.Request, c *call, push pushRequest) bool {
-	if !push.reportStatus {
+// allowPush checks a push's list of refs against the Gate, within the request's time, and answers when it refuses.
+func (s *Server) allowPush(w http.ResponseWriter, r *http.Request, c *call, req pushRequest) bool {
+	if !req.reportStatus {
 		s.refuse(w, c, OutcomeBadRequest, http.StatusBadRequest, "This push did not ask the server for the status of each ref, which the server needs to record what moved. Update your Git client.")
 		return false
 	}
 	if s.gate == nil {
 		return true
 	}
-	err := s.gate.BeforePush(r.Context(), Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: push.updates})
+	push := Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: req.updates}
+	err := bounded(c.ctx, "git gate", func(ctx context.Context) error { return s.gate.BeforePush(ctx, push) })
 	var refusal *Refusal
 	switch {
 	case err == nil:
 		return true
 	case errors.As(err, &refusal):
 		s.refuse(w, c, OutcomeRefused, http.StatusForbidden, refusal.Message)
+	case s.endedEarly(w, r, c):
 	default:
 		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
 		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "The rules for this repository could not be checked just now, so the push was refused. Try again in a minute.")
@@ -175,30 +401,78 @@ func (s *Server) allowPush(w http.ResponseWriter, r *http.Request, c *call, push
 	return false
 }
 
-// badBody answers a body that could not be read as the start of a request, from the reason it could not.
-func (s *Server) badBody(w *respWriter, c *call, track *trackReader, err error, limit int64) {
-	switch {
-	case errors.Is(err, errTooManyUpdates):
-		s.refuse(w, c, OutcomeTooLarge, http.StatusRequestEntityTooLarge, fmt.Sprintf(
-			"This push names more refs than the %s the server reads before it starts. Push fewer refs at a time (for example, tags in several batches).", sizeText(s.limits.MaxCommandBytes)))
-	case isTooLarge(track.err):
-		s.refuse(w, c, OutcomeTooLarge, http.StatusRequestEntityTooLarge, tooLargeMessage(c.req, limit))
-	case track.err != nil:
-		s.refuse(w, c, OutcomeBadRequest, http.StatusBadRequest, "The request body could not be read: the client stopped sending or the connection was too slow.")
-	default:
-		s.refuse(w, c, OutcomeBadRequest, http.StatusBadRequest, "The request is not a "+c.req.service+" request of the Git protocol. Use a Git client.")
+// refuseBody answers a body that could not be read as a request, from the reason it could not.
+func (s *Server) refuseBody(ctx context.Context, w http.ResponseWriter, r *http.Request, c *call, err error, limit int64) {
+	outcome, status, msg := s.bodyProblem(ctx, r, c, err, limit)
+	if outcome == OutcomeCanceled {
+		c.outcome = outcome
+		return
 	}
+	s.refuse(w, c, outcome, status, msg)
+}
+
+// bodyProblem says how a request whose body failed ended: with the outcome, the status and the sentence.
+func (s *Server) bodyProblem(ctx context.Context, r *http.Request, c *call, err error, limit int64) (Outcome, int, string) {
+	svc := c.req.service
+	switch {
+	case errors.Is(context.Cause(ctx), errDeleted):
+		return OutcomeNotFound, http.StatusNotFound, msgNotFound
+	case errors.Is(context.Cause(ctx), errIdle):
+		return OutcomeTimeout, http.StatusGatewayTimeout, s.idleMessage()
+	case isDeadline(err) || errors.Is(ctx.Err(), context.DeadlineExceeded):
+		if !s.clock.Now().Before(c.abs) {
+			return OutcomeTimeout, http.StatusGatewayTimeout, fmt.Sprintf("The request took longer than the %s one request may last and was ended. Try again; a push can be made in smaller steps.", s.totalTime(c))
+		}
+		return OutcomeTimeout, http.StatusGatewayTimeout, s.idleMessage()
+	case r.Context().Err() != nil:
+		return OutcomeCanceled, 499, "The client went away."
+	case errors.Is(err, errTooManyUpdates):
+		return OutcomeTooLarge, http.StatusRequestEntityTooLarge, fmt.Sprintf(
+			"This push names more refs than the %s the server reads before it starts. Push fewer refs at a time (for example, tags in several batches).", sizeText(s.limits.MaxCommandBytes))
+	case isTooLarge(err):
+		return OutcomeTooLarge, http.StatusRequestEntityTooLarge, tooLargeMessage(c.req, limit)
+	case c.gzip && isGzipFailure(err):
+		return OutcomeBadRequest, http.StatusBadRequest, "The request body is not valid gzip. Use a Git client."
+	case errors.Is(err, errRefName):
+		return OutcomeBadRequest, http.StatusBadRequest, "This push names a ref that is not a valid ref name, and nothing was changed. Refs are named refs/heads/<branch> or refs/tags/<tag>, by the rules of git check-ref-format."
+	case errors.Is(err, errDuplicateRef):
+		return OutcomeBadRequest, http.StatusBadRequest, "This push names the same ref more than once, and nothing was changed. Push each ref once."
+	case errors.Is(err, errObjectID), errors.Is(err, errCapability):
+		return OutcomeBadRequest, http.StatusBadRequest, "This push does not match the repository: an object id or the object format it names is not the one this repository uses, and nothing was changed."
+	case errors.Is(err, errMalformed):
+		return OutcomeBadRequest, http.StatusBadRequest, "The request is not a " + svc + " request of the Git protocol. Use a Git client."
+	}
+	return OutcomeBadRequest, http.StatusBadRequest, "The request body could not be read: the client stopped sending or the connection was too slow."
+}
+
+func (s *Server) idleMessage() string {
+	return fmt.Sprintf("The transfer made no progress for %s and was ended. Check the connection and try again.", s.limits.IdleTimeout)
+}
+
+// isDeadline says err is a deadline of the connection passing.
+func isDeadline(err error) bool {
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+	ne, ok := errors.AsType[net.Error](err)
+	return ok && ne.Timeout()
+}
+
+// isGzipFailure says err is a gzip stream that is not valid, or that ends before its end.
+func isGzipFailure(err error) bool {
+	_, corrupt := errors.AsType[flate.CorruptInputError](err)
+	return corrupt || errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func isTooLarge(err error) bool {
-	var big *http.MaxBytesError
-	return errors.Is(err, errTooLarge) || errors.As(err, &big)
+	_, big := errors.AsType[*http.MaxBytesError](err)
+	return errors.Is(err, errTooLarge) || big
 }
 
-// failed answers a Git process that ended badly: with a status and a sentence when nothing has been sent, and otherwise by ending the
-// connection, so the client sees a transfer that failed and not one that was cut short and looks complete.
+// failed answers a Git process that ended badly: with a status and a sentence when nothing has been sent, and otherwise by cutting
+// the answer short, so the client sees a transfer that failed and not one that was cut short and looks complete.
 func (s *Server) failed(ctx context.Context, w *respWriter, r *http.Request, c *call, track *trackReader, runErr error, stderr string, limit int64) {
-	status, outcome, msg := s.classify(ctx, r, c, track, limit)
+	status, outcome, msg := s.classify(ctx, r, c, track, runErr, limit)
 	switch outcome {
 	case OutcomeError:
 		s.log.Error("git failed", "organization", c.req.org, "repository", c.req.repo, "service", c.req.service, "error", runErr, "stderr", stderr)
@@ -213,27 +487,31 @@ func (s *Server) failed(ctx context.Context, w *respWriter, r *http.Request, c *
 		return
 	}
 	c.outcome = outcome
-	if c.told.Load() {
-		return // the reason was put into Git's own answer, which ended with its own error: the client can read it to its end
-	}
-	if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
-		note(s.log, "end a connection after a failed transfer", conn.Close())
-	}
+	c.abort = true
 }
 
 // classify says how a transfer that failed ended, from what was seen while it ran.
-func (s *Server) classify(ctx context.Context, r *http.Request, c *call, track *trackReader, limit int64) (int, Outcome, string) {
+func (s *Server) classify(ctx context.Context, r *http.Request, c *call, track *trackReader, runErr error, limit int64) (int, Outcome, string) {
 	switch {
+	case errors.Is(context.Cause(ctx), errDeleted):
+		return http.StatusNotFound, OutcomeNotFound, msgNotFound
 	case errors.Is(context.Cause(ctx), errIdle):
-		return http.StatusGatewayTimeout, OutcomeTimeout, fmt.Sprintf("The transfer made no progress for %s and was ended. Check the connection and try again.", s.limits.IdleTimeout)
+		return http.StatusGatewayTimeout, OutcomeTimeout, s.idleMessage()
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) && c.req.advertise:
 		return http.StatusGatewayTimeout, OutcomeTimeout, fmt.Sprintf("Listing the refs took longer than %s and was ended. Try again; if it keeps happening the repository has too many refs, and the administrator can raise the advertisement limit.", s.limits.AdvertiseTimeout)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return http.StatusGatewayTimeout, OutcomeTimeout, fmt.Sprintf("The transfer took longer than the %s one request may last and was ended. Try again; a fetch continues from what Git already has, and a push can be made in smaller steps.", s.limits.MaxDuration)
+	case isDeadline(runErr) || (track != nil && isDeadline(track.err)):
+		if !s.clock.Now().Before(c.abs) {
+			return http.StatusGatewayTimeout, OutcomeTimeout, fmt.Sprintf("The transfer took longer than the %s one request may last and was ended.", s.totalTime(c))
+		}
+		return http.StatusGatewayTimeout, OutcomeTimeout, s.idleMessage()
 	case r.Context().Err() != nil:
 		return 499, OutcomeCanceled, "The client went away."
 	case track != nil && isTooLarge(track.err):
 		return http.StatusRequestEntityTooLarge, OutcomeTooLarge, tooLargeMessage(c.req, limit)
+	case c.push == PushUnknown:
+		return http.StatusInternalServerError, OutcomeUnknown, "Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again."
 	case !c.req.advertise:
 		return http.StatusBadRequest, OutcomeBadRequest, "Git could not process the request. Try again with a current Git client; if it keeps failing the repository may be damaged, and the server's log has the details."
 	}

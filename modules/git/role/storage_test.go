@@ -18,7 +18,7 @@ import (
 func newStorage(t *testing.T) *Storage {
 	t.Helper()
 	gitPath := testlib.NeedTool(t, "git")
-	s, err := NewStorage(t.TempDir(), gitPath, execRunner{binary: gitPath})
+	s, err := NewStorage(t.Context(), t.TempDir(), gitPath, execRunner{binary: gitPath})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,13 +180,13 @@ func TestSweepErasesWhatACrashLeftBehind(t *testing.T) {
 
 func TestStorageNeedsAbsolutePathsAndARunner(t *testing.T) {
 	gitPath := testlib.NeedTool(t, "git")
-	if _, err := NewStorage("relative/root", gitPath, execRunner{binary: gitPath}); err == nil {
+	if _, err := NewStorage(t.Context(), "relative/root", gitPath, execRunner{binary: gitPath}); err == nil {
 		t.Fatal("a relative root was accepted")
 	}
-	if _, err := NewStorage(t.TempDir(), "git", execRunner{binary: gitPath}); !errors.Is(err, errBinary) {
+	if _, err := NewStorage(t.Context(), t.TempDir(), "git", execRunner{binary: gitPath}); !errors.Is(err, errBinary) {
 		t.Fatalf("a binary found on the search path gave %v, want errBinary", err)
 	}
-	if _, err := NewStorage(t.TempDir(), gitPath, nil); err == nil {
+	if _, err := NewStorage(t.Context(), t.TempDir(), gitPath, nil); err == nil {
 		t.Fatal("no runner was accepted")
 	}
 }
@@ -208,16 +208,16 @@ func TestAConfigurationThatIsNotByteForByteTheServersIsRefusedHoweverHarmless(t 
 	}
 	p := mustPath(t, s, org, repo)
 	canonical, err := os.ReadFile(filepath.Clean(filepath.Join(p, "config")))
-	if err != nil || string(canonical) != formatSHA1.config {
+	if err != nil || string(canonical) != defaultFormat.config() {
 		t.Fatalf("Create wrote %q (%v), want the canonical configuration", canonical, err)
 	}
 	if ok, eerr := s.Exists(org, repo); eerr != nil || !ok {
 		t.Fatalf("a repository as Create made it is not served: %v %v", ok, eerr)
 	}
 	// What Git itself writes when it makes a bare repository is not what the server serves.
-	gitWrote := "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n"
-	for name, text := range map[string]string{"what Git writes": gitWrote, "a comment": "# x\n" + formatSHA1.config,
-		"another spelling": strings.ReplaceAll(formatSHA1.config, "\t", "    "), "an empty file": ""} {
+	gitWrote := "[core]\n\trepositoryformatversion = 1\n\tfilemode = true\n\tbare = true\n[extensions]\n\tobjectformat = sha1\n\trefstorage = files\n"
+	for name, text := range map[string]string{"what Git writes": gitWrote, "a comment": "# x\n" + defaultFormat.config(),
+		"another spelling": strings.ReplaceAll(defaultFormat.config(), "\t", "    "), "an empty file": ""} {
 		if err = os.WriteFile(filepath.Join(p, "config"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -230,7 +230,7 @@ func TestAConfigurationThatIsNotByteForByteTheServersIsRefusedHoweverHarmless(t 
 		t.Fatal(err)
 	}
 	other := filepath.Join(t.TempDir(), "config")
-	if err = os.WriteFile(other, []byte(formatSHA1.config), 0o600); err != nil {
+	if err = os.WriteFile(other, []byte(defaultFormat.config()), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err = os.Symlink(other, filepath.Join(p, "config")); err != nil {
@@ -336,10 +336,10 @@ func TestAFailureToLookIsNotAnAbsence(t *testing.T) {
 
 func TestAStorageRootThatIsALinkIsResolvedOnceAndServed(t *testing.T) {
 	gitPath := testlib.NeedTool(t, "git")
-	real := t.TempDir()
+	target := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
-	symlink(t, real, link)
-	s, err := NewStorage(link, gitPath, execRunner{binary: gitPath})
+	symlink(t, target, link)
+	s, err := NewStorage(t.Context(), link, gitPath, execRunner{binary: gitPath})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestARepositoryInTheSHA256FormatIsServedAndOneThatClaimsItWithoutTheServers
 		t.Fatal(err)
 	}
 	defer l.release()
-	if l.state.format != formatSHA256 {
+	if l.state.format.object != formatSHA256 {
 		t.Fatalf("the format is %+v, want sha256", l.state.format)
 	}
 	appendConfig(t, mustPath(t, s, org, repo), "[extensions]\n\tcompatObjectFormat = sha1\n")
@@ -378,13 +378,13 @@ func makeRepository(t *testing.T, s *Storage, org, repo uuid.UUID, format string
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	cmd := gitCommand{args: []string{"init", "--bare", "--quiet", "--template=", "--initial-branch=main", "--object-format=" + format, p}}
-	if err := s.runShort(t.Context(), cmd, &stderr); err != nil {
+	cmd := gitCommand{args: []string{"init", "--bare", "--quiet", "--template=", "--initial-branch=main", "--object-format=" + format, "--ref-format=files", p}}
+	if err := s.run(t.Context(), cmd, nil, &stderr); err != nil {
 		t.Fatalf("%v: %s", err, stderr.String())
 	}
-	f := formatSHA1
+	f := defaultFormat
 	if format == "sha256" {
-		f = formatSHA256
+		f.object = formatSHA256
 	}
 	if err := writeCanonicalConfig(p, f); err != nil {
 		t.Fatal(err)
@@ -484,3 +484,6 @@ func symlink(t *testing.T, target, link string) {
 		t.Fatal(err)
 	}
 }
+
+// defaultFormat is the format of a repository made without asking for one.
+var defaultFormat = repoFormat{object: formatSHA1, refs: refsFiles}

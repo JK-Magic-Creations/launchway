@@ -59,19 +59,29 @@ type gitCommand struct {
 	protocol string
 	// maxInput is the most a push may send, as a setting Git itself enforces too; zero for none.
 	maxInput int64
+	// gitDir is the repository's absolute path, given to Git as GIT_DIR, for every command but the two pack services, which are
+	// given the path as their argument. With safe.bareRepository=explicit a command that is given neither finds no repository.
+	gitDir string
 }
 
-// hookEvents are the hook events Git may run during a fetch or a push. A configured hook (hook.<name>.event and
-// hook.<name>.command in a repository's configuration) is not turned off by core.hooksPath, and a hook that is named by
-// its event can be turned off by that event: each is switched off here, and the configuration that could name one is the
-// server's own in any case (see checkConfig).
-var hookEvents = []string{"pre-receive", "update", "proc-receive", "post-receive", "post-update", "reference-transaction",
-	"push-to-checkout", "pre-auto-gc", "pre-push", "fsmonitor-watchman"}
+// hookEvents are every hook event Git knows, those of its documentation of hooks, the ones for its Perforce bridge, and the one the
+// release after 2.56 adds. A hook
+// can also be defined in a repository's configuration (hook.<name>.event and hook.<name>.command), where core.hooksPath does not
+// reach it and its name is whatever the repository says, so the only switch is the one for the event, hook.<event>.enabled. Each is
+// switched off whether or not the server's commands run it, so that no event is left that a new use of Git could reach. The
+// configuration that could name a hook is also never served (see checkConfig); this is the second defense. A test fails if the
+// Git program knows an event that is not in this list.
+func hookEvents() []string {
+	return []string{"applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg",
+		"commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-push", "pre-receive", "update", "proc-receive",
+		"post-receive", "post-update", "reference-transaction", "push-to-checkout", "pre-auto-gc", "post-rewrite", "sendemail-validate",
+		"fsmonitor-watchman", "post-index-change", "p4-changelist", "p4-prepare-changelist", "p4-post-changelist", "p4-pre-submit", "receive-report"}
+}
 
 // supportedFilters are the object filters a client may ask for in a partial clone. Every other filter is refused: a filter is
 // work that the server does for a client, and each kind has a different cost. The tree depth filter and the sparse filter are
 // not offered.
-var supportedFilters = []string{"blob:none", "blob:limit"}
+func supportedFilters() []string { return []string{"blob:none", "blob:limit"} }
 
 // pinnedConfig is what Git is told on its command line. A setting given there beats every configuration file, so a repository's
 // own config cannot turn any of these back: hooks never run, nothing is fetched or run for a filter or a monitor, objects are
@@ -84,6 +94,9 @@ var supportedFilters = []string{"blob:none", "blob:limit"}
 func pinnedConfig(maxInput int64) []string {
 	pairs := []string{
 		"core.hooksPath=/dev/null",
+		// A repository that is a bare repository is found only when Git is told where it is, which is the default of Git 3.0 and
+		// is run under today: a command that is given no repository finds none.
+		"safe.bareRepository=explicit",
 		"core.fsmonitor=false",
 		"core.askPass=",
 		"core.sshCommand=/bin/false",
@@ -112,10 +125,10 @@ func pinnedConfig(maxInput int64) []string {
 		// this command (through a shell) if the repository's configuration names one.
 		"core.alternateRefsCommand=/bin/true",
 	}
-	for _, f := range supportedFilters {
+	for _, f := range supportedFilters() {
 		pairs = append(pairs, "uploadpackfilter."+f+".allow=true")
 	}
-	for _, e := range hookEvents {
+	for _, e := range hookEvents() {
 		pairs = append(pairs, "hook."+e+".enabled=false")
 	}
 	if maxInput > 0 {
@@ -174,6 +187,9 @@ func (g *git) environment(c gitCommand) []string {
 	}
 	if c.protocol != "" {
 		env = append(env, "GIT_PROTOCOL="+c.protocol)
+	}
+	if c.gitDir != "" {
+		env = append(env, "GIT_DIR="+c.gitDir)
 	}
 	return env
 }
