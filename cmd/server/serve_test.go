@@ -261,6 +261,10 @@ func TestTheRealServerServesTheContractTheModulesAndTheDatabaseCheck(t *testing.
 	if status, body, _ = r.call("GET", "/v1/organizations/acme/git/repositories", alice, ""); status != 200 || !strings.Contains(body, `"items":[]`) {
 		t.Errorf("the repositories of a new Organization: %d %s", status, body)
 	}
+	// The device management module is served beside them, on its own tables, migrated with the rest.
+	if status, body, _ = r.call("GET", "/v1/organizations/acme/devices", alice, ""); status != 200 || !strings.Contains(body, `"items":[]`) {
+		t.Errorf("the devices of a new Organization: %d %s", status, body)
+	}
 	r.stop()
 	if code := <-r.done; code != 0 {
 		t.Errorf("exit code %d after a shutdown", code)

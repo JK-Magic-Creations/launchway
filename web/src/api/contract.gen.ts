@@ -191,6 +191,334 @@ export interface Schemas {
     readonly done: boolean;
     readonly organization: Schemas["OrganizationInfo"];
   };
+  /** A version of a profile assigned to a target. */
+  readonly DevicesAssignment: {
+    /** When the assignment was made. */
+    readonly created_at: string;
+    /** The id of the assignment. */
+    readonly id: string;
+    /** The id of the profile. */
+    readonly profile: string;
+    /** The number of the version of the profile the target is to have. */
+    readonly profile_version: number;
+    /** The id of that version. */
+    readonly profile_version_id: string;
+    /** When it was ended; left out while it is live. */
+    readonly retired_at?: string;
+    /** live or ended. */
+    readonly state: "live" | "retired";
+    /** The id of the target. */
+    readonly target: string;
+    /** When it last changed. */
+    readonly updated_at: string;
+  };
+  /** The change to make. */
+  readonly DevicesAssignmentChange: {
+    /** The number of the version of the profile to give the assignment. */
+    readonly profile_version: number;
+  };
+  /** A page of assignments. */
+  readonly DevicesAssignmentPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["DevicesAssignment"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+  };
+  /** A device of the Organization. */
+  readonly DevicesDevice: {
+    /** The label of the device. */
+    readonly name: string;
+    /** What may be managed and seen. */
+    readonly control_level: "agent" | "supervised" | "work-profile" | "inventory-only";
+    /** When the device was made. */
+    readonly created_at: string;
+    /** The form of the device. */
+    readonly form: string;
+    /** The id of the member who holds the device; left out when none does. */
+    readonly holder?: string;
+    /** The id of the device; it never changes. */
+    readonly id: string;
+    /** The identifiers of the device. */
+    readonly identifiers: readonly Schemas["DevicesIdentifier"][];
+    /** The latest time a fact of the device was seen, from any source: the as-of of what is known about it. Left out before the first report. */
+    readonly last_reported_at?: string;
+    /** Who the device belongs to. */
+    readonly ownership: "organization" | "personal" | "shared";
+    /** The operating system family. */
+    readonly platform: string;
+    /** reporting when the device reported within the Organization's window, silent when it did not, never before its first report. Silent and never are unknown to compliance, not compliant. */
+    readonly reporting: "reporting" | "silent" | "never";
+    /** The place where the device is kept; left out when none is given. */
+    readonly site?: string;
+    /** The enrollment state. */
+    readonly state: "invited" | "enrolling" | "enrolled" | "unenrolled" | "lost" | "erased" | "retired";
+    /** When the device came to its state. */
+    readonly state_changed_at: string;
+    /** When the device last changed, a report of facts included. */
+    readonly updated_at: string;
+  };
+  /** The changes to make; a field left out is not changed. */
+  readonly DevicesDeviceChange: {
+    /** The new label. */
+    readonly name?: string;
+    /** Identifiers the device gains. */
+    readonly add_identifiers?: readonly Schemas["DevicesIdentifier"][];
+    /** The id of the new holder; empty takes the holder away. */
+    readonly holder?: string;
+    /** Why; required for lost. */
+    readonly reason?: string;
+    /** The new site; empty takes the site away. */
+    readonly site?: string;
+    /** lost to report the device lost, enrolled to report a lost device found. The other states are the device server's to say. */
+    readonly state?: "lost" | "enrolled";
+  };
+  /** A page of devices. */
+  readonly DevicesDevicePage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["DevicesDevice"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+  };
+  /** One fact about a device from one source. */
+  readonly DevicesFact: {
+    /** The name of the fact, such as os.version. */
+    readonly name: string;
+    /** When it was recorded. */
+    readonly recorded_at: string;
+    /** When the source saw the value. */
+    readonly seen_at: string;
+    /** Who reported it. */
+    readonly source: string;
+    /** The value, as text. The records keep any JSON value; this version of the interface takes and shows text, and a list or a nested record is several facts with dotted names. */
+    readonly value: string;
+  };
+  /** A fact in a report. */
+  readonly DevicesFactIn: {
+    /** The name: lower-case words joined by dots, such as os.version. */
+    readonly name: string;
+    /** When the source saw the value; not in the future. */
+    readonly seen_at: string;
+    /** The value, as text. The records keep any JSON value; this version of the interface takes and shows text, and a list or a nested record is several facts with dotted names. */
+    readonly value: string;
+  };
+  /** A page of facts. */
+  readonly DevicesFactPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["DevicesFact"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+  };
+  /** Facts about a device from one source. */
+  readonly DevicesFactReport: {
+    /** The facts. */
+    readonly facts: readonly Schemas["DevicesFactIn"][];
+    /** manual or import for a person; the channel of the device for another reporter. manual when left out. */
+    readonly source?: string;
+  };
+  /** What a report did. */
+  readonly DevicesFactReportResult: {
+    /** How many were left as they were because the device held a newer fact of the name from the source. */
+    readonly stale: number;
+    /** How many facts were written. */
+    readonly stored: number;
+  };
+  /** A page of historyrows. */
+  readonly DevicesHistoryPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["DevicesHistoryRow"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+  };
+  /** One change of the enrollment state of a device. */
+  readonly DevicesHistoryRow: {
+    /** The id of the actor. */
+    readonly actor_id?: string;
+    /** The kind of actor that made the change, as the ledger names it. */
+    readonly actor_kind: string;
+    /** When the change was made. */
+    readonly at: string;
+    /** How the device was reached when it changed, where there is a channel. */
+    readonly channel?: string;
+    /** The state before; left out for the first row. */
+    readonly from_state?: "invited" | "enrolling" | "enrolled" | "unenrolled" | "lost" | "erased" | "retired";
+    /** The id of the row; ids are in time order. */
+    readonly id: string;
+    /** Why, in words. */
+    readonly reason?: string;
+    /** The state after. */
+    readonly to_state: "invited" | "enrolling" | "enrolled" | "unenrolled" | "lost" | "erased" | "retired";
+  };
+  /** An identifier of a device: the name the outside world gives it under a scheme. */
+  readonly DevicesIdentifier: {
+    /** The scheme, a lower-case word such as serial, hardware-uuid, imei, mac, machine-id or agent. */
+    readonly scheme: string;
+    /** The identifier. It is normalized (a serial number in upper case, a mac address without separators) and is unique in the Organization for its scheme. */
+    readonly value: string;
+  };
+  /** What an assignment is made with. */
+  readonly DevicesNewAssignment: {
+    /** The id of the profile. */
+    readonly profile: string;
+    /** The number of the version of the profile. */
+    readonly profile_version: number;
+    /** The id of the target. */
+    readonly target: string;
+  };
+  /** What a device is made with. */
+  readonly DevicesNewDevice: {
+    /** A label for the device, with no secret and no name of a person in it. */
+    readonly name: string;
+    /** What may be managed and seen. inventory-only when left out. A work profile is the level of a personal device only; an agent or supervised device is the organization's or shared. */
+    readonly control_level?: "agent" | "supervised" | "work-profile" | "inventory-only";
+    /** The form of the device. */
+    readonly form: "phone" | "tablet" | "laptop" | "desktop";
+    /** The id of the member who holds the device. */
+    readonly holder?: string;
+    /** The identifiers the device has so far. */
+    readonly identifiers?: readonly Schemas["DevicesIdentifier"][];
+    /** Who the device belongs to. organization when left out. */
+    readonly ownership?: "organization" | "personal" | "shared";
+    /** The operating system family, a lower-case word; the module names none, the driver that reaches the device does. */
+    readonly platform: string;
+    /** A label of the place where the device is kept. */
+    readonly site?: string;
+  };
+  /** What a configuration profile is made with. */
+  readonly DevicesNewProfile: {
+    /** What the profile is for. */
+    readonly description?: string;
+    /** The name, unique among the live profiles in any case. */
+    readonly name: string;
+    /** The platform it is for: any, or a lower-case word. any when left out. */
+    readonly platform?: string;
+  };
+  /** What a version of a profile is made with. */
+  readonly DevicesNewProfileVersion: {
+    /** A JSON object of settings, required apps and update rules, as text, of at most 65536 bytes. It holds no secret. */
+    readonly content: string;
+    /** Why the version was made. */
+    readonly note?: string;
+    /** platform for a version written here, repository for one read from a repository. platform when left out. */
+    readonly origin?: "platform" | "repository";
+    /** Where in the repository the version was read, such as a commit and a path; required for the repository origin and refused for the platform's. */
+    readonly origin_ref?: string;
+  };
+  /** What a target is made with. */
+  readonly DevicesNewTarget: {
+    /** What the target is for. */
+    readonly description?: string;
+    /** The name, unique among the live targets in any case. */
+    readonly name: string;
+    /** The rule over facts, as written; it is not checked or evaluated yet. */
+    readonly expression: string;
+  };
+  /** A configuration profile of the Organization. */
+  readonly DevicesProfile: {
+    /** What the profile is for. */
+    readonly description: string;
+    /** The name. */
+    readonly name: string;
+    /** When the profile was made. */
+    readonly created_at: string;
+    /** The id of the profile; it never changes. */
+    readonly id: string;
+    /** The number of the newest version; zero before the first. */
+    readonly latest_version: number;
+    /** The platform it is for, or any. */
+    readonly platform: string;
+    /** When it was retired; left out while it is live. */
+    readonly retired_at?: string;
+    /** live or retired. */
+    readonly state: "live" | "retired";
+    /** When it last changed. */
+    readonly updated_at: string;
+  };
+  /** The changes to make; a field left out is not changed. */
+  readonly DevicesProfileChange: {
+    /** The new description. */
+    readonly description?: string;
+    /** The new name. */
+    readonly name?: string;
+    /** The new platform. */
+    readonly platform?: string;
+  };
+  /** A page of profiles. */
+  readonly DevicesProfilePage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["DevicesProfile"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+  };
+  /** One immutable version of a profile. */
+  readonly DevicesProfileVersion: {
+    /** The SHA-256 of the content, in hexadecimal, to bind a review or an approval to. */
+    readonly checksum: string;
+    /** The content as text: the JSON object with its keys in order and no space. */
+    readonly content: string;
+    /** When the version was made. */
+    readonly created_at: string;
+    /** The id of the version. */
+    readonly id: string;
+    /** Why the version was made. */
+    readonly note: string;
+    /** The number of the version, from 1. */
+    readonly number: number;
+    /** platform or repository. */
+    readonly origin: "platform" | "repository";
+    /** Where in the repository the version was read. */
+    readonly origin_ref?: string;
+    /** The id of the profile. */
+    readonly profile: string;
+    /** When the version stopped being assignable; left out while it is. */
+    readonly retired_at?: string;
+  };
+  /** A page of profileversions. */
+  readonly DevicesProfileVersionPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["DevicesProfileVersion"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+  };
+  /** Why a device is retired. */
+  readonly DevicesRetire: {
+    /** Why the device is taken out of service. */
+    readonly reason: string;
+  };
+  /** A target of the Organization. */
+  readonly DevicesTarget: {
+    /** What the target is for. */
+    readonly description: string;
+    /** The name. */
+    readonly name: string;
+    /** When the target was made. */
+    readonly created_at: string;
+    /** The rule over facts, as written. */
+    readonly expression: string;
+    /** The id of the target; it never changes. */
+    readonly id: string;
+    /** When it was retired; left out while it is live. */
+    readonly retired_at?: string;
+    /** live or retired. */
+    readonly state: "live" | "retired";
+    /** When it last changed. */
+    readonly updated_at: string;
+  };
+  /** The changes to make; a field left out is not changed. */
+  readonly DevicesTargetChange: {
+    /** The new description. */
+    readonly description?: string;
+    /** The new name. */
+    readonly name?: string;
+    /** The new rule. */
+    readonly expression?: string;
+  };
+  /** A page of targets. */
+  readonly DevicesTargetPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["DevicesTarget"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+  };
   /** The message that was sent, and the echo the Organization keeps of it. */
   readonly Echo: {
     /** The id of the echo the Organization keeps (its length and time, not its message). */
@@ -1288,6 +1616,483 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["AuditPrivate"];
   };
+  /** List the assignments */
+  readonly devicesListAssignments: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most assignments a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+      /** Only the assignments of this target, by its id. */
+      readonly target?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesAssignmentPage"];
+  };
+  /** Assign a version of a profile to a target */
+  readonly devicesCreateAssignment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesNewAssignment"];
+    readonly result: Schemas["DevicesAssignment"];
+  };
+  /** Read an assignment */
+  readonly devicesGetAssignment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the assignment. */
+      readonly assignment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesAssignment"];
+  };
+  /** End an assignment */
+  readonly devicesRetireAssignment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the assignment. */
+      readonly assignment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+    };
+    readonly body: undefined;
+    readonly result: Schemas["DevicesAssignment"];
+  };
+  /** Move an assignment to another version */
+  readonly devicesUpdateAssignment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the assignment. */
+      readonly assignment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesAssignmentChange"];
+    readonly result: Schemas["DevicesAssignment"];
+  };
+  /** List the configuration profiles */
+  readonly devicesListProfiles: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most profiles a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesProfilePage"];
+  };
+  /** Make a configuration profile */
+  readonly devicesCreateProfile: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesNewProfile"];
+    readonly result: Schemas["DevicesProfile"];
+  };
+  /** Read a configuration profile */
+  readonly devicesGetProfile: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the configuration profile. */
+      readonly profile: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesProfile"];
+  };
+  /** Retire a configuration profile */
+  readonly devicesRetireProfile: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the configuration profile. */
+      readonly profile: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+    };
+    readonly body: undefined;
+    readonly result: Schemas["DevicesProfile"];
+  };
+  /** Change a configuration profile */
+  readonly devicesUpdateProfile: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the configuration profile. */
+      readonly profile: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesProfileChange"];
+    readonly result: Schemas["DevicesProfile"];
+  };
+  /** List the versions of a profile */
+  readonly devicesListProfileVersions: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the configuration profile. */
+      readonly profile: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most versions a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "number";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesProfileVersionPage"];
+  };
+  /** Make a version of a profile */
+  readonly devicesCreateProfileVersion: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the configuration profile. */
+      readonly profile: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesNewProfileVersion"];
+    readonly result: Schemas["DevicesProfileVersion"];
+  };
+  /** Read a version of a profile */
+  readonly devicesGetProfileVersion: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the configuration profile. */
+      readonly profile: string;
+      /** The number of the version of the profile, from 1. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesProfileVersion"];
+  };
+  /** Retire a version of a profile */
+  readonly devicesRetireProfileVersion: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the configuration profile. */
+      readonly profile: string;
+      /** The number of the version of the profile, from 1. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: Schemas["DevicesProfileVersion"];
+  };
+  /** List the targets */
+  readonly devicesListTargets: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most targets a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesTargetPage"];
+  };
+  /** Make a target */
+  readonly devicesCreateTarget: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesNewTarget"];
+    readonly result: Schemas["DevicesTarget"];
+  };
+  /** Read a target */
+  readonly devicesGetTarget: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the target. */
+      readonly target: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesTarget"];
+  };
+  /** Retire a target */
+  readonly devicesRetireTarget: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the target. */
+      readonly target: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+    };
+    readonly body: undefined;
+    readonly result: Schemas["DevicesTarget"];
+  };
+  /** Change a target */
+  readonly devicesUpdateTarget: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the target. */
+      readonly target: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesTargetChange"];
+    readonly result: Schemas["DevicesTarget"];
+  };
+  /** List the devices */
+  readonly devicesListDevices: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most devices a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+      /** Only the devices in this enrollment state. */
+      readonly state?: "invited" | "enrolling" | "enrolled" | "unenrolled" | "lost" | "erased" | "retired";
+      /** Only the devices this member holds, by the member's id. */
+      readonly holder?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesDevicePage"];
+  };
+  /** Make a device */
+  readonly devicesCreateDevice: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesNewDevice"];
+    readonly result: Schemas["DevicesDevice"];
+  };
+  /** Read a device */
+  readonly devicesGetDevice: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the device. */
+      readonly device: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesDevice"];
+  };
+  /** Change a device */
+  readonly devicesUpdateDevice: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the device. */
+      readonly device: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesDeviceChange"];
+    readonly result: Schemas["DevicesDevice"];
+  };
+  /** List the facts of a device */
+  readonly devicesListFacts: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the device. */
+      readonly device: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most facts a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "name";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesFactPage"];
+  };
+  /** Report facts about a device */
+  readonly devicesReportFacts: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the device. */
+      readonly device: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesFactReport"];
+    readonly result: Schemas["DevicesFactReportResult"];
+  };
+  /** List the history of a device */
+  readonly devicesListHistory: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the device. */
+      readonly device: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most changes a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DevicesHistoryPage"];
+  };
+  /** Retire a device */
+  readonly devicesRetireDevice: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the device. */
+      readonly device: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DevicesRetire"];
+    readonly result: Schemas["DevicesDevice"];
+  };
   /** Repeat a message back */
   readonly echo: {
     readonly path: {
@@ -2289,6 +3094,303 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesListAssignments: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/device-assignments",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "target"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesCreateAssignment: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/device-assignments",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesGetAssignment: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/device-assignments/{assignment}",
+    pathParams: ["organization", "assignment"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesRetireAssignment: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/device-assignments/{assignment}",
+    pathParams: ["organization", "assignment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesUpdateAssignment: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/device-assignments/{assignment}",
+    pathParams: ["organization", "assignment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesListProfiles: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/device-profiles",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesCreateProfile: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/device-profiles",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesGetProfile: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/device-profiles/{profile}",
+    pathParams: ["organization", "profile"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesRetireProfile: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/device-profiles/{profile}",
+    pathParams: ["organization", "profile"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesUpdateProfile: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/device-profiles/{profile}",
+    pathParams: ["organization", "profile"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesListProfileVersions: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/device-profiles/{profile}/versions",
+    pathParams: ["organization", "profile"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesCreateProfileVersion: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/device-profiles/{profile}/versions",
+    pathParams: ["organization", "profile"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesGetProfileVersion: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/device-profiles/{profile}/versions/{number}",
+    pathParams: ["organization", "profile", "number"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesRetireProfileVersion: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/device-profiles/{profile}/versions/{number}",
+    pathParams: ["organization", "profile", "number"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesListTargets: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/device-targets",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesCreateTarget: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/device-targets",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesGetTarget: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/device-targets/{target}",
+    pathParams: ["organization", "target"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesRetireTarget: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/device-targets/{target}",
+    pathParams: ["organization", "target"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesUpdateTarget: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/device-targets/{target}",
+    pathParams: ["organization", "target"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesListDevices: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/devices",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "state", "holder"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesCreateDevice: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/devices",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesGetDevice: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/devices/{device}",
+    pathParams: ["organization", "device"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesUpdateDevice: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/devices/{device}",
+    pathParams: ["organization", "device"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesListFacts: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/devices/{device}/facts",
+    pathParams: ["organization", "device"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesReportFacts: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/devices/{device}/facts",
+    pathParams: ["organization", "device"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  devicesListHistory: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/devices/{device}/history",
+    pathParams: ["organization", "device"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  devicesRetireDevice: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/devices/{device}/retire",
+    pathParams: ["organization", "device"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   echo: {
