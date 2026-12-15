@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-59 tables and 557 columns.
+60 tables and 560 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 10 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 523 |
+| operational | 526 |
 | public | 2 |
 
 ## Tables
@@ -82,6 +82,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
 | `kernel.sessions` | secret | the sessions of the operators |
+| `kernel.station_claim_assertions` | operational | the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again |
 | `kernel.station_items` | operational | the work queued for the Stations of an Organization and its claims |
 | `kernel.station_join_codes` | secret | the one-time codes a Station joins a pool with |
 | `kernel.station_pools` | operational | the pools an Organization keeps its Stations in |
@@ -603,6 +604,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.sessions` | `last_seen_at` | operational | clear | - | - | - |
 | `kernel.sessions` | `ended_at` | operational | clear | - | - | - |
 | `kernel.sessions` | `end_reason` | operational | clear | - | - | - |
+| `kernel.station_claim_assertions` | `org_id` | operational | clear | - | - | - |
+| `kernel.station_claim_assertions` | `id` | operational | clear | - | - | a name-based id of the Station, its key version and the id the Station gave the assertion, never the assertion |
+| `kernel.station_claim_assertions` | `expires_at` | operational | clear | - | - | the end of the assertion plus the clock skew |
 | `kernel.station_items` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_items` | `id` | operational | clear | - | - | - |
 | `kernel.station_items` | `pool_id` | operational | clear | - | - | - |
