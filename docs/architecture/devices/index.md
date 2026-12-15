@@ -1,7 +1,8 @@
 ---
 title: "Device management"
 level: architecture
-status: next
+status: in-development
+branch: devices0
 question: "How will the platform enroll, configure, check and act on phones, tablets, laptops and desktop workstations, and record each one as an asset?"
 ---
 
@@ -10,7 +11,7 @@ question: "How will the platform enroll, configure, check and act on phones, tab
 **In short.** Every phone, tablet, laptop and desktop workstation will be enrolled as an asset in the same software graph as servers and software, with facts that each carry their source and the time they were seen. Configuration will be a versioned profile, reviewed like code where the customer wants it, rolled out to a target in rings inside windows, and checked by compliance rules in which "not reported" is never "compliant". Actions that cannot be undone, such as erasing a device, will always need a second person, a hold that can be canceled and a cap per hour and per day.
 
 ::: warning Planned
-Nothing on this page is built. It is the specification that the device management module is written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository. "Device server" is a working name.
+Only the records of the first slice are built, on branch `devices0`: devices with their identifiers, facts (each with its source and the time it was seen) and enrollment history, configuration profiles with immutable versions, targets kept as the rule was written, and the assignment of profile versions to targets, served by the API with the permissions `devices.read` and `devices.manage` and erased with their Organization. No device is reachable and nothing is sent to one. The rest of this page is the specification that the device management module is written against: no device server, agent, driver, command, compliance rule, vendor binding or enrollment code exists, and a name in a code span outside the built records is a planned spelling, not an identifier that exists in the repository. "Device server" is a working name.
 :::
 
 **Up:** [Device management](../../concepts/next/devices.md) · [Architecture](../index.md)  
@@ -45,15 +46,15 @@ The two promise different things, and the product says which applies on every pa
 | DEV-1 | An action is irreversible when the driver's capability table says so, never when the caller says so. An irreversible action needs a Clearance by a person other than the requester, also in a one-person Organization. | The flag comes from the driver; the Clearance rule is evaluated by the core. | Request an erase and approve it as the same person: refused. | Planned |
 | DEV-2 | An irreversible action is held for the hold time before it is sent, and can be canceled until its dispatch is authorized, which is one transaction that also checks the Clearance and the caps; a cancel that commits after it is refused. The device's holder and the Organization's owners are told at once. | Command states `cleared`, `held`, `dispatching`, `sent`; a due time on the row; the dispatch authorization of [ROLE-10](../server-roles.md#invariants). | Cancel during the hold: nothing is sent to the device. | Planned |
 | DEV-3 | An Organization sends at most the cap of irreversible actions per hour and per day. Above the cap a new Clearance is needed. There is no emergency path to erase more than one device. | Counters per Organization in the transaction of the dispatch authorization ([ROLE-10](../server-roles.md#invariants)), which counts each authorization against the hourly and daily caps. | Request erases above the hourly cap: the next one waits for a new Clearance. | Planned |
-| DEV-4 | A device that has not reported within its window is `unknown`, and `unknown` is never counted as compliant. | Three-valued compliance results; the report counts every enrolled device. | Stop a device from reporting: it moves to unknown, never to compliant. | Planned |
-| DEV-5 | Every fact about a device carries its source and the time it was seen; every view and export shows "as of". | Facts stored as value, source and time. | A fact without a time cannot be written. | Planned |
-| DEV-6 | A device has several identifiers, unique per Organization per scheme, so a device that enrolls again, or is seen by the agent and by a protocol, is one asset. | Unique index on Organization, scheme and value. | Enroll the same serial number twice: one asset. | Planned |
-| DEV-7 | What is collected and what may be asked depends on the device's control level. On a personal device, only the work part is managed: the whole device cannot be erased and apps outside the work part are not listed. Location is off unless the Organization turns it on, and the holder can see what is collected. | The driver's table per control level; the collection list per level. | Ask to erase a personal device: the action is not offered. | Planned |
+| DEV-4 | A device that has not reported within its window is `unknown`, and `unknown` is never counted as compliant. | Three-valued compliance results; the report counts every enrolled device. | Stop a device from reporting: it moves to unknown, never to compliant. | Building |
+| DEV-5 | Every fact about a device carries its source and the time it was seen; every view and export shows "as of". | Facts stored as value, source and time. | A fact without a time cannot be written. | Building |
+| DEV-6 | A device has several identifiers, unique per Organization per scheme, so a device that enrolls again, or is seen by the agent and by a protocol, is one asset. | Unique index on Organization, scheme and value. | Enroll the same serial number twice: one asset. | Building |
+| DEV-7 | What is collected and what may be asked depends on the device's control level. On a personal device, only the work part is managed: the whole device cannot be erased and apps outside the work part are not listed. Location is off unless the Organization turns it on, and the holder can see what is collected. | The driver's table per control level; the collection list per level. | Ask to erase a personal device: the action is not offered. | Building |
 | DEV-8 | The device agent runs a destructive or code-running instruction only if it carries the Organization's instruction signature, made with a key the platform operator does not hold. | The agent checks the signature against the key it trusted at enrollment; the key is held at the customer's side. | Send an erase from the control plane without the signature: the agent refuses. | Planned |
 | DEV-9 | A rollout to devices does not wait for every device. A ring passes when the set share of reporting devices is healthy and no more than the set share is silent. | The ring's health rule has three answers: healthy, failed, not reported. | One silent device in a ring of ten does not hold the ring forever. | Planned |
 | DEV-10 | Credentials that let the device server reach a vendor's channel have an expiry and a named person who renews them; the platform warns before expiry and never lets one lapse silently. | Expiry and renew-by columns; a scheduled check. | Set an expiry inside the warning period: a warning is shown and recorded. | Planned |
 | DEV-11 | Making an administrator, or widening who may clear destructive actions, is itself a change that needs a second person. | Change control on role and rule changes. | One administrator makes another alone: refused. | Planned |
-| DEV-12 | Every enrollment change and every command is a ledger entry with the vendor's operation identifier where there is one. | The unit of work of the command. | Send a lock: the entry names the device, the requester, the Clearance and the vendor's identifier. | Planned |
+| DEV-12 | Every enrollment change and every command is a ledger entry with the vendor's operation identifier where there is one. | The unit of work of the command. | Send a lock: the entry names the device, the requester, the Clearance and the vendor's identifier. | Building |
 | DEV-13 | A vendor's rate limit slows a rollout; it never fails a ring. | The driver spreads calls within its declared quotas. | Exceed a quota in a test: the ring waits and continues. | Planned |
 | DEV-14 | The device server and the control plane never share credentials. The device server holds the vendor credentials and the device certificate authority's key; the control plane holds neither. | Separate roles and secret scopes. | Search the control plane's stores for a vendor credential: none. | Planned |
 
@@ -141,6 +142,19 @@ sequenceDiagram
 | `enrolled` | Managed at its control level. |
 | `unenrolled`, `lost`, `erased`, `retired` | Left management, reported lost, erased or taken out of service. |
 
+The records allow these steps and no others. A device that left management or was erased enrolls again as the same asset; a device reported lost is found again as enrolled; a retired device never changes. A change to `lost` or `retired` says why.
+
+| From | To |
+|---|---|
+| `invited` | `enrolling`, `retired` |
+| `enrolling` | `enrolled`, `invited`, `retired` |
+| `enrolled` | `unenrolled`, `lost`, `erased`, `retired` |
+| `unenrolled`, `erased` | `invited`, `enrolling`, `retired` |
+| `lost` | `enrolled`, `erased`, `retired` |
+| `retired` | none |
+
+A person, through the API, reports a device lost or found and retires it. The other steps say that the device itself enrolled, left management or was erased, which only the device server may say: a person who could say them could make a device count as managed, or as erased, with nothing behind it. Retiring a record sends nothing to the device.
+
 Laptops and desktops enroll by running one command with a single-use enrollment code, which installs the device agent and creates its key on the device. Phones and tablets enroll through a link, a code, or the vendors' automatic enrollment programs for organization-owned devices. Every change of state is written to the device's history.
 
 ### Control levels
@@ -204,11 +218,25 @@ erDiagram
   DEVICES ||--o{ COMMANDS : "requested, held, sent"
 ```
 
-*Figure: every fact and command is a row with its own time and state, so a report says "as of" for each device; every table is walled.*
+*Figure: every fact and command is a row with its own time and state, so a report says "as of" for each device; every table is walled. The commands table is not built.*
 
-| Planned schema | Tables |
-|---|---|
-| `devices` | `devices`, `device_identifiers` (unique per Organization, scheme and value), `device_facts`, `enrollment_history`, `targets`, `profiles`, `profile_versions`, `assignments`, `commands`, `command_caps`, `compliance_rules`, `compliance_results`, `vendor_bindings` (expiry and renew-by, never the credential) |
+| Schema | Tables | Status |
+|---|---|---|
+| `devices` | `devices`, `device_identifiers` (unique per Organization, scheme and value), `device_facts` (a row for each fact and source), `enrollment_history`, `profiles`, `profile_versions`, `targets`, `assignments` | Building |
+| `devices` | `commands`, `command_caps`, `compliance_rules`, `compliance_results`, `vendor_bindings` (expiry and renew-by, never the credential) | Planned |
+
+What the built records hold, where the design left the choice open:
+
+- **Ownership and control level.** Ownership is `organization`, `personal` or `shared`. The control level must fit it: `work-profile` is a personal device's level and nothing else, `agent` and `supervised` are for organization-owned or shared devices, and `inventory-only` fits any. A device recorded with a name, a platform and a form alone is the organization's and inventory-only.
+- **Open words.** The platform, the identifier scheme, a fact's source and the channel of a change of state are lower-case words checked by shape, so a new platform or scheme needs no migration. The module names no platform: the driver that reaches a device does. It knows four forms: phone, tablet, laptop and desktop.
+- **Facts.** One row for each device, fact name and source, with the time seen. A report older than the row changes nothing; a time in the future is refused; a person writes as `manual` or `import`, and any other source is a channel of the device itself, which only a caller that is not a person may report under. Location is never collected, and a personal device lists only the apps of its work part (`apps.work.*`).
+- **Reporting.** A device shows `reporting` when a fact was seen within the Organization's window (the setting `report_window_hours`, 24 by default), `silent` after it, and `never` before the first. Silent and never are unknown to compliance, not compliant.
+- **Profile versions.** Numbered from one, never changed, with the SHA-256 of the content with its keys in order, an origin (`platform`, or `repository` with where it was read) and a note. A profile's content holds no secret: a setting that needs one names it by reference.
+- **Targets.** The rule is kept as written. It is not checked or evaluated, and a target holds no list of members.
+- **Assignments.** A target has at most one live assignment of a profile; a version that a live assignment names, a profile or a target that has one, is not retired.
+- **Classification.** Every column is operational, because the module cannot seal a value yet. A label, a serial number or a fact can name a person, so no secret and no name of a person belongs in one until the module can seal what it keeps.
+
+Left open on purpose, each an addition that needs no change to what is built: a mode (`observe` or `enforce`) on an assignment and on a control, so a control can be measured without being applied; a version of the profile's schema on each version; the source of an enrollment, such as a device that arrives from another management service; a view across several Organizations for a provider who runs many, which reads each Organization through its own wall; and a count of each device's use of the platform, which facts, history rows and ledger entries already allow.
 
 ## Failure modes
 
@@ -243,7 +271,7 @@ Every limit is a visible setting; a lower cap or a longer hold is always allowed
 
 ## Verification
 
-Not built. The module will carry its wall suite; its role the conformance suite of the [role test harness](../server-roles.md#verification), including a cut link; each driver a conformance suite against a simulated device; DEV-1 to DEV-3 an integration test that tries every path to an erase (page, API, MCP, command line, automated agent); the device agent a test that refuses unsigned instructions.
+The records carry their wall suite, the end check that refuses a write with no entry, tests of the state machine, the identifiers, the facts and the assignments, and a plan test that holds every list and lookup to one range of one index among many records. The rest is not built: the module will carry, for its role, the conformance suite of the [role test harness](../server-roles.md#verification), including a cut link; each driver a conformance suite against a simulated device; DEV-1 to DEV-3 an integration test that tries every path to an erase (page, API, MCP, command line, automated agent); the device agent a test that refuses unsigned instructions.
 
 ## Known limits
 
@@ -301,7 +329,9 @@ Implementation and real use are separate. The device slices after D1 can be buil
 
 **Depends on.** The module runtime. The wall, the unit of work and the ledger, which exist. The expression language, which exists. Not Station identity, blob, the graph or scoped permissions: the operations use the authorizer the Git record uses.
 
-**Done proves.** The wall suite passes over every table. Enrolling the same serial number twice yields one asset (DEV-6). A fact without a time cannot be written (DEV-5). Every change has an entry. A target re-evaluates when facts change, and a large change in its size waits for a person.
+**Status.** In development, on branch `devices0`. Built: the tables `devices`, `device_identifiers`, `device_facts`, `enrollment_history`, `profiles`, `profile_versions`, `targets` and `assignments`, the operations to make, read, change and retire them (a profile version is made and retired, never changed), and their ledger entries. Left to the slice that needs it: the command table and its states (D5), vendor bindings (D3), compliance rules and results (D4a), the enrollment code or link, whose verifier must be sealed, which the module surface cannot do yet (D2 and D3), and the evaluation of a target with the hold of a large change in its size, which needs the expression language on the module surface. A target is kept as the rule was written, and no member list exists.
+
+**Done proves.** The wall suite passes over every table. Enrolling the same serial number twice yields one asset (DEV-6). A fact without a time cannot be written (DEV-5). Every change has an entry. A target re-evaluates when facts change, and a large change in its size waits for a person: this one is not proved yet.
 
 ### D1: the device server role skeleton
 
