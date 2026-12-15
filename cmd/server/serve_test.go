@@ -259,6 +259,86 @@ func TestTheRealServerServesTheContractTheModulesAndTheDatabaseCheck(t *testing.
 	}
 }
 
+// holds is an Authorizer that gives each caller the permissions listed for it, as a role would, and refuses every other. It notes
+// the permission each request declared.
+type holds struct {
+	byCaller map[string][]string
+	asked    *[]string
+}
+
+func (h holds) Authorize(_ context.Context, req api.AuthzRequest) error {
+	*h.asked = append(*h.asked, req.OperationID+" "+req.Permission)
+	if slices.Contains(h.byCaller[req.Principal.ID.String()], req.Permission) {
+		return nil
+	}
+	return api.ErrDenied
+}
+
+// A role that does not hold the permission an operation of the Git module declares is refused that operation by the real
+// server's door, for a read (git.read), a creation (git.create) and a change (git.admin), and the refusal leaves nothing
+// changed; the same caller is let in for the permission it holds.
+func TestTheRealServerRefusesAGitOperationToARoleWithoutItsPermission(t *testing.T) {
+	const (
+		viewer     = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+		developer  = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62"
+		maintainer = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63"
+		outsider   = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64"
+	)
+	var asked []string
+	r := start(t, wiring{authenticator: bearer{}, authorizer: holds{asked: &asked, byCaller: map[string][]string{
+		viewer:     {"git.read"},
+		developer:  {"git.read", "git.create"},
+		maintainer: {"git.read", "git.create", "git.admin"},
+	}}})
+	const repos = "/v1/organizations/acme/git/repositories"
+	newRepo := func(name string) string { return `{"name":"` + name + `"}` }
+	create := func(who, name string) int {
+		status, _, _ := r.call("POST", repos, who, newRepo(name), "Idempotency-Key", "key-"+name+"-"+who[len(who)-2:])
+		return status
+	}
+	archive := func(who string) int {
+		status, _, _ := r.call("PATCH", repos+"/payments", who, `{"archived":true}`, "If-Match", "*")
+		return status
+	}
+	if status := create(developer, "payments"); status != 201 {
+		t.Fatalf("a developer makes a repository: %d", status)
+	}
+	// A read needs git.read.
+	for who, want := range map[string]int{viewer: 200, developer: 200, outsider: 404} {
+		if status, body, _ := r.call("GET", repos, who, ""); status != want {
+			t.Errorf("the list of repositories for %s: %d %s, want %d", who, status, body, want)
+		}
+	}
+	if status, _, _ := r.call("GET", repos+"/payments", outsider, ""); status != 404 {
+		t.Errorf("a repository read by a caller without git.read: %d", status)
+	}
+	// A creation needs git.create: a viewer's and an outsider's make nothing.
+	for _, who := range []string{viewer, outsider} {
+		if status := create(who, "refused"); status != 404 {
+			t.Errorf("a repository made by %s: %d", who, status)
+		}
+	}
+	// A change needs git.admin: a developer's leaves the repository as it was.
+	if status := archive(developer); status != 404 {
+		t.Errorf("a change by a developer: %d", status)
+	}
+	status, body, _ := r.call("GET", repos, maintainer, "")
+	if status != 200 || strings.Contains(body, "refused") || !strings.Contains(body, `"payments"`) || strings.Contains(body, `"archived":true`) {
+		t.Errorf("the repositories after the refusals: %d %s", status, body)
+	}
+	if status := archive(maintainer); status != 200 {
+		t.Errorf("a change by a maintainer: %d", status)
+	}
+	// Each operation declared the permission of its contract.
+	for _, want := range []string{"gitListRepositories git.read", "gitCreateRepository git.create", "gitUpdateRepository git.admin"} {
+		if !slices.Contains(asked, want) {
+			t.Errorf("the authorizer was never asked %q; it was asked %q", want, asked)
+		}
+	}
+	r.stop()
+	<-r.done
+}
+
 func TestTheRealServerRefusesEveryRequestThatNeedsAnAuthenticatorWhenThereIsNone(t *testing.T) {
 	r := start(t, wiring{})
 	if status, _, _ := r.call("GET", "/v1/organizations/acme/whoami", alice, ""); status != 401 {
