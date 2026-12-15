@@ -61,6 +61,9 @@ func (p *parser) document(root *yaml.Node) *Definition {
 	return d
 }
 
+// DefaultName is the name of the default pipeline when the file writes none.
+const DefaultName = "default"
+
 func (p *parser) name(d *Definition, root, v *yaml.Node) {
 	if v != nil {
 		name, ok := p.text(v, "pipeline")
@@ -76,7 +79,7 @@ func (p *parser) name(d *Definition, root, v *yaml.Node) {
 		return
 	}
 	if p.opt.Key == "" {
-		p.fail(root, "pipeline", CodeRequired, "the default pipeline needs a name", "write pipeline: build at the top; a file under "+PipelinesDir+" takes its file name")
+		d.Name = DefaultName
 		return
 	}
 	if !pipelineNameRe.MatchString(p.opt.Key) {
@@ -157,29 +160,25 @@ func (p *parser) parseOn(d *Definition, n *yaml.Node) {
 
 func (p *parser) parsePush(n *yaml.Node) *PushTrigger {
 	t := &PushTrigger{Branches: []string{}, Tags: []string{}, Paths: []string{}, PathsIgnore: []string{}}
-	const advice = "write push: { branches: [main] } or push: { tags: [\"v*\"] }"
 	if isNull(n) {
-		p.fail(n, "on.push", CodeValue, "a push trigger lists no branches and no tags", advice)
+		t.AllBranches = true
 		return t
 	}
 	var paths, ignore *yaml.Node
-	listed := false
 	p.object(n, "on.push", p.g.push, func(name string, k, v *yaml.Node) {
 		at := "on.push." + name
 		switch name {
 		case "branches":
-			t.Branches, listed = p.patterns(v, at, false), true
+			t.Branches = p.patterns(v, at, false)
 		case "tags":
-			t.Tags, listed = p.patterns(v, at, false), true
+			t.Tags = p.patterns(v, at, false)
 		case "paths":
 			t.Paths, paths = p.patterns(v, at, true), k
 		case "paths_ignore":
 			t.PathsIgnore, ignore = p.patterns(v, at, true), k
 		}
 	})
-	if !listed && n.Kind == yaml.MappingNode {
-		p.fail(n, "on.push", CodeValue, "a push trigger lists no branches and no tags", advice)
-	}
+	t.AllBranches = len(t.Branches) == 0 && len(t.Tags) == 0
 	if paths != nil && ignore != nil {
 		p.fail(ignore, "on.push.paths_ignore", CodeValue, "paths and paths_ignore cannot be written together", "list what to start for in paths, or what to skip in paths_ignore")
 	}

@@ -3,6 +3,7 @@
   "name": "full",
   "on": {
     "push": {
+      "all_branches": false,
       "branches": [
         "main",
         "release/**"

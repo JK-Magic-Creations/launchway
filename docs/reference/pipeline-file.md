@@ -21,7 +21,7 @@ Source: `PathKey` in `modules/pipelines/definition/parse.go`.
 
 | Path | Pipeline key | Name when the file has no `pipeline` key |
 |---|---|---|
-| `.launchway/pipeline.yaml` | none (the default pipeline) | refused: the default file must write `pipeline` |
+| `.launchway/pipeline.yaml` | none (the default pipeline) | `default` |
 | `.launchway/pipelines/<key>.yaml` | `<key>`, a valid pipeline name | `<key>` |
 
 A file is one YAML document of mappings, lists and plain values. The parser refuses a second document, a tab used to indent, an anchor, an alias, a merge key and a tag, each at the place it stands.
@@ -34,7 +34,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
-| `pipeline` | text | the file name (required in the default file) | The pipeline's name: lower-case letters, digits and hyphens. Required in the default file; a file in .launchway/pipelines/ takes its file name. |
+| `pipeline` | text | the file name; `default` for the default file | The pipeline's name: lower-case letters, digits and hyphens. A file in .launchway/pipelines/ takes its file name, and the default file is named default. |
 | `on` | mapping | manual start only | What starts a Flight. Absent means manual start only. |
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env and timeout. |
@@ -44,7 +44,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
-| `push` | mapping with branches or tags | none | Start a Flight when a branch or tag is pushed. List branches, tags or both. |
+| `push` | mapping, or empty | none | Start a Flight when a branch or tag is pushed. Written push: {} it starts for every branch and no tag; branches and tags narrow it. |
 | `pull_request` | mapping or empty | none | Start a Flight for a pull request. Written pull_request: {} it matches every pull request. |
 
 ### `on.push`
@@ -114,7 +114,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `name` | text | required | The name later steps and people fetch the files by. Unique in the step. |
-| `paths` | text or list of patterns | required | Files and directories of the workspace, relative to its root. |
+| `paths` | text or list of patterns | required | Files and directories of the workspace, relative to its root. At least one. |
 
 ## Keys that are refused
 
@@ -155,13 +155,14 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | step | `with` | Using a template or a custom step is not supported yet |
 | step | `kind` | Only steps that run commands are supported yet; approvals, image builds and deliveries are not |
 | step | `for_each` | Repeating a step over lists is not supported yet |
+| step | `include` | Repeating a step over lists is not supported yet |
 | step | `exclude` | Repeating a step over lists is not supported yet |
 | step | `max_parallel` | Repeating a step over lists is not supported yet |
 | step | `fail_fast` | Repeating a step over lists is not supported yet |
 | step | `continue_for` | Repeating a step over lists is not supported yet |
 | step | `serial` | Repeating a step over lists is not supported yet |
 | step | `change` | Changing the steps of a template, with change:, is not supported yet |
-| step | `add` | Adding steps to a template, or extra combinations to a repeated step, is not supported yet |
+| step | `add` | Adding steps to a template, with add:, is not supported yet |
 | step | `approvers` | Approval steps are not supported yet |
 | step | `message` | Approval steps are not supported yet |
 | step | `deployment` | Delivery steps are not supported yet |
@@ -190,6 +191,19 @@ A key the format does not have is refused as `unknown_key`, and the problem sugg
 | `fetch` | step | `outputs` |
 | `shell`, `language` | step | `interpreter` |
 | `history`, `fetch_depth`, `shallow`, `clone_depth` | `checkout` | `depth` |
+
+## What a problem shows
+
+Source: `Format` in `modules/pipelines/definition/problem.go`, and `clean` in `parse.go`.
+
+| Rule | Value |
+|---|---|
+| A message, a suggestion and a key path are cut to | 600, 400 and 400 bytes |
+| A part of a message or path that has the shape of a credential | replaced by `[redacted]` |
+| A line that holds a credential, or a problem about a value written as a secret, in the printed excerpt | the line is not shown |
+| A printed excerpt of a long line | a window of 120 characters around the place |
+| Problems printed by `Format` | 50, and at most 64 KiB, then "and N more problems" |
+| Text read before the YAML library builds a tree | refused when it nests more than twice `YAMLDepth` levels, holds a second document or a tag |
 
 ## Image reference
 
@@ -234,6 +248,9 @@ Source: `DefaultLimits` in `modules/pipelines/definition/limits.go`. Each is a f
 | `env_bytes` | `EnvBytes` | 64 KiB |
 | `secrets` | `Secrets` | 50 |
 | `reference_bytes` | `ReferenceBytes` | 512 |
+| `key_bytes` | `KeyBytes` | 256 |
+| `problems` | `Problems` | 100 problems listed; the rest are counted |
+| none (a suggestion is left out) | `SuggestionSearches` | 50 "did you mean" searches in a file |
 | `artifacts` | `Artifacts` | 10 |
 | none (a warning, `inline_code_long`) | `InlineLines` | 10 lines of commands in a step |
 | `patterns` | `Patterns` | 100 |
@@ -291,7 +308,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 |---|---|
 | `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`. |
 | `name` | The pipeline name. |
-| `on` | `push` and `pull_request`, each with its lists present and empty when not written; absent when not set. |
+| `on` | An object, always present. `push` and `pull_request` are members only when the file writes them. A `push` has `all_branches` (true when the file lists no branch and no tag: every branch, and no tag), `branches`, `tags`, `paths` and `paths_ignore`, each list present and empty when not written. A `pull_request` has `into`, `paths` and `paths_ignore`. |
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |
 | `steps` | The steps in the order written. Each has `name`, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`. |
 | `steps[].image` | `ref`, `registry`, `repository`, `tag`, `digest`, `pinned`. |

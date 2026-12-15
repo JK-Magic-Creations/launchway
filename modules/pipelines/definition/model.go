@@ -45,8 +45,12 @@ type Triggers struct {
 	PullRequest *PullRequestTrigger `json:"pull_request,omitempty"`
 }
 
-// PushTrigger starts a Flight on a push. With no branches and no tags it matches every branch and no tag.
+// PushTrigger starts a Flight on a push.
 type PushTrigger struct {
+	// AllBranches is true when the file lists no branch and no tag: the pipeline starts for a push to any branch,
+	// and for no tag. A list of branches or of tags narrows it, and AllBranches is then false. Tags are in the
+	// trigger only when listed.
+	AllBranches bool     `json:"all_branches"`
 	Branches    []string `json:"branches"`
 	Tags        []string `json:"tags"`
 	Paths       []string `json:"paths"`

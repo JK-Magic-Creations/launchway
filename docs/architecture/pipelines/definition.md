@@ -35,6 +35,7 @@ In scope: files and identity, top-level keys, steps, order and conditions, matri
 | PIPE-27 | A step whose `run` text is longer than 10 lines gets a warning in a pipeline file, and is refused in a library template. An Organization may lower either number. | The warning is in the parser (`inlineLines` in `steps.go`, limit `InlineLines`); the refusal belongs to the library check. | `TestLongInlineCommandsGetAWarning`; the library check is planned. | Partly built |
 | PIPE-28 | Values are placed only by the closed list of value forms; the commands text is never rewritten. | Value forms are typed objects, not string templates. | See PIPE-7 on [Pipelines](index.md#invariants). | Planned |
 | PIPE-29 | A definition with a required input and no default cannot be started by an automatic trigger unless the trigger supplies the value. | Trigger check at plan. | A push to such a pipeline records the reason and starts nothing. | Planned |
+| PIPE-30 | An image written with a tag is resolved to a digest when the step starts, the digest is recorded on the step attempt, and a re-run uses the recorded digest. The definition carries the tag and the registry; resolving is not the parser's. | The planner records the digest it reads (`image.pinned` says whether the file already holds one), and the Station resolves a tag at the start of the step (STN-7). | Move a tag between a Flight and its re-run; the re-run runs the first digest. | Planned |
 
 ## Components
 
@@ -83,7 +84,7 @@ flowchart LR
 
 | Key | Meaning | Default |
 |---|---|---|
-| `pipeline` | The pipeline's name. | the file key |
+| `pipeline` | The pipeline's name. | the file key; `default` for `.launchway/pipeline.yaml` |
 | `on` | What starts a Flight (see [triggers](delivery.md#triggers)). Absent means manual only. | manual |
 | `checkout` | `false`, or the options of the clone step: `depth`, `sparse`, `submodules`, `large_files`, `ref`. | shallow clone of the Flight's commit |
 | `libraries` | Libraries whose templates and steps the file uses, each with an exact version. | the native library |
@@ -101,7 +102,9 @@ flowchart LR
 
 What a template or a pipeline takes is called `inputs`: `{input: x}` in a value and `LAUNCHWAY_INPUT_X` in a script. A template is adapted with `change` and `add`. The words `uses`, `with`, `on`, `needs`, `lane` and `supersede` keep their names and meaning, and no alias spellings exist.
 
-The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. A key the format does not have (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key to write. A file in `.launchway/pipelines/` that writes no `pipeline` takes its file name; the default file must write one, because it has no file name to take it from.
+The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. A key the format does not have (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key to write. A file that writes no `pipeline` takes its file name if it is in `.launchway/pipelines/`, and the default file is named `default`.
+
+A `push` that lists no `branches` and no `tags` (`push: {}`) starts the pipeline for every branch and for no tag. A list of branches or of tags narrows it: a `push` with only `tags` starts for those tags and for no branch. The normalized model says so with `all_branches`.
 
 ### Steps
 
@@ -158,7 +161,7 @@ A step skipped by a path rule reports `not applicable` to a required check; it i
 |---|---|---|
 | `for_each.<key>` | A list, a list input or a template list input; at most five keys. | |
 | `exclude` | Partial combinations to drop; each must match something. | none |
-| `add` | Extra full combinations. | none |
+| `include` | Extra full combinations. | none |
 | `max_parallel` | Members queued or running at once. | no bound |
 | `fail_fast` | Stop the other members when one fails. | true |
 | `continue_for` | Members that may fail without failing the Flight. | none |
@@ -213,7 +216,7 @@ A step with `uses` expands into a template's steps or a custom step at planning;
 
 Validation runs on save in the editor, on every commit read, and offline in `launchway validate`. Problems carry file, library, line, column, key path and a code, sorted by line. Warnings never block: cache keys without a lock file, a cache of build output, a fallback without an age, a credential path in a cache, a service started for several steps, live traffic before verification, an output name no step writes, a long inline script. The editor gets the published schema and a preview of the step graph.
 
-The parser of the first slice reports every problem in a file, not the first. A problem has a severity, a code, the file, the line and column from 1, the key path, a message, and a suggestion where one is cheap to know: the nearest key for a misspelt one, the step a `needs` meant, the sentence to write instead of another tool's key, the full address for a short image name. `Problems.Format` prints each problem with its line and a mark under the place. The four warnings built are a floating tag (`image_floating_tag`), another tool's substitution syntax in a value (`no_substitution`), a literal value for a variable named like a credential (`secret_name_literal`), and commands of more than 10 lines written inline (`inline_code_long`). A value that has the shape of a credential is an error (`inline_secret`) and the message never repeats it.
+The parser of the first slice reports every problem in a file, not the first. A problem has a severity, a code, the file, the line and column from 1, the key path, a message, and a suggestion where one is cheap to know: the nearest key for a misspelt one, the step a `needs` meant, the sentence to write instead of another tool's key, the full address for a short image name. `Problems.Format` prints each problem with its line and a mark under the place. The four warnings built are a floating tag (`image_floating_tag`), another tool's substitution syntax in a value (`no_substitution`), a literal value for a variable named like a credential (`secret_name_literal`), and commands of more than 10 lines written inline (`inline_code_long`). A value or a key that has the shape of a credential is an error (`inline_secret`) wherever it is written, found before any field reads it. No message, key path or suggestion repeats it, and `Problems.Format` does not print a line that holds one. What a problem shows is bounded: its text is cut to a length, at most 50 problems and 64 KiB are printed, a long line is shown as a window, and at most 100 problems are listed. The text is scanned once before it is decoded, so a file that nests far beyond the limit, holds a second document or carries a tag is refused without a tree being built.
 
 ### Expressions
 
@@ -268,6 +271,9 @@ Each is a visible setting; each has a default. A built limit is a field of `Limi
 | Variables of a step, defaults included; their bytes | 100; 64 KiB | `EnvVars`, `EnvBytes` | Built |
 | Secret references of a step; bytes of a store, key or field | 50; 512 | `Secrets`, `ReferenceBytes` | Built |
 | Artifacts per step | 10 | `Artifacts` | Built |
+| Bytes of a key | 256 | `KeyBytes` | Built |
+| Problems listed for a file; the rest are counted | 100 | `Problems` | Built |
+| "Did you mean" searches in a file | 50 | `SuggestionSearches` | Built |
 | Patterns in a list; bytes of a pattern | 100; 256 | `Patterns`, `PatternBytes` | Built |
 | Bytes of an image reference | 512 | `ImageBytes` | Built |
 | Timeout of a step: least, default, most | 1 second, 1 hour, 24 hours | `MinTimeout`, `DefaultTimeout`, `MaxTimeout` | Built |
@@ -301,7 +307,10 @@ The parser is held by tests in `modules/pipelines/definition`, none of which nee
 | `TestTheKeyTablesAreTheKeysTheParserReads`, `TestTheSchemaListsTheKeysOfTheParser` | PIPE-21: a key is in the tables, the parser and the schema together. |
 | `TestEveryLimitRefusesOneOverAndAcceptsTheBound`, `TestTheFileSizeLimit`, `TestFiveHundredStepsAreAccepted`, `TestTheNestingAndSizeOfTheFileAreBounded` | A file at each limit is accepted and one over is refused with the limit named. |
 | `TestNormalizedDefinitionsMatchTheirGoldenFiles`, `TestTheSameMeaningGivesTheSameBytes`, `TestRefusedFilesMatchTheirRenderedProblems` | Golden files for the normalized JSON, and for the printed problems of the files in `testdata/invalid`. |
-| `FuzzParse` | Any text gives a definition or problems, never both and never neither; every problem points inside the file. |
+| `TestNoDiagnosticRepeatsACredential`, `TestAnExcerptOfALineThatHoldsACredentialIsNotShown` | A credential-shaped text in any of 23 places is refused, and appears in no printed problem, serialized problem or excerpt. |
+| `TestTheNumberOfDiagnosticsIsBounded`, `TestEachExcerptAndEachPathIsBounded`, `TestSuggestionsAreBoundedAndNeverNameAnInvalidStep`, `TestAFileTooLargeIsRefusedBeforeAnythingIsCopied` | The output and the work of the diagnostics are bounded, measured in counts and allocations. |
+| `TestDeepTextIsRefusedBeforeItIsDecoded`, `TestTagsAndComplexKeysAreRefusedWherever` | Depth, a second document and tags are refused before decoding. |
+| `FuzzParse` | Any text gives a definition or problems, never both and never neither; every problem points inside its line. |
 
 The tests do not cover the planner, the Station or the server: nothing reads the definition yet.
 

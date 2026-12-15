@@ -2,6 +2,7 @@ package definition
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -65,12 +66,16 @@ func TestNoDiagnosticRepeatsACredential(t *testing.T) {
 				if r.Definition != nil || r.Err() == nil {
 					t.Fatalf("a credential was accepted:\n%s", src)
 				}
-				out, err := marshal(r.Problems)
+				var errs Problems
+				if !errors.As(r.Err(), &errs) || len(errs) == 0 {
+					t.Fatal("Err gave no problems")
+				}
+				out, err := marshal(errs)
 				if err != nil {
 					t.Fatal(err)
 				}
 				seen := []string{string(out), r.Problems.Format([]byte(src))}
-				for _, p := range r.Problems {
+				for _, p := range errs {
 					seen = append(seen, p.String())
 				}
 				for _, s := range seen {

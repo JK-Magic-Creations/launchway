@@ -109,7 +109,7 @@ func withLater(supported []keySpec, refused ...[]keySpec) []keySpec {
 
 func topObject() object {
 	return object{id: "pipeline", title: "the top level of the file", keys: withLater([]keySpec{
-		{name: "pipeline", doc: "The pipeline's name: lower-case letters, digits and hyphens. Required in the default file; a file in .launchway/pipelines/ takes its file name.",
+		{name: "pipeline", doc: "The pipeline's name: lower-case letters, digits and hyphens. A file in .launchway/pipelines/ takes its file name, and the default file is named default.",
 			shape: func(Limits) map[string]any { return stringShape(pipelineNamePattern, 63) }, example: "build"},
 		{name: "on", doc: "What starts a Flight. Absent means manual start only.",
 			shape: ref("on"), example: "{ push: { branches: [main] } }"},
@@ -142,7 +142,7 @@ func topObject() object {
 
 func onObject() object {
 	return object{id: "on", title: "on", keys: withLater([]keySpec{
-		{name: "push", doc: "Start a Flight when a branch or tag is pushed. List branches, tags or both.",
+		{name: "push", doc: "Start a Flight when a branch or tag is pushed. Written push: {} it starts for every branch and no tag; branches and tags narrow it.",
 			shape: ref("push"), example: "{ branches: [main] }"},
 		{name: "pull_request", doc: "Start a Flight for a pull request. Written pull_request: {} it matches every pull request.",
 			shape: ref("pull_request"), example: "{}"},
@@ -205,9 +205,9 @@ func stepObject() object {
 		later("using a template or a custom step is not supported yet; write run: and image: here", "uses"),
 		later("using a template or a custom step is not supported yet", "with"),
 		later("only steps that run commands are supported yet; approvals, image builds and deliveries are not", "kind"),
-		later("repeating a step over lists is not supported yet", "for_each", "exclude", "max_parallel", "fail_fast", "continue_for", "serial"),
+		later("repeating a step over lists is not supported yet", "for_each", "include", "exclude", "max_parallel", "fail_fast", "continue_for", "serial"),
 		later("changing the steps of a template, with change:, is not supported yet", "change"),
-		later("adding steps to a template, or extra combinations to a repeated step, is not supported yet", "add"),
+		later("adding steps to a template, with add:, is not supported yet", "add"),
 		later("approval steps are not supported yet", "approvers", "message"),
 		later("delivery steps are not supported yet", "deployment"),
 		later("lookup steps are not supported yet", "reads"),

@@ -1,9 +1,6 @@
 .launchway/pipeline.yaml:2:1: name: "name" is not a key of the top level of the file: the pipeline's name is written pipeline:
   2 | name: build
     | ^^^^
-.launchway/pipeline.yaml:2:1: pipeline: the default pipeline needs a name (write pipeline: build at the top; a file under .launchway/pipelines/ takes its file name)
-  2 | name: build
-    | ^^^^
 .launchway/pipeline.yaml:2:1: steps: the file has no steps: a pipeline needs at least one (write steps: { build: { image: registry.example/tool:1, run: make } })
   2 | name: build
     | ^^^^

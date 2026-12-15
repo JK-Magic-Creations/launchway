@@ -1,0 +1,8 @@
+# A push with no branch and no tag listed starts the pipeline for every branch, and for no tag.
+# The file has no pipeline name, so it is the default pipeline and is named default.
+on:
+  push: {}
+steps:
+  test:
+    image: registry.example/tools/go:1.24
+    run: go test ./...

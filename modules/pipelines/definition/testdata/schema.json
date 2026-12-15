@@ -137,7 +137,7 @@
         },
         "push": {
           "$ref": "#/$defs/push",
-          "description": "Start a Flight when a branch or tag is pushed. List branches, tags or both."
+          "description": "Start a Flight when a branch or tag is pushed. Written push: {} it starts for every branch and no tag; branches and tags narrow it."
         }
       },
       "type": "object",
@@ -170,7 +170,7 @@
           "description": "What starts a Flight. Absent means manual start only."
         },
         "pipeline": {
-          "description": "The pipeline's name: lower-case letters, digits and hyphens. Required in the default file; a file in .launchway/pipelines/ takes its file name.",
+          "description": "The pipeline's name: lower-case letters, digits and hyphens. A file in .launchway/pipelines/ takes its file name, and the default file is named default.",
           "maxLength": 63,
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
           "type": "string"
@@ -471,7 +471,7 @@
       ],
       "type": "object",
       "x-not-yet-supported": {
-        "add": "adding steps to a template, or extra combinations to a repeated step, is not supported yet",
+        "add": "adding steps to a template, with add:, is not supported yet",
         "approvers": "approval steps are not supported yet",
         "cache": "caches are not supported yet",
         "change": "changing the steps of a template, with change:, is not supported yet",
@@ -481,6 +481,7 @@
         "exclude": "repeating a step over lists is not supported yet",
         "fail_fast": "repeating a step over lists is not supported yet",
         "for_each": "repeating a step over lists is not supported yet",
+        "include": "repeating a step over lists is not supported yet",
         "interpreter": "choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py",
         "kind": "only steps that run commands are supported yet; approvals, image builds and deliveries are not",
         "max_parallel": "repeating a step over lists is not supported yet",

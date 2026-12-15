@@ -106,8 +106,6 @@ func TestValuesAreChecked(t *testing.T) {
 		src  string
 		want []want
 	}{
-		{"the default file needs a name", "‹steps: { s: { image: " + okImage + ", run: x } }\n",
-			[]want{{code: CodeRequired, path: "pipeline", msg: "the default pipeline needs a name"}}},
 		{"a bad name", "pipeline: ‹My_App\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeValue, path: "pipeline", msg: "not a valid pipeline name"}}},
 		{"no steps", "pipeline: a\nsteps: ‹{}\n", []want{{code: CodeRequired, path: "steps", msg: "needs at least one step"}}},
@@ -458,12 +456,45 @@ func TestCarriageReturnsCountAsLineBreaks(t *testing.T) {
 	}
 }
 
-func TestAPushTriggerListsWhatStartsIt(t *testing.T) {
-	for name, body := range map[string]string{"empty mapping": "push: ‹{}", "nothing": "‹push:", "other keys only": "push:\n    ‹paths: [src/]"} {
-		src := "pipeline: p\non:\n  " + body + "\nsteps: { s: { image: " + okImage + ", run: x } }\n"
-		t.Run(name, func(t *testing.T) {
-			expect(t, src, want{code: CodeValue, path: "on.push", msg: "lists no branches and no tags"})
+func TestAPushTriggerWithNoListStartsForEveryBranch(t *testing.T) {
+	cases := []struct {
+		name, body                   string
+		all                          bool
+		branches, tags, paths, ignore int
+	}{
+		{"an empty mapping", "push: {}", true, 0, 0, 0, 0},
+		{"nothing", "push:", true, 0, 0, 0, 0},
+		{"only a path filter", "push:\n    paths: [src/]", true, 0, 0, 1, 0},
+		{"only a path to ignore", "push:\n    paths_ignore: [docs/]", true, 0, 0, 0, 1},
+		{"branches narrow it", "push: { branches: [main] }", false, 1, 0, 0, 0},
+		{"tags narrow it, and no branch starts it", "push: { tags: [\"v*\"] }", false, 0, 1, 0, 0},
+		{"branches and tags", "push: { branches: [main], tags: [\"v*\"] }", false, 1, 1, 0, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := valid(t, "pipeline: p\non:\n  "+c.body+"\nsteps: { s: { image: "+okImage+", run: x } }\n")
+			push := d.On.Push
+			if push == nil || push.AllBranches != c.all || len(push.Branches) != c.branches || len(push.Tags) != c.tags || len(push.Paths) != c.paths || len(push.PathsIgnore) != c.ignore {
+				t.Fatalf("got %+v", push)
+			}
 		})
+	}
+}
+
+func TestTheDefaultFileIsNamedDefault(t *testing.T) {
+	body := "steps: { s: { image: " + okImage + ", run: x } }\n"
+	if d := valid(t, body); d.Name != "default" {
+		t.Fatalf("got %q", d.Name)
+	}
+	if d := valid(t, "pipeline: build\n"+body); d.Name != "build" {
+		t.Fatalf("a name the file writes is kept: %q", d.Name)
+	}
+	other := Parse([]byte(body), Options{File: ".launchway/pipelines/nightly.yaml", Key: "nightly"})
+	if other.Definition == nil || other.Definition.Name != "nightly" {
+		t.Fatalf("another file takes its key: %v", other.Problems)
+	}
+	if bad := Parse([]byte(body), Options{File: "x", Key: "Bad_Key"}); bad.Definition != nil {
+		t.Fatal("a key that is not a name was accepted")
 	}
 }
 
@@ -506,11 +537,16 @@ func TestTheAcceptedKeysOfLaterSlicesAreReserved(t *testing.T) {
 		{"outputs: { dist: { type: directory, path: dist } }", "steps.s.outputs"},
 		{"change: { a: skip }", "steps.s.change"},
 		{"add: {}", "steps.s.add"},
+		{"include: []", "steps.s.include"},
+		{"exclude: []", "steps.s.exclude"},
 	} {
 		r := parseText(step("image: " + okImage + "\nrun: x\n" + c.body))
 		if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeNotYet && p.Path == c.path }) {
 			t.Errorf("%s:\n%s", c.body, r.Problems.Format([]byte(c.body)))
 		}
+	}
+	if r := parseText(step("image: " + okImage + "\nrun: x\nadd: {}")); len(r.Problems) != 1 || strings.Contains(r.Problems[0].Message, "combinations") || !strings.Contains(r.Problems[0].Message, "to a template") {
+		t.Errorf("add names two things: %v", r.Problems)
 	}
 	r := parseText("pipeline: p\nchange: {}\nadd: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n")
 	if len(r.Problems) != 2 || r.Problems[0].Code != CodeNotYet || r.Problems[1].Code != CodeNotYet {
