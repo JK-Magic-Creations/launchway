@@ -216,9 +216,11 @@ func (p *parser) parseCheckout(d *Definition, n *yaml.Node) {
 	case n.Kind == yaml.ScalarNode && n.Value == "none":
 		p.fail(n, "checkout", CodeValue, `"none" is not a value of checkout`, "write checkout: false to skip the clone")
 	case n.Kind == yaml.ScalarNode:
-		// false skips the clone and true is the default; the options mean nothing without the step
-		if v, ok := p.boolean(n, "checkout"); ok {
-			d.Checkout.Enabled = v
+		// false skips the clone; the options mean nothing without the step
+		if n.Tag == "!!bool" && n.Value == "false" {
+			d.Checkout.Enabled = false
+		} else {
+			p.fail(n, "checkout", CodeValue, "checkout is false or a mapping of options", "write checkout: false to skip the clone, or leave checkout out for a shallow clone of the Flight's commit")
 		}
 	default:
 		p.object(n, "checkout", p.g.checkout, func(name string, _, v *yaml.Node) { p.checkoutOption(d, name, v) })
@@ -281,10 +283,6 @@ func (p *parser) parseDefaults(n *yaml.Node) defaultsRead {
 func (p *parser) image(n *yaml.Node, path string) *Image {
 	ref, ok := p.text(n, path)
 	if !ok {
-		return nil
-	}
-	if kind, _ := findSecret(ref); kind != "" {
-		p.secretFound(n, path, kind)
 		return nil
 	}
 	img, issue := parseImage(ref, p.limits)
@@ -389,7 +387,7 @@ func (p *parser) parseEnv(n *yaml.Node, at string) (map[string]string, map[strin
 		if isNull(v) {
 			value = ""
 		}
-		p.checkText(v, kp, value, 0)
+		p.checkText(v, kp, value)
 		if kind, _ := findSecret(value); kind == "" && secretName(k.Value) && literalLooksSecret(value) {
 			p.warn(v, kp, CodeSecretName, fmt.Sprintf("%s looks like it holds a credential, and a value is written here", k.Value),
 				"if it is one, keep it in a secret store and write secrets: { "+k.Value+": { store: ..., key: ... } }")
@@ -423,17 +421,9 @@ func (p *parser) object2(n *yaml.Node, path, what string, fn func(k, v *yaml.Nod
 	}
 }
 
-// checkText checks the text of a value or of commands for what must never be in a definition: a credential,
-// and, as a warning, another tool's substitution syntax that would not be filled in here. line is the offset
-// of the text inside the scalar, for a block of commands.
-func (p *parser) checkText(n *yaml.Node, path, text string, _ int) {
-	if kind, off := findSecret(text); kind != "" {
-		line, col := p.offsetPosition(n, text, off)
-		pr := Problem{Severity: SeverityError, Code: CodeInlineSecret, File: p.file, Line: line, Column: col, Path: path,
-			Message:    fmt.Sprintf("this looks like %s, and a definition is stored in Git where everyone with access reads it", kind),
-			Suggestion: "keep the value in a secret store the Station reads, and name it with secrets: { NAME: { store: ..., key: ... } }; if it was committed, treat it as exposed and replace it"}
-		p.record(pr)
-	}
+// checkText warns about another tool's substitution syntax in a value, which is not filled in. A credential in
+// the text is refused earlier, when the whole file is scanned.
+func (p *parser) checkText(n *yaml.Node, path, text string) {
 	if mark, ok := looksLikeSubstitution(text); ok && !strings.HasSuffix(path, ".run") {
 		p.warn(n, path, CodeSubstitution, fmt.Sprintf("%s is written here, but values are never filled in: the text reaches the step as it is", mark),
 			"to give a step a value, set a variable under env and read it in run")
@@ -446,11 +436,6 @@ func (p *parser) offsetPosition(n *yaml.Node, text string, off int) (int, int) {
 	line := strings.Count(before, "\n") + 1
 	col := runeLen(before[strings.LastIndex(before, "\n")+1:]) + 1
 	return p.inScalar(n, line, col)
-}
-
-func (p *parser) secretFound(n *yaml.Node, path, kind string) {
-	p.fail(n, path, CodeInlineSecret, fmt.Sprintf("this looks like %s, and a definition is stored in Git where everyone with access reads it", kind),
-		"keep the value in a secret store the Station reads, and name it with secrets: { NAME: { store: ..., key: ... } }")
 }
 
 // shortDuration writes a duration without its empty parts: 24h, 1h30m, 45s.

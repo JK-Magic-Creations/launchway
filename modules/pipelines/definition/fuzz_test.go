@@ -49,13 +49,16 @@ func FuzzParse(f *testing.F) {
 // checkProblems holds every problem to what a problem promises.
 func checkProblems(t *testing.T, ps Problems, data []byte) {
 	t.Helper()
-	lines := len(splitLines(string(data))) + 1
+	lines := splitLines(string(data))
 	for i, p := range ps {
 		if p.Code == "" || p.Message == "" || p.File != DefaultPath || (p.Severity != SeverityError && p.Severity != SeverityWarning) {
 			t.Fatalf("an incomplete problem: %+v", p)
 		}
-		if p.Line < 0 || p.Line > lines || p.Column < 0 || (p.Line == 0 && p.Column != 0) {
-			t.Fatalf("a position outside the file (%d lines): %+v", lines, p)
+		if p.Line == 0 && p.Column != 0 {
+			t.Fatalf("a column without a line: %+v", p)
+		}
+		if p.Line < 0 || p.Line > len(lines) || p.Line > 0 && (p.Column < 1 || p.Column > utf8.RuneCountInString(lines[p.Line-1])+1) {
+			t.Fatalf("a position outside the file (%d lines): %+v", len(lines), p)
 		}
 		if i > 0 && ps[i-1].Line > p.Line {
 			t.Fatalf("problems are not in order of position")
@@ -184,7 +187,7 @@ func FuzzFlightReads(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, text string) {
 		for _, r := range flightReads(text) {
-			if r.line < 1 || r.column < 1 || r.key == "" {
+			if r.line < 1 || r.column < 1 || (r.key == "") != r.bad {
 				t.Fatalf("bad read %+v in %q", r, text)
 			}
 		}

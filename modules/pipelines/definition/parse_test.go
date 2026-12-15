@@ -91,7 +91,7 @@ func TestKeysAreClosed(t *testing.T) {
 		{"a merge key", "pipeline: a\nsteps:\n  a: ‹&x { image: " + okImage + ", run: x }\n  b:\n    ‹<<: ‹*x\n",
 			[]want{{code: CodeAnchor, path: "steps.a", msg: "anchor &x"}, {code: CodeAnchor, path: `steps.b["<<"]`, msg: "merge key << is not supported"}, {code: CodeAnchor, path: `steps.b["<<"]`, msg: "alias"}}},
 		{"a tag", step("image: ‹!!str " + okImage + "\nrun: x"),
-			[]want{{code: CodeSyntax, path: "steps.s.image", msg: "the tag !!str is not supported"}}},
+			[]want{{code: CodeSyntax, msg: "a tag is not supported"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -255,7 +255,7 @@ func TestInlineSecretsAreRefused(t *testing.T) {
 	})
 	t.Run("in a secret reference", func(t *testing.T) {
 		expect(t, step("image: "+okImage+"\nrun: x\nsecrets:\n  T: { store: kube, key: ‹ghp_"+strings.Repeat("aB3", 12)+" }"),
-			want{code: CodeInlineSecret, path: "steps.s.secrets.T.key", msg: "only the name of a secret belongs here"})
+			want{code: CodeInlineSecret, path: "steps.s.secrets.T.key", msg: "looks like a Git host access token"})
 	})
 	t.Run("in a description", func(t *testing.T) {
 		expect(t, step("image: "+okImage+"\nrun: x\ndescription: ‹glpat-"+strings.Repeat("x", 20)),
@@ -263,7 +263,7 @@ func TestInlineSecretsAreRefused(t *testing.T) {
 	})
 	t.Run("in a condition", func(t *testing.T) {
 		expect(t, step("image: "+okImage+"\nrun: x\nwhen: { if: \"flight.branch == '‹ghp_"+strings.Repeat("aB3", 12)+"'\" }"),
-			want{code: CodeInlineSecret, path: "steps.s.when.if", msg: "never needs a credential"})
+			want{code: CodeInlineSecret, path: "steps.s.when.if", msg: "looks like a Git host access token"})
 	})
 	t.Run("in an image", func(t *testing.T) {
 		expect(t, step("image: ‹ghp_"+strings.Repeat("aB3", 12)+".example/x:1\nrun: x"),

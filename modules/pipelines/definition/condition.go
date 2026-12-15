@@ -54,6 +54,9 @@ func checkCondition(text string) (expression.Checked, []expression.Problem, erro
 		return expression.Checked{}, nil, fmt.Errorf("declaring the step condition surface: %w", err)
 	}
 	checked, problems := expression.Check(s, text)
+	if len(text) > s.Limits().SourceBytes {
+		return expression.Checked{}, problems, nil // already refused for its length: nothing more is read of it
+	}
 	problems = append(problems, flightKeyProblems(text)...)
 	if len(problems) > 0 {
 		slices.SortStableFunc(problems, func(a, b expression.Problem) int {
@@ -75,16 +78,20 @@ func flightKeyProblems(text string) []expression.Problem {
 	var out []expression.Problem
 	known := FlightKeys()
 	for _, r := range flightReads(text) {
-		if containsString(known, r.key) {
-			continue
+		switch {
+		case r.bad:
+			out = append(out, expression.Problem{Line: r.line, Column: r.column,
+				Message:    "flight can only be read as flight.key or flight['key']",
+				Suggestion: "the keys of flight are " + strings.Join(known, ", ")})
+		case !containsString(known, r.key):
+			p := expression.Problem{Line: r.line, Column: r.column, Message: fmt.Sprintf("flight has no key %q", clip(r.key, 40))}
+			if near := closest(r.key, known); near != "" {
+				p.Suggestion = fmt.Sprintf("did you mean %q?", near)
+			} else {
+				p.Suggestion = "the keys of flight are " + strings.Join(known, ", ")
+			}
+			out = append(out, p)
 		}
-		p := expression.Problem{Line: r.line, Column: r.column, Message: fmt.Sprintf("flight has no key %q", r.key)}
-		if near := closest(r.key, known); near != "" {
-			p.Suggestion = fmt.Sprintf("did you mean %q?", near)
-		} else {
-			p.Suggestion = "the keys of flight are " + strings.Join(known, ", ")
-		}
-		out = append(out, p)
 	}
 	return out
 }
@@ -98,8 +105,11 @@ func containsString(list []string, s string) bool {
 	return false
 }
 
+// flightRead is one use of flight in an expression. A use that is not flight.key or flight['key'] is bad: the
+// expression language cannot tell the platform which key it reads, so it is refused.
 type flightRead struct {
 	key          string
+	bad          bool
 	line, column int
 }
 
@@ -206,13 +216,18 @@ func (sc *scanner) skipLine() {
 // text a prefix such as r starts.
 func (sc *scanner) identifier() (flightRead, bool) {
 	after := sc.i > 0 && sc.rs[sc.i-1] == '.'
+	line, col := sc.line, sc.col
 	word := sc.word()
 	switch {
 	case after:
 	case isQuotePrefix(word) && (sc.peek(0) == '\'' || sc.peek(0) == '"'):
 		sc.skipQuoted()
 	case word == "flight":
-		return sc.flightKey()
+		read := sc.flightKey()
+		if read.bad {
+			read.line, read.column = line, col
+		}
+		return read, true
 	}
 	return flightRead{}, false
 }
@@ -220,8 +235,8 @@ func (sc *scanner) identifier() (flightRead, bool) {
 func isQuotePrefix(w string) bool { return w == "r" || w == "R" || w == "b" || w == "B" }
 
 // flightKey reads what follows the word flight: .key, .?key or ["key"]. The scanner is left after the word, so
-// the text it reads is looked at again.
-func (sc *scanner) flightKey() (flightRead, bool) {
+// the text it reads is looked at again. Anything else is a bad read.
+func (sc *scanner) flightKey() flightRead {
 	look := *sc
 	look.skipSpace()
 	switch look.peek(0) {
@@ -233,14 +248,14 @@ func (sc *scanner) flightKey() (flightRead, bool) {
 		look.skipSpace()
 		line, col := look.line, look.col
 		if key := look.word(); key != "" {
-			return flightRead{key: key, line: line, column: col}, true
+			return flightRead{key: key, line: line, column: col}
 		}
 	case '[':
 		look.next()
 		look.skipSpace()
 		q := look.peek(0)
 		if q != '\'' && q != '"' {
-			return flightRead{}, false
+			break
 		}
 		look.next()
 		line, col := look.line, look.col
@@ -248,9 +263,15 @@ func (sc *scanner) flightKey() (flightRead, bool) {
 		for look.more() && look.rs[look.i] != q && look.rs[look.i] != '\\' && look.rs[look.i] != '\n' {
 			look.next()
 		}
-		if look.more() && look.rs[look.i] == q {
-			return flightRead{key: string(look.rs[start:look.i]), line: line, column: col}, true
+		if !look.more() || look.rs[look.i] != q {
+			break
+		}
+		key := string(look.rs[start:look.i])
+		look.next()
+		look.skipSpace()
+		if look.peek(0) == ']' {
+			return flightRead{key: key, line: line, column: col}
 		}
 	}
-	return flightRead{}, false
+	return flightRead{bad: true}
 }

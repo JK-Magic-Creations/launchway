@@ -71,16 +71,19 @@ func (r Result) Err() error {
 // repository, runs nothing and resolves nothing: an image is not pulled, a secret is not read, a step is not
 // planned.
 func Parse(data []byte, opt Options) Result {
-	p := &parser{opt: opt, limits: opt.Limits.filled(), file: opt.File, g: theGrammar(), blocked: map[[2]int]bool{}, seen: map[string]bool{}}
-	p.lines = splitLines(string(data))
+	p := newParser(opt)
 	def := p.run(data)
-	sortProblems(p.problems)
+	p.finish()
 	for _, pr := range p.problems {
 		if pr.Severity == SeverityError {
 			return Result{Problems: p.problems}
 		}
 	}
 	return Result{Definition: def, Problems: p.problems}
+}
+
+func newParser(opt Options) *parser {
+	return &parser{opt: opt, limits: opt.Limits.filled(), file: opt.File, g: theGrammar(), blocked: map[[2]int]bool{}, seen: map[string]bool{}}
 }
 
 type parser struct {
@@ -93,8 +96,24 @@ type parser struct {
 	// blocked are positions where a structural problem was reported, so that the checks on the values there stay quiet.
 	blocked map[[2]int]bool
 	seen    map[string]bool
+	// searches counts the "did you mean" searches made, dropped the problems that were not listed.
+	searches                       int
+	droppedErrors, droppedWarnings int
 	// internal is set when the expression surface could not be built, which is a fault of this package.
 	internal error
+}
+
+// finish adds the notice of the problems that were not listed, and sorts the rest by position.
+func (p *parser) finish() {
+	sortProblems(p.problems)
+	if n := p.droppedErrors + p.droppedWarnings; n > 0 {
+		sev := SeverityWarning
+		if p.droppedErrors > 0 {
+			sev = SeverityError
+		}
+		p.problems = append(p.problems, Problem{Severity: sev, Code: CodeLimitExceeded, File: p.file, Limit: "problems",
+			Message: fmt.Sprintf("and %d more problems were found and are not listed", n), Suggestion: "fix the problems above and read the file again"})
+	}
 }
 
 func (p *parser) add(sev Severity, n *yaml.Node, path string, code Code, msg, hint string) {
@@ -105,12 +124,52 @@ func (p *parser) add(sev Severity, n *yaml.Node, path string, code Code, msg, hi
 	p.record(pr)
 }
 
+// Longest text of a problem, in bytes. A message may repeat a name from the file, and a name may be any length.
+const (
+	maxMessageBytes    = 600
+	maxSuggestionBytes = 400
+	maxPathBytes       = 400
+)
+
+// clean makes text safe to print: nothing that has the shape of a credential, and no longer than max bytes.
+func clean(text string, max int) string {
+	return clip(redactSecrets(text), max)
+}
+
+// clip cuts text to at most max bytes at a character boundary, and marks the cut.
+func clip(text string, max int) string {
+	if len(text) <= max {
+		return text
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
+}
+
 func (p *parser) record(pr Problem) {
+	if pr.Line > 0 && len(p.lines) > 0 {
+		// a position is inside the file: a node of an empty document sits after the last line
+		if pr.Line > len(p.lines) {
+			pr.Line, pr.Column = len(p.lines), 1
+		}
+		pr.Column = min(max(pr.Column, 1), runeLen(p.lines[pr.Line-1])+1)
+	}
+	pr.Message, pr.Suggestion, pr.Path = clean(pr.Message, maxMessageBytes), clean(pr.Suggestion, maxSuggestionBytes), clean(pr.Path, maxPathBytes)
 	if pr.Severity == SeverityError && p.blocked[[2]int{pr.Line, pr.Column}] && pr.Line > 0 && pr.Code != CodeAnchor {
 		return
 	}
 	key := fmt.Sprintf("%d:%d:%s:%s:%s", pr.Line, pr.Column, pr.Code, pr.Path, pr.Severity)
 	if p.seen[key] {
+		return
+	}
+	if len(p.problems) >= p.limits.Problems {
+		if pr.Severity == SeverityError {
+			p.droppedErrors++
+		} else {
+			p.droppedWarnings++
+		}
 		return
 	}
 	p.seen[key] = true
@@ -123,6 +182,16 @@ func (p *parser) fail(n *yaml.Node, path string, code Code, msg, hint string) {
 
 func (p *parser) warn(n *yaml.Node, path string, code Code, msg, hint string) {
 	p.add(SeverityWarning, n, path, code, msg, hint)
+}
+
+// failAt reports an error at a line and column, for a problem found before there is a tree.
+func (p *parser) failAt(line, col int, path string, code Code, msg, hint string) {
+	p.record(Problem{Severity: SeverityError, Code: code, File: p.file, Line: line, Column: col, Path: path, Message: msg, Suggestion: hint})
+}
+
+// failLimitAt reports a limit exceeded at a line and column.
+func (p *parser) failLimitAt(line, col int, limit, msg, hint string) {
+	p.record(Problem{Severity: SeverityError, Code: CodeLimitExceeded, File: p.file, Line: line, Column: col, Message: msg, Suggestion: hint, Limit: limit})
 }
 
 // failLimit reports a limit that was exceeded, naming it.
@@ -145,6 +214,10 @@ func (p *parser) run(data []byte) *Definition {
 	}
 	if !utf8.Valid(data) {
 		p.fail(nil, "", CodeSyntax, "the file is not valid text (UTF-8)", "save it as UTF-8")
+		return nil
+	}
+	p.lines = splitLines(string(data))
+	if !p.prescan() {
 		return nil
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -211,6 +284,9 @@ func (p *parser) scan(n *yaml.Node, path string, depth int, count *int) bool {
 		return false
 	}
 	p.scanMarks(n, path)
+	if n.Kind == yaml.ScalarNode {
+		p.scanSecret(n, path)
+	}
 	switch n.Kind {
 	case yaml.MappingNode:
 		return p.scanMapping(n, path, depth, count)
@@ -251,6 +327,10 @@ func (p *parser) scanMapping(n *yaml.Node, path string, depth int, count *int) b
 		if !p.tick(k, path, count) {
 			return false
 		}
+		p.scanMarks(k, path)
+		if k.Kind == yaml.ScalarNode {
+			p.scanKey(k, path)
+		}
 		at := join(path, k.Value)
 		switch {
 		case k.Kind == yaml.ScalarNode && k.Tag == "!!merge":
@@ -270,6 +350,39 @@ func (p *parser) scanMapping(n *yaml.Node, path string, depth int, count *int) b
 	return true
 }
 
+// scanSecret refuses a scalar that has the shape of a credential, before anything else reads or repeats it.
+func (p *parser) scanSecret(n *yaml.Node, path string) {
+	kind, off := findSecret(n.Value)
+	if kind == "" {
+		return
+	}
+	line, col := p.offsetPosition(n, n.Value, off)
+	p.record(Problem{Severity: SeverityError, Code: CodeInlineSecret, File: p.file, Line: line, Column: col, Path: path,
+		Message:    fmt.Sprintf("this looks like %s, and a definition is stored in Git where everyone with access reads it", kind),
+		Suggestion: "keep the value in a secret store the Station reads, and name it with secrets: { NAME: { store: ..., key: ... } }; if it was committed, treat it as exposed and replace it"})
+	p.blocked[[2]int{n.Line, n.Column}] = true
+}
+
+// scanKey checks a key for its length and for the shape of a credential.
+func (p *parser) scanKey(k *yaml.Node, path string) {
+	if len(k.Value) > p.limits.KeyBytes {
+		p.failLimit(k, path, "key_bytes", fmt.Sprintf("a key is %d bytes long and the longest allowed is %d", len(k.Value), p.limits.KeyBytes), "")
+		p.blocked[[2]int{k.Line, k.Column}] = true
+		return
+	}
+	p.scanSecret(k, path)
+}
+
+// nearest is the candidate closest to word, or "". A file may make only a few such searches: each compares a
+// word with every candidate, and a file can hold many words that match none.
+func (p *parser) nearest(word string, candidates []string) string {
+	if p.searches >= p.limits.SuggestionSearches {
+		return ""
+	}
+	p.searches++
+	return closest(word, candidates)
+}
+
 // tick counts one value of the file against the limit.
 func (p *parser) tick(n *yaml.Node, path string, count *int) bool {
 	*count++
@@ -282,7 +395,8 @@ func (p *parser) tick(n *yaml.Node, path string, count *int) bool {
 
 // join appends a key to a path: steps.build.image. A key that is not a plain word is written steps["a.b"].
 func join(path, key string) string {
-	if plainKey(key) {
+	key = clip(key, 64)
+	if plainKey(strings.TrimSuffix(key, "…")) {
 		if path == "" {
 			return key
 		}
@@ -402,7 +516,7 @@ func (p *parser) unknownKey(k *yaml.Node, path, name string, obj object) {
 		all = append(all, ks.name)
 	}
 	msg := fmt.Sprintf("%q is not a key of %s", name, obj.title)
-	if near := closest(name, all); near != "" {
+	if near := p.nearest(name, all); near != "" {
 		spec, _ := obj.find(near)
 		if spec.later != "" {
 			p.fail(k, path, CodeUnknownKey, msg+fmt.Sprintf(": did you mean %q? It is not supported yet", near), "")
@@ -497,6 +611,27 @@ func (p *parser) stringList(n *yaml.Node, path string) ([]listItem, bool) {
 	return nil, false
 }
 
+// sourceHolds reports whether the source line holds the text of the scalar exactly, from the column after any
+// opening quote. An escape or a doubled quote makes the written text differ from the value, and then a position
+// counted in the value is not a position in the line.
+func (p *parser) sourceHolds(n *yaml.Node, off int) bool {
+	if n.Line < 1 || n.Line > len(p.lines) {
+		return false
+	}
+	runes := []rune(p.lines[n.Line-1])
+	value := []rune(n.Value)
+	from := n.Column - 1 + off
+	if from < 0 || from+len(value) > len(runes) {
+		return false
+	}
+	for i, r := range value {
+		if runes[from+i] != r {
+			return false
+		}
+	}
+	return true
+}
+
 // inScalar finds where a position inside the text of a scalar is in the file. It is exact for a plain or
 // quoted text on one line and for a block written with |; elsewhere it points at the scalar.
 func (p *parser) inScalar(n *yaml.Node, line, col int) (int, int) {
@@ -513,7 +648,9 @@ func (p *parser) inScalar(n *yaml.Node, line, col int) (int, int) {
 		if n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
 			off = 1
 		}
-		return n.Line, n.Column + off + col - 1
+		if p.sourceHolds(n, off) {
+			return n.Line, n.Column + off + col - 1
+		}
 	}
 	return n.Line, n.Column
 }

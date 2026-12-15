@@ -48,6 +48,17 @@ func findSecret(text string) (kind string, offset int) {
 	return "", 0
 }
 
+// redactSecrets replaces every part of text that has the shape of a credential, so that a message never
+// repeats the value it refuses.
+func redactSecrets(text string) string {
+	for _, s := range secretShapes() {
+		if s.re.MatchString(text) {
+			text = s.re.ReplaceAllString(text, "[redacted]")
+		}
+	}
+	return text
+}
+
 // secretWords are the last words of a variable name that say it holds a credential.
 func secretName(name string) bool {
 	parts := strings.Split(strings.ToLower(name), "_")

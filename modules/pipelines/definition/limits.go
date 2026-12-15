@@ -12,6 +12,12 @@ type Limits struct {
 	YAMLDepth int
 	// YAMLNodes is the most values (scalars, mappings and lists, keys included) the file may hold.
 	YAMLNodes int
+	// KeyBytes is the longest key of a mapping.
+	KeyBytes int
+	// Problems is the most problems one file reports; the rest are counted, not listed.
+	Problems int
+	// SuggestionSearches is the most "did you mean" searches one file may make.
+	SuggestionSearches int
 	// Steps is the most steps a file may write.
 	Steps int
 	// NeedsDepth is the longest chain of needs: a step with no needs has depth 1.
@@ -48,25 +54,28 @@ type Limits struct {
 // original product's (see docs/architecture/pipelines/definition.md#limits); the rest are set here.
 func DefaultLimits() Limits {
 	return Limits{
-		FileBytes:        256 << 10,
-		YAMLDepth:        32,
-		YAMLNodes:        20_000,
-		Steps:            500,
-		NeedsDepth:       100,
-		DescriptionRunes: 200,
-		EnvVars:          100,
-		EnvBytes:         64 << 10,
-		Secrets:          50,
-		ReferenceBytes:   512,
-		InlineLines:      10,
-		Artifacts:        10,
-		Patterns:         100,
-		PatternBytes:     256,
-		ImageBytes:       512,
-		MinTimeout:       time.Second,
-		DefaultTimeout:   time.Hour,
-		MaxTimeout:       24 * time.Hour,
-		NormalizedBytes:  4 << 20,
+		FileBytes:          256 << 10,
+		YAMLDepth:          32,
+		YAMLNodes:          20_000,
+		KeyBytes:           256,
+		Problems:           100,
+		SuggestionSearches: 50,
+		Steps:              500,
+		NeedsDepth:         100,
+		DescriptionRunes:   200,
+		EnvVars:            100,
+		EnvBytes:           64 << 10,
+		Secrets:            50,
+		ReferenceBytes:     512,
+		InlineLines:        10,
+		Artifacts:          10,
+		Patterns:           100,
+		PatternBytes:       256,
+		ImageBytes:         512,
+		MinTimeout:         time.Second,
+		DefaultTimeout:     time.Hour,
+		MaxTimeout:         24 * time.Hour,
+		NormalizedBytes:    4 << 20,
 	}
 }
 
@@ -86,6 +95,9 @@ func (l Limits) filled() Limits {
 	fill(&l.FileBytes, d.FileBytes)
 	fill(&l.YAMLDepth, d.YAMLDepth)
 	fill(&l.YAMLNodes, d.YAMLNodes)
+	fill(&l.KeyBytes, d.KeyBytes)
+	fill(&l.Problems, d.Problems)
+	fill(&l.SuggestionSearches, d.SuggestionSearches)
 	fill(&l.Steps, d.Steps)
 	fill(&l.NeedsDepth, d.NeedsDepth)
 	fill(&l.DescriptionRunes, d.DescriptionRunes)

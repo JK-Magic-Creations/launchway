@@ -14,7 +14,8 @@ func (p *parser) checkNeeds(steps []*stepRead) {
 	for i, s := range steps {
 		names[i] = s.step.Name
 	}
-	edges, clean := p.needEdges(steps, names)
+	valid := validNames(names)
+	edges, clean := p.needEdges(steps, names, valid)
 	for i, s := range steps {
 		needs := make([]string, 0, len(edges[i]))
 		for _, j := range edges[i] {
@@ -31,7 +32,7 @@ func (p *parser) checkNeeds(steps []*stepRead) {
 
 // needEdges reports the needs that name no step, the step itself or a step twice, and returns the valid
 // needs of each step, in the order written, as indexes of steps. clean is false when it reported any.
-func (p *parser) needEdges(steps []*stepRead, names []string) (edges [][]int, clean bool) {
+func (p *parser) needEdges(steps []*stepRead, names, valid []string) (edges [][]int, clean bool) {
 	byName := map[string]int{}
 	for i, name := range names {
 		byName[name] = i
@@ -46,7 +47,7 @@ func (p *parser) needEdges(steps []*stepRead, names []string) (edges [][]int, cl
 			case it.value == s.step.Name:
 				p.fail(it.node, it.path, CodeNeedsSelf, fmt.Sprintf("the step %q needs itself", it.value), "remove it")
 			case !known:
-				p.fail(it.node, it.path, CodeNeedsUnknown, fmt.Sprintf("needs %q, but no step has that name", it.value), nearStep(it.value, names))
+				p.fail(it.node, it.path, CodeNeedsUnknown, fmt.Sprintf("needs %q, but no step has that name", it.value), p.nearStep(it.value, valid))
 			case seen[it.value]:
 				p.fail(it.node, it.path, CodeNeedsDuplicate, fmt.Sprintf("%q is listed twice", it.value), "remove one")
 			default:
@@ -62,11 +63,22 @@ func (p *parser) needEdges(steps []*stepRead, names []string) (edges [][]int, cl
 }
 
 // nearStep suggests the step a misspelt need meant, or lists the steps.
-func nearStep(need string, names []string) string {
-	if near := closest(need, names); near != "" {
+func (p *parser) nearStep(need string, names []string) string {
+	if near := p.nearest(need, names); near != "" {
 		return fmt.Sprintf("did you mean %q?", near)
 	}
 	return "the steps are " + strings.Join(limitList(names, 8), ", ")
+}
+
+// validNames keeps the names a step may have: the others are errors already, and are not worth suggesting.
+func validNames(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if stepNameRe.MatchString(n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func limitList(names []string, n int) []string {

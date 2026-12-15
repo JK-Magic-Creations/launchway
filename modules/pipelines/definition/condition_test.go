@@ -103,18 +103,19 @@ func TestFlightReadsSkipQuotedText(t *testing.T) {
 		text string
 		want []flightRead
 	}{
-		{"flight.branch", []flightRead{{"branch", 1, 8}}},
-		{"flight . tag", []flightRead{{"tag", 1, 10}}},
-		{"flight.?tag.orValue('')", []flightRead{{"tag", 1, 9}}},
+		{"flight.branch", []flightRead{{key: "branch", line: 1, column: 8}}},
+		{"flight . tag", []flightRead{{key: "tag", line: 1, column: 10}}},
+		{"flight.?tag.orValue('')", []flightRead{{key: "tag", line: 1, column: 9}}},
 		{"x.flight.branch", nil},
 		{"myflight.branch", nil},
 		{"'flight.branch'", nil},
 		{`"flight.branch \" flight.tag"`, nil},
-		{"flight.branch // flight.tag", []flightRead{{"branch", 1, 8}}},
-		{"flight['tag']", []flightRead{{"tag", 1, 9}}},
-		{"flight.a &&\nflight.b", []flightRead{{"a", 1, 8}, {"b", 2, 8}}},
-		{"r'flight.tag' == flight.ref", []flightRead{{"ref", 1, 25}}},
-		{"flight", nil},
+		{"flight.branch // flight.tag", []flightRead{{key: "branch", line: 1, column: 8}}},
+		{"flight['tag']", []flightRead{{key: "tag", line: 1, column: 9}}},
+		{"flight.a &&\nflight.b", []flightRead{{key: "a", line: 1, column: 8}, {key: "b", line: 2, column: 8}}},
+		{"r'flight.tag' == flight.ref", []flightRead{{key: "ref", line: 1, column: 25}}},
+		{"flight", []flightRead{{bad: true, line: 1, column: 1}}},
+		{"(flight).x", []flightRead{{bad: true, line: 1, column: 2}}},
 	}
 	for _, c := range cases {
 		if got := flightReads(c.text); !slices.Equal(got, c.want) {

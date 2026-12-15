@@ -279,7 +279,7 @@ func artifactObject() object {
 	return object{id: "artifact", title: "an artifact", keys: withLater([]keySpec{
 		{name: "name", doc: "The name later steps and people fetch the files by. Unique in the step.",
 			shape: func(Limits) map[string]any { return stringShape(artifactNamePattern, 63) }, example: "report"},
-		{name: "paths", doc: "Files and directories of the workspace, relative to its root.", shape: patternList(), example: "[out/]"},
+		{name: "paths", doc: "Files and directories of the workspace, relative to its root. At least one.", shape: pathList(), example: "[out/]"},
 	}, later("choosing when files are kept (on success, on failure or always) is not supported yet", "when"),
 		later("choosing how long files are kept is not supported yet", "retain"))}
 }
@@ -375,18 +375,25 @@ func foreign(objectID, key string) (hint, suggest string, ok bool) {
 }
 
 // closest returns the candidate nearest to word when it is near enough to be a slip of the keys: a different
-// case, a hyphen for an underscore, a missing, extra, wrong or swapped letter. It returns "" otherwise.
+// case, a hyphen for an underscore, a missing, extra, wrong or swapped letter. It returns "" otherwise. The
+// distance allowed is small and fixed, so words and candidates that differ in length by more than that are not
+// compared, and a word longer than 64 characters is never a slip of the keys.
 func closest(word string, candidates []string) string {
 	norm := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "-", "_")) }
 	w := norm(word)
-	best, bestDist := "", len(w)/3+1
-	if len(w) <= 3 {
-		bestDist = 1
+	if len(w) > maxCompared {
+		return ""
 	}
+	limit := min(3, max(1, len(w)/3))
+	best, bestDist := "", limit+1
 	for _, c := range candidates {
-		d := editDistance(w, norm(c))
-		if len(w) >= 3 && strings.HasPrefix(norm(c), w) {
-			d = min(d, 1) // the start of a key is a slip of the keys, not a different word
+		nc := norm(c)
+		d := limit + 1
+		switch {
+		case len(w) >= 3 && strings.HasPrefix(nc, w):
+			d = 1 // the start of a key is a slip of the keys, not a different word
+		case len(nc) <= maxCompared && len(nc) <= len(w)+limit && len(w) <= len(nc)+limit:
+			d = editDistance(w, nc)
 		}
 		if d < bestDist || (d == bestDist && best != "" && c < best) {
 			best, bestDist = c, d
@@ -398,19 +405,21 @@ func closest(word string, candidates []string) string {
 	return best
 }
 
+// maxCompared is the longest word, in bytes, that editDistance compares: the rows it works in live on the stack.
+const maxCompared = 64
+
 // editDistance is the number of insertions, deletions, substitutions and swaps of neighbouring letters between
-// a and b (the optimal string alignment distance).
+// a and b (the optimal string alignment distance). Both are at most maxCompared bytes long.
 func editDistance(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
-	prev2 := make([]int, len(rb)+1)
-	prev := make([]int, len(rb)+1)
-	cur := make([]int, len(rb)+1)
-	for j := range prev {
+	var ra, rb [maxCompared]rune
+	na, nb := fillRunes(&ra, a), fillRunes(&rb, b)
+	var prev2, prev, cur [maxCompared + 1]int
+	for j := 0; j <= nb; j++ {
 		prev[j] = j
 	}
-	for i := 1; i <= len(ra); i++ {
+	for i := 1; i <= na; i++ {
 		cur[0] = i
-		for j := 1; j <= len(rb); j++ {
+		for j := 1; j <= nb; j++ {
 			cost := 1
 			if ra[i-1] == rb[j-1] {
 				cost = 0
@@ -422,7 +431,20 @@ func editDistance(a, b string) int {
 		}
 		prev2, prev, cur = prev, cur, prev2
 	}
-	return prev[len(rb)]
+	return prev[nb]
+}
+
+// fillRunes writes the characters of s into buf and returns how many there are.
+func fillRunes(buf *[maxCompared]rune, s string) int {
+	n := 0
+	for _, r := range s {
+		if n == maxCompared {
+			break
+		}
+		buf[n] = r
+		n++
+	}
+	return n
 }
 
 // sortedCopy returns the names sorted, for stable messages.

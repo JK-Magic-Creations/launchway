@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 )
 
 // SchemaVersion is the highest version of the normalized definition this package reads and writes. The version
@@ -149,17 +151,15 @@ func marshal(v any) ([]byte, error) {
 // (ErrNewerSchema): a reader must not run what it does not understand. It trusts the rest: the text it reads
 // was written by JSON after a check, and Decode does not check it again.
 func Decode(data []byte) (*Definition, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var probe struct {
-		Schema int `json:"schema"`
-	}
-	if err := json.Unmarshal(data, &probe); err != nil {
+	version, err := schemaMember(data)
+	if err != nil {
 		return nil, fmt.Errorf("reading the definition: %w", err)
 	}
-	if probe.Schema > SchemaVersion {
-		return nil, fmt.Errorf("%w: it needs version %d and this reader knows %d", ErrNewerSchema, probe.Schema, SchemaVersion)
+	if version > SchemaVersion {
+		return nil, fmt.Errorf("%w: it needs version %d and this reader knows %d", ErrNewerSchema, version, SchemaVersion)
 	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
 	var d Definition
 	if err := dec.Decode(&d); err != nil {
 		return nil, fmt.Errorf("reading the definition: %w", err)
@@ -167,10 +167,47 @@ func Decode(data []byte) (*Definition, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("reading the definition: text after the end of the definition")
 	}
-	if d.Schema < 1 {
-		return nil, errors.New("reading the definition: it has no schema version")
-	}
 	return &d, nil
+}
+
+// schemaMember reads the version of a definition from its top level, which must have exactly one member named
+// schema, in lower case, holding a whole number. The JSON reader of the standard library matches names without
+// regard to case and keeps the last of a repeated member, which would let two readers see two versions in one
+// text.
+func schemaMember(data []byte) (int, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return 0, errors.New("a definition is a JSON object")
+	}
+	version, found := 0, false
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return 0, err
+		}
+		name, _ := tok.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return 0, err
+		}
+		switch {
+		case name == "schema" && found:
+			return 0, errors.New("the schema member is repeated")
+		case name == "schema":
+			n, err := strconv.Atoi(string(value))
+			if err != nil || n < 1 {
+				return 0, errors.New("the schema member is not a whole number of 1 or more")
+			}
+			version, found = n, true
+		case strings.EqualFold(name, "schema"):
+			return 0, fmt.Errorf("the member %q is not the member schema", clip(name, 20))
+		}
+	}
+	if !found {
+		return 0, errors.New("the definition has no schema member")
+	}
+	return version, nil
 }
 
 // schemaRequired is the lowest version of the format that can read the definition. Every key of version 1 is

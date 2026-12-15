@@ -130,42 +130,63 @@ func (ps Problems) Warnings() Problems {
 	return slices.DeleteFunc(slices.Clone(ps), func(p Problem) bool { return p.Severity != SeverityWarning })
 }
 
+// What Format prints is bounded, whatever the problems and the source are: the most problems, the most bytes,
+// and the widest excerpt of a line.
+const (
+	formatMaxProblems = 50
+	formatMaxBytes    = 64 << 10
+	excerptRunes      = 120
+)
+
 // Format writes the problems with the line of the file each one points at and a mark under the place, so that
 // a person sees what to change without counting lines:
 //
 //	.launchway/pipeline.yaml:6:5: steps.build.colour: unknown key "colour" ...
 //	    6 |     colour: blue
 //	      |     ^^^^^^
+//
+// A line that holds what looks like a credential is not shown, whatever the problem is: the printed problems
+// may go to a log. A long line is shown as a window around the place.
 func (ps Problems) Format(source []byte) string {
 	lines := splitLines(string(source))
 	var b strings.Builder
-	for _, p := range ps {
+	for i, p := range ps {
+		if i >= formatMaxProblems || b.Len() >= formatMaxBytes {
+			fmt.Fprintf(&b, "and %d more problems\n", len(ps)-i)
+			break
+		}
 		b.WriteString(p.String())
 		b.WriteByte('\n')
-		if p.Line < 1 || p.Line > len(lines) {
-			continue
+		if p.Line >= 1 && p.Line <= len(lines) {
+			writeExcerpt(&b, p, lines[p.Line-1])
 		}
-		text := lines[p.Line-1]
-		runes := []rune(text)
-		col := min(max(p.Column, 1), len(runes)+1)
-		width := tokenWidth(runes[col-1:])
-		gutter := fmt.Sprintf("%d", p.Line)
-		fmt.Fprintf(&b, "  %s | %s\n", gutter, strings.ReplaceAll(text, "\t", " "))
-		fmt.Fprintf(&b, "  %s | %s%s\n", strings.Repeat(" ", len(gutter)), strings.Repeat(" ", col-1), strings.Repeat("^", width))
 	}
 	return b.String()
 }
 
-// tokenWidth is the width of the value that starts at the front of rest: up to a space or a delimiter.
-func tokenWidth(rest []rune) int {
-	n := 0
-	for _, r := range rest {
-		if r == ' ' || r == '\t' || r == ',' || r == ']' || r == '}' || (r == ':' && n > 0) {
-			break
-		}
-		n++
+func writeExcerpt(b *strings.Builder, p Problem, line string) {
+	gutter := fmt.Sprintf("%d", p.Line)
+	pad := strings.Repeat(" ", len(gutter))
+	holdsValue := p.Code == CodeInlineSecret || p.Code == CodeSecretName || p.Code == CodeUnknownKey && strings.Contains(p.Path, ".secrets.")
+	if kind, _ := findSecret(line); kind != "" || holdsValue {
+		fmt.Fprintf(b, "  %s | (the line is not shown: it holds what looks like a credential)\n", gutter)
+		return
 	}
-	return max(n, 1)
+	runes := []rune(line)
+	col := min(max(p.Column, 1), len(runes)+1)
+	start := max(0, col-1-excerptRunes/2)
+	end := min(len(runes), start+excerptRunes)
+	shown := strings.ReplaceAll(string(runes[start:end]), "\t", " ")
+	lead, tail := "", ""
+	if start > 0 {
+		lead = "…"
+	}
+	if end < len(runes) {
+		tail = "…"
+	}
+	width := min(tokenWidth(runes[col-1:]), max(end-(col-1), 1))
+	fmt.Fprintf(b, "  %s | %s%s%s\n", gutter, lead, shown, tail)
+	fmt.Fprintf(b, "  %s | %s%s\n", pad, strings.Repeat(" ", col-1-start+len([]rune(lead))), strings.Repeat("^", width))
 }
 
 // sortProblems orders problems by position, then severity (errors first), keeping the order they were found in.
@@ -183,3 +204,15 @@ func sortProblems(ps []Problem) {
 
 // runeLen counts characters, which is what a line and a column count.
 func runeLen(s string) int { return utf8.RuneCountInString(s) }
+
+// tokenWidth is the width of the value that starts at the front of rest: up to a space or a delimiter.
+func tokenWidth(rest []rune) int {
+	n := 0
+	for _, r := range rest {
+		if r == ' ' || r == '\t' || r == ',' || r == ']' || r == '}' || (r == ':' && n > 0) {
+			break
+		}
+		n++
+	}
+	return max(n, 1)
+}

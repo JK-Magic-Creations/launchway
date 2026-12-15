@@ -101,7 +101,7 @@ func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Nod
 		f.runNode = val
 		if text, ok := p.text(val, kp); ok {
 			r.step.Run = text
-			p.checkText(val, kp, text, 0)
+			p.checkText(val, kp, text)
 			p.inlineLines(r.step.Name, val, kp, text)
 		} else {
 			f.runOK = false
@@ -191,7 +191,7 @@ func (p *parser) description(r *stepRead, n *yaml.Node, at string) {
 		p.failLimit(n, at, "description_runes", fmt.Sprintf("the description is %d characters long and the longest allowed is %d", runeLen(text), p.limits.DescriptionRunes), "")
 	default:
 		r.step.Description = text
-		p.checkText(n, at, text, 0)
+		p.checkText(n, at, text)
 	}
 }
 
@@ -217,13 +217,6 @@ func (p *parser) parseWhen(n *yaml.Node, at string) *Condition {
 func (p *parser) parseIf(n *yaml.Node, at string) *Condition {
 	text, ok := p.text(n, at)
 	if !ok {
-		return nil
-	}
-	if kind, off := findSecret(text); kind != "" {
-		line, col := p.offsetPosition(n, text, off)
-		p.record(Problem{Severity: SeverityError, Code: CodeInlineSecret, File: p.file, Line: line, Column: col, Path: at,
-			Message:    fmt.Sprintf("this looks like %s, and a definition is stored in Git where everyone with access reads it", kind),
-			Suggestion: "a condition tests facts of the Flight; it never needs a credential"})
 		return nil
 	}
 	checked, problems, err := checkCondition(text)
@@ -312,11 +305,6 @@ func (p *parser) secretText(val *yaml.Node, fp string) (string, bool) {
 		p.failLimit(val, fp, "reference_bytes", fmt.Sprintf("%s is %d bytes long and the longest allowed is %d", fp, len(text), p.limits.ReferenceBytes), "")
 		return "", false
 	}
-	if kind, _ := findSecret(text); kind != "" {
-		p.fail(val, fp, CodeInlineSecret, fmt.Sprintf("this looks like %s, but only the name of a secret belongs here, never its value", kind),
-			"put the value in the store, and write its name")
-		return "", false
-	}
 	if strings.IndexFunc(text, unicode.IsControl) >= 0 {
 		p.fail(val, fp, CodeValue, fp+" holds a control character", "")
 		return "", false
@@ -384,6 +372,10 @@ func (p *parser) parseArtifact(item *yaml.Node, ip string, names map[string]*yam
 		case "name":
 			hasName = p.artifactName(&a, v, ip+".name", names)
 		case "paths":
+			if emptyList(v) {
+				p.fail(v, ip+".paths", CodeRequired, "an artifact needs at least one path", "list the files or directories to keep: paths: [out/]")
+				break
+			}
 			a.Paths = p.patterns(v, ip+".paths", true)
 			hasPaths = len(a.Paths) > 0
 		}
@@ -438,4 +430,15 @@ func (p *parser) inlineLines(step string, n *yaml.Node, at, text string) {
 		p.warn(n, at, CodeInlineLong, fmt.Sprintf("the step %q runs %d lines of commands written inline, and more than %d is too long to test as code", step, lines, p.limits.InlineLines),
 			"put the commands in a file of the repository and run it: run: ./scripts/"+step+".sh")
 	}
+}
+
+// emptyList reports whether a list of texts written here holds nothing: no value, an empty list or an empty text.
+func emptyList(n *yaml.Node) bool {
+	switch n.Kind {
+	case yaml.SequenceNode:
+		return len(n.Content) == 0
+	case yaml.ScalarNode:
+		return isNull(n) || n.Value == ""
+	}
+	return false
 }

@@ -11,7 +11,7 @@
           "type": "string"
         },
         "paths": {
-          "description": "Files and directories of the workspace, relative to its root.",
+          "description": "Files and directories of the workspace, relative to its root. At least one.",
           "oneOf": [
             {
               "maxLength": 256,
@@ -25,6 +25,7 @@
                 "type": "string"
               },
               "maxItems": 100,
+              "minItems": 1,
               "type": "array"
             }
           ]

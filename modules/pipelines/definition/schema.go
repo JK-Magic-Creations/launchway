@@ -83,6 +83,23 @@ func patternList() func(Limits) map[string]any {
 	}
 }
 
+// pathList is a patternList that holds at least one path.
+func pathList() func(Limits) map[string]any {
+	return func(l Limits) map[string]any {
+		shape := patternList()(l)
+		alts, ok := shape["oneOf"].([]any)
+		if !ok {
+			return shape
+		}
+		for _, alt := range alts {
+			if m, isMap := alt.(map[string]any); isMap && m["type"] == "array" {
+				m["minItems"] = 1
+			}
+		}
+		return shape
+	}
+}
+
 func imageShape() func(Limits) map[string]any {
 	return func(l Limits) map[string]any {
 		return map[string]any{"type": "string", "maxLength": l.ImageBytes,
