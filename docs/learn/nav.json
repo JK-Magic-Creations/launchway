@@ -533,6 +533,10 @@
           "title": "Expressions reference"
         },
         {
+          "slug": "reference/pipeline-file",
+          "title": "Pipeline file reference"
+        },
+        {
           "slug": "reference/feature-ledger",
           "title": "Feature ledger"
         },
