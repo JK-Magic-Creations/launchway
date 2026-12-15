@@ -462,7 +462,7 @@
         },
         "when": {
           "$ref": "#/$defs/when",
-          "description": "The condition under which the step runs, as when: { if: <expression> }."
+          "description": "The condition under which the step runs, written when: { if: \"flight.branch == 'main'\" }."
         }
       },
       "required": [

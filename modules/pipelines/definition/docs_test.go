@@ -75,3 +75,22 @@ func TestTheGuideExampleIsAValidDefinition(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+// The site reads a bare < as the start of an element, so the reference keeps it inside code.
+func TestTheReferencePageHasNoBareAngleBrackets(t *testing.T) {
+	inCode := false
+	for i, line := range strings.Split(readDoc(t, "reference/pipeline-file.md"), "\n") {
+		if strings.HasPrefix(line, "```") {
+			inCode = !inCode
+		}
+		if inCode {
+			continue
+		}
+		parts := strings.Split(line, "`")
+		for j := 0; j < len(parts); j += 2 { // the parts outside code spans
+			if strings.ContainsAny(parts[j], "<>") {
+				t.Errorf("line %d has a bare angle bracket: %s", i+1, line)
+			}
+		}
+	}
+}

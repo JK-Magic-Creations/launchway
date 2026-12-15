@@ -89,7 +89,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `image` | image reference | `defaults.image`; required if that is not set | The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image. |
 | `run` | text | required | The commands, run with sh -e. Nothing is ever placed into this text. |
 | `needs` | step name or list of step names | none | The step or steps that must finish first. |
-| `when` | mapping | always | The condition under which the step runs, as when: { if: <expression> }. |
+| `when` | mapping | always | The condition under which the step runs, written when: { if: "flight.branch == 'main'" }. |
 | `timeout` | duration | `defaults.timeout`, then 1 hour | The longest one attempt may run: a duration such as 10m, from 1s to 24h. |
 | `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. |
 | `secrets` | mapping of name to secret reference | none | Variable name to a reference (store, key, field) resolved on the Station. Never a value. |

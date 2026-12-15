@@ -229,7 +229,7 @@ func supportedStepKeys() []keySpec {
 				item := map[string]any{"type": "string", "pattern": stepNamePattern}
 				return map[string]any{"oneOf": []any{item, map[string]any{"type": "array", "items": item, "uniqueItems": true}}}
 			}, example: "[]"},
-		{name: "when", doc: "The condition under which the step runs, as when: { if: <expression> }.",
+		{name: "when", doc: "The condition under which the step runs, written when: { if: \"flight.branch == 'main'\" }.",
 			shape: ref("when"), example: "{ if: \"flight.branch == 'main'\" }"},
 		{name: "timeout", doc: "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
 			shape: durationShape(), example: "10m"},
