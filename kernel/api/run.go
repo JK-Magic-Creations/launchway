@@ -366,7 +366,7 @@ func (p *pipe) bindBody(ctx context.Context) *Error {
 	if !ok || p.rt.op.Credential != CredentialStation || p.rt.op.Auth != "required" {
 		return nil
 	}
-	err := bc.CheckStationBody(ctx, p.r, p.principal, p.body)
+	err := bc.CheckStationBody(withOperation(ctx, p.rt.op.ID), p.r, p.principal, p.body)
 	switch {
 	case err == nil:
 		return nil

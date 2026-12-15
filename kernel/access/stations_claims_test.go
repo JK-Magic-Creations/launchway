@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -402,24 +403,40 @@ func (f *apiWorld) replayed(other *server, req *http.Request, method, target str
 	return first, f.serveOn(other, f.signedWith(token, method, target, body, ""))
 }
 
-// An identical request replayed to another server within its life is accepted there once (the known limit of the memory of each
-// server) and has no second effect: the renewal sets the end it set, and a finish is answered as the replay it is.
-func TestAnIdenticalRenewalOrFinishReplayedToAnotherServerHasNoSecondEffect(t *testing.T) {
+// A finish replayed to another server within its life is accepted there once (the known limit of the memory of each server) and has
+// no second effect: it is answered as the replay it is.
+func TestAnIdenticalFinishReplayedToAnotherServerHasNoSecondEffect(t *testing.T) {
 	f := newAPIWorld(t, wall.Pool{})
 	other := f.w.server()
 	st, item, fence := f.claimedForBinding()
-	lease, body := itemPath("acme", item, "lease"), map[string]int64{"fence": fence}
-	one, two := f.replayed(other, f.request(st, "PUT", lease, body), "PUT", lease, body)
-	if one.status != 200 || two.status != 200 || string(one.body) != string(two.body) {
-		t.Errorf("a renewal replayed: %d %s, then %d %s", one.status, one.body, two.status, two.body)
-	}
 	result, fin := itemPath("acme", item, "result"), map[string]any{"fence": fence, "outcome": "succeeded", "code": "ok"}
-	one, two = f.replayed(other, f.request(st, "PUT", result, fin), "PUT", result, fin)
+	one, two := f.replayed(other, f.request(st, "PUT", result, fin), "PUT", result, fin)
 	if one.status != 200 || !strings.Contains(string(one.body), `"replayed":false`) || two.status != 200 || !strings.Contains(string(two.body), `"replayed":true`) {
 		t.Errorf("a finish replayed: %d %s, then %d %s", one.status, one.body, two.status, two.body)
 	}
 	if kinds := f.w.ledgerKinds(f.scope); kinds[stations.KindItemFinished] != 1 {
 		t.Errorf("the finish was recorded %d times", kinds[stations.KindItemFinished])
+	}
+}
+
+// A renewal is held to the same shared gate as a claim: the same request sent to another server later, when it would extend the lease
+// a second time, is refused there though that server never saw it; a renewal signed anew is accepted and extends it.
+func TestARenewalReplayedToAnotherServerIsRefusedAndExtendsNothing(t *testing.T) {
+	f := newAPIWorld(t, wall.Pool{})
+	other := f.w.server()
+	st, item, fence := f.claimedForBinding()
+	lease, body := itemPath("acme", item, "lease"), map[string]int64{"fence": fence}
+	req := f.request(st, "PUT", lease, body)
+	token := tokenOf(req)
+	var first access.StationLease
+	if r := f.serve(req); r.status != 200 || json.Unmarshal(r.body, &first) != nil {
+		t.Fatalf("the renewal: %d %s", r.status, r.body)
+	}
+	f.w.clk.Advance(30 * time.Second)
+	expect(t, f.serveOn(other, f.signedWith(token, "PUT", lease, body, "")), 401, "the same renewal replayed to another server, thirty seconds later")
+	var again access.StationLease
+	if r := f.serveOn(other, f.request(st, "PUT", lease, body)); r.status != 200 || json.Unmarshal(r.body, &again) != nil || !again.LeaseExpiresAt.After(first.LeaseExpiresAt) {
+		t.Errorf("a renewal signed anew: %d %s, want a later end than %v", r.status, r.body, first.LeaseExpiresAt)
 	}
 }
 
@@ -521,4 +538,43 @@ func TestTheRecordOfAClaimOutlastsItsAcceptanceBySkewBetweenServers(t *testing.T
 	if n, err := f.s.svc.PurgeClaimsForTest(t.Context(), org, kept.Add(time.Millisecond), 10); err != nil || n != 1 {
 		t.Fatalf("a server past the end of the record removed %d (%v), want the claim's record", n, err)
 	}
+}
+
+// The order is signature, binding, admission: a request that is not the one signed spends nothing. A token sent with another body is
+// refused and is not spent, in memory or in the database, and the same token sent with the body it was signed for is then accepted.
+func TestARequestThatIsNotTheOneSignedSpendsNoAssertion(t *testing.T) {
+	f := newAPIWorld(t, wall.Pool{})
+	org := f.scope.Organization().ID()
+	st, item, fence := f.claimedForBinding()
+	lease, body := itemPath("acme", item, "lease"), map[string]int64{"fence": fence}
+	token := tokenOf(f.request(st, "PUT", lease, body))
+	expect(t, f.serve(f.signedWith(token, "PUT", lease, map[string]int64{"fence": fence + 1}, "")), 401, "the token with another body")
+	if n, err := f.s.svc.PurgeClaimsForTest(t.Context(), org, f.w.clk.Now().Add(time.Hour), 100); err != nil || n != 1 {
+		t.Fatalf("the database holds %d assertions (%v), want only the claim's: the refused request spent none", n, err)
+	}
+	expect(t, f.serve(f.signedWith(token, "PUT", lease, body, "")), 200, "the same token with the body it was signed for")
+	expect(t, f.serve(f.signedWith(token, "PUT", lease, body, "")), 401, "and that token again")
+}
+
+// A stream takes no body, and a body that is not known to be empty is refused as one that is not: a GET claim with a body, with a
+// body of unknown length, or in chunks is refused before the credential is bound or admitted, and the token is not spent.
+func TestAClaimWithABodyOrOfUnknownLengthIsRefusedAndSpendsNothing(t *testing.T) {
+	f := newAPIWorld(t, wall.Pool{})
+	st := f.join(f.issue(f.owner, "acme", f.pool.ID, nil, 1).Code)
+	target := claimsPath + "?wait=0"
+	token := tokenOf(f.request(st, "GET", target, nil))
+	for name, shape := range map[string]func(r *http.Request){
+		"a body":                   func(r *http.Request) { r.Body, r.ContentLength = io.NopCloser(strings.NewReader("x")), 1 },
+		"a body of unknown length": func(r *http.Request) { r.Body, r.ContentLength = io.NopCloser(strings.NewReader("")), -1 },
+		"a body in chunks": func(r *http.Request) {
+			r.Body, r.ContentLength, r.TransferEncoding = io.NopCloser(strings.NewReader("")), -1, []string{"chunked"}
+		},
+	} {
+		r := f.signedWith(token, "GET", target, nil, "")
+		shape(r)
+		if got := f.serve(r); got.status != 400 && got.status != 413 {
+			t.Errorf("a claim with %s: %d %s", name, got.status, got.body)
+		}
+	}
+	expect(t, f.serve(f.signedWith(token, "GET", target, nil, "")), 200, "the same token with no body, which the refused ones did not spend")
 }

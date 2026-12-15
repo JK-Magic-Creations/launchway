@@ -14,9 +14,11 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
-// noBody refuses a body on a stream route: the stream is the answer, and what the client has to say goes in other requests.
+// noBody refuses a body on a stream route: the stream is the answer, and what the client has to say goes in other requests. A request
+// whose body is not known to be empty is refused too: one of unknown length (chunked, or HTTP/2 with no length) may carry bytes, and
+// the credential of a Station is bound to an empty body, so the body must be established empty before it is bound.
 func (p *pipe) noBody(_ context.Context) *Error {
-	if p.r.ContentLength > 0 || len(p.r.TransferEncoding) > 0 {
+	if p.r.ContentLength != 0 || len(p.r.TransferEncoding) > 0 {
 		return badRequest("A stream takes no body. Send what the session needs in other requests.", nil)
 	}
 	return nil

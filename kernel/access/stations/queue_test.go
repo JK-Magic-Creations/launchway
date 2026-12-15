@@ -330,6 +330,27 @@ func TestAClaimTakesNoMoreItemsThanItAsksFor(t *testing.T) {
 	}
 }
 
+// A renewal never shortens a lease: one made by a server whose clock is behind the clock that gave the lease leaves the end where it
+// was, and answers it.
+func TestARenewalNeverShortensALease(t *testing.T) {
+	f := newFixture(t)
+	st := f.station("linux")
+	f.enqueue("linux")
+	claim := f.claim(st, 1)[0]
+	f.clk.Set(wallStart.Add(-time.Hour))
+	f.do(func(ctx context.Context, tx tenancy.Tx) error {
+		until, err := f.q.Renew(ctx, tx, f.scope, st, claim.Item, claim.Fence)
+		if err == nil && !until.Equal(claim.LeaseExpires) {
+			t.Errorf("a renewal by a clock an hour behind answered %v, want the lease as it was, %v", until, claim.LeaseExpires)
+		}
+		return err
+	})
+	f.clk.Set(wallStart.Add(stations.Defaults().Lease - time.Second))
+	if again := f.claim(f.station("linux"), 1); len(again) != 0 {
+		t.Errorf("a renewal by an earlier clock made the item claimable before its lease ended: %v", again)
+	}
+}
+
 func TestTheQueueClaimsRenewsAndHandsBack(t *testing.T) {
 	f := newFixture(t)
 	st := f.station("linux")

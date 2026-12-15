@@ -76,11 +76,14 @@ type StationStreamRechecker interface {
 	RecheckStationStream(ctx context.Context, r *http.Request, who Principal) error
 }
 
-// StationBodyChecker is what an Authenticator may add to bind a Station's credential to the body of its request: the Authenticator
-// must not read the body, so the server gives it the body once it has been read, for every request of a route that accepts a
-// Station's credential (a stream has none, and is given nil), after the request was authenticated and before the body is checked
-// against the contract and any handler runs. It returns ErrUnauthenticated (or wraps it) when the credential was not made for
-// exactly these bytes. An Authenticator without it binds nothing to the body.
+// StationBodyChecker is what an Authenticator may add to bind a Station's credential to the body of its request and to admit it: the
+// Authenticator must not read the body, so the server gives it the body once it has been read, for every request of a route that
+// accepts a Station's credential (a stream has none, and is given nil, after the server has established that it has none), after
+// the request was authenticated and before the body is checked against the contract and any handler runs. The order is the
+// credential's signature, then its binding to the request (method, path, query, body, key), then its admission: the checker spends
+// the credential's single use only here, so a request that is not the one signed spends nothing. It returns ErrUnauthenticated (or
+// wraps it) when the credential was not made for exactly these bytes or was admitted before. An Authenticator without it binds and
+// admits nothing beyond Authenticate.
 type StationBodyChecker interface {
 	CheckStationBody(ctx context.Context, r *http.Request, who Principal, body []byte) error
 }

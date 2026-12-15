@@ -283,7 +283,14 @@ func WrongInvitationSecret(text string) string {
 // AuthenticateStation is the Authenticator's judgement of a Station's signed request, for the tests of the Stations' identity
 // before a route of the contract accepts a Station's credential.
 func (s *Service) AuthenticateStation(ctx context.Context, r *http.Request) (api.Principal, error) {
-	return s.authenticateStation(ctx, r)
+	p, err := s.authenticateStation(ctx, r)
+	if err != nil {
+		return api.Principal{}, err
+	}
+	if err = s.CheckStationBody(ctx, r, p, nil); err != nil {
+		return api.Principal{}, err
+	}
+	return p, nil
 }
 
 // AuthorizeStation is the Authorizer's rule for a Station.
