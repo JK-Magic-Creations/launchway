@@ -37,9 +37,9 @@ WHERE i.org_id = c.org_id AND i.id = c.id
 RETURNING i.id, i.topic, i.subject, i.state, i.fence, i.attempts, i.lease_expires_at;
 
 -- name: RenewLease :one
--- Extends the lease of an item the Station holds under this fence. The fence is the judge, not the time: a lease that ended and
+-- Extends the lease of an item the Station holds under this fence; it never shortens one. The fence is the judge, not the time: a lease that ended and
 -- that no other Station has claimed yet is still the holder's.
-UPDATE kernel.station_items SET lease_expires_at = @lease_until::timestamptz, due_at = @lease_until::timestamptz
+UPDATE kernel.station_items SET lease_expires_at = GREATEST(lease_expires_at, @lease_until::timestamptz), due_at = GREATEST(due_at, @lease_until::timestamptz)
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id
 RETURNING lease_expires_at;
 
@@ -56,8 +56,9 @@ UPDATE kernel.station_items SET state = 'queued', station_id = NULL, lease_expir
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id;
 
 -- name: ReleaseStationItems :execrows
--- Makes every item a Station holds claimable now, as when it is revoked; each claim counts, and the next claim raises the fence.
-UPDATE kernel.station_items SET due_at = @now::timestamptz
+-- Makes every item a Station holds claimable now, as when it is revoked; each claim counts. The fence grows at once, so the Station's
+-- renewal, finish and hand-back are refused from here on, whoever claims the item next.
+UPDATE kernel.station_items SET due_at = @now::timestamptz, fence = fence + 1
 WHERE org_id = @org_id AND state = 'leased' AND station_id = @station_id AND due_at > @now::timestamptz;
 
 -- name: GetItem :one

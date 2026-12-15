@@ -40,6 +40,16 @@ VALUES (@org_id, @id, @pool_id, @join_code_id, @public_key, @labels, @now::times
 SELECT id, pool_id, public_key, key_version, labels, joined_at, rotated_at, revoked_at FROM kernel.stations
 WHERE org_id = @org_id AND id = @id;
 
+-- name: HoldStation :one
+-- Takes a shared lock on the Station's row and reads what an item's mutation checks: its key version and whether it was revoked.
+-- Revoking and rotating update the same row, so they wait for the transactions that hold it and are waited for by those that take it
+-- after: a claim, renewal, finish or hand-back is either wholly before the revocation or sees it.
+SELECT key_version, revoked_at FROM kernel.stations WHERE org_id = @org_id AND id = @id FOR SHARE;
+
+-- name: LockStation :one
+-- Takes the exclusive lock on the Station's row that a revocation or a rotation holds until it commits.
+SELECT key_version FROM kernel.stations WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
 -- name: ListStations :many
 -- The Stations of a pool after a Station id, in id order, with when each was last seen: at most row_limit.
 SELECT s.id, s.pool_id, s.key_version, s.labels, s.joined_at, s.rotated_at, s.revoked_at, w.seen_at

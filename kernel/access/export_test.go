@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -298,4 +299,18 @@ func (s *Service) PurgeClaimsForTest(ctx context.Context, org uuid.UUID, now tim
 		return perr
 	})
 	return n, err
+}
+
+// ClaimInForTest, RenewInForTest and HoldStationForTest run what the operations of a Station do in a transaction the test holds
+// open, for the tests of how a revocation and those operations serialize.
+func (s *Service) ClaimInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, want int) ([]stations.Claim, error) {
+	return s.claimIn(ctx, tx, scope, p, want)
+}
+
+func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (time.Time, error) {
+	return s.renewIn(ctx, tx, scope, p, item, fence)
+}
+
+func (s *Service) HoldStationForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal) error {
+	return s.holdStation(ctx, tx, scope, p)
 }

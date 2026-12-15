@@ -363,8 +363,15 @@ func ListStations(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, pool,
 }
 
 // RevokeStation revokes a Station of the Organization: from the commit on, every request it signs is refused on every server, and
-// the items it held may be claimed by another Station at once (under a larger fence, so its writes are refused).
+// the items it held may be claimed by another Station at once (under a larger fence, so its writes are refused). It takes the Station's
+// row for update first, so it waits for the claims, renewals, finishes and hand-backs that hold it (holdStation) and is waited for by those that
+// come after, which see it.
 func (s *Service) RevokeStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID) error {
+	if _, err := stationdb.New(tx).LockStation(ctx, stationdb.LockStationParams{OrgID: scope.Organization().ID(), ID: station}); tenancy.IsNoRows(err) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
 	n, err := stationdb.New(tx).RevokeStation(ctx, stationdb.RevokeStationParams{OrgID: scope.Organization().ID(), ID: station, Now: s.clock.Now()})
 	if err != nil {
 		return err
@@ -392,6 +399,11 @@ func (s *Service) RotateStationKey(ctx context.Context, tx tenancy.Tx, scope ten
 	key, err := stationkey.DecodeKey(c.NewKey)
 	if err != nil || !stationkey.VerifyRotateProof(key, assertion, proof) {
 		return 0, errRefused
+	}
+	if _, err = stationdb.New(tx).LockStation(ctx, stationdb.LockStationParams{OrgID: scope.Organization().ID(), ID: station}); tenancy.IsNoRows(err) {
+		return 0, errRefused
+	} else if err != nil {
+		return 0, err
 	}
 	version, err := stationdb.New(tx).RotateStationKey(ctx, stationdb.RotateStationKeyParams{OrgID: scope.Organization().ID(), ID: station, PublicKey: key, KeyVersion: c.KeyVersion, Now: s.clock.Now()})
 	if tenancy.IsNoRows(err) {
@@ -448,6 +460,24 @@ func (s *Service) readStation(ctx context.Context, org, station uuid.UUID) (row 
 		return row, false, nil
 	}
 	return row, found, err
+}
+
+// holdStation is the first thing every transaction that changes an item for a Station does: it takes a shared lock on the Station's
+// row and checks, in this transaction, that the Station is not revoked and is still on the key version its request was accepted
+// under. A revocation or a rotation in another transaction either committed before (and this is refused) or waits for this one; so a
+// claim can never commit a lease after a revocation, and a Station revoked while its request was on its way changes nothing.
+func (*Service) holdStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal) error {
+	row, err := stationdb.New(tx).HoldStation(ctx, stationdb.HoldStationParams{OrgID: scope.Organization().ID(), ID: p.ID})
+	if tenancy.IsNoRows(err) {
+		return api.ErrUnauthenticated
+	}
+	if err != nil {
+		return err
+	}
+	if row.RevokedAt != nil || stationKeyRef(p.ID, row.KeyVersion) != p.TokenRef {
+		return api.ErrUnauthenticated
+	}
+	return nil
 }
 
 // operationClaim is the operation whose assertion the servers of a cell remember together, in the database: the claim of items.

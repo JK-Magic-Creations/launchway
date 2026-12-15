@@ -240,7 +240,7 @@ func (q *Queries) ReleaseItem(ctx context.Context, arg ReleaseItemParams) (int64
 }
 
 const releaseStationItems = `-- name: ReleaseStationItems :execrows
-UPDATE kernel.station_items SET due_at = $1::timestamptz
+UPDATE kernel.station_items SET due_at = $1::timestamptz, fence = fence + 1
 WHERE org_id = $2 AND state = 'leased' AND station_id = $3 AND due_at > $1::timestamptz
 `
 
@@ -250,7 +250,8 @@ type ReleaseStationItemsParams struct {
 	StationID *uuid.UUID
 }
 
-// Makes every item a Station holds claimable now, as when it is revoked; each claim counts, and the next claim raises the fence.
+// Makes every item a Station holds claimable now, as when it is revoked; each claim counts. The fence grows at once, so the Station's
+// renewal, finish and hand-back are refused from here on, whoever claims the item next.
 func (q *Queries) ReleaseStationItems(ctx context.Context, arg ReleaseStationItemsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, releaseStationItems, arg.Now, arg.OrgID, arg.StationID)
 	if err != nil {
@@ -260,7 +261,7 @@ func (q *Queries) ReleaseStationItems(ctx context.Context, arg ReleaseStationIte
 }
 
 const renewLease = `-- name: RenewLease :one
-UPDATE kernel.station_items SET lease_expires_at = $1::timestamptz, due_at = $1::timestamptz
+UPDATE kernel.station_items SET lease_expires_at = GREATEST(lease_expires_at, $1::timestamptz), due_at = GREATEST(due_at, $1::timestamptz)
 WHERE org_id = $2 AND id = $3 AND fence = $4 AND state = 'leased' AND station_id = $5
 RETURNING lease_expires_at
 `
@@ -273,7 +274,7 @@ type RenewLeaseParams struct {
 	StationID  *uuid.UUID
 }
 
-// Extends the lease of an item the Station holds under this fence. The fence is the judge, not the time: a lease that ended and
+// Extends the lease of an item the Station holds under this fence; it never shortens one. The fence is the judge, not the time: a lease that ended and
 // that no other Station has claimed yet is still the holder's.
 func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (*time.Time, error) {
 	row := q.db.QueryRow(ctx, renewLease,

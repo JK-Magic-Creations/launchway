@@ -532,7 +532,7 @@ func TestAStationIsOfferedOnlyItsPoolsItemsItsLabelsCover(t *testing.T) {
 		return err
 	})
 	again := a.claimer(t, gpuCode.Code)
-	if got := a.claim(t, scope, again, 10); len(got) != 1 || got[0].Item != needsGPU || got[0].Fence != 2 {
+	if got := a.claim(t, scope, again, 10); len(got) != 1 || got[0].Item != needsGPU || got[0].Fence != 3 {
 		t.Fatalf("the revoked Station's item was not claimable at once: %+v", got)
 	}
 	if got := a.claim(t, scope, gpu, 10); len(got) != 0 {

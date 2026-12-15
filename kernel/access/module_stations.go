@@ -11,6 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // The bodies and answers of the operations on Stations. The pool, the join code, the identity and the Station in a list are the
@@ -280,6 +281,9 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 	if err = api.PartWork(ctx, call, false, func(ctx context.Context, c *api.PartCall) error {
 		var gerr error
 		org = c.Scope.Organization().ID()
+		if gerr = s.holdStation(ctx, c.Tx, c.Scope, call.Principal); gerr != nil {
+			return gerr
+		}
 		if row, gerr = stationdb.New(c.Tx).GetStation(ctx, stationdb.GetStationParams{OrgID: org, ID: station}); gerr != nil {
 			return gerr
 		}
@@ -291,7 +295,7 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 		var got []stations.Claim
 		cerr := api.PartWork(ctx, call, false, func(ctx context.Context, c *api.PartCall) error {
 			var qerr error
-			got, qerr = queue.Claim(ctx, c.Tx, c.Scope, station, limit)
+			got, qerr = s.claimIn(ctx, c.Tx, c.Scope, call.Principal, limit)
 			return qerr
 		})
 		return got, cerr
@@ -316,24 +320,68 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 	return st.Send(eventClaimed, out)
 }
 
-// seen notes the request of the Station in the queue, at most once a period.
-func seen(ctx context.Context, queue *stations.Queue, call *api.PartCall) error {
-	return queue.Seen(ctx, call.Tx, call.Scope, call.Principal.ID)
+// renewIn, finishIn, releaseIn and claimIn are what each operation of a Station does in the transaction of its unit of work: hold the
+// Station's row first (holdStation), note that it was seen, and change the item. They take the principal the request was accepted
+// for, so a Station revoked or moved to another key since is refused in this transaction, not only when it was accepted.
+func (s *Service) renewIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (time.Time, error) {
+	queue, err := s.queueFor()
+	if err != nil {
+		return time.Time{}, err
+	}
+	if err = s.holdStation(ctx, tx, scope, p); err != nil {
+		return time.Time{}, err
+	}
+	if err = queue.Seen(ctx, tx, scope, p.ID); err != nil {
+		return time.Time{}, err
+	}
+	return queue.Renew(ctx, tx, scope, p.ID, item, fence)
+}
+
+func (s *Service) finishIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, in StationResult) (stations.Finished, error) {
+	queue, err := s.queueFor()
+	if err != nil {
+		return stations.Finished{}, err
+	}
+	if err = s.holdStation(ctx, tx, scope, p); err != nil {
+		return stations.Finished{}, err
+	}
+	if err = queue.Seen(ctx, tx, scope, p.ID); err != nil {
+		return stations.Finished{}, err
+	}
+	return queue.Finish(ctx, tx, scope, p.ID, item, in.Fence, in.Outcome, in.Code)
+}
+
+func (s *Service) releaseIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) error {
+	queue, err := s.queueFor()
+	if err != nil {
+		return err
+	}
+	if err = s.holdStation(ctx, tx, scope, p); err != nil {
+		return err
+	}
+	if err = queue.Seen(ctx, tx, scope, p.ID); err != nil {
+		return err
+	}
+	return queue.Release(ctx, tx, scope, p.ID, item, fence)
+}
+
+func (s *Service) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, want int) ([]stations.Claim, error) {
+	queue, err := s.queueFor()
+	if err != nil {
+		return nil, err
+	}
+	if err = s.holdStation(ctx, tx, scope, p); err != nil {
+		return nil, err
+	}
+	return queue.Claim(ctx, tx, scope, p.ID, want)
 }
 
 func (s *Service) renewItemCall(ctx context.Context, call *api.PartCall, in StationFence) (StationLease, error) {
-	queue, err := s.queueFor()
-	if err != nil {
-		return StationLease{}, err
-	}
 	item, err := itemOf(call.Call)
 	if err != nil {
 		return StationLease{}, err
 	}
-	if err = seen(ctx, queue, call); err != nil {
-		return StationLease{}, err
-	}
-	until, err := queue.Renew(ctx, call.Tx, call.Scope, call.Principal.ID, item, in.Fence)
+	until, err := s.renewIn(ctx, call.Tx, call.Scope, call.Principal, item, in.Fence)
 	if err != nil {
 		return StationLease{}, stationAnswer(err)
 	}
@@ -341,18 +389,11 @@ func (s *Service) renewItemCall(ctx context.Context, call *api.PartCall, in Stat
 }
 
 func (s *Service) finishItemCall(ctx context.Context, call *api.PartCall, in StationResult) (StationFinished, error) {
-	queue, err := s.queueFor()
-	if err != nil {
-		return StationFinished{}, err
-	}
 	item, err := itemOf(call.Call)
 	if err != nil {
 		return StationFinished{}, err
 	}
-	if err = seen(ctx, queue, call); err != nil {
-		return StationFinished{}, err
-	}
-	done, err := queue.Finish(ctx, call.Tx, call.Scope, call.Principal.ID, item, in.Fence, in.Outcome, in.Code)
+	done, err := s.finishIn(ctx, call.Tx, call.Scope, call.Principal, item, in)
 	if err != nil {
 		return StationFinished{}, stationAnswer(err)
 	}
@@ -360,10 +401,6 @@ func (s *Service) finishItemCall(ctx context.Context, call *api.PartCall, in Sta
 }
 
 func (s *Service) releaseItemCall(ctx context.Context, call *api.PartCall, _ api.None) (api.None, error) {
-	queue, err := s.queueFor()
-	if err != nil {
-		return api.None{}, err
-	}
 	item, err := itemOf(call.Call)
 	if err != nil {
 		return api.None{}, err
@@ -372,10 +409,7 @@ func (s *Service) releaseItemCall(ctx context.Context, call *api.PartCall, _ api
 	if !ok {
 		return api.None{}, stationAnswer(stations.ErrFence)
 	}
-	if err = seen(ctx, queue, call); err != nil {
-		return api.None{}, err
-	}
-	if err = queue.Release(ctx, call.Tx, call.Scope, call.Principal.ID, item, int64(fence)); err != nil {
+	if err = s.releaseIn(ctx, call.Tx, call.Scope, call.Principal, item, int64(fence)); err != nil {
 		return api.None{}, stationAnswer(err)
 	}
 	call.SetStatus(204)

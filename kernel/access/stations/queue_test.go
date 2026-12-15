@@ -375,7 +375,7 @@ func TestTheQueueReleasesAStationsItemsFinishesAndSweeps(t *testing.T) {
 		return err
 	})
 	got := f.claim(other, 1)
-	if len(got) != 1 || got[0].Fence != claims[0].Fence+1 {
+	if len(got) != 1 || got[0].Fence != claims[0].Fence+2 {
 		t.Fatalf("after the release %+v", got)
 	}
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {

@@ -75,6 +75,30 @@ func (q *Queries) GetStation(ctx context.Context, arg GetStationParams) (GetStat
 	return i, err
 }
 
+const holdStation = `-- name: HoldStation :one
+SELECT key_version, revoked_at FROM kernel.stations WHERE org_id = $1 AND id = $2 FOR SHARE
+`
+
+type HoldStationParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type HoldStationRow struct {
+	KeyVersion int32
+	RevokedAt  *time.Time
+}
+
+// Takes a shared lock on the Station's row and reads what an item's mutation checks: its key version and whether it was revoked.
+// Revoking and rotating update the same row, so they wait for the transactions that hold it and are waited for by those that take it
+// after: a claim, renewal, finish or hand-back is either wholly before the revocation or sees it.
+func (q *Queries) HoldStation(ctx context.Context, arg HoldStationParams) (HoldStationRow, error) {
+	row := q.db.QueryRow(ctx, holdStation, arg.OrgID, arg.ID)
+	var i HoldStationRow
+	err := row.Scan(&i.KeyVersion, &i.RevokedAt)
+	return i, err
+}
+
 const insertJoinCode = `-- name: InsertJoinCode :exec
 INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -243,6 +267,23 @@ func (q *Queries) ListStations(ctx context.Context, arg ListStationsParams) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockStation = `-- name: LockStation :one
+SELECT key_version FROM kernel.stations WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockStationParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Takes the exclusive lock on the Station's row that a revocation or a rotation holds until it commits.
+func (q *Queries) LockStation(ctx context.Context, arg LockStationParams) (int32, error) {
+	row := q.db.QueryRow(ctx, lockStation, arg.OrgID, arg.ID)
+	var key_version int32
+	err := row.Scan(&key_version)
+	return key_version, err
 }
 
 const purgeClaimAssertions = `-- name: PurgeClaimAssertions :execrows

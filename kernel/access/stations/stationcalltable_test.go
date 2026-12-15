@@ -14,15 +14,17 @@ import (
 // stationCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb.
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
-		Names: []string{"GetPool", "GetStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListStations", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode"},
+		Names: []string{"GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListStations", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode"},
 		Calls: []call.Call[stationdb.Queries]{
 			{Name: "GetPool", Run: runGetPool},
 			{Name: "GetStation", Run: runGetStation},
+			{Name: "HoldStation", Run: runHoldStation},
 			{Name: "InsertJoinCode", Run: runInsertJoinCode},
 			{Name: "InsertPool", Run: runInsertPool},
 			{Name: "InsertStation", Run: runInsertStation},
 			{Name: "ListPools", Run: runListPools},
 			{Name: "ListStations", Run: runListStations},
+			{Name: "LockStation", Run: runLockStation},
 			{Name: "PurgeClaimAssertions", Run: runPurgeClaimAssertions},
 			{Name: "ReadJoinCode", Run: runReadJoinCode},
 			{Name: "RevokeStation", Run: runRevokeStation},
@@ -382,6 +384,45 @@ func makestationdbTakeClaimAssertionParams(v call.Values) stationdb.TakeClaimAss
 	return out
 }
 func collectstationdbTakeClaimAssertionParams(dst *[]string, v stationdb.TakeClaimAssertionParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+func runHoldStation(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbHoldStationParams(v)
+	call.Tune(tune, "HoldStation", &a1)
+	collectstationdbHoldStationParams(&out.Given, a1)
+	_, err := qr.HoldStation(ctx, a1)
+	out.Err = err
+	return out
+}
+func makestationdbHoldStationParams(v call.Values) stationdb.HoldStationParams {
+	var out stationdb.HoldStationParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+func collectstationdbHoldStationParams(dst *[]string, v stationdb.HoldStationParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+func runLockStation(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makestationdbLockStationParams(v)
+	call.Tune(tune, "LockStation", &a1)
+	collectstationdbLockStationParams(&out.Given, a1)
+	r0, err := qr.LockStation(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = int64(r0), true
+	return out
+}
+func makestationdbLockStationParams(v call.Values) stationdb.LockStationParams {
+	var out stationdb.LockStationParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+func collectstationdbLockStationParams(dst *[]string, v stationdb.LockStationParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
