@@ -15,20 +15,28 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-60 tables and 560 columns.
+68 tables and 643 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 10 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 526 |
+| operational | 609 |
 | public | 2 |
 
 ## Tables
 
 | Table | Class | What it is for |
 |---|---|---|
+| `devices.assignments` | operational | the versions of configuration profiles assigned to targets |
+| `devices.device_facts` | operational | the facts reported about a device, each with its source and the time it was seen |
+| `devices.device_identifiers` | operational | the identifiers of a device, unique in the Organization for each scheme |
+| `devices.devices` | operational | the devices of an Organization, as assets with an enrollment state, an ownership and a control level |
+| `devices.enrollment_history` | operational | the changes of enrollment state of a device, with who made each |
+| `devices.profile_versions` | operational | the immutable versions of the configuration profiles of an Organization |
+| `devices.profiles` | operational | the configuration profiles of an Organization, each a name for a series of immutable versions |
+| `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
@@ -94,6 +102,89 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 | Table | Column | Class | Protection | Purpose | Retention | Note |
 |---|---|---|---|---|---|---|
+| `devices.assignments` | `org_id` | operational | clear | - | - | - |
+| `devices.assignments` | `id` | operational | clear | - | - | - |
+| `devices.assignments` | `target_id` | operational | clear | - | - | - |
+| `devices.assignments` | `profile_id` | operational | clear | - | - | - |
+| `devices.assignments` | `profile_version_id` | operational | clear | - | - | the version of the profile the target is to have |
+| `devices.assignments` | `state` | operational | clear | - | - | - |
+| `devices.assignments` | `version` | operational | clear | - | - | - |
+| `devices.assignments` | `retired_at` | operational | clear | - | - | - |
+| `devices.assignments` | `created_at` | operational | clear | - | - | - |
+| `devices.assignments` | `updated_at` | operational | clear | - | - | - |
+| `devices.device_facts` | `org_id` | operational | clear | - | - | - |
+| `devices.device_facts` | `id` | operational | clear | - | - | - |
+| `devices.device_facts` | `device_id` | operational | clear | - | - | - |
+| `devices.device_facts` | `name` | operational | clear | - | - | a dotted lower-case name such as os.version |
+| `devices.device_facts` | `source` | operational | clear | - | - | who reported the fact: agent, a protocol, manual or import |
+| `devices.device_facts` | `value` | operational | clear | - | - | a JSON value of at most 4096 bytes, and the module refuses the names its control level may not collect |
+| `devices.device_facts` | `seen_at` | operational | clear | - | - | the time the source saw the value, not the time it was recorded |
+| `devices.device_facts` | `recorded_at` | operational | clear | - | - | - |
+| `devices.device_identifiers` | `org_id` | operational | clear | - | - | - |
+| `devices.device_identifiers` | `id` | operational | clear | - | - | - |
+| `devices.device_identifiers` | `device_id` | operational | clear | - | - | - |
+| `devices.device_identifiers` | `scheme` | operational | clear | - | - | serial, hardware-uuid, imei, agent and the like, a lower-case word |
+| `devices.device_identifiers` | `value` | operational | clear | - | - | the identifier as the scheme writes it, normalized by the module, in the clear only until the module can seal what it keeps because a serial number can name its holder |
+| `devices.device_identifiers` | `created_at` | operational | clear | - | - | - |
+| `devices.devices` | `org_id` | operational | clear | - | - | - |
+| `devices.devices` | `id` | operational | clear | - | - | the id of the asset, which never changes and is the id of the device in the software graph |
+| `devices.devices` | `name` | operational | clear | - | - | a label an administrator gives, with no secret and no name of a person in it until the module can seal what it keeps |
+| `devices.devices` | `platform` | operational | clear | - | - | the operating system family, a lower-case word |
+| `devices.devices` | `form` | operational | clear | - | - | phone, tablet, laptop or desktop, a lower-case word |
+| `devices.devices` | `ownership` | operational | clear | - | - | organization, personal or shared |
+| `devices.devices` | `control_level` | operational | clear | - | - | what may be managed and seen: agent, supervised, work-profile or inventory-only |
+| `devices.devices` | `holder_id` | operational | clear | - | - | the id of the member who holds the device, no name |
+| `devices.devices` | `site` | operational | clear | - | - | a label of the place where the device is kept |
+| `devices.devices` | `state` | operational | clear | - | - | the enrollment state |
+| `devices.devices` | `state_changed_at` | operational | clear | - | - | - |
+| `devices.devices` | `last_reported_at` | operational | clear | - | - | the latest time a fact of the device was seen, from any source |
+| `devices.devices` | `version` | operational | clear | - | - | - |
+| `devices.devices` | `created_at` | operational | clear | - | - | - |
+| `devices.devices` | `updated_at` | operational | clear | - | - | - |
+| `devices.enrollment_history` | `org_id` | operational | clear | - | - | - |
+| `devices.enrollment_history` | `id` | operational | clear | - | - | - |
+| `devices.enrollment_history` | `device_id` | operational | clear | - | - | - |
+| `devices.enrollment_history` | `from_state` | operational | clear | - | - | empty for the first row of a device |
+| `devices.enrollment_history` | `to_state` | operational | clear | - | - | - |
+| `devices.enrollment_history` | `channel` | operational | clear | - | - | agent or the protocol the change came through, where there is one |
+| `devices.enrollment_history` | `reason` | operational | clear | - | - | why, in words, required for a loss and a retirement |
+| `devices.enrollment_history` | `actor_kind` | operational | clear | - | - | the kind of actor that made the change, as the ledger names it |
+| `devices.enrollment_history` | `actor_id` | operational | clear | - | - | the id of the actor |
+| `devices.enrollment_history` | `created_at` | operational | clear | - | - | - |
+| `devices.profile_versions` | `org_id` | operational | clear | - | - | - |
+| `devices.profile_versions` | `id` | operational | clear | - | - | - |
+| `devices.profile_versions` | `profile_id` | operational | clear | - | - | - |
+| `devices.profile_versions` | `number` | operational | clear | - | - | - |
+| `devices.profile_versions` | `content` | operational | clear | - | - | the settings, required apps and update rules as a JSON object of at most 65536 bytes, with no secret in it: a setting that needs one names it by reference |
+| `devices.profile_versions` | `content_sha256` | operational | clear | - | - | the SHA-256 of the content, in hexadecimal |
+| `devices.profile_versions` | `origin` | operational | clear | - | - | platform for a version written in the product, repository for one read from a repository |
+| `devices.profile_versions` | `origin_ref` | operational | clear | - | - | where in the repository the version was read, such as a commit and a path |
+| `devices.profile_versions` | `note` | operational | clear | - | - | why the version was made, in words |
+| `devices.profile_versions` | `retired_at` | operational | clear | - | - | when the version stopped being assignable |
+| `devices.profile_versions` | `created_at` | operational | clear | - | - | - |
+| `devices.profiles` | `org_id` | operational | clear | - | - | - |
+| `devices.profiles` | `id` | operational | clear | - | - | - |
+| `devices.profiles` | `name` | operational | clear | - | - | - |
+| `devices.profiles` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
+| `devices.profiles` | `description` | operational | clear | - | - | - |
+| `devices.profiles` | `platform` | operational | clear | - | - | the platform the profile is for, or any |
+| `devices.profiles` | `state` | operational | clear | - | - | - |
+| `devices.profiles` | `latest_number` | operational | clear | - | - | the number of the newest version, zero before the first |
+| `devices.profiles` | `version` | operational | clear | - | - | - |
+| `devices.profiles` | `retired_at` | operational | clear | - | - | - |
+| `devices.profiles` | `created_at` | operational | clear | - | - | - |
+| `devices.profiles` | `updated_at` | operational | clear | - | - | - |
+| `devices.targets` | `org_id` | operational | clear | - | - | - |
+| `devices.targets` | `id` | operational | clear | - | - | - |
+| `devices.targets` | `name` | operational | clear | - | - | - |
+| `devices.targets` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
+| `devices.targets` | `description` | operational | clear | - | - | - |
+| `devices.targets` | `expression` | operational | clear | - | - | the rule over facts, as written, not checked or evaluated yet |
+| `devices.targets` | `state` | operational | clear | - | - | - |
+| `devices.targets` | `version` | operational | clear | - | - | - |
+| `devices.targets` | `retired_at` | operational | clear | - | - | - |
+| `devices.targets` | `created_at` | operational | clear | - | - | - |
+| `devices.targets` | `updated_at` | operational | clear | - | - | - |
 | `git.aliases` | `org_id` | operational | clear | - | - | - |
 | `git.aliases` | `id` | operational | clear | - | - | - |
 | `git.aliases` | `repository_id` | operational | clear | - | - | - |

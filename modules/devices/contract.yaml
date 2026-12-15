@@ -1,0 +1,2419 @@
+tags:
+- name: devices
+  description: Device management. The records of the devices an Organization manages or tracks, their facts, enrollment history, configuration profiles and versions, targets and assignments. Nothing here reaches a device.
+x-launchway-permissions:
+  devices.read:
+    description: Lets a member see the Organization's devices, their facts and history, configuration profiles, targets and assignments.
+    held: organization
+    roles:
+    - maintainer
+    - owner
+  devices.manage:
+    description: Lets a member make and change the Organization's devices, configuration profiles and their versions, targets and assignments, and retire them.
+    held: organization
+    roles:
+    - owner
+paths:
+  /v1/organizations/{organization}/devices:
+    get:
+      operationId: devicesListDevices
+      summary: List the devices
+      description: 'Returns a page of the Organization''s devices in the order of their ids, with a cursor for the next page. With a state, only the devices in it; with a holder, only the devices that member holds. Each device says when it last reported and whether that is within the Organization''s report window: a device that has not reported is silent or never, never counted as reporting.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - invalid_cursor
+      - unprocessable
+      - not_found
+      x-launchway-list:
+        sorts:
+        - id
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most devices a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - id
+      - name: state
+        in: query
+        required: false
+        description: Only the devices in this enrollment state.
+        schema:
+          type: string
+          enum:
+          - invited
+          - enrolling
+          - enrolled
+          - unenrolled
+          - lost
+          - erased
+          - retired
+      - name: holder
+        in: query
+        required: false
+        description: Only the devices this member holds, by the member's id.
+        schema:
+          type: string
+          maxLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      responses:
+        '200':
+          description: A page of devices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesDevicePage'
+              example:
+                items:
+                - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  name: front-desk-laptop
+                  platform: desktop-os
+                  form: laptop
+                  ownership: shared
+                  control_level: agent
+                  holder: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  site: clinic-2
+                  state: invited
+                  state_changed_at: '2026-01-02T03:04:05Z'
+                  reporting: never
+                  identifiers:
+                  - scheme: serial
+                    value: SN1234ABCD
+                  created_at: '2026-01-02T03:04:05Z'
+                  updated_at: '2026-01-02T03:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    post:
+      operationId: devicesCreateDevice
+      summary: Make a device
+      description: 'Makes a device invited to enroll, with the identifiers it has so far. A device that has an identifier another device of the Organization holds under the same scheme is refused, naming that device: a device that enrolls again is one asset. A personal device is managed at the work-profile level or only inventoried. Send an Idempotency-Key to make a retry safe.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - already_exists
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesNewDevice'
+            example:
+              name: front-desk-laptop
+              platform: desktop-os
+              form: laptop
+              control_level: agent
+              holder: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+              site: clinic-2
+              identifiers:
+              - scheme: serial
+                value: SN1234ABCD
+      responses:
+        '201':
+          description: The device was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesDevice'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: front-desk-laptop
+                platform: desktop-os
+                form: laptop
+                ownership: shared
+                control_level: agent
+                holder: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                site: clinic-2
+                state: invited
+                state_changed_at: '2026-01-02T03:04:05Z'
+                reporting: never
+                identifiers:
+                - scheme: serial
+                  value: SN1234ABCD
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/devices/{device}:
+    get:
+      operationId: devicesGetDevice
+      summary: Read a device
+      description: Returns a device of the Organization with its identifiers, enrollment state and the time it last reported. The answer carries an ETag, the version to send in If-Match to change it; a report of facts is a change of the device.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesDeviceID'
+      responses:
+        '200':
+          description: The device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesDevice'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: front-desk-laptop
+                platform: desktop-os
+                form: laptop
+                ownership: shared
+                control_level: agent
+                holder: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                site: clinic-2
+                state: enrolled
+                state_changed_at: '2026-01-03T03:04:05Z'
+                reporting: reporting
+                identifiers:
+                - scheme: serial
+                  value: SN1234ABCD
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-03T03:04:05Z'
+                last_reported_at: '2026-01-03T03:04:05Z'
+        '304':
+          description: The caller already has this version.
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: devicesUpdateDevice
+      summary: Change a device
+      description: Changes the name, site or holder of a device, adds identifiers, or reports it lost (state lost, with a reason) or found again (state enrolled), when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger and, for a state, a row of the device's history. A change to the values the device has changes nothing. The other changes of state say that the device itself enrolled, left management or was erased, which only the device server may say, and are refused here. A retired device cannot be changed.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+      - conflict
+      - already_exists
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesDeviceID'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesDeviceChange'
+            example:
+              state: lost
+              reason: Left on a train; reported to the police, report 1182.
+      responses:
+        '200':
+          description: The device as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesDevice'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: front-desk-laptop
+                platform: desktop-os
+                form: laptop
+                ownership: shared
+                control_level: agent
+                holder: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                site: clinic-2
+                state: lost
+                state_changed_at: '2026-01-03T03:04:05Z'
+                reporting: never
+                identifiers:
+                - scheme: serial
+                  value: SN1234ABCD
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-03T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/devices/{device}/retire:
+    post:
+      operationId: devicesRetireDevice
+      summary: Retire a device
+      description: 'Takes a device out of service, when If-Match holds the ETag of the version that was read, and says why. It is the end of the device''s life: its record, identifiers, facts and history stay, and it takes no further change. Retiring a record sends nothing to the device. Send an Idempotency-Key to make a retry safe.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+      - conflict
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesDeviceID'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesRetire'
+            example:
+              reason: Sold with the old office.
+      responses:
+        '200':
+          description: The device, retired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesDevice'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: front-desk-laptop
+                platform: desktop-os
+                form: laptop
+                ownership: shared
+                control_level: agent
+                holder: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                site: clinic-2
+                state: retired
+                state_changed_at: '2026-01-03T03:04:05Z'
+                reporting: never
+                identifiers:
+                - scheme: serial
+                  value: SN1234ABCD
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-03T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/devices/{device}/history:
+    get:
+      operationId: devicesListHistory
+      summary: List the history of a device
+      description: Returns a page of the changes of enrollment state of a device, oldest first, with who made each, how the device was reached and why, and a cursor for the next page.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - invalid_cursor
+      - not_found
+      x-launchway-list:
+        sorts:
+        - id
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesDeviceID'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most changes a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - id
+      responses:
+        '200':
+          description: A page of the history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesHistoryPage'
+              example:
+                items:
+                - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ad0
+                  to_state: invited
+                  actor_kind: person
+                  actor_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  at: '2026-01-02T03:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/organizations/{organization}/devices/{device}/facts:
+    get:
+      operationId: devicesListFacts
+      summary: List the facts of a device
+      description: Returns a page of what is known about a device, a row for each fact and source, in the order of their names, each with the time its source saw it. Read every fact as of that time.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - invalid_cursor
+      - not_found
+      x-launchway-list:
+        sorts:
+        - name
+        default-sort: name
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesDeviceID'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most facts a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - name
+      responses:
+        '200':
+          description: A page of facts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesFactPage'
+              example:
+                items:
+                - name: os.version
+                  source: agent
+                  value: '15.4'
+                  seen_at: '2026-01-02T03:04:05Z'
+                  recorded_at: '2026-01-03T03:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: devicesReportFacts
+      summary: Report facts about a device
+      description: 'Writes facts about a device from a source, each with the time it was seen, and moves the time the device last reported forward. A person writes as manual or import; any other source is a channel of the device itself and is refused to a person. A fact older than the one held from the same source is left as it is and counted. The report is taken whole or refused: a location, a list of apps outside the work part of a personal device, a time in the future or a time missing refuses it. Send an Idempotency-Key to make a retry safe.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - conflict
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesDeviceID'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesFactReport'
+            example:
+              source: manual
+              facts:
+              - name: os.version
+                value: '15.4'
+                seen_at: '2026-01-02T03:04:05Z'
+      responses:
+        '200':
+          description: What the report did.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesFactReportResult'
+              example:
+                stored: 1
+                stale: 0
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/device-profiles:
+    get:
+      operationId: devicesListProfiles
+      summary: List the configuration profiles
+      description: Returns a page of the Organization's configuration profiles, live and retired, in the order of their ids, with a cursor for the next page.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - invalid_cursor
+      - not_found
+      x-launchway-list:
+        sorts:
+        - id
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most profiles a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - id
+      responses:
+        '200':
+          description: A page of profiles.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesProfilePage'
+              example:
+                items:
+                - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                  name: laptop-baseline
+                  description: Disk encryption and a five-minute screen lock.
+                  platform: desktop-os
+                  state: live
+                  latest_version: 1
+                  created_at: '2026-01-02T03:04:05Z'
+                  updated_at: '2026-01-02T03:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: devicesCreateProfile
+      summary: Make a configuration profile
+      description: 'Makes a profile with no version: a name, and the platform it is for (any when not given). What it says is in its versions. A name is unique among the live profiles in any case. Send an Idempotency-Key to make a retry safe.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - already_exists
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesNewProfile'
+            example:
+              name: laptop-baseline
+              description: Disk encryption and a five-minute screen lock.
+              platform: desktop-os
+      responses:
+        '201':
+          description: The profile was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesProfile'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                name: laptop-baseline
+                description: Disk encryption and a five-minute screen lock.
+                platform: desktop-os
+                state: live
+                latest_version: 0
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/device-profiles/{profile}:
+    get:
+      operationId: devicesGetProfile
+      summary: Read a configuration profile
+      description: Returns a profile of the Organization, live or retired. The answer carries an ETag, the version to send in If-Match to change it.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesProfileID'
+      responses:
+        '200':
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesProfile'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                name: laptop-baseline
+                description: Disk encryption and a five-minute screen lock.
+                platform: desktop-os
+                state: live
+                latest_version: 1
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '304':
+          description: The caller already has this version.
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: devicesUpdateProfile
+      summary: Change a configuration profile
+      description: Changes the name, description or platform of a live profile, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. The settings are in the versions, which this never changes.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+      - conflict
+      - already_exists
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesProfileID'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesProfileChange'
+            example:
+              name: laptop-baseline-2
+      responses:
+        '200':
+          description: The profile as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesProfile'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                name: laptop-baseline-2
+                description: Disk encryption and a five-minute screen lock.
+                platform: desktop-os
+                state: live
+                latest_version: 1
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-03T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+    delete:
+      operationId: devicesRetireProfile
+      summary: Retire a configuration profile
+      description: 'Retires a live profile when If-Match holds the ETag of the version that was read. Its versions stay as the record; it takes no new version and no new assignment. A profile that is still assigned to a target is refused: end its assignments first.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+      - conflict
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesProfileID'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: The profile, retired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesProfile'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                name: laptop-baseline
+                description: Disk encryption and a five-minute screen lock.
+                platform: desktop-os
+                state: retired
+                latest_version: 1
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-03T03:04:05Z'
+                retired_at: '2026-01-03T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/device-profiles/{profile}/versions:
+    get:
+      operationId: devicesListProfileVersions
+      summary: List the versions of a profile
+      description: Returns a page of the versions of a profile in the order of their numbers, with a cursor for the next page.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - invalid_cursor
+      - not_found
+      x-launchway-list:
+        sorts:
+        - number
+        default-sort: number
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesProfileID'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most versions a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - number
+      responses:
+        '200':
+          description: A page of versions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesProfileVersionPage'
+              example:
+                items:
+                - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                  profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                  number: 1
+                  content: '{"disk_encryption":{"required":true},"screen_lock_minutes":5}'
+                  checksum: '0000000000000000000000000000000000000000000000000000000000000000'
+                  origin: platform
+                  note: First version.
+                  created_at: '2026-01-02T03:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: devicesCreateProfileVersion
+      summary: Make a version of a profile
+      description: 'Makes the next version of a live profile from a JSON object of settings, required apps and update rules, given as text. The version is numbered, never changes, and carries a checksum of its content, so a review or an approval can bind to exactly what it says. A version read from a repository says where in origin_ref; one written here says nothing. The content holds no secret: a setting that needs one names it by reference. Send an Idempotency-Key to make a retry safe.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - conflict
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesProfileID'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesNewProfileVersion'
+            example:
+              content: '{"disk_encryption":{"required":true},"screen_lock_minutes":5}'
+              note: First version.
+      responses:
+        '201':
+          description: The version was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesProfileVersion'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                number: 1
+                content: '{"disk_encryption":{"required":true},"screen_lock_minutes":5}'
+                checksum: '0000000000000000000000000000000000000000000000000000000000000000'
+                origin: platform
+                note: First version.
+                created_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/device-profiles/{profile}/versions/{number}:
+    get:
+      operationId: devicesGetProfileVersion
+      summary: Read a version of a profile
+      description: Returns a version of a profile by its number, with its content exactly as it was made and its checksum.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesProfileID'
+      - $ref: '#/components/parameters/DevicesVersionNumber'
+      responses:
+        '200':
+          description: The version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesProfileVersion'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                number: 1
+                content: '{"disk_encryption":{"required":true},"screen_lock_minutes":5}'
+                checksum: '0000000000000000000000000000000000000000000000000000000000000000'
+                origin: platform
+                note: First version.
+                created_at: '2026-01-02T03:04:05Z'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: devicesRetireProfileVersion
+      summary: Retire a version of a profile
+      description: 'Makes a version unassignable. Its content stays as it was and is still read. A version that a live assignment names is refused: move or end the assignment first.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - conflict
+      - organization_suspended
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesProfileID'
+      - $ref: '#/components/parameters/DevicesVersionNumber'
+      responses:
+        '200':
+          description: The version, retired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesProfileVersion'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                number: 1
+                content: '{"disk_encryption":{"required":true},"screen_lock_minutes":5}'
+                checksum: '0000000000000000000000000000000000000000000000000000000000000000'
+                origin: platform
+                note: First version.
+                created_at: '2026-01-02T03:04:05Z'
+                retired_at: '2026-01-03T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/organizations/{organization}/device-targets:
+    get:
+      operationId: devicesListTargets
+      summary: List the targets
+      description: Returns a page of the Organization's targets, live and retired, in the order of their ids, with a cursor for the next page.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - invalid_cursor
+      - not_found
+      x-launchway-list:
+        sorts:
+        - id
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most targets a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - id
+      responses:
+        '200':
+          description: A page of targets.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesTargetPage'
+              example:
+                items:
+                - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                  name: clinic-laptops
+                  description: Every laptop at the clinic.
+                  expression: device.form == 'laptop' && device.site == 'clinic-2'
+                  state: live
+                  created_at: '2026-01-02T03:04:05Z'
+                  updated_at: '2026-01-02T03:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: devicesCreateTarget
+      summary: Make a target
+      description: 'Makes a target: a name and a rule over facts that says which devices it picks. The rule is kept as written; it is not checked or evaluated yet, and the target holds no list of members. A name is unique among the live targets in any case. Send an Idempotency-Key to make a retry safe.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - already_exists
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesNewTarget'
+            example:
+              name: clinic-laptops
+              description: Every laptop at the clinic.
+              expression: device.form == 'laptop' && device.site == 'clinic-2'
+      responses:
+        '201':
+          description: The target was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesTarget'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                name: clinic-laptops
+                description: Every laptop at the clinic.
+                expression: device.form == 'laptop' && device.site == 'clinic-2'
+                state: live
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/device-targets/{target}:
+    get:
+      operationId: devicesGetTarget
+      summary: Read a target
+      description: Returns a target of the Organization, live or retired. The answer carries an ETag, the version to send in If-Match to change it.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesTargetID'
+      responses:
+        '200':
+          description: The target.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesTarget'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                name: clinic-laptops
+                description: Every laptop at the clinic.
+                expression: device.form == 'laptop' && device.site == 'clinic-2'
+                state: live
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '304':
+          description: The caller already has this version.
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: devicesUpdateTarget
+      summary: Change a target
+      description: Changes the name, description or rule of a live target, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger, with the rule before and after; a change to the values it has changes nothing.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+      - conflict
+      - already_exists
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesTargetID'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesTargetChange'
+            example:
+              description: Every laptop at either clinic.
+      responses:
+        '200':
+          description: The target as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesTarget'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                name: clinic-laptops
+                description: Every laptop at either clinic.
+                expression: device.form == 'laptop' && device.site == 'clinic-2'
+                state: live
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-03T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+    delete:
+      operationId: devicesRetireTarget
+      summary: Retire a target
+      description: 'Retires a live target when If-Match holds the ETag of the version that was read. A target that still has a live assignment is refused: end its assignments first.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+      - conflict
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesTargetID'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: The target, retired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesTarget'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                name: clinic-laptops
+                description: Every laptop at the clinic.
+                expression: device.form == 'laptop' && device.site == 'clinic-2'
+                state: retired
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-03T03:04:05Z'
+                retired_at: '2026-01-03T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/device-assignments:
+    get:
+      operationId: devicesListAssignments
+      summary: List the assignments
+      description: Returns a page of the assignments of profile versions to targets, live and retired, in the order of their ids, with a cursor for the next page. With a target, only its assignments.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - invalid_cursor
+      - unprocessable
+      - not_found
+      x-launchway-list:
+        sorts:
+        - id
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most assignments a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - id
+      - name: target
+        in: query
+        required: false
+        description: Only the assignments of this target, by its id.
+        schema:
+          type: string
+          maxLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      responses:
+        '200':
+          description: A page of assignments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesAssignmentPage'
+              example:
+                items:
+                - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac0
+                  target: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                  profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                  profile_version: 1
+                  profile_version_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                  state: live
+                  created_at: '2026-01-02T03:04:05Z'
+                  updated_at: '2026-01-02T03:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    post:
+      operationId: devicesCreateAssignment
+      summary: Assign a version of a profile to a target
+      description: 'Assigns a version of a live profile to a live target. A target has at most one live assignment of each profile: to give it another version, change the assignment. A retired version is refused. Nothing is sent to any device. Send an Idempotency-Key to make a retry safe.'
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - already_exists
+      - conflict
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesNewAssignment'
+            example:
+              target: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+              profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+              profile_version: 1
+      responses:
+        '201':
+          description: The assignment was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesAssignment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac0
+                target: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                profile_version: 1
+                profile_version_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                state: live
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/device-assignments/{assignment}:
+    get:
+      operationId: devicesGetAssignment
+      summary: Read an assignment
+      description: Returns an assignment of the Organization, live or retired. The answer carries an ETag, the version to send in If-Match to change it.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesAssignmentID'
+      responses:
+        '200':
+          description: The assignment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesAssignment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac0
+                target: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                profile_version: 1
+                profile_version_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                state: live
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '304':
+          description: The caller already has this version.
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: devicesUpdateAssignment
+      summary: Move an assignment to another version
+      description: Gives a live assignment another version of its profile, when If-Match holds the ETag of the version that was read. A retired version is refused. The move is an entry in the ledger with the version before and after.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+      - conflict
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesAssignmentID'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicesAssignmentChange'
+            example:
+              profile_version: 2
+      responses:
+        '200':
+          description: The assignment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesAssignment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac0
+                target: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                profile_version: 2
+                profile_version_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                state: live
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-03T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+    delete:
+      operationId: devicesRetireAssignment
+      summary: End an assignment
+      description: Ends a live assignment when If-Match holds the ETag of the version that was read. The row stays as the record of what was assigned, and when.
+      tags:
+      - devices
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: devices.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+      - conflict
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DevicesAssignmentID'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: The assignment, ended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesAssignment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac0
+                target: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                profile: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                profile_version: 1
+                profile_version_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                state: retired
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-03T03:04:05Z'
+                retired_at: '2026-01-03T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+components:
+  parameters:
+    DevicesDeviceID:
+      name: device
+      in: path
+      required: true
+      description: The id of the device.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    DevicesProfileID:
+      name: profile
+      in: path
+      required: true
+      description: The id of the configuration profile.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    DevicesTargetID:
+      name: target
+      in: path
+      required: true
+      description: The id of the target.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    DevicesAssignmentID:
+      name: assignment
+      in: path
+      required: true
+      description: The id of the assignment.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    DevicesVersionNumber:
+      name: number
+      in: path
+      required: true
+      description: The number of the version of the profile, from 1.
+      schema:
+        type: string
+        maxLength: 9
+        pattern: ^[1-9][0-9]{0,8}$
+  schemas:
+    DevicesIdentifier:
+      type: object
+      description: 'An identifier of a device: the name the outside world gives it under a scheme.'
+      additionalProperties: false
+      required:
+      - scheme
+      - value
+      properties:
+        scheme:
+          type: string
+          description: The scheme, a lower-case word such as serial, hardware-uuid, imei, mac, machine-id or agent.
+          minLength: 1
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]{0,39}$
+        value:
+          type: string
+          description: The identifier. It is normalized (a serial number in upper case, a mac address without separators) and is unique in the Organization for its scheme.
+          minLength: 1
+          maxLength: 128
+    DevicesNewDevice:
+      type: object
+      description: What a device is made with.
+      additionalProperties: false
+      required:
+      - name
+      - platform
+      - form
+      properties:
+        name:
+          type: string
+          description: A label for the device, with no secret and no name of a person in it.
+          minLength: 1
+          maxLength: 100
+        platform:
+          type: string
+          description: The operating system family, a lower-case word; the module names none, the driver that reaches the device does.
+          minLength: 1
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]{0,39}$
+        form:
+          type: string
+          description: The form of the device.
+          enum:
+          - phone
+          - tablet
+          - laptop
+          - desktop
+        ownership:
+          type: string
+          description: Who the device belongs to. organization when left out.
+          enum:
+          - organization
+          - personal
+          - shared
+        control_level:
+          type: string
+          description: What may be managed and seen. inventory-only when left out. A work profile is the level of a personal device only; an agent or supervised device is the organization's or shared.
+          enum:
+          - agent
+          - supervised
+          - work-profile
+          - inventory-only
+        holder:
+          type: string
+          format: uuid
+          description: The id of the member who holds the device.
+        site:
+          type: string
+          description: A label of the place where the device is kept.
+          minLength: 1
+          maxLength: 100
+        identifiers:
+          type: array
+          description: The identifiers the device has so far.
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/DevicesIdentifier'
+    DevicesDeviceChange:
+      type: object
+      description: The changes to make; a field left out is not changed.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: The new label.
+          minLength: 1
+          maxLength: 100
+        site:
+          type: string
+          description: The new site; empty takes the site away.
+          maxLength: 100
+        holder:
+          type: string
+          description: The id of the new holder; empty takes the holder away.
+          maxLength: 36
+        add_identifiers:
+          type: array
+          description: Identifiers the device gains.
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/DevicesIdentifier'
+        state:
+          type: string
+          description: lost to report the device lost, enrolled to report a lost device found. The other states are the device server's to say.
+          enum:
+          - lost
+          - enrolled
+        reason:
+          type: string
+          description: Why; required for lost.
+          minLength: 1
+          maxLength: 250
+    DevicesRetire:
+      type: object
+      description: Why a device is retired.
+      additionalProperties: false
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          description: Why the device is taken out of service.
+          minLength: 1
+          maxLength: 250
+    DevicesDevice:
+      type: object
+      description: A device of the Organization.
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - platform
+      - form
+      - ownership
+      - control_level
+      - state
+      - state_changed_at
+      - reporting
+      - identifiers
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the device; it never changes.
+        name:
+          type: string
+          description: The label of the device.
+        platform:
+          type: string
+          description: The operating system family.
+        form:
+          type: string
+          description: The form of the device.
+        ownership:
+          type: string
+          description: Who the device belongs to.
+          enum:
+          - organization
+          - personal
+          - shared
+        control_level:
+          type: string
+          description: What may be managed and seen.
+          enum:
+          - agent
+          - supervised
+          - work-profile
+          - inventory-only
+        holder:
+          type: string
+          format: uuid
+          description: The id of the member who holds the device; left out when none does.
+        site:
+          type: string
+          description: The place where the device is kept; left out when none is given.
+        state:
+          type: string
+          description: The enrollment state.
+          enum:
+          - invited
+          - enrolling
+          - enrolled
+          - unenrolled
+          - lost
+          - erased
+          - retired
+        state_changed_at:
+          type: string
+          format: date-time
+          description: When the device came to its state.
+        last_reported_at:
+          type: string
+          format: date-time
+          description: 'The latest time a fact of the device was seen, from any source: the as-of of what is known about it. Left out before the first report.'
+        reporting:
+          type: string
+          description: reporting when the device reported within the Organization's window, silent when it did not, never before its first report. Silent and never are unknown to compliance, not compliant.
+          enum:
+          - reporting
+          - silent
+          - never
+        identifiers:
+          type: array
+          description: The identifiers of the device.
+          items:
+            $ref: '#/components/schemas/DevicesIdentifier'
+        created_at:
+          type: string
+          format: date-time
+          description: When the device was made.
+        updated_at:
+          type: string
+          format: date-time
+          description: When the device last changed, a report of facts included.
+    DevicesHistoryRow:
+      type: object
+      description: One change of the enrollment state of a device.
+      additionalProperties: false
+      required:
+      - id
+      - to_state
+      - actor_kind
+      - at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the row; ids are in time order.
+        from_state:
+          type: string
+          description: The state before; left out for the first row.
+          enum:
+          - invited
+          - enrolling
+          - enrolled
+          - unenrolled
+          - lost
+          - erased
+          - retired
+        to_state:
+          type: string
+          description: The state after.
+          enum:
+          - invited
+          - enrolling
+          - enrolled
+          - unenrolled
+          - lost
+          - erased
+          - retired
+        channel:
+          type: string
+          description: How the device was reached when it changed, where there is a channel.
+        reason:
+          type: string
+          description: Why, in words.
+        actor_kind:
+          type: string
+          description: The kind of actor that made the change, as the ledger names it.
+        actor_id:
+          type: string
+          format: uuid
+          description: The id of the actor.
+        at:
+          type: string
+          format: date-time
+          description: When the change was made.
+    DevicesFact:
+      type: object
+      description: One fact about a device from one source.
+      additionalProperties: false
+      required:
+      - name
+      - source
+      - value
+      - seen_at
+      - recorded_at
+      properties:
+        name:
+          type: string
+          description: The name of the fact, such as os.version.
+        source:
+          type: string
+          description: Who reported it.
+        value:
+          type: string
+          description: The value, as text. The records keep any JSON value; this version of the interface takes and shows text, and a list or a nested record is several facts with dotted names.
+          maxLength: 1024
+        seen_at:
+          type: string
+          format: date-time
+          description: When the source saw the value.
+        recorded_at:
+          type: string
+          format: date-time
+          description: When it was recorded.
+    DevicesFactIn:
+      type: object
+      description: A fact in a report.
+      additionalProperties: false
+      required:
+      - name
+      - value
+      - seen_at
+      properties:
+        name:
+          type: string
+          description: 'The name: lower-case words joined by dots, such as os.version.'
+          minLength: 1
+          maxLength: 100
+          pattern: ^[a-z][a-z0-9_.-]{0,99}$
+        value:
+          type: string
+          description: The value, as text. The records keep any JSON value; this version of the interface takes and shows text, and a list or a nested record is several facts with dotted names.
+          maxLength: 1024
+        seen_at:
+          type: string
+          format: date-time
+          description: When the source saw the value; not in the future.
+    DevicesFactReport:
+      type: object
+      description: Facts about a device from one source.
+      additionalProperties: false
+      required:
+      - facts
+      properties:
+        source:
+          type: string
+          description: manual or import for a person; the channel of the device for another reporter. manual when left out.
+          minLength: 1
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]{0,39}$
+        facts:
+          type: array
+          description: The facts.
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/DevicesFactIn'
+    DevicesFactReportResult:
+      type: object
+      description: What a report did.
+      additionalProperties: false
+      required:
+      - stored
+      - stale
+      properties:
+        stored:
+          type: integer
+          description: How many facts were written.
+          minimum: 0
+        stale:
+          type: integer
+          description: How many were left as they were because the device held a newer fact of the name from the source.
+          minimum: 0
+    DevicesNewProfile:
+      type: object
+      description: What a configuration profile is made with.
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: The name, unique among the live profiles in any case.
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          description: What the profile is for.
+          maxLength: 500
+        platform:
+          type: string
+          description: 'The platform it is for: any, or a lower-case word. any when left out.'
+          minLength: 1
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]{0,39}$
+    DevicesProfileChange:
+      type: object
+      description: The changes to make; a field left out is not changed.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: The new name.
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          description: The new description.
+          maxLength: 500
+        platform:
+          type: string
+          description: The new platform.
+          minLength: 1
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]{0,39}$
+    DevicesProfile:
+      type: object
+      description: A configuration profile of the Organization.
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - description
+      - platform
+      - state
+      - latest_version
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the profile; it never changes.
+        name:
+          type: string
+          description: The name.
+        description:
+          type: string
+          description: What the profile is for.
+        platform:
+          type: string
+          description: The platform it is for, or any.
+        state:
+          type: string
+          description: live or retired.
+          enum:
+          - live
+          - retired
+        latest_version:
+          type: integer
+          description: The number of the newest version; zero before the first.
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+          description: When the profile was made.
+        updated_at:
+          type: string
+          format: date-time
+          description: When it last changed.
+        retired_at:
+          type: string
+          format: date-time
+          description: When it was retired; left out while it is live.
+    DevicesNewProfileVersion:
+      type: object
+      description: What a version of a profile is made with.
+      additionalProperties: false
+      required:
+      - content
+      properties:
+        content:
+          type: string
+          description: A JSON object of settings, required apps and update rules, as text, of at most 65536 bytes. It holds no secret.
+          minLength: 2
+          maxLength: 65536
+        origin:
+          type: string
+          description: platform for a version written here, repository for one read from a repository. platform when left out.
+          enum:
+          - platform
+          - repository
+        origin_ref:
+          type: string
+          description: Where in the repository the version was read, such as a commit and a path; required for the repository origin and refused for the platform's.
+          minLength: 1
+          maxLength: 200
+        note:
+          type: string
+          description: Why the version was made.
+          maxLength: 500
+    DevicesProfileVersion:
+      type: object
+      description: One immutable version of a profile.
+      additionalProperties: false
+      required:
+      - id
+      - profile
+      - number
+      - content
+      - checksum
+      - origin
+      - note
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the version.
+        profile:
+          type: string
+          format: uuid
+          description: The id of the profile.
+        number:
+          type: integer
+          description: The number of the version, from 1.
+          minimum: 1
+        content:
+          type: string
+          description: 'The content as text: the JSON object with its keys in order and no space.'
+        checksum:
+          type: string
+          description: The SHA-256 of the content, in hexadecimal, to bind a review or an approval to.
+        origin:
+          type: string
+          description: platform or repository.
+          enum:
+          - platform
+          - repository
+        origin_ref:
+          type: string
+          description: Where in the repository the version was read.
+        note:
+          type: string
+          description: Why the version was made.
+        retired_at:
+          type: string
+          format: date-time
+          description: When the version stopped being assignable; left out while it is.
+        created_at:
+          type: string
+          format: date-time
+          description: When the version was made.
+    DevicesNewTarget:
+      type: object
+      description: What a target is made with.
+      additionalProperties: false
+      required:
+      - name
+      - expression
+      properties:
+        name:
+          type: string
+          description: The name, unique among the live targets in any case.
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          description: What the target is for.
+          maxLength: 500
+        expression:
+          type: string
+          description: The rule over facts, as written; it is not checked or evaluated yet.
+          minLength: 1
+          maxLength: 1000
+    DevicesTargetChange:
+      type: object
+      description: The changes to make; a field left out is not changed.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: The new name.
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          description: The new description.
+          maxLength: 500
+        expression:
+          type: string
+          description: The new rule.
+          minLength: 1
+          maxLength: 1000
+    DevicesTarget:
+      type: object
+      description: A target of the Organization.
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - description
+      - expression
+      - state
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the target; it never changes.
+        name:
+          type: string
+          description: The name.
+        description:
+          type: string
+          description: What the target is for.
+        expression:
+          type: string
+          description: The rule over facts, as written.
+        state:
+          type: string
+          description: live or retired.
+          enum:
+          - live
+          - retired
+        created_at:
+          type: string
+          format: date-time
+          description: When the target was made.
+        updated_at:
+          type: string
+          format: date-time
+          description: When it last changed.
+        retired_at:
+          type: string
+          format: date-time
+          description: When it was retired; left out while it is live.
+    DevicesNewAssignment:
+      type: object
+      description: What an assignment is made with.
+      additionalProperties: false
+      required:
+      - target
+      - profile
+      - profile_version
+      properties:
+        target:
+          type: string
+          format: uuid
+          description: The id of the target.
+        profile:
+          type: string
+          format: uuid
+          description: The id of the profile.
+        profile_version:
+          type: integer
+          description: The number of the version of the profile.
+          minimum: 1
+          maximum: 1000000000
+    DevicesAssignmentChange:
+      type: object
+      description: The change to make.
+      additionalProperties: false
+      required:
+      - profile_version
+      properties:
+        profile_version:
+          type: integer
+          description: The number of the version of the profile to give the assignment.
+          minimum: 1
+          maximum: 1000000000
+    DevicesAssignment:
+      type: object
+      description: A version of a profile assigned to a target.
+      additionalProperties: false
+      required:
+      - id
+      - target
+      - profile
+      - profile_version
+      - profile_version_id
+      - state
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the assignment.
+        target:
+          type: string
+          format: uuid
+          description: The id of the target.
+        profile:
+          type: string
+          format: uuid
+          description: The id of the profile.
+        profile_version:
+          type: integer
+          description: The number of the version of the profile the target is to have.
+          minimum: 1
+        profile_version_id:
+          type: string
+          format: uuid
+          description: The id of that version.
+        state:
+          type: string
+          description: live or ended.
+          enum:
+          - live
+          - retired
+        created_at:
+          type: string
+          format: date-time
+          description: When the assignment was made.
+        updated_at:
+          type: string
+          format: date-time
+          description: When it last changed.
+        retired_at:
+          type: string
+          format: date-time
+          description: When it was ended; left out while it is live.
+    DevicesDevicePage:
+      type: object
+      description: A page of devices.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          items:
+            $ref: '#/components/schemas/DevicesDevice'
+        next_cursor:
+          type: string
+          description: The cursor of the next page; left out on the last page.
+          maxLength: 1024
+    DevicesHistoryPage:
+      type: object
+      description: A page of historyrows.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          items:
+            $ref: '#/components/schemas/DevicesHistoryRow'
+        next_cursor:
+          type: string
+          description: The cursor of the next page; left out on the last page.
+          maxLength: 1024
+    DevicesFactPage:
+      type: object
+      description: A page of facts.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          items:
+            $ref: '#/components/schemas/DevicesFact'
+        next_cursor:
+          type: string
+          description: The cursor of the next page; left out on the last page.
+          maxLength: 1024
+    DevicesProfilePage:
+      type: object
+      description: A page of profiles.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          items:
+            $ref: '#/components/schemas/DevicesProfile'
+        next_cursor:
+          type: string
+          description: The cursor of the next page; left out on the last page.
+          maxLength: 1024
+    DevicesProfileVersionPage:
+      type: object
+      description: A page of profileversions.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          items:
+            $ref: '#/components/schemas/DevicesProfileVersion'
+        next_cursor:
+          type: string
+          description: The cursor of the next page; left out on the last page.
+          maxLength: 1024
+    DevicesTargetPage:
+      type: object
+      description: A page of targets.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          items:
+            $ref: '#/components/schemas/DevicesTarget'
+        next_cursor:
+          type: string
+          description: The cursor of the next page; left out on the last page.
+          maxLength: 1024
+    DevicesAssignmentPage:
+      type: object
+      description: A page of assignments.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          items:
+            $ref: '#/components/schemas/DevicesAssignment'
+        next_cursor:
+          type: string
+          description: The cursor of the next page; left out on the last page.
+          maxLength: 1024
