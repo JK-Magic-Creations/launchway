@@ -136,6 +136,7 @@ Each limit has a default (`DefaultLimits`) and a highest value (`MaxLimits`) in 
 | Longest timeout of an HTTP client | 5 min | `kernel/httpclient/httpclient.go`, `MaxTimeout` | `main` |
 | Redirects an HTTP client may follow, and the default | at most 10, default 5 | `httpclient.go`, `MaxRedirects`, `defaultRedirects` | `main` |
 | Longest time a process may run | 10 min | `kernel/proc/proc.go`, `MaxTimeout` | `main` |
+| Longest maximum a caller may allow a streamed process, and its default grace and kept standard error | 24 hours, 5 seconds, 64 KiB | `kernel/proc/stream.go`, `StreamCeiling`, `defaultGrace`, `defaultStderrKeep` | `main` |
 
 ### Gates and the test database
 

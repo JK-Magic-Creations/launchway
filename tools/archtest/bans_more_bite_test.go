@@ -11,7 +11,7 @@ import (
 const (
 	clockHome = "package clock\n\ntype Clock interface{}\n\nfunc Real() Clock { return nil }\n"
 	spawnHome = "package spawn\n\ntype Task struct{}\n\nfunc Go() *Task { return &Task{} }\n"
-	procHome  = "package proc\n\ntype Script string\n\nfunc RunLong() {}\n"
+	procHome  = "package proc\n\ntype Script string\n\nfunc RunLong() {}\n\nfunc Stream() {}\n"
 )
 
 func files(kv ...string) map[string]string {
@@ -43,6 +43,11 @@ var crossFixtures = []treeFixture{
 	{"a long process in a module's test", files("kernel/proc/p.go", procHome, "modules/m/a_test.go", imp(fx+"/kernel/proc")+"func f() { proc.RunLong() }\n"), "[process-long]"},
 	{"a long process as a value in a judge package that is not the sandbox", files("kernel/proc/p.go", procHome, "tools/judge/gate/a.go", imp(fx+"/kernel/proc")+"func f() any { return proc.RunLong }\n"), "[process-long]"},
 	{"a long process in the judge's sandbox", files("kernel/proc/p.go", procHome, "tools/judge/sandbox/a.go", imp(fx+"/kernel/proc")+"func f() { proc.RunLong() }\n"), ""},
+	{"a streamed process in the kernel", files("kernel/proc/p.go", procHome, "kernel/a/a.go", imp(fx+"/kernel/proc")+"func f() { proc.Stream() }\n"), "[process-stream]"},
+	{"a streamed process in a module's test", files("kernel/proc/p.go", procHome, "modules/m/a_test.go", imp(fx+"/kernel/proc")+"func f() { proc.Stream() }\n"), "[process-stream]"},
+	{"a streamed process as a value in a tool", files("kernel/proc/p.go", procHome, "tools/t/a.go", imp(fx+"/kernel/proc")+"func f() any { return proc.Stream }\n"), "[process-stream]"},
+	{"a streamed process in a command's main", files("kernel/proc/p.go", procHome, "cmd/x/main.go", "package main\n\nimport \""+fx+"/kernel/proc\"\n\nfunc main() { proc.Stream() }\n"), ""},
+	{"a streamed process in its home", files("kernel/proc/p.go", procHome+"\nfunc g() { Stream() }\n"), ""},
 	{"a long process in its home", files("kernel/proc/p.go", procHome+"\nfunc g() { RunLong() }\n"), ""},
 	{"a script converted in its home", files("kernel/proc/p.go", procHome+"\nfunc f(s string) Script { return Script(s) }\n"), ""},
 	{"a package variable assigned in another package", files("kernel/a/a.go", imp("errors")+"var ErrX = errors.New(\"x\")\n",

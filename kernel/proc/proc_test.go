@@ -172,8 +172,11 @@ func TestRunReportsAMissingProgram(t *testing.T) {
 func TestSurfaceIsPinned(t *testing.T) {
 	testlib.PinSurface(t, ".", []string{
 		"Command", "Command.Args", "Command.Cgroup", "Command.Dir", "Command.Env", "Command.Files", "Command.Program", "Command.Timeout",
-		"ErrCgroup", "ErrFiles", "ErrNoEnv", "ErrNoGroup", "ErrNoProgram", "ErrNoTimeout", "ErrOutputHeld", "ErrOutputLimit", "ErrShell", "ErrShellFile", "ErrShellInput", "LongMaxOutput", "LongMaxTimeout", "MaxTimeout",
+		"ErrCgroup", "ErrFiles", "ErrNoEnv", "ErrNoGroup", "ErrNoProgram", "ErrNoStreamTimeout", "ErrNoTimeout", "ErrNotAbsolute", "ErrOutputHeld", "ErrOutputLimit", "ErrShell", "ErrShellFile", "ErrShellInput", "ErrStdinFailed", "ErrStdoutFailed", "ErrStreamHeld", "ErrTimeoutAboveMax", "LongMaxOutput", "LongMaxTimeout", "MaxTimeout",
 		"Result", "Result.ExitCode", "Result.Stderr", "Result.Stdout", "Run", "RunLong", "Script",
 		"Shell", "ShellCommand", "ShellCommand.Dir", "ShellCommand.Env", "ShellCommand.File", "ShellCommand.Script", "ShellCommand.Timeout",
+		"Stream", "StreamCeiling", "StreamCommand", "StreamCommand.Args", "StreamCommand.Dir", "StreamCommand.Env", "StreamCommand.Grace", "StreamCommand.MaxTimeout",
+		"StreamCommand.Program", "StreamCommand.StderrKeep", "StreamCommand.Stdin", "StreamCommand.Stdout", "StreamCommand.Timeout",
+		"StreamResult", "StreamResult.ExitCode", "StreamResult.Stderr", "StreamResult.StderrDropped", "StreamResult.StdinBytes", "StreamResult.StdoutBytes",
 	})
 }

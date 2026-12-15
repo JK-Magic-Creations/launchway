@@ -14,4 +14,6 @@ func groupAttr() (*groupAttrs, error) { return nil, ErrNoGroup }
 
 func (*groupAttrs) kill(int) error { return nil }
 
+func (*groupAttrs) term(int) error { return nil }
+
 func (*groupAttrs) inCgroup(string) (io.Closer, error) { return nil, ErrNoGroup }

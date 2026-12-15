@@ -48,6 +48,7 @@ Each row of `bans` in `quality/rules.json`. The arch gate reads the file and ref
 | `process` | `import` | code | `os/exec` | `kernel/proc`, `internal/testlib` | starting a process needs one reviewed place for arguments, environment, limits and cancellation | proc.Run in kernel/proc |
 | `process-start` | `ref` | all | `os.StartProcess`, `syscall.ForkExec`, `syscall.Exec`, `syscall.StartProcess` | none | a process started below os/exec skips every limit the runner sets | proc.Run in kernel/proc |
 | `process-long` | `ref` | all | `//kernel/proc.RunLong` | `kernel/proc`, `tools/judge/sandbox` | a process allowed to run for hours outlasts every limit a request or a job has; only the gates the judge runs need one | proc.Run, whose timeout is at most proc.MaxTimeout; longer work is a job |
+| `process-stream` | `ref` | all | `//kernel/proc.Stream` | `kernel/proc` | a process whose input and output are streamed can run for hours and move gigabytes, so it outlasts every limit a request or a job has and holds a connection's worth of memory and time; only a command's own wiring, which says how long and how much, may start one, and the code that serves requests takes the runner it is handed | proc.Run for a command that buffers its output and ends in 10 minutes; a runner made in a command's main and passed down for a streamed one |
 | `http-default` | `ref` | all | `net/http.DefaultClient`, `net/http.DefaultTransport`, `net/http.Get`, `net/http.Head`, `net/http.Post`, `net/http.PostForm` | `kernel/httpclient` | the default client has no timeout and no egress rules | the client from kernel/`httpclient` |
 | `http-client` | `httpclient` | all | `net/http.Client` | `kernel/httpclient` | a hand-made client forgets timeouts, redirect limits and egress rules; its Timeout, Transport, CheckRedirect and Jar are the home's to set | the *http.Client that kernel/`httpclient` hands out (Client.HTTPClient); a *http.Client may appear in a signature |
 | `environment` | `ref` | code | `os.Getenv`, `os.LookupEnv`, `os.Environ`, `os.ExpandEnv`, `os.Setenv`, `os.Unsetenv`, `syscall.Getenv`, `syscall.Environ`, `os.Clearenv`, `syscall.Setenv`, `syscall.Unsetenv`, `syscall.Clearenv` | `internal/testlib` | configuration read from or written to the environment cannot be listed, typed or audited | a typed configuration value handed in by the server's wiring; there is no configuration package yet |
@@ -121,7 +122,7 @@ Each row of `bans` in `quality/rules.json`. The arch gate reads the file and ref
 
 | Flag | Meaning | Rules that carry it |
 |---|---|---|
-| `main_ok` | The rule does not apply to a non-test file in a package named `main`. | `root-context`, `clock-real`, `process-exit`, `test-flags` |
+| `main_ok` | The rule does not apply to a non-test file in a package named `main`. | `root-context`, `clock-real`, `process-stream`, `process-exit`, `test-flags` |
 | `generated_ok` | The rule does not apply to the exact output paths that `sqlc.yaml` lists. | `sql-text`, `database-driver`, `driver-paths`, `statement-call` |
 | `paths` | The import paths that an `importonly` rule permits in its home and in generated files. | `driver-paths` |
 | `home` | The packages where a rule does not apply. A home is one package. | every rule that lists one |
