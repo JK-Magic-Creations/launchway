@@ -94,6 +94,12 @@ func TestTheBackstopReadsARealDatabaseAndRefusesAShortMarker(t *testing.T) {
 	}
 }
 
+// Guard scans the database when the test and its sub-tests end, and finds nothing wrong in a database of this build that no test
+// has written to.
+func TestGuardScansTheDatabaseWhenTheTestEnds(t *testing.T) {
+	Guard(t, DatabaseURL(t))
+}
+
 // With no marker the scan counts, in the database, the rows whose shape is wrong: of four rows it finds the one whose sealed bytes are
 // too short and the one whose first byte is not the version (two rows of the sealed column), and the one whose wrapped bytes are
 // empty, and not the right one.
