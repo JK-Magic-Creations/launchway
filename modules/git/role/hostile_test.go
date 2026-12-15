@@ -3,6 +3,7 @@ package role
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -213,8 +214,14 @@ func (h *harness) gitWrapper(t *testing.T, c gitCommand, path string) string {
 	t.Helper()
 	p := h.storage.git.process(c, nil, nil, nil)
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	// The shell that runs the wrapper has the client's pinned PATH, which is Git's own directory (the server's environment);
+	// env need not be in it, so it is named by the path it has on this host.
+	env, err := exec.LookPath("env")
+	if err != nil {
+		t.Fatalf("a push under the pinned settings needs env: %v", err)
+	}
 	var b strings.Builder
-	b.WriteString("#!/bin/sh\nexec env -i")
+	b.WriteString("#!/bin/sh\nexec " + quote(env) + " -i")
 	for _, kv := range p.Env {
 		b.WriteString(" " + quote(kv))
 	}
