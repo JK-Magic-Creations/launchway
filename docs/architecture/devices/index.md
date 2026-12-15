@@ -44,7 +44,7 @@ The two promise different things, and the product says which applies on every pa
 |---|---|---|---|---|
 | DEV-1 | An action is irreversible when the driver's capability table says so, never when the caller says so. An irreversible action needs a Clearance by a person other than the requester, also in a one-person Organization. | The flag comes from the driver; the Clearance rule is evaluated by the core. | Request an erase and approve it as the same person: refused. | Planned |
 | DEV-2 | An irreversible action is held for the hold time before it is sent, and can be canceled until its dispatch is authorized, which is one transaction that also checks the Clearance and the caps; a cancel that commits after it is refused. The device's holder and the Organization's owners are told at once. | Command states `cleared`, `held`, `dispatching`, `sent`; a due time on the row; the dispatch authorization of [ROLE-10](../server-roles.md#invariants). | Cancel during the hold: nothing is sent to the device. | Planned |
-| DEV-3 | An Organization sends at most the cap of irreversible actions per hour and per day. Above the cap a new Clearance is needed. There is no emergency path to erase more than one device. | Counters per Organization in the command transaction. | Request erases above the hourly cap: the next one waits for a new Clearance. | Planned |
+| DEV-3 | An Organization sends at most the cap of irreversible actions per hour and per day. Above the cap a new Clearance is needed. There is no emergency path to erase more than one device. | Counters per Organization in the transaction of the dispatch authorization ([ROLE-10](../server-roles.md#invariants)), which counts each authorization against the hourly and daily caps. | Request erases above the hourly cap: the next one waits for a new Clearance. | Planned |
 | DEV-4 | A device that has not reported within its window is `unknown`, and `unknown` is never counted as compliant. | Three-valued compliance results; the report counts every enrolled device. | Stop a device from reporting: it moves to unknown, never to compliant. | Planned |
 | DEV-5 | Every fact about a device carries its source and the time it was seen; every view and export shows "as of". | Facts stored as value, source and time. | A fact without a time cannot be written. | Planned |
 | DEV-6 | A device has several identifiers, unique per Organization per scheme, so a device that enrolls again, or is seen by the agent and by a protocol, is one asset. | Unique index on Organization, scheme and value. | Enroll the same serial number twice: one asset. | Planned |
@@ -175,7 +175,7 @@ A compliance rule is a CEL condition over facts (disk encrypted, screen lock at 
 | Operating system update | No | Rings and deadlines; Clearance by rule. |
 | Erase, remove management | No | DEV-1, DEV-2, DEV-3: a second person, a hold, a cap. |
 
-A lost-device action starts with lock and a message with a contact; erase follows only through its rules. A command has an expiry and a state: `requested`, `cleared`, `held`, `dispatching`, `sent`, `acknowledged`, then `done`, `failed`, `expired` or `canceled`.
+A lost-device action starts with lock and a message with a contact; erase follows only through its rules. A command has an expiry and a state: `requested`, `cleared`, `held`, `dispatching`, `sent`, `acknowledged`, then `done`, `failed`, `expired`, `canceled` or `uncertain`. A command is `uncertain` when it was dispatched and its outcome cannot be known, as after a sender stops; a person resolves it with a new request and a new Clearance, and nothing sends it again by itself.
 
 ### Rollback per kind of change
 
@@ -279,17 +279,19 @@ flowchart LR
 
 *Figure: only D0 needs nothing from the role foundation, everything after D1 needs a joined device server, and D5 needs one working driver and command authorization, not profiles.*
 
-| Slice | Builds | Waits on | Earliest start |
-|---|---|---|---|
-| D0 | The module's records in the control plane | The module runtime | The day the module runtime merges |
-| D1 | The device server role skeleton | D0; role slices R1 to R3 (signed role calls and the item queue, reports and the outbox, the role host), which include their own prerequisites | When R3 is done |
-| D2 | Desktop enrollment through the device agent | D1; Station identity | When D1 is done |
-| D3 | Mobile enrollment and check-in through the vendor protocols, with push | D1; the vendors' registrations | When D1 is done; the registrations start as soon as eligibility is known |
-| D4a | Basic profiles and compliance | D2 or D3; scoped permissions | After the first of D2 and D3 |
-| D4b | Blob-backed app distribution, packages, rings and windows | D4a; blob storage; the delivery module | After D4a and those pieces |
-| D5 | Actions with a second person, a hold and caps | D2 or D3 (one working driver); command authorization (role slice R5 and the Clearance); the customer's key service | After one driver and R5 |
-| D6 | Devices in the graph and evidence export | D4a; the software graph; blob storage | After D4a |
-| D7 | Setup profiles for a small office | D4a and D6 | After D4a and D6 |
+| Slice | Builds | Waits on | Implementation can start | Real customer devices can enroll |
+|---|---|---|---|---|
+| D0 | The module's records in the control plane | The module runtime | The day the module runtime merges | No device is reachable |
+| D1 | The device server skeleton | D0; role slices R1 to R3 | When R3 is done | No device is reachable |
+| D2 | Desktop enrollment through the device agent | D1; Station identity | When D1 is done | After role slice R4 (production gating) |
+| D3 | Mobile enrollment and check-in through the vendor protocols, with push | D1; the vendors' registrations | When D1 is done; the registrations start as soon as eligibility is known | After R4 and the registrations |
+| D4a | Basic profiles and compliance | D2 or D3; scoped permissions | After the first of D2 and D3 | With the device slice it rides on |
+| D4b | Blob-backed app distribution, packages, rings and windows | D4a; blob storage; the delivery module | After D4a and those pieces | With D4a |
+| D5 | Actions with a second person, a hold and caps | D2 or D3 (one working driver); command authorization (role slice R5 and the Clearance); the customer's key service | After one driver and R5 | After R5, and the open single-send contract is settled |
+| D6 | Devices in the graph and evidence export | D4a; the software graph; blob storage | After D4a | With D4a |
+| D7 | Setup profiles for a small office | D4a and D6 | After D4a and D6 | With D6 |
+
+Implementation and real use are separate. The device slices after D1 can be built and tested against simulated devices as soon as D1 is done. A real customer's device is enrolled only after R4, because a role server must be able to erase an Organization's data before it holds any, and the contract for that is [open](../server-roles.md#open-before-r2-r4-and-r5).
 
 **D0 starts first.** It needs no Station identity, no role foundation, no blob storage and no graph, and it can start the day the module runtime merges. **D1 does not start on that merge alone:** it needs the role slices R1 to R3, which include the API contract accepting a role credential, a role permission, a role actor in the ledger and the trail, and a claim that holds no transaction while it waits; merging the module runtime and Station identity is not enough. D0's operations are written as those of the Git record are, on pieces already merged: the wall, the unit of work and the ledger. Parts of D0 that import only the expression language, which exists, such as the state machines and the compliance rule evaluation, can be written inside the module's package as soon as it exists; nothing registers until the runtime lands.
 
@@ -303,11 +305,11 @@ flowchart LR
 
 ### D1: the device server role skeleton
 
-**Builds.** The device server as the first real role: declared in the module's manifest, it joins by a join code, is confirmed, reports a self-check, claims one item and finishes it once, reports one synthetic fact through a module operation, and has an empty secret scope and its own store login. It runs in one process with no setup and as its own process. It speaks no device protocol yet.
+**Builds.** The device server skeleton, which is the integration deliverable of role slice R3: one synthetic device role that exercises the real signed call, the item queue, the unit of work and the outbox. Declared in the module's manifest, it joins by a join code, is confirmed, reports a self-check, claims one item and finishes it once, reports one synthetic fact through a module operation, and has an empty secret scope and its own store login. It runs in one process with no setup and as its own process. It speaks no device protocol yet and holds no real customer's device.
 
 **Depends on.** D0, for the operations it calls. Role slices R1 to R3, which wait on Station identity and the module runtime.
 
-**Done proves.** ROLE-1 to ROLE-9, ROLE-12 to ROLE-15 and ROLE-17 for a real role, and DEV-14: the control plane holds no secret of the device role, a credential of another role is refused on a device route, a report whose reply was lost and which is retried a day later through another replica has one effect, and a cut link loses nothing. The same suite passes in one process and across two.
+**Done proves.** ROLE-1 to ROLE-9, ROLE-12 to ROLE-15 and ROLE-17 for the first role, and DEV-14: the control plane holds no secret of the device role, a credential of another role is refused on a device route, a report whose reply was lost and which is retried a day later through another replica has one effect, and a cut link loses nothing. The same suite passes in one process and across two.
 
 ### D2: desktop enrollment through the device agent
 
@@ -343,11 +345,11 @@ flowchart LR
 
 ### D5: actions with a second person, a hold and caps
 
-**Builds.** The command states `requested`, `cleared`, `held`, `dispatching`, `sent`, `acknowledged` and their end states; the driver's irreversible flags and capability to deduplicate (DEV-1, [ROLE-10](../server-roles.md#invariants)); the hold and its cancel (DEV-2); the caps per hour and per day (DEV-3); the rule that making an administrator needs a second person (DEV-11); the instruction-signing key held on the customer's side, used only after a Clearance (DEV-8).
+**Builds.** The command states `requested`, `cleared`, `held`, `dispatching`, `sent`, `acknowledged` and their end states, `uncertain` included; the driver's irreversible flags and capability to deduplicate (DEV-1, [ROLE-10](../server-roles.md#invariants)); the hold and its cancel (DEV-2); the caps per hour and per day (DEV-3); the rule that making an administrator needs a second person (DEV-11); the instruction-signing key held on the customer's side, used only after a Clearance (DEV-8).
 
 **Depends on.** One working driver (D2 or D3). Command authorization: the dispatch authorization of role slice R5 and the Clearance, the second-person approval of the platform, which is a kernel piece not on the list above. The customer's key service. It does not wait for profiles.
 
-**Done proves.** An erase requested and approved by the same person is refused. A cancel before the dispatch is authorized sends nothing, and a cancel after it is refused, including with the link cut around the dispatch. A crash around a dispatch ends in a repeat with the same id or an `uncertain` command, never a second erase. Erases above the cap wait for a new Clearance. Every path to an erase (page, API, command line, automated agent) is tried and every one is held to these rules.
+**Done proves.** An erase requested and approved by the same person is refused. A cancel before the dispatch is authorized sends nothing, and a cancel after it is refused, including with the link cut around the dispatch. A crash around a dispatch ends in an `uncertain` command, never a second erase, until the single-send contract of the role foundation is settled. Erases above the cap wait for a new Clearance. Every path to an erase (page, API, command line, automated agent) is tried and every one is held to these rules.
 
 ### D6: devices in the graph and evidence export
 

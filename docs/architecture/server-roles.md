@@ -44,17 +44,17 @@ Every invariant is planned. The slice column names the slice of the [build order
 | ROLE-5 | Roles never share credentials. Each role has its own key, enrollment, secret scope, store login and settings, and the credential of one role is refused on another's routes. The control plane's code has no handle to a role's secret scope. This separates credentials, not trust: roles in one process share memory, the process's privileges and its executed code, and an installation that must contain the compromise of one part runs that part in its own process. | One `Role` value per role made by the host; separate key encryption keys per role; a login and schema per role; the build refuses an import of a role's secret scope from the control plane. | In one process, ask the control plane's code for the device role's secret scope: refused. Present the Git role's assertion on a device route: refused. | R3 |
 | ROLE-6 | Every message of the role protocol has a schema that lists each field with its type, its [data class](classification/index.md) and a maximum size, and refuses an undeclared field. No field has a secret or content class, and none is unbounded text or bytes. A schema cannot recognize secret bytes in a permitted field; the bound and the review of each field are the protection. | The contract's schemas for the credential kind `role`; a check that fails the build on an unbounded or unclassified field. | Add an unbounded field to a role message: the build fails. Send an undeclared field: refused. | R2 |
 | ROLE-7 | Every effect of a role call on the control plane, except a claim, a renewal and the time a replica was last seen, is made by an operation a module declared, in the module's unit of work, with its ledger entry in the same transaction naming the role server and replica as the actor. A role writes no table. The three exceptions are bookkeeping, declared as the Station queue declares them. | The [unit of work](modules/index.md); operations declared with the credential kind `role`; a `role` actor in the ledger and the trail. | A role call whose operation writes without an entry: rolled back. A claim and a renewal write no entry; every other write to an item does. | R1 |
-| ROLE-8 | A write from a role is applied once, however often it is sent and through whichever control plane server and replica, and independently of the API's 24-hour key memory. A finish, renewal or release is deduplicated by its fence. A report is a run of numbered events of one Organization from one server; the control plane applies event `n` only after `n - 1` and keeps the last applied number with the effect, so a repeat is acknowledged without effect, however old. A role writes an event to its outbox in the same local transaction as the change it reports. | Per-Organization counters with no gaps in the role's store; `kernel.role_streams` updated in the unit of the report. | Lose the reply to a report, retry it 25 hours later through another replica: one effect. Roll back a local change: its event number is not used. | R2 |
+| ROLE-8 | A write from a role is applied once, however often it is sent and through whichever control plane server and replica, and independently of the API's 24-hour key memory. A finish, renewal or release is deduplicated by its fence. A report is a run of numbered events of one Organization from one server; the control plane applies event `n` only after `n - 1` and keeps the last applied number with the effect, so a repeat is acknowledged without effect, however old. A role writes an event to its outbox in the same local transaction as the change it reports. The retry contract of every other operation is planned; contract open, see [Open before R2, R4 and R5](#open-before-r2-r4-and-r5). | Per-Organization counters with no gaps in the role's store; `kernel.role_streams` updated in the unit of the report. | Lose the reply to a report, retry it 25 hours later through another replica: one effect. Roll back a local change: its event number is not used. | R2 |
 | ROLE-9 | An item is claimed by one replica at a time under a lease and a fence. After the lease ends another replica may claim it under a larger fence, and every renewal, finish and hand-back of the old holder is refused. A finish takes effect once. The revocation of a replica releases its items in the revocation's transaction. | The claim statement of the Station item queue, with the role server in the place of the pool and the claim made inside one Organization at a time. | Pause a replica past its lease, let another finish, then let the first finish: refused. | R1 |
-| ROLE-10 | A command that cannot be undone is sent only after a dispatch authorization: one control plane transaction that locks the command and checks the current fence, that it is not canceled, that its hold time has passed, that its Clearance holds and that the caps allow it, and then marks it `dispatching` under its stable dispatch id. Cancellation closes when that transaction commits. A renewal authorizes nothing. After an authorization, the replica that crashes, or another that takes the item, repeats the same dispatch id: a driver that can deduplicate by id sends again safely, and one that cannot finishes the command as `uncertain`, never sent again by itself. | `authorizeRoleDispatch`; a dispatch log in the role's store written before each step; the driver's capability table. | Cut the link or crash a replica before, during and after each step of a dispatch: nothing is sent unauthorized, a canceled command is never sent, and none is sent twice. | R5 |
+| ROLE-10 | A command that cannot be undone is sent only after a dispatch authorization: one control plane transaction that locks the command and checks the current fence, that it is not canceled, that its hold time has passed, that its Clearance holds and that the caps allow it (counting the authorization against them), and then marks it `dispatching` under its stable dispatch id. Cancellation closes when that transaction commits. A renewal authorizes nothing. What happens when a sender stops after an authorization is planned; contract open, see [Open before R2, R4 and R5](#open-before-r2-r4-and-r5): until it is settled, such a command ends `uncertain` and nothing sends it again by itself. | `authorizeRoleDispatch`; a dispatch log in the role's store written before each step; the driver's capability table. | Race a cancel against the authorization: exactly one wins. Cut the link before, during and after the authorization: nothing is sent unauthorized and a canceled command is never sent. | R5 |
 | ROLE-11 | A caller of a role server is served under a grant bound to the role server, the Organization, the action, the resource and the caller's credential, valid for `GrantLife`. A grant is checked with the control plane's grant key, which rolls over only by a key signed by one the role already trusts. An invalidation reaches every replica and, delivered or not, no grant is served after its expiry. | Grants verified against pinned keys; a revocation epoch carried by every response and delivered to every replica. | Present a grant for another server, another Organization or another resource: refused. Revoke with two replicas and a disconnected role: the grant ends by its expiry at the latest. | R5 |
 | ROLE-12 | A report is never lost to a broken link. The role server writes it to a durable outbox before it answers its own client, and replays the outbox in order. A full outbox stops the work that needs a report, with the reason in words; it drops nothing. | The outbox in the role's store; a size and age bound that refuses new work. | Cut the link, report a thousand facts, restore it: all arrive once, in order. | R2 |
-| ROLE-13 | A role server and the control plane use one agreed pair of versions: the core protocol and the role's protocol, each with a major and a minor number. Messages are validated strictly against the agreed version. An item is offered only to a replica that advertised its topic and version. A role outside the range is refused with the range in words. | `getRoleSelf` returns the supported pairs; the claim carries the replica's topics. | Mix replicas that support different topics: each claims only its own; no item cycles between them. Start a role outside the range: refused with the range, and it recovers when upgraded. | R2 |
-| ROLE-14 | Placement and readiness are checked on every call and record: an object is refused on a role server that is not `ready`, or that is not its holder, with the reason in words. A suspended Organization's placement refuses writes. Replica and server state allow only the operations of the [state table](#enrollment). | `kernel.role_placements` and the state of the server record, read in the unit of the call. | Place a repository on a pending server: refused, naming the state. | R1 |
+| ROLE-13 | A role server and the control plane use one agreed pair of versions: the core protocol and the role's protocol, each with a major and a minor number. Messages are validated strictly against the agreed version. An item is offered only to a replica that advertised its topic and version. A replica outside the range is refused with the range in words, and an item no replica advertised is a diagnostic of the server, not a state that stops the server. | `getRoleSelf` returns the supported pairs; the claim carries the replica's topics. | Mix replicas that support different topics: each claims only its own, no item cycles between them, and the compatible replicas keep claiming. Start a replica outside the range: refused with the range, and it recovers when upgraded. | R2 |
+| ROLE-14 | Placement and readiness are checked on every call and record: an object is refused on a role server that is not `ready`, or that is not its holder, with the reason in words. Readiness, reachability and compatibility are separate facts: readiness comes from enrollment and the self-check, and only it gates what an authenticated replica may do; reachability and compatibility are diagnostics, and a replica that authenticates may report even when its server was last marked `unreachable`. A suspended Organization's placement refuses writes. | `kernel.role_placements` and the readiness of the server record, read in the unit of the call; the [state table](#enrollment). | Place a repository on a pending server: refused, naming the state. Reconnect a replica with a non-empty outbox to a server marked `unreachable`: its reports are accepted. | R1 |
 | ROLE-15 | Inside a role server that serves several Organizations, every path, row and key is per Organization and each request is bound to one Organization when it enters. A function that reads another Organization's data fails the role's wall suite. | The role's `OrgScope` made at entry; a per-Organization key encrypts what the role stores. | The wall suite over every store function of a role server. | R3 |
-| ROLE-16 | When an Organization's deletion begins, every role server that holds its data is recorded as owed an erasure before any placement row is removed, through a path that works after the Organization is `deleting` and authorizes nothing else. A platform-run holder's acknowledgement is required before the sweep continues. A customer-run holder's notice survives the sweep for `EraseOwedLife`. The control plane distinguishes **erase requested** from **erase verified**, and records which holders were verified and which were not. | The erasure participant of the tenancy part; `kernel.role_erasures`; the routes `listRoleErasures` and `ackRoleErasure`. | Delete an Organization with one platform-run holder, one customer-run holder that is offline and one that reconnects after the sweep: see [Verification](#verification). | R4 |
+| ROLE-16 | Planned; contract open, see [Open before R2, R4 and R5](#open-before-r2-r4-and-r5). The direction: when an Organization's deletion begins, every role server that holds its data is recorded as owed an erasure before any placement row is removed, through a path that works after the Organization is `deleting` and authorizes nothing else; the control plane distinguishes **erase requested** from **erase verified**; the sweep waits for a platform-run holder and not for a customer-run one. | The erasure participant of the tenancy part; `kernel.role_erasures`; `listRoleErasures` and `ackRoleErasure`. | Delete an Organization with a populated stream and with holders in each condition of [Verification](#verification). | R4 |
 | ROLE-17 | Single-process mode has no shortcut. A role in the control plane's process reaches the control plane through the same authentication, binding, routes, grants and outbox, over an in-process transport. | The transport is the only thing that differs; the same suite runs both ways. | A role in the same process with a revoked key is refused exactly as a remote one is. | R3 |
-| ROLE-18 | Moving an object from one holder to another is staged: the new holder is prepared and verified, then one transaction switches the holder and raises its generation, and every later write must carry the generation. The old holder's writes are refused from the switch on. | A holder generation in the module's record, checked by the unit of every write. | Interrupt a move before and after the switch: the old holder serves before it, the new one after it, and the old one cannot write after it. | Later |
+| ROLE-18 | Moving an object from one holder to another is staged: the new holder is prepared and verified, then one transaction switches the holder and raises its generation, and every later write must carry the generation. The old holder's writes are refused from the switch on. | A holder generation in the module's record, checked by the unit of every write. The generation is fixed at its first value until moves exist, and a grant then verifies the current generation. | Interrupt a move before and after the switch: the old holder serves before it, the new one after it, and the old one cannot write after it. | Later |
 
 ## Components
 
@@ -156,10 +156,12 @@ Placement is chosen per role and per Organization, so an Organization may use a 
 
 1. `kernel.role_servers` names each role server once for the installation: its role, name, who runs it and its state. A server's state is the one source of its readiness.
 2. `kernel.role_placements`, behind the wall, lists the role servers an Organization may use for a role, with a default for new objects.
-3. A module's record names the holder of each object. For Git, `git.repositories.git_server_id` names a Git server record, and a later migration adds `git.servers.role_server_id`, a nullable column with no foreign key (a module's tables do not reference the kernel's); the kernel checks that the named role server is placed for the Organization and has the role Git, in the unit of the write. The platform's default Git server of an Organization is made with its first repository and names the platform's role server. The `state` column of `git.servers` stays as a display copy; dispatch reads the role server's state through the kernel and the column is dropped by a later migration.
+3. A module's record names the holder of each object. For Git, `git.repositories.git_server_id` names a Git server record, and a later expand migration adds `git.servers.role_server_id`, a nullable column with no foreign key (a module's tables do not reference the kernel's). The kernel checks, in the unit of the write, that the named role server is placed for the Organization and has the role Git.
 4. The check on every call is two reads: the placement for the Organization, and the holder of the exact object. Two Git role servers serving one Organization each reach only their repositories (ROLE-4).
 
-A role server an Organization registers waits `pending` until its first replica is confirmed and has reported a self-check; an object is refused on a server that is not `ready`.
+**Git rollout.** The column is record-only at first. A Git server row whose `role_server_id` is empty is unbound and fails closed on every role route: no grant, ref commit or erasure is served for a repository on it. Unbound rows keep working on the module's own paths exactly as they do now. Platform default servers are bound when the platform's Git role server exists, and a customer-run server is bound when its join code is issued. The path that decides whether a repository may be made on a server (`holder`, which reads `git.servers.state`) switches to the live readiness of the bound role server in the first Git role slice, per row, once the row is bound; an unbound row keeps using the column. When every row is bound, a contract migration makes the column required and drops `state`.
+
+A role server an Organization registers waits `pending` until a replica is confirmed and has reported a self-check; an object is refused on a server that is not `ready`.
 
 ### Identity of a role server
 
@@ -211,7 +213,7 @@ sequenceDiagram
 
 *Figure: a replica serves only after a proof of its key, a person's confirmation of its fingerprint and its own report that it can serve.*
 
-What each state allows. Everything not listed is refused with the state in words.
+What each state allows. Everything not listed is refused with the state in words. Readiness gates the operations; reachability and compatibility do not, and are diagnostics.
 
 | Operation | `pending` replica | `active`, server not `ready` | `active`, server `ready` | Key expired, within `RotateGrace` | Revoked |
 |---|---|---|---|---|---|
@@ -221,7 +223,12 @@ What each state allows. Everything not listed is refused with the state in words
 | `listRoleErasures`, `ackRoleErasure` | No | Yes | Yes | No | No |
 | `rotateRoleKey` | No | Yes | Yes | Yes | No |
 
-A server that is `incompatible` or `unreachable` is treated as not `ready` for the third row.
+| Separate fact | What it is | What it changes |
+|---|---|---|
+| Readiness: `pending`, `ready`, `revoked` | Set by enrollment and the self-check | The columns above |
+| Reachability: `reachable`, `unreachable` | Derived from the time of the last signed request | Shown on the server's page and checked when a new object is placed; never refuses an authenticated replica, so a replica that reconnects with a full outbox replays it |
+| Compatibility of a replica | Its versions against the supported pairs | A replica outside the range may only call `getRoleSelf` and `rotateRoleKey`; its server stays `ready` and other replicas keep working |
+| Unsupported topics | Items no replica advertised | A count on the server's page; no state change |
 
 ### Requests, rotation and revocation
 
@@ -295,15 +302,17 @@ sequenceDiagram
 
 A role never writes a control plane table. It reports through `reportRoleEvents`: a run of events of one Organization, numbered from a counter with no gaps that the role keeps in its own store and increments in the same local transaction as the change the event reports, so an acknowledged change and its event commit together or not at all. The outbox is in the role's shared store, so a replica that takes over continues the same numbering.
 
+The first slice has one stream for each Organization and role server. Its cost is serialization: the counter row of the role's store is locked while a local transaction holds an allocation, and the control plane's stream row is locked while a report applies, so one busy Organization's events are numbered and applied one run at a time. Two rules keep that short: the number is allocated as the last statement of the local transaction, and events are sent in batches of many events (`ReportBatch`), applied as one run. Splitting a stream by shard or by device is [Later](#later) and is decided by the benchmark in [Verification](#verification), not by estimate.
+
 The control plane applies the run's first event only if its number is one more than the last applied for that Organization and server (`kernel.role_streams`, updated in the unit of the report); a number at or below it is acknowledged without effect, and a number beyond it is refused as a gap and the server is marked. Each event becomes a module operation with its own ledger entry (ROLE-7). The deduplication state is a number, not a time-limited key, so it covers any retry age. The API's 24-hour memory of an idempotency key still protects one-off calls, and the key is bound by the signature.
 
 ### Versions and compatibility
 
-The pair of versions in use is the core protocol's and the role protocol's, each a major and a minor number. `getRoleSelf` lists the pairs the control plane supports for the role. The replica uses the highest pair both support and names it in each assertion. Messages are validated strictly against that version: an unknown field is refused, and a minor version adds fields only to messages that name it. A replica advertises its topics and their versions in its claim, and an item is offered only to a replica that advertised it. If no replica of a server advertised a topic, its items stay queued, are not offered again and again, and mark the server `behind` with the count. A role outside the range is refused everywhere but `getRoleSelf`, reports itself `incompatible` and recovers when upgraded or downgraded. The control plane is upgraded first. The first version requires the same major; a window of one previous major is [Later](#later).
+The pair of versions in use is the core protocol's and the role protocol's, each a major and a minor number. `getRoleSelf` lists the pairs the control plane supports for the role. The replica uses the highest pair both support and names it in each assertion. Messages are validated strictly against that version: an unknown field is refused, and a minor version adds fields only to messages that name it. A replica advertises its topics and their versions in its claim, and an item is offered only to a replica that advertised it. If no replica of a server advertised a topic, its items stay queued and are not offered again and again; the server's page shows the count, and the server stays `ready` while compatible replicas claim the work they support. A replica outside the range is refused everywhere but `getRoleSelf` and `rotateRoleKey`, reports itself incompatible and recovers when upgraded or downgraded. The control plane is upgraded first. The first version requires the same major; a window of one previous major is [Later](#later).
 
 ### When the link is down
 
-The link is down when a role server cannot complete a signed request. The role keeps what its own data and its own authentication allow, refuses what needs a fresh decision, queues what it must report, and catches up when the link returns. The control plane marks the server `unreachable` after `LinkLost` without a signed request, and its page and readiness say so.
+The link is down when a role server cannot complete a signed request. The role keeps what its own data and its own authentication allow, refuses what needs a fresh decision, queues what it must report, and catches up when the link returns. The control plane marks the server `unreachable` after `LinkLost` without a signed request, and its page says so; this is a diagnostic and does not stop the server's replicas from reporting when they reconnect.
 
 | What | Behavior with the link down |
 |---|---|
@@ -319,35 +328,31 @@ The link is down when a role server cannot complete a signed request. The role k
 When the link returns: the replica fetches the manifest, claims the backlog (items past their expiry are marked `expired`, not run late), replays its outbox in order, and reports the interval of the outage. The control plane records one ledger entry for the outage with its start, its end and the count of events replayed, so an audit sees a gap and not a silence.
 
 ```mermaid
-%% alt: A role server is pending after join, ready when it serves, behind or incompatible when versions differ, unreachable when no signed request arrives within LinkLost, and revoked when its replicas are all revoked.
+%% alt: A role server's readiness is pending after join, ready once a replica is confirmed and has reported a self-check, and revoked when its replicas are revoked; reachability and compatibility are separate diagnostics.
 stateDiagram-v2
   [*] --> pending: server registered
-  pending --> ready: first replica confirmed, self-check reported
-  ready --> unreachable: no signed request within LinkLost
-  unreachable --> ready: a signed request, outbox replayed
-  ready --> behind: topics no replica advertises
-  behind --> ready: role upgraded
-  ready --> incompatible: versions outside the range
-  incompatible --> ready: role upgraded or downgraded
+  pending --> ready: replica confirmed, self-check reported
+  pending --> revoked: every replica revoked
   ready --> revoked: every replica revoked
-  unreachable --> revoked: every replica revoked
 ```
 
-*Figure: a server's state is derived from what the control plane sees of its signed requests, so a silent role is `unreachable` and never counted as healthy.*
+*Figure: readiness is the only state that gates a replica, so a role that was unreachable or behind still replays its reports when it authenticates.*
 
 ### Grants
 
 Later slice (R5), needed before a Git server serves clients. A role server never judges what a person may do; it asks, and caches the answer.
 
 - **Request.** `decideRoleAccess` carries a digest of the credential the client presented (the token's hash, or the key's fingerprint with the client's signed challenge), the action and the resource. The control plane judges it with the caller's permissions, scoped to the Project or repository, and answers with a grant.
-- **Grant.** A signed statement with the audience (the role server), the Organization, the caller, the action, the resource, the holder generation, a key id, an issue and an expiry (`GrantLife`), and a binding to the presenter's credential digest. It is the role's cache entry, not a token the client holds: the client proves itself to the role with its own credential on every request (the token itself, an SSH signature, a device certificate), and the role serves it only if the digest matches the grant's binding.
+- **Grant.** A signed statement with the audience (the role server), the Organization, the caller, the action, the resource, the holder generation (fixed at its first value until moves exist, when the grant verifies the current one), a key id, an issue and an expiry (`GrantLife`), and a binding to the presenter's credential digest. It is the role's cache entry, not a token the client holds: the client proves itself to the role with its own credential on every request (the token itself, an SSH signature, a device certificate), and the role serves it only if the digest matches the grant's binding.
 - **Rejection.** A grant for another server, Organization, resource, action or credential, or past its expiry, is refused.
 - **Grant keys.** The role pins the fingerprint of the control plane's grant key at join. A new key is published in the manifest signed by a key the role already trusts, and both are valid for `GrantKeyOverlap`, which exceeds `GrantLife`. After a suspected compromise the operator issues a new join bundle and the role joins again.
 - **Invalidation.** Revocations are numbered by an epoch per server. Every response to a signed call carries the epoch, and a replica that sees a larger one fetches the invalidations since its own before serving from its cache. An invalidation wakes every waiting replica of the server, unlike work, which wakes one. A replica that has not heard from the control plane for `GrantLife` serves no grant at all, so delivery delayed, lost or to a disconnected role ends access by the grant's expiry at the latest.
 
 ### Enrolled devices
 
-A device is authenticated by the device server itself: by the device certificate of its Organization's authority, or by the agent key registered at enrollment. It needs no grant. The device's enrollment record, with its state, is synced to the device server through the manifest and items; retiring a device is an invalidation. With the link down, a device whose record was last synced active may check in and is answered from the last synced assignments, for at most `DeviceOfflineLife`; it receives nothing that needs a dispatch authorization. After `DeviceOfflineLife` the device server answers check-ins with its last configuration only and refuses new reports that cannot be queued.
+A device is authenticated by the device server itself: by the device certificate of its Organization's authority, or by the agent key registered at enrollment. It needs no grant. The device's enrollment record, with its state, is synced to the device server through the manifest and items; retiring a device is an invalidation.
+
+Two things differ with the link down. A device **keeps its already-installed configuration** whatever happens: the device enforces it itself. The **server still delivering managed payloads** (assignments, declarations, packages, commands) is bounded: a device whose record was last synced active may check in and is served the last synced payloads for at most `DeviceOfflineLife`, and receives nothing that needs a dispatch authorization. After `DeviceOfflineLife` the device server stops serving managed payloads, answers check-ins without them and queues reports within the outbox bound. A device retired during the outage is served for at most that time, and refused at the first sync after the link returns.
 
 ### Dispatch of a command that cannot be undone
 
@@ -375,13 +380,15 @@ sequenceDiagram
 
 1. Each command has a stable **dispatch id** made when it is requested. It is the vendor's command identifier where the protocol takes one.
 2. `authorizeRoleDispatch` runs in one transaction that locks the command row. It checks the caller's current fence, that the command is `held`, not canceled, past its hold time by the database's clock, with its Clearance still valid and within the caps (which it counts). It then moves the command to `dispatching` and writes the entry. A cancel is a transaction on the same row, so either it commits first and the authorization is refused, or the authorization commits first and the cancel is refused with "already dispatching". Cancellation closes when the authorization commits.
-3. The replica writes its dispatch log (authorizing, sending, sent) in its store before each step. A repeated call with the same dispatch id returns the existing authorization and never counts again.
-4. After a crash, the replica that takes the item reads the log. In `authorizing`, it asks again. In `sending` or `sent` it follows the driver's capability: **native** (the protocol takes our id: send again), **lookup** (the protocol can be asked: look up by id, then decide) or **none** (finish as `uncertain`, which a person resolves by a new request and a new Clearance; the role never sends again by itself).
+3. The replica writes its dispatch log (authorizing, sending, sent) in its store before each step. A repeated call with the same dispatch id returns the existing authorization and never counts against the caps again.
+4. A replica that crashes after an authorization leaves the command `dispatching`. Until the contract in [Open before R2, R4 and R5](#open-before-r2-r4-and-r5) is settled, the command ends `uncertain`, which a person resolves by a new request and a new Clearance, and nothing sends it again by itself.
 5. An authorization is valid for `DispatchWindow`. A `dispatching` command whose window ends with no finish becomes `uncertain`.
 
 ### Erasure of an Organization's data
 
-Ordinary role calls stop when an Organization is `deleting`: the tenancy door refuses them, and the sweep removes the walled placements and items. Erasure therefore has its own path.
+Planned; contract open, see [Open before R2, R4 and R5](#open-before-r2-r4-and-r5). What follows is the intended direction, and none of it is a settled guarantee until the acceptance criteria there are met.
+
+Ordinary role calls stop when an Organization is `deleting`: the tenancy door refuses them, and the sweep removes the walled placements and items. Erasure therefore needs a path of its own.
 
 1. When the sweep first asks the erasure participant of the roles, before any row is removed, the participant takes a **snapshot of every holder**: the role servers placed for the Organization and those that modules name as holding its objects. It writes one `kernel.role_erasures` row for each, with the holder, an opaque Organization id, the time requested and the state `requested`. These rows are installation-wide, not walled, and hold nothing else.
 2. A role server finds its rows through `listRoleErasures` and acknowledges each with `ackRoleErasure`, carrying its own statement of what it removed (the namespace, the count of objects, that the Organization's key is destroyed). Both calls authorize by the role's own rows in `kernel.role_erasures`, not by placement, so they work after the Organization is `deleting` and after its rows are gone. They permit nothing else: no claim, report, decision or manifest for that Organization.
@@ -487,7 +494,8 @@ erDiagram
   }
   ROLE_PLACEMENTS {
     uuid org_id PK
-    uuid server_id PK
+    uuid id PK
+    uuid server_id
     text role
     bool is_default
     text state
@@ -503,7 +511,8 @@ erDiagram
   }
   ROLE_STREAMS {
     uuid org_id PK
-    uuid server_id PK
+    uuid id PK
+    uuid server_id
     bigint applied_seq
   }
   ROLE_ERASURES {
@@ -515,21 +524,21 @@ erDiagram
   }
 ```
 
-*Figure: servers, replicas, join codes and erasure rows are installation-wide tables, and placements, items and streams are walled per Organization, so an erasure notice outlives the Organization's rows and nothing else does.*
+*Figure: servers, replicas, join codes and erasure rows are installation-wide tables, and placements, items and streams are walled per Organization with the `(org_id, id)` key every walled table has, so an erasure notice outlives the Organization's rows and nothing else does.*
 
 | Planned schema | Tables |
 |---|---|
 | `kernel` | `role_servers`, `role_replicas` (public keys only), `role_join_codes` (sealed verifier), `role_seen` (the time a replica was last seen, written at most once a `SeenEvery`), `role_orgs` (the round of Organizations a server serves), `role_invalidations` (the grant epochs, Later), `role_erasures`: installation-wide. `role_placements`, `role_items`, `role_streams`: walled. |
 | Role server's own store (a schema and a login of the role, not the control plane's tables) | The outbox and its counters, the dispatch log, the grant cache, the replay memory, the role's per-Organization data and secret scope |
 
-`role_items` is bookkeeping for claims and renewals, as the Station queue is; every other write to it writes a ledger entry (ROLE-7).
+Each walled table has the primary key `(org_id, id)` with a UUID `id`. `role_placements` has a unique key `(org_id, server_id, role)`, and `role_streams` a unique stream key `(org_id, server_id)`. `role_items` is bookkeeping for claims and renewals, as the Station queue is; every other write to it writes a ledger entry (ROLE-7).
 
 ## Failure modes
 
 | Situation | What happens |
 |---|---|
 | The link between a role server and the control plane is down | The role serves what its own authentication and unexpired grants allow, refuses what needs a fresh decision, queues reports and replays them on return; the control plane marks it `unreachable` after `LinkLost`. |
-| A replica stops | Its leases end; another replica claims its items under a larger fence. With no replica left, the server is `unreachable` and the placement refuses new records. |
+| A replica stops | Its leases end; another replica claims its items under a larger fence. With no replica left, the server is `unreachable`, and a new object is refused on it with that reason. |
 | A replica's key is stolen | The thief may call only the role's permission, for the objects the server holds, with every effect a ledger entry naming the replica. A use of a rotated-away key is refused and recorded. Revocation takes effect on the next request and releases the replica's items. |
 | A join code is stolen | The thief may join as a `pending` replica that no person confirms, so it claims nothing. If it joins first, the real server's join is refused because the use is spent, and the person who sees the unexpected pending replica rejects it. |
 | A captured assertion is replayed | Another request is refused by the binding. The same read replayed to another control plane server is accepted there once (a stated limit); the same write has no second effect (ROLE-8). |
@@ -537,9 +546,9 @@ erDiagram
 | The outbox is full | The role stops the work that needs a report and drops nothing (ROLE-12). |
 | A reply to a report is lost | The retry, through any replica and at any age, is acknowledged without a second effect (ROLE-8). |
 | The role crashes around a dispatch | The dispatch id and the driver's capability decide: sent again, looked up, or `uncertain` (ROLE-10). |
-| The control plane is upgraded before a role | The same-major role keeps working; one outside the range is `incompatible`, serves what its own data allows and recovers when upgraded (ROLE-13). |
+| The control plane is upgraded before a role | A same-major replica keeps working; a replica outside the range is refused, serves what its own data allows and recovers when upgraded (ROLE-13). |
 | An Organization is suspended | Its placement refuses writes at the control plane and in the manifest the role fetches; reads continue. |
-| An Organization is deleted | Each holder is owed an erasure; a platform-run holder blocks the sweep until it acknowledges; a customer-run holder has `EraseOwedLife` (ROLE-16). |
+| An Organization is deleted | Planned direction: each holder is owed an erasure; a platform-run holder blocks the sweep until it acknowledges; a customer-run holder has `EraseOwedLife`. The contract is open (ROLE-16). |
 | An object is placed on a server that is not `ready`, or not its holder | The call is refused with the state or the holder in words (ROLE-4, ROLE-14). |
 | One role in a process fails | Its goroutines stop and the failure is reported; the control plane and the other roles continue. |
 
@@ -555,11 +564,11 @@ Every limit is a visible setting; a lower value is always allowed.
 | An assertion's life, and the clock skew allowed | 60 seconds, 2 minutes |
 | `MaxWait` of a claim, and `LinkLost` | 30 seconds, 90 seconds |
 | Outbox bound | 1 GiB and 72 hours; above it the role refuses the work that needs a report |
-| Events in one report | 500 events or 1 MiB |
 | `DispatchWindow` | 5 minutes |
 | `EraseOwedLife` | 90 days |
 | `GrantLife`, `GrantKeyOverlap` (Later) | 5 minutes, 1 hour; the overlap exceeds the life |
-| `DeviceOfflineLife` (Later) | 24 hours |
+| `DeviceOfflineLife` | 24 hours |
+| `ReportBatch` | 500 events or 1 MiB |
 
 ## Trade-offs
 
@@ -588,30 +597,69 @@ Not built. The kernel carries these tests; each module with a role proves its ow
 - Holder tests: two Git role servers in one Organization, each refused on the other's repositories (ROLE-4).
 - Claim tests for a paused replica, many replicas and a revoked replica, and the Station queue's benchmark run again over the round of Organizations (ROLE-9).
 - Report tests: lose a reply, retry after 25 hours through another replica, one effect; roll back a local change, its number is not used; a gap is refused (ROLE-8, ROLE-12).
+- A benchmark of the single stream: a hot Organization with concurrent check-ins, and the drain of a backlog, reported as events a second and the wait of the slowest allocation, before any sharding is designed.
 - Link tests that cut the connection at each step of a call, an item and a report (ROLE-12).
 - Dispatch tests that cut the link or crash a replica before, during and after each step, against drivers of each capability, with a cancel racing the authorization (ROLE-10).
 - Grant tests: another server, Organization, resource and caller refused; a key rollover; a revocation with two replicas and a disconnected role (ROLE-11).
-- A version matrix: mixed replicas with different topics, a role outside the range and its recovery (ROLE-13).
+- A retired device across an outage: retired while the link is down, served for at most `DeviceOfflineLife`, refused at the first sync after the link returns, and its installed configuration unchanged.
+- A version matrix: a mixed-version server whose replicas advertise different topics, one replica outside the range and its recovery, with the server staying `ready` and compatible replicas still claiming (ROLE-13).
+- Reconnect with a non-empty outbox to a server last marked `unreachable`: the reports are accepted and applied in order (ROLE-14).
 - A schema test that fails on an unbounded or unclassified role message field (ROLE-6).
 - Credential-separation tests in one process (ROLE-5), and the same suite run in one process and across two, which must give the same results (ROLE-17).
-- Erasure tests: delete an Organization with a platform-run holder (the sweep waits for its acknowledgement), a customer-run holder offline (the sweep finishes and the notice survives), one that reconnects after the sweep (it erases, acknowledges, and is verified), one that reconnects after `EraseOwedLife` (unverified, reported as an orphan), and an erasure path call that tries to claim, report or decide (refused) (ROLE-16).
+- Erasure tests, which hold only once the contract in [Open before R2, R4 and R5](#open-before-r2-r4-and-r5) is settled: delete an Organization with a populated stream, and with a platform-run holder (the sweep waits for its acknowledgement), a customer-run holder offline (the sweep finishes and the notice survives), one that reconnects after the sweep (it erases, acknowledges, and is verified), one that reconnects after `EraseOwedLife` (unverified, reported as an orphan), and an erasure path call that tries to claim, report or decide (refused) (ROLE-16).
 
 Not covered by a test: the strength of separation between roles in one process against an attacker who can read the process's memory, and the behavior of a customer's own network.
 
 ## Build order
 
-The foundation is built in slices. The first milestone is slices R0 to R3 with one real role, which is the [device server skeleton](devices/index.md#d1-the-device-server-role-skeleton): it joins, is confirmed, claims one item and reports one fact through the real unit of work, with credential separation and retry correctness.
+The foundation is built in slices. The first milestone is slices R0 to R3 with one synthetic role, the [device server skeleton](devices/index.md#d1-the-device-server-role-skeleton), which is R3's integration deliverable: it joins, is confirmed, claims one item and reports one fact through the real unit of work, with credential separation and retry correctness.
 
 | Slice | Builds | Waits on | Done proves |
 |---|---|---|---|
-| R0 | The records: role servers, replicas, join codes, placements; the routes a person uses to issue a code, confirm a replica and revoke | Station identity | The wall suite passes; join, confirm and revoke work; the state table; ROLE-3 |
-| R1 | Signed role calls with the canonical binding, and the item queue with the round of Organizations. Prerequisites that R1 includes: the API contract accepts a role credential on declared Organization operations; a role permission and the authorizer for it; a `role` actor in the ledger and the trail; a claim that holds no unit's transaction while it waits | R0; the Station claim queue and its recheck ruling | ROLE-1, ROLE-2, ROLE-4, ROLE-7, ROLE-9, ROLE-14 |
-| R2 | Reports with numbered events and the outbox, the manifest and self-check, versions | R1; the data classes of message fields | ROLE-6, ROLE-8, ROLE-12, ROLE-13 |
-| R3 | The role host for one role: a role declared in a module manifest, the start setting, the in-process transport, credential separation, the role's wall | R2; the module runtime (migrations, settings, Kit) | ROLE-5, ROLE-15, ROLE-17, and the first milestone |
-| R4 | The reach of deletion, suspension and placement changes to roles; the erasure path | R3; the tenancy part's participants | ROLE-16 |
-| R5 | Grants and the dispatch authorization | R3; scoped permissions for decisions; the Clearance for dispatch | ROLE-10, ROLE-11 |
+| R0 | The records: role servers, replicas and join codes, and the enrollment-state transitions: issue, join, confirm and revoke, for replicas and servers | Station identity | The wall suite passes over its tables; the transitions and the state table; ROLE-3 |
+| R1 | Placements, signed role calls with the canonical binding, and the item queue with the round of Organizations. Prerequisites that R1 includes: the API contract accepts a role credential on declared Organization operations; a role permission and the authorizer for it; a `role` actor in the ledger and the trail; a claim that holds no unit's transaction while it waits | R0; the Station claim queue and its recheck ruling | ROLE-1, ROLE-2, ROLE-4, ROLE-7, ROLE-9, ROLE-14 |
+| R2 | Reports with numbered events and the outbox, the manifest and self-check, versions | R1; the data classes of message fields; the retry contract of [Open before R2, R4 and R5](#open-before-r2-r4-and-r5) | ROLE-6, ROLE-8, ROLE-12, ROLE-13 |
+| R3 | The role host for one role: a role declared in a module manifest, the start setting, the in-process transport, credential separation, the role's wall. Its integration deliverable is [D1](devices/index.md#d1-the-device-server-role-skeleton): one synthetic device role exercising the real signed call, queue, unit of work and outbox | R2; the module runtime (migrations, settings, Kit) | ROLE-5, ROLE-15, ROLE-17, and the first milestone |
+| R4 | The reach of deletion, suspension and placement changes to roles; the erasure path. Production gating: no real customer's data is placed on a role before R4 | R3; a reviewed change to the tenancy contracts (see [Open before R2, R4 and R5](#open-before-r2-r4-and-r5)) | ROLE-16 |
+| R5 | Grants and the dispatch authorization | R3; scoped permissions for decisions; the Clearance for dispatch; the single-send contract of [Open before R2, R4 and R5](#open-before-r2-r4-and-r5) | ROLE-10, ROLE-11 |
 
 R5's grants are needed before a Git server serves clients, and its dispatch authorization before the first irreversible device action. R4 is needed before any customer data is placed on a role.
+
+## Open before R2, R4 and R5
+
+These contracts are deliberately not designed here. Each is gated on the slice that implements it, and the invariants that depend on it are marked planned with the contract open. The acceptance criteria are what a reviewed design of the contract must meet.
+
+### Erasure contract (before R4; ROLE-16)
+
+R4 depends on a reviewed change to the tenancy contracts. Acceptance criteria:
+
+- The participant `Erase` contract: it adds no rows, and it may run concurrently and repeatedly.
+- Global work is not nested inside an Organization's door, and the actors of the installation's trail cover the work.
+- The protected allowlist of global tables covers `kernel.role_erasures` and the tables that keep a role's rows, and the sweep's rules for a table are met.
+- A durable snapshot of the holders is created once, before any sweep batch, and keeps acknowledgements across repeated sweeps.
+- An acknowledgement and an expiry are audited through a narrow path of their own.
+- The deletion-completion entry reports each holder's status as of the deletion, and a later acknowledgement is a separate entry.
+- A customer-run holder whose key expired has an erase-only recovery identity, or the promise is narrowed to holders that can still authenticate.
+- A platform-run holder has independently confirmed cleanup, or an audited abandonment documented as an exception.
+
+### Single external send (before R5; ROLE-10)
+
+Acceptance criteria:
+
+- An atomic, durable send claim shared by every replica, so two replicas cannot both send.
+- No automatic resend after an ambiguous lookup.
+- A retry only where the receiver guarantees deduplication for the whole retry window.
+- Tests for a paused sender and for a takeover.
+
+### Per-operation retry contract (before R2; ROLE-8)
+
+Acceptance criteria:
+
+- A renewal has a fixed deadline or a renewal id.
+- A finish and a release are checked by the fence.
+- A report is numbered, and a partially overlapping batch skips the applied prefix and commits the new suffix together with the cursor.
+- Every other write uses an idempotency key that is bounded in life, correctly scoped and stable across replicas.
+- The limit that a read replayed to another control plane server is accepted once stays stated.
 
 ## Later
 
@@ -624,6 +672,7 @@ Not needed for the first role; each is designed here only as far as its invarian
 | A window of one previous major version | The first version requires the same major. |
 | The general role test harness and a link-cutting proxy for every module | The first role's tests are written for that role. |
 | A stream transport for wakes | The claim's long poll serves the first role. |
+| Sharded or per-device event streams | One stream for each Organization and server serves the first slice; sharding is decided by the benchmark. |
 | Enrollment of a replica by delegation from an active replica | Every replica is confirmed by a person first. |
 | The staged move of an object between holders (ROLE-18) | No object moves in the first slices. |
 | The artifact and registry server | A likely role; decided when the registry is designed, by the role test. |
@@ -633,12 +682,12 @@ Not needed for the first role; each is designed here only as far as its invarian
 
 Single-process mode separates credentials, secret scopes and logins; it does not separate memory, privileges or code, so code running in the process reads every role's secrets. An installation that must stop that runs the role in its own process.
 
-A read assertion replayed to another control plane server within its life is accepted there once. A write cannot be applied twice (ROLE-8). The Station form has the same gap for reads.
+A read assertion replayed to another control plane server within its life is accepted there once. A report or a finish cannot be applied twice (ROLE-8); the retry contract of other writes is open. The Station form has the same gap for reads.
 
 A report is as trustworthy as the role server that sends it. A taken role server can report false facts, which the ledger records with their source (DEV-5), and cannot change any other record.
 
 Ref names, commit identifiers and pack digests are records in the control plane even when the code is on a customer's side. They show the shape of a repository, not its content.
 
-An erase is verified only by the role server's own statement, and a customer-run holder that never reconnects within `EraseOwedLife` leaves its data in place and is recorded as unverified.
+If the erasure direction holds, an erase is verified only by the role server's own statement, and a customer-run holder that never reconnects within `EraseOwedLife` leaves its data in place and is recorded as unverified.
 
 Moving what a role holds from one role server to another is a procedure of each role on top of ROLE-18. A role server's own store, replication and backup are on the role's page.
