@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -92,48 +93,90 @@ func TestAnOrganizationsSettingIsWrittenForItAloneAndRecorded(t *testing.T) {
 	}
 }
 
-// failingRecorder fails every entry, after the change it records was written in the same transaction.
-type failingRecorder struct{ calls *int }
+// failingRecorder is the cell's recorder with a failure after it: it first checks, through the transaction it is handed, what the
+// act wrote before it asked for the entry, then records the entry with the cell's own recorder in that transaction, and only then
+// fails. An act that wrote the entry in a transaction of its own, or wrote the change outside the one it recorded in, is seen at
+// the check; one that leaves a change or an entry after the failure is seen by the reads of the test from a fresh transaction.
+type failingRecorder struct {
+	real   CellRecorder
+	check  func(ctx context.Context, tx data.DBTX) error
+	called *int
+}
 
 const errRecorderBroke Err = "the recorder broke"
 
-func (r failingRecorder) RecordCell(context.Context, data.DBTX, CellEntry) error {
-	*r.calls++
+func (r failingRecorder) RecordCell(ctx context.Context, tx data.DBTX, e CellEntry) error {
+	*r.called++
+	if err := r.check(ctx, tx); err != nil {
+		return fmt.Errorf("in the transaction the entry is recorded in: %w", err)
+	}
+	if err := r.real.RecordCell(ctx, tx, e); err != nil {
+		return err
+	}
 	return errRecorderBroke
 }
 
 // A setting and its entry commit together: when the entry fails after the value was written (or removed) in the same
-// transaction, the act fails and leaves neither the change nor an entry.
+// transaction, the act fails and leaves neither the change nor an entry. Each case sees the change in the transaction the entry is
+// recorded in, has the entry recorded there, then fails, and what is read from a fresh transaction is as it was before the act.
 func TestASettingAndItsEntryCommitTogether(t *testing.T) {
 	w := newWorld(t)
-	w.cell.settings = rule{}
+	w.cell.settings = anyRule{declares: true}
 	if err := w.cell.SetModuleSetting(t.Context(), w.a, "notes", "max", "5"); err != nil {
 		t.Fatal(err)
 	}
-	before := len(eventsOf(t, w.cell))
-	was, calls := w.cell.recorder, 0
-	w.cell.recorder = failingRecorder{calls: &calls}
-	if err := w.cell.SetModuleSetting(t.Context(), w.a, "notes", "max", "9"); !errors.Is(err, errRecorderBroke) {
-		t.Errorf("a change whose entry failed: %v", err)
+	// Each Organization has another value that no case touches: seeing it proves the check reads in a transaction bound to the
+	// Organization, as it must be to see the table behind the wall at all.
+	for _, o := range []Organization{w.a, w.b} {
+		if err := w.cell.SetModuleSetting(t.Context(), o, "notes", "keep", "1"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := w.cell.SetModuleSetting(t.Context(), w.b, "notes", "max", "9"); !errors.Is(err, errRecorderBroke) {
-		t.Errorf("a first value whose entry failed: %v", err)
+	was := w.cell.recorder
+	// seen is the value read through the transaction handed to the recorder: what the act had written by then.
+	seen := func(o Organization, want string, wantOK bool) func(ctx context.Context, tx data.DBTX) error {
+		return func(ctx context.Context, tx data.DBTX) error {
+			if kept, ok, err := ModuleSetting(ctx, tx, OrgScope(o), "notes", "keep"); err != nil || !ok || kept != "1" {
+				return fmt.Errorf("the transaction does not see the Organization's other value: %q, %v, %v", kept, ok, err)
+			}
+			got, ok, err := ModuleSetting(ctx, tx, OrgScope(o), "notes", "max")
+			if err != nil {
+				return err
+			}
+			if got != want || ok != wantOK {
+				return fmt.Errorf("the value is %q, %v; want %q, %v", got, ok, want, wantOK)
+			}
+			return nil
+		}
 	}
-	if err := w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "max"); !errors.Is(err, errRecorderBroke) {
-		t.Errorf("a clear whose entry failed: %v", err)
+	cases := []struct {
+		name  string
+		org   Organization
+		act   func() error
+		check func(ctx context.Context, tx data.DBTX) error
+		// after is what a fresh transaction reads when the act failed.
+		after string
+		kept  bool
+	}{
+		{"a change", w.a, func() error { return w.cell.SetModuleSetting(t.Context(), w.a, "notes", "max", "9") }, seen(w.a, "9", true), "5", true},
+		{"a first value", w.b, func() error { return w.cell.SetModuleSetting(t.Context(), w.b, "notes", "max", "9") }, seen(w.b, "9", true), "", false},
+		{"a clear", w.a, func() error { return w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "max") }, seen(w.a, "", false), "5", true},
 	}
-	w.cell.recorder = was
-	if calls != 3 {
-		t.Fatalf("the entry was asked for %d times, not after each of the 3 writes", calls)
-	}
-	if got, ok := settingOf(t, w.a, "notes", "max"); got != "5" || !ok {
-		t.Errorf("after a failed change and a failed clear the value is %q, %v", got, ok)
-	}
-	if _, ok := settingOf(t, w.b, "notes", "max"); ok {
-		t.Error("a first value whose entry failed was kept")
-	}
-	if n := len(eventsOf(t, w.cell)); n != before {
-		t.Errorf("the failed acts left %d entries", n-before)
+	for _, c := range cases {
+		before := len(eventsOf(t, w.cell))
+		called := 0
+		w.cell.recorder = failingRecorder{real: was, check: c.check, called: &called}
+		err := c.act()
+		w.cell.recorder = was
+		if !errors.Is(err, errRecorderBroke) || called != 1 {
+			t.Errorf("%s whose entry failed: %v, the entry asked for %d times", c.name, err, called)
+		}
+		if got, ok := settingOf(t, c.org, "notes", "max"); got != c.after || ok != c.kept {
+			t.Errorf("after %s whose entry failed the value is %q, %v; want %q, %v", c.name, got, ok, c.after, c.kept)
+		}
+		if n := len(eventsOf(t, w.cell)); n != before {
+			t.Errorf("%s whose entry failed left %d entries", c.name, n-before)
+		}
 	}
 }
 
