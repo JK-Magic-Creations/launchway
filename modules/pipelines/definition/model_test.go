@@ -113,7 +113,7 @@ func TestOtherToolsWordsGetAPointer(t *testing.T) {
 		{"continue-on-error", step("image: " + okImage + "\nrun: x\ncontinue-on-error: true"), "not supported yet"},
 		{"runs-on", step("image: " + okImage + "\nrun: x\nruns-on: x"), "called station"},
 		{"timeout-minutes", step("image: " + okImage + "\nrun: x\ntimeout-minutes: 5"), "timeout: 10m"},
-		{"shell", step("image: " + okImage + "\nrun: x\nshell: bash"), "start its interpreter from run"},
+		{"shell", step("image: " + okImage + "\nrun: x\nshell: bash"), "interpreter: python3"},
 		{"working-directory", step("image: " + okImage + "\nrun: x\nworking-directory: a"), "start run with cd"},
 		{"top-level env", "pipeline: a\nenv: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n", "defaults: { env:"},
 		{"runner", "pipeline: a\nrunner: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n", "called station"},

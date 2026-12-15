@@ -16,7 +16,7 @@
 .launchway/pipeline.yaml:8:5: steps.test.variables: "variables" is not a key of a step: variables of a step are written as env: { NAME: value }
   8 |     variables: { A: 1 }
     |     ^^^^^^^^^
-.launchway/pipeline.yaml:9:5: steps.test.shell: "shell" is not a key of a step: run is run with sh -e; to use another language start its interpreter from run, for example python3 script.py
+.launchway/pipeline.yaml:9:5: steps.test.shell: "shell" is not a key of a step: the interpreter of the commands is chosen with interpreter: python3, which is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py (did you mean "interpreter"?)
   9 |     shell: python
     |     ^^^^^
 .launchway/pipeline.yaml:10:5: steps.test.allow_failure: "allow_failure" is not a key of a step: letting a failed step pass is not supported yet

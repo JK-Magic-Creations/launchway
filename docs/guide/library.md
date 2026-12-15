@@ -59,14 +59,14 @@ flowchart LR
      binary: { from: build.path }
    steps:
      test:
-       image: { param: image }
+       image: { input: image }
        run: |
-         if [ "$PARAM_RACE" = true ]; then go test -race ./...; else go test ./...; fi
+         if [ "$LAUNCHWAY_INPUT_RACE" = true ]; then go test -race ./...; else go test ./...; fi
      build:
        needs: test
-       image: { param: image }
+       image: { input: image }
        run: |
-         go build -o out/app "$PARAM_PACKAGE"
+         go build -o out/app "$LAUNCHWAY_INPUT_PACKAGE"
          echo "path=out/app" >> "$LAUNCHWAY_OUTPUTS"
    ```
 

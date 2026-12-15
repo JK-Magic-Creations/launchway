@@ -102,6 +102,7 @@ func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Nod
 		if text, ok := p.text(val, kp); ok {
 			r.step.Run = text
 			p.checkText(val, kp, text, 0)
+			p.inlineLines(r.step.Name, val, kp, text)
 		} else {
 			f.runOK = false
 		}
@@ -423,4 +424,18 @@ func hasMergeKey(m *yaml.Node) bool {
 		}
 	}
 	return false
+}
+
+// inlineLines warns about commands written inline that are too long to test as code. The commands still run.
+func (p *parser) inlineLines(step string, n *yaml.Node, at, text string) {
+	lines := 0
+	for _, l := range strings.Split(text, "\n") {
+		if strings.TrimSpace(l) != "" {
+			lines++
+		}
+	}
+	if lines > p.limits.InlineLines {
+		p.warn(n, at, CodeInlineLong, fmt.Sprintf("the step %q runs %d lines of commands written inline, and more than %d is too long to test as code", step, lines, p.limits.InlineLines),
+			"put the commands in a file of the repository and run it: run: ./scripts/"+step+".sh")
+	}
 }

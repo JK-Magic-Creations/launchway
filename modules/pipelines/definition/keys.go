@@ -135,14 +135,14 @@ func topObject() object {
 		later("canceling older Flights of the same ref is not supported yet", "supersede"),
 		later("choosing what travels between steps is not supported yet", "workspace"),
 		later("using a pipeline template is not supported yet; write the steps in this file", "uses"),
-		later("using a pipeline template is not supported yet", "with", "skip", "extend", "replace", "stages"),
-		later("setting CPU and memory is not supported yet; sizes are the Station's default", "resources"),
+		later("using a pipeline template is not supported yet", "with"),
+		later("changing the steps of a template, with change: and add:, is not supported yet", "change", "add"),
 	)}
 }
 
 func onObject() object {
 	return object{id: "on", title: "on", keys: withLater([]keySpec{
-		{name: "push", doc: "Start a Flight when a branch or tag is pushed. Written push: {} it matches every branch and no tag.",
+		{name: "push", doc: "Start a Flight when a branch or tag is pushed. List branches, tags or both.",
 			shape: ref("push"), example: "{ branches: [main] }"},
 		{name: "pull_request", doc: "Start a Flight for a pull request. Written pull_request: {} it matches every pull request.",
 			shape: ref("pull_request"), example: "{}"},
@@ -194,8 +194,9 @@ func stepObject() object {
 		later("named containers are not supported yet; write the image with image:", "container"),
 		later("retrying a step is not supported yet", "retry"),
 		later("letting a failed step pass is not supported yet", "on_failure"),
-		later("typed outputs are not supported yet", "outputs"),
-		later("fetching the artifacts of earlier steps is not supported yet", "fetch"),
+		later("outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }", "outputs"),
+		later("choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py", "interpreter"),
+		later("splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet", "split"),
 		later("caches are not supported yet", "cache"),
 		later("test, coverage and finding reports are not supported yet", "reports"),
 		later("setting CPU and memory is not supported yet", "resources"),
@@ -204,8 +205,9 @@ func stepObject() object {
 		later("using a template or a custom step is not supported yet; write run: and image: here", "uses"),
 		later("using a template or a custom step is not supported yet", "with"),
 		later("only steps that run commands are supported yet; approvals, image builds and deliveries are not", "kind"),
-		later("repeating a step over lists is not supported yet", "for_each", "exclude", "add", "max_parallel", "fail_fast", "continue_for", "serial"),
-		later("using a template is not supported yet", "skip", "extend", "replace", "stages"),
+		later("repeating a step over lists is not supported yet", "for_each", "exclude", "max_parallel", "fail_fast", "continue_for", "serial"),
+		later("changing the steps of a template, with change:, is not supported yet", "change"),
+		later("adding steps to a template, or extra combinations to a repeated step, is not supported yet", "add"),
 		later("approval steps are not supported yet", "approvers", "message"),
 		later("delivery steps are not supported yet", "deployment"),
 		later("lookup steps are not supported yet", "reads"),
@@ -286,39 +288,48 @@ func artifactObject() object {
 type foreignHint struct {
 	names []string
 	hint  string
+	// suggest is the key to write, when there is one.
+	suggest string
 }
 
 func topForeign() []foreignHint {
 	return []foreignHint{
-		{[]string{"jobs", "job", "tasks", "stage_list"}, "the work is written as steps: a mapping of step names to what each runs"},
-		{[]string{"name"}, "the pipeline's name is written pipeline:"},
-		{[]string{"variables", "env", "environment", "vars"}, "variables for every step go under defaults, as defaults: { env: { TZ: UTC } }"},
-		{[]string{"runner", "runs_on", "agent", "tags", "labels", "pool"}, "choosing where the pipeline runs is called station, and it is not supported yet"},
-		{[]string{"trigger", "triggers", "when", "only", "branches"}, "what starts a Flight is written under on:, for example on: { push: { branches: [main] } }"},
-		{[]string{"include", "includes", "import", "extends", "anchors", "templates"}, "a file cannot include another or use anchors: repeat the value, or put it under defaults"},
-		{[]string{"version", "schema", "format"}, "a file has no version: the version of the format is worked out from the keys it uses"},
-		{[]string{"matrix", "strategy", "parallel"}, "repeating steps over lists is not supported yet"},
-		{[]string{"concurrency"}, "concurrency groups are not supported yet"},
+		{[]string{"jobs", "job", "tasks", "stage_list"}, "the work is written as steps: a mapping of step names to what each runs", ""},
+		{[]string{"name"}, "the pipeline's name is written pipeline:", ""},
+		{[]string{"variables", "env", "environment", "vars"}, "variables for every step go under defaults, as defaults: { env: { TZ: UTC } }", ""},
+		{[]string{"runner"}, "the key is called station, and choosing the Stations that run a pipeline is not supported yet", "station"},
+		{[]string{"runs_on", "agent", "tags", "labels", "pool"}, "choosing where the pipeline runs is called station, and it is not supported yet", "station"},
+		{[]string{"params", "parameters"}, "what a template or a pipeline takes is called inputs, and inputs are not supported yet", "inputs"},
+		{[]string{"skip", "extend", "replace", "stages", "resources"}, "the steps of a template are changed with change: (leave out, replace or tune a step) and added to with add:; templates are not supported yet", "change"},
+		{[]string{"trigger", "triggers", "when", "only", "branches"}, "what starts a Flight is written under on:, for example on: { push: { branches: [main] } }", ""},
+		{[]string{"include", "includes", "import", "extends", "anchors", "templates"}, "a file cannot include another or use anchors: repeat the value, or put it under defaults", ""},
+		{[]string{"version", "schema", "format"}, "a file has no version: the version of the format is worked out from the keys it uses", ""},
+		{[]string{"matrix", "strategy", "parallel"}, "repeating steps over lists is not supported yet", ""},
+		{[]string{"concurrency"}, "concurrency groups are not supported yet", ""},
 	}
 }
 
 func stepForeign() []foreignHint {
 	return []foreignHint{
-		{[]string{"script", "scripts", "commands", "command", "cmd", "exec", "sh", "bash", "entrypoint"}, "the commands a step runs are written as run:"},
-		{[]string{"requires", "depends_on", "dependson", "depends", "after", "dependencies"}, "the steps that must finish first are written as needs: [other-step]"},
-		{[]string{"if", "condition", "only", "rules", "unless", "except"}, "a step runs only when its condition holds: write when: { if: \"<expression>\" }"},
-		{[]string{"variables", "vars", "envs", "environment"}, "variables of a step are written as env: { NAME: value }"},
-		{[]string{"secret"}, "secret references are written under secrets:, one entry for each variable"},
-		{[]string{"docker", "container_image", "base_image", "from"}, "the image a step runs in is written as image:"},
-		{[]string{"name", "id", "title", "label"}, "a step is named by its key under steps; write a sentence under description:"},
-		{[]string{"timeout_minutes", "timeout_seconds", "time_limit"}, "write timeout: with a unit, for example timeout: 10m"},
-		{[]string{"allow_failure", "continue_on_error", "ignore_failure"}, "letting a failed step pass is not supported yet"},
-		{[]string{"runs_on", "runner", "tags", "labels", "agent"}, "choosing a Station for one step is called station, and it is not supported yet"},
-		{[]string{"shell", "interpreter", "language"}, "run is run with sh -e; to use another language start its interpreter from run, for example python3 script.py"},
-		{[]string{"working_directory", "workdir", "working_dir", "cwd"}, "there is no working directory key: start run with cd <directory>"},
-		{[]string{"artifact", "outputs_files", "upload"}, "files to keep are written under artifacts:"},
-		{[]string{"matrix", "strategy", "parallel", "parallelism"}, "repeating a step over lists is not supported yet"},
-		{[]string{"before_script", "after_script", "pre", "post"}, "write every command in run:, and use a separate step for work that must happen after another"},
+		{[]string{"script", "scripts", "commands", "command", "cmd", "exec", "sh", "bash", "entrypoint"}, "the commands a step runs are written as run:", ""},
+		{[]string{"requires", "depends_on", "dependson", "depends", "after", "dependencies"}, "the steps that must finish first are written as needs: [other-step]", ""},
+		{[]string{"if", "condition", "only", "rules", "unless", "except"}, "a step runs only when its condition holds: write when: { if: \"<expression>\" }", ""},
+		{[]string{"variables", "vars", "envs", "environment"}, "variables of a step are written as env: { NAME: value }", ""},
+		{[]string{"secret"}, "secret references are written under secrets:, one entry for each variable", ""},
+		{[]string{"docker", "container_image", "base_image", "from"}, "the image a step runs in is written as image:", ""},
+		{[]string{"name", "id", "title", "label"}, "a step is named by its key under steps; write a sentence under description:", ""},
+		{[]string{"timeout_minutes", "timeout_seconds", "time_limit"}, "write timeout: with a unit, for example timeout: 10m", ""},
+		{[]string{"allow_failure", "continue_on_error", "ignore_failure"}, "letting a failed step pass is not supported yet", ""},
+		{[]string{"runner"}, "the key is called station, and choosing a Station for one step is not supported yet", "station"},
+		{[]string{"runs_on", "tags", "labels", "agent"}, "choosing a Station for one step is called station, and it is not supported yet", "station"},
+		{[]string{"params", "parameters"}, "what a template takes is called inputs, and inputs are not supported yet", "inputs"},
+		{[]string{"fetch"}, "files that a later step needs are handed over with outputs: { dist: { type: directory, path: dist } }, which is not supported yet; artifacts: keeps files for people to download", "outputs"},
+		{[]string{"skip", "extend", "replace", "stages"}, "the steps of a template are changed with change: and added to with add:; templates are not supported yet", "change"},
+		{[]string{"shell", "language"}, "the interpreter of the commands is chosen with interpreter: python3, which is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py", "interpreter"},
+		{[]string{"working_directory", "workdir", "working_dir", "cwd"}, "there is no working directory key: start run with cd <directory>", ""},
+		{[]string{"artifact", "outputs_files", "upload"}, "files to keep are written under artifacts:", ""},
+		{[]string{"matrix", "strategy", "parallel", "parallelism"}, "repeating a step over lists is not supported yet", ""},
+		{[]string{"before_script", "after_script", "pre", "post"}, "write every command in run:, and use a separate step for work that must happen after another", ""},
 	}
 }
 
@@ -326,22 +337,25 @@ func smallForeign(objectID string) []foreignHint {
 	switch objectID {
 	case "secret":
 		return []foreignHint{{[]string{"value", "password", "token", "secret", "data", "content"},
-			"a secret is never written in the file: name where the Station finds it, as { store: ..., key: ..., field: ... }"}}
+			"a secret is never written in the file: name where the Station finds it, as { store: ..., key: ..., field: ... }", ""}}
 	case "pull_request":
 		return []foreignHint{{[]string{"branches", "tags"},
-			"a pull request has no branch or tag of its own to filter: to match the branch it targets, write into: [main]"}}
+			"a pull request has no branch or tag of its own to filter: to match the branch it targets, write into: [main]", "into"}}
 	case "push":
 		return []foreignHint{{[]string{"into", "branches_ignore", "ignore", "exclude"},
-			"to leave branches out, list the ones to start for; to leave files out, write paths_ignore"}}
+			"to leave branches out, list the ones to start for; to leave files out, write paths_ignore", ""}}
 	case "defaults":
-		return []foreignHint{{[]string{"run", "script", "steps"}, "defaults holds only image, env and timeout; commands are written on each step"}}
+		return []foreignHint{{[]string{"run", "script", "steps"}, "defaults holds only image, env and timeout; commands are written on each step", ""}}
+	case "checkout":
+		return []foreignHint{{[]string{"history", "fetch_depth", "shallow", "clone_depth"},
+			"the number of commits fetched is depth: 1 (the default) is shallow and 0 is the whole history", "depth"}}
 	}
 	return nil
 }
 
 // foreign finds what to write here instead of a key other tools use. It is checked before the closest-key
 // search, because a word that means something else in another tool is not a typo.
-func foreign(objectID, key string) (string, bool) {
+func foreign(objectID, key string) (hint, suggest string, ok bool) {
 	k := strings.ToLower(strings.ReplaceAll(key, "-", "_"))
 	var table []foreignHint
 	switch objectID {
@@ -354,10 +368,10 @@ func foreign(objectID, key string) (string, bool) {
 	}
 	for _, e := range table {
 		if slices.Contains(e.names, k) {
-			return e.hint, true
+			return e.hint, e.suggest, true
 		}
 	}
-	return "", false
+	return "", "", false
 }
 
 // closest returns the candidate nearest to word when it is near enough to be a slip of the keys: a different

@@ -32,7 +32,7 @@ In scope: files and identity, top-level keys, steps, order and conditions, matri
 | PIPE-24 | A reference to a library or template names an exact tag or a full commit. A branch, a range or a floating name is refused. | Reference parser. | `uses: lib/build@main` is refused. | Planned |
 | PIPE-25 | A secret key takes a reference only. A literal value where a reference is expected is refused. | The reference type has no value field (`SecretRef`), and a value that has the shape of a credential is refused wherever text is read (`secrets.go`). | `TestSecretsAreReferences` and `TestInlineSecretsAreRefused`. | Built |
 | PIPE-26 | The clone step is present unless the author writes `checkout: false` or defines a step named `checkout`. Removing it changes nothing else in the plan. | The planner inserts the step from the native library. | Plans with and without the key differ only by that step. | Planned |
-| PIPE-27 | A step whose `run` text is longer than the visible threshold gets a warning, never a refusal. | Lint, not parse. | A long script plans and shows one warning. | Planned |
+| PIPE-27 | A step whose `run` text is longer than 10 lines gets a warning in a pipeline file, and is refused in a library template. An Organization may lower either number. | The warning is in the parser (`inlineLines` in `steps.go`, limit `InlineLines`); the refusal belongs to the library check. | `TestLongInlineCommandsGetAWarning`; the library check is planned. | Partly built |
 | PIPE-28 | Values are placed only by the closed list of value forms; the commands text is never rewritten. | Value forms are typed objects, not string templates. | See PIPE-7 on [Pipelines](index.md#invariants). | Planned |
 | PIPE-29 | A definition with a required input and no default cannot be started by an automatic trigger unless the trigger supplies the value. | Trigger check at plan. | A push to such a pipeline records the reason and starts nothing. | Planned |
 
@@ -77,7 +77,7 @@ flowchart LR
 | Browser edit | The editor saves by committing to the branch, or to a new branch with a pull request. |
 | Draft Flight | The editor can start a Flight from unsaved text, with library overrides, that never launches, publishes, pushes or writes a shared cache. |
 | Several files | At most the visible limit of files per repository; links and submodules are refused; duplicate keys are named. |
-| Code, not text | A long `run` script draws a warning suggesting a script file or a custom step (PIPE-27). |
+| Code, not text | A `run` of more than 10 lines draws a warning suggesting a script file or a custom step (PIPE-27). |
 
 ### Top-level keys
 
@@ -96,11 +96,12 @@ flowchart LR
 | `supersede` | Whether a newer Flight of the same ref cancels older ones. | on for pull requests |
 | `workspace` | Paths left out when the workspace travels between steps. | none |
 | `steps` | The steps. Required, at least one. | |
-| `uses`, `with`, `skip`, `extend`, `replace`, `stages`, `resources` | The whole file is one use of a pipeline template, adapted (see [templates as contracts](../library/index.md#templates-as-contracts)). | |
+| `uses`, `with` | The whole file is one use of a pipeline template (see [templates as contracts](../library/index.md#templates-as-contracts)). | |
+| `change`, `add` | Adapt the used template: `change` by template step name (`skip`, a mapping of that step's own keys, or `replace` with a whole step), `add` an ordinary step before or after a template step. | |
 
-The original key `runner` becomes `station`; nothing else is renamed.
+The original key `runner` becomes `station`. What a template or a pipeline takes is called `inputs` (a template's `params` become `inputs`, `{param: x}` becomes `{input: x}`). The adaptation keys `skip`, `extend`, `replace`, `stages` and `resources` become `change` and `add`. The words `uses`, `with`, `on`, `needs`, `lane` and `supersede` keep their names and meaning, and no alias spellings exist.
 
-The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. A file in `.launchway/pipelines/` that writes no `pipeline` takes its file name; the default file must write one, because it has no file name to take it from.
+The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. A key the format no longer has (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key that replaced it. A file in `.launchway/pipelines/` that writes no `pipeline` takes its file name; the default file must write one, because it has no file name to take it from.
 
 ### Steps
 
@@ -122,15 +123,16 @@ An image reference names its registry and carries a tag or a digest: `registry.e
 | `on_failure` | `continue` lets a final failure not fail the Flight; it counts as passed for `needs`. | `stop` |
 | `env` | Variables. Names starting `LAUNCHWAY_` are reserved. | none |
 | `secrets` | Variable name to a reference: `store`, `key`, `field`, resolved on the Station (PIPE-25). | none |
-| `outputs` | Declared, typed outputs the step writes to its outputs file. | none |
+| `outputs` | Declared, typed outputs the step writes to its outputs file, and files or directories handed to later steps: `outputs: { dist: { type: directory, path: dist } }`. A later step finds them at `.launchway/from/<step>/<name>`. | none |
 | `artifacts` | Files to keep: `name`, `paths`, `retain`, `when` (`success`, `failure`, `always`). | none |
-| `fetch` | Artifacts of earlier steps to place in the workspace: `from`, `name`, `into`, `member`. | none |
 | `cache` | Directories kept between Flights: `name`, `paths`, `key` (`files`, `text`, `versions`), `fallback`, `save`, `sensitive`, `share`, `max_age`. | none |
 | `reports` | Files read after the step: `tests`, `coverage` (with `fail_under`), `findings`, `sbom`, `html`. | none |
 | `resources` | CPU and memory requests and limits, when the automatic size is not wanted. | learned from earlier Flights |
 | `services` | Which service containers start beside the step: a list, `all` or none. | all |
 | `station` | Its own Station and workspace for this step. | the pipeline's |
-| `uses`, `with` | Replace the step by a template or a custom step from a library. | none |
+| `uses`, `with`, `change`, `add` | Replace the step by a template or a custom step from a library, and adapt a template as at the top level. | none |
+| `interpreter` | The language of `run`, for example `python3`, from a documented list of supported interpreters; a documented way adds any language. | `sh -e` |
+| `split` | `split: { into: 8, tests: "tests/**/test_*.py" }` runs the step as members that each get their share of the test files, balanced by recorded duration, in `LAUNCHWAY_SPLIT_LIST`, `LAUNCHWAY_SPLIT_INDEX` and `LAUNCHWAY_SPLIT_COUNT`. | none |
 | `kind` | One of the [step kinds](#step-kinds). | plain step |
 
 A **service container** runs beside the steps for the Flight: `image`, `command`, `env`, `cpu`, `memory`, and readiness by `run`, `tcp` or `http` with `every` and `within`. The first step starts when every service it uses is ready.
@@ -154,7 +156,7 @@ A step skipped by a path rule reports `not applicable` to a required check; it i
 
 | Key | Meaning | Default |
 |---|---|---|
-| `for_each.<key>` | A list, a list input or a template list parameter; at most five keys. | |
+| `for_each.<key>` | A list, a list input or a template list input; at most five keys. | |
 | `exclude` | Partial combinations to drop; each must match something. | none |
 | `add` | Extra full combinations. | none |
 | `max_parallel` | Members queued or running at once. | no bound |
@@ -183,7 +185,7 @@ Values are kept in one canonical form per type, and every path that starts a Fli
 
 Variables are kept per Organization, Project and repository, with locks and a history of changes, and are read explicitly with `default_from` or `env`. A step writes typed outputs; a needed step reads them through `when.output`, value forms and its environment. The platform sets the standard variables: Flight id and number, Project, pipeline, step, attempt, event, ref, branch, tag, commit, commit time (also as the reproducible-build epoch), pull request, input and loop values, library paths.
 
-Value forms are a closed set: `{output: step.key}`, `{flight: commit | short_commit | branch | tag | number | commit_time}`, `{input: name}`, `{param: name}`, `{each: key}`, `{deployment: fact}`, each with an optional `format`.
+Value forms are a closed set: `{output: step.key}`, `{flight: commit | short_commit | branch | tag | number | commit_time}`, `{input: name}` (a run input, or in a template one of its inputs), `{each: key}`, `{deployment: fact}`, each with an optional `format`.
 
 ### Step kinds
 
@@ -211,7 +213,7 @@ A step with `uses` expands into a template's steps or a custom step at planning;
 
 Validation runs on save in the editor, on every commit read, and offline in `launchway validate`. Problems carry file, library, line, column, key path and a code, sorted by line. Warnings never block: cache keys without a lock file, a cache of build output, a fallback without an age, a credential path in a cache, a service started for several steps, live traffic before verification, an output name no step writes, a long inline script. The editor gets the published schema and a preview of the step graph.
 
-The parser of the first slice reports every problem in a file, not the first. A problem has a severity, a code, the file, the line and column from 1, the key path, a message, and a suggestion where one is cheap to know: the nearest key for a misspelt one, the step a `needs` meant, the sentence to write instead of another tool's key, the full address for a short image name. `Problems.Format` prints each problem with its line and a mark under the place. The three warnings built are a floating tag (`image_floating_tag`), another tool's substitution syntax in a value (`no_substitution`), and a literal value for a variable named like a credential (`secret_name_literal`). A value that has the shape of a credential is an error (`inline_secret`) and the message never repeats it.
+The parser of the first slice reports every problem in a file, not the first. A problem has a severity, a code, the file, the line and column from 1, the key path, a message, and a suggestion where one is cheap to know: the nearest key for a misspelt one, the step a `needs` meant, the sentence to write instead of another tool's key, the full address for a short image name. `Problems.Format` prints each problem with its line and a mark under the place. The four warnings built are a floating tag (`image_floating_tag`), another tool's substitution syntax in a value (`no_substitution`), a literal value for a variable named like a credential (`secret_name_literal`), and commands of more than 10 lines written inline (`inline_code_long`). A value that has the shape of a credential is an error (`inline_secret`) and the message never repeats it.
 
 ### Expressions
 
@@ -274,8 +276,9 @@ Each is a visible setting; the defaults are the original's. A built limit is a f
 | Options kept for a choice | 5,000 | | Planned |
 | Matrix keys, values per key, combinations before exclusion | 5, 500, 2,000 | | Planned |
 | Libraries per file | 10 | | Planned |
-| Template parameters | 50 | | Planned |
-| Fetches, caches per step | 20, 10 | | Planned |
+| Template inputs | 50 | | Planned |
+| Caches per step | 10 | | Planned |
+| Lines of commands written inline in a step before a warning | 10 | `InlineLines` | Built |
 
 ## Trade-offs
 

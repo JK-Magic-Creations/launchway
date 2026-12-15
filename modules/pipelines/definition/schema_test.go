@@ -35,7 +35,7 @@ func place(object, key, value string) string {
 	case "on":
 		return head + "on:\n" + pairs(nil, "  ") + steps
 	case "push":
-		return head + "on:\n  push:\n" + pairs(nil, "    ") + steps
+		return head + "on:\n  push:\n" + pairs([][2]string{{"branches", "[main]"}}, "    ") + steps
 	case "pull_request":
 		return head + "on:\n  pull_request:\n" + pairs(nil, "    ") + steps
 	case "checkout":

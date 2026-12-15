@@ -26,6 +26,9 @@ type Limits struct {
 	Secrets int
 	// ReferenceBytes is the longest store, key or field of a secret reference.
 	ReferenceBytes int
+	// InlineLines is the most lines of commands a step may write in run before a warning says to move them into a
+	// file of the repository. It is a warning: the commands still run.
+	InlineLines int
 	// Artifacts is the most sets of files one step may keep.
 	Artifacts int
 	// Patterns is the most patterns in one list (branches, tags, paths, sparse paths, artifact paths).
@@ -55,6 +58,7 @@ func DefaultLimits() Limits {
 		EnvBytes:         64 << 10,
 		Secrets:          50,
 		ReferenceBytes:   512,
+		InlineLines:      10,
 		Artifacts:        10,
 		Patterns:         100,
 		PatternBytes:     256,
@@ -89,6 +93,7 @@ func (l Limits) filled() Limits {
 	fill(&l.EnvBytes, d.EnvBytes)
 	fill(&l.Secrets, d.Secrets)
 	fill(&l.ReferenceBytes, d.ReferenceBytes)
+	fill(&l.InlineLines, d.InlineLines)
 	fill(&l.Artifacts, d.Artifacts)
 	fill(&l.Patterns, d.Patterns)
 	fill(&l.PatternBytes, d.PatternBytes)

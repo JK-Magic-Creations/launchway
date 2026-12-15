@@ -3,8 +3,12 @@
   "name": "triggers",
   "on": {
     "push": {
-      "branches": [],
-      "tags": [],
+      "branches": [
+        "main"
+      ],
+      "tags": [
+        "v*"
+      ],
       "paths": [],
       "paths_ignore": []
     },

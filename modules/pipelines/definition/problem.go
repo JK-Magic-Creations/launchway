@@ -44,13 +44,14 @@ const (
 	CodeSubstitution   Code = "no_substitution"
 	CodeFloatingTag    Code = "image_floating_tag"
 	CodeReserved       Code = "reserved_name"
+	CodeInlineLong     Code = "inline_code_long"
 )
 
 // Codes lists every problem code, for the reference and for a program that maps codes to its own words.
 func Codes() []Code {
 	return []Code{CodeSyntax, CodeUnknownKey, CodeDuplicateKey, CodeNotYet, CodeAnchor, CodeType, CodeRequired, CodeValue,
 		CodeReserved, CodeNeedsUnknown, CodeNeedsSelf, CodeNeedsDuplicate, CodeNeedsCycle, CodeImage, CodeInlineSecret,
-		CodeEnvConflict, CodeExpression, CodeLimitExceeded, CodeFloatingTag, CodeSubstitution, CodeSecretName}
+		CodeEnvConflict, CodeExpression, CodeLimitExceeded, CodeFloatingTag, CodeSubstitution, CodeSecretName, CodeInlineLong}
 }
 
 // Problem is one thing wrong with a definition file, with where it is. Line and Column start at 1 and count

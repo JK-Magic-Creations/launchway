@@ -2,6 +2,7 @@ package definition
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -55,7 +56,7 @@ func TestKeysAreClosed(t *testing.T) {
 			[]want{{code: CodeUnknownKey, path: "steps.s.colour", msg: "the keys of a step are artifacts, description, env, image, needs, run, secrets, timeout, when"}}},
 		{"a slip of the keys", step("image: " + okImage + "\nrun: x\n‹timout: 5m"),
 			[]want{{code: CodeUnknownKey, path: "steps.s.timout", msg: `did you mean "timeout"?`}}},
-		{"hyphen for underscore", "pipeline: a\non:\n  push:\n    ‹paths-ignore: [docs/**]\nsteps: { s: { image: " + okImage + ", run: x } }\n",
+		{"hyphen for underscore", "pipeline: a\non:\n  push:\n    branches: [main]\n    ‹paths-ignore: [docs/**]\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeUnknownKey, path: "on.push.paths-ignore", msg: `did you mean "paths_ignore"?`}}},
 		{"upper case", "pipeline: p\nsteps:\n  ‹s:\n    image: " + okImage + "\n    ‹Run: x\n",
 			[]want{{code: CodeRequired, path: "steps.s.run", msg: "no commands"}, {code: CodeUnknownKey, path: "steps.s.Run", msg: `did you mean "run"?`}}},
@@ -141,7 +142,7 @@ func TestValuesAreChecked(t *testing.T) {
 		{"checkout empty", "pipeline: a\n‹checkout:\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeValue, path: "checkout", msg: "checkout is empty"}}},
 		{"on empty", "pipeline: a\n‹on:\nsteps: { s: { image: " + okImage + ", run: x } }\n", []want{{code: CodeValue, path: "on", msg: "on is empty"}}},
-		{"paths and paths_ignore", "pipeline: a\non:\n  push:\n    paths: [a/**]\n    ‹paths_ignore: [b/**]\nsteps: { s: { image: " + okImage + ", run: x } }\n",
+		{"paths and paths_ignore", "pipeline: a\non:\n  push:\n    branches: [main]\n    paths: [a/**]\n    ‹paths_ignore: [b/**]\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeValue, path: "on.push.paths_ignore", msg: "cannot be written together"}}},
 		{"a pattern that excludes", "pipeline: a\non:\n  push:\n    branches: [‹\"!old\"]\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeValue, path: "on.push.branches[0]", msg: "reserved for leaving patterns out"}}},
@@ -390,9 +391,9 @@ func TestTheDefinitionHasItsDefaults(t *testing.T) {
 }
 
 func TestTheDefinitionHasItsTriggers(t *testing.T) {
-	t.Run("a push with nothing in it matches every branch", func(t *testing.T) {
-		d := valid(t, "pipeline: p\non:\n  push: {}\n  pull_request:\nsteps: { s: { image: "+okImage+", run: x } }\n")
-		if d.On.Push == nil || len(d.On.Push.Branches) != 0 || len(d.On.Push.Tags) != 0 || d.On.PullRequest == nil {
+	t.Run("a pull request with nothing in it matches every pull request", func(t *testing.T) {
+		d := valid(t, "pipeline: p\non:\n  push: { tags: [\"v*\"] }\n  pull_request:\nsteps: { s: { image: "+okImage+", run: x } }\n")
+		if d.On.Push == nil || len(d.On.Push.Branches) != 0 || len(d.On.Push.Tags) != 1 || d.On.PullRequest == nil || len(d.On.PullRequest.Into) != 0 {
 			t.Fatalf("got %+v", d.On)
 		}
 	})
@@ -454,5 +455,97 @@ func TestCarriageReturnsCountAsLineBreaks(t *testing.T) {
 		if len(r.Problems) != 1 || r.Problems[0].Line != 6 || r.Problems[0].Column != 12 {
 			t.Errorf("line ends %q: got %v", nl, r.Problems)
 		}
+	}
+}
+
+func TestAPushTriggerListsWhatStartsIt(t *testing.T) {
+	for name, body := range map[string]string{"empty mapping": "push: ‹{}", "nothing": "‹push:", "other keys only": "push:\n    ‹paths: [src/]"} {
+		src := "pipeline: p\non:\n  " + body + "\nsteps: { s: { image: " + okImage + ", run: x } }\n"
+		t.Run(name, func(t *testing.T) {
+			expect(t, src, want{code: CodeValue, path: "on.push", msg: "lists no branches and no tags"})
+		})
+	}
+}
+
+// A key the format no longer has names the key that replaced it.
+func TestAKeyThatWasRenamedNamesTheNewOne(t *testing.T) {
+	cases := []struct{ name, src, old, current string }{
+		{"runner at the top", "pipeline: p\nrunner: { pool: a }\nsteps: { s: { image: " + okImage + ", run: x } }\n", "runner", "station"},
+		{"runner in a step", step("image: " + okImage + "\nrun: x\nrunner: a"), "runner", "station"},
+		{"params at the top", "pipeline: p\nparams: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n", "params", "inputs"},
+		{"params in a step", step("image: " + okImage + "\nrun: x\nparams: {}"), "params", "inputs"},
+		{"skip at the top", "pipeline: p\nskip: [a]\nsteps: { s: { image: " + okImage + ", run: x } }\n", "skip", "change"},
+		{"extend in a step", step("image: " + okImage + "\nrun: x\nextend: []"), "extend", "change"},
+		{"replace in a step", step("image: " + okImage + "\nrun: x\nreplace: {}"), "replace", "change"},
+		{"stages in a step", step("image: " + okImage + "\nrun: x\nstages: {}"), "stages", "change"},
+		{"fetch in a step", step("image: " + okImage + "\nrun: x\nfetch: []"), "fetch", "outputs"},
+		{"shell in a step", step("image: " + okImage + "\nrun: x\nshell: python"), "shell", "interpreter"},
+		{"history in checkout", "pipeline: p\ncheckout: { history: full }\nsteps: { s: { image: " + okImage + ", run: x } }\n", "history", "depth"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := parseText(c.src)
+			for _, p := range r.Problems {
+				if p.Code == CodeUnknownKey && strings.HasSuffix(p.Path, "."+c.old) || p.Path == c.old {
+					if p.Suggestion != `did you mean "`+c.current+`"?` {
+						t.Fatalf("got suggestion %q", p.Suggestion)
+					}
+					return
+				}
+			}
+			t.Fatalf("no problem for %s:\n%s", c.old, r.Problems.Format([]byte(c.src)))
+		})
+	}
+}
+
+// The keys of the accepted form are reserved: they are refused as not supported yet, not as unknown.
+func TestTheAcceptedKeysOfLaterSlicesAreReserved(t *testing.T) {
+	for _, c := range []struct{ body, path string }{
+		{"interpreter: python3", "steps.s.interpreter"},
+		{"split: { into: 8, tests: \"t/**\" }", "steps.s.split"},
+		{"outputs: { dist: { type: directory, path: dist } }", "steps.s.outputs"},
+		{"change: { a: skip }", "steps.s.change"},
+		{"add: {}", "steps.s.add"},
+	} {
+		r := parseText(step("image: " + okImage + "\nrun: x\n" + c.body))
+		if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeNotYet && p.Path == c.path }) {
+			t.Errorf("%s:\n%s", c.body, r.Problems.Format([]byte(c.body)))
+		}
+	}
+	r := parseText("pipeline: p\nchange: {}\nadd: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n")
+	if len(r.Problems) != 2 || r.Problems[0].Code != CodeNotYet || r.Problems[1].Code != CodeNotYet {
+		t.Fatalf("got %v", r.Problems)
+	}
+}
+
+func TestCheckoutNoneNamesTheKeyToWrite(t *testing.T) {
+	expect(t, "pipeline: p\ncheckout: ‹none\nsteps: { s: { image: "+okImage+", run: x } }\n",
+		want{code: CodeValue, path: "checkout", msg: "write checkout: false"})
+}
+
+func TestLongInlineCommandsGetAWarning(t *testing.T) {
+	lines := func(n int) string {
+		var b strings.Builder
+		b.WriteString("run: |\n")
+		for i := 0; i < n; i++ {
+			b.WriteString("  echo line\n")
+			if i%3 == 0 {
+				b.WriteString("\n") // blank lines are not counted
+			}
+		}
+		return "image: " + okImage + "\n" + b.String()
+	}
+	if r := parseText(step(lines(10))); len(r.Problems) != 0 {
+		t.Fatalf("ten lines: %v", r.Problems)
+	}
+	r := parseText(step(lines(11)))
+	if len(r.Problems) != 1 || r.Problems[0].Code != CodeInlineLong || r.Problems[0].Severity != SeverityWarning || r.Definition == nil ||
+		!strings.Contains(r.Problems[0].Message, `the step "s" runs 11 lines`) || r.Problems[0].Path != "steps.s.run" {
+		t.Fatalf("eleven lines: %v", r.Problems)
+	}
+	// an Organization may tighten the limit
+	tight := Parse([]byte(step(lines(4))), Options{File: DefaultPath, Limits: Limits{InlineLines: 3}})
+	if len(tight.Problems) != 1 || tight.Problems[0].Code != CodeInlineLong {
+		t.Fatalf("got %v", tight.Problems)
 	}
 }

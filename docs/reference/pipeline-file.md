@@ -44,8 +44,8 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
-| `push` | mapping or empty |  | Start a Flight when a branch or tag is pushed. Written push: {} it matches every branch and no tag. |
-| `pull_request` | mapping or empty |  | Start a Flight for a pull request. Written pull_request: {} it matches every pull request. |
+| `push` | mapping with branches or tags | none | Start a Flight when a branch or tag is pushed. List branches, tags or both. |
+| `pull_request` | mapping or empty | none | Start a Flight for a pull request. Written pull_request: {} it matches every pull request. |
 
 ### `on.push`
 
@@ -54,7 +54,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `branches` | text or list of patterns | none | Patterns of the branches that start a Flight. |
 | `tags` | text or list of patterns | none | Patterns of the tags that start a Flight. |
 | `paths` | text or list of patterns | none | Start only if a changed file matches. Not with paths_ignore. |
-| `paths_ignore` | text or list of patterns |  | Do not start if every changed file matches. Not with paths. |
+| `paths_ignore` | text or list of patterns | none | Do not start if every changed file matches. Not with paths. |
 
 ### `on.pull_request`
 
@@ -62,7 +62,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 |---|---|---|---|
 | `into` | text or list of patterns | every pull request | Patterns of the branches a pull request must target. |
 | `paths` | text or list of patterns | none | Start only if a changed file matches. Not with paths_ignore. |
-| `paths_ignore` | text or list of patterns |  | Do not start if every changed file matches. Not with paths. |
+| `paths_ignore` | text or list of patterns | none | Do not start if every changed file matches. Not with paths. |
 
 ### `checkout`
 
@@ -132,11 +132,8 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | top level | `workspace` | Choosing what travels between steps is not supported yet |
 | top level | `uses` | Using a pipeline template is not supported yet; write the steps in this file |
 | top level | `with` | Using a pipeline template is not supported yet |
-| top level | `skip` | Using a pipeline template is not supported yet |
-| top level | `extend` | Using a pipeline template is not supported yet |
-| top level | `replace` | Using a pipeline template is not supported yet |
-| top level | `stages` | Using a pipeline template is not supported yet |
-| top level | `resources` | Setting CPU and memory is not supported yet; sizes are the Station's default |
+| top level | `change` | Changing the steps of a template, with change: and add:, is not supported yet |
+| top level | `add` | Changing the steps of a template, with change: and add:, is not supported yet |
 | `on` | `schedule` | Schedules are not supported yet |
 | `on` | `webhook` | Named webhooks are not supported yet |
 | `checkout` | `ref` | Cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit |
@@ -146,8 +143,9 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | step | `container` | Named containers are not supported yet; write the image with image: |
 | step | `retry` | Retrying a step is not supported yet |
 | step | `on_failure` | Letting a failed step pass is not supported yet |
-| step | `outputs` | Typed outputs are not supported yet |
-| step | `fetch` | Fetching the artifacts of earlier steps is not supported yet |
+| step | `outputs` | Outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } } |
+| step | `interpreter` | Choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py |
+| step | `split` | Splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: "tests/**/test_*.py" }, is not supported yet |
 | step | `cache` | Caches are not supported yet |
 | step | `reports` | Test, coverage and finding reports are not supported yet |
 | step | `resources` | Setting CPU and memory is not supported yet |
@@ -158,15 +156,12 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | step | `kind` | Only steps that run commands are supported yet; approvals, image builds and deliveries are not |
 | step | `for_each` | Repeating a step over lists is not supported yet |
 | step | `exclude` | Repeating a step over lists is not supported yet |
-| step | `add` | Repeating a step over lists is not supported yet |
 | step | `max_parallel` | Repeating a step over lists is not supported yet |
 | step | `fail_fast` | Repeating a step over lists is not supported yet |
 | step | `continue_for` | Repeating a step over lists is not supported yet |
 | step | `serial` | Repeating a step over lists is not supported yet |
-| step | `skip` | Using a template is not supported yet |
-| step | `extend` | Using a template is not supported yet |
-| step | `replace` | Using a template is not supported yet |
-| step | `stages` | Using a template is not supported yet |
+| step | `change` | Changing the steps of a template, with change:, is not supported yet |
+| step | `add` | Adding steps to a template, or extra combinations to a repeated step, is not supported yet |
 | step | `approvers` | Approval steps are not supported yet |
 | step | `message` | Approval steps are not supported yet |
 | step | `deployment` | Delivery steps are not supported yet |
@@ -181,6 +176,20 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | `when` | `changed` | Testing the changed files is not supported yet |
 | artifact | `when` | Choosing when files are kept (on success, on failure or always) is not supported yet |
 | artifact | `retain` | Choosing how long files are kept is not supported yet |
+
+## Keys that were renamed
+
+A key the format no longer has is refused as `unknown_key`, and the problem suggests the key that replaced it. Source: `topForeign`, `stepForeign` and `smallForeign` in `modules/pipelines/definition/keys.go`.
+
+| Key | Where | Write instead |
+|---|---|---|
+| `runner` | top level, step | `station` |
+| `params`, `parameters` | top level, step | `inputs` |
+| `skip`, `extend`, `replace`, `stages` | step | `change`, and `add` for new steps |
+| `skip`, `extend`, `replace`, `stages`, `resources` | top level | `change`, and `add` for new steps |
+| `fetch` | step | `outputs` |
+| `shell`, `language` | step | `interpreter` |
+| `history`, `fetch_depth`, `shallow`, `clone_depth` | `checkout` | `depth` |
 
 ## Image reference
 
@@ -226,6 +235,7 @@ Source: `DefaultLimits` in `modules/pipelines/definition/limits.go`. Each is a f
 | `secrets` | `Secrets` | 50 |
 | `reference_bytes` | `ReferenceBytes` | 512 |
 | `artifacts` | `Artifacts` | 10 |
+| none (a warning, `inline_code_long`) | `InlineLines` | 10 lines of commands in a step |
 | `patterns` | `Patterns` | 100 |
 | `pattern_bytes` | `PatternBytes` | 256 |
 | `image_bytes` | `ImageBytes` | 512 |
@@ -259,6 +269,7 @@ Source: `Codes` in `modules/pipelines/definition/problem.go`.
 | `image_floating_tag` | warning | An image has the tag `latest` and no digest. |
 | `no_substitution` | warning | A value holds another tool's substitution syntax, which is not filled in. |
 | `secret_name_literal` | warning | A variable named like a credential has a literal value. |
+| `inline_code_long` | warning | The commands of a step written in `run` are more than 10 non-blank lines. |
 
 ## Step condition
 

@@ -1,6 +1,6 @@
 pipeline: triggers
 on:
-  push: {}
+  push: { branches: [main], tags: ["v*"] }
   pull_request:
 steps:
   s: { image: "registry.example/t:1", run: x }

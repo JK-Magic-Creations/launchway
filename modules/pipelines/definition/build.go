@@ -157,23 +157,29 @@ func (p *parser) parseOn(d *Definition, n *yaml.Node) {
 
 func (p *parser) parsePush(n *yaml.Node) *PushTrigger {
 	t := &PushTrigger{Branches: []string{}, Tags: []string{}, Paths: []string{}, PathsIgnore: []string{}}
+	const advice = "write push: { branches: [main] } or push: { tags: [\"v*\"] }"
 	if isNull(n) {
+		p.fail(n, "on.push", CodeValue, "a push trigger lists no branches and no tags", advice)
 		return t
 	}
 	var paths, ignore *yaml.Node
+	listed := false
 	p.object(n, "on.push", p.g.push, func(name string, k, v *yaml.Node) {
 		at := "on.push." + name
 		switch name {
 		case "branches":
-			t.Branches = p.patterns(v, at, false)
+			t.Branches, listed = p.patterns(v, at, false), true
 		case "tags":
-			t.Tags = p.patterns(v, at, false)
+			t.Tags, listed = p.patterns(v, at, false), true
 		case "paths":
 			t.Paths, paths = p.patterns(v, at, true), k
 		case "paths_ignore":
 			t.PathsIgnore, ignore = p.patterns(v, at, true), k
 		}
 	})
+	if !listed && n.Kind == yaml.MappingNode {
+		p.fail(n, "on.push", CodeValue, "a push trigger lists no branches and no tags", advice)
+	}
 	if paths != nil && ignore != nil {
 		p.fail(ignore, "on.push.paths_ignore", CodeValue, "paths and paths_ignore cannot be written together", "list what to start for in paths, or what to skip in paths_ignore")
 	}
@@ -207,6 +213,8 @@ func (p *parser) parseCheckout(d *Definition, n *yaml.Node) {
 	switch {
 	case isNull(n):
 		p.fail(n, "checkout", CodeValue, "checkout is empty", "write checkout: false to skip the clone, or leave checkout out for a shallow clone of the Flight's commit")
+	case n.Kind == yaml.ScalarNode && n.Value == "none":
+		p.fail(n, "checkout", CodeValue, `"none" is not a value of checkout`, "write checkout: false to skip the clone")
 	case n.Kind == yaml.ScalarNode:
 		// false skips the clone and true is the default; the options mean nothing without the step
 		if v, ok := p.boolean(n, "checkout"); ok {
