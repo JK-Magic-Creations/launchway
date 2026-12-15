@@ -62,7 +62,7 @@ The status of each part is the status of its area page. A part that is in develo
 | Web application | Exists | `main` | The frame, the page registry, the generated client and the pages that show the server's state and contract. |
 | `kernel/access`, `events`, `keys`, `observe`, `storage` | Next | none | A package with a `doc.go` and no code. |
 | Station | Next | none | Nothing. See [Stations](../concepts/next/stations.md). |
-| Role servers (Git server, device server) | Next | none | Nothing. The Station identity they reuse is in development on `station1`, and the record of Git servers is built on `git1`. See [Server roles and placement](server-roles.md). |
+| Role servers (Git server, device server) | Next | none | The record of the Git servers that hold repositories is built. The role itself is not; it reuses the Station identity, which is in development. See [Server roles and placement](server-roles.md). |
 
 ```mermaid
 %% alt: The parts that exist, are in development or are next, joined by what crosses between them; dashed boxes are not built.

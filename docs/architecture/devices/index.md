@@ -43,7 +43,7 @@ The two promise different things, and the product says which applies on every pa
 | Id | Property | Will be held by | Test that must fail it | Status |
 |---|---|---|---|---|
 | DEV-1 | An action is irreversible when the driver's capability table says so, never when the caller says so. An irreversible action needs a Clearance by a person other than the requester, also in a one-person Organization. | The flag comes from the driver; the Clearance rule is evaluated by the core. | Request an erase and approve it as the same person: refused. | Planned |
-| DEV-2 | An irreversible action is held for the hold time before it is sent, and can be canceled until it is sent. The device's holder and the Organization's owners are told at once. | Command states `cleared`, `held`, `sent`; a due time on the row. | Cancel during the hold: nothing is sent to the device. | Planned |
+| DEV-2 | An irreversible action is held for the hold time before it is sent, and can be canceled until its dispatch is authorized, which is one transaction that also checks the Clearance and the caps; a cancel that commits after it is refused. The device's holder and the Organization's owners are told at once. | Command states `cleared`, `held`, `dispatching`, `sent`; a due time on the row; the dispatch authorization of [ROLE-10](../server-roles.md#invariants). | Cancel during the hold: nothing is sent to the device. | Planned |
 | DEV-3 | An Organization sends at most the cap of irreversible actions per hour and per day. Above the cap a new Clearance is needed. There is no emergency path to erase more than one device. | Counters per Organization in the command transaction. | Request erases above the hourly cap: the next one waits for a new Clearance. | Planned |
 | DEV-4 | A device that has not reported within its window is `unknown`, and `unknown` is never counted as compliant. | Three-valued compliance results; the report counts every enrolled device. | Stop a device from reporting: it moves to unknown, never to compliant. | Planned |
 | DEV-5 | Every fact about a device carries its source and the time it was seen; every view and export shows "as of". | Facts stored as value, source and time. | A fact without a time cannot be written. | Planned |
@@ -175,7 +175,7 @@ A compliance rule is a CEL condition over facts (disk encrypted, screen lock at 
 | Operating system update | No | Rings and deadlines; Clearance by rule. |
 | Erase, remove management | No | DEV-1, DEV-2, DEV-3: a second person, a hold, a cap. |
 
-A lost-device action starts with lock and a message with a contact; erase follows only through its rules. A command has an expiry and a state: `requested`, `cleared`, `held`, `sent`, `acknowledged`, then `done`, `failed`, `expired` or `canceled`.
+A lost-device action starts with lock and a message with a contact; erase follows only through its rules. A command has an expiry and a state: `requested`, `cleared`, `held`, `dispatching`, `sent`, `acknowledged`, then `done`, `failed`, `expired` or `canceled`.
 
 ### Rollback per kind of change
 
@@ -251,97 +251,109 @@ On vendor platforms the platform cannot force a change, see in real time, or und
 
 ## Build order
 
-The module is built in slices. Each slice states what it builds, which kernel pieces it waits on, and what "done" proves. The kernel pieces are: the module runtime (manifest, migrations, settings and the Kit, on branch `module2`); Station identity and signed requests (branch `station1`) and the [role foundation](../server-roles.md#build-order) built on them; blob storage; the software graph; and scoped permissions with Projects. Two further pieces the invariants need are not on that list: the second-person approval that DEV-1 names (a Clearance) and the ring and window machinery of a Launch from [delivery](../pipelines/delivery.md).
+The module is built in slices. Each slice states what it builds, which kernel pieces it waits on, and what "done" proves. The kernel pieces are: the module runtime (manifest, migrations, settings and the Kit; in development); Station identity and signed requests (in development) and the [role foundation](../server-roles.md#build-order) built on them; blob storage; the software graph; and scoped permissions with Projects. Two further pieces the invariants need are not on that list: the second-person approval that DEV-1 names (a Clearance) and the ring and window machinery of a Launch from [delivery](../pipelines/delivery.md).
 
 ```mermaid
-%% alt: Device management slices: records first, then the device server role, then desktop and mobile enrollment in parallel, then profiles and compliance, then actions and the graph, then setup profiles.
+%% alt: Device management slices: records first, then the device server role, then desktop and mobile enrollment in parallel; profiles and compliance after a first enrolled device; apps and rings after those; actions after command authorization and one working driver; the graph and setup profiles last.
 flowchart LR
   D0["D0 records"]
   D1["D1 role skeleton"]
   D2["D2 desktop agent"]
   D3["D3 mobile protocols"]
-  D4["D4 profiles and compliance"]
+  D4a["D4a profiles and compliance"]
+  D4b["D4b apps and rings"]
   D5["D5 actions"]
   D6["D6 graph and evidence"]
   D7["D7 setup profiles"]
   D0 -- "records and operations" --> D1
   D1 -- "a joined device server" --> D2
   D1 -- "a joined device server" --> D3
-  D2 -- "devices that report" --> D4
-  D3 -- "devices that report" --> D4
-  D4 -- "assignments and results" --> D5
-  D4 -- "facts and versions" --> D6
+  D2 -- "devices that report" --> D4a
+  D3 -- "devices that report" --> D4a
+  D4a -- "profiles and results" --> D4b
+  D2 -- "a working driver" --> D5
+  D3 -- "a working driver" --> D5
+  D4a -- "facts and versions" --> D6
   D6 -- "evidence as of a time" --> D7
 ```
 
-*Figure: only D0 needs nothing from the role foundation, and everything after D1 needs a device server that has joined the control plane.*
+*Figure: only D0 needs nothing from the role foundation, everything after D1 needs a joined device server, and D5 needs one working driver and command authorization, not profiles.*
 
 | Slice | Builds | Waits on | Earliest start |
 |---|---|---|---|
-| D0 | The module's records in the control plane | Module runtime | The day the module runtime merges |
-| D1 | The device server role skeleton | D0; Station identity; the role foundation R0 to R3 | The day R3 merges |
-| D2 | Desktop enrollment through the device agent | D1; Station identity | The day D1 is done |
-| D3 | Mobile enrollment and check-in through the vendor protocols, with push | D1; the vendors' registrations | The day D1 is done; the registrations start at D1 |
-| D4 | Profiles and compliance | D2 or D3; blob; scoped permissions | After the first of D2 and D3 |
-| D5 | Actions with a second person, a hold and caps | D4; the Clearance; the customer's key service | After D4 |
-| D6 | Devices in the graph and evidence export | D4; the software graph; blob | After D4 |
-| D7 | Setup profiles for a small office | D4 and D6 | After D4 and D6 |
+| D0 | The module's records in the control plane | The module runtime | The day the module runtime merges |
+| D1 | The device server role skeleton | D0; role slices R1 to R3 (signed role calls and the item queue, reports and the outbox, the role host), which include their own prerequisites | When R3 is done |
+| D2 | Desktop enrollment through the device agent | D1; Station identity | When D1 is done |
+| D3 | Mobile enrollment and check-in through the vendor protocols, with push | D1; the vendors' registrations | When D1 is done; the registrations start as soon as eligibility is known |
+| D4a | Basic profiles and compliance | D2 or D3; scoped permissions | After the first of D2 and D3 |
+| D4b | Blob-backed app distribution, packages, rings and windows | D4a; blob storage; the delivery module | After D4a and those pieces |
+| D5 | Actions with a second person, a hold and caps | D2 or D3 (one working driver); command authorization (role slice R5 and the Clearance); the customer's key service | After one driver and R5 |
+| D6 | Devices in the graph and evidence export | D4a; the software graph; blob storage | After D4a |
+| D7 | Setup profiles for a small office | D4a and D6 | After D4a and D6 |
 
-**D0 starts first.** It needs no Station identity, no role foundation, no blob storage and no graph. Its earliest start is the day the module runtime merges. Its operations are written as those of the Git record on branch `git1` are, on pieces already merged: the wall, the unit of work and the ledger. Parts of D0 that import only the expression language, which exists, such as the state machines and the compliance rule evaluation, can be written inside the module's package as soon as it exists; nothing registers until the runtime lands.
+**D0 starts first.** It needs no Station identity, no role foundation, no blob storage and no graph, and it can start the day the module runtime merges. **D1 does not start on that merge alone:** it needs the role slices R1 to R3, which include the API contract accepting a role credential, a role permission, a role actor in the ledger and the trail, and a claim that holds no transaction while it waits; merging the module runtime and Station identity is not enough. D0's operations are written as those of the Git record are, on pieces already merged: the wall, the unit of work and the ledger. Parts of D0 that import only the expression language, which exists, such as the state machines and the compliance rule evaluation, can be written inside the module's package as soon as it exists; nothing registers until the runtime lands.
 
 ### D0: records
 
-**Builds.** The `devices` module's tables behind the wall: devices, their identifiers (DEV-6), facts with source and time (DEV-5), enrollment states and their history, profiles and immutable versions, targets as expressions over facts, assignments, the command table with its states, and vendor bindings with expiry and renew-by (DEV-10). The operations to create, read and change them, each with its ledger entry (DEV-12). No device is reachable and nothing is sent.
+**Builds.** The `devices` module's tables behind the wall: devices, their identifiers (DEV-6), facts with source and time (DEV-5), enrollment states and their history, profiles and immutable versions, targets as expressions over facts, assignments, the command table with its states and dispatch ids, and vendor bindings with expiry and renew-by (DEV-10). The operations to create, read and change them, each with its ledger entry (DEV-12). No device is reachable and nothing is sent.
 
-**Depends on.** The module runtime: the manifest, migrations for the module's schema, settings for its limits, the Kit. The wall, the unit of work and the ledger, which exist. The expression language, which exists. Not Station identity, blob, the graph or scoped permissions: the operations use the authorizer the Git record uses.
+**Depends on.** The module runtime. The wall, the unit of work and the ledger, which exist. The expression language, which exists. Not Station identity, blob, the graph or scoped permissions: the operations use the authorizer the Git record uses.
 
 **Done proves.** The wall suite passes over every table. Enrolling the same serial number twice yields one asset (DEV-6). A fact without a time cannot be written (DEV-5). Every change has an entry. A target re-evaluates when facts change, and a large change in its size waits for a person.
 
 ### D1: the device server role skeleton
 
-**Builds.** The device server as a role: declared in the module's manifest, it joins by a join code, is confirmed, reports a self-check, claims a test item, finishes it once, reports one synthetic fact through a module operation, and has an empty secret scope of its own. It runs in one process with no setup and as its own process. It speaks no device protocol yet.
+**Builds.** The device server as the first real role: declared in the module's manifest, it joins by a join code, is confirmed, reports a self-check, claims one item and finishes it once, reports one synthetic fact through a module operation, and has an empty secret scope and its own store login. It runs in one process with no setup and as its own process. It speaks no device protocol yet.
 
-**Depends on.** The role foundation R0 to R3 ([build order](../server-roles.md#build-order)), which waits on Station identity and signed requests (branch `station1`) and on the module runtime. D0, for the operations it calls.
+**Depends on.** D0, for the operations it calls. Role slices R1 to R3, which wait on Station identity and the module runtime.
 
-**Done proves.** DEV-14 and ROLE-1 to ROLE-5, ROLE-17 for a real role: the control plane holds no secret of the device role, a credential of the Git role is refused on a device route, and a cut link loses nothing. The same suite passes in one process and across two. Placement of a device server is a record. This slice is also the first moment to ask the vendors for the registrations D3 needs, since those have lead times outside the project.
+**Done proves.** ROLE-1 to ROLE-9, ROLE-12 to ROLE-15 and ROLE-17 for a real role, and DEV-14: the control plane holds no secret of the device role, a credential of another role is refused on a device route, a report whose reply was lost and which is retried a day later through another replica has one effect, and a cut link loses nothing. The same suite passes in one process and across two.
 
 ### D2: desktop enrollment through the device agent
 
-**Builds.** The device agent as an agent role of the Station program, for the major desktop operating systems: one command with a single-use enrollment code installs it and makes its key on the device; it signs every request to the device server; it reports facts on a schedule; it claims instructions; it applies a small set of settings; it checks the instruction signature before any destructive or code-running instruction (DEV-8) and refuses what is unsigned. The device server verifies the agent's signed requests against public keys the control plane records at enrollment.
+**Builds.** The device agent as an agent role of the Station program, for the major desktop operating systems: one command with a single-use enrollment code installs it and makes its key on the device; it signs every request to the device server; it reports facts on a schedule; it claims instructions; it applies a small set of settings; it checks the instruction signature before any destructive or code-running instruction (DEV-8) and refuses what is unsigned. The device server verifies the agent's signed requests against public keys the control plane records at enrollment, and authenticates the device itself ([enrolled devices](../server-roles.md#enrolled-devices)).
 
-**Depends on.** D1. Station identity, whose assertions and rotation the agent reuses. Blob storage is not needed yet: package installs come with D4.
+**Depends on.** D1. Station identity, whose assertions and rotation the agent reuses. Blob storage is not needed yet: package installs come with D4b.
 
-**Done proves.** A laptop enrolls, appears as an asset with its facts "as of" a time, and goes `unknown` when it stops reporting (DEV-4). An erase without the instruction signature is refused by the agent (DEV-8). A revoked device's requests are refused.
+**Done proves.** A laptop enrolls, appears as an asset with its facts "as of" a time, and goes `unknown` when it stops reporting (DEV-4). An erase without the instruction signature is refused by the agent (DEV-8). A retired device's requests are refused.
 
 ### D3: mobile enrollment and check-in through the vendor protocols, with push
 
 **Builds.** In the device server: the enrollment flows of the vendors' protocols, including automatic enrollment of organization-owned devices; the check-in and command loop; the push channel that wakes a device; declarations and status reports where the platform has them; one certificate authority per Organization; and the vendor credentials as expiring bindings with a named renewer (DEV-10). It starts with one platform and adds the others, in this order: the platform whose schema is open and whose server a customer can host first, then the platform whose management interface only a registered vendor may call, then the desktop operating system's own protocol.
 
-**Depends on.** D1. The vendors' registrations: a vendor-signed request for the push certificate of the first platform, and the registration of the second. The second platform's vendor allows only a registered management vendor to call its interface, so the credential that commands those devices is held by that registration, which the platform operator holds, and not by the customer; the page for that platform says so (see [Known limits](#known-limits)). Real devices for conformance, beside a simulated device for CI. Blob storage only for app installs, which come with D4.
+**Depends on.** D1. The vendors' registrations: a vendor-signed request for the push certificate of the first platform, and the registration of the second. Their eligibility, fees and lead times are outside the project, so the registrations start as soon as eligibility is known, not when D1 is done, and D3 waits on them. The second platform's vendor allows only a registered management vendor to call its interface, so the credential that commands those devices is held by that registration, which the platform operator holds, and not by the customer; the page for that platform says so (see [Known limits](#known-limits)). Real devices for conformance, beside a simulated device for CI. Blob storage only for app installs, which come with D4b.
 
 **Done proves.** A phone and a tablet enroll automatically and by link, and appear as assets with facts and the control level of their enrollment. A lock reaches a device through the push channel and its result comes back as a ledger entry with the vendor's operation identifier (DEV-12). A vendor's rate limit slows a rollout and fails no ring (DEV-13). A push certificate renewal is rehearsed.
 
-### D4: profiles and compliance
+### D4a: profiles and compliance
 
-**Builds.** Profile versions translated by the drivers into declarations and commands or into the agent's packages and settings; assignment to a target; compliance rules over facts with three answers (DEV-4); required apps from the platform's package store; disk encryption with the recovery key escrowed to the customer's store. Rings are added when delivery's Launch exists; before that, a profile is assigned to a whole target.
+**Builds.** Profile versions translated by the drivers into declarations and commands or into the agent's settings; assignment of a version to a whole target; compliance rules over facts with three answers (DEV-4); disk encryption with the recovery key escrowed to the customer's store. No rings, no app distribution and no packages.
 
-**Depends on.** D0, and D2 or D3 for devices that report. Blob storage for packages and app assets. Scoped permissions for who may change a profile. The delivery module for rings and windows (DEV-9).
+**Depends on.** D0, and D2 or D3 for devices that report. Scoped permissions for who may change a profile.
 
-**Done proves.** A profile change reaches a target and its results come back "as of". A silent device is `unknown` and never compliant. A ring passes on reported health without waiting for a silent device (DEV-9), once rings exist.
+**Done proves.** A profile change reaches a target and its results come back "as of". A silent device is `unknown` and never compliant.
+
+### D4b: apps, packages, rings and windows
+
+**Builds.** Required apps from the platform's package store, packages the agent installs, and rollouts of a profile version in rings inside windows, with a ring passing on reported health without waiting for a silent device (DEV-9).
+
+**Depends on.** D4a. Blob storage for packages and app assets. The delivery module for rings and windows.
+
+**Done proves.** A ring passes when the set share of reporting devices is healthy and no more than the set share is silent; a package is pulled in, scanned and stored before a device installs it.
 
 ### D5: actions with a second person, a hold and caps
 
-**Builds.** The command states `requested`, `cleared`, `held`, `sent`, `acknowledged` and their end states; the driver's irreversible flags (DEV-1); the hold and its cancel (DEV-2); the caps per hour and per day (DEV-3); the rule that making an administrator needs a second person (DEV-11); the instruction-signing key held on the customer's side, used only after a Clearance (DEV-8); the `needs-fresh` mark that stops a held command from being sent with the link down (ROLE-10).
+**Builds.** The command states `requested`, `cleared`, `held`, `dispatching`, `sent`, `acknowledged` and their end states; the driver's irreversible flags and capability to deduplicate (DEV-1, [ROLE-10](../server-roles.md#invariants)); the hold and its cancel (DEV-2); the caps per hour and per day (DEV-3); the rule that making an administrator needs a second person (DEV-11); the instruction-signing key held on the customer's side, used only after a Clearance (DEV-8).
 
-**Depends on.** D4. The Clearance, the second-person approval of the platform, which is a kernel piece not on the list above. The customer's key service. Scoped permissions.
+**Depends on.** One working driver (D2 or D3). Command authorization: the dispatch authorization of role slice R5 and the Clearance, the second-person approval of the platform, which is a kernel piece not on the list above. The customer's key service. It does not wait for profiles.
 
-**Done proves.** An erase requested and approved by the same person is refused. A cancel during the hold sends nothing, including with the link down. Erases above the cap wait for a new Clearance. Every path to an erase (page, API, command line, automated agent) is tried and every one is held to these rules.
+**Done proves.** An erase requested and approved by the same person is refused. A cancel before the dispatch is authorized sends nothing, and a cancel after it is refused, including with the link cut around the dispatch. A crash around a dispatch ends in a repeat with the same id or an `uncertain` command, never a second erase. Erases above the cap wait for a new Clearance. Every path to an erase (page, API, command line, automated agent) is tried and every one is held to these rules.
 
 ### D6: devices in the graph and evidence export
 
 **Builds.** Each device as a node of the software graph with its holder, site, control level and lifecycle, and edges to installed software, the profile version applied and licenses; the evidence report "as of" each device's last report, exported as a file.
 
-**Depends on.** D4. The software graph's write path. Blob storage for the export.
+**Depends on.** D4a. The software graph's write path. Blob storage for the export.
 
 **Done proves.** "Which devices at this site run a version of this app with a known finding, as of when" is answered by a query. The report counts every enrolled device, the silent ones as `unknown`.
 
@@ -349,7 +361,6 @@ flowchart LR
 
 **Builds.** The setup profiles, controls, overrides and teaching of [Setup profiles](setup-profiles.md), starting from the small office.
 
-**Depends on.** D4, and D6 for the evidence.
+**Depends on.** D4a, and D6 for the evidence.
 
 **Done proves.** A small office turns on the controls its rules expect, sees each one explained, and exports evidence labeled as support, not as a certificate (PRF-6).
-

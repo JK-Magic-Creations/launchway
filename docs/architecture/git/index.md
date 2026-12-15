@@ -11,7 +11,7 @@ question: "How are repositories stored, and how does a push become committed ref
 **In short.** Repositories will be stored as immutable packs in blob storage, with refs and the pack manifest as rows in the database, so any server can take any push. A push will be received into quarantine, judged against every rule in one call, stored and verified, then committed with its ledger entry before it is acknowledged. Protection, signatures, size and path rules and the secret scan will all run on that one path, for people and machines alike.
 
 ::: warning Planned
-Only the repository record is built, on branch `git1`: create, find by name or old name, rename, visibility, default branch, archive, trash, restore, purge, list and search, and the record of the Git servers that hold repositories, served by the API and erased with its Organization. Everything else on this page is the specification that the Git hosting module is written against: no Git transport, storage or push path exists, and a name in a code span outside the built record is a planned spelling.
+Only the repository record is built: create, find by name or old name, rename, visibility, default branch, archive, trash, restore, purge, list and search, and the record of the Git servers that hold repositories, served by the API and erased with its Organization. Everything else on this page is the specification that the Git hosting module is written against: no Git transport, storage or push path exists, and a name in a code span outside the built record is a planned spelling.
 :::
 
 **Up:** [Git hosting](../../concepts/next/git-hosting.md) · [Architecture](../index.md)  
@@ -28,18 +28,18 @@ In scope: repositories and their lifecycle, storage, the push path, ref rules, b
 | One developer | Create a repository, push over HTTPS or SSH, and the default branch is already protected against force push and deletion; no rules to write. |
 | An enterprise | Organization-wide rules with an evaluate-only mode, bypass lists that are recorded, signed-commit requirements, push size and path rules, secret refusal at push, and audit of reads as well as writes. |
 
-### Defects of the original designed out
+### Defects designed out
 
-The original Launchway had six defects in Git hosting. Each becomes an invariant with a test.
+Six defects that Git hosts have shown are designed out. Each becomes an invariant with a test.
 
-| Defect in the original | In the rebuild |
+| Defect | Design |
 |---|---|
-| Force push was never refused, although a comment said it was. | Refused on every branch by default (GIT-2). |
-| The default branch could be deleted by a push. | Never deletable by a push (GIT-3). |
-| Deploy and pipeline tokens bypassed branch protection and the verified-only rule. | One judge for every writer (GIT-6). |
-| The repository settings help named the wrong owners file. | One owners file name, and help generated from the code (GIT-23 on [review](review.md#invariants)). |
-| A push of several refs without the atomic option could commit some refs and not others. | Every push is one transaction (GIT-1). |
-| With sign-in off, every Git caller became the server. | No such mode exists (GIT-7). |
+| Force push is accepted although the code says it is refused. | Refused on every branch by default (GIT-2). |
+| The default branch can be deleted by a push. | Never deletable by a push (GIT-3). |
+| Deploy and pipeline tokens bypass branch protection and the verified-only rule. | One judge for every writer (GIT-6). |
+| The repository settings help names the wrong owners file. | One owners file name, and help generated from the code (GIT-23 on [review](review.md#invariants)). |
+| A push of several refs without the atomic option can commit some refs and not others. | Every push is one transaction (GIT-1). |
+| With sign-in off, every Git caller becomes the server. | No such mode exists (GIT-7). |
 
 ## Invariants
 
@@ -199,7 +199,7 @@ erDiagram
 | Decision | Rejected | Why | Cost accepted |
 |---|---|---|---|
 | Refs in the database, packs in object storage. | A shared file system; replicated disks with failover. | Any server takes any push; no manual failover. | Each push writes a pack object; housekeeping consolidates. |
-| Defaults protect every repository. | No protection until a rule is written. | The original's defaults allowed history loss. | A developer who wants force push writes one rule. |
+| Defaults protect every repository. | No protection until a rule is written. | Unprotected defaults allow history loss. | A developer who wants force push writes one rule. |
 | One judge for every writer. | Separate policies per credential kind. | Separate paths drifted and let pipeline tokens skip rules. | Server-made moves pay the policy cost. |
 
 ## Verification
