@@ -202,7 +202,7 @@
         "skip": "using a pipeline template is not supported yet",
         "stages": "using a pipeline template is not supported yet",
         "station": "choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
-        "supersede": "cancelling older Flights of the same ref is not supported yet",
+        "supersede": "canceling older Flights of the same ref is not supported yet",
         "timeout": "a limit for the whole Flight is not supported yet; set timeout on each step",
         "uses": "using a pipeline template is not supported yet; write the steps in this file",
         "with": "using a pipeline template is not supported yet",

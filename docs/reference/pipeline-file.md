@@ -118,7 +118,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 
 ## Keys that are refused
 
-These keys are recognised so that a file that uses one fails when it is read. The code is `not_yet_supported`. Source: the `later` field of each key in `buildGrammar`.
+These keys are recognized so that a file that uses one fails when it is read. The code is `not_yet_supported`. Source: the `later` field of each key in `buildGrammar`.
 
 | Mapping | Key | What is missing |
 |---|---|---|
@@ -128,7 +128,7 @@ These keys are recognised so that a file that uses one fails when it is read. Th
 | top level | `station` | Choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools |
 | top level | `timeout` | A limit for the whole Flight is not supported yet; set timeout on each step |
 | top level | `lane` | Lanes are not supported yet |
-| top level | `supersede` | Cancelling older Flights of the same ref is not supported yet |
+| top level | `supersede` | Canceling older Flights of the same ref is not supported yet |
 | top level | `workspace` | Choosing what travels between steps is not supported yet |
 | top level | `uses` | Using a pipeline template is not supported yet; write the steps in this file |
 | top level | `with` | Using a pipeline template is not supported yet |
@@ -241,7 +241,7 @@ Source: `Codes` in `modules/pipelines/definition/problem.go`.
 | `syntax` | error | The text is not YAML, is indented with a tab, holds a second document or a tag, or is empty. |
 | `unknown_key` | error | A key is in no list of its mapping. |
 | `duplicate_key` | error | A key, a step, a variable or an artifact name is written twice. |
-| `not_yet_supported` | error | A key is recognised and refused. |
+| `not_yet_supported` | error | A key is recognized and refused. |
 | `anchor` | error | An anchor, an alias or a merge key is written. |
 | `wrong_type` | error | A value is a list where text is expected, or the other way round. |
 | `required` | error | A key a step, secret reference or artifact needs is missing, or `steps` is empty. |

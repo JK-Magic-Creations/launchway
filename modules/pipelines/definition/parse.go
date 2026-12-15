@@ -388,7 +388,7 @@ func pathName(path, title string) string {
 }
 
 // unknownKey reports a key that is in no list, with the most useful thing to say about it: what to write
-// instead when another tool's word or a slip of the keys is recognised, and otherwise the keys that exist.
+// instead when another tool's word or a slip of the keys is recognized, and otherwise the keys that exist.
 func (p *parser) unknownKey(k *yaml.Node, path, name string, obj object) {
 	if hint, ok := foreign(obj.id, name); ok {
 		p.fail(k, path, CodeUnknownKey, fmt.Sprintf("%q is not a key of %s: %s", name, obj.title, hint), "")

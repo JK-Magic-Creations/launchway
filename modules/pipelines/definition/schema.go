@@ -5,7 +5,7 @@ import "slices"
 // Schema returns the JSON Schema (draft 2020-12) of the definition file, for an editor to complete keys and
 // underline the ones that do not exist before the file is saved. It is generated from the same key tables the
 // parser reads (PIPE-21), so a key is in the schema exactly when the parser accepts it. A key that is
-// recognised but not supported yet is not in the properties, so an editor flags it, and it is listed with its
+// recognized but not supported yet is not in the properties, so an editor flags it, and it is listed with its
 // explanation under x-not-yet-supported. The schema says which keys exist and the shape of their values; the
 // parser stays the judge of values, and says exactly what is wrong.
 func Schema(l Limits) ([]byte, error) {
@@ -117,7 +117,7 @@ func Keys() map[string][]string {
 	return out
 }
 
-// NotYetSupported lists the keys that are recognised and refused, by the same names as Keys.
+// NotYetSupported lists the keys that are recognized and refused, by the same names as Keys.
 func NotYetSupported() map[string][]string {
 	out := map[string][]string{}
 	for _, o := range theGrammar().objects() {

@@ -10,7 +10,7 @@ question: "What does a pipeline file contain, key by key, and what does the plan
 
 **Question.** What does a pipeline file contain, key by key, and what does the planner refuse?
 
-The first slice of the parser is built in `modules/pipelines/definition`: the file locations, the closed key lists of the top level, `on`, `checkout`, `defaults`, a step, `when`, a secret reference and an artifact, the limits, the problem codes, the normalized model and the generated JSON Schema. [The file reference](../../reference/pipeline-file.md) lists each supported key. A key of this page that the reference does not list as supported is recognised and refused with the code `not_yet_supported`. The rest of the page is the specification that the planner and the later slices are written against, and a key in a code span there is the planned spelling of a key of the file format.
+The first slice of the parser is built in `modules/pipelines/definition`: the file locations, the closed key lists of the top level, `on`, `checkout`, `defaults`, a step, `when`, a secret reference and an artifact, the limits, the problem codes, the normalized model and the generated JSON Schema. [The file reference](../../reference/pipeline-file.md) lists each supported key. A key of this page that the reference does not list as supported is recognized and refused with the code `not_yet_supported`. The rest of the page is the specification that the planner and the later slices are written against, and a key in a code span there is the planned spelling of a key of the file format.
 
 **Up:** [Pipelines](index.md)  
 **Down:** [Pipeline execution](execution.md) · [Delivery](delivery.md) · [Shared library](../library/index.md) · [Expressions](../expressions.md)
@@ -240,7 +240,7 @@ The definition body is stored in `pipelines.definitions` by hash. The library ve
 | Situation | What happens | Code | Status |
 |---|---|---|---|
 | Unknown or duplicate key | Refused with its position. | `unknown_key`, `duplicate_key` | Built |
-| A key that is recognised and not supported yet | Refused with what is missing. | `not_yet_supported` | Built |
+| A key that is recognized and not supported yet | Refused with what is missing. | `not_yet_supported` | Built |
 | Tab indentation, a second document, text that is not YAML | Refused with the line and column. | `syntax` | Built |
 | An anchor, an alias, a merge key or a tag | Refused where it stands. | `anchor`, `syntax` | Built |
 | Cycle in `needs` | Refused once, at the first step of the loop, naming the loop. | `needs_cycle` | Built |

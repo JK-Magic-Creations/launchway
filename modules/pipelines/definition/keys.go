@@ -8,7 +8,7 @@ import (
 )
 
 // The grammar of the file is a closed list of keys for each kind of mapping (PIPE-20). A key is supported, or
-// it is recognised and refused ("not yet supported", with what to do today), or it is unknown. The same lists
+// it is recognized and refused ("not yet supported", with what to do today), or it is unknown. The same lists
 // make the error messages, the published JSON Schema and the reference page, so a key cannot be in one and
 // not in the others (PIPE-21); the tests hold them to the parser.
 
@@ -33,7 +33,7 @@ type keySpec struct {
 	name string
 	// doc is one line, shown by the schema and the reference.
 	doc string
-	// later is set for a key that is recognised and refused: it says what is not supported yet and, where there
+	// later is set for a key that is recognized and refused: it says what is not supported yet and, where there
 	// is one, what to do today.
 	later string
 	// shape is the key's value as a JSON Schema fragment.
@@ -90,7 +90,7 @@ func buildGrammar() grammar {
 	}
 }
 
-// later makes the entries of keys that are recognised and refused with one sentence.
+// later makes the entries of keys that are recognized and refused with one sentence.
 func later(sentence string, names ...string) []keySpec {
 	out := make([]keySpec, len(names))
 	for i, n := range names {
@@ -132,7 +132,7 @@ func topObject() object {
 		later("choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools", "station"),
 		later("a limit for the whole Flight is not supported yet; set timeout on each step", "timeout"),
 		later("lanes are not supported yet", "lane"),
-		later("cancelling older Flights of the same ref is not supported yet", "supersede"),
+		later("canceling older Flights of the same ref is not supported yet", "supersede"),
 		later("choosing what travels between steps is not supported yet", "workspace"),
 		later("using a pipeline template is not supported yet; write the steps in this file", "uses"),
 		later("using a pipeline template is not supported yet", "with", "skip", "extend", "replace", "stages"),
