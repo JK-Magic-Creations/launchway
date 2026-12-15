@@ -131,9 +131,9 @@ func TestTheNumberOfDiagnosticsIsBounded(t *testing.T) {
 	}
 	src := b.String()
 	r := parseText(src)
-	max := DefaultLimits().Problems
-	if len(r.Problems) > max+1 || len(r.Problems) < max {
-		t.Fatalf("%d problems for a limit of %d", len(r.Problems), max)
+	limit := DefaultLimits().Problems
+	if len(r.Problems) > limit+1 || len(r.Problems) < limit {
+		t.Fatalf("%d problems for a limit of %d", len(r.Problems), limit)
 	}
 	var notice *Problem
 	for i := range r.Problems {
@@ -433,7 +433,12 @@ func TestSchemaAndParserAgreeOnCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	alts := doc.Defs["pipeline"].Properties["checkout"].OneOf
-	if len(alts) != 2 || alts[0]["const"] != false || alts[1]["$ref"] != "#/$defs/checkout" {
+	if len(alts) != 2 || !isFalse(alts[0]["const"]) || alts[1]["$ref"] != "#/$defs/checkout" {
 		t.Fatalf("the schema says %v", alts)
 	}
+}
+
+func isFalse(v any) bool {
+	b, ok := v.(bool)
+	return ok && !b
 }

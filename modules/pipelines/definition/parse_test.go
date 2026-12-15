@@ -458,8 +458,8 @@ func TestCarriageReturnsCountAsLineBreaks(t *testing.T) {
 
 func TestAPushTriggerWithNoListStartsForEveryBranch(t *testing.T) {
 	cases := []struct {
-		name, body                   string
-		all                          bool
+		name, body                    string
+		all                           bool
 		branches, tags, paths, ignore int
 	}{
 		{"an empty mapping", "push: {}", true, 0, 0, 0, 0},

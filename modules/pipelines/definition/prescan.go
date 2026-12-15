@@ -107,8 +107,7 @@ func (s *prescanner) depth(n, col int) bool {
 // chars reads one line character by character.
 func (s *prescanner) chars(n int, line string) bool {
 	runes := []rune(line)
-	col := 0
-	start := true // the next character starts a token
+	col, start := 0, true // start: the next character starts a token
 	if s.quote != 0 {
 		col = s.closeQuote(runes, 0)
 		if s.quote != 0 {
@@ -117,54 +116,71 @@ func (s *prescanner) chars(n int, line string) bool {
 		start = false
 	}
 	for col < len(runes) {
-		r := runes[col]
-		switch {
-		case r == ' ' || r == '\t':
-			col++
-			continue
-		case r == '#' && (col == 0 || runes[col-1] == ' ' || runes[col-1] == '\t'):
-			return true
-		case s.flow > 0 && (r == ']' || r == '}'):
-			s.flow--
-			col++
-			start = false
-			continue
-		case !start && !isTokenOpener(runes, col):
-			col++
-			continue
-		}
-		// a token starts here
-		switch {
-		case r == '!':
-			s.p.failAt(n, col+1, "", CodeSyntax, "a tag is not supported: every value is plain text, a number, true or false, a list or a mapping", "remove the tag")
+		next, nextStart, done, ok := s.step(n, runes, col, start)
+		if !ok {
 			return false
-		case r == '\'' || r == '"':
-			s.quote = r
-			col = s.closeQuote(runes, col+1)
-			start = false
-			if s.quote != 0 {
-				return true
-			}
-			continue
-		case r == '[' || r == '{':
-			s.flow++
-			if !s.depth(n, col+1) {
-				return false
-			}
-			col++
-			start = true
-			continue
-		case (r == '|' || r == '>') && blockHeader(runes[col:]):
-			s.block, s.blockIndent = true, blockParent(runes, col)
+		}
+		if done {
 			return true
 		}
-		col++
-		start = r == ',' || r == '[' || r == '{' || (r == '-' && col < len(runes) && runes[col] == ' ') || (r == '?' && col < len(runes) && runes[col] == ' ')
-		if r == ':' && (col >= len(runes) || runes[col] == ' ' || runes[col] == '\t') {
-			start = true
-		}
+		col, start = next, nextStart
 	}
 	return true
+}
+
+// step reads the character at col. It returns where the next one is, whether it starts a token, whether the
+// rest of the line needs no reading, and false when the text is refused.
+func (s *prescanner) step(n int, runes []rune, col int, start bool) (next int, nextStart, done, ok bool) {
+	r := runes[col]
+	switch {
+	case r == ' ' || r == '\t':
+		return col + 1, start, false, true
+	case r == '#' && (col == 0 || runes[col-1] == ' ' || runes[col-1] == '\t'):
+		return col, false, true, true
+	case s.flow > 0 && (r == ']' || r == '}'):
+		s.flow--
+		return col + 1, false, false, true
+	case !start && !isTokenOpener(runes, col):
+		return col + 1, false, false, true
+	}
+	return s.token(n, runes, col)
+}
+
+// token reads a character that starts a token: a tag, a quote, a bracket, a block header or plain text.
+func (s *prescanner) token(n int, runes []rune, col int) (next int, nextStart, done, ok bool) {
+	r := runes[col]
+	switch {
+	case r == '!':
+		s.p.failAt(n, col+1, "", CodeSyntax, "a tag is not supported: every value is plain text, a number, true or false, a list or a mapping", "remove the tag")
+		return col, false, true, false
+	case r == '\'' || r == '"':
+		s.quote = r
+		next = s.closeQuote(runes, col+1)
+		return next, false, s.quote != 0, true
+	case r == '[' || r == '{':
+		s.flow++
+		return col + 1, true, false, s.depth(n, col+1)
+	case (r == '|' || r == '>') && blockHeader(runes[col:]):
+		s.block, s.blockIndent = true, blockParent(runes, col)
+		return col, false, true, true
+	}
+	return col + 1, startsToken(runes, col), false, true
+}
+
+// startsToken reports whether the character after the one at col starts a token: it does after a comma, after a
+// dash or question mark followed by a space, and after a colon at the end of the key.
+func startsToken(runes []rune, col int) bool {
+	r := runes[col]
+	spaceAfter := col+1 >= len(runes) || runes[col+1] == ' ' || runes[col+1] == '\t'
+	switch r {
+	case ',':
+		return true
+	case '-', '?':
+		return col+1 < len(runes) && runes[col+1] == ' '
+	case ':':
+		return spaceAfter
+	}
+	return false
 }
 
 // isTokenOpener reports whether the character at col begins a token although other text comes before it on the

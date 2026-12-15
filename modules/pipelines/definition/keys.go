@@ -386,6 +386,7 @@ func closest(word string, candidates []string) string {
 	}
 	limit := min(3, max(1, len(w)/3))
 	best, bestDist := "", limit+1
+	buf := newEditBuf()
 	for _, c := range candidates {
 		nc := norm(c)
 		d := limit + 1
@@ -393,7 +394,7 @@ func closest(word string, candidates []string) string {
 		case len(w) >= 3 && strings.HasPrefix(nc, w):
 			d = 1 // the start of a key is a slip of the keys, not a different word
 		case len(nc) <= maxCompared && len(nc) <= len(w)+limit && len(w) <= len(nc)+limit:
-			d = editDistance(w, nc)
+			d = buf.distance(w, nc)
 		}
 		if d < bestDist || (d == bestDist && best != "" && c < best) {
 			best, bestDist = c, d
@@ -405,21 +406,31 @@ func closest(word string, candidates []string) string {
 	return best
 }
 
-// maxCompared is the longest word, in bytes, that editDistance compares: the rows it works in live on the stack.
+// maxCompared is the longest word, in bytes, that editDistance compares.
 const maxCompared = 64
+
+// editBuf holds the rows editDistance works in, so that a search over many candidates makes them once.
+type editBuf struct {
+	ra, rb           []rune
+	prev2, prev, cur []int
+}
+
+func newEditBuf() *editBuf {
+	return &editBuf{ra: make([]rune, maxCompared), rb: make([]rune, maxCompared),
+		prev2: make([]int, maxCompared+1), prev: make([]int, maxCompared+1), cur: make([]int, maxCompared+1)}
+}
 
 // editDistance is the number of insertions, deletions, substitutions and swaps of neighbouring letters between
 // a and b (the optimal string alignment distance). Both are at most maxCompared bytes long.
-func editDistance(a, b string) int {
-	var ra, rb [maxCompared]rune
-	na, nb := fillRunes(&ra, a), fillRunes(&rb, b)
-	var prev2, prev, cur [maxCompared + 1]int
-	for j := 0; j <= nb; j++ {
+func (e *editBuf) distance(a, b string) int {
+	ra, rb := fillRunes(e.ra, a), fillRunes(e.rb, b)
+	prev2, prev, cur := e.prev2, e.prev, e.cur
+	for j := 0; j <= len(rb); j++ {
 		prev[j] = j
 	}
-	for i := 1; i <= na; i++ {
+	for i := 1; i <= len(ra); i++ {
 		cur[0] = i
-		for j := 1; j <= nb; j++ {
+		for j := 1; j <= len(rb); j++ {
 			cost := 1
 			if ra[i-1] == rb[j-1] {
 				cost = 0
@@ -431,20 +442,20 @@ func editDistance(a, b string) int {
 		}
 		prev2, prev, cur = prev, cur, prev2
 	}
-	return prev[nb]
+	return prev[len(rb)]
 }
 
-// fillRunes writes the characters of s into buf and returns how many there are.
-func fillRunes(buf *[maxCompared]rune, s string) int {
+// fillRunes writes the characters of s into buf, up to its length, and returns those it wrote.
+func fillRunes(buf []rune, s string) []rune {
 	n := 0
 	for _, r := range s {
-		if n == maxCompared {
+		if n == len(buf) {
 			break
 		}
 		buf[n] = r
 		n++
 	}
-	return n
+	return buf[:n]
 }
 
 // sortedCopy returns the names sorted, for stable messages.

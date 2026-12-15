@@ -51,23 +51,32 @@ func checkProblems(t *testing.T, ps Problems, data []byte) {
 	t.Helper()
 	lines := splitLines(string(data))
 	for i, p := range ps {
-		if p.Code == "" || p.Message == "" || p.File != DefaultPath || (p.Severity != SeverityError && p.Severity != SeverityWarning) {
-			t.Fatalf("an incomplete problem: %+v", p)
-		}
-		if p.Line == 0 && p.Column != 0 {
-			t.Fatalf("a column without a line: %+v", p)
-		}
-		if p.Line < 0 || p.Line > len(lines) || p.Line > 0 && (p.Column < 1 || p.Column > utf8.RuneCountInString(lines[p.Line-1])+1) {
-			t.Fatalf("a position outside the file (%d lines): %+v", len(lines), p)
-		}
+		checkProblem(t, p, lines)
 		if i > 0 && ps[i-1].Line > p.Line {
 			t.Fatalf("problems are not in order of position")
 		}
-		if !utf8.ValidString(p.Message + p.Suggestion + p.Path) {
-			t.Fatalf("a problem holds text that is not valid UTF-8: %+v", p)
-		}
 	}
 	_ = ps.Format(data)
+}
+
+// checkProblem holds one problem to what a problem promises: it is complete, and its position is inside its line.
+func checkProblem(t *testing.T, p Problem, lines []string) {
+	t.Helper()
+	if p.Code == "" || p.Message == "" || p.File != DefaultPath || (p.Severity != SeverityError && p.Severity != SeverityWarning) {
+		t.Fatalf("an incomplete problem: %+v", p)
+	}
+	if p.Line == 0 && p.Column != 0 {
+		t.Fatalf("a column without a line: %+v", p)
+	}
+	if p.Line < 0 || p.Line > len(lines) {
+		t.Fatalf("a position outside the file (%d lines): %+v", len(lines), p)
+	}
+	if p.Line > 0 && (p.Column < 1 || p.Column > utf8.RuneCountInString(lines[p.Line-1])+1) {
+		t.Fatalf("a column outside its line: %+v", p)
+	}
+	if !utf8.ValidString(p.Message + p.Suggestion + p.Path) {
+		t.Fatalf("a problem holds text that is not valid UTF-8: %+v", p)
+	}
 }
 
 // checkRoundTrip holds a definition to being the same when read twice and when stored and read back.

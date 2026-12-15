@@ -131,17 +131,17 @@ const (
 	maxPathBytes       = 400
 )
 
-// clean makes text safe to print: nothing that has the shape of a credential, and no longer than max bytes.
-func clean(text string, max int) string {
-	return clip(redactSecrets(text), max)
+// clean makes text safe to print: nothing that has the shape of a credential, and no longer than limit bytes.
+func clean(text string, limit int) string {
+	return clip(redactSecrets(text), limit)
 }
 
-// clip cuts text to at most max bytes at a character boundary, and marks the cut.
-func clip(text string, max int) string {
-	if len(text) <= max {
+// clip cuts text to at most limit bytes at a character boundary, and marks the cut.
+func clip(text string, limit int) string {
+	if len(text) <= limit {
 		return text
 	}
-	cut := max
+	cut := limit
 	for cut > 0 && !utf8.RuneStart(text[cut]) {
 		cut--
 	}

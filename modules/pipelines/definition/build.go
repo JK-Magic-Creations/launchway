@@ -33,7 +33,7 @@ func (p *parser) document(root *yaml.Node) *Definition {
 	if !p.object(root, "", p.g.top, func(name string, _, v *yaml.Node) { nodes[name] = v }) {
 		return nil
 	}
-	p.name(d, root, nodes["pipeline"])
+	p.name(d, nodes["pipeline"])
 	if v, ok := nodes["on"]; ok {
 		p.parseOn(d, v)
 	}
@@ -64,7 +64,7 @@ func (p *parser) document(root *yaml.Node) *Definition {
 // DefaultName is the name of the default pipeline when the file writes none.
 const DefaultName = "default"
 
-func (p *parser) name(d *Definition, root, v *yaml.Node) {
+func (p *parser) name(d *Definition, v *yaml.Node) {
 	if v != nil {
 		name, ok := p.text(v, "pipeline")
 		switch {

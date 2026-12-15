@@ -190,7 +190,10 @@ func schemaMember(data []byte) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		name, _ := tok.(string)
+		name, isName := tok.(string)
+		if !isName {
+			return 0, errors.New("a definition is a JSON object")
+		}
 		var value json.RawMessage
 		if err := dec.Decode(&value); err != nil {
 			return 0, err
