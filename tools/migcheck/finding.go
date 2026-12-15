@@ -57,6 +57,10 @@ const (
 	RuleExpandTightens = "expand-tightens"
 	RuleChangeDefault  = "change-default"
 	RuleRemovingShape  = "removing-shape"
+	// RuleRemovingChecked holds a removing file to what the kernel's start-up check reads of the migrations the database has not
+	// applied yet (data.KernelSchema): a trigger it creates is a new one, made by a plain CREATE TRIGGER, and it writes none of the
+	// functions of the check at commit.
+	RuleRemovingChecked = "removing-checked"
 )
 
 // The rules that read the catalogue of the migrated database.
@@ -126,7 +130,7 @@ func StatementRules() []string {
 		RuleVolatileDefault, RuleConstraintNotValid, RuleUniqueUsingIndex, RuleIndexConcurrently, RuleConcurrentlyNoTx,
 		RuleNoTxShape, RuleDropIndex, RuleIndexMethod, RuleWallForm, RuleSecurityDefiner, RuleCommentTarget, RuleKernelOnly,
 		RuleUnlistedFunction, RuleUnlistedOperator, RuleUnlistedExpression, RuleIndexOption, RuleIndexOnly, RuleIdentifier,
-		RuleExpandTightens, RuleRemovingShape, RuleChangeDefault, RulePartitionedShape}
+		RuleExpandTightens, RuleRemovingShape, RuleChangeDefault, RulePartitionedShape, RuleRemovingChecked}
 }
 
 // CatalogueRules lists every rule that reads the catalogue.

@@ -58,12 +58,14 @@ type state struct {
 	lastAdded map[string]colInfo
 	// functions are the functions, as schema.name, an earlier file made.
 	functions map[string]bool
+	// triggers are the names of the triggers an earlier file made.
+	triggers map[string]bool
 	// shape is what the rules for older tables read of the tables: keys, column types, length bounds and partitions.
 	shape shapes
 }
 
 func newState() *state {
-	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}, lastAdded: map[string]colInfo{}, functions: map[string]bool{}, shape: newShapes()}
+	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}, lastAdded: map[string]colInfo{}, functions: map[string]bool{}, triggers: map[string]bool{}, shape: newShapes()}
 }
 
 // fileCheck is one migration file as the rules read it.
@@ -86,7 +88,9 @@ type fileCheck struct {
 	removes int
 	// functions are the functions this file makes or replaces.
 	functions map[string]bool
-	out       []Finding
+	// triggers are the names of the triggers this file creates.
+	triggers map[string]bool
+	out      []Finding
 }
 
 // CheckStatements reads every migration in order with the PostgreSQL parser and returns what it refuses. A source owns
@@ -100,7 +104,7 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		}
 		st := states[m.Source]
 		fc := &fileCheck{m: m, where: m.Source + "/" + m.File(), sql: m.SQL, schema: m.Source, rules: rules, st: st,
-			fresh: map[string]bool{}, partitioned: map[string]bool{}, attached: map[string]bool{}, added: map[string]colInfo{}, functions: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
+			fresh: map[string]bool{}, partitioned: map[string]bool{}, attached: map[string]bool{}, added: map[string]colInfo{}, functions: map[string]bool{}, triggers: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
 		out = append(out, fc.run()...)
 		for t := range fc.fresh {
 			st.tables[t] = true
@@ -108,6 +112,7 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		maps.Copy(st.partitioned, fc.partitioned)
 		st.lastAdded = fc.added
 		maps.Copy(st.functions, fc.functions)
+		maps.Copy(st.triggers, fc.triggers)
 	}
 	return out
 }
@@ -806,6 +811,10 @@ func (fc *fileCheck) function(raw *pg.RawStmt, s *pg.CreateFunctionStmt) {
 	}
 	name := fc.ownName(raw, s.Funcname[0].GetString_().GetSval(), s.Funcname[1].GetString_().GetSval())
 	fc.functions[name] = true
+	if fc.contract && slices.Contains(data.UnitFunctionNames(), s.Funcname[1].GetString_().GetSval()) {
+		fc.add(RuleRemovingChecked, raw, "%s is a function of the check at commit, which the start-up check reads: a removing file does not write it, for the database holds the older body until the file is applied, after the rollout, and the check expects the body of the last file applied. Replace it in an expanding file", name)
+		return
+	}
 	if fc.st.functions[name] && fc.strict() {
 		fc.tightening(raw, "%s is a function an earlier file made: replacing it changes in place what an older build's statements do", name)
 		return
@@ -830,11 +839,26 @@ func (fc *fileCheck) trigger(raw *pg.RawStmt, s *pg.CreateTrigStmt) {
 	if !kernelTriggerShape(s) {
 		fc.add(RuleKernelOnly, raw, "a trigger of the kernel has no condition and is a BEFORE ROW trigger, or an AFTER STATEMENT trigger that reads transition tables on the table of jobs only, on a table of the kernel schema that runs a function of the kernel schema")
 	}
+	fc.triggerOfRemoving(raw, s)
+	fc.triggers[s.Trigname] = true
 	if key := fc.own(raw, s.Relation); fc.strict() {
 		fc.tightening(raw, "a trigger on %s changes what an older build's writes do, and on a new table reached by an older build's delete can refuse it: a trigger goes in a removing file", key)
 		return
 	}
 	fc.addsInRemoving(raw, "a trigger")
+}
+
+// triggerOfRemoving holds a trigger of a removing file to what the start-up check can tell of a migration not applied yet: it reads the
+// name of the trigger from the file, and lets the trigger be missing until the file is applied, so the name must be one no earlier
+// file made, and the statement without OR REPLACE, for a replaced trigger is there, with its older definition, until then.
+func (fc *fileCheck) triggerOfRemoving(raw *pg.RawStmt, s *pg.CreateTrigStmt) {
+	switch {
+	case !fc.contract:
+	case s.Replace:
+		fc.add(RuleRemovingChecked, raw, "the trigger %s is replaced in a removing file (OR REPLACE): the older trigger stays until the file is applied, and the start-up check holds a trigger that is there to the definition of the kernel's list, so the build would be refused while it waits. Make a new trigger, of a name no earlier file made, without OR REPLACE", s.Trigname)
+	case fc.st.triggers[s.Trigname]:
+		fc.add(RuleRemovingChecked, raw, "the trigger %s was made by an earlier file: a removing file makes a trigger of a name no earlier file made, for the start-up check reads the trigger as missing until the file is applied", s.Trigname)
+	}
 }
 
 // countedTable is the one table whose changes a count may be kept from, in the statement that changes it: the table of jobs.

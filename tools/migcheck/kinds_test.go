@@ -116,3 +116,24 @@ func TestKernelChangesThatBreakAnOlderBuildAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// A removing file is held to what the start-up check can tell of a migration not applied yet: a trigger it creates is a new one,
+// from a plain CREATE TRIGGER, and it writes none of the functions of the check at commit. A file of the shape of the kernel's own
+// 0036, a new trigger on an existing table, is not refused.
+func TestARemovingFileIsHeldToWhatTheStartUpCheckReadsOfItWhileItWaits(t *testing.T) {
+	check := func(dir string) []string {
+		files, err := data.Load(fixtureSource(t, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rulesOf(CheckStatements(files, repoRules(t)))
+	}
+	if got := check("testdata/removing-checked/accept-a-new-trigger"); len(got) != 0 {
+		t.Errorf("a new trigger in a removing file was refused: %v", got)
+	}
+	for _, dir := range fixtureDirs(t, "refuse", RuleRemovingChecked) {
+		if got := check(dir); !slices.Contains(got, RuleRemovingChecked) {
+			t.Errorf("%s was not refused by %s: %v", dir, RuleRemovingChecked, got)
+		}
+	}
+}
