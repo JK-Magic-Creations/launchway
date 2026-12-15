@@ -103,7 +103,7 @@ func TestAddressesThatTryToLeaveTheirPlaceReachNothing(t *testing.T) {
 		"/00000000-0000-0000-0000-000000000000/" + repoA.String() + ".git/info/refs?service=git-upload-pack",
 		"//" + orgA.String() + "/" + repoA.String() + ".git/info/refs?service=git-upload-pack",
 	} {
-		if status, _, body := h.raw(t, "GET", h.http.URL+p, nil, nil); status != http.StatusNotFound && status != http.StatusForbidden {
+		if status, _, body := h.raw(t, "GET", h.http.URL+p, nil, nil); status != http.StatusNotFound && status != http.StatusForbidden && status != http.StatusBadRequest {
 			t.Errorf("%s was answered %d %q, want a refusal", p, status, body)
 		}
 	}

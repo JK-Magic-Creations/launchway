@@ -2,6 +2,7 @@ package role
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -259,3 +260,52 @@ func TestTheGateRefusesAPushInWordsBeforeAnythingIsStored(t *testing.T) {
 type gateFunc struct{ fn func(Push) error }
 
 func (g *gateFunc) BeforePush(_ context.Context, p Push) error { return g.fn(p) }
+
+func TestOnlyTheSupportedFiltersAreServed(t *testing.T) {
+	h := newHarness(t)
+	org, repo := newID(t), newID(t)
+	h.repository(org, repo, "main", policy{public: true, writers: people("alice")})
+	alice := h.client("alice")
+	work := alice.workdir(h.url(org, repo))
+	alice.commit(work, "a", "a", "one")
+	alice.commit(work, "b", strings.Repeat("blob\n", 100), "two")
+	alice.must(work, "push", "--quiet", "origin", "main")
+
+	anon := h.client("")
+	for _, filter := range []string{"blob:none", "blob:limit=1k"} {
+		anon.must(t.TempDir(), "clone", "--quiet", "--no-checkout", "--filter="+filter, h.url(org, repo), "ok")
+	}
+	for _, filter := range []string{"tree:0", "tree:1", "sparse:oid=HEAD:a", "object:type=blob", "combine:blob:none+tree:0"} {
+		out, err := anon.run(t.TempDir(), "clone", "--quiet", "--no-checkout", "--filter="+filter, h.url(org, repo), "refused")
+		if err == nil {
+			t.Errorf("the filter %s was served", filter)
+			continue
+		}
+		if !strings.Contains(out, "filter") {
+			t.Errorf("the filter %s was refused without saying so:\n%s", filter, out)
+		}
+	}
+}
+
+func TestAnyObjectInTheRepositoryCanBeAskedForByIdSoHiddenRefsAreNotAConfidentialityBoundary(t *testing.T) {
+	// A protocol version 2 fetch accepts a want of any object that exists, whether or not a ref reaches it. This pins what the
+	// documentation says: whoever may read a repository may read everything its object database holds, so a ref that is not
+	// advertised, or a branch that was deleted, does not hide its content from a reader.
+	h := newHarness(t)
+	org, repo := newID(t), newID(t)
+	h.repository(org, repo, "main", policy{public: true, writers: people("alice")})
+	alice := h.client("alice")
+	work := alice.workdir(h.url(org, repo))
+	alice.commit(work, "a", "a", "one")
+	alice.must(work, "push", "--quiet", "origin", "main")
+	hidden := alice.commit(work, "secret", "not on any branch the reader sees\n", "two")
+	alice.must(work, "push", "--quiet", "origin", "main:refs/heads/private")
+	alice.must(work, "push", "--quiet", "origin", ":refs/heads/private") // the branch is gone; the objects stay
+
+	body := pkt("command=fetch\n") + pkt("object-format=sha1\n") + "0001" + pkt("want "+hidden+"\n") + pkt("done\n") + "0000"
+	status, _, answer := h.raw(t, "POST", h.url(org, repo)+"/git-upload-pack",
+		map[string]string{"Content-Type": "application/x-git-upload-pack-request", "Git-Protocol": "version=2"}, []byte(body))
+	if status != http.StatusOK || !strings.Contains(answer, "packfile") || !strings.Contains(answer, "PACK") {
+		t.Fatalf("a want of an object no ref reaches was answered %d %q", status, answer)
+	}
+}
