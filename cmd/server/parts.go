@@ -149,7 +149,7 @@ func storesPassed(svc *blob.Service) func(context.Context) error {
 }
 
 // schemaWatch checks the schema against the build, the kernel's migrations and every module's, and logs what is not exactly the
-// build's (migrations ahead, removing migrations waiting) once each time that changes: at the start, and when the readiness check
+// build's (migrations ahead, schemas left behind, removing migrations waiting) once each time that changes: at the start, and when the readiness check
 // finds the next rollout's migrations applied.
 type schemaWatch struct {
 	pool *data.Pool
@@ -170,7 +170,7 @@ func (s *schemaWatch) check(ctx context.Context) (data.SchemaState, error) {
 	if err != nil {
 		return state, err
 	}
-	if len(state.Ahead) == 0 && len(state.Waiting) == 0 {
+	if len(state.Ahead) == 0 && len(state.Waiting) == 0 && len(state.Left) == 0 {
 		return state, nil
 	}
 	s.mu.Lock()

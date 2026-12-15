@@ -3,6 +3,7 @@ package data_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
@@ -53,6 +54,26 @@ func TestCheckSchemaAcceptsExpandingMigrationsAheadAndNamesThem(t *testing.T) {
 	want := []string{"probe/0002_add_note", "probe/0003_index_names"}
 	if v := probeVersion(t, s); !slices.Equal(s.Ahead, want) || v.Build != 1 || v.Database != 3 {
 		t.Errorf("ahead: %+v", s)
+	}
+}
+
+// A source the build lacks altogether (a module that left it) is a schema left behind: the check passes, names it and the
+// schema's migrations ahead, and a build that has the source names none.
+func TestCheckSchemaNamesASchemaLeftBehind(t *testing.T) {
+	pool := schemaOf(t, "ok")
+	s, err := pool.CheckSchema(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.Left, []string{"probe"}) || len(s.Ahead) != 3 || !strings.Contains(s.String(), "schemas left behind by sources this build does not have (kept, not removed): probe") {
+		t.Errorf("a source the build does not have: %+v", s)
+	}
+	again, err := pool.CheckSchema(t.Context())
+	if err != nil || !slices.Equal(again.Left, []string{"probe"}) {
+		t.Errorf("the second check: %+v %v", again, err)
+	}
+	if s, err = pool.CheckSchema(t.Context(), probe("ok")); err != nil || len(s.Left) != 0 {
+		t.Errorf("a build that has the source: %+v %v", s, err)
 	}
 }
 

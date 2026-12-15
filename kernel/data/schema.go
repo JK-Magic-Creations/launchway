@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
@@ -36,6 +37,10 @@ type SchemaState struct {
 	// them. This build runs on such a schema (it only gained what this build does not read), which is what lets a rollout start
 	// new servers while older ones still serve, and lets an operator go back to the previous build.
 	Ahead []string
+	// Left are the sources the database holds migrations of and this build has none of, by name: a module that left the build, or
+	// one a newer build added. The source's schema, its tables and the rows in them are still in the database; nothing removes
+	// them, and this only says they are there.
+	Left []string
 	// Waiting are the removing migrations of this build that are not applied yet, as source/NNNN_name: they wait for the job after
 	// the rollout, and nothing this build reads depends on them.
 	Waiting []string
@@ -51,6 +56,9 @@ func (s SchemaState) String() string {
 	if len(s.Ahead) > 0 {
 		out += "; ahead of this build (expanding only): " + strings.Join(s.Ahead, ", ")
 	}
+	if len(s.Left) > 0 {
+		out += "; schemas left behind by sources this build does not have (kept, not removed): " + strings.Join(s.Left, ", ")
+	}
 	if len(s.Waiting) > 0 {
 		out += "; removing migrations waiting for the job after the rollout: " + strings.Join(s.Waiting, ", ")
 	}
@@ -62,6 +70,8 @@ func (s SchemaState) String() string {
 //   - ErrBehind: an expanding migration of this build is not applied (run `server migrate` before this build);
 //   - ErrAhead: the database holds a removing migration this build does not know (a newer build removed something);
 //   - ErrChanged, ErrOutOfOrder, ErrInvalidMigration: an applied migration was edited, or the files are broken.
+//
+// A source of the ledger that the build has no migration of is a schema left behind (SchemaState.Left): reported, never removed.
 //
 // It accepts, and reports in SchemaState, expanding migrations ahead of the build and this build's own removing migrations that
 // wait for the job after the rollout: migrations run before the rollout (expanding) and after it (removing), so both are normal
@@ -86,10 +96,16 @@ func (p *Pool) CheckSchema(ctx context.Context, sources ...Source) (SchemaState,
 func judgeSchema(files []Migration, rows []applied) (SchemaState, error) {
 	state := SchemaState{Versions: versions(files, rows)}
 	known := map[string]bool{}
+	sources := map[string]bool{}
 	for _, m := range files {
 		known[fmt.Sprintf("%s/%d", m.Source, m.Version)] = true
+		sources[m.Source] = true
 	}
 	for _, r := range rows {
+		if !sources[r.Source] && !slices.Contains(state.Left, r.Source) {
+			state.Left = append(state.Left, r.Source)
+			slices.Sort(state.Left)
+		}
 		if known[fmt.Sprintf("%s/%d", r.Source, r.Version)] {
 			continue
 		}
