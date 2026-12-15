@@ -1,0 +1,159 @@
+package role
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// ErrProtocol is wrapped by the refusal of a Git-Protocol header.
+var ErrProtocol = errors.New("role: the Git protocol header is not valid")
+
+// The Git protocol version the server passes on when a client asks for none.
+const defaultProtocol = ""
+
+var protocolEntry = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}=[A-Za-z0-9._-]{0,32}$`)
+
+// checkProtocol validates the Git-Protocol header of a request and returns the value to pass to Git: only the version entry. The
+// header is a colon-separated list of key=value entries; a client that wants protocol version 2 sends version=2. Any entry that
+// is not of that shape, more than a few entries, a header over 128 bytes or a version other than 0, 1 or 2 is refused, so
+// nothing a client writes reaches Git's environment but a number from a closed set. An empty header asks for nothing.
+func checkProtocol(header string) (string, error) {
+	if header == "" {
+		return defaultProtocol, nil
+	}
+	if len(header) > 128 {
+		return "", fmt.Errorf("%w: it is longer than 128 bytes", ErrProtocol)
+	}
+	entries := strings.Split(header, ":")
+	if len(entries) > 8 {
+		return "", fmt.Errorf("%w: it has more than 8 entries", ErrProtocol)
+	}
+	version := ""
+	for _, e := range entries {
+		if !protocolEntry.MatchString(e) {
+			return "", fmt.Errorf("%w: %q is not a key=value entry", ErrProtocol, e)
+		}
+		if v, ok := strings.CutPrefix(e, "version="); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 || n > 2 || strconv.Itoa(n) != v {
+				return "", fmt.Errorf("%w: version %q is not 0, 1 or 2", ErrProtocol, v)
+			}
+			version = "version=" + v
+		}
+	}
+	return version, nil
+}
+
+// gitCommand is one invocation of git by the server.
+type gitCommand struct {
+	// repo is the repository's absolute path, empty for a command that makes one.
+	repo string
+	// args follow the fixed settings: the subcommand first.
+	args []string
+	// protocol is a checked Git-Protocol value, or empty.
+	protocol string
+	// maxInput is the most a push may send, as a setting Git itself enforces too; zero for none.
+	maxInput int64
+}
+
+// pinnedConfig is what Git is told on its command line. A setting given there beats every configuration file, so a repository's
+// own config cannot turn any of these back: hooks never run, nothing is fetched or run for a filter or a monitor, objects are
+// checked as they arrive, and nothing runs in the background after a push (maintenance is the server's, not a side effect of a
+// push that outlives its request).
+func pinnedConfig(maxInput int64) []string {
+	pairs := []string{
+		"core.hooksPath=/dev/null",
+		"core.fsmonitor=false",
+		"core.askPass=",
+		"core.sshCommand=/bin/false",
+		"core.protectNTFS=true",
+		"core.protectHFS=true",
+		"credential.helper=",
+		"protocol.ext.allow=never",
+		"protocol.file.allow=never",
+		"gc.auto=0",
+		"receive.autogc=false",
+		"maintenance.auto=false",
+		"receive.fsckObjects=true",
+		"receive.advertisePushOptions=false",
+		"uploadpack.allowFilter=true",
+		"uploadpack.allowAnySHA1InWant=false",
+		"uploadpack.allowTipSHA1InWant=false",
+		"uploadpack.allowReachableSHA1InWant=false",
+		"gpg.program=/bin/false",
+		"gpg.ssh.program=/bin/false",
+		"gpg.x509.program=/bin/false",
+		// During a push Git reads the repository's own objects as an alternate of the directory the push is held in, and then runs
+		// this command (through a shell) if the repository's configuration names one.
+		"core.alternateRefsCommand=/bin/true",
+	}
+	if maxInput > 0 {
+		pairs = append(pairs, "receive.maxInputSize="+strconv.FormatInt(maxInput, 10))
+	}
+	out := make([]string, 0, 2*len(pairs))
+	for _, p := range pairs {
+		out = append(out, "-c", p)
+	}
+	return out
+}
+
+// git builds the processes the server runs. Its environment is a short fixed list: no variable of the server's own is passed,
+// so nothing an operator's shell happens to hold (a pager, an external diff, an askpass, a proxy command, a trace file, an
+// alternate template or exec path) reaches Git, and no configuration file of the system or of a user is read.
+type git struct {
+	binary string
+	runner Runner
+	home   string
+	temp   string
+}
+
+var errBinary = errors.New("role: the Git binary must be given as an absolute path")
+
+func newGit(binary string, runner Runner, home, temp string) (*git, error) {
+	if !filepath.IsAbs(binary) {
+		return nil, fmt.Errorf("%w: %q", errBinary, binary)
+	}
+	if runner == nil {
+		return nil, errors.New("role: a Runner is needed")
+	}
+	return &git{binary: binary, runner: runner, home: home, temp: temp}, nil
+}
+
+func (g *git) environment(c gitCommand) []string {
+	env := []string{
+		"PATH=" + filepath.Dir(g.binary),
+		"HOME=" + g.home,
+		"XDG_CONFIG_HOME=" + filepath.Join(g.home, ".config"),
+		"TMPDIR=" + g.temp,
+		"TZ=UTC",
+		"LC_ALL=C",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_SYSTEM=/dev/null",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_ASKPASS=/bin/false",
+		"GIT_PAGER=cat",
+		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_NO_REPLACE_OBJECTS=1",
+		"GIT_CEILING_DIRECTORIES=" + filepath.Dir(g.home),
+	}
+	if c.protocol != "" {
+		env = append(env, "GIT_PROTOCOL="+c.protocol)
+	}
+	return env
+}
+
+// process makes the Process for a command with the streams given.
+func (g *git) process(c gitCommand, stdin io.Reader, stdout, stderr io.Writer) Process {
+	args := append(pinnedConfig(c.maxInput), c.args...)
+	dir := c.repo
+	if dir == "" {
+		dir = g.temp
+	}
+	return Process{Path: g.binary, Args: args, Env: g.environment(c), Dir: dir, Stdin: stdin, Stdout: stdout, Stderr: stderr}
+}
