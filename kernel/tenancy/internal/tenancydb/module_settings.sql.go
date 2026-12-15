@@ -60,6 +60,69 @@ func (q *Queries) FindModuleSetting(ctx context.Context, arg FindModuleSettingPa
 	return items, nil
 }
 
+const listModuleSettingsOf = `-- name: ListModuleSettingsOf :many
+SELECT module, name FROM kernel.module_settings WHERE org_id = $1 ORDER BY module, name
+`
+
+type ListModuleSettingsOfRow struct {
+	Module string
+	Name   string
+}
+
+// Every setting of a module the Organization has its own value for, by module and name.
+func (q *Queries) ListModuleSettingsOf(ctx context.Context, orgID uuid.UUID) ([]ListModuleSettingsOfRow, error) {
+	rows, err := q.db.Query(ctx, listModuleSettingsOf, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListModuleSettingsOfRow{}
+	for rows.Next() {
+		var i ListModuleSettingsOfRow
+		if err := rows.Scan(&i.Module, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrganizationsGivenSettings = `-- name: ListOrganizationsGivenSettings :many
+SELECT DISTINCT o.id
+FROM kernel.cell_entries e
+JOIN kernel.organizations o ON o.id = e.subject_org_id AND o.state IN ('active', 'suspended')
+WHERE e.topic = ANY ($1::text[])
+ORDER BY o.id
+`
+
+// The Organizations of this cell, not deleted or being deleted, that the installation's trail says were ever given a value for a
+// setting of a module or had one taken away: where to look, across the wall the table is behind, for a value left over. The
+// table itself is then read for each of them (ListModuleSettingsOf); the trail only says which Organizations to ask. It reads
+// every entry of the two kinds (cell_entries_topic_txn_at_id_idx), which the operator writes by hand, for the report of the
+// start and of -check.
+func (q *Queries) ListOrganizationsGivenSettings(ctx context.Context, topics []string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOrganizationsGivenSettings, topics)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setModuleSetting = `-- name: SetModuleSetting :one
 INSERT INTO kernel.module_settings (org_id, id, module, name, value)
 VALUES ($1, $2, $3, $4, $5)

@@ -170,11 +170,18 @@ func launchLogging(ctx context.Context, t *testing.T, s setup, w wiring, stop co
 // makeOrganization makes the Organization acme in the server's database, with its keys wrapped by the server's keyring.
 func makeOrganization(t *testing.T, s setup) {
 	t.Helper()
+	seedOrganization(t, s, nil)
+}
+
+// seedOrganization is makeOrganization on a cell that takes the settings rule says it does (nil: none), which it returns with the
+// Organization, for a test that stores more.
+func seedOrganization(t *testing.T, s setup, rule admin.SettingRule) (*admin.Cell, tenancy.Organization) {
+	t.Helper()
 	pool, err := data.Open(t.Context(), data.Config{URL: s.url, Name: "e2e-setup"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 	clk := clock.NewFake(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
 	ring, err := crypt.LoadKeyring(s.keyring)
 	if err != nil {
@@ -184,7 +191,7 @@ func makeOrganization(t *testing.T, s setup) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cell, err := admin.New(admin.Config{Name: "main", Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{})})
+	cell, err := admin.New(admin.Config{Name: "main", Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{}), Settings: rule})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,6 +200,7 @@ func makeOrganization(t *testing.T, s setup) {
 		t.Fatal(err)
 	}
 	crypttest.Provision(t, keys, admin.OrgScope(org))
+	return cell, org
 }
 
 func (r *running) call(method, path, who, body string, headers ...string) (int, string, http.Header) {

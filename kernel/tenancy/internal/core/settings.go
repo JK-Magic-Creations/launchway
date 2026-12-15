@@ -2,7 +2,10 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/internal/tenancydb"
 )
@@ -66,15 +69,10 @@ func (c *Cell) SetModuleSetting(ctx context.Context, org Organization, module, n
 }
 
 // ClearModuleSetting takes an Organization's own value for a setting of a module away: the Organization has the cell's value
-// again. Clearing a setting that has no value of the Organization's writes nothing and records nothing. Errors as
-// SetModuleSetting's.
+// again. It asks for no declaration: a value left behind by a build that no longer declares the setting (LeftoverSettings) can be
+// cleared too. Clearing a setting that has no value of the Organization's writes nothing and records nothing. Errors:
+// ErrNotFound, ErrGone.
 func (c *Cell) ClearModuleSetting(ctx context.Context, org Organization, module, name string) error {
-	if c.settings == nil {
-		return ErrNoSettingRule
-	}
-	if !c.settings.Declares(module, name) {
-		return fmt.Errorf("%w: module %q has no setting %q an Organization may be given", ErrInvalidSetting, module, name)
-	}
 	return c.inOrg(ctx, org.id, Options{}, modeOperate, func(ctx context.Context, tx Tx) error {
 		n, err := tenancydb.New(tx).ClearModuleSetting(ctx, tenancydb.ClearModuleSettingParams{OrgID: org.id, Module: module, Name: name})
 		if err != nil || n == 0 {
@@ -86,6 +84,53 @@ func (c *Cell) ClearModuleSetting(ctx context.Context, org Organization, module,
 		}
 		return c.recorder.RecordCell(ctx, tx, e)
 	})
+}
+
+// LeftoverSetting is a value an Organization was given for a setting that the rule of the cell does not take any more: the
+// module is not in the build, or no longer declares the setting, or no longer lets an Organization have its own value.
+type LeftoverSetting struct {
+	Org    uuid.UUID
+	Module string
+	Name   string
+}
+
+// LeftoverSettings lists the values Organizations hold for settings that the cell's rule does not declare, by Organization,
+// module and name. The installation's trail says which Organizations the operator ever gave a value or took one away (the table
+// is behind the wall, and no work that is bound to none can read it), and the table is then read for each of them: what is
+// listed is what is stored. A value written with no entry (which no act of the cell does) is not found. Nothing reads such a
+// value, and ClearModuleSetting takes it away. Errors: ErrNoSettingRule.
+func (c *Cell) LeftoverSettings(ctx context.Context) ([]LeftoverSetting, error) {
+	if c.settings == nil {
+		return nil, ErrNoSettingRule
+	}
+	var orgs []uuid.UUID
+	err := c.unbound(ctx, true, func(ctx context.Context, q *tenancydb.Queries) (err error) {
+		orgs, err = q.ListOrganizationsGivenSettings(ctx, []string{reasonSetModuleSetting, reasonClearModuleSetting})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []LeftoverSetting
+	for _, id := range orgs {
+		var held []tenancydb.ListModuleSettingsOfRow
+		err = c.inOrg(ctx, id, Options{ReadOnly: true}, modeOperate, func(ctx context.Context, tx Tx) (err error) {
+			held, err = tenancydb.New(tx).ListModuleSettingsOf(ctx, id)
+			return err
+		})
+		if errors.Is(err, ErrGone) {
+			continue // its deletion began after the list was read
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range held {
+			if !c.settings.Declares(h.Module, h.Name) {
+				out = append(out, LeftoverSetting{Org: id, Module: h.Module, Name: h.Name})
+			}
+		}
+	}
+	return out, nil
 }
 
 func (c *Cell) checkSetting(module, name, value string) (string, error) {

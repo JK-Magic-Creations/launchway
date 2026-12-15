@@ -20,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // Why the parts cannot start or are not ready. Each names the part.
@@ -196,12 +197,63 @@ func readyChecks(pool, erase *data.Pool, schema *schemaWatch, p *parts) []api.Re
 	}, p.started.Ready()...)
 }
 
+// leftoverListed is how many left-over values a log line or a line of -check names; the count says how many there are.
+const leftoverListed = 20
+
+// leftoverSettings reads the values Organizations hold for settings this build does not declare, and names them: how many, then
+// the first leftoverListed as organization-id module.name. The operator clears one with the cell's ClearModuleSetting. It is
+// empty when there are none.
+func leftoverSettings(ctx context.Context, cell *admin.Cell) (count int, named string, err error) {
+	left, err := cell.LeftoverSettings(ctx)
+	if err != nil {
+		return 0, "", err
+	}
+	names := make([]string, 0, min(len(left), leftoverListed))
+	for _, l := range left[:min(len(left), leftoverListed)] {
+		names = append(names, fmt.Sprintf("%s %s.%s", l.Org, l.Module, l.Name))
+	}
+	if len(left) > leftoverListed {
+		names = append(names, fmt.Sprintf("and %d more", len(left)-leftoverListed))
+	}
+	return len(left), strings.Join(names, ", "), nil
+}
+
+// warnLeftoverSettings logs, once at the start, the values Organizations hold for settings this build does not declare (a module
+// that left the build, a setting it dropped). Nothing reads them; the server serves as it did. It fails only when the database
+// cannot be read.
+func warnLeftoverSettings(ctx context.Context, log *slog.Logger, cell *admin.Cell) error {
+	n, named, err := leftoverSettings(ctx, cell)
+	if err != nil {
+		return fmt.Errorf("the settings left over: %w", err)
+	}
+	if n > 0 {
+		log.LogAttrs(ctx, slog.LevelWarn, "Organizations hold values for settings this build does not declare; the operator clears them", slog.Int("count", n), slog.String("settings", named))
+	}
+	return nil
+}
+
+// settingsLine is the line of -check about the values left over (see leftoverSettings). They are for the operator to look at, and
+// do not fail the check.
+func settingsLine(ctx context.Context, cell *admin.Cell) (string, error) {
+	n, named, err := leftoverSettings(ctx, cell)
+	switch {
+	case err != nil:
+		return "FAILED settings", fmt.Errorf("settings: %w", err)
+	case n == 0:
+		return "settings: no value left over from a setting this build does not declare", nil
+	default:
+		return fmt.Sprintf("settings: %d values left over from settings this build does not declare, to clear: %s", n, named), nil
+	}
+}
+
 // report is the answer of -check: the schema, then each check of readiness, one line each. It fails when one fails.
 func report(ctx context.Context, out io.Writer, state data.SchemaState, p *parts, checks []api.ReadyCheck) error {
 	lines := []string{"schema: " + state.String()}
 	line, failed := operatorsLine(ctx, p.access)
 	lines = append(lines, line)
 	line, err := noticesLine(ctx, p.access)
+	lines, failed = append(lines, line), errors.Join(failed, err)
+	line, err = settingsLine(ctx, p.cell)
 	lines, failed = append(lines, line), errors.Join(failed, err)
 	switch h, err := p.rec.CheckHorizon(ctx); {
 	case err == nil || errors.Is(err, records.ErrHorizon):

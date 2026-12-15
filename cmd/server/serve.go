@@ -610,6 +610,9 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		}
 		return report(ctx, out, state, p, append(checks, ready...))
 	}
+	if err = warnLeftoverSettings(ctx, log, p.cell); err != nil {
+		return err
+	}
 	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
 	if err != nil {
 		return err

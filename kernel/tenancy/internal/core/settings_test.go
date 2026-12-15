@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
@@ -37,7 +38,7 @@ func settingOf(t *testing.T, o Organization, module, name string) (string, bool)
 }
 
 // A cell writes a value for a setting of a module only after its rule takes it: a cell with no rule writes none, and a refused
-// value, or a clear of a setting the rule does not declare, writes nothing and no entry.
+// value writes nothing and no entry.
 func TestACellWritesOnlyASettingItsRuleTakes(t *testing.T) {
 	w := newWorld(t)
 	if err := w.cell.SetModuleSetting(t.Context(), w.a, "notes", "max", "5"); !errors.Is(err, ErrNoSettingRule) {
@@ -49,9 +50,6 @@ func TestACellWritesOnlyASettingItsRuleTakes(t *testing.T) {
 		if err := w.cell.SetModuleSetting(t.Context(), w.a, bad[0], bad[1], bad[2]); !errors.Is(err, ErrInvalidSetting) {
 			t.Errorf("%v: %v", bad, err)
 		}
-	}
-	if err := w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "other"); !errors.Is(err, ErrInvalidSetting) {
-		t.Errorf("a clear of a setting the rule does not declare: %v", err)
 	}
 	if n := len(eventsOf(t, w.cell)); n != before {
 		t.Fatalf("refused values left %d entries", n-before)
@@ -147,5 +145,63 @@ func TestAnOrganizationBeingDeletedIsGivenNoSetting(t *testing.T) {
 	}
 	if err := w.cell.SetModuleSetting(t.Context(), w.a, "notes", "max", "1"); !errors.Is(err, ErrGone) {
 		t.Errorf("a value for an Organization being deleted: %v", err)
+	}
+}
+
+// declaresNothing is the rule of a build that has dropped the settings of notes.
+type declaresNothing struct{}
+
+func (declaresNothing) CheckSetting(string, string, string) (string, error) {
+	return "", errors.New("refused")
+}
+
+func (declaresNothing) Declares(string, string) bool { return false }
+
+// A value stored for a setting the build no longer declares is listed, and the operator clears it: the clear is recorded, and
+// the list is empty again. Values the build declares, those of an Organization that is being deleted and a clear of a setting
+// with no value are not listed or recorded.
+func TestAValueOfASettingTheBuildNoLongerDeclaresIsListedAndCleared(t *testing.T) {
+	w := newWorld(t)
+	w.cell.settings = rule{}
+	for _, o := range []Organization{w.a, w.b} {
+		if err := w.cell.SetModuleSetting(t.Context(), o, "notes", "max", "5"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left, err := w.cell.LeftoverSettings(t.Context())
+	if err != nil || len(left) != 0 {
+		t.Fatalf("the values of a declared setting are left over: %v, %v", left, err)
+	}
+	w.cell.settings = declaresNothing{}
+	if _, err = w.cell.BeginDeletion(t.Context(), w.b.ID()); err != nil {
+		t.Fatal(err)
+	}
+	want := []LeftoverSetting{{Org: w.a.ID(), Module: "notes", Name: "max"}}
+	if left, err = w.cell.LeftoverSettings(t.Context()); err != nil || !slices.Equal(left, want) {
+		t.Fatalf("the left-over values: %v, %v; want %v", left, err, want)
+	}
+	before := len(eventsOf(t, w.cell))
+	if err = w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "max"); err != nil {
+		t.Fatalf("a clear of a setting the build no longer declares: %v", err)
+	}
+	if err = w.cell.ClearModuleSetting(t.Context(), w.a, "notes", "other"); err != nil {
+		t.Fatalf("a clear of a setting with no value: %v", err)
+	}
+	if _, ok := settingOf(t, w.a, "notes", "max"); ok {
+		t.Error("the cleared value is still stored")
+	}
+	if events := eventsOf(t, w.cell); len(events) != before+1 || events[before].Kind != reasonClearModuleSetting {
+		t.Errorf("the entries of the two clears: %+v", events[before:])
+	}
+	if left, err = w.cell.LeftoverSettings(t.Context()); err != nil || len(left) != 0 {
+		t.Errorf("after the clear: %v, %v", left, err)
+	}
+}
+
+// A cell made with no rule cannot say what a value is left over from.
+func TestACellWithNoRuleListsNoLeftoverSettings(t *testing.T) {
+	w := newWorld(t)
+	if _, err := w.cell.LeftoverSettings(t.Context()); !errors.Is(err, ErrNoSettingRule) {
+		t.Errorf("a cell with no rule: %v", err)
 	}
 }

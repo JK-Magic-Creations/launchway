@@ -125,5 +125,8 @@ const (
 	ErrNoSettingRule = core.ErrNoSettingRule
 )
 
+// LeftoverSetting is a value an Organization holds for a setting that the cell's rule does not declare.
+type LeftoverSetting = core.LeftoverSetting
+
 // SettingRule says whether a value is one an Organization may be given for a setting of a module (module.Set is one).
 type SettingRule = core.SettingRule
