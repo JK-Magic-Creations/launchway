@@ -28,8 +28,8 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Delivery](features/delivery.md) | 1 | 1 | 0 | 0 |
 | [Git hosting](features/git-hosting.md) | 41 | 1 | 12 | 28 |
 | [Git access and integration](features/git-access-and-integration.md) | 20 | 3 | 2 | 15 |
-| [Device management](features/devices.md) | 9 | 0 | 0 | 9 |
-| **All areas** | **251** | **60** | **37** | **154** |
+| [Device management](features/devices.md) | 9 | 0 | 3 | 6 |
+| **All areas** | **251** | **60** | **40** | **151** |
 
 There are no rows yet for the shared library, extensions, pull requests and review, or machines and images: nothing in them is built or scheduled in the next four weeks. Their design is on the [Architecture](../architecture/index.md) pages.
 
