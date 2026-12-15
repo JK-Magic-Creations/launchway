@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
@@ -254,13 +255,59 @@ func Random(n int) (string, error) {
 // EncodeKey and DecodeKey write and read a public key: 32 bytes of URL-safe base64.
 func EncodeKey(k ed25519.PublicKey) string { return b64().EncodeToString(k) }
 
-// ErrKey is a public key that is not 32 bytes of URL-safe base64.
-var ErrKey = errors.New("stationkey: the public key is not 32 bytes of URL-safe base64")
+// ErrKey is a public key that is not 32 bytes of URL-safe base64, or not a key a Station may hold: see ValidKey.
+var ErrKey = errors.New("stationkey: the public key is not a key a Station may hold")
 
-// DecodeKey reads a public key.
+// smallOrder says whether y, a y coordinate in the 32 bytes' little-endian form with the sign bit clear, is one of the points of Ed25519
+// whose order divides 8 (the identity, its negative, and the points of order 4 and 8). A key on one lets anyone sign for it: with
+// the identity, a signature made of the base point and the number one verifies for every message. The sign of such a point does
+// not matter, so a key is refused whichever its sign bit is (for the identity and its negative, a set sign bit is not canonical).
+func smallOrder(y [32]byte) bool {
+	switch hex.EncodeToString(y[:]) {
+	case "0100000000000000000000000000000000000000000000000000000000000000", // the identity
+		"ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", // its negative
+		"0000000000000000000000000000000000000000000000000000000000000000", // order 4
+		"26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05", // order 8
+		"c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a": // order 8
+		return true
+	}
+	return false
+}
+
+// belowPrime says whether y, in the same form, is below the prime of the field, 2^255 - 19: its canonical range, in which a point has
+// one encoding.
+func belowPrime(y [32]byte) bool {
+	var p [32]byte
+	p[0] = 0xed
+	for i := 1; i < 31; i++ {
+		p[i] = 0xff
+	}
+	p[31] = 0x7f
+	for i := len(y) - 1; i >= 0; i-- { // from the most significant byte
+		if y[i] != p[i] {
+			return y[i] < p[i]
+		}
+	}
+	return false // equal to the prime
+}
+
+// ValidKey says whether a public key is one a Station may hold: 32 bytes, the y coordinate in its canonical form (below 2^255-19:
+// the same point has no second encoding), and not a point of small order. Whether it is a point of the curve at all is what the
+// verification of a signature under it says.
+func ValidKey(k []byte) bool {
+	if len(k) != ed25519.PublicKeySize {
+		return false
+	}
+	var y [32]byte
+	copy(y[:], k)
+	y[31] &^= 0x80
+	return belowPrime(y) && !smallOrder(y)
+}
+
+// DecodeKey reads a public key and refuses one that is not valid (ValidKey).
 func DecodeKey(s string) (ed25519.PublicKey, error) {
 	b, err := b64().Strict().DecodeString(s)
-	if err != nil || len(b) != ed25519.PublicKeySize {
+	if err != nil || !ValidKey(b) {
 		return nil, ErrKey
 	}
 	return ed25519.PublicKey(b), nil
@@ -280,7 +327,7 @@ func publicOf(key ed25519.PrivateKey) ed25519.PublicKey {
 // VerifyJoinProof checks a JoinProof.
 func VerifyJoinProof(key ed25519.PublicKey, code, proof string) bool {
 	sig, err := b64().Strict().DecodeString(proof)
-	return err == nil && len(key) == ed25519.PublicKeySize && ed25519.Verify(key, proofMessage("join", code, EncodeKey(key)), sig)
+	return err == nil && ValidKey(key) && ed25519.Verify(key, proofMessage("join", code, EncodeKey(key)), sig)
 }
 
 // RotateProof shows, when rotating, that the Station holds the new key: it signs the assertion the old key signed.
@@ -291,7 +338,7 @@ func RotateProof(newKey ed25519.PrivateKey, assertion string) string {
 // VerifyRotateProof checks a RotateProof.
 func VerifyRotateProof(newKey ed25519.PublicKey, assertion, proof string) bool {
 	sig, err := b64().Strict().DecodeString(proof)
-	return err == nil && len(newKey) == ed25519.PublicKeySize && ed25519.Verify(newKey, proofMessage("rotate", assertion, EncodeKey(newKey)), sig)
+	return err == nil && ValidKey(newKey) && ed25519.Verify(newKey, proofMessage("rotate", assertion, EncodeKey(newKey)), sig)
 }
 
 func proofMessage(kind, bound, key string) []byte {

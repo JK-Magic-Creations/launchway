@@ -3,6 +3,7 @@ package stationkey
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"math"
 	"strings"
@@ -210,4 +211,71 @@ func TestALifetimeThatOverflowsIsRefused(t *testing.T) {
 			t.Errorf("%s: %v", name, verr)
 		}
 	}
+}
+
+// A key on a point of small order, or written in a second form, is not one a Station may hold: the eight points whose order divides
+// 8 in both signs, the second encodings of the identity and of points just above the field's prime, and the same for a key given
+// at the join and at a rotation. A key made by a Station is valid.
+func TestAKeyOfSmallOrderOrNotCanonicalIsRefused(t *testing.T) {
+	pub, _ := keyPair(t)
+	if !ValidKey(pub) {
+		t.Fatal("a key a Station made was refused")
+	}
+	bad := map[string]string{
+		"the identity":                       "0100000000000000000000000000000000000000000000000000000000000000",
+		"the identity with its sign bit set": "0100000000000000000000000000000000000000000000000000000000000080",
+		"its negative":                       "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+		"its negative with the sign bit set": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+		"order 4":                            "0000000000000000000000000000000000000000000000000000000000000000",
+		"order 4, the other sign":            "0000000000000000000000000000000000000000000000000000000000000080",
+		"order 8":                            "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+		"order 8, the other sign":            "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+		"order 8, another":                   "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+		"order 8, another, the other sign":   "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+		"y equal to the prime":               "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+		"y just above the prime":             "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+		"y at the top of the range":          "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+	}
+	for name, text := range bad {
+		raw, err := hex.DecodeString(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ValidKey(raw) {
+			t.Errorf("%s was accepted", name)
+		}
+		if _, derr := DecodeKey(b64().EncodeToString(raw)); derr == nil {
+			t.Errorf("%s was decoded", name)
+		}
+	}
+	if ValidKey(pub[:31]) || ValidKey(append(append([]byte{}, pub...), 0)) {
+		t.Error("a key of another length was accepted")
+	}
+}
+
+// With the identity as its key, anyone can sign for it: the base point and the number one are a signature of every message. The join
+// and the rotation refuse it, and every other proof under a key a Station may not hold.
+func TestAForgedProofUnderTheIdentityKeyIsRefusedAtJoinAndRotation(t *testing.T) {
+	identity := make([]byte, ed25519.PublicKeySize)
+	identity[0] = 1
+	base, err := hex.DecodeString("5866666666666666666666666666666666666666666666666666666666666666")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := b64().EncodeToString(append(append([]byte{}, base...), append([]byte{1}, make([]byte, 31)...)...))
+	if !ed25519.Verify(identity, proofMessage("join", "code", EncodeKey(identity)), mustDecode(t, forged)) {
+		t.Fatal("the control: the forged signature does not verify under the identity key by itself")
+	}
+	if VerifyJoinProof(identity, "code", forged) || VerifyRotateProof(identity, "assertion", forged) {
+		t.Error("a forged proof under the identity key was accepted")
+	}
+}
+
+func mustDecode(t *testing.T, text string) []byte {
+	t.Helper()
+	b, err := b64().DecodeString(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
