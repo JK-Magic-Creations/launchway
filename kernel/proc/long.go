@@ -16,8 +16,8 @@ import (
 // LongMaxTimeout is the longest RunLong lets a command run; a longer timeout is cut to it.
 const LongMaxTimeout = 2 * time.Hour
 
-// ErrNoGroup is returned by RunLong where a process group cannot be made and killed as a whole.
-var ErrNoGroup = errors.New("proc: this platform cannot kill a process group, which RunLong needs")
+// ErrNoGroup is returned where a command that needs process-group lifetime guarantees cannot make them on this platform.
+var ErrNoGroup = errors.New("proc: this platform cannot provide the process-group lifetime guarantee the command needs")
 
 // ErrOutputHeld is returned by RunLong when a process outside the command's group still held its output a minute after
 // the group was killed: a process that left the group and may still be running.

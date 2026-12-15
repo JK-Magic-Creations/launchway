@@ -17,22 +17,16 @@ func groupAttr() (*groupAttrs, error) {
 	return &groupAttrs{sys: &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}}, nil
 }
 
-// kill sends SIGKILL to every process of the group led by pid; a group that is gone already is not an error.
-func (*groupAttrs) kill(pid int) error {
-	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+// signal sends a signal to every process of the group led by pid; a group that is gone already is not an error.
+func (*groupAttrs) signal(pid int, signal syscall.Signal) error {
+	if err := syscall.Kill(-pid, signal); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return err
 	}
 	return nil
 }
 
-// term sends SIGTERM to the group led by pid, which is how a process is asked to stop before its grace ends; a group that is gone
-// already is not an error.
-func (*groupAttrs) term(pid int) error {
-	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
-		return err
-	}
-	return nil
-}
+// kill sends SIGKILL to every process of the group led by pid; a group that is gone already is not an error.
+func (a *groupAttrs) kill(pid int) error { return a.signal(pid, syscall.SIGKILL) }
 
 // noCgroup is what inCgroup returns when there is no cgroup to close.
 type noCgroup struct{}
