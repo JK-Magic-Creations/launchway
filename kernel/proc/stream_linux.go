@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	ossignal "os/signal"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -21,11 +23,16 @@ import (
 
 // streamHooks is the narrow seam used by the internal lifecycle stress test. Production leaves both functions nil.
 type streamHooks struct {
-	signal func(pid int, signal syscall.Signal) error
-	reap   func(cmd *exec.Cmd) error
+	signal   func(pid int, signal syscall.Signal) error
+	reap     func(cmd *exec.Cmd) error
+	observe  func(pidfd int) error
+	admitted func()
 }
 
 func runStream(ctx context.Context, c StreamCommand) (StreamResult, error) {
+	if ossignal.Ignored(syscall.SIGCHLD) {
+		return StreamResult{}, fmt.Errorf("run %s: %w: SIGCHLD is ignored", c.Program, ErrChildOwnership)
+	}
 	return runStreamWithHooks(ctx, c, streamHooks{})
 }
 
@@ -94,6 +101,8 @@ type streamRun struct {
 	errOut   *keepBuffer
 	stdinN   atomic.Int64
 	pidfd    int
+	ownerMu  sync.Mutex
+	reserved bool
 	leader   *streamTask
 	feed     *streamTask
 	drain    *streamTask
@@ -151,7 +160,7 @@ func startStreamRun(ctx context.Context, c StreamCommand, hooks streamHooks) (*s
 	if err != nil {
 		return nil, nil, err
 	}
-	r := &streamRun{c: c, attr: attr, hooks: hooks, in: &inGuard{r: c.Stdin}, out: &outGuard{w: c.Stdout},
+	r := &streamRun{c: c, attr: attr, hooks: hooks, in: &inGuard{r: c.Stdin, admitted: hooks.admitted}, out: &outGuard{w: c.Stdout},
 		errOut: &keepBuffer{limit: c.StderrKeep}, pidfd: -1}
 	// Supplying PidFD asks os/exec's ordinary Start path for a descriptor of our own. The standard library may duplicate it for
 	// os.Process; neither descriptor is used to reap until every group signal below has completed.
@@ -160,11 +169,15 @@ func startStreamRun(ctx context.Context, c StreamCommand, hooks streamHooks) (*s
 	if err := r.pipes(); err != nil {
 		return nil, nil, err
 	}
+	if cause := context.Cause(ctx); cause != nil {
+		return nil, nil, errors.Join(fmt.Errorf("start %s: %w", c.Program, cause), r.closeChildEnds(), r.closeParentEnds())
+	}
 	startErr := r.cmd.Start()
 	closeChildErr := r.closeChildEnds()
 	if startErr != nil {
 		return nil, nil, errors.Join(fmt.Errorf("start %s: %w", c.Program, startErr), closeChildErr, r.closeParentEnds())
 	}
+	r.reserved = true
 	if r.pidfd < 0 {
 		// The child exists but the kernel cannot provide the handle on which the no-reuse guarantee rests. Kill and reap before
 		// refusing; do not start an observer or any pump in this degraded path.
@@ -173,7 +186,19 @@ func startStreamRun(ctx context.Context, c StreamCommand, hooks streamHooks) (*s
 		return nil, nil, errors.Join(fmt.Errorf("start %s: %w: Linux supplied no pidfd", c.Program, ErrNoGroup),
 			closeChildErr, killErr, reapErr, r.closeParentEnds())
 	}
-	r.leader = startStreamTask(ctx, "observe the leader of "+c.Program, func() error { return observeLeader(r.pidfd) })
+	observe := hooks.observe
+	if observe == nil {
+		observe = observeLeader
+	}
+	r.leader = startStreamTask(ctx, "observe the leader of "+c.Program, func() error {
+		err := observe(r.pidfd)
+		r.ownerMu.Lock()
+		if err != nil {
+			r.reserved = false
+		}
+		r.ownerMu.Unlock()
+		return err
+	})
 	r.startPumps(ctx)
 	return r, closeChildErr, nil
 }
@@ -222,31 +247,65 @@ func (r *streamRun) stopAndReap(ctx context.Context, normalExit, observed bool) 
 		errs = append(errs, fmt.Errorf("%s stopped: %w", r.c.Program, context.Cause(ctx)))
 		normalExit = false
 	}
+	observed, observeErr := r.consumeLeader(ctx, observed)
+	errs = append(errs, r.observeError(observeErr))
 	if taskRunning(r.feed) {
-		errs = append(errs, wrapUnblock("stdin", r.in.interrupt(r.c.UnblockStdin)))
+		errs = append(errs, wrapUnblock("stdin", r.in.interrupt(unblockTask(ctx, "stdin", r.c.UnblockStdin))))
 	} else {
 		r.in.gate.close()
 	}
 	if !normalExit {
 		if taskRunning(r.drain) {
-			errs = append(errs, wrapUnblock("stdout", r.out.interrupt(r.c.UnblockStdout)))
+			errs = append(errs, wrapUnblock("stdout", r.out.interrupt(unblockTask(ctx, "stdout", r.c.UnblockStdout))))
 		} else {
 			r.out.gate.close()
 		}
 		errs = append(errs, r.signal(syscall.SIGTERM))
 		waitTick(r.c.Grace) // descendants get the full grace even when the leader exits immediately after TERM.
+		observed, observeErr = r.consumeLeader(ctx, observed)
+		errs = append(errs, r.observeError(observeErr))
 	}
 	errs = append(errs, r.signal(syscall.SIGKILL))
+	if !normalExit {
+		// The leader may have called setpgid. A pidfd still names exactly that process even when a numeric group is no longer safe.
+		errs = append(errs, r.killLeader())
+	}
 	if !observed {
-		if err := r.leader.result(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("observe %s: %w", r.c.Program, err))
-		}
+		errs = append(errs, r.observeError(r.leader.result(ctx)))
 	}
 	errs = append(errs, r.reap())
 	if err := syscall.Close(r.pidfd); err != nil {
 		errs = append(errs, err)
 	}
 	return errs
+}
+
+// consumeLeader incorporates an already-completed observation before a signal decision. The observer itself changes reserved under
+// ownerMu before completing, so a concurrent cancellation cannot overlook an ECHILD that has already happened.
+func (r *streamRun) consumeLeader(ctx context.Context, observed bool) (bool, error) {
+	if observed || taskRunning(r.leader) {
+		return observed, nil
+	}
+	return true, r.leader.result(ctx)
+}
+
+func (r *streamRun) observeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("observe %s: %w", r.c.Program, err)
+}
+
+// unblockTask puts the callback boundary inside spawn's panic handler. The hook is required not to block; waiting with
+// taskResultContext ensures that a panic or error is not hidden by the request cancellation that led to the hook call.
+func unblockTask(ctx context.Context, which string, fn func() error) func() error {
+	if fn == nil {
+		return nil
+	}
+	return func() error {
+		task := spawn.Go(ctx, "unblock "+which, func(context.Context) error { return fn() })
+		return task.Wait(taskResultContext(ctx))
+	}
 }
 
 func doneChannel(t *streamTask) <-chan struct{} {
@@ -277,13 +336,50 @@ func streamTick(d time.Duration) (<-chan time.Time, func()) {
 }
 
 func (r *streamRun) signal(signal syscall.Signal) error {
+	r.ownerMu.Lock()
+	defer r.ownerMu.Unlock()
+	if !r.reserved {
+		return nil
+	}
+	if err := r.confirmReserved(); err != nil {
+		r.reserved = false
+		return err
+	}
 	if r.hooks.signal != nil {
 		return r.hooks.signal(r.cmd.Process.Pid, signal)
 	}
 	return r.attr.signal(r.cmd.Process.Pid, signal)
 }
 
+// confirmReserved proves only that the leader is still running or waitable; WNOWAIT never consumes its status. Any error makes
+// ownership unknown and disables the numeric group permanently. The no-pidfd startup fallback has only the just-started child path.
+func (r *streamRun) confirmReserved() error {
+	if r.pidfd < 0 {
+		return nil
+	}
+	var info unix.Siginfo
+	for {
+		err := unix.Waitid(unix.P_PIDFD, r.pidfd, &info, unix.WEXITED|unix.WNOWAIT|unix.WNOHANG, nil)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, syscall.EINTR) {
+			return os.NewSyscallError("waitid(confirm ownership)", err)
+		}
+	}
+}
+
+func (r *streamRun) killLeader() error {
+	if err := unix.PidfdSendSignal(r.pidfd, syscall.SIGKILL, nil, 0); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
+}
+
 func (r *streamRun) reap() error {
+	r.ownerMu.Lock()
+	r.reserved = false
+	r.ownerMu.Unlock()
 	if r.hooks.reap != nil {
 		return r.hooks.reap(r.cmd)
 	}
@@ -369,23 +465,29 @@ func (r *streamRun) pumpError(kind streamKind, err error) error {
 		if callerErr := r.in.failure(); callerErr != nil {
 			return fmt.Errorf("%w: %w", ErrStdinFailed, callerErr)
 		}
-		if ownedStreamError(err) || r.in.wasInterrupted() && !isTaskPanic(err) {
+		if isTaskPanic(err) {
+			return fmt.Errorf("%w: %w", ErrStdinFailed, err)
+		}
+		if ownedStreamError(err) || r.in.wasInterrupted() {
 			return nil
 		}
-		return fmt.Errorf("%w: %w", ErrStdinFailed, err)
+		return fmt.Errorf("%w: stdin: %w", ErrStreamPipe, err)
 	case streamStdout:
 		if callerErr := r.out.failure(); callerErr != nil {
 			return fmt.Errorf("%w: %w", ErrStdoutFailed, callerErr)
 		}
-		if ownedStreamError(err) || r.out.wasInterrupted() && !isTaskPanic(err) {
+		if isTaskPanic(err) {
+			return fmt.Errorf("%w: %w", ErrStdoutFailed, err)
+		}
+		if ownedStreamError(err) || r.out.wasInterrupted() {
 			return nil
 		}
-		return fmt.Errorf("%w: %w", ErrStdoutFailed, err)
+		return fmt.Errorf("%w: stdout: %w", ErrStreamPipe, err)
 	default:
 		if ownedStreamError(err) {
 			return nil
 		}
-		return fmt.Errorf("copy standard error: %w", err)
+		return fmt.Errorf("%w: stderr: %w", ErrStreamPipe, err)
 	}
 }
 
@@ -425,7 +527,7 @@ func (r *streamRun) drainOutputs(ctx context.Context, reported map[streamKind]bo
 		case <-ticks:
 			errs = append(errs, ErrStreamDrain, closeFile(r.stdoutR), closeFile(r.stderrR))
 			if taskRunning(r.drain) {
-				errs = append(errs, wrapUnblock("stdout", r.out.interrupt(r.c.UnblockStdout)))
+				errs = append(errs, wrapUnblock("stdout", r.out.interrupt(unblockTask(ctx, "stdout", r.c.UnblockStdout))))
 			}
 			return errs, reported
 		}

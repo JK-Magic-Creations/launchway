@@ -21,7 +21,7 @@ func validStreamCommand(t *testing.T) proc.StreamCommand {
 }
 
 func TestStreamRefusesAnIncompleteOrUnboundedCommand(t *testing.T) {
-	ok := proc.StreamCommand{Program: "/not/started", Env: []string{}, Timeout: time.Minute, MaxTimeout: time.Hour}
+	ok := validStreamCommand(t)
 	with := func(f func(*proc.StreamCommand)) proc.StreamCommand {
 		c := ok
 		f(&c)
@@ -45,18 +45,24 @@ func TestStreamRefusesAnIncompleteOrUnboundedCommand(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", name, err, tc.want)
 		}
 	}
+	for name, grace := range map[string]time.Duration{"a negative grace": -time.Second, "an excessive grace": time.Minute + time.Second} {
+		c := with(func(c *proc.StreamCommand) { c.Grace = grace })
+		if _, err := proc.Stream(t.Context(), c); !errors.Is(err, proc.ErrStreamGrace) {
+			t.Errorf("%s: got %v, want ErrStreamGrace", name, err)
+		}
+	}
 	for name, change := range map[string]func(*proc.StreamCommand){
-		"a negative grace":   func(c *proc.StreamCommand) { c.Grace = -time.Second },
-		"an excessive grace": func(c *proc.StreamCommand) { c.Grace = time.Minute + time.Second },
-		"negative stderr":    func(c *proc.StreamCommand) { c.StderrKeep = -1 },
-		"excessive stderr":   func(c *proc.StreamCommand) { c.StderrKeep = 16<<20 + 1 },
+		"negative stderr":  func(c *proc.StreamCommand) { c.StderrKeep = -1 },
+		"excessive stderr": func(c *proc.StreamCommand) { c.StderrKeep = 16<<20 + 1 },
 	} {
 		c := with(change)
 		if _, err := proc.Stream(t.Context(), c); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	if _, err := proc.Stream(t.Context(), ok); err == nil {
+	missing := ok
+	missing.Program = "/not/started"
+	if _, err := proc.Stream(t.Context(), missing); err == nil {
 		t.Error("a missing program was accepted")
 	}
 }

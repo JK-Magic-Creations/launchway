@@ -47,6 +47,8 @@ func TestStreamHelperProcess(t *testing.T) {
 	case "ignoreterm":
 		signal.Ignore(syscall.SIGTERM)
 		announce(t, false)
+	case "movegroup":
+		moveGroup(t)
 	case "cleanup":
 		term := make(chan os.Signal, 1)
 		signal.Notify(term, syscall.SIGTERM)
@@ -72,10 +74,17 @@ func simpleHelper(mode string, t *testing.T) bool {
 		}
 	case "once":
 		fmt.Println("output")
+	case "mark":
+		if err := os.WriteFile("started", []byte("started"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	case "fail":
 		fmt.Fprint(os.Stderr, "boom: it failed")
 		os.Exit(3)
 	case "flood":
+		if _, err := os.Stderr.Write([]byte("STDERR-PREFIX\n")); err != nil {
+			t.Fatal(err)
+		}
 		chunk := bytes.Repeat([]byte("x"), 1<<20)
 		for range 64 {
 			if _, err := os.Stderr.Write(chunk); err != nil {
@@ -107,6 +116,29 @@ func announce(t *testing.T, grandchild bool) {
 	if err := child.Wait(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func moveGroup(t *testing.T) {
+	signal.Ignore(syscall.SIGTERM)
+	fmt.Println("pid", os.Getpid())
+	child := exec.CommandContext(t.Context(), "sleep", "600")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pgid, err := syscall.Getpgid(os.Getppid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Setpgid(0, pgid); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("ready")
+	if err := child.Wait(); err == nil {
+		t.Fatal("the old-group child unexpectedly survived")
+	}
+	never := make(chan os.Signal, 1)
+	signal.Notify(never, syscall.SIGUSR1)
+	<-never
 }
 
 // termGroup exits its leader as soon as TERM arrives. The worker remains in the group and needs the grace to finish its cleanup.
@@ -431,6 +463,78 @@ func TestStreamCancelKillsTheWholeGroupIncludingAGrandchild(t *testing.T) {
 	}
 }
 
+func TestStreamRefusesIgnoredSIGCHLD(t *testing.T) {
+	signal.Ignore(syscall.SIGCHLD)
+	t.Cleanup(func() {
+		// Reset does not clear the runtime's sticky ignored bit. Enabling and then stopping a notification restores the default
+		// disposition and clears that bit, so later tests do not inherit this refusal.
+		ch := make(chan os.Signal, 1)
+		signal.Notify(ch, syscall.SIGCHLD)
+		signal.Stop(ch)
+	})
+	if _, err := proc.Stream(t.Context(), helper(t, "once")); !errors.Is(err, proc.ErrChildOwnership) {
+		t.Fatalf("got %v, want ErrChildOwnership", err)
+	}
+}
+
+func TestStreamPreCancelledCallDoesNotStartTheProgram(t *testing.T) {
+	dir := t.TempDir()
+	c := helper(t, "mark")
+	c.Dir = dir
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := proc.Stream(ctx, c); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want cancellation", err)
+	}
+	if _, err := os.Stat(dir + "/started"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the helper ran: stat error %v", err)
+	}
+}
+
+func TestStreamKillsALeaderThatLeftItsGroup(t *testing.T) {
+	out := newLines()
+	c := helper(t, "movegroup")
+	c.Stdout, c.Grace = out, 20*time.Millisecond
+	ctx, cancel := context.WithCancel(t.Context())
+	done := startStream(ctx, c)
+	leader := pidOf(t, out.waitFor(t, "pid "))
+	out.waitFor(t, "ready")
+	cancel()
+	if _, err := awaitStream(t, done); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want cancellation", err)
+	}
+	assertReaped(t, leader)
+}
+
+func TestStreamReportsPanickingUnblockHooks(t *testing.T) {
+	t.Run("stdin", func(t *testing.T) {
+		reader := newBlockedReader()
+		c := helper(t, "once")
+		c.Stdin = reader
+		c.UnblockStdin = func() error { close(reader.release); panic("stdin hook") }
+		done := startStream(t.Context(), c)
+		waitSignal(t, reader.entered)
+		_, err := awaitStream(t, done)
+		var panicErr *spawn.PanicError
+		if !errors.As(err, &panicErr) {
+			t.Fatalf("got %v, want the hook's PanicError", err)
+		}
+	})
+	t.Run("stdout", func(t *testing.T) {
+		writer := newBlockedWriter()
+		c := helper(t, "once")
+		c.Stdout, c.Grace = writer, 50*time.Millisecond
+		c.UnblockStdout = func() error { close(writer.release); panic("stdout hook") }
+		done := startStream(t.Context(), c)
+		waitSignal(t, writer.entered)
+		_, err := awaitStream(t, done)
+		var panicErr *spawn.PanicError
+		if !errors.As(err, &panicErr) {
+			t.Fatalf("got %v, want the hook's PanicError", err)
+		}
+	})
+}
+
 func TestStreamKeepsTheStartOfAStderrFloodAndSamplesHeapDuringIt(t *testing.T) {
 	c := helper(t, "flood")
 	c.StderrKeep = 1 << 10
@@ -443,11 +547,13 @@ func TestStreamKeepsTheStartOfAStderrFloodAndSamplesHeapDuringIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (stderr %.100q)", err, res.Stderr)
 	}
-	if len(res.Stderr) != 1<<10 || !bytes.Equal(res.Stderr, bytes.Repeat([]byte("x"), 1<<10)) {
-		t.Fatalf("the retained stderr prefix is %d bytes, all x: %v", len(res.Stderr), bytes.Equal(res.Stderr, bytes.Repeat([]byte("x"), len(res.Stderr))))
+	wantPrefix := append([]byte("STDERR-PREFIX\n"), bytes.Repeat([]byte("x"), 1<<10)...)
+	wantPrefix = wantPrefix[:1<<10]
+	if len(res.Stderr) != 1<<10 || !bytes.Equal(res.Stderr, wantPrefix) {
+		t.Fatalf("the retained stderr does not begin with its marker and first flood bytes: %q", res.Stderr)
 	}
 	total := int64(len(res.Stderr)) + res.StderrDropped
-	if total < 64<<20 || total > 64<<20+4<<10 {
+	if total < 64<<20+int64(len("STDERR-PREFIX\n")) || total > 64<<20+4<<10 {
 		t.Fatalf("kept %d bytes and dropped %d of 64 MiB", len(res.Stderr), res.StderrDropped)
 	}
 	if out.writes == 0 || out.peak == 0 {
@@ -459,9 +565,9 @@ func TestStreamKeepsTheStartOfAStderrFloodAndSamplesHeapDuringIt(t *testing.T) {
 }
 
 func TestStreamKillsAProcessAtItsDeadline(t *testing.T) {
-	out := newLines()
-	c := helper(t, "grandchild")
-	c.Stdout, c.Timeout, c.Grace = out, 100*time.Millisecond, 20*time.Millisecond
+	// This is deliberately independent of helper startup and readiness output; group membership is tested separately with handshakes.
+	c := proc.StreamCommand{Program: testlib.NeedTool(t, "sleep"), Args: []string{"600"}, Env: []string{},
+		Timeout: 100 * time.Millisecond, MaxTimeout: time.Hour, Grace: 20 * time.Millisecond}
 	started := time.Now()
 	res, err := stream(t.Context(), t, c)
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -470,8 +576,6 @@ func TestStreamKillsAProcessAtItsDeadline(t *testing.T) {
 	if took := time.Since(started); took > 10*time.Second {
 		t.Fatalf("a 100ms deadline took %v to end the process", took)
 	}
-	child := pidOf(t, out.waitFor(t, "grandchild "))
-	assertStopped(t, child)
 	if res.ExitCode == 0 {
 		t.Errorf("a process stopped by its deadline reports exit status %d", res.ExitCode)
 	}
@@ -613,7 +717,9 @@ func TestStreamNormalExitUnblocksAndJoinsStdin(t *testing.T) {
 		close(reader.release)
 		return nil
 	}
-	if _, err := stream(t.Context(), t, c); err != nil {
+	done := startStream(t.Context(), c)
+	waitSignal(t, reader.entered)
+	if _, err := awaitStream(t, done); err != nil {
 		t.Fatal(err)
 	}
 	if reader.count() != 1 {

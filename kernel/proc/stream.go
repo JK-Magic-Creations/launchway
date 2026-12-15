@@ -21,6 +21,12 @@ var (
 	ErrTimeoutAboveMax = errors.New("proc: the timeout of a streamed command is longer than the maximum its caller allows")
 	// ErrStreamEnv is a streamed environment with an entry that is not KEY=value, an empty or invalid key, a NUL, or a repeated key.
 	ErrStreamEnv = errors.New("proc: a streamed environment must contain each well-formed key exactly once")
+	// ErrStreamGrace is a negative Grace or one above a minute.
+	ErrStreamGrace = errors.New("proc: a streamed command's grace must be between zero and a minute")
+	// ErrChildOwnership is returned when SIGCHLD is ignored or Stream can no longer prove that its child's pid and pgid are reserved.
+	ErrChildOwnership = errors.New("proc: exclusive ownership of the child's exit status is required")
+	// ErrStreamPipe wraps an unexpected failure of a pipe Stream owns, never an error or panic of the caller's Reader or Writer.
+	ErrStreamPipe = errors.New("proc: an owned process pipe failed")
 	// ErrStreamDrain is returned when output was still being copied after the drain grace, so Stream closed its pipes and abandoned
 	// the output that remained. StdoutBytes and Stderr say what was delivered or retained before that happened.
 	ErrStreamDrain = errors.New("proc: command output was abandoned when its drain grace ended")
@@ -60,14 +66,16 @@ type StreamCommand struct {
 	// Stdin is read as the process reads, and never held whole; nil means no input. Stream closes admission to it on shutdown and
 	// joins the read before returning. If a Read can block, UnblockStdin is required for a bounded return.
 	Stdin io.Reader
-	// UnblockStdin makes a blocked Stdin.Read return. It is called at most once, must not block, and is normally a read-deadline
-	// setter or a Close. Errors returned by Read after it is called are treated as shutdown consequences, not Reader failures.
+	// UnblockStdin persistently aborts Stdin.Read. It is called at most once, must not block, and is normally a read-deadline setter
+	// or a Close. The abort must remain effective for an admitted call that has not entered Read yet; a one-shot wakeup is not enough.
+	// Errors returned by Read after it is called are treated as shutdown consequences, not Reader failures.
 	UnblockStdin func() error
 	// Stdout receives what the process writes as it writes it; nil discards it. A Write failure stops the process. Stream closes
 	// admission to it and joins the write before returning. If a Write can block, UnblockStdout is required for a bounded return.
 	Stdout io.Writer
-	// UnblockStdout makes a blocked Stdout.Write return. It is called at most once on abnormal shutdown or when the drain grace
-	// expires, must not block, and is normally a write-deadline setter or a Close. Later Write errors are shutdown consequences.
+	// UnblockStdout persistently aborts Stdout.Write. It is called at most once on abnormal shutdown or when the drain grace expires,
+	// must not block, and is normally a write-deadline setter or a Close. The abort must remain effective for an admitted call that
+	// has not entered Write yet; a one-shot wakeup is not enough. Later Write errors are shutdown consequences.
 	UnblockStdout func() error
 	// Timeout is how long the process may run, and MaxTimeout the longest the caller allows any such command: Timeout above it is
 	// refused, never cut, so a setting that is too long is seen. Both are required; MaxTimeout is at most StreamCeiling.
@@ -132,8 +140,10 @@ func checkStreamLimits(c StreamCommand) error {
 		return ErrNoStreamTimeout
 	case c.Timeout > c.MaxTimeout:
 		return fmt.Errorf("%w: %s is more than %s", ErrTimeoutAboveMax, c.Timeout, c.MaxTimeout)
-	case c.StderrKeep < 0 || c.StderrKeep > maxStderrKeep || c.Grace < 0 || c.Grace > maxStreamGrace:
-		return errors.New("proc: StderrKeep and Grace cannot be negative, StderrKeep is at most 16 MiB, and Grace is at most a minute")
+	case c.Grace < 0 || c.Grace > maxStreamGrace:
+		return fmt.Errorf("%w: %s", ErrStreamGrace, c.Grace)
+	case c.StderrKeep < 0 || c.StderrKeep > maxStderrKeep:
+		return errors.New("proc: StderrKeep cannot be negative and is at most 16 MiB")
 	}
 	return nil
 }
@@ -141,14 +151,14 @@ func checkStreamLimits(c StreamCommand) error {
 // checkStreamEnv rejects entries whose meaning depends on the platform's environment parser or on which duplicate wins.
 func checkStreamEnv(env []string) error {
 	seen := make(map[string]struct{}, len(env))
-	for _, entry := range env {
+	for i, entry := range env {
 		key, _, ok := strings.Cut(entry, "=")
 		valid := ok && key != "" && !strings.ContainsRune(entry, 0)
 		for i, r := range key {
 			valid = valid && (r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && r >= '0' && r <= '9')
 		}
 		if _, duplicate := seen[key]; !valid || duplicate {
-			return fmt.Errorf("%w: %q", ErrStreamEnv, entry)
+			return fmt.Errorf("%w: entry %d", ErrStreamEnv, i)
 		}
 		seen[key] = struct{}{}
 	}
@@ -161,6 +171,8 @@ func checkStreamEnv(env []string) error {
 // the leader remains an unreaped, waitable zombie, reserving both its pid and its process-group id. Cancellation or timeout sends
 // SIGTERM, allows the full Grace, and sends SIGKILL before the leader is reaped. A normal leader exit or a copy failure also ends in
 // a group SIGKILL before reaping. No group signal is ever sent after the leader is reaped, so a reused pid cannot redirect one.
+// SIGCHLD must not be ignored, and no other waiter may consume the leader's status. An observer error such as ECHILD makes ownership
+// unknown and permanently disables numeric group signals; a forced shutdown can still signal the exact leader through its pidfd.
 //
 // This is a group-scoped guarantee, not containment. It covers descendants that remain in the group when a signal is sent. A
 // descendant that calls setsid or setpgid can escape; a killed descendant whose own parent does not reap it can remain as a zombie.
@@ -214,6 +226,7 @@ func (g *callbackGate) wait() { g.active.Wait() }
 // inGuard admits Reads, remembers the first genuine Reader failure, and suppresses only errors after Stream asked for an unblock.
 type inGuard struct {
 	r           io.Reader
+	admitted    func() // non-nil only in the internal admitted-before-Read ordering test.
 	gate        callbackGate
 	mu          sync.Mutex
 	err         error
@@ -225,6 +238,9 @@ func (g *inGuard) Read(p []byte) (n int, err error) {
 		return 0, io.ErrClosedPipe
 	}
 	defer g.gate.leave()
+	if g.admitted != nil {
+		g.admitted()
+	}
 	n, err = g.r.Read(p)
 	if err != nil && !errors.Is(err, io.EOF) {
 		g.mu.Lock()
