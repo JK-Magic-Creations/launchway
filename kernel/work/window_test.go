@@ -47,12 +47,11 @@ func refusedFor(err error) []string {
 	return nil
 }
 
-// A new build starts while the removing migration of a release is still held: the trigger that migration adds is absent, as the
-// run after the rollout, which needs the older builds gone, has not made it. Once that run has applied it, the trigger must be there.
-func TestTheCheckerStartsInTheWindowOfARemovingMigrationAndOnlyThen(t *testing.T) {
-	if err := checkerOn(t, stateOf(t, "rollout")); err != nil {
-		t.Errorf("a database whose removing migration is held: %v", err)
-	}
+// A removing migration of a release that an expanding one follows has no window in which a new build may start without it: the
+// ledger keeps that build behind until the run after the rollout applies the removing one. The settings trigger's removing
+// migration has been followed by an expanding one (the stations), so only the contracted state can be built here; the window
+// itself is covered where a removing migration is the last of its source, by TestTheBuildStartsWhileEachRemovingMigrationIsHeld.
+func TestTheCheckerStartsInTheContractedStateAndOnlyThen(t *testing.T) {
 	if err := checkerOn(t, stateOf(t, "contracted")); err != nil {
 		t.Errorf("a database whose removing migration is applied: %v", err)
 	}
@@ -66,7 +65,7 @@ func TestTheCheckerStartsInTheWindowOfARemovingMigrationAndOnlyThen(t *testing.T
 // What a held migration may leave absent is only what it adds, and nothing else is let through in either state: a trigger of the
 // kernel's list that is there must be exactly the one the kernel lists, and no trigger outside the list may exist.
 func TestTheCheckerRefusesWhatIsNotTheKernelsInEveryState(t *testing.T) {
-	for _, state := range []string{"rollout", "contracted"} {
+	for _, state := range []string{"contracted"} {
 		for name, change := range map[string]string{
 			"an unknown trigger":                testlib.AddStrayTrigger,
 			"the trigger fires on fewer events": testlib.SettingsTriggerOnInsert,
