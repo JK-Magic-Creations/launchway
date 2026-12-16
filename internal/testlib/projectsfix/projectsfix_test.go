@@ -10,6 +10,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix/ledgerfixdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/projectsfix"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/projectsfix/projectsfixdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
@@ -34,37 +35,31 @@ func TestTheBulkWritersWriteWhatTheyAreAskedFor(t *testing.T) {
 	projectsfix.WriteResources(t, url, org, "ping.thing", []uuid.UUID{projectsfix.IDOf(tree.Child, 0), projectsfix.IDOf(tree.Child, 1)}, 5, 2, at)
 	projectsfix.WriteAliases(t, url, org, []uuid.UUID{projectsfix.IDOf(tree.Top, 0)}, 4, at)
 
-	if got := count(t, url, org, "kernel.projects"); got != 9 {
-		t.Errorf("Projects: %d, want 3 tops and 6 children", got)
-	}
-	if got := count(t, url, org, "kernel.resources"); got != 5 {
-		t.Errorf("resources: %d, want 5 in batches of 2", got)
-	}
-	if got := count(t, url, org, "kernel.project_aliases"); got != 4 {
-		t.Errorf("old paths: %d, want 4", got)
-	}
-	// The fourth child is c1 under the second top: at depth 2, with its parent's ancestors and its own id.
-	var depth int32
-	var ancestors int
-	testlib.AsOwner(t, url, func(ctx context.Context, tx data.DBTX) error {
-		if err := ledgerfixdb.New(tx).BindOrganization(ctx, org.String()); err != nil {
-			return err
+	read(t, url, org, func(ctx context.Context, q *projectsfixdb.Queries) {
+		if n, err := q.CountProjects(ctx, org); err != nil || n != 9 {
+			t.Errorf("Projects: %d, %v, want 3 tops and 6 children", n, err)
 		}
-		return tx.QueryRow(ctx, "SELECT depth, cardinality(ancestors) FROM kernel.projects WHERE org_id = $1 AND id = $2", org, projectsfix.IDOf(tree.Child, 3)).Scan(&depth, &ancestors)
+		if n, err := q.CountResources(ctx, org); err != nil || n != 5 {
+			t.Errorf("resources: %d, %v, want 5 in batches of 2", n, err)
+		}
+		if n, err := q.CountAliases(ctx, org); err != nil || n != 4 {
+			t.Errorf("old paths: %d, %v, want 4", n, err)
+		}
+		// The fourth child is c1 under the second top: at depth 2, with its parent's ancestors and its own id.
+		if s, err := q.ProjectShape(ctx, projectsfixdb.ProjectShapeParams{OrgID: org, ID: projectsfix.IDOf(tree.Child, 3)}); err != nil || s.Depth != 2 || s.Ancestors != 2 {
+			t.Errorf("a child: %+v, %v, want depth 2 and 2 ancestors", s, err)
+		}
 	})
-	if depth != 2 || ancestors != 2 {
-		t.Errorf("a child: depth %d, %d ancestors, want 2 and 2", depth, ancestors)
-	}
 }
 
-func count(t *testing.T, url string, org uuid.UUID, table string) int {
+// read runs fn as the owner, bound to the Organization org, the way the fixture's writers do.
+func read(t *testing.T, url string, org uuid.UUID, fn func(context.Context, *projectsfixdb.Queries)) {
 	t.Helper()
-	var n int
 	testlib.AsOwner(t, url, func(ctx context.Context, tx data.DBTX) error {
 		if err := ledgerfixdb.New(tx).BindOrganization(ctx, org.String()); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE org_id = $1", org).Scan(&n)
+		fn(ctx, projectsfixdb.New(tx))
+		return nil
 	})
-	return n
 }

@@ -12,6 +12,42 @@ import (
 	"github.com/google/uuid"
 )
 
+const countAliases = `-- name: CountAliases :one
+SELECT count(*)::int FROM kernel.project_aliases WHERE org_id = $1::uuid
+`
+
+// Counts the old paths of one Organization, for the tests of the writers.
+func (q *Queries) CountAliases(ctx context.Context, orgID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countAliases, orgID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countProjects = `-- name: CountProjects :one
+SELECT count(*)::int FROM kernel.projects WHERE org_id = $1::uuid
+`
+
+// Counts the Projects of one Organization, for the tests of the writers.
+func (q *Queries) CountProjects(ctx context.Context, orgID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countProjects, orgID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countResources = `-- name: CountResources :one
+SELECT count(*)::int FROM kernel.resources WHERE org_id = $1::uuid
+`
+
+// Counts the resources of one Organization, for the tests of the writers.
+func (q *Queries) CountResources(ctx context.Context, orgID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countResources, orgID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const fixChildAncestors = `-- name: FixChildAncestors :exec
 UPDATE kernel.projects SET ancestors = ancestors || id WHERE org_id = $1 AND id::text LIKE $2::text || '%'
 `
@@ -25,6 +61,28 @@ type FixChildAncestorsParams struct {
 func (q *Queries) FixChildAncestors(ctx context.Context, arg FixChildAncestorsParams) error {
 	_, err := q.db.Exec(ctx, fixChildAncestors, arg.OrgID, arg.Prefix)
 	return err
+}
+
+const projectShape = `-- name: ProjectShape :one
+SELECT depth, cardinality(ancestors)::int AS ancestors FROM kernel.projects WHERE org_id = $1::uuid AND id = $2::uuid
+`
+
+type ProjectShapeParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type ProjectShapeRow struct {
+	Depth     int16
+	Ancestors int32
+}
+
+// The depth of a Project and the number of its ancestors, for the tests of the writers.
+func (q *Queries) ProjectShape(ctx context.Context, arg ProjectShapeParams) (ProjectShapeRow, error) {
+	row := q.db.QueryRow(ctx, projectShape, arg.OrgID, arg.ID)
+	var i ProjectShapeRow
+	err := row.Scan(&i.Depth, &i.Ancestors)
+	return i, err
 }
 
 const seedAliases = `-- name: SeedAliases :exec

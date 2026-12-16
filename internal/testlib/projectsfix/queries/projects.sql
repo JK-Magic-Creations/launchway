@@ -40,3 +40,19 @@ SELECT p.org_id, (p.id_prefix || lpad(to_hex(g.n), 12, '0'))::uuid, ('old/' || g
 FROM (SELECT @org_id::uuid AS org_id, @id_prefix::text AS id_prefix, @project_ids::uuid[] AS project_ids, @now::timestamptz AS at,
              @count::int AS count) AS p
 CROSS JOIN LATERAL generate_series(0, p.count - 1) AS g (n);
+
+-- name: CountProjects :one
+-- Counts the Projects of one Organization, for the tests of the writers.
+SELECT count(*)::int FROM kernel.projects WHERE org_id = @org_id::uuid;
+
+-- name: CountResources :one
+-- Counts the resources of one Organization, for the tests of the writers.
+SELECT count(*)::int FROM kernel.resources WHERE org_id = @org_id::uuid;
+
+-- name: CountAliases :one
+-- Counts the old paths of one Organization, for the tests of the writers.
+SELECT count(*)::int FROM kernel.project_aliases WHERE org_id = @org_id::uuid;
+
+-- name: ProjectShape :one
+-- The depth of a Project and the number of its ancestors, for the tests of the writers.
+SELECT depth, cardinality(ancestors)::int AS ancestors FROM kernel.projects WHERE org_id = @org_id::uuid AND id = @id::uuid;
