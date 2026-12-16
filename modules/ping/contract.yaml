@@ -198,7 +198,7 @@ paths:
     put:
       operationId: pingGetStationEcho
       summary: Read a Station echo a Station holds
-      description: "Answers the echo and the attempt of an item the calling Station holds under the fence it names. It is a write route: the Station is held in the transaction of the read. An item the Station does not hold under that fence (its lease was taken or ended, it finished, or there is no such item) is a conflict."
+      description: "Answers the echo and the attempt of an item the calling Station holds under the fence it names. It is a PUT, not a GET, because the Station is held for the read by a share lock on its row in the route's transaction, which a read-only unit cannot take. An item the Station does not hold under that fence (its lease was taken or ended, it finished, or there is no such item) is a conflict."
       tags: [ping]
       x-launchway-class: default
       x-launchway-scope: organization
