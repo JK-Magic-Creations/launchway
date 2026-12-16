@@ -68,7 +68,7 @@ var (
 
 // The graph's rows of the wall suite: two nodes of an Organization and an edge between them, with the tag in the keys and the
 // properties. Their ids are derived from the Organization, so a probe of another Organization's rows names them exactly.
-func seedNode(org uuid.UUID, i int) uuid.UUID { return uuid.NewSHA1(org, []byte{'n', byte(i)}) }
+func seedNode(org uuid.UUID, i byte) uuid.UUID { return uuid.NewSHA1(org, []byte{'n', i}) }
 
 const (
 	wallWriter  = "wall"

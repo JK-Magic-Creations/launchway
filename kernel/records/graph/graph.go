@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -311,9 +312,21 @@ func endEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer s
 	return nil
 }
 
+// int32Of is n as the int32 a database parameter takes. The settings keep every count far below that, so a larger one is refused
+// as too large rather than cut.
+func int32Of(n int) (int32, error) {
+	if n < 0 || n > math.MaxInt32 {
+		return 0, fmt.Errorf("%w: %d does not fit a count", ErrTooLarge, n)
+	}
+	return int32(n), nil
+}
+
 // remove ends the nodes of the batch and every edge that holds to or from them, within MaxEndedByRemove edges.
 func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
-	most := int32(g.set.MaxEndedByRemove) + 1
+	most, mostErr := int32Of(g.set.MaxEndedByRemove + 1)
+	if mostErr != nil {
+		return mostErr
+	}
 	var ids []uuid.UUID
 	if len(p.outIDs) > 0 {
 		out, err := q.LiveEdgesFrom(ctx, recordsdb.LiveEdgesFromParams{OrgID: org, NodeIds: p.outIDs, Kinds: p.outK, Most: most})
@@ -323,7 +336,11 @@ func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID,
 		ids = append(ids, out...)
 	}
 	if len(p.inIDs) > 0 && len(ids) < int(most) {
-		in, err := q.LiveEdgesTo(ctx, recordsdb.LiveEdgesToParams{OrgID: org, NodeIds: p.inIDs, Kinds: p.inK, Most: most - int32(len(ids))})
+		taken, terr := int32Of(len(ids))
+		if terr != nil {
+			return terr
+		}
+		in, err := q.LiveEdgesTo(ctx, recordsdb.LiveEdgesToParams{OrgID: org, NodeIds: p.inIDs, Kinds: p.inK, Most: most - taken})
 		if err != nil {
 			return err
 		}

@@ -380,20 +380,28 @@ func neighborCursor(c string) (phase string, afterAt time.Time, afterID uuid.UUI
 }
 
 func (*Graph) holding(ctx context.Context, q *recordsdb.Queries, d Direction, org, node uuid.UUID, kind string, after uuid.UUID, n int) ([]edgeRow, error) {
+	size, serr := int32Of(n)
+	if serr != nil {
+		return nil, serr
+	}
 	if d == In {
-		rows, err := q.GraphInHolding(ctx, recordsdb.GraphInHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: int32(n)})
+		rows, err := q.GraphInHolding(ctx, recordsdb.GraphInHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: size})
 		return convert(rows, func(r recordsdb.GraphInHoldingRow) edgeRow { return edgeRow(r) }), err
 	}
-	rows, err := q.GraphOutHolding(ctx, recordsdb.GraphOutHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: int32(n)})
+	rows, err := q.GraphOutHolding(ctx, recordsdb.GraphOutHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: size})
 	return convert(rows, func(r recordsdb.GraphOutHoldingRow) edgeRow { return edgeRow(r) }), err
 }
 
 func (*Graph) endedAfter(ctx context.Context, q *recordsdb.Queries, d Direction, org, node uuid.UUID, kind string, at, afterAt time.Time, after uuid.UUID, n int) ([]edgeRow, error) {
+	size, serr := int32Of(n)
+	if serr != nil {
+		return nil, serr
+	}
 	if d == In {
-		rows, err := q.GraphInEndedAfter(ctx, recordsdb.GraphInEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: int32(n)})
+		rows, err := q.GraphInEndedAfter(ctx, recordsdb.GraphInEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: size})
 		return convert(rows, func(r recordsdb.GraphInEndedAfterRow) edgeRow { return edgeRow(r) }), err
 	}
-	rows, err := q.GraphOutEndedAfter(ctx, recordsdb.GraphOutEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: int32(n)})
+	rows, err := q.GraphOutEndedAfter(ctx, recordsdb.GraphOutEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: size})
 	return convert(rows, func(r recordsdb.GraphOutEndedAfterRow) edgeRow { return edgeRow(r) }), err
 }
 
@@ -508,11 +516,15 @@ type walker struct {
 
 // step reads at most most edges of the walk's kinds out of (or into) the nodes given that end after the walk's time.
 func (w *walker) step(ids []uuid.UUID, most int) ([]edgeRow, error) {
+	size, serr := int32Of(most)
+	if serr != nil {
+		return nil, serr
+	}
 	if w.wq.Direction == In {
-		rows, err := w.q.GraphFrontierIn(w.wctx, recordsdb.GraphFrontierInParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: int32(most)})
+		rows, err := w.q.GraphFrontierIn(w.wctx, recordsdb.GraphFrontierInParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: size})
 		return convert(rows, func(r recordsdb.GraphFrontierInRow) edgeRow { return edgeRow(r) }), err
 	}
-	return w.q.GraphFrontierOut(w.wctx, recordsdb.GraphFrontierOutParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: int32(most)})
+	return w.q.GraphFrontierOut(w.wctx, recordsdb.GraphFrontierOutParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: size})
 }
 
 // timedOut says whether a statement failed because the walk's time ran out, not its caller's.
@@ -606,6 +618,10 @@ func (g *Graph) Changes(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 		stream int
 		id     uuid.UUID
 	}
+	pageSize, perr := int32Of(limit + 1)
+	if perr != nil {
+		return ChangePage{}, perr
+	}
 	var all []item
 	for s := range streams {
 		// The position of the cursor in this stream: the same time and a later id when it is the cursor's stream, every id of the same
@@ -617,7 +633,7 @@ func (g *Graph) Changes(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 		case s < stream:
 			aid = uuid.Max
 		}
-		p := recordsdb.GraphNodesBegunParams{OrgID: org, UntilAt: cq.Until, AfterAt: at, AfterID: aid, PageSize: int32(limit + 1)}
+		p := recordsdb.GraphNodesBegunParams{OrgID: org, UntilAt: cq.Until, AfterAt: at, AfterID: aid, PageSize: pageSize}
 		switch s {
 		case nodeBegun, nodeEnded:
 			var rows []recordsdb.GraphNodesBegunRow
