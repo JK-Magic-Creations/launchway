@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-73 tables and 681 columns.
+75 tables and 707 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 10 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 647 |
+| operational | 673 |
 | public | 2 |
 
 ## Tables
@@ -57,6 +57,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.cell_entries` | personal | the installation trail, one entry for each use of global work |
 | `kernel.ceremonies` | secret | the passkey ceremonies under way, each a challenge used once |
 | `kernel.directory_keys` | secret | the wrapped keys that seal the values of the identity part, which belong to no Organization |
+| `kernel.graph_edges` | operational | the spans of the edges of the software graph of each Organization: which thing related to which, how, from when to when, and who recorded it |
+| `kernel.graph_nodes` | operational | the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it |
 | `kernel.host_codes` | secret | the one-time codes the host issues to make the first operator or to recover one |
 | `kernel.idempotency_keys` | personal | the first answer to a request a caller named with a key, kept for a day so a retry gets it |
 | `kernel.invitations` | secret | the invitations to become a member of an Organization |
@@ -413,6 +415,32 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.directory_keys` | `key_wrapped` | secret | wrapped | - | - | - |
 | `kernel.directory_keys` | `created_at` | operational | clear | - | - | - |
 | `kernel.directory_keys` | `retired_at` | operational | clear | - | - | - |
+| `kernel.graph_edges` | `org_id` | operational | clear | - | - | - |
+| `kernel.graph_edges` | `id` | operational | clear | - | - | - |
+| `kernel.graph_edges` | `kind_name` | operational | clear | - | - | a kind a kernel part or a module declares |
+| `kernel.graph_edges` | `from_id` | operational | clear | - | - | - |
+| `kernel.graph_edges` | `to_id` | operational | clear | - | - | - |
+| `kernel.graph_edges` | `props` | operational | clear | - | - | only the typed properties the kind declares, bounded |
+| `kernel.graph_edges` | `how` | operational | clear | - | - | - |
+| `kernel.graph_edges` | `writer` | operational | clear | - | - | - |
+| `kernel.graph_edges` | `operation` | operational | clear | - | - | the name of an operation of the API, from the code |
+| `kernel.graph_edges` | `request` | operational | clear | - | - | the id of the request or job, made by the server |
+| `kernel.graph_edges` | `begun_at` | operational | clear | - | - | - |
+| `kernel.graph_edges` | `ended_at` | operational | clear | - | - | - |
+| `kernel.graph_edges` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
+| `kernel.graph_nodes` | `org_id` | operational | clear | - | - | - |
+| `kernel.graph_nodes` | `id` | operational | clear | - | - | - |
+| `kernel.graph_nodes` | `node_id` | operational | clear | - | - | derived from the Organization, the kind and the key |
+| `kernel.graph_nodes` | `kind_name` | operational | clear | - | - | a kind a kernel part or a module declares |
+| `kernel.graph_nodes` | `key` | operational | clear | - | - | the stable external name of a thing of the platform (a path, a digest, a version), never the name or address of a person and never a secret (a person is named by the id the identity part gives them) |
+| `kernel.graph_nodes` | `props` | operational | clear | - | - | only the typed properties the kind declares, bounded |
+| `kernel.graph_nodes` | `how` | operational | clear | - | - | - |
+| `kernel.graph_nodes` | `writer` | operational | clear | - | - | - |
+| `kernel.graph_nodes` | `operation` | operational | clear | - | - | the name of an operation of the API, from the code |
+| `kernel.graph_nodes` | `request` | operational | clear | - | - | the id of the request or job, made by the server |
+| `kernel.graph_nodes` | `begun_at` | operational | clear | - | - | - |
+| `kernel.graph_nodes` | `ended_at` | operational | clear | - | - | - |
+| `kernel.graph_nodes` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
 | `kernel.host_codes` | `id` | operational | clear | - | - | - |
 | `kernel.host_codes` | `purpose` | operational | clear | - | - | - |
 | `kernel.host_codes` | `operator_id` | operational | clear | - | - | - |
