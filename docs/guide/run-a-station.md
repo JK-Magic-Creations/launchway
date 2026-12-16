@@ -78,9 +78,10 @@ A step runs a container image on the machine the Station runs on. The executor t
 |---|---|
 | Runtime | `docker` or `podman`. |
 | Socket | The absolute path of the runtime's API socket. |
-| Memory | The memory limit of each step's container, at least 4 MiB. |
+| Memory | The memory limit of each step's container, at least 6 MiB. |
 | CPUs | The CPU limit of each step's container, more than zero. |
-| Longest step | The most a step may run, whatever its own timeout says, at most five minutes. A step's exit is waited for in one request to the runtime, and that request is limited to five minutes. |
+| Longest step | The most a step may run, whatever its own timeout says, at most one day. |
+| Poll window | How long one request to the runtime waits before it is made again, less than five minutes; two and a half minutes by default. A step's exit and its output are asked for in such windows, so a step may run for hours. |
 
 **What a step's container may not do.** The sandbox gives each step:
 
