@@ -380,7 +380,7 @@ type parts struct {
 	// stations is the queue of station items of this server, its waiting Stations and the notifier that tells the other servers of
 	// work queued.
 	stations stationParts
-	places  *projects.Service
+	places   *projects.Service
 }
 
 // ledger builds the registry of kinds and the ledger with the kinds of every part and module (refused when fewer than three months of it are left ahead,
