@@ -84,11 +84,9 @@ type Executor struct {
 	running map[*stepRun]struct{}
 }
 
-// stepRun is a step while it runs: its own context, which ends at the step's deadline or a Cancel, that context's cancel, and the reason
-// Cancel gave, empty when it was not cancelled. A step is registered before its container is made, so a Cancel that comes first is not
-// missed.
+// stepRun is a step while it runs: the cancel of its own context, which ends at the step's deadline or a Cancel, and the reason Cancel
+// gave, empty when it was not cancelled. A step is registered before its container is made, so a Cancel that comes first is not missed.
 type stepRun struct {
-	run       context.Context
 	cancel    context.CancelFunc
 	cancelled string
 }
@@ -148,83 +146,92 @@ func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	return "", fmt.Errorf("container: the runtime gives no digest for %s", image)
 }
 
-// Run starts the step's container, streams its output to stdout and stderr as it is written, and waits for it to end. The step runs
-// for the shorter of its own timeout and the Config's MaxTimeout. When that passes, or ctx ends, or Cancel is called, the container is
-// killed: the kill, and the output read after it, use the step's Lifetime, so they happen even though ctx has ended. Run does not
-// remove the container: Cleanup does, and the agent calls it after every run.
-func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (agent.Outcome, error) {
-	if err := checkStep(s); err != nil {
-		return agent.Outcome{}, err
+// Run runs the step's container and returns when it has ended and been removed. It owns the container's whole lifetime: the step's own
+// context ends at the step's timeout, at a Cancel, or when ctx ends. When that happens before the container ends, the container is killed
+// under ctx and its exit status is waited for, and the container is removed under ctx before Run returns. A container of this run never
+// outlives Run; if ctx has ended by then, the kill or the removal fails, and the error says so.
+func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (out agent.Outcome, err error) {
+	if cerr := checkStep(s); cerr != nil {
+		return out, cerr
 	}
 	limit := e.cfg.MaxTimeout
 	if s.Timeout > 0 {
 		limit = min(s.Timeout, limit)
 	}
-	runCtx, cancel := context.WithTimeout(ctx, limit)
+	rctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	st := e.track(runCtx, cancel)
+	st := e.track(cancel)
 	defer e.untrack(st)
-	id, err := e.create(ctx, s)
-	if err != nil {
-		return agent.Outcome{}, err
+	id, cerr := e.create(ctx, s)
+	if cerr != nil {
+		return out, cerr
 	}
+	defer func() { err = errors.Join(err, e.remove(ctx, id)) }()
 	if reason := e.cancelled(st); reason != "" {
-		return agent.Outcome{}, fmt.Errorf("%w: %s", ErrCancelled, reason)
+		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
-	if startErr := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); startErr != nil {
-		return agent.Outcome{}, startErr
+	if serr := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); serr != nil {
+		return out, serr
 	}
 	// A Cancel that came while the container was being started may have found it not yet running: it is killed again.
 	if e.cancelled(st) != "" {
-		if killErr := e.kill(s.Lifetime, id); killErr != nil {
-			return agent.Outcome{}, killErr
+		if kerr := e.kill(ctx, id); kerr != nil {
+			return out, kerr
 		}
 	}
-	logCtx, cancelLogs := context.WithCancel(s.Lifetime)
-	defer cancelLogs()
-	logs := spawn.Go(logCtx, "step output "+id, func(c context.Context) error {
-		return e.logs(c, id, stdout, stderr)
-	})
-	code, out, err := e.exitOf(ctx, s, st, id)
-	if err != nil {
-		return out, err
+	logs, stopLogs := e.stream(ctx, id, stdout, stderr)
+	defer stopLogs()
+	code, werr := e.waitForExit(rctx, id)
+	if werr != nil {
+		var timedOut bool
+		code, timedOut, werr = e.stop(ctx, id, st, rctx.Err() != nil, werr)
+		out.TimedOut = timedOut
+		if werr != nil {
+			return out, werr
+		}
 	}
 	out.Exit = code
 	out.OOM = code == oomStatus && !out.TimedOut && e.cancelled(st) == ""
-	drained, cancelDrain := context.WithTimeout(s.Lifetime, drainWait)
-	defer cancelDrain()
-	if err := logs.Wait(drained); err != nil {
-		return out, err
+	drained, drainCancel := context.WithTimeout(ctx, drainWait)
+	defer drainCancel()
+	if lerr := logs.Wait(drained); lerr != nil {
+		return out, lerr
 	}
 	return out, nil
 }
 
-// exitOf waits for the container to end. When the step's deadline or a Cancel ends that wait first, the container is killed and its exit
-// status is waited for, and the outcome says whether the step timed out. ctx ending is the caller's own error.
-func (e *Executor) exitOf(ctx context.Context, s agent.Step, st *stepRun, id string) (int, agent.Outcome, error) {
-	runCtx := st.run
-	code, werr := e.waitForExit(runCtx, id)
-	var out agent.Outcome
-	if werr == nil {
-		return code, out, nil
-	}
-	if err := e.kill(s.Lifetime, id); err != nil {
-		return 0, out, err
+// stop handles a wait that ended before the container did. When the step's own context ended (stepEnded), the container is killed under
+// ctx and its exit status is waited for; the step timed out unless it was cancelled. A wait that ended with the step still running is a
+// failure of the runtime, and it is returned with the kill's error if the kill failed too.
+func (e *Executor) stop(ctx context.Context, id string, st *stepRun, stepEnded bool, werr error) (int, bool, error) {
+	if kerr := e.kill(ctx, id); kerr != nil {
+		return 0, false, errors.Join(werr, kerr)
 	}
 	if ctx.Err() != nil {
-		return 0, out, ctx.Err()
+		return 0, false, ctx.Err()
 	}
-	if e.cancelled(st) == "" && runCtx.Err() == nil {
-		return 0, out, werr
+	cancelled := e.cancelled(st) != ""
+	if !cancelled && !stepEnded {
+		return 0, false, werr
 	}
-	out.TimedOut = e.cancelled(st) == ""
-	stopped, cancelStop := context.WithTimeout(s.Lifetime, stopWait)
-	defer cancelStop()
+	stopped, stopCancel := context.WithTimeout(ctx, stopWait)
+	defer stopCancel()
 	code, err := e.waitForExit(stopped, id)
-	if err != nil {
-		return 0, out, err
-	}
-	return code, out, nil
+	return code, !cancelled, err
+}
+
+// stream starts the output of a container to the writers. It ends when the container does, or when the returned function is called.
+func (e *Executor) stream(ctx context.Context, id string, stdout, stderr io.Writer) (*spawn.Task, context.CancelFunc) {
+	logCtx, cancel := context.WithCancel(ctx)
+	task := spawn.Go(logCtx, "step output "+id, func(c context.Context) error {
+		return e.logs(c, id, stdout, stderr)
+	})
+	return task, cancel
+}
+
+// remove deletes a container with its anonymous volumes, even when it is running.
+func (e *Executor) remove(ctx context.Context, id string) error {
+	return e.call(ctx, http.MethodDelete, "/containers/"+id, url.Values{"force": {"1"}, "v": {"1"}}, nil, nil)
 }
 
 // Cancel stops every step that is running: each step's context ends, so its Run kills the container and returns the exit it ended
@@ -238,8 +245,9 @@ func (e *Executor) Cancel(reason string) {
 	}
 }
 
-// Cleanup removes every container made for the step's workspace, with its anonymous volumes, whether or not the step ran. It is
-// called after each run, including a run that failed, with the agent's lifetime context.
+// Cleanup removes the containers left for the step's workspace, with their volumes. Run removes its own container before it returns, so
+// what is left is a container Run could not remove because its context had ended; Cleanup removes it under the caller's context, if that
+// is still live.
 func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
 	if s.Workspace == "" {
 		return fmt.Errorf("%w: a workspace is needed to clean up", ErrStep)
@@ -256,7 +264,7 @@ func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
 	}
 	var errs []error
 	for _, c := range list {
-		if err := e.call(ctx, http.MethodDelete, "/containers/"+c.ID, url.Values{"force": {"1"}, "v": {"1"}}, nil, nil); err != nil {
+		if err := e.remove(ctx, c.ID); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -278,14 +286,12 @@ func splitImage(image string) (name, ref string, err error) {
 	return image, "latest", nil
 }
 
-// checkStep refuses a step the executor cannot run: no image, no commands, no lifetime context, a workspace that is not an absolute
+// checkStep refuses a step the executor cannot run: no image, no commands, a workspace that is not an absolute
 // path or holds a colon (which the runtime reads as the end of the host path), and an environment entry that is not KEY=value.
 func checkStep(s agent.Step) error {
 	switch {
 	case len(s.Commands) == 0:
 		return fmt.Errorf("%w: a step has no commands", ErrStep)
-	case s.Lifetime == nil:
-		return fmt.Errorf("%w: a step needs the agent's lifetime context", ErrStep)
 	case !filepath.IsAbs(s.Workspace) || strings.Contains(s.Workspace, ":"):
 		return fmt.Errorf("%w: the workspace is an absolute path with no colon", ErrStep)
 	case s.Timeout < 0:
@@ -359,10 +365,10 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 }
 
 // track registers a step for Cancel; untrack removes it when Run ends.
-func (e *Executor) track(run context.Context, cancel context.CancelFunc) *stepRun {
+func (e *Executor) track(cancel context.CancelFunc) *stepRun {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	st := &stepRun{run: run, cancel: cancel}
+	st := &stepRun{cancel: cancel}
 	e.running[st] = struct{}{}
 	return st
 }

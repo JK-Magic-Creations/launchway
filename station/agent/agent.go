@@ -29,9 +29,6 @@ type Work struct {
 	Attempt       int
 	LeaseExpires  time.Time
 	Client        *client.Client
-	// Lifetime is the agent's own context: it ends when the program ends, not when a stop, a lost lease or a cancel ends the item. Work
-	// that must finish after its item's context has ended, such as the cleanup of a container, uses it.
-	Lifetime context.Context
 }
 
 // Result is how a handler ended. Outcome is "succeeded" or "failed" and Code a result code of the work. Reported is true when the
@@ -349,7 +346,7 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 			}
 		})
 	})
-	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Lifetime: root}
+	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client}
 	var res Result
 	handler := spawn.Go(hctx, "handler "+it.Item.String(), func(c context.Context) error {
 		var err error

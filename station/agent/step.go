@@ -22,14 +22,10 @@ type StepHandler struct {
 
 // Handle runs the item's step. A failure to start the step is an error of the handler; a step that ran and exited is a result.
 func (h StepHandler) Handle(ctx context.Context, w Work) (res Result, err error) {
-	if w.Lifetime == nil {
-		return Result{}, errors.New("agent: a work item has no lifetime context")
-	}
 	s, err := h.Plan(w)
 	if err != nil {
 		return Result{}, err
 	}
-	s.Lifetime = w.Lifetime
 	digest, err := h.Exec.Pull(ctx, s.Image)
 	if err != nil {
 		return Result{}, err
@@ -50,8 +46,7 @@ func (h StepHandler) Handle(ctx context.Context, w Work) (res Result, err error)
 	}
 	// The executor writes the output of both streams from one goroutine, so the two writers need no lock.
 	run, runErr := h.Exec.Run(ctx, logf, logf, s)
-	// The cleanup runs with the agent's lifetime context, so it still happens when the item's context has ended.
-	cleanErr := h.Exec.Cleanup(w.Lifetime, s)
+	cleanErr := h.Exec.Cleanup(ctx, s)
 	if err := errors.Join(runErr, cleanErr); err != nil {
 		return Result{Digest: digest}, err
 	}

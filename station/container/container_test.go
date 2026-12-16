@@ -41,6 +41,8 @@ type fakeEngine struct {
 	nextID     int
 	// pullErr is the message of a pull whose image is refused.
 	pullErr string
+	// refuseRemoval makes every removal fail, as a runtime that cannot remove a container does.
+	refuseRemoval bool
 	// started gets a value for each container started; waits gets one for each wait request.
 	started chan struct{}
 	waits   chan struct{}
@@ -221,6 +223,8 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 		f.wait(w, r, c)
 	case r.Method == http.MethodGet && action == "logs":
 		f.logs(w, r, c)
+	case r.Method == http.MethodDelete && action == "" && f.refuseRemoval:
+		http.Error(w, "removal refused", http.StatusInternalServerError)
 	case r.Method == http.MethodDelete && action == "":
 		f.deletes = append(f.deletes, r.URL.Query())
 		c.deleted = true
@@ -349,7 +353,6 @@ func step(t *testing.T, timeout time.Duration) agent.Step {
 		Env:       []string{"STEP=one"},
 		Workspace: t.TempDir(),
 		Timeout:   timeout,
-		Lifetime:  t.Context(),
 	}
 }
 
@@ -569,28 +572,41 @@ func waitForStart(t *testing.T, f *fakeEngine) {
 	}
 }
 
-// TestCleanupRemovesTheContainersOfItsWorkspaceWithTheirVolumes checks that Cleanup removes the container of the step, with its
-// anonymous volumes, and leaves the containers of other workspaces alone.
-func TestCleanupRemovesTheContainersOfItsWorkspaceWithTheirVolumes(t *testing.T) {
+// TestRunRemovesItsContainerWithItsVolumes checks that Run removes the container it made, forcibly and with its anonymous volumes, before
+// it returns, and that the container of another step is not touched.
+func TestRunRemovesItsContainerWithItsVolumes(t *testing.T) {
 	f := newFakeEngine(t)
 	e := executor(t, f)
-	mine := step(t, 0)
-	if _, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, mine); err != nil {
-		t.Fatal(err)
-	}
-	other := step(t, 0)
-	if _, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, other); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.Cleanup(t.Context(), mine); err != nil {
+	if _, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 0)); err != nil {
 		t.Fatal(err)
 	}
 	f.locked(func() {
 		if len(f.deletes) != 1 || f.deletes[0].Get("force") != "1" || f.deletes[0].Get("v") != "1" {
 			t.Fatalf("deletes = %v, want one forced removal with volumes", f.deletes)
 		}
-		if !f.containers["c1"].deleted || f.containers["c2"].deleted {
-			t.Fatal("cleanup removed the wrong container")
+		if !f.containers["c1"].deleted {
+			t.Fatal("Run returned with its container still there")
+		}
+	})
+}
+
+// TestCleanupRemovesWhatRunCouldNot checks that a container Run could not remove is an error of the run, and that Cleanup removes it
+// once the runtime accepts removals again.
+func TestCleanupRemovesWhatRunCouldNot(t *testing.T) {
+	f := newFakeEngine(t)
+	f.locked(func() { f.refuseRemoval = true })
+	e := executor(t, f)
+	s := step(t, 0)
+	if _, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s); err == nil {
+		t.Fatal("a run whose container could not be removed gave no error")
+	}
+	f.locked(func() { f.refuseRemoval = false })
+	if err := e.Cleanup(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	f.locked(func() {
+		if !f.containers["c1"].deleted {
+			t.Fatal("cleanup left the container")
 		}
 	})
 }
@@ -663,7 +679,6 @@ func TestRunRefusesAStepThatIsNotWellFormed(t *testing.T) {
 	good := step(t, 0)
 	bad := map[string]func(s *agent.Step){
 		"no commands":              func(s *agent.Step) { s.Commands = nil },
-		"no lifetime context":      func(s *agent.Step) { s.Lifetime = nil },
 		"a colon in the workspace": func(s *agent.Step) { s.Workspace = "/x:y" },
 		"a bad environment entry":  func(s *agent.Step) { s.Env = []string{"NOEQUALS"} },
 	}

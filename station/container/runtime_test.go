@@ -70,7 +70,7 @@ func runStep(t *testing.T, e *container.Executor, workspace string, timeout time
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := agent.Step{Image: "docker.io/library/alpine@" + digest, Commands: commands, Workspace: workspace, Timeout: timeout, Lifetime: t.Context()}
+	s := agent.Step{Image: "docker.io/library/alpine@" + digest, Commands: commands, Workspace: workspace, Timeout: timeout}
 	var stdout, stderr bytes.Buffer
 	out, err := e.Run(t.Context(), &stdout, &stderr, s)
 	if err != nil {

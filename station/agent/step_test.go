@@ -101,7 +101,7 @@ func TestAStepRunsTheImageAtItsDigestAndReportsIt(t *testing.T) {
 	ex := newFakeExecutor()
 	ex.output = "hi\n"
 	h := stepHandler(t, ex)
-	w := work(t)
+	w := work()
 	res, err := h.Handle(t.Context(), w)
 	if err != nil {
 		t.Fatal(err)
@@ -130,9 +130,9 @@ func TestAStepRunsTheImageAtItsDigestAndReportsIt(t *testing.T) {
 	}
 }
 
-// work is an item of the tests, held under a fence, with the test's own context as the agent's lifetime.
-func work(t *testing.T) Work {
-	return Work{Item: uuid.New(), Subject: uuid.New(), Kind: "test.step", Fence: 1, Attempt: 1, Lifetime: t.Context()}
+// work is an item of the tests, held under a fence.
+func work() Work {
+	return Work{Item: uuid.New(), Subject: uuid.New(), Kind: "test.step", Fence: 1, Attempt: 1}
 }
 
 // TestTheResultCodesOfAStep checks the outcome and code of each way a step can end.
@@ -149,7 +149,7 @@ func TestTheResultCodesOfAStep(t *testing.T) {
 	for name, c := range cases {
 		ex := newFakeExecutor()
 		ex.outcome = c.o
-		res, err := stepHandler(t, ex).Handle(t.Context(), work(t))
+		res, err := stepHandler(t, ex).Handle(t.Context(), work())
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -164,7 +164,7 @@ func TestCleanupRunsWhenTheRunFails(t *testing.T) {
 	ex := newFakeExecutor()
 	ex.runErr = errors.New("the socket is gone")
 	h := stepHandler(t, ex)
-	if _, err := h.Handle(t.Context(), work(t)); err == nil {
+	if _, err := h.Handle(t.Context(), work()); err == nil {
 		t.Fatal("a failed run gave no error")
 	}
 	ex.mu.Lock()
@@ -186,7 +186,7 @@ func TestCancelStopsARunningStep(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		res, err := h.Handle(t.Context(), work(t))
+		res, err := h.Handle(t.Context(), work())
 		done <- result{res, err}
 	}()
 	<-ex.started
@@ -227,7 +227,7 @@ func TestAHandlerRunsNoStepWithoutAPlan(t *testing.T) {
 	ex := newFakeExecutor()
 	h := stepHandler(t, ex)
 	h.Plan = func(Work) (Step, error) { return Step{}, client.ErrRefused }
-	if _, err := h.Handle(t.Context(), work(t)); !errors.Is(err, client.ErrRefused) {
+	if _, err := h.Handle(t.Context(), work()); !errors.Is(err, client.ErrRefused) {
 		t.Fatalf("a plan error gave %v", err)
 	}
 	ex.mu.Lock()
