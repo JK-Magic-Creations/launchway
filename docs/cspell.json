@@ -34,6 +34,7 @@
     "goroutines",
     "hkdf",
     "HMAC",
+    "imei",
     "keepalive",
     "Kubernetes",
     "Launchway",
