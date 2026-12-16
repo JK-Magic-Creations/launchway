@@ -180,6 +180,14 @@ func count(spans []span, holding bool) (n int) {
 // begins the next; an end closes, never deletes.
 func TestTheSameThingRecordedTwiceIsOneNodeAndAChangeKeepsItsHistory(t *testing.T) {
 	w := newWorld(t, graph.Settings{})
+	checkRecordedTwice(t, w)
+	checkEndedEdge(t, w)
+}
+
+// checkRecordedTwice says a repeated write changes nothing, a changed property ends the edge and begins it again, and the history
+// keeps both spans.
+func checkRecordedTwice(t *testing.T, w *world) {
+	t.Helper()
 	r, err := w.write(w.a, twoNodesAndAnEdge("build"))
 	if err != nil || r.NodesBegun != 2 || r.EdgesBegun != 1 {
 		t.Fatalf("first write: %+v, %v", r, err)
@@ -194,11 +202,17 @@ func TestTheSameThingRecordedTwiceIsOneNodeAndAChangeKeepsItsHistory(t *testing.
 	if len(edges) != 2 || count(edges, true) != 1 || !strings.Contains(edges[1].props, "release") || edges[0].ended == nil || !edges[0].ended.Equal(edges[1].begun) {
 		t.Fatalf("history of the edge: %+v", edges)
 	}
-	r, err = w.write(w.a, graph.Batch{Ends: []graph.EdgeEnd{{Kind: "notes.builds", From: repo("acme/svc"), To: image("sha256:aa")}}})
+}
+
+// checkEndedEdge says an end leaves the ended edge in the history, ending an edge that does not hold changes nothing, and the node
+// keeps its writer.
+func checkEndedEdge(t *testing.T, w *world) {
+	t.Helper()
+	r, err := w.write(w.a, graph.Batch{Ends: []graph.EdgeEnd{{Kind: "notes.builds", From: repo("acme/svc"), To: image("sha256:aa")}}})
 	if err != nil || r.EdgesEnded != 1 {
 		t.Fatalf("end: %+v, %v", r, err)
 	}
-	if edges = w.spans(w.a, true); len(edges) != 2 || count(edges, true) != 0 {
+	if edges := w.spans(w.a, true); len(edges) != 2 || count(edges, true) != 0 {
 		t.Fatalf("an ended edge is kept: %+v", edges)
 	}
 	if r, err = w.write(w.a, graph.Batch{Ends: []graph.EdgeEnd{{Kind: "notes.builds", From: repo("acme/svc"), To: image("sha256:aa")}}}); err != nil || r.Changed() {

@@ -52,11 +52,26 @@ func repoNode(key, branch string) graph.Node {
 func TestANodeIsFoundByItsKeyNowAndAtATime(t *testing.T) {
 	w := newWorld(t, graph.Settings{})
 	w.mustWrite(graph.Batch{Nodes: []graph.Node{repoNode("acme/svc", "one")}})
+	first := checkFirstNode(t, w)
+	w.mustWrite(graph.Batch{Nodes: []graph.Node{repoNode("acme/svc", "two")}})
+	at := checkChangedNode(t, w, first)
+	checkRemovedNode(t, w, at)
+}
+
+// checkFirstNode says the node a write made is found now, with what it was written with.
+func checkFirstNode(t *testing.T, w *world) graph.NodeSpan {
+	t.Helper()
 	first, err := w.node(repo("acme/svc"), nil)
 	if err != nil || !strings.Contains(string(first.Props), "one") || first.Ended != nil || first.How != graph.Observed || first.Writer != "notes" || first.Request == "" {
 		t.Fatalf("now: %+v, %v", first, err)
 	}
-	w.mustWrite(graph.Batch{Nodes: []graph.Node{repoNode("acme/svc", "two")}})
+	return first
+}
+
+// checkChangedNode says the change is what is found now, and the node as of before it, and as of before it existed. It returns the
+// time just before the change.
+func checkChangedNode(t *testing.T, w *world, first graph.NodeSpan) time.Time {
+	t.Helper()
 	now, err := w.node(repo("acme/svc"), nil)
 	if err != nil || !strings.Contains(string(now.Props), "two") {
 		t.Fatalf("after the change: %+v, %v", now, err)
@@ -70,6 +85,12 @@ func TestANodeIsFoundByItsKeyNowAndAtATime(t *testing.T) {
 	if _, err := w.node(repo("acme/svc"), &before); !errors.Is(err, graph.ErrNotFound) {
 		t.Fatalf("as of before it existed: %v", err)
 	}
+	return at
+}
+
+// checkRemovedNode says a removed node is not found now, is found as of a time it held, and that an unknown one is not found.
+func checkRemovedNode(t *testing.T, w *world, at time.Time) {
+	t.Helper()
 	w.mustWrite(graph.Batch{Removes: []graph.Ref{repo("acme/svc")}})
 	if _, err := w.node(repo("acme/svc"), nil); !errors.Is(err, graph.ErrNotFound) {
 		t.Fatalf("a removed node now: %v", err)
@@ -183,6 +204,14 @@ func (w *world) walk(start graph.Ref, dir graph.Direction, budget graph.Budget) 
 func TestAWalkIsBoundedAndSaysWhereItWasCut(t *testing.T) {
 	w := newWorld(t, graph.Settings{})
 	w.chain(13)
+	checkWalkBudgets(t, w)
+	checkWalkCycleAndTime(t, w)
+}
+
+// checkWalkBudgets says a walk stops at its depth and row budgets, and at the default depth, and that the walk upstream of the end
+// of the chain reaches all of it.
+func checkWalkBudgets(t *testing.T, w *world) {
+	t.Helper()
 	if got := w.walk(repo("r00"), graph.Out, graph.Budget{Depth: 5}); len(got.Reached) != 5 || got.Cut != graph.CutDepth {
 		t.Fatalf("depth 5: %d reached, cut %q", len(got.Reached), got.Cut)
 	}
@@ -200,6 +229,12 @@ func TestAWalkIsBoundedAndSaysWhereItWasCut(t *testing.T) {
 	if got := w.walk(repo("r12"), graph.In, graph.Budget{Depth: 64}); len(got.Reached) != 12 || got.Cut != graph.CutNone {
 		t.Fatalf("upstream of the end: %d reached, cut %q", len(got.Reached), got.Cut)
 	}
+}
+
+// checkWalkCycleAndTime says a walk around a cycle ends without a cut, a spent time budget says so, and a depth past the setting is
+// held to the setting.
+func checkWalkCycleAndTime(t *testing.T, w *world) {
+	t.Helper()
 	w.mustWrite(graph.Batch{Edges: []graph.Edge{{Kind: "notes.depends_on", From: repo("r12"), To: repo("r00"), How: graph.Declared}}})
 	if got := w.walk(repo("r00"), graph.Out, graph.Budget{Depth: 64}); len(got.Reached) != 12 || got.Cut != graph.CutNone {
 		t.Fatalf("a cycle: %d reached, cut %q", len(got.Reached), got.Cut)
