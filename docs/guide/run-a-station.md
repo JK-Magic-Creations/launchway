@@ -58,7 +58,7 @@ The program claims up to `--max-items` items at a time (one by default, at most 
 
 ## 4. Stop the Station
 
-Press Ctrl-C, or send the process `SIGTERM`. The program stops claiming at once, and gives the work that is running `--grace` (30 seconds by default) to finish. Work still running after that is canceled, and every item the Station holds is handed back to the server, so another Station can take it. The program then exits with code 0.
+Press Ctrl-C, or send the process `SIGTERM`. The program stops claiming at once, and gives the work that is running `--grace` (30 seconds by default) to finish. Work still running after that is canceled: a step's container is killed and removed first, and every item the Station holds is handed back to the server, so another Station can take it. The program then exits with code 0.
 
 ## 5. Rotate the key
 
