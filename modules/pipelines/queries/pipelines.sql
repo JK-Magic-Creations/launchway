@@ -1,0 +1,81 @@
+-- name: CreatePipeline :one
+-- A new live pipeline. A name another live pipeline holds is refused by the unique index.
+INSERT INTO pipelines.pipelines (org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field,
+    default_branch, definition_path, settings, created_at, updated_at)
+VALUES (@org_id, @id, @name, @name_key, @repository_url, sqlc.narg('credential_store'), sqlc.narg('credential_key'),
+    sqlc.narg('credential_field'), @default_branch, @definition_path, @settings::jsonb, now(), now())
+RETURNING *;
+
+-- name: LiveByKey :one
+-- The live pipeline of a name.
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND name_key = @name_key AND state = 'live';
+
+-- name: LockLive :one
+-- The live pipeline of an id, locked for a change: changes of one pipeline run one after the other.
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live' FOR UPDATE;
+
+-- name: LockTrashed :one
+-- The pipeline of an id in the trash, locked, so a restore and a purge of it run one after the other.
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed' FOR UPDATE;
+
+-- name: UpdatePipeline :one
+-- The new values of a live pipeline, at the version that was read; no row when the version moved.
+UPDATE pipelines.pipelines
+SET repository_url = @repository_url, credential_store = sqlc.narg('credential_store'), credential_key = sqlc.narg('credential_key'),
+    credential_field = sqlc.narg('credential_field'), default_branch = @default_branch, definition_path = @definition_path,
+    settings = @settings::jsonb, is_archived = @is_archived, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
+RETURNING *;
+
+-- name: TrashPipeline :one
+-- A live pipeline moved to the trash, at the version that was read.
+UPDATE pipelines.pipelines SET state = 'trashed', trashed_at = now(), version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
+RETURNING *;
+
+-- name: RestorePipeline :one
+-- A pipeline of the trash made live again. A name another live pipeline holds is refused by the unique index.
+UPDATE pipelines.pipelines SET state = 'live', trashed_at = NULL, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'trashed'
+RETURNING *;
+
+-- name: PurgePipeline :execrows
+-- A pipeline of the trash removed for good.
+DELETE FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed';
+
+-- name: ReserveSlot :one
+-- One more pipeline counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved
+-- in the transaction of the creation, so two creations at once cannot both take the last place.
+INSERT INTO pipelines.org_counts (org_id, id, held) VALUES (@org_id, @id, 1)
+ON CONFLICT (org_id) DO UPDATE SET held = pipelines.org_counts.held + 1
+WHERE pipelines.org_counts.held < @most::bigint
+RETURNING held;
+
+-- name: ReleaseSlot :execrows
+-- One pipeline less counted for the Organization, when a pipeline of its trash is removed for good.
+UPDATE pipelines.org_counts SET held = held - 1 WHERE org_id = @org_id AND held > 0;
+
+-- name: EraseCounts :execrows
+-- The count of an Organization, for its deletion.
+DELETE FROM pipelines.org_counts WHERE org_id = @org_id;
+
+-- name: ListLive :many
+-- A page of the live pipelines, in name order, after the name of the last one seen (empty for the first page).
+SELECT * FROM pipelines.pipelines
+WHERE org_id = @org_id AND state = 'live' AND name_key > @after::bytea
+ORDER BY name_key
+LIMIT @page_size::int;
+
+-- name: ListTrashed :many
+-- A page of the trash, in the order of the pipelines' ids, after the id of the last one seen.
+SELECT * FROM pipelines.pipelines
+WHERE org_id = @org_id AND state = 'trashed' AND id > @after::uuid
+ORDER BY id
+LIMIT @page_size::int;
+
+-- name: EraseBatch :execrows
+-- A batch of an Organization's pipelines, live and in the trash, for its deletion.
+DELETE FROM pipelines.pipelines
+WHERE pipelines.pipelines.org_id = @org_id::uuid AND pipelines.pipelines.id IN (
+    SELECT p.id FROM pipelines.pipelines p WHERE p.org_id = @org_id::uuid ORDER BY p.id LIMIT @batch::int
+);

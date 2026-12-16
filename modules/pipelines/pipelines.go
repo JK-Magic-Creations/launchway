@@ -1,0 +1,85 @@
+package pipelines
+
+import (
+	"context"
+	"embed"
+	"errors"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+//go:embed contract.yaml
+var contractYAML []byte
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Name is the module's name: its migration source, its database schema and the prefix of its kinds.
+const Name = "pipelines"
+
+// eraseBatch is how many pipelines one call of the module's erasure removes: the size of a statement, not a limit of anyone's.
+const eraseBatch = 500
+
+// Module is the pipeline records module: hand it to the server's set of modules (module.Load).
+type Module struct{}
+
+// Manifest says what the module brings: its table, its part of the contract, its kinds of entry, its settings and its part in the
+// deletion of an Organization.
+func (Module) Manifest() module.Manifest {
+	return module.Manifest{
+		Name:       Name,
+		Explain:    "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		Records:    kinds(),
+		Settings: []module.Setting{{
+			Name: SettingMaxPipelines, Explain: "How many pipelines an Organization may hold: live, archived and in the trash alike, until each is removed for good.",
+			Class: blob.ClassOperational, Type: module.SettingInt, Default: "200", Min: 1, Max: 10000, Organization: true,
+		}},
+		Participant: participant{},
+	}
+}
+
+// Start binds a handler to every operation of the contract.
+func (Module) Start(_ context.Context, kit *module.Kit) error {
+	h := &handlers{Records: New(kit.Settings())}
+	r := kit.API()
+	return errors.Join(
+		api.HandleOrg(r, "pipelinesListPipelines", h.listPipelines),
+		api.HandleOrg(r, "pipelinesCreatePipeline", h.createPipeline),
+		api.HandleOrg(r, "pipelinesGetPipeline", h.getPipeline),
+		api.HandleOrg(r, "pipelinesUpdatePipeline", h.updatePipeline),
+		api.HandleOrg(r, "pipelinesArchivePipeline", h.archivePipeline),
+		api.HandleOrg(r, "pipelinesUnarchivePipeline", h.unarchivePipeline),
+		api.HandleOrg(r, "pipelinesTrashPipeline", h.trashPipeline),
+		api.HandleOrg(r, "pipelinesListTrash", h.listTrash),
+		api.HandleOrg(r, "pipelinesRestorePipeline", h.restorePipeline),
+		api.HandleOrg(r, "pipelinesPurgePipeline", h.purgePipeline),
+	)
+}
+
+// participant is the module's part in the deletion of an Organization: it never refuses, and erases the pipelines a batch at a time,
+// then the Organization's count.
+type participant struct{}
+
+func (participant) Refuse(context.Context, *work.Unit) error { return nil }
+
+func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err error) {
+	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		q, org := pipelinesdb.New(tx), e.Organization()
+		n, eraseErr := q.EraseBatch(ctx, pipelinesdb.EraseBatchParams{OrgID: org, Batch: eraseBatch})
+		if eraseErr != nil || n == eraseBatch {
+			return eraseErr
+		}
+		// The rows are gone, so the count goes with them.
+		_, eraseErr = q.EraseCounts(ctx, org)
+		done = eraseErr == nil
+		return eraseErr
+	})
+	return done, err
+}

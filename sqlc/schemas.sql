@@ -7,3 +7,4 @@ CREATE SCHEMA leaky;
 CREATE SCHEMA git;
 CREATE SCHEMA ping;
 CREATE SCHEMA devices;
+CREATE SCHEMA pipelines;

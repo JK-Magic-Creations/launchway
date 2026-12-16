@@ -836,6 +836,104 @@ export interface Schemas {
     /** The passkey. */
     readonly id: string;
   };
+  /** A live pipeline of the Organization. */
+  readonly Pipeline: {
+    /** The name of the pipeline. */
+    readonly name: string;
+    /** Whether the pipeline is archived. */
+    readonly archived: boolean;
+    /** When the pipeline was made. */
+    readonly created_at: string;
+    readonly credential?: Schemas["SecretReference"];
+    /** The default branch, without refs/heads/. */
+    readonly default_branch: string;
+    /** The path of the definition file in the repository. */
+    readonly definition_path: string;
+    /** The id of the pipeline; it never changes. */
+    readonly id: string;
+    /** The address of the repository, as given. */
+    readonly repository_url: string;
+    readonly settings: Schemas["PipelineSettings"];
+    /** When the pipeline was last changed. */
+    readonly updated_at: string;
+  };
+  /** The changes to make; a field left out is not changed. */
+  readonly PipelineChange: {
+    /** The new credential reference, with the fields of a SecretReference. An empty object clears it. */
+    readonly credential?: {
+      readonly field?: string;
+      readonly key?: string;
+      readonly store?: string;
+    };
+    /** The new default branch, without refs/heads/. */
+    readonly default_branch?: string;
+    /** The new path of the definition file. */
+    readonly definition_path?: string;
+    /** The new address of the repository. */
+    readonly repository_url?: string;
+    readonly settings?: Schemas["PipelineSettings"];
+  };
+  /** An empty body; the operation takes no fields. */
+  readonly PipelineEmpty: Record<string, never>;
+  /** What a pipeline is made with. */
+  readonly PipelineNew: {
+    /** The name, a slug of letters, digits, dot, dash and underscore, starting with a letter or digit. */
+    readonly name: string;
+    readonly credential?: Schemas["SecretReference"];
+    /** The default branch, without refs/heads/. main when not given. */
+    readonly default_branch?: string;
+    /** The path of the definition file in the repository, relative to its root. .launchway/pipeline.yaml when not given. */
+    readonly definition_path?: string;
+    /** The address of the repository, https or ssh, kept as given. */
+    readonly repository_url: string;
+    readonly settings?: Schemas["PipelineSettings"];
+  };
+  /** A page of live pipelines. */
+  readonly PipelinePage: {
+    /** The pipelines of the page. */
+    readonly items: readonly Schemas["Pipeline"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
+  /** The confirmation of a removal for good. */
+  readonly PipelinePurge: {
+    /** The name of the pipeline, typed exactly as it is shown. */
+    readonly confirm: string;
+  };
+  /** The settings of a pipeline. None are defined yet, so the object is empty. */
+  readonly PipelineSettings: Record<string, never>;
+  /** A page of the trash. */
+  readonly PipelineTrashPage: {
+    /** The pipelines of the trash on the page. */
+    readonly items: readonly Schemas["PipelineTrashed"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
+  /** A pipeline in the trash of the Organization. */
+  readonly PipelineTrashed: {
+    /** The name the pipeline had when it was moved to the trash. */
+    readonly name: string;
+    /** Whether the pipeline was archived. */
+    readonly archived: boolean;
+    /** When the pipeline was made. */
+    readonly created_at: string;
+    readonly credential?: Schemas["SecretReference"];
+    /** The default branch, without refs/heads/. */
+    readonly default_branch: string;
+    /** The path of the definition file in the repository. */
+    readonly definition_path: string;
+    /** The version read, for the If-Match of a restore or a purge. */
+    readonly etag: string;
+    /** The id of the pipeline; restore and purge name it by this. */
+    readonly id: string;
+    /** The address of the repository, as given. */
+    readonly repository_url: string;
+    readonly settings: Schemas["PipelineSettings"];
+    /** When the pipeline was moved to the trash. */
+    readonly trashed_at: string;
+    /** When the pipeline was last changed. */
+    readonly updated_at: string;
+  };
   /** The answer of ping. */
   readonly Pong: {
     /** Always pong. */
@@ -949,6 +1047,15 @@ export interface Schemas {
   readonly RoleChange: {
     /** The role. */
     readonly role: "owner" | "viewer";
+  };
+  /** A reference to a secret: the store, the key in it and the field. It is never the value of the secret. */
+  readonly SecretReference: {
+    /** The field of the key, when the store holds several values under it. */
+    readonly field?: string;
+    /** The key in the store, letters, digits, dot, dash, underscore and slash. */
+    readonly key: string;
+    /** The store the secret is kept in, lower-case letters, digits, dash and underscore. */
+    readonly store: string;
   };
   /** A session, never its secret. */
   readonly SessionInfo: {
@@ -2451,6 +2558,189 @@ export interface Operations {
     readonly body: Schemas["RoleChange"];
     readonly result: undefined;
   };
+  /** List the pipelines of an Organization */
+  readonly pipelinesListPipelines: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most pipelines a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "name";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["PipelinePage"];
+  };
+  /** Make a pipeline */
+  readonly pipelinesCreatePipeline: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelineNew"];
+    readonly result: Schemas["Pipeline"];
+  };
+  /** List the trash of pipelines */
+  readonly pipelinesListTrash: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most pipelines a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["PipelineTrashPage"];
+  };
+  /** Remove a pipeline from the trash for good */
+  readonly pipelinesPurgePipeline: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the pipeline in the trash. */
+      readonly pipeline_id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelinePurge"];
+    readonly result: undefined;
+  };
+  /** Restore a pipeline from the trash */
+  readonly pipelinesRestorePipeline: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the pipeline in the trash. */
+      readonly pipeline_id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelineEmpty"];
+    readonly result: Schemas["Pipeline"];
+  };
+  /** Read a pipeline */
+  readonly pipelinesGetPipeline: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Pipeline"];
+  };
+  /** Move a pipeline to the trash */
+  readonly pipelinesTrashPipeline: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+    };
+    readonly body: undefined;
+    readonly result: Schemas["PipelineTrashed"];
+  };
+  /** Change a pipeline */
+  readonly pipelinesUpdatePipeline: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelineChange"];
+    readonly result: Schemas["Pipeline"];
+  };
+  /** Archive a pipeline */
+  readonly pipelinesArchivePipeline: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelineEmpty"];
+    readonly result: Schemas["Pipeline"];
+  };
+  /** Take a pipeline out of the archive */
+  readonly pipelinesUnarchivePipeline: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelineEmpty"];
+    readonly result: Schemas["Pipeline"];
+  };
   /** Find the Project at a path */
   readonly resolveProjectPath: {
     readonly path: {
@@ -3845,6 +4135,116 @@ export const operations = {
     answer: "none",
     status: 204,
     idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesListPipelines: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/pipelines",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesCreatePipeline: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/pipelines",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesListTrash: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/pipelines/trash",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesPurgePipeline: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/pipelines/trash/{pipeline_id}/purge",
+    pathParams: ["organization", "pipeline_id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "none",
+    status: 204,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesRestorePipeline: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/pipelines/trash/{pipeline_id}/restore",
+    pathParams: ["organization", "pipeline_id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesGetPipeline: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesTrashPipeline: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesUpdatePipeline: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesArchivePipeline: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/archive",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesUnarchivePipeline: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/unarchive",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   resolveProjectPath: {

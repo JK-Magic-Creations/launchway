@@ -1,0 +1,317 @@
+package pipelines
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+)
+
+// handlers are the module's handlers of the API: they decode, ask the records, and show what comes back.
+type handlers struct {
+	*Records
+}
+
+// PipelineBody is a pipeline as the API shows it. The credential is a reference, present only when one is set.
+type PipelineBody struct {
+	ID             string          `json:"id"`
+	Name           string          `json:"name"`
+	RepositoryURL  string          `json:"repository_url"`
+	Credential     *keys.SecretRef `json:"credential,omitempty"`
+	DefaultBranch  string          `json:"default_branch"`
+	DefinitionPath string          `json:"definition_path"`
+	Settings       json.RawMessage `json:"settings"`
+	Archived       bool            `json:"archived"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+}
+
+// TrashedBody is a pipeline of the trash as the API shows it.
+type TrashedBody struct {
+	PipelineBody
+	TrashedAt time.Time `json:"trashed_at"`
+	// ETag is the version read, for the If-Match of a restore or a purge of it.
+	ETag string `json:"etag"`
+}
+
+// PipelinePage is a page of live pipelines.
+type PipelinePage struct {
+	Items      []PipelineBody `json:"items"`
+	NextCursor *string        `json:"next_cursor,omitempty"`
+}
+
+// TrashPage is a page of the trash.
+type TrashPage struct {
+	Items      []TrashedBody `json:"items"`
+	NextCursor *string       `json:"next_cursor,omitempty"`
+}
+
+// NewPipelineBody is the body of pipelinesCreatePipeline.
+type NewPipelineBody struct {
+	Name           string          `json:"name"`
+	RepositoryURL  string          `json:"repository_url"`
+	Credential     *keys.SecretRef `json:"credential,omitempty"`
+	DefaultBranch  string          `json:"default_branch,omitempty"`
+	DefinitionPath string          `json:"definition_path,omitempty"`
+	Settings       json.RawMessage `json:"settings,omitempty"`
+}
+
+// ChangeBody is the body of pipelinesUpdatePipeline. A credential given as an empty object clears the reference.
+type ChangeBody struct {
+	RepositoryURL  *string         `json:"repository_url,omitempty"`
+	Credential     *keys.SecretRef `json:"credential,omitempty"`
+	DefaultBranch  *string         `json:"default_branch,omitempty"`
+	DefinitionPath *string         `json:"definition_path,omitempty"`
+	Settings       json.RawMessage `json:"settings,omitempty"`
+}
+
+// RestoreBody is the body of pipelinesRestorePipeline; a restore is under the name the pipeline had.
+type RestoreBody struct{}
+
+// PurgeBody is the body of pipelinesPurgePipeline.
+type PurgeBody struct {
+	Confirm string `json:"confirm"`
+}
+
+func bodyOf(p Pipeline) PipelineBody {
+	out := PipelineBody{
+		ID: p.ID.String(), Name: p.Name, RepositoryURL: p.RepositoryURL, DefaultBranch: p.DefaultBranch,
+		DefinitionPath: p.DefinitionPath, Settings: p.Settings, Archived: p.Archived, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
+	}
+	if p.Credential != (keys.SecretRef{}) {
+		ref := p.Credential
+		out.Credential = &ref
+	}
+	return out
+}
+
+func trashedOf(p Pipeline) TrashedBody {
+	out := TrashedBody{PipelineBody: bodyOf(p), ETag: etagOf(p)}
+	if p.TrashedAt != nil {
+		out.TrashedAt = p.TrashedAt.UTC()
+	}
+	return out
+}
+
+// etagOf is the version of a pipeline as the API names it.
+func etagOf(p Pipeline) string { return api.ETagOf(p.ID.String(), strconv.FormatInt(p.Version, 10)) }
+
+// problem turns the module's errors into the API's; any other error is the framework's to map.
+func problem(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrNotFound):
+		return api.NewError("not_found", "There is no such pipeline.")
+	case errors.Is(err, ErrTaken):
+		return api.NewError("already_exists", sentence(err))
+	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConfirm), errors.Is(err, ErrLimit):
+		return api.NewError("unprocessable", sentence(err))
+	case errors.Is(err, ErrVersion):
+		return api.NewError("precondition_failed", "The pipeline changed since it was read. Read it again.")
+	}
+	return err
+}
+
+// sentence is the detail of a refusal of the module, which says what is wrong in words.
+func sentence(err error) string {
+	if errors.Is(err, ErrConfirm) {
+		return "Type the name of the pipeline to remove it for good."
+	}
+	return detailOf(err) + "."
+}
+
+func (h *handlers) listPipelines(ctx context.Context, call *api.OrgCall, _ api.None) (PipelinePage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return PipelinePage{}, err
+	}
+	var after []byte
+	if len(page.After) > 0 {
+		after = []byte(page.After[0])
+	}
+	rows, err := h.List(ctx, call.Unit, after, page.Fetch())
+	if err != nil {
+		return PipelinePage{}, problem(err)
+	}
+	rows, next, err := api.Paginate(page, rows, func(p Pipeline) []string { return []string{strings.ToLower(p.Name)} })
+	out := PipelinePage{Items: make([]PipelineBody, 0, len(rows)), NextCursor: next}
+	for _, p := range rows {
+		out.Items = append(out.Items, bodyOf(p))
+	}
+	return out, err
+}
+
+func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in NewPipelineBody) (PipelineBody, error) {
+	p, err := h.Create(ctx, call.Unit, NewPipeline{
+		Name: in.Name, RepositoryURL: in.RepositoryURL, Credential: credentialOfBody(in.Credential), DefaultBranch: in.DefaultBranch,
+		DefinitionPath: in.DefinitionPath, Settings: in.Settings,
+	})
+	if err != nil {
+		return PipelineBody{}, problem(err)
+	}
+	call.SetStatus(201)
+	call.SetETag(etagOf(p))
+	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/pipelines/" + p.Name)
+	return bodyOf(p), nil
+}
+
+// credentialOfBody is the reference the body names, empty when it names none.
+func credentialOfBody(ref *keys.SecretRef) keys.SecretRef {
+	if ref == nil {
+		return keys.SecretRef{}
+	}
+	return *ref
+}
+
+// current finds the pipeline of the route and checks If-Match against its version.
+func (h *handlers) current(ctx context.Context, call *api.OrgCall) (Pipeline, error) {
+	p, err := h.Find(ctx, call.Unit, call.Path("pipeline"))
+	if err != nil {
+		return Pipeline{}, problem(err)
+	}
+	return p, call.CheckIfMatch(etagOf(p))
+}
+
+func (h *handlers) getPipeline(ctx context.Context, call *api.OrgCall, _ api.None) (PipelineBody, error) {
+	p, err := h.Find(ctx, call.Unit, call.Path("pipeline"))
+	if err != nil {
+		return PipelineBody{}, problem(err)
+	}
+	call.SetETag(etagOf(p))
+	return bodyOf(p), nil
+}
+
+func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in ChangeBody) (PipelineBody, error) {
+	p, err := h.current(ctx, call)
+	if err != nil {
+		return PipelineBody{}, err
+	}
+	c := Change{RepositoryURL: in.RepositoryURL, DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: in.Settings}
+	if in.Credential != nil {
+		ref := *in.Credential
+		c.Credential = &ref
+	}
+	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, c)
+	if err != nil {
+		return PipelineBody{}, problem(err)
+	}
+	call.SetETag(etagOf(p))
+	return bodyOf(p), nil
+}
+
+// setArchived is the change of the archive mark of the pipeline of the route.
+func (h *handlers) setArchived(ctx context.Context, call *api.OrgCall, archived bool) (PipelineBody, error) {
+	p, err := h.current(ctx, call)
+	if err != nil {
+		return PipelineBody{}, err
+	}
+	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, Change{Archived: &archived})
+	if err != nil {
+		return PipelineBody{}, problem(err)
+	}
+	call.SetETag(etagOf(p))
+	return bodyOf(p), nil
+}
+
+func (h *handlers) archivePipeline(ctx context.Context, call *api.OrgCall, _ api.None) (PipelineBody, error) {
+	return h.setArchived(ctx, call, true)
+}
+
+func (h *handlers) unarchivePipeline(ctx context.Context, call *api.OrgCall, _ api.None) (PipelineBody, error) {
+	return h.setArchived(ctx, call, false)
+}
+
+func (h *handlers) trashPipeline(ctx context.Context, call *api.OrgCall, _ api.None) (TrashedBody, error) {
+	p, err := h.current(ctx, call)
+	if err != nil {
+		return TrashedBody{}, err
+	}
+	p, err = h.Trash(ctx, call.Unit, p.ID, p.Version)
+	if err != nil {
+		return TrashedBody{}, problem(err)
+	}
+	call.SetETag(etagOf(p))
+	return trashedOf(p), nil
+}
+
+// trashID is the id of the pipeline of a route of the trash; the contract holds it to the form of a uuid.
+func trashID(call *api.OrgCall) (uuid.UUID, error) {
+	id, err := uuid.Parse(call.Path("pipeline_id"))
+	if err != nil {
+		return uuid.Nil, problem(ErrNotFound)
+	}
+	return id, nil
+}
+
+// currentTrashed is the pipeline of the trash a restore or a purge names, when If-Match holds the ETag of its version.
+func (h *handlers) currentTrashed(ctx context.Context, call *api.OrgCall, id uuid.UUID) (Pipeline, error) {
+	p, err := h.FindTrashed(ctx, call.Unit, id)
+	if err != nil {
+		return Pipeline{}, problem(err)
+	}
+	return p, call.CheckIfMatch(etagOf(p))
+}
+
+func (h *handlers) restorePipeline(ctx context.Context, call *api.OrgCall, _ RestoreBody) (PipelineBody, error) {
+	id, err := trashID(call)
+	if err != nil {
+		return PipelineBody{}, err
+	}
+	p, err := h.currentTrashed(ctx, call, id)
+	if err != nil {
+		return PipelineBody{}, err
+	}
+	p, err = h.Restore(ctx, call.Unit, id, p.Version)
+	if err != nil {
+		return PipelineBody{}, problem(err)
+	}
+	call.SetETag(etagOf(p))
+	return bodyOf(p), nil
+}
+
+func (h *handlers) purgePipeline(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.None, error) {
+	id, err := trashID(call)
+	if err != nil {
+		return api.None{}, err
+	}
+	p, err := h.currentTrashed(ctx, call, id)
+	if err != nil {
+		return api.None{}, err
+	}
+	if err = h.Purge(ctx, call.Unit, id, p.Version, in.Confirm); err != nil {
+		return api.None{}, problem(err)
+	}
+	call.SetStatus(204)
+	return api.None{}, nil
+}
+
+func (h *handlers) listTrash(ctx context.Context, call *api.OrgCall, _ api.None) (TrashPage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return TrashPage{}, err
+	}
+	after := uuid.Nil
+	if len(page.After) > 0 {
+		if after, err = uuid.Parse(page.After[0]); err != nil {
+			return TrashPage{}, api.ErrCursor
+		}
+	}
+	rows, err := h.ListTrash(ctx, call.Unit, after, page.Fetch())
+	if err != nil {
+		return TrashPage{}, problem(err)
+	}
+	rows, next, err := api.Paginate(page, rows, func(p Pipeline) []string { return []string{p.ID.String()} })
+	out := TrashPage{Items: make([]TrashedBody, 0, len(rows)), NextCursor: next}
+	for _, p := range rows {
+		out.Items = append(out.Items, trashedOf(p))
+	}
+	return out, err
+}

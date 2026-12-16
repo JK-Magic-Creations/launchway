@@ -1,0 +1,805 @@
+tags:
+  - name: pipelines
+    description: Pipelines. The records of an Organization's pipelines, where each one reads its definition from, its credential reference and the trash.
+x-launchway-permissions:
+  pipelines.read:
+    description: "Lets a member see the Organization's pipelines."
+    held: organization
+    roles: [viewer, developer, maintainer, owner]
+  pipelines.create:
+    description: "Lets a member make a pipeline in the Organization."
+    held: organization
+    roles: [developer, maintainer, owner]
+  pipelines.admin:
+    description: "Lets a member change, archive, delete and restore the Organization's pipelines, and see its trash."
+    held: organization
+    roles: [maintainer, owner]
+  pipelines.purge:
+    description: "Lets a member remove a deleted pipeline of the Organization for good."
+    held: organization
+    roles: [owner]
+paths:
+  /v1/organizations/{organization}/pipelines:
+    get:
+      operationId: pipelinesListPipelines
+      summary: List the pipelines of an Organization
+      description: Returns a page of the live pipelines of the Organization in the order of their names, compared in lower case, with a cursor for the next page. Archived pipelines are listed with their archive mark.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [name]
+        default-sort: name
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most pipelines a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [name]
+      responses:
+        "200":
+          description: A page of pipelines.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelinePage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                    name: payments
+                    repository_url: https://git.example.com/acme/payments.git
+                    credential:
+                      store: vault
+                      key: apps/git/robot
+                      field: token
+                    default_branch: main
+                    definition_path: .launchway/pipeline.yaml
+                    settings: {}
+                    archived: false
+                    created_at: "2026-01-02T03:04:05Z"
+                    updated_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: pipelinesCreatePipeline
+      summary: Make a pipeline
+      description: Makes a pipeline in the Organization that reads its definition from a repository address, with an optional credential reference, a default branch and the path of the definition file in the repository. The name is unique among the Organization's live pipelines in any case. The Organization may hold as many pipelines as its setting allows, counting archived pipelines and the trash until each is removed for good. The address is kept as given; the platform never reads the repository here. A credential is a reference to a secret, never its value; an address that holds a password or a user name is refused. Send an Idempotency-Key to make a retry safe.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.create
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineNew"
+            example:
+              name: payments
+              repository_url: https://git.example.com/acme/payments.git
+              credential:
+                store: vault
+                key: apps/git/robot
+                field: token
+              default_branch: main
+              definition_path: .launchway/pipeline.yaml
+      responses:
+        "201":
+          description: The pipeline was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                name: payments
+                repository_url: https://git.example.com/acme/payments.git
+                credential:
+                  store: vault
+                  key: apps/git/robot
+                  field: token
+                default_branch: main
+                definition_path: .launchway/pipeline.yaml
+                settings: {}
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/pipelines/{pipeline}:
+    get:
+      operationId: pipelinesGetPipeline
+      summary: Read a pipeline
+      description: Returns a live pipeline of the Organization found by its name in any case. The answer carries an ETag, the version to send in If-Match to change it.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+      responses:
+        "200":
+          description: The pipeline.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                name: payments
+                repository_url: https://git.example.com/acme/payments.git
+                credential:
+                  store: vault
+                  key: apps/git/robot
+                  field: token
+                default_branch: main
+                definition_path: .launchway/pipeline.yaml
+                settings: {}
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "304":
+          description: The caller already has this version.
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: pipelinesUpdatePipeline
+      summary: Change a pipeline
+      description: "Changes the repository address, credential reference, default branch, definition path or settings of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A credential given as an empty object clears the reference. The name is not changed here."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineChange"
+            example:
+              default_branch: release
+      responses:
+        "200":
+          description: The pipeline as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                name: payments
+                repository_url: https://git.example.com/acme/payments.git
+                credential:
+                  store: vault
+                  key: apps/git/robot
+                  field: token
+                default_branch: main
+                definition_path: .launchway/pipeline.yaml
+                settings: {}
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+    delete:
+      operationId: pipelinesTrashPipeline
+      summary: Move a pipeline to the trash
+      description: Moves a live pipeline to the Organization's trash when If-Match holds the ETag of the version that was read. Its name is free at once; it can be restored under its name until it is removed for good.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The pipeline, now in the trash.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineTrashed"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                name: payments
+                repository_url: https://git.example.com/acme/payments.git
+                default_branch: main
+                definition_path: .launchway/pipeline.yaml
+                settings: {}
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-03T03:04:05Z"
+                trashed_at: "2026-01-03T03:04:05Z"
+                etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/pipelines/{pipeline}/archive:
+    post:
+      operationId: pipelinesArchivePipeline
+      summary: Archive a pipeline
+      description: Archives a live pipeline when If-Match holds the ETag of the version that was read. An archived pipeline keeps its record and starts no Flight; it counts toward the Organization's limit.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineEmpty"
+            example: {}
+      responses:
+        "200":
+          description: The pipeline, archived.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                name: payments
+                repository_url: https://git.example.com/acme/payments.git
+                credential:
+                  store: vault
+                  key: apps/git/robot
+                  field: token
+                default_branch: main
+                definition_path: .launchway/pipeline.yaml
+                settings: {}
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/pipelines/{pipeline}/unarchive:
+    post:
+      operationId: pipelinesUnarchivePipeline
+      summary: Take a pipeline out of the archive
+      description: Takes an archived pipeline out of the archive when If-Match holds the ETag of the version that was read.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineEmpty"
+            example: {}
+      responses:
+        "200":
+          description: The pipeline, out of the archive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                name: payments
+                repository_url: https://git.example.com/acme/payments.git
+                credential:
+                  store: vault
+                  key: apps/git/robot
+                  field: token
+                default_branch: main
+                definition_path: .launchway/pipeline.yaml
+                settings: {}
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/pipelines/trash:
+    get:
+      operationId: pipelinesListTrash
+      summary: List the trash of pipelines
+      description: Returns a page of the Organization's pipelines in the trash, in the order of their ids, with a cursor for the next page.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most pipelines a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: A page of the trash.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineTrashPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                    name: payments
+                    repository_url: https://git.example.com/acme/payments.git
+                    default_branch: main
+                    definition_path: .launchway/pipeline.yaml
+                    settings: {}
+                    archived: false
+                    created_at: "2026-01-02T03:04:05Z"
+                    updated_at: "2026-01-03T03:04:05Z"
+                    trashed_at: "2026-01-03T03:04:05Z"
+                    etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/pipelines/trash/{pipeline_id}/restore:
+    post:
+      operationId: pipelinesRestorePipeline
+      summary: Restore a pipeline from the trash
+      description: Makes a pipeline of the trash live again, under the name it had. A name another live pipeline holds is refused; move that one first. It needs If-Match with the ETag of the version read.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [precondition_failed, precondition_required, already_exists, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineID"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineEmpty"
+            example: {}
+      responses:
+        "200":
+          description: The pipeline, live again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                name: payments
+                repository_url: https://git.example.com/acme/payments.git
+                credential:
+                  store: vault
+                  key: apps/git/robot
+                  field: token
+                default_branch: main
+                definition_path: .launchway/pipeline.yaml
+                settings: {}
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/pipelines/trash/{pipeline_id}/purge:
+    post:
+      operationId: pipelinesPurgePipeline
+      summary: Remove a pipeline from the trash for good
+      description: Removes a pipeline of the trash for good. The body names the pipeline, typed exactly as it is shown. It needs If-Match with the ETag of the version read. There is no undo. The place the pipeline held in the Organization's limit is free from then on.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.purge
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [precondition_failed, precondition_required, unprocessable, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineID"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelinePurge"
+            example:
+              confirm: payments
+      responses:
+        "204":
+          description: The pipeline was removed for good.
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+components:
+  parameters:
+    PipelineName:
+      name: pipeline
+      in: path
+      required: true
+      description: The name of the pipeline, in any case.
+      schema:
+        type: string
+        maxLength: 100
+        pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+    PipelineID:
+      name: pipeline_id
+      in: path
+      required: true
+      description: The id of the pipeline in the trash.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+  schemas:
+    SecretReference:
+      type: object
+      description: "A reference to a secret: the store, the key in it and the field. It is never the value of the secret."
+      additionalProperties: false
+      required: [store, key]
+      properties:
+        store:
+          type: string
+          description: The store the secret is kept in, lower-case letters, digits, dash and underscore.
+          minLength: 1
+          maxLength: 100
+        key:
+          type: string
+          description: The key in the store, letters, digits, dot, dash, underscore and slash.
+          minLength: 1
+          maxLength: 200
+        field:
+          type: string
+          description: The field of the key, when the store holds several values under it.
+          minLength: 1
+          maxLength: 100
+    PipelineSettings:
+      type: object
+      description: The settings of a pipeline. None are defined yet, so the object is empty.
+      additionalProperties: false
+      properties: {}
+    PipelineEmpty:
+      type: object
+      description: An empty body; the operation takes no fields.
+      additionalProperties: false
+      properties: {}
+    PipelineNew:
+      type: object
+      description: What a pipeline is made with.
+      additionalProperties: false
+      required: [name, repository_url]
+      properties:
+        name:
+          type: string
+          description: The name, a slug of letters, digits, dot, dash and underscore, starting with a letter or digit.
+          minLength: 1
+          maxLength: 100
+        repository_url:
+          type: string
+          description: The address of the repository, https or ssh, kept as given.
+          minLength: 1
+          maxLength: 2048
+        credential:
+          $ref: "#/components/schemas/SecretReference"
+        default_branch:
+          type: string
+          description: The default branch, without refs/heads/. main when not given.
+          minLength: 1
+          maxLength: 200
+        definition_path:
+          type: string
+          description: The path of the definition file in the repository, relative to its root. .launchway/pipeline.yaml when not given.
+          minLength: 1
+          maxLength: 256
+        settings:
+          $ref: "#/components/schemas/PipelineSettings"
+    PipelineChange:
+      type: object
+      description: The changes to make; a field left out is not changed.
+      additionalProperties: false
+      properties:
+        repository_url:
+          type: string
+          description: The new address of the repository.
+          minLength: 1
+          maxLength: 2048
+        credential:
+          type: object
+          description: The new credential reference, with the fields of a SecretReference. An empty object clears it.
+          additionalProperties: false
+          properties:
+            store:
+              type: string
+              maxLength: 100
+            key:
+              type: string
+              maxLength: 200
+            field:
+              type: string
+              maxLength: 100
+        default_branch:
+          type: string
+          description: The new default branch, without refs/heads/.
+          minLength: 1
+          maxLength: 200
+        definition_path:
+          type: string
+          description: The new path of the definition file.
+          minLength: 1
+          maxLength: 256
+        settings:
+          $ref: "#/components/schemas/PipelineSettings"
+    PipelinePurge:
+      type: object
+      description: The confirmation of a removal for good.
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: string
+          description: The name of the pipeline, typed exactly as it is shown.
+          minLength: 1
+          maxLength: 100
+    Pipeline:
+      type: object
+      description: A live pipeline of the Organization.
+      additionalProperties: false
+      required: [id, name, repository_url, default_branch, definition_path, settings, archived, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the pipeline; it never changes.
+        name:
+          type: string
+          description: The name of the pipeline.
+        repository_url:
+          type: string
+          description: The address of the repository, as given.
+        credential:
+          $ref: "#/components/schemas/SecretReference"
+        default_branch:
+          type: string
+          description: The default branch, without refs/heads/.
+        definition_path:
+          type: string
+          description: The path of the definition file in the repository.
+        settings:
+          $ref: "#/components/schemas/PipelineSettings"
+        archived:
+          type: boolean
+          description: Whether the pipeline is archived.
+        created_at:
+          type: string
+          format: date-time
+          description: When the pipeline was made.
+        updated_at:
+          type: string
+          format: date-time
+          description: When the pipeline was last changed.
+    PipelineTrashed:
+      type: object
+      description: A pipeline in the trash of the Organization.
+      additionalProperties: false
+      required: [id, name, repository_url, default_branch, definition_path, settings, archived, created_at, updated_at, trashed_at, etag]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the pipeline; restore and purge name it by this.
+        name:
+          type: string
+          description: The name the pipeline had when it was moved to the trash.
+        repository_url:
+          type: string
+          description: The address of the repository, as given.
+        credential:
+          $ref: "#/components/schemas/SecretReference"
+        default_branch:
+          type: string
+          description: The default branch, without refs/heads/.
+        definition_path:
+          type: string
+          description: The path of the definition file in the repository.
+        settings:
+          $ref: "#/components/schemas/PipelineSettings"
+        archived:
+          type: boolean
+          description: Whether the pipeline was archived.
+        created_at:
+          type: string
+          format: date-time
+          description: When the pipeline was made.
+        updated_at:
+          type: string
+          format: date-time
+          description: When the pipeline was last changed.
+        trashed_at:
+          type: string
+          format: date-time
+          description: When the pipeline was moved to the trash.
+        etag:
+          type: string
+          description: The version read, for the If-Match of a restore or a purge.
+    PipelinePage:
+      type: object
+      description: A page of live pipelines.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The pipelines of the page.
+          items:
+            $ref: "#/components/schemas/Pipeline"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last one.
+    PipelineTrashPage:
+      type: object
+      description: A page of the trash.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The pipelines of the trash on the page.
+          items:
+            $ref: "#/components/schemas/PipelineTrashed"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last one.

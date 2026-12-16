@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-75 tables and 708 columns.
+77 tables and 728 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 10 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 674 |
+| operational | 694 |
 | public | 2 |
 
 ## Tables
@@ -104,6 +104,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.stations` | operational | the Stations of an Organization and the public keys they sign their requests with |
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
+| `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
+| `pipelines.pipelines` | operational | the pipelines of an Organization: where each one reads its definition from |
 
 ## Columns
 
@@ -817,6 +819,26 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `ping.station_echoes` | `result_code` | operational | clear | - | - | the result code the Station reported, never text it read |
 | `ping.station_echoes` | `created_at` | operational | clear | - | - | - |
 | `ping.station_echoes` | `finished_at` | operational | clear | - | - | - |
+| `pipelines.org_counts` | `org_id` | operational | clear | - | - | - |
+| `pipelines.org_counts` | `id` | operational | clear | - | - | - |
+| `pipelines.org_counts` | `held` | operational | clear | - | - | the pipelines held, the trash included until each is removed for good |
+| `pipelines.pipelines` | `org_id` | operational | clear | - | - | - |
+| `pipelines.pipelines` | `id` | operational | clear | - | - | - |
+| `pipelines.pipelines` | `name` | operational | clear | - | - | a slug of the Organization: letters, digits, dot, dash and underscore |
+| `pipelines.pipelines` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
+| `pipelines.pipelines` | `repository_url` | operational | clear | - | - | the address of the repository as given, https or ssh, never rewritten, it holds no credential |
+| `pipelines.pipelines` | `credential_store` | operational | clear | - | - | the store a credential reference names, a reference, never a value |
+| `pipelines.pipelines` | `credential_key` | operational | clear | - | - | the key in the store, a reference, never a value |
+| `pipelines.pipelines` | `credential_field` | operational | clear | - | - | the field of the key, when the store holds several, a reference, never a value |
+| `pipelines.pipelines` | `default_branch` | operational | clear | - | - | a branch name without refs/heads/ |
+| `pipelines.pipelines` | `definition_path` | operational | clear | - | - | the path of the definition file in the repository, relative to its root |
+| `pipelines.pipelines` | `settings` | operational | clear | - | - | a JSON object of the pipelines settings |
+| `pipelines.pipelines` | `is_archived` | operational | clear | - | - | - |
+| `pipelines.pipelines` | `state` | operational | clear | - | - | - |
+| `pipelines.pipelines` | `version` | operational | clear | - | - | - |
+| `pipelines.pipelines` | `trashed_at` | operational | clear | - | - | - |
+| `pipelines.pipelines` | `created_at` | operational | clear | - | - | - |
+| `pipelines.pipelines` | `updated_at` | operational | clear | - | - | - |
 
 ## Stores of objects
 
