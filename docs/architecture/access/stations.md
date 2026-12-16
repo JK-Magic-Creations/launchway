@@ -138,7 +138,7 @@ This version runs no work: it has no executor, so an item it claims is handed ba
 - A server whose clock differs from another's by more than `MaxSkew` is outside the guarantee of STN-36.
 - An item no Station of its pool has the labels for stays at the head of its pool's index and is passed over by each claim.
 - A module is not told that an item was lost: when a lease ends after the item's last attempt, the claim fails it and no callback runs.
-- A module's unit that finishes or cancels an item and records no entry of its own commits. `kernel.station_items` is bookkeeping (`work.KernelBookkeeping`), so the end check of units does not see the change. Refusing it needs that table to stop being bookkeeping, which is an owner decision.
+- The commit-time check does not refuse a module's unit that changes a queue item and records nothing, because the queue's table is bookkeeping; a module's own operations must record their entry, and each module's tests check it.
 
 ## Settings
 
