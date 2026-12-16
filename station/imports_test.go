@@ -30,7 +30,7 @@ var allowed = []string{
 // TestEveryImportOfTheStationProgramIsAllowed reads the imports of every Go file of the Station tree and of its command, tests
 // included, and refuses one that is neither the standard library, one of the allowed packages, nor part of the Station tree.
 func TestEveryImportOfTheStationProgramIsAllowed(t *testing.T) {
-	for _, root := range []string{"."} {
+	for _, root := range []string{".", filepath.Join("..", "cmd", "station")} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
