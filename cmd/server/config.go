@@ -40,6 +40,8 @@ type moreArgs struct {
 	settings settingValues
 	// projects are the installation's limits of the Projects part; zero takes the part's default.
 	projects projectArgs
+	// git is the Git transport: where it listens, where its repositories are, and which Git program runs.
+	git gitArgs
 }
 
 // errSetting: a -setting that is not module.name=value, or names one setting twice.
@@ -98,6 +100,7 @@ func (m *moreArgs) register(fs *flag.FlagSet) {
 	fs.IntVar(&m.projects.limit, "project-limit", 0, "how many Projects one Organization may have; 0 is 10000")
 	fs.IntVar(&m.projects.aliases, "project-alias-limit", 0, "how many old paths of Projects one Organization keeps, the oldest dropped past it; 0 is 10000")
 	fs.IntVar(&m.projects.subtree, "project-subtree-limit", 0, "the most Projects one move rewrites or one recursive deletion removes; 0 is 1000")
+	m.git.register(fs)
 }
 
 // validate refuses a command line that leaves out what the server cannot run without.
@@ -113,6 +116,9 @@ func (m *moreArgs) validate() error {
 		return errNoStore
 	}
 	if err := m.projects.validate(); err != nil {
+		return err
+	}
+	if err := m.git.validate(); err != nil {
 		return err
 	}
 	allowed, err := parseProxies(m.store.allow)

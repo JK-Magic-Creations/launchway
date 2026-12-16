@@ -38,6 +38,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/devices"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
 )
 
@@ -119,6 +120,8 @@ type wiring struct {
 	hooksOf func(*access.Service) (api.Authenticator, api.Authorizer)
 	// composed, when set, is given the parts the server made, once they are made (a test's way to queue station items).
 	composed func(*parts)
+	// gitRunner runs Git for the Git transport; main supplies it (gitRunner), a test a fake one.
+	gitRunner role.Runner
 }
 
 func (w wiring) leftoverBudgetOr() time.Duration {
@@ -674,14 +677,18 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return report(ctx, out, state, p, w.leftoverBudgetOr(), append(checks, ready...))
 	}
 	warnLeftoverSettings(ctx, log, p.cell, w.leftoverBudgetOr())
-	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
+	stopGit, err := startGit(base, log, clk, a.more.git, w.gitRunner)
 	if err != nil {
 		return err
+	}
+	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
+	if err != nil {
+		return errors.Join(err, stopGit(base))
 	}
 	err = serveUntilStopped(ctx, base, log, srv, p, a, w, stop, watch)
 	grace, cancel := context.WithTimeout(base, shutdownGrace)
 	defer cancel()
-	return errors.Join(err, stopProbe(grace))
+	return errors.Join(err, stopProbe(grace), stopGit(grace))
 }
 
 // serveUntilStopped serves until ctx ends, then stops in order, each step bounded: it says it is not ready and keeps serving for the
