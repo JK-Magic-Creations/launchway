@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
@@ -85,14 +86,17 @@ func (c common) needState(stderr io.Writer) bool {
 	return true
 }
 
-// signalled is a context that ends when the program is asked to stop.
+// signalled is a context that ends when the program is asked to stop: the commands that make one call stop with it.
 func signalled() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// failed writes one line for an error and returns the exit code for it.
+// errJoinCodeOpen is the refusal of a join code file that others can read.
+var errJoinCodeOpen = errors.New("the join code file is readable by others: make it readable only by its owner (mode 0600)")
+
+// failed writes one line for an error, through the structured logger, and returns the exit code for it.
 func failed(stderr io.Writer, err error) int {
-	fmt.Fprintf(stderr, "station: %v\n", err)
+	slog.New(slog.NewTextHandler(stderr, nil)).Error("the command failed", "error", err)
 	return exitFailed
 }
 
@@ -192,7 +196,7 @@ func readJoinCode(path string, stdin io.Reader) (string, error) {
 			return "", fmt.Errorf("read --join-code-file: %w", serr)
 		}
 		if info.Mode().Perm()&0o077 != 0 {
-			return "", fmt.Errorf("the join code file is readable by others: make it readable only by its owner (mode 0600)")
+			return "", errJoinCodeOpen
 		}
 		raw, err = os.ReadFile(path)
 		if err != nil {
@@ -254,14 +258,30 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	ctx, stop := signalled()
-	defer stop()
+	// The root is the program's own: a signal stops the agent through Stop, and the calls it is making are not cut short by it.
+	root, cancelRoot := context.WithCancel(context.Background())
+	defer cancelRoot()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	stopper := spawn.Go(root, "stop on a signal", func(c context.Context) error {
+		select {
+		case <-signals:
+			log.Info("stopping: running work gets the grace period")
+			a.Stop()
+		case <-c.Done():
+		}
+		return nil
+	})
 	log.Info("running", "station", id.Station.String(), "max_items", maxItems)
-	if err := a.Run(ctx); err != nil {
-		if errors.Is(err, client.ErrRefused) {
+	runErr := spawn.Go(root, "run", func(c context.Context) error { return a.Run(c) }).Wait(root)
+	cancelRoot()
+	_ = stopper.Wait(context.Background())
+	if runErr != nil {
+		if errors.Is(runErr, client.ErrRefused) {
 			return refused(stderr)
 		}
-		return failed(stderr, err)
+		return failed(stderr, runErr)
 	}
 	log.Info("stopped")
 	return exitOK

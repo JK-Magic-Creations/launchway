@@ -50,6 +50,8 @@ type Identity struct {
 // Dir is a state directory: the place a Station keeps its identity.
 type Dir struct {
 	path string
+	// beforeRename is run after a new file is written and synced, before it replaces the old one. A test sets it to interrupt a write.
+	beforeRename func() error
 }
 
 // Open returns the state directory at path. It creates the directory 0700 when it does not exist and refuses an existing one that
@@ -74,7 +76,7 @@ func Open(path string) (*Dir, error) {
 	case info.Mode().Perm()&0o077 != 0:
 		return nil, fmt.Errorf("%w: %s", ErrPermissions, path)
 	}
-	return &Dir{path: path}, nil
+	return &Dir{path: path, beforeRename: func() error { return nil }}, nil
 }
 
 // Save writes the key and then the identity. A crash between the two writes leaves a key the identity does not name, so the server
@@ -84,14 +86,14 @@ func (d *Dir) Save(id Identity, key ed25519.PrivateKey) error {
 	if len(key) != ed25519.PrivateKeySize {
 		return errors.New("state: the key is not an Ed25519 private key")
 	}
-	if err := writeAtomic(d.path, keyFile, []byte(key)); err != nil {
+	if err := d.writeAtomic(keyFile, []byte(key)); err != nil {
 		return err
 	}
 	raw, err := json.MarshalIndent(id, "", "  ")
 	if err != nil {
 		return fmt.Errorf("state: encode the identity: %w", err)
 	}
-	return writeAtomic(d.path, identityFile, raw)
+	return d.writeAtomic(identityFile, raw)
 }
 
 // Load reads the identity and the key. It refuses a file with any permission beyond the owner's, and a directory without an
@@ -136,12 +138,10 @@ func readPrivate(dir, name string) ([]byte, error) {
 	return raw, nil
 }
 
-// beforeRename is run after a new file is written and synced, before it replaces the old one. A test sets it to interrupt a write.
-var beforeRename = func() error { return nil }
-
 // writeAtomic replaces dir/name with data: the data goes to a new file in the same directory, which is synced and then renamed over
 // the old one, and the directory is synced. On any failure the new file is removed and the old one is left as it was.
-func writeAtomic(dir, name string, data []byte) (err error) {
+func (d *Dir) writeAtomic(name string, data []byte) (err error) {
+	dir := d.path
 	tmp, err := os.CreateTemp(dir, name+".tmp-*")
 	if err != nil {
 		return fmt.Errorf("state: write %s: %w", name, err)
@@ -164,7 +164,7 @@ func writeAtomic(dir, name string, data []byte) (err error) {
 	if err = tmp.Close(); err != nil {
 		return fmt.Errorf("state: write %s: %w", name, err)
 	}
-	if err = beforeRename(); err != nil {
+	if err = d.beforeRename(); err != nil {
 		return fmt.Errorf("state: write %s: %w", name, err)
 	}
 	if err = os.Rename(tmp.Name(), filepath.Join(dir, name)); err != nil {

@@ -95,12 +95,11 @@ func TestAnInterruptedWriteLeavesTheOldFile(t *testing.T) {
 	if err := d.Save(old, oldKey); err != nil {
 		t.Fatal(err)
 	}
-	beforeRename = func() error { return errors.New("interrupted") }
-	t.Cleanup(func() { beforeRename = func() error { return nil } })
+	d.beforeRename = func() error { return errors.New("interrupted") }
 	if err := d.Save(identity(), newKey(t)); err == nil {
 		t.Fatal("a write that was interrupted reported no error")
 	}
-	beforeRename = func() error { return nil }
+	d.beforeRename = func() error { return nil }
 	got, gotKey, err := d.Load()
 	if err != nil {
 		t.Fatal(err)

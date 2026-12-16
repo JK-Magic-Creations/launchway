@@ -304,7 +304,7 @@ func TestShutdownGivesHandlersTheGraceThenHandsTheirItemsBack(t *testing.T) {
 	defer cancel()
 	done := runAgent(ctx, a)
 	<-started
-	cancel()
+	a.Stop()
 	if err := <-done; err != nil {
 		t.Fatalf("a shutdown returned %v", err)
 	}

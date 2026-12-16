@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +55,7 @@ func TestAJoinCodeFileThatOthersCanReadIsRefused(t *testing.T) {
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readJoinCode(path, nil); err == nil || !strings.Contains(err.Error(), "readable by others") {
+	if _, err := readJoinCode(path, nil); !errors.Is(err, errJoinCodeOpen) {
 		t.Fatalf("a join code file others can read: %v, want it refused", err)
 	}
 }

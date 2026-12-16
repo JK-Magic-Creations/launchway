@@ -85,10 +85,14 @@ const (
 // codePattern is the shape of a result code, as the server accepts it.
 var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
 
-// Agent runs the loop. It is made with New, given its handlers with Register, and run with Run.
+// Agent runs the loop. It is made with New, given its handlers with Register, and run with Run; Stop asks it to end.
 type Agent struct {
 	cfg      Config
 	handlers map[string]Handler
+
+	mu      sync.Mutex
+	stopped bool
+	cancel  context.CancelFunc
 }
 
 // New returns an agent for the configuration, with defaults for what the configuration leaves out.
@@ -123,11 +127,14 @@ func (a *Agent) Register(kind string, h Handler) {
 	a.handlers[kind] = h
 }
 
-// run is the state of one call of Run.
+// run is the state of one call of Run. root is the caller's context, which the loop's calls use; hard is the context of the
+// handlers, cancelled only when the grace period is over or the loop fails; stopCtx ends when Stop is called.
 type run struct {
 	a          *Agent
+	root, hard context.Context
 	hardCancel context.CancelFunc
-	stop       context.CancelFunc
+	stopCtx    context.Context
+	stopCancel context.CancelFunc
 	sem        chan struct{}
 	freed      chan struct{}
 
@@ -136,19 +143,38 @@ type run struct {
 	err   error
 }
 
-// Run runs the loop until ctx ends or the server refuses the Station. When ctx ends it stops claiming, gives running handlers the
-// grace period, then cancels them; each item still held is handed back. It returns an error that matches client.ErrRefused when the
-// server refused the Station's credential, and nil otherwise.
-func (a *Agent) Run(ctx context.Context) error {
-	hard, hardCancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer hardCancel()
-	stopCtx, stopCancel := context.WithCancel(ctx)
-	defer stopCancel()
-	r := &run{
-		a: a, hardCancel: hardCancel, stop: stopCancel, sem: make(chan struct{}, a.cfg.Slots), freed: make(chan struct{}, 1),
-		tasks: map[uuid.UUID]*spawn.Task{},
+// Stop asks a running loop to end: it stops claiming at once, gives running handlers the grace period and hands back what they
+// hold. A Stop before Run makes Run return at once. Stop may be called more than once.
+func (a *Agent) Stop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.stopped = true
+	if a.cancel != nil {
+		a.cancel()
 	}
-	if err := r.claims(stopCtx, hard); err != nil {
+}
+
+// Run runs the loop until Stop is called or the server refuses the Station. ctx is the root of every call the loop makes and every
+// handler's context: its owner cancels it only to end the program, so a signal never cuts a write short. Stop stops claiming; the
+// handlers get the grace period, then are cancelled, and each item still held is handed back. It returns an error that matches
+// client.ErrRefused when the server refused the Station's credential, and nil otherwise.
+func (a *Agent) Run(ctx context.Context) error {
+	a.mu.Lock()
+	if a.stopped {
+		a.mu.Unlock()
+		return nil
+	}
+	stopCtx, stopCancel := context.WithCancel(ctx)
+	a.cancel = stopCancel
+	a.mu.Unlock()
+	defer stopCancel()
+	hard, hardCancel := context.WithCancel(ctx)
+	defer hardCancel()
+	r := &run{
+		a: a, root: ctx, hard: hard, hardCancel: hardCancel, stopCtx: stopCtx, stopCancel: stopCancel,
+		sem: make(chan struct{}, a.cfg.Slots), freed: make(chan struct{}, 1), tasks: map[uuid.UUID]*spawn.Task{},
+	}
+	if err := r.claims(); err != nil {
 		r.fail(err)
 	}
 	r.drain()
@@ -164,7 +190,7 @@ func (r *run) fail(err error) {
 		r.err = err
 	}
 	r.mu.Unlock()
-	r.stop()
+	r.stopCancel()
 	r.hardCancel()
 }
 
@@ -177,7 +203,8 @@ func (r *run) failure() error {
 
 // claims claims work until ctx ends, and returns the error that ends it when the server refused the Station. A failure to reach the
 // server is waited out with back-off, which grows and starts again after a claim that answers.
-func (r *run) claims(ctx context.Context, hard context.Context) error {
+func (r *run) claims() error {
+	ctx := r.stopCtx
 	attempt := 0
 	for {
 		if ctx.Err() != nil {
@@ -202,7 +229,7 @@ func (r *run) claims(ctx context.Context, hard context.Context) error {
 			}
 			attempt++
 			r.a.cfg.Log.Warn("the server did not answer the claim; trying again", "error", err, "attempt", attempt)
-			if werr := r.a.cfg.Wait(ctx, "the server to answer", r.backoff(attempt)); werr != nil {
+			if werr := r.a.cfg.Wait(r.hard, "the server to answer", r.backoff(attempt)); werr != nil {
 				return nil
 			}
 			continue
@@ -212,13 +239,13 @@ func (r *run) claims(ctx context.Context, hard context.Context) error {
 		for _, it := range claimed {
 			if ctx.Err() != nil {
 				// Stopping: an item claimed as the Station stops is handed back, not started.
-				r.handBack(hard, it)
+				r.handBack(it)
 				continue
 			}
-			r.start(ctx, hard, it, claimedAt)
+			r.start(it, claimedAt)
 		}
 		if ctx.Err() == nil && len(claimed) > 0 && r.unknownKinds(claimed) {
-			if werr := r.a.cfg.Wait(ctx, "a kind of work this Station does not run", unknownPause); werr != nil {
+			if werr := r.a.cfg.Wait(r.hard, "a kind of work this Station does not run", unknownPause); werr != nil {
 				return nil
 			}
 		}
@@ -242,15 +269,15 @@ func (r *run) backoff(n int) time.Duration {
 }
 
 // start takes a slot and runs the item in its own task.
-func (r *run) start(ctx, hard context.Context, it client.Item, claimedAt time.Time) {
+func (r *run) start(it client.Item, claimedAt time.Time) {
 	select {
 	case r.sem <- struct{}{}:
-	case <-ctx.Done():
-		r.handBack(hard, it)
+	case <-r.stopCtx.Done():
+		r.handBack(it)
 		return
 	}
 	name := fmt.Sprintf("item %s", it.Item)
-	task := spawn.Go(hard, name, func(c context.Context) error {
+	task := spawn.Go(r.hard, name, func(c context.Context) error {
 		defer r.done(it.Item)
 		r.item(c, it, claimedAt)
 		return nil
@@ -279,7 +306,7 @@ func (r *run) item(ctx context.Context, it client.Item, claimedAt time.Time) {
 	h, ok := r.a.handlers[it.Kind]
 	if !ok {
 		log.Warn("no handler for this kind of work; handing the item back")
-		r.handBack(ctx, it)
+		r.handBack(it)
 		return
 	}
 	hctx, cancel := context.WithCancel(ctx)
@@ -311,9 +338,9 @@ func (r *run) item(ctx context.Context, it client.Item, claimedAt time.Time) {
 		res, err = h.Handle(c, w)
 		return err
 	})
-	herr := handler.Wait(context.Background())
+	herr := handler.Wait(r.root)
 	cancel()
-	_ = renewer.Wait(context.Background())
+	_ = renewer.Wait(r.root)
 	select {
 	case <-dropped:
 		return
@@ -323,7 +350,7 @@ func (r *run) item(ctx context.Context, it client.Item, claimedAt time.Time) {
 		return
 	}
 	if ctx.Err() != nil {
-		r.handBack(ctx, it)
+		r.handBack(it)
 		return
 	}
 	outcome, code := res.Outcome, res.Code
@@ -334,13 +361,13 @@ func (r *run) item(ctx context.Context, it client.Item, claimedAt time.Time) {
 		log.Warn("the handler gave a result the server does not accept", "outcome", outcome, "code", code)
 		outcome, code = "failed", "handler_error"
 	}
-	r.finish(ctx, it, outcome, code)
+	r.finish(it, outcome, code)
 }
 
 // finish writes the item's result, trying the same finish again while the server cannot be reached.
-func (r *run) finish(ctx context.Context, it client.Item, outcome, code string) {
+func (r *run) finish(it client.Item, outcome, code string) {
 	log := r.a.cfg.Log.With("item", it.Item.String(), "fence", it.Fence)
-	err := r.retry(ctx, "the result to be written", func(c context.Context) error {
+	err := r.retry("the result to be written", func(c context.Context) error {
 		_, err := r.a.cfg.Server.Finish(c, it.Item, it.Fence, outcome, code)
 		return err
 	})
@@ -357,9 +384,9 @@ func (r *run) finish(ctx context.Context, it client.Item, outcome, code string) 
 }
 
 // handBack gives an item back under its fence, trying again while the server cannot be reached.
-func (r *run) handBack(ctx context.Context, it client.Item) {
+func (r *run) handBack(it client.Item) {
 	log := r.a.cfg.Log.With("item", it.Item.String(), "fence", it.Fence)
-	err := r.retry(ctx, "the item to be handed back", func(c context.Context) error {
+	err := r.retry("the item to be handed back", func(c context.Context) error {
 		return r.a.cfg.Server.Release(c, it.Item, it.Fence)
 	})
 	switch {
@@ -372,18 +399,17 @@ func (r *run) handBack(ctx context.Context, it client.Item) {
 	}
 }
 
-// retry runs a call of the server, and when the server cannot be reached waits and runs it again, until it answers, ctx ends, or the
-// answer is one a retry does not change. The call is made with a context that a stop does not cancel, so a write that has begun
-// is not cut short by it; the wait between tries is.
-func (r *run) retry(ctx context.Context, what string, call func(context.Context) error) error {
-	c := context.WithoutCancel(ctx)
+// retry runs a call of the server, and when the server cannot be reached waits and runs it again, until it answers, the loop's
+// handlers are cancelled, or the answer is one a retry does not change. The calls are made with the caller's context, which no stop
+// cancels, so a write that has begun is not cut short; the waits end when the handlers are cancelled.
+func (r *run) retry(what string, call func(context.Context) error) error {
 	for attempt := 1; ; attempt++ {
-		err := call(c)
+		err := call(r.root)
 		if err == nil || !client.IsNetwork(err) {
 			return err
 		}
 		r.a.cfg.Log.Warn("the server did not answer; trying again", "error", err, "for", what, "attempt", attempt)
-		if werr := r.a.cfg.Wait(ctx, what, r.backoff(attempt)); werr != nil {
+		if werr := r.a.cfg.Wait(r.hard, what, r.backoff(attempt)); werr != nil {
 			return err
 		}
 	}
@@ -392,14 +418,13 @@ func (r *run) retry(ctx context.Context, what string, call func(context.Context)
 // drain waits for the running items, first for the grace period, then cancels the handlers and waits for them to end, for a bounded
 // time, since a handler that ignores its context is not waited for for ever.
 func (r *run) drain() {
-	grace := r.a.cfg.Grace
 	r.mu.Lock()
 	tasks := make([]*spawn.Task, 0, len(r.tasks))
 	for _, t := range r.tasks {
 		tasks = append(tasks, t)
 	}
 	r.mu.Unlock()
-	graceCtx, cancelGrace := context.WithTimeout(context.Background(), grace)
+	graceCtx, cancelGrace := context.WithTimeout(r.root, r.a.cfg.Grace)
 	defer cancelGrace()
 	for _, t := range tasks {
 		if err := t.Wait(graceCtx); err != nil {
@@ -408,7 +433,7 @@ func (r *run) drain() {
 			break
 		}
 	}
-	hardCtx, cancelHard := context.WithTimeout(context.Background(), hardStopWait)
+	hardCtx, cancelHard := context.WithTimeout(r.root, hardStopWait)
 	defer cancelHard()
 	for _, t := range tasks {
 		if err := t.Wait(hardCtx); err != nil {

@@ -14,8 +14,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
-// version is the version of the program, set at build time.
-var version = "development"
+// version is the version of the program.
+const version = "development"
 
 const (
 	exitOK      = 0
