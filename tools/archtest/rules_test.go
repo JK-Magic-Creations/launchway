@@ -198,7 +198,7 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 		"records-kinds":               {"kernel/records"},
 		"org-door":                    {"kernel/tenancy", "kernel/api/internal/door", "kernel/jobs/operate", "kernel/work", "kernel/blob", "kernel/crypt", "internal/testlib", "internal/testlib/wall", "internal/testlib/worktest", "internal/testlib/recordtest"},
 		"work-mint":                   {"kernel/api/internal/door", "kernel/jobs/operate", "kernel/work", "internal/testlib/worktest"},
-		"unit-kernel":                 {"kernel/work", "kernel/blob", "kernel/jobs", "kernel/projects"},
+		"unit-kernel":                 {"kernel/work", "kernel/blob", "kernel/jobs", "kernel/projects", "kernel/access/stations"},
 		"call-platform":               {"kernel/api"},
 		"part-call":                   {"kernel/api", "kernel/access", "kernel/records/trail", "kernel/projects"},
 		"registry-kernel":             {"kernel/api", "kernel/module"},

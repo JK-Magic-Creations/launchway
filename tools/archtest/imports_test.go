@@ -99,7 +99,7 @@ func dataImporters() []string {
 // (kernel/records), holds the keys (kernel/crypt) or reaches the database (kernel/data) is not on it. Growing it is a design
 // decision, and a test names every entry so the growth shows in review.
 func moduleSurface() []string {
-	return []string{"kernel/module", "kernel/work", "kernel/api", "kernel/jobs", "kernel/blob", "kernel/projects", "kernel/records/entry", "kernel/tenancy",
+	return []string{"kernel/module", "kernel/work", "kernel/api", "kernel/jobs", "kernel/blob", "kernel/projects", "kernel/access/stations", "kernel/records/entry", "kernel/tenancy",
 		"kernel/clock", "kernel/wait", "kernel/spawn", "kernel/invariant", "kernel/httpclient", "kernel/expression"}
 }
 
