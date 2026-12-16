@@ -404,12 +404,13 @@ func lfsOrigin(t *testing.T, withObjects bool) string {
 }
 
 func TestLargeFilesPullWhenGitLFSIsInstalled(t *testing.T) {
-	origin := lfsOrigin(t, true)
-	// Whether git-lfs is installed is detected with the runner, not a PATH lookup: the test goes deeper only when the tool answers.
+	// Whether git-lfs is installed is detected with the runner, not a PATH lookup: the subcommand answers only when the tool works. The
+	// origin is made afterwards, so the upload itself uses git-lfs only where it is there.
 	installed := execRunner{}.Run(context.Background(), Command{
 		Program: "git", Args: []string{"lfs", "version"}, Env: testEnv(t), Dir: t.TempDir(), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
 		Timeout: localTimeout,
 	}) == nil
+	origin := lfsOrigin(t, installed)
 	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	_, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, dir, Checkout{LargeFiles: true})
