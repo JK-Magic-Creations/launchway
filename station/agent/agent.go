@@ -32,10 +32,12 @@ type Work struct {
 }
 
 // Result is how a handler ended. Outcome is "succeeded" or "failed" and Code a result code of the work. Reported is true when the
-// handler has already given the result to the route of its own owner, so the agent does not finish the item.
+// handler has already given the result to the route of its own owner, so the agent does not finish the item. Digest is the digest of
+// the image a step ran, when the handler ran one: the agent logs it, and the generic finish route does not carry it.
 type Result struct {
 	Outcome, Code string
 	Reported      bool
+	Digest        string
 }
 
 // Handler runs an item. It returns when its work is done or when its context ends, and a context that ends is the agent's
@@ -363,6 +365,9 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 	}
 	if res.Reported {
 		return
+	}
+	if res.Digest != "" {
+		log.Info("step ran", "digest", res.Digest)
 	}
 	if ctx.Err() != nil {
 		r.handBack(it)
