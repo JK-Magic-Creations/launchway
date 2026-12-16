@@ -22,6 +22,8 @@ tags:
     name: organizations
   - description: The example module, to see that the server and the contract work.
     name: ping
+  - description: 'The Projects of an Organization: the folders its resources are grouped in, nested, found by path, renamed and moved with their old paths kept, archived and deleted when empty.'
+    name: projects
   - description: 'The audit trail of an Organization, and the installation''s own trail: what happened, who did it and when, as the ledger recorded it. Thirteen months can be searched; older months are archived.'
     name: audit
 paths:
@@ -4682,6 +4684,463 @@ paths:
       x-launchway-permission: member.manage
       x-launchway-scope: organization
       x-launchway-step-up: 300
+  /v1/organizations/{organization}/project-path:
+    get:
+      tags:
+        - projects
+      operationId: resolveProjectPath
+      summary: Find the Project at a path
+      description: 'Returns the Project whose path it is, or, when none is, the Project an old path leads to: the longest old path that is a prefix of it, with the rest read below where that Project is now. An old path leads until another Project takes it.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - description: 'The path: names joined by slashes, each lower-case letters, digits and dashes.'
+          name: path
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 4096
+            pattern: ^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)*$
+      responses:
+        "200":
+          description: The Project at the path.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              example:
+                name: api
+                ancestors:
+                  - 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                  - 0193b9e1-2a00-7b3c-9d4e-5f6071829304
+                created_at: "2026-12-13T09:00:00Z"
+                default: false
+                depth: 2
+                frozen: false
+                id: 0193b9e1-2a00-7b3c-9d4e-5f6071829304
+                parent: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                path: core/api
+                state: active
+                updated_at: "2026-12-13T09:05:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-permission: project.read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/project-settings:
+    get:
+      tags:
+        - projects
+      operationId: getProjectSettings
+      summary: Read the Organization's settings of its Projects
+      description: Returns how deep the Organization's Projects may nest, the installation's ceiling of that, and whether its resources may be public, with the ETag a change sends in If-Match.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectSettings'
+              example:
+                allow_public: false
+                depth_ceiling: 16
+                max_depth: 8
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: project.read
+      x-launchway-scope: organization
+    put:
+      tags:
+        - projects
+      operationId: updateProjectSettings
+      summary: Change the Organization's settings of its Projects
+      description: Sets how deep the Organization's Projects may nest (at most the installation's ceiling) and whether its resources may be public, when If-Match holds the ETag of the settings read. A lower depth keeps the Projects that are deeper already and refuses what would go deeper still; with public resources not allowed, a public resource is read as visible to the Organization.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectSettingsChange'
+            example:
+              allow_public: false
+              max_depth: 4
+      responses:
+        "200":
+          description: The settings as they are now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectSettings'
+              example:
+                allow_public: false
+                depth_ceiling: 16
+                max_depth: 4
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - precondition_failed
+        - precondition_required
+        - unprocessable
+        - not_found
+        - organization_suspended
+      x-launchway-idempotency: none
+      x-launchway-permission: project_settings.manage
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/projects:
+    get:
+      tags:
+        - projects
+      operationId: listProjects
+      summary: List the Projects of an Organization
+      description: 'Returns a page of Projects in the order of their paths: those at the top, those directly below the Project named by parent, or, with prefix, every Project whose path starts with it, at any depth. The default Project is listed before anything else is made.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most Projects a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - path
+        - description: The id of the Project whose children are listed; left out, the Projects at the top are.
+          name: parent
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+        - description: 'A prefix of the paths to find, at any depth: lower-case letters, digits, dashes and slashes. Not with parent.'
+          name: prefix
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 4096
+            pattern: ^[a-z0-9][a-z0-9/-]*$
+      responses:
+        "200":
+          description: A page of Projects.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPage'
+              example:
+                items:
+                  - name: platform
+                    ancestors:
+                      - 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                    created_at: "2026-12-13T09:00:00Z"
+                    default: false
+                    depth: 1
+                    frozen: false
+                    id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                    path: platform
+                    state: active
+                    updated_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: path
+        max-limit: 200
+        sorts:
+          - path
+      x-launchway-permission: project.read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - projects
+      operationId: createProject
+      summary: Make a Project
+      description: Makes a Project at the top of the Organization or below another, named in the grammar of a slug. Its path must be no other Project's; an old path it takes stops leading to the Project that had it. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewProject'
+            example:
+              name: api
+              parent: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+      responses:
+        "201":
+          description: The Project was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              example:
+                name: api
+                ancestors:
+                  - 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                  - 0193b9e1-2a00-7b3c-9d4e-5f6071829304
+                created_at: "2026-12-13T09:00:00Z"
+                default: false
+                depth: 2
+                frozen: false
+                id: 0193b9e1-2a00-7b3c-9d4e-5f6071829304
+                parent: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                path: platform/api
+                state: active
+                updated_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - not_found
+        - project_archived
+        - project_limit
+        - organization_suspended
+        - idempotency_key_reuse
+      x-launchway-idempotency: optional
+      x-launchway-permission: project.create
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/projects/{project}:
+    delete:
+      tags:
+        - projects
+      operationId: deleteProject
+      summary: Delete a Project that holds nothing
+      description: Deletes a Project that holds no resource and, unless recursive is true, no Project. With recursive, the Projects below it go too, deepest first, each recorded, as long as none of them holds a resource. The default Project, and a Project below an archived one, stay. An If-Match, when sent, must hold the ETag of the current version.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/ProjectID'
+        - description: Deletes the empty Projects below as well.
+          name: recursive
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "204":
+          description: The Project was deleted.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - precondition_failed
+        - project_not_empty
+        - project_archived
+        - default_project
+        - project_limit
+        - organization_suspended
+      x-launchway-idempotency: none
+      x-launchway-permission: project.delete
+      x-launchway-scope: organization
+    get:
+      tags:
+        - projects
+      operationId: getProject
+      summary: Read a Project
+      description: Returns a Project of the Organization, with the ETag of its version, which a change sends in If-Match.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/ProjectID'
+      responses:
+        "200":
+          description: The Project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              example:
+                name: platform
+                ancestors:
+                  - 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                created_at: "2026-12-13T09:00:00Z"
+                default: false
+                depth: 1
+                frozen: false
+                id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                path: platform
+                state: active
+                updated_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: project.read
+      x-launchway-scope: organization
+    patch:
+      tags:
+        - projects
+      operationId: updateProject
+      summary: Rename, move, archive or restore a Project
+      description: Changes a Project's name, its parent (or, with top, moves it to the top) or whether it is archived, with everything below it, when If-Match holds the ETag of the version read. The old path keeps leading to the Project until another Project takes it. A restore is made before a move, an archive after it. Archived, the Project and everything below it can be read, not changed.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/ProjectID'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectChange'
+            example:
+              name: core
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              example:
+                name: core
+                ancestors:
+                  - 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                created_at: "2026-12-13T09:00:00Z"
+                default: false
+                depth: 1
+                frozen: false
+                id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                path: core
+                state: active
+                updated_at: "2026-12-13T09:05:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - precondition_failed
+        - precondition_required
+        - already_exists
+        - unprocessable
+        - not_found
+        - project_archived
+        - default_project
+        - project_limit
+        - organization_suspended
+        - idempotency_key_reuse
+      x-launchway-idempotency: optional
+      x-launchway-permission: project.manage
+      x-launchway-scope: organization
   /v1/organizations/{organization}/station-claims:
     get:
       tags:
@@ -5593,6 +6052,15 @@ components:
       schema:
         type: string
         format: uuid
+    ProjectID:
+      description: The id of the Project.
+      name: project
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
     Session:
       description: The id of a session.
       name: session
@@ -7764,6 +8232,22 @@ components:
           type: string
           maxLength: 40
           pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+    NewProject:
+      description: What is sent to make a Project.
+      required:
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: 'The name, in the grammar of a slug: lower-case letters, digits and dashes, starting with a letter or a digit.'
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+        parent:
+          description: The id of the Project to make it below; left out, it is made at the top.
+          type: string
+          format: uuid
     OrgEmpty:
       description: No fields.
       type: object
@@ -7941,6 +8425,145 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Violation'
+    Project:
+      description: 'A Project: a folder of the Organization.'
+      required:
+        - id
+        - name
+        - path
+        - depth
+        - ancestors
+        - default
+        - state
+        - frozen
+        - created_at
+        - updated_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name, in the grammar of a slug.
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+        ancestors:
+          description: The ids of the Projects from the top down to this one.
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 64
+        created_at:
+          description: When it was made.
+          type: string
+          format: date-time
+        default:
+          description: Whether it is the Organization's default Project, which always exists.
+          type: boolean
+        depth:
+          description: 'How many Projects the path names: 1 at the top.'
+          type: integer
+          maximum: 64
+          minimum: 1
+        frozen:
+          description: 'Whether it, or a Project above it, is archived: it can be read, not changed.'
+          type: boolean
+        id:
+          description: The id of the Project, which never changes.
+          type: string
+          format: uuid
+        parent:
+          description: The id of the Project above; left out at the top.
+          type: string
+          format: uuid
+        path:
+          description: The names from the top down to this Project, joined by slashes.
+          type: string
+          maxLength: 4096
+        state:
+          description: Whether the Project itself is archived.
+          type: string
+          enum:
+            - active
+            - archived
+        updated_at:
+          description: When it last changed.
+          type: string
+          format: date-time
+    ProjectChange:
+      description: 'A change to a Project: what is left out stays as it is.'
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The new name.
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+        archived:
+          description: True archives the Project, false restores it.
+          type: boolean
+        parent:
+          description: The id of the new parent. Not with top.
+          type: string
+          format: uuid
+        top:
+          description: True moves the Project to the top. Not with parent.
+          type: boolean
+    ProjectPage:
+      description: A page of Projects.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The Projects of the page, in the order of their paths.
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+          maxItems: 200
+        next_cursor:
+          description: The cursor of the next page; left out on the last page.
+          type: string
+    ProjectSettings:
+      description: The Organization's settings of its Projects.
+      required:
+        - max_depth
+        - depth_ceiling
+        - allow_public
+      type: object
+      additionalProperties: false
+      properties:
+        allow_public:
+          description: Whether a resource may be made readable by anyone.
+          type: boolean
+        depth_ceiling:
+          description: The deepest the installation lets an Organization set.
+          type: integer
+          maximum: 64
+          minimum: 1
+        max_depth:
+          description: How deep the Organization's Projects may nest.
+          type: integer
+          maximum: 64
+          minimum: 1
+    ProjectSettingsChange:
+      description: The settings to set.
+      required:
+        - max_depth
+        - allow_public
+      type: object
+      additionalProperties: false
+      properties:
+        allow_public:
+          description: Whether a resource may be made readable by anyone.
+          type: boolean
+        max_depth:
+          description: How deep the Organization's Projects may nest, at most the installation's ceiling.
+          type: integer
+          maximum: 64
+          minimum: 1
     RegistrationCredential:
       description: What navigator.credentials.create returned, in the JSON form of WebAuthn.
       required:
@@ -8495,6 +9118,10 @@ x-launchway-errors:
     description: The change cannot be made because of the state of the object or because a concurrent change won. Read the object again and decide.
     title: The request conflicts with the current state
     status: 409
+  default_project:
+    description: The default Project of the Organization cannot be deleted, archived or moved below another; it can be renamed.
+    title: The default Project stays
+    status: 409
   deletion_refused:
     description: A part that keeps something of the Organization refused its deletion now; the detail says which and why. Nothing changed.
     title: The deletion was refused
@@ -8576,6 +9203,18 @@ x-launchway-errors:
     description: The key the private fields were sealed with was destroyed or revoked. The entry is kept and can be read; its private fields cannot, by anyone, ever again.
     title: The private fields can no longer be read
     status: 410
+  project_archived:
+    description: 'The Project, or one above it, is archived: it and everything below it can be read, not changed. Restore it first.'
+    title: The Project is archived
+    status: 409
+  project_limit:
+    description: The Organization has as many Projects as it may, or the move or the deletion would change more Projects at once than one may.
+    title: Past a limit of Projects
+    status: 409
+  project_not_empty:
+    description: The Project holds a resource, or a Project below it and the deletion was not recursive. Nothing changed.
+    title: The Project is not empty
+    status: 409
   rate_limited:
     description: The caller or the Organization sent more requests than it may. The Retry-After header says when to try again.
     title: Too many requests
@@ -8734,6 +9373,39 @@ x-launchway-permissions:
     roles:
       - developer
       - maintainer
+      - owner
+  project.create:
+    description: Lets a member make Projects, at the top or below another.
+    held: organization
+    roles:
+      - maintainer
+      - owner
+  project.delete:
+    description: Lets a member delete Projects that hold nothing.
+    held: organization
+    roles:
+      - maintainer
+      - owner
+  project.manage:
+    description: Lets a member rename, move, archive and restore Projects.
+    held: organization
+    roles:
+      - maintainer
+      - owner
+  project.read:
+    description: Lets a member list, find and read the Projects of the Organization and its settings of them.
+    held: organization
+    roles:
+      - viewer
+      - reporter
+      - developer
+      - maintainer
+      - owner
+      - auditor
+  project_settings.manage:
+    description: Lets a member change how deep the Organization's Projects may nest and whether its resources may be public.
+    held: organization
+    roles:
       - owner
   stations.manage:
     description: Lets a member make pools of Stations, issue the join codes that let Stations join them, and revoke Stations.

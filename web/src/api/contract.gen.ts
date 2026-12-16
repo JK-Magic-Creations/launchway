@@ -777,6 +777,13 @@ export interface Schemas {
     /** Its slug: lower-case words joined by dashes, never changed. */
     readonly slug: string;
   };
+  /** What is sent to make a Project. */
+  readonly NewProject: {
+    /** The name, in the grammar of a slug: lower-case letters, digits and dashes, starting with a letter or a digit. */
+    readonly name: string;
+    /** The id of the Project to make it below; left out, it is made at the top. */
+    readonly parent?: string;
+  };
   /** No fields. */
   readonly OrgEmpty: Record<string, never>;
   /** An Organization as an operator sees it. */
@@ -850,6 +857,65 @@ export interface Schemas {
     readonly status: number;
     /** Where the request did not fit the contract, when it did not. */
     readonly violations?: readonly Schemas["Violation"][];
+  };
+  /** A Project: a folder of the Organization. */
+  readonly Project: {
+    /** The name, in the grammar of a slug. */
+    readonly name: string;
+    /** The ids of the Projects from the top down to this one. */
+    readonly ancestors: readonly string[];
+    /** When it was made. */
+    readonly created_at: string;
+    /** Whether it is the Organization's default Project, which always exists. */
+    readonly default: boolean;
+    /** How many Projects the path names: 1 at the top. */
+    readonly depth: number;
+    /** Whether it, or a Project above it, is archived: it can be read, not changed. */
+    readonly frozen: boolean;
+    /** The id of the Project, which never changes. */
+    readonly id: string;
+    /** The id of the Project above; left out at the top. */
+    readonly parent?: string;
+    /** The names from the top down to this Project, joined by slashes. */
+    readonly path: string;
+    /** Whether the Project itself is archived. */
+    readonly state: "active" | "archived";
+    /** When it last changed. */
+    readonly updated_at: string;
+  };
+  /** A change to a Project: what is left out stays as it is. */
+  readonly ProjectChange: {
+    /** The new name. */
+    readonly name?: string;
+    /** True archives the Project, false restores it. */
+    readonly archived?: boolean;
+    /** The id of the new parent. Not with top. */
+    readonly parent?: string;
+    /** True moves the Project to the top. Not with parent. */
+    readonly top?: boolean;
+  };
+  /** A page of Projects. */
+  readonly ProjectPage: {
+    /** The Projects of the page, in the order of their paths. */
+    readonly items: readonly Schemas["Project"][];
+    /** The cursor of the next page; left out on the last page. */
+    readonly next_cursor?: string;
+  };
+  /** The Organization's settings of its Projects. */
+  readonly ProjectSettings: {
+    /** Whether a resource may be made readable by anyone. */
+    readonly allow_public: boolean;
+    /** The deepest the installation lets an Organization set. */
+    readonly depth_ceiling: number;
+    /** How deep the Organization's Projects may nest. */
+    readonly max_depth: number;
+  };
+  /** The settings to set. */
+  readonly ProjectSettingsChange: {
+    /** Whether a resource may be made readable by anyone. */
+    readonly allow_public: boolean;
+    /** How deep the Organization's Projects may nest, at most the installation's ceiling. */
+    readonly max_depth: number;
   };
   /** What navigator.credentials.create returned, in the JSON form of WebAuthn. */
   readonly RegistrationCredential: {
@@ -2342,6 +2408,137 @@ export interface Operations {
     readonly body: Schemas["RoleChange"];
     readonly result: undefined;
   };
+  /** Find the Project at a path */
+  readonly resolveProjectPath: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The path: names joined by slashes, each lower-case letters, digits and dashes. */
+      readonly path: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Project"];
+  };
+  /** Read the Organization's settings of its Projects */
+  readonly getProjectSettings: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["ProjectSettings"];
+  };
+  /** Change the Organization's settings of its Projects */
+  readonly updateProjectSettings: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+    };
+    readonly body: Schemas["ProjectSettingsChange"];
+    readonly result: Schemas["ProjectSettings"];
+  };
+  /** List the Projects of an Organization */
+  readonly listProjects: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most Projects a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "path";
+      /** The id of the Project whose children are listed; left out, the Projects at the top are. */
+      readonly parent?: string;
+      /** A prefix of the paths to find, at any depth: lower-case letters, digits, dashes and slashes. Not with parent. */
+      readonly prefix?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["ProjectPage"];
+  };
+  /** Make a Project */
+  readonly createProject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["NewProject"];
+    readonly result: Schemas["Project"];
+  };
+  /** Read a Project */
+  readonly getProject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Project"];
+  };
+  /** Delete a Project that holds nothing */
+  readonly deleteProject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: {
+      /** Deletes the empty Projects below as well. */
+      readonly recursive?: boolean;
+    };
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Rename, move, archive or restore a Project */
+  readonly updateProject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["ProjectChange"];
+    readonly result: Schemas["Project"];
+  };
   /** Claim work as a Station, waiting for it */
   readonly claimStationItems: {
     readonly path: {
@@ -3547,6 +3744,94 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  resolveProjectPath: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/project-path",
+    pathParams: ["organization"],
+    queryParams: ["path"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  getProjectSettings: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/project-settings",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  updateProjectSettings: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/project-settings",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listProjects: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/projects",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "parent", "prefix"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  createProject: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/projects",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  getProject: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/projects/{project}",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  deleteProject: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/projects/{project}",
+    pathParams: ["organization", "project"],
+    queryParams: ["recursive"],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  updateProject: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/projects/{project}",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   claimStationItems: {
     method: "GET",
     path: "/v1/organizations/{organization}/station-claims",
@@ -3718,6 +4003,7 @@ export const operations = {
 export type ErrorCode =
   | "already_exists"
   | "conflict"
+  | "default_project"
   | "deletion_refused"
   | "forbidden"
   | "gone"
@@ -3736,6 +4022,9 @@ export type ErrorCode =
   | "precondition_required"
   | "private_fields_erased"
   | "private_fields_unreadable"
+  | "project_archived"
+  | "project_limit"
+  | "project_not_empty"
   | "rate_limited"
   | "request_timeout"
   | "step_up_required"

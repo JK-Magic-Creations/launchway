@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-68 tables and 643 columns.
+72 tables and 674 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 10 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 609 |
+| operational | 640 |
 | public | 2 |
 
 ## Tables
@@ -85,9 +85,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_feed` | operational | the sessions of people that ended and the rights that changed, read by every server of the cell to drop them from memory |
 | `kernel.person_passkeys` | operational | the passkeys of the people, each a public key and its signature counter |
 | `kernel.person_sessions` | secret | the sessions of the people, each bound to one Organization |
+| `kernel.project_aliases` | operational | the old paths of renamed or moved Projects, which still lead to them |
+| `kernel.project_settings` | operational | how deep the Organization lets its Projects nest, and whether its resources may be public |
+| `kernel.projects` | operational | the folders of an Organization: where each is, by id and by path, and whether it is archived |
 | `kernel.record_entries` | personal | the ledger of each Organization, one entry for each fact recorded in the transaction of the change |
 | `kernel.record_private` | personal | the private fields of an entry, sealed, in a row that can be erased without the entry |
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
+| `kernel.resources` | operational | which Project each resource of a module lives in, and who may read it beyond its grants |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
 | `kernel.sessions` | secret | the sessions of the operators |
 | `kernel.station_claim_assertions` | operational | the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again |
@@ -648,6 +652,30 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_sessions` | `last_seen_at` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `ended_at` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `end_reason` | operational | clear | - | - | - |
+| `kernel.project_aliases` | `org_id` | operational | clear | - | - | - |
+| `kernel.project_aliases` | `id` | operational | clear | - | - | - |
+| `kernel.project_aliases` | `path` | operational | clear | - | - | an old address, as the bytes of its text |
+| `kernel.project_aliases` | `project_id` | operational | clear | - | - | - |
+| `kernel.project_aliases` | `created_at` | operational | clear | - | - | - |
+| `kernel.project_settings` | `org_id` | operational | clear | - | - | - |
+| `kernel.project_settings` | `id` | operational | clear | - | - | - |
+| `kernel.project_settings` | `max_depth` | operational | clear | - | - | - |
+| `kernel.project_settings` | `allow_public` | operational | clear | - | - | whether a resource may be made readable by anyone: when false a public resource is read as visible to the Organization |
+| `kernel.project_settings` | `version` | operational | clear | - | - | - |
+| `kernel.project_settings` | `updated_at` | operational | clear | - | - | - |
+| `kernel.projects` | `org_id` | operational | clear | - | - | - |
+| `kernel.projects` | `id` | operational | clear | - | - | - |
+| `kernel.projects` | `parent_id` | operational | clear | - | - | - |
+| `kernel.projects` | `name` | operational | clear | - | - | an address in the grammar of a slug, shown in listings as the slug of an Organization is: not a display name |
+| `kernel.projects` | `path` | operational | clear | - | - | the names from the top joined by a slash, as the bytes of the text, so a range is the order of bytes |
+| `kernel.projects` | `ancestors` | operational | clear | - | - | the ids from the top Project down to this one |
+| `kernel.projects` | `depth` | operational | clear | - | - | - |
+| `kernel.projects` | `is_default` | operational | clear | - | - | - |
+| `kernel.projects` | `state` | operational | clear | - | - | - |
+| `kernel.projects` | `version` | operational | clear | - | - | - |
+| `kernel.projects` | `created_at` | operational | clear | - | - | - |
+| `kernel.projects` | `updated_at` | operational | clear | - | - | - |
+| `kernel.projects` | `archived_at` | operational | clear | - | - | - |
 | `kernel.record_entries` | `org_id` | operational | clear | - | - | - |
 | `kernel.record_entries` | `id` | operational | clear | - | - | - |
 | `kernel.record_entries` | `txn_at` | operational | clear | - | - | - |
@@ -678,6 +706,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.reserved_slugs` | `word` | operational | clear | - | - | - |
 | `kernel.reserved_slugs` | `reason` | operational | clear | - | - | why a word is reserved, written by the operator |
 | `kernel.reserved_slugs` | `added_at` | operational | clear | - | - | - |
+| `kernel.resources` | `org_id` | operational | clear | - | - | - |
+| `kernel.resources` | `id` | operational | clear | - | - | the id the module gives the resource |
+| `kernel.resources` | `kind_name` | operational | clear | - | - | - |
+| `kernel.resources` | `project_id` | operational | clear | - | - | - |
+| `kernel.resources` | `visibility` | operational | clear | - | - | - |
+| `kernel.resources` | `created_at` | operational | clear | - | - | - |
+| `kernel.resources` | `updated_at` | operational | clear | - | - | - |
 | `kernel.schema_migrations` | `id` | operational | clear | - | - | - |
 | `kernel.schema_migrations` | `source` | operational | clear | - | - | - |
 | `kernel.schema_migrations` | `version` | operational | clear | - | - | - |
