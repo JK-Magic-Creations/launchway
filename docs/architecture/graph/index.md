@@ -15,13 +15,13 @@ question: "How are the nodes and edges of an Organization's software graph decla
 
 ## Problem and scope
 
-The platform must answer what depends on what, what runs where, and what held at a time in the past, from records that cannot drift from the work that made them. The scope is `kernel/records/graph` (the catalogue of kinds, the write path, the reads), its statements in `kernel/records/queries/graph.sql`, and the tables `kernel.graph_nodes` and `kernel.graph_edges` (migration `0035_graph.sql`). Callers are kernel parts, through `Graph.Write`, and modules, through `graph.Units.WriteIn` with their unit of work. The public query API, the MCP server, the inventory views and the code graph of a repository are not built; they are listed in [Known limits](#known-limits).
+The platform must answer what depends on what, what runs where, and what held at a time in the past, from records that cannot drift from the work that made them. The scope is `kernel/records/graph` (the catalog of kinds, the write path, the reads), its statements in `kernel/records/queries/graph.sql`, and the tables `kernel.graph_nodes` and `kernel.graph_edges` (migration `0035_graph.sql`). Callers are kernel parts, through `Graph.Write`, and modules, through `graph.Units.WriteIn` with their unit of work. The public query API, the MCP server, the inventory views and the code graph of a repository are not built; they are listed in [Known limits](#known-limits).
 
 ## Model
 
 | Term | Meaning |
 |---|---|
-| Kind | The type of a node or an edge: the owner's name, a dot and a name (`notes.repository`). An owner is a kernel part or a module; each declares its kinds once, in a catalogue that is sealed before any write. |
+| Kind | The type of a node or an edge: the owner's name, a dot and a name (`notes.repository`). An owner is a kernel part or a module; each declares its kinds once, in a catalog that is sealed before any write. |
 | Node | A thing named by its kind and its **key**, the thing's stable external name (a path, a digest). Its id is derived from the Organization, the kind and the key (`graph.NodeID`, a name-based UUID), so the same thing recorded twice is one node. |
 | Edge | A directed relation of a kind from one node to another. Its kind names the kinds of node each end may be, of any owner. |
 | Span | One row: what was known of a node or an edge from `begun_at` to `ended_at`. A span that still holds ends at `infinity`. |
@@ -34,14 +34,49 @@ The platform must answer what depends on what, what runs where, and what held at
 |---|---|---|---|
 | GRAPH-1 | A write that repeats what holds changes nothing; a change of the properties or the how of a node or edge ends the span that held and begins the next at the same instant; an end of an edge or a removal of a node sets `ended_at`, never deletes. | `Graph.write`: the statements `EndChangedNodes`, `InsertNodes`, `EndChangedEdges`, `InsertEdges`, `EndEdges`, `EndNodes`; the unique keys `(org_id, node_id, ended_at)` and `(org_id, from_id, kind_name, ended_at, to_id)` | `TestTheSameThingRecordedTwiceIsOneNodeAndAChangeKeepsItsHistory` |
 | GRAPH-2 | A span begun and then changed or ended in the same transaction, which no other transaction saw, is changed in place or deleted: no empty span is kept (`ended_at > begun_at` is a check of both tables). | `ChangeNodesBegunHere`, `ChangeEdgesBegunHere`, `DeleteNodesBegunHere`, `DeleteEdgesBegunHere` (a span begun at `now()` by the same writer and request) | `TestASpanBegunAndEndedInOneTransactionLeavesNoHistory` |
-| GRAPH-3 | A writer writes only the kinds it declared, removes only nodes of its own kinds, and gives each property the declared type and size; the ends of an edge are of the kinds its kind names and hold now; a batch is refused whole and leaves nothing. | `Graph.prepare` (`ErrUndeclared`, `ErrNotYourKind`, `ErrBadWrite`, `ErrTooLarge`), `MissingNodes` (`ErrNoNode`); the unit's transaction rolls back | `TestAWriteThatBreaksTheCatalogueIsRefusedAndLeavesNothing` |
-| GRAPH-4 | No writer can say a span was derived by a model. | `Graph.prepare` (`ErrReserved`) | `TestAWriteThatBreaksTheCatalogueIsRefusedAndLeavesNothing` |
+| GRAPH-3 | A writer writes only the kinds it declared, removes only nodes of its own kinds, and gives each property the declared type and size; the ends of an edge are of the kinds its kind names and hold now; a batch is refused whole and leaves nothing. | `Graph.prepare` (`ErrUndeclared`, `ErrNotYourKind`, `ErrBadWrite`, `ErrTooLarge`), `MissingNodes` (`ErrNoNode`); the unit's transaction rolls back | `TestAWriteThatBreaksTheCatalogIsRefusedAndLeavesNothing` |
+| GRAPH-4 | No writer can say a span was derived by a model. | `Graph.prepare` (`ErrReserved`) | `TestAWriteThatBreaksTheCatalogIsRefusedAndLeavesNothing` |
 | GRAPH-5 | A graph change commits only with an entry of the ledger in the same transaction: the graph's tables are behind the wall and are not bookkeeping. | The check at commit of every walled table ([MOD-5](../modules/index.md#invariants)) | `TestAGraphWriteWithNoEntryDoesNotCommit` |
 | GRAPH-6 | Every span names the writer, the operation and the request of the call that recorded it, and the call that ended it; `begun_at` is the start of the writing transaction, the time the ledger stamps the call's entries with, so the entries that record a span are those of its request and time. | `Graph.write` refuses a call with no operation or request (`ErrNoCall`); the columns are `NOT NULL` | `TestEachSpanNamesTheCallWhoseEntriesRecordIt` |
 | GRAPH-7 | One Organization cannot read or change another's graph, and the same key in two Organizations is two nodes. | `kernel.wall` on both tables; `NodeID` includes the Organization | `TestTheWallSuitePassesTheLedger`, `TestTheGraphOfOneOrganizationIsNotAnothers` |
 | GRAPH-8 | A kernel part writes only in a transaction bound to the Organization of its scope; a module writes only in its unit, as its module, and a read-only unit writes nothing. | `Graph.Write` (`tenancy.BoundTo`, `ErrNoTransaction`), `Units.WriteIn` (`ErrReadOnly`, the unit's `ErrUnitEnded`) | `TestAKernelPartWritesItsOwnKindsInItsTransaction`, `TestAReadOnlyUnitWritesNothing` |
 | GRAPH-9 | Removing a node ends every edge that holds to or from it, of any owner's kind, or, past the setting `MaxEndedByRemove`, does nothing. | `Graph.remove` (`ErrTooManyEdges`) | `TestRemovingANodeEndsItsEdgesWithinTheSetting` |
-| GRAPH-10 | A declaration is refused whole when a kind lacks its owner's prefix, is declared twice, has a property twice or untyped, or an edge kind names no end; the catalogue refuses declarations once sealed, and seals only when every end names a declared kind of node. | `Registry.Declare`, `Registry.Seal` (`ErrDeclaration`), `New` (`ErrNotReady`) | `TestTheCatalogueRefusesBadDeclarations` |
+| GRAPH-10 | A declaration is refused whole when a kind lacks its owner's prefix, is declared twice, has a property twice or untyped, or an edge kind names no end; the catalog refuses declarations once sealed, and seals only when every end names a declared kind of node. | `Registry.Declare`, `Registry.Seal` (`ErrDeclaration`), `New` (`ErrNotReady`) | `TestTheCatalogRefusesBadDeclarations` |
+| GRAPH-11 | Every read asks the viewer once, through one function, whether it may read the Organization's graph (permission `graph.read`), and runs only in a transaction bound to the Organization of its scope; a kind the catalog does not hold and a cursor no read made are refused. | `Graph.allowed` (`ErrDenied`), `tenancy.BoundTo`, `ErrUndeclared`, `ErrBadCursor` | `TestEveryReadAsksThePermissionAndHoldsToItsOrganization` |
+| GRAPH-12 | A node read now returns the span that holds; read at a time, the span that held then (`begun_at <= t < ended_at`); a removed node is not found now and is found at the times it held. | `Graph.Node` (`GraphNodeHolding`, `GraphNodeAt`) | `TestANodeIsFoundByItsKeyNowAndAtATime` |
+| GRAPH-13 | A page of neighbors reads at most `Limit + 1` rows of one index, whatever the history of the node: a page at a time leaves out what began after the time and may be short, with a `Next`. Followed to the end, the pages give each edge that held once. | `Graph.Neighbors` | `TestNeighborsArePagedByKindAndDirectionNowAndAtATime` |
+| GRAPH-14 | A walk goes breadth first, one statement for each level, reaches a node once (a cycle ends it), reads at most its budget of rows, steps at most its depth and runs at most its time, each a setting with a most; it says why it stopped (`Cut`), and says nothing was cut only when it saw every node it could reach. | `Graph.Walk`, `Settings.WalkDepth`, `WalkRows`, `WalkTime` and their most | `TestAWalkIsBoundedAndSaysWhereItWasCut` |
+| GRAPH-15 | What changed between two times is listed in the order of time, each beginning and each end once, across pages. | `Graph.Changes`: four walks of the indexes of the times, merged | `TestWhatChangedBetweenTwoTimesIsListedInOrderOnce` |
+| GRAPH-16 | The graph of a deleted Organization, its history included, is erased with it; another Organization's is untouched. | The sweep finds both tables by their Organization column | `TestTheGraphOfADeletedOrganizationIsErasedWithIt` |
+| GRAPH-17 | At five million edges in one Organization, every statement of the reads and of the write path walks only the indexes named for it, holds every scan to the Organization, scans no table from start to end, sorts nothing, and reads no more rows than its page, its node or its batch needs, planned for its values and for any value. | The statements' shape: each element of a batch is one probe in a `LATERAL` subquery with `LIMIT 1`, a span to change is named by its id | `TestAtFiveMillionEdgesEveryReadWalksOnlyItsIndexes` |
+| GRAPH-18 | A module cannot write the graph by the form of a kernel part, which takes a transaction and the name of a writer. | The rule `module-surface`: no name of the graph's package is on the module surface | `TestDataBansRefuseViolationsAndPassCompliantCode` (fixture "a module writes the graph by the form of a kernel part, as another writer") |
+
+## Reads and their cost
+
+Every read runs after `tenancy.HoldToIndexes`, so the database plans it as a walk of an index or refuses it, and returns the time before which the graph is settled (`SettledBefore`): a read at a later time may still change as open transactions commit.
+
+| Read | Statements | Cost |
+|---|---|---|
+| `Node` now or at a time | `GraphNodeHolding` or `GraphNodeAt` | One probe of the key `(org_id, node_id, ended_at)`, at most one row. |
+| `Neighbors` of a kind, out or in, now or at a time | `GraphOutHolding` / `GraphInHolding`, then at a time `GraphOutEndedAfter` / `GraphInEndedAfter` | At most `Limit + 1` rows of one index of the edges from the cursor, and one probe of the nodes for each. |
+| `Walk` | `GraphFrontierOut` / `GraphFrontierIn`, one for each level | At most `Depth + 1` statements; at most `Rows` edges read in all, each one probe of an index of the edges and one of the nodes; stopped at `Time`. |
+| `Changes` between two times | `GraphNodesBegun`, `GraphNodesEnded`, `GraphEdgesBegun`, `GraphEdgesEnded` | Four walks of the indexes of the times from the cursor, each at most `Limit + 1` rows. |
+
+The reads take the transaction, the scope and a `Viewer`, and return pages with opaque cursors, the shape the public query API and the MCP server will serve.
+
+## Measured
+
+`TestAtFiveMillionEdgesEveryReadWalksOnlyItsIndexes` writes one Organization's graph through the write path, a batch of 1000 to a unit of work with its entry, four units at once: a million nodes, five million edges among them and a node with twenty thousand more, then ends and changes some. On a developer workstation with the test database in memory it wrote 55,000 nodes and 50,000 edges a second. Read one at a time, each in a transaction of its own (the opening and binding of the transaction included), it served 800 nodes by key, 470 pages of 100 neighbors of the large node, 150 walks of depth 3 and 240 pages of 100 changes a second. The test's database is dropped when it ends. These figures are one machine's, logged by the test; what the test asserts is the plans (GRAPH-17).
+
+## Settings
+
+| Setting | Default | Most |
+|---|---|---|
+| `MaxBatch`: the most nodes, edges, ends and removals in one write | 1000 | 100000 |
+| `MaxKeyBytes`, `MaxPropsBytes`, `MaxStringBytes` | 512, 4096, 1024 | 512, 8192 (the tables' checks) |
+| `MaxEndedByRemove`: the most edges the removals of one write end | 10000 | 1000000 |
+| `Page`, `MaxPage`: the items of a page | 100 | 10000 |
+| `WalkDepth`, `WalkRows`, `WalkTime`: a walk's budget | 8, 2000, 5 s | `MaxWalkDepth` 64, `MaxWalkRows` 50000, `MaxWalkTime` 1 min |
 
 ## Decisions
 
@@ -50,20 +85,26 @@ The platform must answer what depends on what, what runs where, and what held at
 | A graph change rides on the caller's entry, and is neither an entry of its own nor bookkeeping. | The action is recorded once, by the part that knows what it did; the span carries the call's request and time, which name that entry. An entry per span would double the ledger for no new fact, and bookkeeping would let a graph change commit with no record, which only the owner may allow. |
 | A node's id is derived from its kind and key. | An edge names its ends without a read, a batch needs no lookup, and two writers of the same thing meet on one node. |
 | History is spans in the same tables, with `ended_at = infinity` for what holds. | One key serves the current read (`ended_at = infinity`, an equality) and the read at a time (`ended_at > t`, a range); no copy to a history table is made on a change. |
-| No partitioning. | Every read and write is a walk of an index that leads with the Organization (and the node); its cost grows with the logarithm of the table, not with its size, and the measured plans at five million edges in one Organization are the same walks. Partitioning by time would split one node's history across partitions; by hash of the Organization it would not shorten a walk. The upkeep is ordinary vacuum; retention of ended spans is a known limit. |
+| No partitioning. | Every read and write is a walk of an index that leads with the Organization (and the node); its cost grows with the logarithm of the table, not with its size, and the plans at five million edges in one Organization are the same walks (GRAPH-17). Partitioning by time would split one node's history across partitions; by hash of the Organization it would not shorten a walk. The upkeep is ordinary vacuum and analyze; retention of ended spans is a known limit. |
+| A batch is probed element by element, and a span changed is named by its id. | Over a batch of a thousand, a join with the table looks cheaper to the planner than a thousand probes while the table is small, and then costs the whole table on every batch as it grows. A `LATERAL` subquery that names the element and stops at one row can only be a probe. |
+| A page at a time is bounded by what it reads, not by what it returns. | Which edges held at a past time is a question of intervals that no B-tree answers in one walk: the edges that hold now but began after the time are read and left out. Bounding the rows read keeps every page cheap; a short page with a `Next` says there is more. |
+| A walk runs level by level from the program, not as a recursive statement. | The budget of rows, depth and time is kept exactly and the reason for a cut is known; a recursive statement can only be stopped by its own limits, after its work. |
 
 ## Failure modes
 
 | Failure | Behavior | Error |
 |---|---|---|
-| A batch breaks the catalogue or the settings | Nothing of the batch is written; the unit fails | `ErrUndeclared`, `ErrNotYourKind`, `ErrBadWrite`, `ErrTooLarge`, `ErrReserved` |
+| A batch breaks the catalog or the settings | Nothing of the batch is written; the unit fails | `ErrUndeclared`, `ErrNotYourKind`, `ErrBadWrite`, `ErrTooLarge`, `ErrReserved` |
 | An edge names a node that does not hold | Nothing is written | `ErrNoNode` |
 | Two transactions begin the first span of the same node or edge at once | The second waits for the first, then fails on the unique key; the caller retries | `tenancy.IsDuplicate` |
 | The unit records no entry | The transaction does not commit | `work.ErrUnrecorded` |
+| A walk reaches its budget | It returns what it reached and the reason it stopped | `Cut` is `depth`, `rows` or `time` |
+| The graph tables have never been analyzed | A connection may keep a plan made for an empty table, which scans the table for each element of a batch, until the table is analyzed; autovacuum analyzes it after its first rows | none: the write is slow, not wrong |
 
 ## Known limits
 
 - No module can declare kinds or write yet: the manifest field and `Kit.Graph` need names added to the module surface (`quality/rules.json`, rule `module-surface`), which is the owner's decision.
 - The public query API, the MCP server, the inventory, overrides with a reason, per-source refreshes and the code graph of a repository are not built.
 - Ended spans are kept until the Organization is erased; no retention setting exists.
+- A read at a time of a node with many edges begun since that time pages through them: each page is cheap and may be short.
 - The permission of a read is asked once per Organization; the check per Project comes with scoped permissions.
