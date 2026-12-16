@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-72 tables and 674 columns.
+73 tables and 681 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 10 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 640 |
+| operational | 647 |
 | public | 2 |
 
 ## Tables
@@ -101,6 +101,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_seen` | operational | when each Station of an Organization was last seen |
 | `kernel.stations` | operational | the Stations of an Organization and the public keys they sign their requests with |
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
+| `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
 
 ## Columns
 
@@ -780,6 +781,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `ping.echoes` | `id` | operational | clear | - | - | - |
 | `ping.echoes` | `message_length` | operational | clear | - | - | the length of the message in characters, not the message |
 | `ping.echoes` | `echoed_at` | operational | clear | - | - | - |
+| `ping.station_echoes` | `org_id` | operational | clear | - | - | - |
+| `ping.station_echoes` | `id` | operational | clear | - | - | - |
+| `ping.station_echoes` | `pool_id` | operational | clear | - | - | - |
+| `ping.station_echoes` | `state` | operational | clear | - | - | queued until a Station finishes it or it is canceled |
+| `ping.station_echoes` | `result_code` | operational | clear | - | - | the result code the Station reported, never text it read |
+| `ping.station_echoes` | `created_at` | operational | clear | - | - | - |
+| `ping.station_echoes` | `finished_at` | operational | clear | - | - | - |
 
 ## Stores of objects
 
