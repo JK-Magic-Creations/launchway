@@ -9617,6 +9617,11 @@ x-launchway-permissions:
     held: organization
     roles:
       - owner
+  git.push:
+    description: Lets a member push to the Organization's repositories over the Git transport. No credential carries it yet, so no push is accepted until one does.
+    held: organization
+    roles:
+      - owner
   git.read:
     description: Lets a member see the Organization's repositories.
     held: organization

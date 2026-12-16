@@ -22,6 +22,10 @@ x-launchway-permissions:
     description: "Lets a member remove a deleted repository of the Organization for good."
     held: organization
     roles: [owner]
+  git.push:
+    description: "Lets a member push to the Organization's repositories over the Git transport. No credential carries it yet, so no push is accepted until one does."
+    held: organization
+    roles: [owner]
 paths:
   /v1/organizations/{organization}/git/repositories:
     get:
