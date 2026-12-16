@@ -185,7 +185,7 @@ func TestTheReflectionHomesArePinned(t *testing.T) {
 // The places that may use the doors out of the wall are pinned: a new one is a design decision, and shows here.
 func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 	want := map[string][]string{
-		"wall-tested":                 {"internal/testlib/wall/leaky", "kernel/jobs/operate", "kernel/records", "kernel/api", "kernel/blob", "kernel/projects", "kernel/access/stations"},
+		"wall-tested":                 {"internal/testlib/wall/leaky", "kernel/jobs/operate", "kernel/records", "kernel/api", "kernel/blob", "kernel/access/stations", "kernel/projects"},
 		"jobs-operate":                {"kernel/jobs", "kernel/jobs/operate", "cmd/server", "internal/testlib/moduletest"},
 		"directory-door":              {"kernel/access", "cmd/server"},
 		"directory-org":               {"kernel/access"},
