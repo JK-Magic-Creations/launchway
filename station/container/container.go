@@ -1,0 +1,490 @@
+// Package container is the Station's container executor. It runs a step's image on the machine the Station runs on, through the HTTP
+// API of a container runtime on a unix socket. Docker and Podman both speak that API, so the Config names which one runs and the
+// same client talks to either. The package implements the agent's Executor and starts no process: every call is a request to the
+// runtime's socket, made through kernel/httpclient.
+//
+// The sandbox of a step: no privileges, no capabilities, no new privileges, a read-only root filesystem with a private /tmp, the
+// workspace as the only bind mount (read-write), the runtime's default bridge network, and the memory and CPU limits of the Config.
+// The step gets the image's own environment and the step's environment, and nothing of the host's.
+package container
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+)
+
+// ErrConfig is returned by New for a configuration that cannot run steps. ErrStep is returned by Run and Cleanup for a step that is
+// not well formed.
+var (
+	ErrConfig = errors.New("container: a bad configuration")
+	ErrStep   = errors.New("container: a bad step")
+)
+
+// Config is what the executor runs with. Runtime is "docker" or "podman", Socket the absolute path of that runtime's API socket.
+// MemoryBytes and CPUs are the limit of each step's container: at least 4 MiB, and more than zero CPUs. MaxTimeout is the longest a
+// step runs, whatever its own timeout says; it is at most httpclient.MaxTimeout, since each call to the runtime is made with that
+// client, and the wait for a step's exit is one of those calls.
+type Config struct {
+	Runtime     string
+	Socket      string
+	MemoryBytes int64
+	CPUs        float64
+	MaxTimeout  time.Duration
+}
+
+const (
+	minMemory = 4 << 20
+	// labelWorkspace names the workspace a container was made for, so Cleanup finds the containers of a step with no record of its own.
+	labelWorkspace = "launchway.station.workspace"
+	// stopWait bounds the kill of a container and its exit; drainWait bounds the read of its output after it exits.
+	stopWait  = 30 * time.Second
+	drainWait = 30 * time.Second
+	// oomStatus is the exit status of a process the kernel killed for memory, or that was killed with SIGKILL.
+	oomStatus = 137
+	// engine is the host of every request. The runtime's socket is dialled whatever the host is.
+	engine = "http://engine"
+	// tmpfs is the private /tmp of a step, as the old sandbox gave it.
+	tmpfs = "rw,mode=1777,size=768m"
+	// pids caps the processes a step may start.
+	pids = 2048
+)
+
+// Executor runs steps in containers. It is made with New and is safe for concurrent use by the agent's items.
+type Executor struct {
+	cfg  Config
+	http *httpclient.Client
+
+	mu      sync.Mutex
+	running map[*stepRun]struct{}
+}
+
+// stepRun is a step while it runs: its container's id once it is made, and the reason Cancel gave, empty when it was not cancelled.
+// A step is registered before its container is made, so a Cancel that comes first is not missed.
+type stepRun struct {
+	id        string
+	cancelled string
+}
+
+// New returns an executor for the configuration. It makes no call to the runtime: a socket that does not answer is an error of the
+// first step, not of New.
+func New(cfg Config) (*Executor, error) {
+	switch {
+	case cfg.Runtime != "docker" && cfg.Runtime != "podman":
+		return nil, fmt.Errorf("%w: the runtime is docker or podman", ErrConfig)
+	case !filepath.IsAbs(cfg.Socket):
+		return nil, fmt.Errorf("%w: the socket is an absolute path", ErrConfig)
+	case cfg.MemoryBytes < minMemory:
+		return nil, fmt.Errorf("%w: a step needs at least 4 MiB of memory", ErrConfig)
+	case cfg.CPUs <= 0:
+		return nil, fmt.Errorf("%w: a step needs more than zero CPUs", ErrConfig)
+	case cfg.MaxTimeout <= 0 || cfg.MaxTimeout > httpclient.MaxTimeout:
+		return nil, fmt.Errorf("%w: the longest step is more than zero and at most %s", ErrConfig, httpclient.MaxTimeout)
+	}
+	hc, err := httpclient.New(httpclient.MaxTimeout, httpclient.WithUnixSocket(cfg.Socket))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	return &Executor{cfg: cfg, http: hc, running: map[*stepRun]struct{}{}}, nil
+}
+
+// Prepare pulls the image and returns its digest, as "sha256:" and the hash. An image given with a digest is pulled as that digest.
+// A tag the runtime holds no digest for is an error: the Station reports what it ran, and a run must name what it ran.
+func (e *Executor) Prepare(ctx context.Context, image string) (string, error) {
+	name, ref, err := splitImage(image)
+	if err != nil {
+		return "", err
+	}
+	if err := e.pull(ctx, name, ref); err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(ref, "sha256:") {
+		return ref, nil
+	}
+	var img struct {
+		RepoDigests []string `json:"RepoDigests"`
+	}
+	if err := e.call(ctx, http.MethodGet, "/images/"+url.PathEscape(name+":"+ref)+"/json", nil, nil, &img); err != nil {
+		return "", err
+	}
+	for _, rd := range img.RepoDigests {
+		if _, digest, ok := strings.Cut(rd, "@"); ok && strings.HasPrefix(digest, "sha256:") {
+			return digest, nil
+		}
+	}
+	return "", fmt.Errorf("container: the runtime gives no digest for %s", image)
+}
+
+// Run starts the step's container, streams its output to stdout and stderr as it is written, and waits for it to end. The step runs
+// for the shorter of its own timeout and the Config's MaxTimeout; when that passes, or ctx ends, or Cancel is called, the container
+// is killed. Run does not remove the container: Cleanup does, and the agent calls it after every run.
+func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (agent.Outcome, error) {
+	if err := checkStep(s); err != nil {
+		return agent.Outcome{}, err
+	}
+	limit := e.cfg.MaxTimeout
+	if s.Timeout > 0 {
+		limit = min(s.Timeout, limit)
+	}
+	st := e.track()
+	defer e.untrack(st)
+	id, err := e.create(ctx, s)
+	if err != nil {
+		return agent.Outcome{}, err
+	}
+	e.setID(st, id)
+	if reason := e.cancelled(st); reason != "" {
+		return agent.Outcome{}, fmt.Errorf("container: the step was cancelled before it started: %s", reason)
+	}
+	if err := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); err != nil {
+		return agent.Outcome{}, err
+	}
+	// A Cancel that came while the container was being started may have found it not yet running: it is killed again.
+	if e.cancelled(st) != "" {
+		_ = e.kill(ctx, id)
+	}
+	runCtx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	logs := spawn.Go(ctx, "step output "+id, func(c context.Context) error {
+		return e.logs(c, id, stdout, stderr)
+	})
+	code, werr := e.wait(runCtx, id)
+	var out agent.Outcome
+	if werr != nil {
+		_ = e.kill(ctx, id)
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		if e.cancelled(st) == "" && runCtx.Err() == nil {
+			return out, werr
+		}
+		out.TimedOut = e.cancelled(st) == "" && runCtx.Err() != nil
+		stopped, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
+		code, werr = e.wait(stopped, id)
+		cancelStop()
+		if werr != nil {
+			return out, werr
+		}
+	}
+	out.Exit = code
+	out.OOM = code == oomStatus && !out.TimedOut && e.cancelled(st) == ""
+	drained, cancelDrain := context.WithTimeout(context.WithoutCancel(ctx), drainWait)
+	defer cancelDrain()
+	if err := logs.Wait(drained); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// Cancel stops every step that is running: each container is killed, and its Run returns the exit it ended with, not a timeout. The
+// reason is kept for the step, which is not reported as out of memory.
+func (e *Executor) Cancel(reason string) {
+	e.mu.Lock()
+	ids := make([]string, 0, len(e.running))
+	for st := range e.running {
+		st.cancelled = reason
+		if st.id != "" {
+			ids = append(ids, st.id)
+		}
+	}
+	e.mu.Unlock()
+	for _, id := range ids {
+		_ = e.kill(context.Background(), id)
+	}
+}
+
+// Cleanup removes every container made for the step's workspace, with its anonymous volumes, whether or not the step ran. It is
+// called after each run, including a run that failed.
+func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
+	if s.Workspace == "" {
+		return fmt.Errorf("%w: a workspace is needed to clean up", ErrStep)
+	}
+	filters, err := json.Marshal(map[string][]string{"label": {labelWorkspace + "=" + s.Workspace}})
+	if err != nil {
+		return err
+	}
+	var list []struct {
+		ID string `json:"Id"`
+	}
+	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list); err != nil {
+		return err
+	}
+	var errs []error
+	for _, c := range list {
+		if err := e.call(ctx, http.MethodDelete, "/containers/"+c.ID, url.Values{"force": {"1"}, "v": {"1"}}, nil, nil); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// splitImage cuts a reference into its name and its tag or digest. A reference with neither is the tag latest.
+func splitImage(image string) (name, ref string, err error) {
+	if image == "" || strings.ContainsAny(image, " \t\n") {
+		return "", "", fmt.Errorf("%w: the image is a reference", ErrStep)
+	}
+	if n, d, ok := strings.Cut(image, "@"); ok {
+		return n, d, nil
+	}
+	slash := strings.LastIndex(image, "/")
+	if colon := strings.LastIndex(image, ":"); colon > slash {
+		return image[:colon], image[colon+1:], nil
+	}
+	return image, "latest", nil
+}
+
+// checkStep refuses a step the executor cannot run: no image, no commands, a workspace that is not an absolute path or holds a colon
+// (which the runtime reads as the end of the host path), and an environment entry that is not KEY=value.
+func checkStep(s agent.Step) error {
+	switch {
+	case len(s.Commands) == 0:
+		return fmt.Errorf("%w: a step has no commands", ErrStep)
+	case !filepath.IsAbs(s.Workspace) || strings.Contains(s.Workspace, ":"):
+		return fmt.Errorf("%w: the workspace is an absolute path with no colon", ErrStep)
+	case s.Timeout < 0:
+		return fmt.Errorf("%w: the timeout is negative", ErrStep)
+	}
+	if _, _, err := splitImage(s.Image); err != nil {
+		return err
+	}
+	for _, kv := range s.Env {
+		if k, _, ok := strings.Cut(kv, "="); !ok || k == "" {
+			return fmt.Errorf("%w: an environment entry is not KEY=value", ErrStep)
+		}
+	}
+	return nil
+}
+
+// create makes the step's container: the workspace as its only bind mount, the sandbox flags, the limits and the script.
+func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
+	type hostConfig struct {
+		Binds          []string          `json:"Binds"`
+		Memory         int64             `json:"Memory"`
+		NanoCpus       int64             `json:"NanoCpus"`
+		PidsLimit      int64             `json:"PidsLimit"`
+		Privileged     bool              `json:"Privileged"`
+		CapDrop        []string          `json:"CapDrop"`
+		SecurityOpt    []string          `json:"SecurityOpt"`
+		ReadonlyRootfs bool              `json:"ReadonlyRootfs"`
+		NetworkMode    string            `json:"NetworkMode"`
+		Tmpfs          map[string]string `json:"Tmpfs"`
+	}
+	body := struct {
+		Image      string            `json:"Image"`
+		Entrypoint []string          `json:"Entrypoint"`
+		Cmd        []string          `json:"Cmd"`
+		Env        []string          `json:"Env"`
+		WorkingDir string            `json:"WorkingDir"`
+		Labels     map[string]string `json:"Labels"`
+		HostConfig hostConfig        `json:"HostConfig"`
+	}{
+		Image:      s.Image,
+		Entrypoint: []string{"/bin/sh", "-e", "-c"},
+		Cmd:        []string{strings.Join(s.Commands, "\n")},
+		Env:        s.Env,
+		WorkingDir: "/workspace",
+		Labels:     map[string]string{labelWorkspace: s.Workspace},
+		HostConfig: hostConfig{
+			Binds:      []string{s.Workspace + ":/workspace:rw"},
+			Memory:     e.cfg.MemoryBytes,
+			NanoCpus:   int64(e.cfg.CPUs * 1e9),
+			PidsLimit:  pids,
+			Privileged: false,
+			CapDrop:    []string{"ALL"},
+			// label=disable: the workspace is on the Station's home directory, which SELinux labels for the user, not for a container; the
+			// old executor disabled the label for the same reason. It is the one sandbox setting that is not a restriction.
+			SecurityOpt:    []string{"no-new-privileges", "label=disable"},
+			ReadonlyRootfs: true,
+			NetworkMode:    "bridge",
+			Tmpfs:          map[string]string{"/tmp": tmpfs},
+		},
+	}
+	var out struct {
+		ID string `json:"Id"`
+	}
+	if err := e.call(ctx, http.MethodPost, "/containers/create", nil, body, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", errors.New("container: the runtime gave no container id")
+	}
+	return out.ID, nil
+}
+
+// track registers a step for Cancel; untrack removes it when Run ends.
+func (e *Executor) track() *stepRun {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st := &stepRun{}
+	e.running[st] = struct{}{}
+	return st
+}
+
+func (e *Executor) untrack(st *stepRun) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.running, st)
+}
+
+// setID records the container of a step.
+func (e *Executor) setID(st *stepRun, id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st.id = id
+}
+
+// cancelled returns the reason a step was cancelled, or empty.
+func (e *Executor) cancelled(st *stepRun) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return st.cancelled
+}
+
+// wait blocks until the container ends and returns its exit status. A context that ends first is the error.
+func (e *Executor) wait(ctx context.Context, id string) (int, error) {
+	var out struct {
+		StatusCode int `json:"StatusCode"`
+		Error      *struct {
+			Message string `json:"Message"`
+		} `json:"Error"`
+	}
+	if err := e.call(ctx, http.MethodPost, "/containers/"+id+"/wait", nil, nil, &out); err != nil {
+		return 0, err
+	}
+	if out.Error != nil && out.Error.Message != "" {
+		return out.StatusCode, fmt.Errorf("container: the container ended with an error: %s", out.Error.Message)
+	}
+	return out.StatusCode, nil
+}
+
+// kill sends SIGKILL to the container, bounded by stopWait. A container that already ended is an error the caller may ignore.
+func (e *Executor) kill(parent context.Context, id string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), stopWait)
+	defer cancel()
+	return e.call(ctx, http.MethodPost, "/containers/"+id+"/kill", url.Values{"signal": {"SIGKILL"}}, nil, nil)
+}
+
+// logs streams the container's output, from its first byte, until it ends. The runtime sends each chunk as a frame: an eight-byte
+// header, the stream (1 for standard output, 2 for standard error) and the length of the payload, then the payload.
+func (e *Executor) logs(ctx context.Context, id string, stdout, stderr io.Writer) error {
+	resp, err := e.open(ctx, http.MethodGet, "/containers/"+id+"/logs",
+		url.Values{"stdout": {"1"}, "stderr": {"1"}, "follow": {"1"}}, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return demux(resp.Body, stdout, stderr)
+}
+
+// demux copies the frames of a container's output to stdout and stderr. It ends cleanly at the end of the stream, at a frame boundary.
+func demux(r io.Reader, stdout, stderr io.Writer) error {
+	var header [8]byte
+	for {
+		if _, err := io.ReadFull(r, header[:]); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("container: reading the output: %w", err)
+		}
+		dst := stdout
+		if header[0] == 2 {
+			dst = stderr
+		}
+		if _, err := io.CopyN(dst, r, int64(binary.BigEndian.Uint32(header[4:]))); err != nil {
+			return fmt.Errorf("container: copying the output: %w", err)
+		}
+	}
+}
+
+// pull asks the runtime to pull the image, reading its progress until it ends. The runtime reports a failed pull in the progress,
+// with its status still 200, so each message is read for an error.
+func (e *Executor) pull(ctx context.Context, name, ref string) error {
+	resp, err := e.open(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {name}, "tag": {ref}}, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	dec := json.NewDecoder(resp.Body)
+	for {
+		var msg struct {
+			Error string `json:"error"`
+		}
+		if err := dec.Decode(&msg); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("container: reading the pull: %w", err)
+		}
+		if msg.Error != "" {
+			return fmt.Errorf("container: pulling %s: %s", name, msg.Error)
+		}
+	}
+}
+
+// call makes a request that returns a JSON answer, or none when out is nil, and reads the answer into out.
+func (e *Executor) call(ctx context.Context, method, path string, query url.Values, body, out any) error {
+	resp, err := e.open(ctx, method, path, query, body)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if out == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("container: the answer of %s %s: %w", method, path, err)
+	}
+	return nil
+}
+
+// open makes a request to the runtime and returns its answer when it is a success. The caller closes the body. A failure is the
+// runtime's message, read from its answer.
+func (e *Executor) open(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
+	target := engine + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, rd)
+	if err != nil {
+		return nil, fmt.Errorf("container: %s %s: %w", method, path, err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := e.http.Do(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 300 {
+		defer func() { _ = resp.Body.Close() }()
+		var msg struct {
+			Message string `json:"message"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&msg)
+		return nil, fmt.Errorf("container: %s %s: %s: %s", method, path, resp.Status, msg.Message)
+	}
+	return resp, nil
+}
