@@ -288,17 +288,34 @@ func parseMicros(s string) (time.Time, error) {
 	return time.UnixMicro(n).UTC(), nil
 }
 
+// checkNeighbor says whether the node and the kind of edge that a neighbor query names are declared.
+func (g *Graph) checkNeighbor(nq NeighborQuery) error {
+	if _, err := g.own(nq.Of.Kind, "", false); err != nil {
+		return err
+	}
+	if _, ok := g.reg.edge(nq.Kind); !ok {
+		return fmt.Errorf("%w: kind of edge %q", ErrUndeclared, nq.Kind)
+	}
+	return nil
+}
+
+// addHeld appends to the page the neighbors of the first n edges of rows that held, by the held test.
+func addHeld(page *NeighborPage, rows []edgeRow, n int, held func(edgeRow) bool) {
+	for _, r := range rows[:min(len(rows), n)] {
+		if held(r) {
+			page.Items = append(page.Items, neighbor(r))
+		}
+	}
+}
+
 // Neighbors returns a page of the edges of one kind out of (Out) or into (In) a node, with the node at the other end. Now, the
 // edges that hold, in the order of the other end's id. At a time, first those that held then and still hold, then those that held
 // then and have ended since, in the order of their end. Cost: at most two walks of an index of the edges from the cursor that
 // together read at most Limit+1 rows, and one probe of the nodes per row. A page at a time leaves out the edges read that began
 // after the time, so it may hold fewer than Limit items with a Next: its cost is bounded, not its length.
 func (g *Graph) Neighbors(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, nq NeighborQuery) (NeighborPage, error) {
-	if _, err := g.own(nq.Of.Kind, "", false); err != nil {
+	if err := g.checkNeighbor(nq); err != nil {
 		return NeighborPage{}, err
-	}
-	if _, ok := g.reg.edge(nq.Kind); !ok {
-		return NeighborPage{}, fmt.Errorf("%w: kind of edge %q", ErrUndeclared, nq.Kind)
 	}
 	phase, afterAt, afterID, err := neighborCursor(nq.After)
 	if err != nil {
@@ -320,11 +337,7 @@ func (g *Graph) Neighbors(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 		if herr != nil {
 			return NeighborPage{}, herr
 		}
-		for _, r := range rows[:min(len(rows), limit)] {
-			if held(r) {
-				page.Items = append(page.Items, neighbor(r))
-			}
-		}
+		addHeld(&page, rows, limit, held)
 		if len(rows) > limit {
 			page.Next = encodeCursor("h", "", g.end(rows[limit-1], nq.Direction).String())
 			return page, nil
@@ -346,11 +359,7 @@ func (g *Graph) Neighbors(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err != nil {
 		return NeighborPage{}, err
 	}
-	for _, r := range rows[:min(len(rows), room)] {
-		if held(r) {
-			page.Items = append(page.Items, neighbor(r))
-		}
-	}
+	addHeld(&page, rows, room, held)
 	if len(rows) > room {
 		last := rows[room-1]
 		page.Next = encodeCursor("e", micros(last.EndsAt), g.end(last, nq.Direction).String())
@@ -585,6 +594,97 @@ const (
 	streams
 )
 
+// changeItem is one change read from a stream, with the stream and the id of its span for the order of the page.
+type changeItem struct {
+	c      Change
+	stream int
+	id     uuid.UUID
+}
+
+// changePosition is where a page of changes begins: at the query's From, in the last stream, after every id; a cursor moves it.
+func changePosition(cq ChangeQuery) (at time.Time, stream int, after uuid.UUID, err error) {
+	at, stream, after = cq.From, streams, uuid.Max
+	if cq.After == "" {
+		return at, stream, after, nil
+	}
+	parts, err := decodeCursor(cq.After, 3)
+	if err != nil {
+		return time.Time{}, 0, uuid.Nil, err
+	}
+	if at, err = parseMicros(parts[0]); err != nil {
+		return time.Time{}, 0, uuid.Nil, err
+	}
+	if stream, err = strconv.Atoi(parts[1]); err != nil || stream < 0 || stream >= streams {
+		return time.Time{}, 0, uuid.Nil, ErrBadCursor
+	}
+	if after, err = uuid.Parse(parts[2]); err != nil {
+		return time.Time{}, 0, uuid.Nil, ErrBadCursor
+	}
+	return at, stream, after, nil
+}
+
+// streamChanges reads one stream of changes: the nodes or the edges that began or ended in the window the page names.
+func streamChanges(ctx context.Context, q *recordsdb.Queries, s int, p recordsdb.GraphNodesBegunParams) ([]changeItem, error) {
+	switch s {
+	case nodeBegun, nodeEnded:
+		return nodeChanges(ctx, q, s, p)
+	default:
+		return edgeChanges(ctx, q, s, p)
+	}
+}
+
+// nodeChanges reads the stream of nodes that began (s is nodeBegun) or ended (s is nodeEnded) in the window.
+func nodeChanges(ctx context.Context, q *recordsdb.Queries, s int, p recordsdb.GraphNodesBegunParams) ([]changeItem, error) {
+	var rows []recordsdb.GraphNodesBegunRow
+	var err error
+	if s == nodeBegun {
+		rows, err = q.GraphNodesBegun(ctx, p)
+	} else {
+		var got []recordsdb.GraphNodesEndedRow
+		got, err = q.GraphNodesEnded(ctx, recordsdb.GraphNodesEndedParams(p))
+		for _, r := range got {
+			rows = append(rows, recordsdb.GraphNodesBegunRow(r))
+		}
+	}
+	var items []changeItem
+	for _, r := range rows {
+		n := NodeSpan{Ref: Ref{Kind: r.KindName, Key: r.Key}, ID: r.NodeID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer, Operation: r.Operation,
+			Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}
+		c := Change{At: n.Begun, Began: true, Node: &n}
+		if s == nodeEnded {
+			c.At, c.Began = *n.Ended, false
+		}
+		items = append(items, changeItem{c: c, stream: s, id: r.ID})
+	}
+	return items, err
+}
+
+// edgeChanges reads the stream of edges that began (s is edgeBegun) or ended (s is edgeEnded) in the window.
+func edgeChanges(ctx context.Context, q *recordsdb.Queries, s int, p recordsdb.GraphNodesBegunParams) ([]changeItem, error) {
+	var rows []recordsdb.GraphEdgesBegunRow
+	var err error
+	if s == edgeBegun {
+		rows, err = q.GraphEdgesBegun(ctx, recordsdb.GraphEdgesBegunParams(p))
+	} else {
+		var got []recordsdb.GraphEdgesEndedRow
+		got, err = q.GraphEdgesEnded(ctx, recordsdb.GraphEdgesEndedParams(p))
+		for _, r := range got {
+			rows = append(rows, recordsdb.GraphEdgesBegunRow(r))
+		}
+	}
+	var items []changeItem
+	for _, r := range rows {
+		e := EdgeSpan{ID: r.ID, Kind: r.KindName, From: r.FromID, To: r.ToID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer, Operation: r.Operation,
+			Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}
+		c := Change{At: e.Begun, Began: true, Edge: &e}
+		if s == edgeEnded {
+			c.At, c.Began = *e.Ended, false
+		}
+		items = append(items, changeItem{c: c, stream: s, id: r.ID})
+	}
+	return items, err
+}
+
 // Changes returns a page of what began or ended after From and by Until, nodes and edges, in the order of time (and, at one time,
 // nodes before edges, beginnings before ends). Cost: four walks of the indexes of the times from the cursor, each at most a page
 // plus one row; nothing is skipped.
@@ -592,37 +692,20 @@ func (g *Graph) Changes(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	if !cq.Until.After(cq.From) {
 		return ChangePage{}, fmt.Errorf("%w: until is not after from", ErrBadWrite)
 	}
-	at, stream, after := cq.From, streams, uuid.Max
-	if cq.After != "" {
-		parts, err := decodeCursor(cq.After, 3)
-		if err != nil {
-			return ChangePage{}, err
-		}
-		if at, err = parseMicros(parts[0]); err != nil {
-			return ChangePage{}, err
-		}
-		if stream, err = strconv.Atoi(parts[1]); err != nil || stream < 0 || stream >= streams {
-			return ChangePage{}, ErrBadCursor
-		}
-		if after, err = uuid.Parse(parts[2]); err != nil {
-			return ChangePage{}, ErrBadCursor
-		}
+	at, stream, after, err := changePosition(cq)
+	if err != nil {
+		return ChangePage{}, err
 	}
 	q, settled, err := g.open(ctx, tx, scope, v)
 	if err != nil {
 		return ChangePage{}, err
 	}
 	limit, org := g.limit(cq.Limit), id0(scope)
-	type item struct {
-		c      Change
-		stream int
-		id     uuid.UUID
-	}
 	pageSize, perr := int32Of(limit + 1)
 	if perr != nil {
 		return ChangePage{}, perr
 	}
-	var all []item
+	var all []changeItem
 	for s := range streams {
 		// The position of the cursor in this stream: the same time and a later id when it is the cursor's stream, every id of the same
 		// time when the stream comes after it, none when before.
@@ -634,53 +717,13 @@ func (g *Graph) Changes(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 			aid = uuid.Max
 		}
 		p := recordsdb.GraphNodesBegunParams{OrgID: org, UntilAt: cq.Until, AfterAt: at, AfterID: aid, PageSize: pageSize}
-		switch s {
-		case nodeBegun, nodeEnded:
-			var rows []recordsdb.GraphNodesBegunRow
-			if s == nodeBegun {
-				rows, err = q.GraphNodesBegun(ctx, p)
-			} else {
-				var got []recordsdb.GraphNodesEndedRow
-				got, err = q.GraphNodesEnded(ctx, recordsdb.GraphNodesEndedParams(p))
-				for _, r := range got {
-					rows = append(rows, recordsdb.GraphNodesBegunRow(r))
-				}
-			}
-			for _, r := range rows {
-				n := NodeSpan{Ref: Ref{Kind: r.KindName, Key: r.Key}, ID: r.NodeID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer, Operation: r.Operation,
-					Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}
-				c := Change{At: n.Begun, Began: true, Node: &n}
-				if s == nodeEnded {
-					c.At, c.Began = *n.Ended, false
-				}
-				all = append(all, item{c: c, stream: s, id: r.ID})
-			}
-		default:
-			var rows []recordsdb.GraphEdgesBegunRow
-			if s == edgeBegun {
-				rows, err = q.GraphEdgesBegun(ctx, recordsdb.GraphEdgesBegunParams(p))
-			} else {
-				var got []recordsdb.GraphEdgesEndedRow
-				got, err = q.GraphEdgesEnded(ctx, recordsdb.GraphEdgesEndedParams(p))
-				for _, r := range got {
-					rows = append(rows, recordsdb.GraphEdgesBegunRow(r))
-				}
-			}
-			for _, r := range rows {
-				e := EdgeSpan{ID: r.ID, Kind: r.KindName, From: r.FromID, To: r.ToID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer, Operation: r.Operation,
-					Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}
-				c := Change{At: e.Begun, Began: true, Edge: &e}
-				if s == edgeEnded {
-					c.At, c.Began = *e.Ended, false
-				}
-				all = append(all, item{c: c, stream: s, id: r.ID})
-			}
+		items, serr := streamChanges(ctx, q, s, p)
+		if serr != nil {
+			return ChangePage{}, serr
 		}
-		if err != nil {
-			return ChangePage{}, err
-		}
+		all = append(all, items...)
 	}
-	slices.SortFunc(all, func(a, b item) int {
+	slices.SortFunc(all, func(a, b changeItem) int {
 		return cmp.Or(a.c.At.Compare(b.c.At), cmp.Compare(a.stream, b.stream), slices.Compare(a.id[:], b.id[:]))
 	})
 	page := ChangePage{SettledBefore: settled}
