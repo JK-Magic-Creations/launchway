@@ -85,9 +85,8 @@ func (s *Storage) Public(org, repo uuid.UUID) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("role: read the visibility of a repository: %w", err)
 	}
-	defer f.Close()
 	buf, err := io.ReadAll(io.LimitReader(f, maxMarkBytes))
-	if err != nil {
+	if err = errors.Join(err, f.Close()); err != nil {
 		return false, fmt.Errorf("role: read the visibility of a repository: %w", err)
 	}
 	return string(buf) == publicMark, nil
@@ -129,9 +128,8 @@ func (s *Storage) defaultRef(dir string) (string, error) {
 	if err != nil {
 		return "", lookFailed(err, "the head of the repository")
 	}
-	defer f.Close()
 	text, err := io.ReadAll(io.LimitReader(f, 4096))
-	if err != nil {
+	if err = errors.Join(err, f.Close()); err != nil {
 		return "", fmt.Errorf("role: read the head of the repository: %w", err)
 	}
 	name, ok := strings.CutPrefix(strings.TrimSpace(string(text)), "ref: ")
