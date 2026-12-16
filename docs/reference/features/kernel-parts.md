@@ -46,7 +46,7 @@ question: "Which capabilities does the platform specify in kernel parts, and whe
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Software graph items and edges, each with how it became known and the span it holds; history kept, never overwritten | - | [Software graph](../../architecture/graph/index.md) | Building |
+| Software graph nodes and edges, each of a declared kind, with how each span was established (`how`: observed, declared or rule), its writer, operation and request, and the span it holds from `begun_at` to `ended_at`; history kept, never overwritten, and reads can be as of a time | - | [Software graph](../../architecture/graph/index.md) | Building |
 | Software graph kept per Organization | Improved: one graph per Organization, not per installation | [Software graph](../../architecture/graph/index.md) | Building |
 
 ### Organizations and isolation
