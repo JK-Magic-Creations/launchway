@@ -987,6 +987,49 @@ export interface Schemas {
     readonly ceremony: string;
     readonly options: Schemas["RequestOptions"];
   };
+  /** The answer of a cancel. */
+  readonly StationEchoCanceled: {
+    /** True when the echo was queued or leased and is canceled now. */
+    readonly canceled: boolean;
+  };
+  /** The fence of a Station's claim of an item. */
+  readonly StationEchoFence: {
+    /** The fence the claim gave. */
+    readonly fence: number;
+  };
+  /** The answer of a finish. */
+  readonly StationEchoFinished: {
+    /** True when the same finish was made before, and nothing changed now. */
+    readonly replayed: boolean;
+  };
+  /** The echo a Station holds, and the attempt it has. */
+  readonly StationEchoHeld: {
+    /** The claim of the item this is (1 for the first). */
+    readonly attempt: number;
+    /** The id of the echo. */
+    readonly id: string;
+  };
+  /** The pool whose Stations may claim the echo. */
+  readonly StationEchoQueue: {
+    /** The id of the pool. */
+    readonly pool: string;
+  };
+  /** The echo the module keeps, and the item the queue holds for the Stations. */
+  readonly StationEchoQueued: {
+    /** The id of the echo. */
+    readonly id: string;
+    /** The id of the queue's item for the echo. */
+    readonly item: string;
+  };
+  /** The result a Station reports for an echo it holds. */
+  readonly StationEchoResult: {
+    /** A machine code the Station reports. */
+    readonly code: string;
+    /** The fence of the Station's claim. */
+    readonly fence: number;
+    /** How the echo ended. */
+    readonly outcome: "succeeded" | "failed";
+  };
   /** The fence of a claim. */
   readonly StationFence: {
     /** The fence the claim gave. */
@@ -2555,6 +2598,66 @@ export interface Operations {
     readonly body: undefined;
     readonly result: string;
   };
+  /** Queue an echo for a pool's Stations */
+  readonly pingQueueStationEcho: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["StationEchoQueue"];
+    readonly result: Schemas["StationEchoQueued"];
+  };
+  /** Cancel a queued Station echo */
+  readonly pingCancelStationEcho: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["StationEchoCanceled"];
+  };
+  /** Read a Station echo a Station holds */
+  readonly pingGetStationEcho: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StationEchoFence"];
+    readonly result: Schemas["StationEchoHeld"];
+  };
+  /** Finish a Station echo a Station holds */
+  readonly pingFinishStationEcho: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StationEchoResult"];
+    readonly result: Schemas["StationEchoFinished"];
+  };
   /** Hand back an item a Station holds */
   readonly releaseStationItem: {
     readonly path: {
@@ -3842,6 +3945,50 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 5000,
+  },
+  pingQueueStationEcho: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/station-echoes",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pingCancelStationEcho: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/station-echoes/{item}/cancel",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pingGetStationEcho: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-echoes/{item}/held",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pingFinishStationEcho: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-echoes/{item}/result",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
   },
   releaseStationItem: {
     method: "DELETE",

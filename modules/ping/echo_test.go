@@ -139,7 +139,11 @@ func TestTheWallSuitePassesThePingModule(t *testing.T) {
 					return err
 				}
 			}
-			return nil
+			id, err := uuid.NewV7()
+			if err == nil {
+				err = q.AddStationEcho(ctx, pingdb.AddStationEchoParams{OrgID: org, ID: id, PoolID: uuid.New()})
+			}
+			return err
 		},
 	})
 }

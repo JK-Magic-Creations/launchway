@@ -5210,6 +5210,207 @@ paths:
         recheck-ms: 10000
         reconnect-ms: 2000
         write-timeout-ms: 10000
+  /v1/organizations/{organization}/station-echoes:
+    post:
+      tags:
+        - ping
+      operationId: pingQueueStationEcho
+      summary: Queue an echo for a pool's Stations
+      description: Queues an echo for the Stations of a pool. A Station of the pool claims it, repeats it back to ping and finishes it through the result route. The ledger records the queuing. The answer names the echo the module keeps and the item the queue holds. Send an Idempotency-Key and a retry returns the first answer.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationEchoQueue'
+            example:
+              pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+      responses:
+        "200":
+          description: The echo is queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationEchoQueued'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71
+                item: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+        - unprocessable
+      x-launchway-idempotency: optional
+      x-launchway-permission: ping.write
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/station-echoes/{item}/cancel:
+    post:
+      tags:
+        - ping
+      operationId: pingCancelStationEcho
+      summary: Cancel a queued Station echo
+      description: 'Cancels the echo of an item that is queued or leased, if no Station has finished it: the Station that holds it is refused from then on, and the ledger records the cancel. An item already final is answered canceled false and changes nothing. The request takes no body.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - description: The id of the queue's item.
+          name: item
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: Whether the echo was canceled now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationEchoCanceled'
+              example:
+                canceled: true
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+      x-launchway-idempotency: optional
+      x-launchway-permission: ping.write
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/station-echoes/{item}/held:
+    put:
+      tags:
+        - ping
+      operationId: pingGetStationEcho
+      summary: Read a Station echo a Station holds
+      description: 'Answers the echo and the attempt of an item the calling Station holds under the fence it names. It is a write route: the Station is held in the transaction of the read. An item the Station does not hold under that fence (its lease was taken or ended, it finished, or there is no such item) is a conflict.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the queue's item.
+          name: item
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationEchoFence'
+            example:
+              fence: 1
+      responses:
+        "200":
+          description: The echo and its attempt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationEchoHeld'
+              example:
+                attempt: 1
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - conflict
+        - organization_suspended
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/station-echoes/{item}/result:
+    put:
+      tags:
+        - ping
+      operationId: pingFinishStationEcho
+      summary: Finish a Station echo a Station holds
+      description: Ends the echo of an item the calling Station holds under the fence it names, with its outcome and a result code, and records the finish. The same finish sent again under the same fence changes nothing and answers replayed; another outcome or code under that fence, or an item the Station does not hold under that fence, is a conflict.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the queue's item.
+          name: item
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationEchoResult'
+            example:
+              code: ok
+              fence: 1
+              outcome: succeeded
+      responses:
+        "200":
+          description: The echo is finished.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationEchoFinished'
+              example:
+                replayed: false
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-scope: organization
   /v1/organizations/{organization}/station-items/{item}/claim:
     delete:
       tags:
@@ -8738,6 +8939,105 @@ components:
           format: uuid
         options:
           $ref: '#/components/schemas/RequestOptions'
+    StationEchoCanceled:
+      description: The answer of a cancel.
+      required:
+        - canceled
+      type: object
+      additionalProperties: false
+      properties:
+        canceled:
+          description: True when the echo was queued or leased and is canceled now.
+          type: boolean
+    StationEchoFence:
+      description: The fence of a Station's claim of an item.
+      required:
+        - fence
+      type: object
+      additionalProperties: false
+      properties:
+        fence:
+          description: The fence the claim gave.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 1
+    StationEchoFinished:
+      description: The answer of a finish.
+      required:
+        - replayed
+      type: object
+      additionalProperties: false
+      properties:
+        replayed:
+          description: True when the same finish was made before, and nothing changed now.
+          type: boolean
+    StationEchoHeld:
+      description: The echo a Station holds, and the attempt it has.
+      required:
+        - id
+        - attempt
+      type: object
+      additionalProperties: false
+      properties:
+        attempt:
+          description: The claim of the item this is (1 for the first).
+          type: integer
+          minimum: 1
+        id:
+          description: The id of the echo.
+          type: string
+          format: uuid
+    StationEchoQueue:
+      description: The pool whose Stations may claim the echo.
+      required:
+        - pool
+      type: object
+      additionalProperties: false
+      properties:
+        pool:
+          description: The id of the pool.
+          type: string
+          format: uuid
+    StationEchoQueued:
+      description: The echo the module keeps, and the item the queue holds for the Stations.
+      required:
+        - id
+        - item
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          description: The id of the echo.
+          type: string
+          format: uuid
+        item:
+          description: The id of the queue's item for the echo.
+          type: string
+          format: uuid
+    StationEchoResult:
+      description: The result a Station reports for an echo it holds.
+      required:
+        - fence
+        - outcome
+        - code
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          description: A machine code the Station reports.
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,63}$
+        fence:
+          description: The fence of the Station's claim.
+          type: integer
+          minimum: 0
+        outcome:
+          description: How the echo ended.
+          type: string
+          enum:
+            - succeeded
+            - failed
     StationFence:
       description: The fence of a claim.
       required:

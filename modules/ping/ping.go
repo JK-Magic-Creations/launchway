@@ -49,7 +49,16 @@ func (Module) Manifest() module.Manifest {
 		Explain:    "Answers the simplest calls, so a client can check it reaches the server, who it is and which Organization it is in.",
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
-		Records:    []entry.Spec{{Kind: KindEchoed, Explain: "A message was echoed; its length is kept, not its text.", Fields: []entry.Field{{Name: "length", Type: entry.FieldInt}}}},
+		Records: []entry.Spec{
+			{Kind: KindEchoed, Explain: "A message was echoed; its length is kept, not its text.", Fields: []entry.Field{{Name: "length", Type: entry.FieldInt}}},
+			{Kind: KindStationEchoQueued, Explain: "An echo was queued for the Stations of a pool.",
+				Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "pool", Type: entry.FieldUUID}}},
+			{Kind: KindStationEchoFinished, Explain: "A Station finished a queued echo, once: its outcome and the result code it reported.",
+				Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result", Type: entry.FieldString, Max: 16}, {Name: "result_code", Type: entry.FieldString, Max: 64}}},
+			{Kind: KindStationEchoCanceled, Explain: "A queued echo was canceled before a Station finished it.",
+				Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}}},
+		},
+		Items: []module.ItemKind{{Kind: KindStationEcho, Explain: "An echo a Station of the pool repeats back: the Station reports it to ping's result route, which finishes it."}},
 		Settings: []module.Setting{{
 			Name: SettingMaxMessage, Explain: "The longest message an echo takes, in characters; a longer one is refused.",
 			Class: blob.ClassOperational, Type: module.SettingInt, Default: "200", Min: 1, Max: 200, Organization: true,
@@ -92,11 +101,16 @@ type Echo struct {
 func (Module) Start(_ context.Context, kit *module.Kit) error {
 	r := kit.API()
 	e := echoer{settings: kit.Settings()}
+	se := stationEchoes{units: kit.Stations()}
 	return errors.Join(
 		api.Handle(r, "ping", func(context.Context, *api.Call, api.None) (Pong, error) { return Pong{Message: "pong"}, nil }),
 		api.HandleOrg(r, "whoami", whoami),
 		api.HandleOrg(r, "echo", e.echo),
 		api.HandleOrgStream(r, "watch", watch),
+		api.HandleOrg(r, "pingQueueStationEcho", se.queue),
+		api.HandleOrg(r, "pingGetStationEcho", se.get),
+		api.HandleOrg(r, "pingFinishStationEcho", se.finish),
+		api.HandleOrg(r, "pingCancelStationEcho", se.cancel),
 	)
 }
 
@@ -180,7 +194,11 @@ func (participant) Refuse(context.Context, *work.Unit) error { return nil }
 func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err error) {
 	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		n, eraseErr := pingdb.New(tx).EraseEchoes(ctx, pingdb.EraseEchoesParams{OrgID: e.Organization(), Batch: eraseBatch})
-		done = n < eraseBatch
+		if eraseErr != nil {
+			return eraseErr
+		}
+		m, eraseErr := pingdb.New(tx).EraseStationEchoes(ctx, pingdb.EraseStationEchoesParams{OrgID: e.Organization(), Batch: eraseBatch})
+		done = n < eraseBatch && m < eraseBatch
 		return eraseErr
 	})
 	return done, err

@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
@@ -40,13 +41,25 @@ func (anyone) Authenticate(_ context.Context, r *http.Request) (api.Principal, e
 
 type everything struct{}
 
+// identityStub is the identity part's fragment, as the server adds it: it declares the permission the Stations' routes name (the
+// server's contract lints a route against the catalogue of every fragment it serves, the identity part's included).
+type identityStub struct{}
+
+func (identityStub) Name() string { return "access" }
+
+func (identityStub) Contract() contract.Fragment {
+	return contract.Fragment{Name: "access", Data: []byte("x-launchway-permissions:\n  stations.work:\n    description: \"Lets a Station claim, renew, finish and hand back its items.\"\n    held: station\n")}
+}
+
+func (identityStub) Register(*api.Registry) error { return nil }
+
 func (everything) Authorize(context.Context, api.AuthzRequest) error { return nil }
 
 func TestTheWatchStreamSaysHelloThenTheTicksThatWereAskedFor(t *testing.T) {
 	cell := wall.NewCell(t)
 	wall.NewOrganization(t, cell, "acme")
 	srv, err := api.NewServer(t.Context(), api.Config{
-		Modules: moduletest.Start(t, ping.Module{}).API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: anyone{}, Authorizer: everything{},
+		Modules: moduletest.Start(t, ping.Module{}).API(), Identity: identityStub{}, Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: anyone{}, Authorizer: everything{},
 		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: recordtest.Memory(), Crypt: crypttest.New(t),
 	})

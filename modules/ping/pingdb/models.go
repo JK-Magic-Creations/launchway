@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // class=operational; about=the echoes an Organization asked the ping module for, without their messages
@@ -20,4 +21,22 @@ type PingEcho struct {
 	MessageLength int32
 	// class=operational
 	EchoedAt time.Time
+}
+
+// class=operational; about=the echoes an Organization queued for the Stations of a pool, with how each ended
+type PingStationEcho struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PoolID uuid.UUID
+	// class=operational; note=queued until a Station finishes it or it is canceled
+	State string
+	// class=operational; note=the result code the Station reported, never text it read
+	ResultCode pgtype.Text
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	FinishedAt pgtype.Timestamptz
 }

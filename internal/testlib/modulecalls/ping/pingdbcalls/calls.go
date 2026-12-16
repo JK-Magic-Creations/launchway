@@ -12,10 +12,14 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/ping/pingdb.
 func Calls() call.Table[pingdb.Queries] {
 	return call.Table[pingdb.Queries]{
-		Names: []string{"AddEcho", "EraseEchoes", "GetEcho"},
+		Names: []string{"AddEcho", "AddStationEcho", "CancelStationEcho", "EraseEchoes", "EraseStationEchoes", "FinishStationEcho", "GetEcho"},
 		Calls: []call.Call[pingdb.Queries]{
 			{Name: "AddEcho", Run: runAddEcho},
+			{Name: "AddStationEcho", Run: runAddStationEcho},
+			{Name: "CancelStationEcho", Run: runCancelStationEcho},
 			{Name: "EraseEchoes", Run: runEraseEchoes},
+			{Name: "EraseStationEchoes", Run: runEraseStationEchoes},
+			{Name: "FinishStationEcho", Run: runFinishStationEcho},
 			{Name: "GetEcho", Run: runGetEcho},
 		},
 	}
@@ -30,12 +34,54 @@ func runAddEcho(ctx context.Context, qr *pingdb.Queries, v call.Values, tune cal
 	return out
 }
 
+func runAddStationEcho(ctx context.Context, qr *pingdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepingdbAddStationEchoParams(v)
+	call.Tune(tune, "AddStationEcho", &a1)
+	collectpingdbAddStationEchoParams(&out.Given, a1)
+	out.Err = qr.AddStationEcho(ctx, a1)
+	return out
+}
+
+func runCancelStationEcho(ctx context.Context, qr *pingdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepingdbCancelStationEchoParams(v)
+	call.Tune(tune, "CancelStationEcho", &a1)
+	collectpingdbCancelStationEchoParams(&out.Given, a1)
+	r0, err := qr.CancelStationEcho(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runEraseEchoes(ctx context.Context, qr *pingdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepingdbEraseEchoesParams(v)
 	call.Tune(tune, "EraseEchoes", &a1)
 	collectpingdbEraseEchoesParams(&out.Given, a1)
 	r0, err := qr.EraseEchoes(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEraseStationEchoes(ctx context.Context, qr *pingdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepingdbEraseStationEchoesParams(v)
+	call.Tune(tune, "EraseStationEchoes", &a1)
+	collectpingdbEraseStationEchoesParams(&out.Given, a1)
+	r0, err := qr.EraseStationEchoes(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runFinishStationEcho(ctx context.Context, qr *pingdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepingdbFinishStationEchoParams(v)
+	call.Tune(tune, "FinishStationEcho", &a1)
+	collectpingdbFinishStationEchoParams(&out.Given, a1)
+	r0, err := qr.FinishStationEcho(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -65,6 +111,32 @@ func collectpingdbAddEchoParams(dst *[]string, v pingdb.AddEchoParams) {
 	call.ID(dst, v.ID)
 }
 
+func makepingdbAddStationEchoParams(v call.Values) pingdb.AddStationEchoParams {
+	var out pingdb.AddStationEchoParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.PoolID = v.ID()
+	return out
+}
+
+func collectpingdbAddStationEchoParams(dst *[]string, v pingdb.AddStationEchoParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PoolID)
+}
+
+func makepingdbCancelStationEchoParams(v call.Values) pingdb.CancelStationEchoParams {
+	var out pingdb.CancelStationEchoParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpingdbCancelStationEchoParams(dst *[]string, v pingdb.CancelStationEchoParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makepingdbEraseEchoesParams(v call.Values) pingdb.EraseEchoesParams {
 	var out pingdb.EraseEchoesParams
 	out.OrgID = v.OrgID()
@@ -74,6 +146,33 @@ func makepingdbEraseEchoesParams(v call.Values) pingdb.EraseEchoesParams {
 
 func collectpingdbEraseEchoesParams(dst *[]string, v pingdb.EraseEchoesParams) {
 	call.ID(dst, v.OrgID)
+}
+
+func makepingdbEraseStationEchoesParams(v call.Values) pingdb.EraseStationEchoesParams {
+	var out pingdb.EraseStationEchoesParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectpingdbEraseStationEchoesParams(dst *[]string, v pingdb.EraseStationEchoesParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makepingdbFinishStationEchoParams(v call.Values) pingdb.FinishStationEchoParams {
+	var out pingdb.FinishStationEchoParams
+	out.State = v.Text()
+	out.ResultCode = v.Text()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpingdbFinishStationEchoParams(dst *[]string, v pingdb.FinishStationEchoParams) {
+	call.Text(dst, v.State)
+	call.Text(dst, v.ResultCode)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makepingdbGetEchoParams(v call.Values) pingdb.GetEchoParams {
