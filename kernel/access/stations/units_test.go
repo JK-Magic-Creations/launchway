@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -251,4 +252,175 @@ func TestCancelInEndsAnItemAndRefusesItsHolder(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// asStation runs fn as a unit of the module for the Organization of scope, acting as the Station, which signs with the current key.
+func (f *unitFixture) asStation(scope tenancy.Scope, station uuid.UUID, fn func(ctx context.Context, u *work.Unit) error) error {
+	ctx := actortest.Station(f.t.Context(), station, f.ref.String(), uuid.New())
+	return f.checker.Do(ctx, scope, false, fn)
+}
+
+// mustStation runs asStation and fails the test on an error.
+func (f *unitFixture) mustStation(scope tenancy.Scope, station uuid.UUID, fn func(ctx context.Context, u *work.Unit) error) {
+	f.t.Helper()
+	if err := f.asStation(scope, station, fn); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// HeldIn answers the holder's live item under its fence, and every other case with the same ErrFence: an item that is not there, one of
+// another Organization, one of another module's kind, another fence, another Station's, and a lease that ended.
+func TestHeldInAnswersTheHoldersLiveItemAndOtherwiseErrFence(t *testing.T) {
+	f := newUnitFixture(t)
+	st := f.station(f.acme)
+	item := f.enqueueIn(f.acme, "ping.echo")
+	got := f.claim(f.acme, st)
+	var held stations.Held
+	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		var err error
+		held, err = f.units().HeldIn(ctx, u, st, item, got.Fence)
+		return err
+	})
+	if held.Kind != "ping.echo" || held.Subject != got.Subject || held.Attempt != 1 || !held.LeaseExpires.Equal(got.LeaseExpires) {
+		t.Fatalf("held: %+v, claimed: %+v", held, got)
+	}
+	globexItem := f.kernelEnqueue(f.globex, "ping.echo")
+	other := f.kernelEnqueue(f.acme, "other.note")
+	otherHolder := f.station(f.acme)
+	if otherClaim := f.claim(f.acme, otherHolder); otherClaim.Item != other {
+		t.Fatalf("claimed %v, want the other module's %v", otherClaim.Item, other)
+	}
+	anotherStation := f.station(f.acme)
+	cases := []struct {
+		name    string
+		station uuid.UUID
+		item    uuid.UUID
+		fence   int64
+	}{
+		{"no such item", st, uuid.New(), got.Fence},
+		{"another Organization's item", st, globexItem, got.Fence},
+		{"another module's kind", otherHolder, other, got.Fence},
+		{"a wrong fence", st, item, got.Fence + 1},
+		{"a Station that does not hold it", anotherStation, item, got.Fence},
+	}
+	for _, c := range cases {
+		f.mustStation(f.acme, c.station, func(ctx context.Context, u *work.Unit) error {
+			if _, err := f.units().HeldIn(ctx, u, c.station, c.item, c.fence); !errors.Is(err, stations.ErrFence) {
+				t.Errorf("%s: %v, want ErrFence", c.name, err)
+			}
+			return nil
+		})
+	}
+	f.clk.Advance(stations.Defaults().Lease + time.Second)
+	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		if _, err := f.units().HeldIn(ctx, u, st, item, got.Fence); !errors.Is(err, stations.ErrFence) {
+			t.Errorf("a lease that ended: %v, want ErrFence", err)
+		}
+		return nil
+	})
+}
+
+// FinishIn finishes the holder's item once, answers its repeat as Replayed, refuses another result under the same fence and a fence that is
+// not the holder's, and records no entry: the module records its own.
+func TestFinishInIsExactlyOnceAndRecordsNothing(t *testing.T) {
+	f := newUnitFixture(t)
+	st := f.station(f.acme)
+	item := f.enqueueIn(f.acme, "ping.echo")
+	got := f.claim(f.acme, st)
+	finish := func(outcome, code string, fence int64) (stations.Finished, error) {
+		var done stations.Finished
+		err := f.asStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+			var ferr error
+			done, ferr = f.units().FinishIn(ctx, u, st, item, fence, outcome, code)
+			return ferr
+		})
+		return done, err
+	}
+	before := len(f.rec.entries)
+	if done, err := finish(stations.OutcomeSucceeded, "done", got.Fence); err != nil || done.Replayed {
+		t.Fatalf("the first finish: %+v, %v", done, err)
+	}
+	if done, err := finish(stations.OutcomeSucceeded, "done", got.Fence); err != nil || !done.Replayed {
+		t.Fatalf("a repeat of the finish: %+v, %v", done, err)
+	}
+	if _, err := finish(stations.OutcomeFailed, "done", got.Fence); !errors.Is(err, stations.ErrConflict) {
+		t.Errorf("another outcome: %v, want ErrConflict", err)
+	}
+	if _, err := finish(stations.OutcomeSucceeded, "other", got.Fence); !errors.Is(err, stations.ErrConflict) {
+		t.Errorf("another code: %v, want ErrConflict", err)
+	}
+	if _, err := finish(stations.OutcomeSucceeded, "done", got.Fence+1); !errors.Is(err, stations.ErrFence) {
+		t.Errorf("a wrong fence: %v, want ErrFence", err)
+	}
+	if _, err := finish("lost", "done", got.Fence); !errors.Is(err, stations.ErrOutcome) {
+		t.Errorf("an outcome that is not one: %v, want ErrOutcome", err)
+	}
+	if len(f.rec.entries) != before {
+		t.Fatalf("the module's finishes wrote %d entries", len(f.rec.entries)-before)
+	}
+	kernel := f.kernelEnqueue(f.acme, "test.step")
+	if kc := f.claim(f.acme, st); kc.Item != kernel {
+		t.Fatalf("claimed %v, want the kernel's %v", kc.Item, kernel)
+	}
+	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		if _, err := f.units().FinishIn(ctx, u, st, kernel, got.Fence+1, stations.OutcomeSucceeded, "done"); !errors.Is(err, stations.ErrFence) {
+			t.Errorf("a kernel kind finished through a module: %v, want ErrFence", err)
+		}
+		return nil
+	})
+}
+
+// The commit check does not refuse a module's unit that finishes an item and records nothing: the queue's table is bookkeeping, and a
+// module's own operations record their entries (each module's tests check them). This pins that design.
+func TestTheCommitCheckDoesNotRefuseAnUnrecordedFinishOfAQueueItem(t *testing.T) {
+	f := newUnitFixture(t)
+	st := f.station(f.acme)
+	item := f.enqueueIn(f.acme, "ping.echo")
+	got := f.claim(f.acme, st)
+	err := f.asStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		_, ferr := f.units().FinishIn(ctx, u, st, item, got.Fence, stations.OutcomeSucceeded, "done")
+		return ferr
+	})
+	if err != nil {
+		t.Fatalf("a finish with no entry of the module's was refused: %v", err)
+	}
+	var state stations.State
+	f.inOrg(f.acme, func(ctx context.Context, tx tenancy.Tx) error {
+		var gerr error
+		state, gerr = f.q.Get(ctx, tx, f.acme, item)
+		return gerr
+	})
+	if state.State != stations.OutcomeSucceeded {
+		t.Fatalf("the item after the finish: %+v", state)
+	}
+}
+
+// A revoked Station is refused by every form that names it: its check refuses it, and nothing changes.
+func TestARevokedStationIsRefusedByEveryFormThatNamesIt(t *testing.T) {
+	f := newUnitFixture(t)
+	st := f.station(f.acme)
+	item := f.enqueueIn(f.acme, "ping.echo")
+	got := f.claim(f.acme, st)
+	f.revoked[st] = true
+	err := f.asStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		if _, err := f.units().HeldIn(ctx, u, st, item, got.Fence); !errors.Is(err, errRevoked) {
+			t.Errorf("HeldIn of a revoked Station: %v", err)
+		}
+		if _, err := f.units().FinishIn(ctx, u, st, item, got.Fence, stations.OutcomeSucceeded, "done"); !errors.Is(err, errRevoked) {
+			t.Errorf("FinishIn of a revoked Station: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state stations.State
+	f.inOrg(f.acme, func(ctx context.Context, tx tenancy.Tx) error {
+		var gerr error
+		state, gerr = f.q.Get(ctx, tx, f.acme, item)
+		return gerr
+	})
+	if state.State != "leased" || state.Fence != got.Fence {
+		t.Fatalf("the item of a revoked Station changed: %+v", state)
+	}
 }
