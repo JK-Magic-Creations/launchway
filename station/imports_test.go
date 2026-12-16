@@ -1,0 +1,76 @@
+package station
+
+import (
+	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// module is the path of the repository's module, the prefix of every package of the repository.
+const module = "github.com/jk-magic-creations/launchway-kernel"
+
+// allowed are the packages outside the standard library that the Station program may import: the module's home packages for what
+// the rules keep out of ordinary code (goroutines, time, waiting, HTTP, invariants) and the signing package both ends use.
+var allowed = []string{
+	"github.com/google/uuid",
+	module + "/kernel/access/stationkey",
+	module + "/kernel/clock",
+	module + "/kernel/httpclient",
+	module + "/kernel/invariant",
+	module + "/kernel/spawn",
+	module + "/kernel/wait",
+}
+
+// TestEveryImportOfTheStationProgramIsAllowed reads the imports of every Go file of the Station tree and of its command, tests
+// included, and refuses one that is neither the standard library, one of the allowed packages, nor part of the Station tree.
+func TestEveryImportOfTheStationProgramIsAllowed(t *testing.T) {
+	for _, root := range []string{"."} {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == "testdata" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if filepath.Ext(path) != ".go" {
+				return nil
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			if err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			for _, spec := range file.Imports {
+				p, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					return fmt.Errorf("%s: %w", path, err)
+				}
+				if !allowedImport(p) {
+					t.Errorf("%s imports %s, which the Station program may not import", path, p)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// allowedImport says whether an import of the Station program is one it may make: a standard library path has no dot in its first
+// element, and every other path must be on the list or in the Station tree itself.
+func allowedImport(p string) bool {
+	first, _, _ := strings.Cut(p, "/")
+	if !strings.Contains(first, ".") {
+		return true
+	}
+	return slices.Contains(allowed, p) || strings.HasPrefix(p, module+"/station/") || p == module+"/station"
+}
