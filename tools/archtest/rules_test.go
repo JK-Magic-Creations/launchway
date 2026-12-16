@@ -187,7 +187,7 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 	want := map[string][]string{
 		"wall-tested":                 {"internal/testlib/wall/leaky", "kernel/jobs/operate", "kernel/records", "kernel/api", "kernel/blob", "kernel/access/stations", "kernel/projects"},
 		"jobs-operate":                {"kernel/jobs", "kernel/jobs/operate", "cmd/server", "internal/testlib/moduletest"},
-		"directory-door":              {"kernel/access", "cmd/server"},
+		"directory-door":              {"kernel/access", "cmd/server", "internal/testlib/stationsfix"},
 		"directory-org":               {"kernel/access"},
 		"tenancy-admin":               {"kernel/api", "kernel/api/internal/door", "cmd/server", "kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "kernel/orgs", "internal/testlib", "internal/testlib/wall", "internal/testlib/wall/example"},
 		"global-work":                 {"kernel/tenancy", "kernel/tenancy/admin", "kernel/jobs/operate", "kernel/api/internal/door", "kernel/orgs", "cmd/server", "internal/testlib", "internal/testlib/wall"},
