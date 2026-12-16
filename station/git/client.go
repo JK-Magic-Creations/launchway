@@ -1,0 +1,315 @@
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+var (
+	// ErrCheckout is returned for a Checkout whose history is not one of the three, or whose sparse paths are not relative.
+	ErrCheckout = errors.New("git: the checkout options are not usable")
+	// ErrURL is returned for a clone address that carries a user name or a token, or for a credential given to an address that is not
+	// http or https. A credential is a reference, given in Source.Auth, never part of the address.
+	ErrURL = errors.New("git: the clone address is not usable: it may not carry a user name or token, and a credential needs an http or https address")
+	// ErrNoRef is returned when the ref is not a branch, tag or commit of the repository.
+	ErrNoRef = errors.New("git: the ref is not a branch, tag or commit of the repository")
+	// ErrNotTip is returned for a shallow checkout of a commit that is not the tip of a branch or tag: a shallow clone fetches tips.
+	ErrNotTip = errors.New("git: a shallow checkout takes a commit that is the tip of a branch or tag: name the branch or tag instead")
+	// ErrNoFile is returned when the file is not in the repository at the ref.
+	ErrNoFile = errors.New("git: the file is not in the repository at that ref")
+	// ErrTooLarge is returned by FetchFile for a file larger than MaxFile.
+	ErrTooLarge = errors.New("git: the file is larger than 64 KiB")
+	// ErrNotEmpty is returned when the directory a checkout goes into already has files in it.
+	ErrNotEmpty = errors.New("git: the workspace directory is not empty")
+	// ErrPath is returned for a path that is not a relative path inside the repository.
+	ErrPath = errors.New("git: the path must be a relative path inside the repository")
+	// ErrNoLFS is returned when the repository keeps large files in Git LFS and git-lfs is not installed on the Station.
+	ErrNoLFS = errors.New("git: the repository keeps large files in Git LFS (filter=lfs in .gitattributes), and git-lfs is not installed on this Station: install git-lfs on the Station, or check out without LargeFiles")
+	// ErrOutputTooLarge is returned when a command writes more standard output than the client keeps.
+	ErrOutputTooLarge = errors.New("git: a command wrote more output than the client keeps")
+	// ErrPin is returned for a host pin with a space, a tab, a line break or a NUL.
+	ErrPin = errors.New("git: a host pin is not usable")
+)
+
+// MaxFile is the largest file FetchFile returns.
+const MaxFile = 64 << 10
+
+const (
+	// maxOutput is the most standard output one command may write into memory.
+	maxOutput = 16 << 20
+	// maxMessage is how much standard error an error message keeps.
+	maxMessage = 2 << 10
+	// networkTimeout bounds a command that talks to the origin, localTimeout one that reads or writes the local repository.
+	networkTimeout = 30 * time.Minute
+	localTimeout   = 5 * time.Minute
+	// pathEnv is the PATH git runs its helpers under: the system directories only, never the Station's own PATH.
+	pathEnv = "PATH=/usr/bin:/bin"
+)
+
+// Config is what a Client needs. The caller sets every field: this package reads no setting from anywhere else.
+type Config struct {
+	// Runner starts git.
+	Runner Runner
+	// Program is the absolute path of the git program.
+	Program string
+	// Scratch is a directory the Station owns. The Client makes its HOME in it, which holds nothing, and FetchFile's temporary
+	// repositories.
+	Scratch string
+	// Resolvers returns the value of a credential reference, by scheme: "file" and "inline" now, "vault" in a later build. A
+	// reference whose scheme has no resolver is refused.
+	Resolvers map[string]Resolver
+}
+
+// Client materializes repositories and reads files from them. It is safe for concurrent use.
+type Client struct {
+	cfg  Config
+	home string
+	// fileSubmodules lets a submodule use a local path. Production never sets it: a submodule's file transport is refused, as in the
+	// old product. Tests set it, because a submodule in a test is a local repository.
+	fileSubmodules bool
+}
+
+// New returns a client for the configuration.
+func New(cfg Config) (*Client, error) {
+	if cfg.Runner == nil || cfg.Program == "" || cfg.Scratch == "" {
+		return nil, errors.New("git: a client needs a runner, the git program and a scratch directory")
+	}
+	home := filepath.Join(cfg.Scratch, "home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return nil, fmt.Errorf("git: making the HOME of git: %w", err)
+	}
+	return &Client{cfg: cfg, home: home}, nil
+}
+
+// Source is the repository to read, and how to reach it.
+type Source struct {
+	// URL is the clone address. It carries no user name and no token; a credential is named in Auth.
+	URL string
+	// Ref is a commit, a branch or a tag. Empty means the remote's HEAD.
+	Ref string
+	// Auth names the credential the origin takes. The zero value is anonymous.
+	Auth Auth
+	// Pin lists the addresses the origin's host was checked at, as git's http.curloptResolve entries (HOST:PORT:ADDRESS[,ADDRESS]),
+	// so that git connects to them and does not resolve the host again.
+	Pin []string
+}
+
+// Auth is a credential for an origin. Credential is a reference, "scheme:name": the value is sent as a bearer token, or with User as
+// HTTP basic authentication. The value is sent only to the origin of the URL, and redirects are refused.
+type Auth struct {
+	Credential string
+	User       string
+}
+
+// History is how much of the repository's history a checkout fetches.
+type History int
+
+const (
+	// HistoryShallow fetches the one commit at the tip of the ref. It is the default.
+	HistoryShallow History = iota
+	// HistoryFull fetches the whole history.
+	HistoryFull
+	// HistoryPartial fetches the whole history without file contents (--filter=blob:none). If the origin refuses filters, it fetches
+	// the shallow history instead.
+	HistoryPartial
+)
+
+// Checkout is what a clone brings to the workspace. The zero value is a shallow checkout of the whole tree, with no LFS.
+type Checkout struct {
+	History History
+	// Sparse limits the checkout to these directories and the files directly in the root (cone mode). Empty means the whole tree.
+	Sparse []string
+	// Submodules initializes and checks out the submodules at the commit, recursively. Each submodule's origin is fetched as its own
+	// address says.
+	Submodules bool
+	// LargeFiles fetches the Git LFS objects when the root .gitattributes names filter=lfs. It needs git-lfs on the Station and fails
+	// with ErrNoLFS without it. Off, the large files stay as their pointers, as the old product left them.
+	LargeFiles bool
+}
+
+func (co Checkout) check() error {
+	switch co.History {
+	case HistoryShallow, HistoryFull, HistoryPartial:
+	default:
+		return fmt.Errorf("%w: history %d", ErrCheckout, co.History)
+	}
+	for _, p := range co.Sparse {
+		if !validRelPath(p) {
+			return fmt.Errorf("%w: sparse path %q", ErrPath, p)
+		}
+	}
+	return nil
+}
+
+// Clone checks out the source's ref into dir, which must be absolute and absent or empty. It returns the commit checked out. The
+// checkout is shallow unless co says otherwise.
+func (c *Client) Clone(ctx context.Context, src Source, dir string, co Checkout) (string, error) {
+	if err := co.check(); err != nil {
+		return "", err
+	}
+	if err := emptyDir(dir); err != nil {
+		return "", err
+	}
+	s, err := c.session(ctx, src)
+	if err != nil {
+		return "", err
+	}
+	t, err := s.resolve(ctx, src.Ref, co.History == HistoryShallow)
+	if err != nil {
+		return "", err
+	}
+	if err := s.clone(ctx, dir, t, co.History); err != nil {
+		return "", err
+	}
+	if len(co.Sparse) > 0 {
+		args := append([]string{"sparse-checkout", "set", "--cone", "--"}, co.Sparse...)
+		if _, err := s.git(ctx, dir, localTimeout, args...); err != nil {
+			return "", err
+		}
+	}
+	if _, err := s.git(ctx, dir, localTimeout, "checkout", "--quiet", "--detach", t.sha); err != nil {
+		return "", err
+	}
+	// A clone with no checkout initializes no submodule, so they are initialized here, at the commit checked out, recursively.
+	if co.Submodules {
+		if _, err := s.git(ctx, dir, networkTimeout, "submodule", "update", "--quiet", "--init", "--recursive"); err != nil {
+			return "", err
+		}
+	}
+	if co.LargeFiles {
+		if err := s.largeFiles(ctx, dir, t.sha); err != nil {
+			return "", err
+		}
+	}
+	return t.sha, nil
+}
+
+// clone runs the clone for the history asked. A partial clone that the origin refuses (its error names the filter) is retried as a
+// shallow clone; any other failure is the caller's.
+func (s *session) clone(ctx context.Context, dir string, t target, history History) error {
+	args := []string{"clone", "--quiet", "--no-checkout"}
+	if t.branch != "" {
+		args = append(args, "--branch", t.branch)
+	}
+	shallow := []string{"--depth=1", "--single-branch"}
+	var err error
+	switch history {
+	case HistoryFull:
+		_, err = s.git(ctx, s.c.home, networkTimeout, append(args, "--", s.url, dir)...)
+	case HistoryPartial:
+		_, err = s.git(ctx, s.c.home, networkTimeout, append(args, "--filter=blob:none", "--", s.url, dir)...)
+		var ce *CommandError
+		if errors.As(err, &ce) && strings.Contains(strings.ToLower(ce.Output), "filter") {
+			_, err = s.git(ctx, s.c.home, networkTimeout, append(append(args, shallow...), "--", s.url, dir)...)
+		}
+	default:
+		_, err = s.git(ctx, s.c.home, networkTimeout, append(append(args, shallow...), "--", s.url, dir)...)
+	}
+	return err
+}
+
+// FetchFile writes the file at name, at the source's ref, to w, and returns the commit it was read from. It fetches that commit at
+// depth one into a temporary repository of its own, which is removed when FetchFile returns. A file larger than MaxFile is refused.
+func (c *Client) FetchFile(ctx context.Context, src Source, name string, w io.Writer) (sha string, err error) {
+	if !validRelPath(name) {
+		return "", fmt.Errorf("%w: %q", ErrPath, name)
+	}
+	s, err := c.session(ctx, src)
+	if err != nil {
+		return "", err
+	}
+	t, err := s.resolve(ctx, src.Ref, true)
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(c.cfg.Scratch, "fetch-")
+	if err != nil {
+		return "", fmt.Errorf("git: making the temporary repository: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	if _, err = s.git(ctx, dir, localTimeout, "init", "--quiet"); err != nil {
+		return "", err
+	}
+	if _, err = s.git(ctx, dir, networkTimeout, "fetch", "--quiet", "--depth=1", "--no-tags", "--", s.url, t.sha); err != nil {
+		return "", err
+	}
+	if err = s.checkFileSize(ctx, dir, t.sha, name); err != nil {
+		return "", err
+	}
+	data, err := s.git(ctx, dir, localTimeout, "cat-file", "blob", t.sha+":"+name)
+	if err != nil {
+		return "", err
+	}
+	if _, err = w.Write(data); err != nil {
+		return "", err
+	}
+	return t.sha, nil
+}
+
+// checkFileSize refuses a path that is not one file of the commit, or a file larger than MaxFile. ls-tree names the entry without
+// reading it. Its path is a pattern, and a directory lists its children, so the answer must be exactly one entry, and that entry must
+// be the path asked for.
+func (s *session) checkFileSize(ctx context.Context, dir, sha, name string) error {
+	listing, err := s.git(ctx, dir, localTimeout, "ls-tree", "-l", "-z", sha, "--", name)
+	if err != nil {
+		return err
+	}
+	records := strings.Split(strings.TrimSuffix(string(listing), "\x00"), "\x00")
+	meta, entry, _ := strings.Cut(records[0], "\t")
+	fields := strings.Fields(meta)
+	if len(records) != 1 || entry != name || len(fields) != 4 || fields[1] != "blob" {
+		return fmt.Errorf("%w: %s", ErrNoFile, name)
+	}
+	var size int64
+	if _, err := fmt.Sscan(fields[3], &size); err != nil {
+		return fmt.Errorf("git: reading the size of %s: %w", name, err)
+	}
+	if size > MaxFile {
+		return ErrTooLarge
+	}
+	return nil
+}
+
+// emptyDir checks that dir is absolute and absent or empty.
+func emptyDir(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("git: the workspace directory must be an absolute path: %q", dir)
+	}
+	entries, err := os.ReadDir(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case len(entries) > 0:
+		return ErrNotEmpty
+	}
+	return nil
+}
+
+// validRelPath reports whether p is a relative path inside a repository: clean, not the root, and never leaving it.
+func validRelPath(p string) bool {
+	return p != "" && !path.IsAbs(p) && path.Clean(p) == p && p != "." && p != ".." && !strings.HasPrefix(p, "../") &&
+		!strings.ContainsAny(p, "\r\n\x00")
+}
+
+// isSHA reports whether s is a full commit id: 40 hexadecimal digits, or 64 for a SHA-256 repository.
+func isSHA(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}

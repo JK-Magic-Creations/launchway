@@ -1,0 +1,299 @@
+package git
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"time"
+)
+
+// session is one source's settings for the git commands that read it: the environment and the -c settings of every child, and the
+// masker that hides the credential's value in everything git writes.
+type session struct {
+	c      *Client
+	url    string
+	argv   []string
+	env    []string
+	masker *masker
+}
+
+// target is the commit a ref names, and the branch or tag a shallow clone must fetch to reach it ("" for the remote's HEAD).
+type target struct {
+	branch string
+	sha    string
+}
+
+// session builds the settings for a source. The credential is resolved here, and its value goes only into env, as the extraHeader of
+// the origin.
+func (c *Client) session(ctx context.Context, src Source) (*session, error) {
+	u, err := url.Parse(src.URL)
+	if err != nil || u.User != nil || hasSecretQuery(u) {
+		return nil, ErrURL
+	}
+	s := &session{c: c, url: src.URL, argv: c.argv()}
+	// Anonymously, the protocols are the -c settings of argv. With a credential, only http and https are allowed in the environment,
+	// which is the old product's outside clone. The environment list also overrides protocol.file.allow, so it is not used for the
+	// anonymous case: a submodule over the file transport would be allowed by it.
+	var allow string
+	var cfg []string
+	var secrets []string
+	if src.Auth.Credential != "" {
+		if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return nil, ErrURL
+		}
+		value, err := c.resolve(ctx, src.Auth.Credential)
+		if err != nil {
+			return nil, err
+		}
+		header := "Authorization: Bearer " + value
+		secrets = append(secrets, value)
+		if src.Auth.User != "" {
+			basic := base64.StdEncoding.EncodeToString([]byte(src.Auth.User + ":" + value))
+			header = "Authorization: Basic " + basic
+			secrets = append(secrets, basic)
+		}
+		allow = "http:https"
+		// A redirect could carry the header to another host, so git follows none.
+		cfg = append(cfg, "http.followRedirects", "false", "http."+u.Scheme+"://"+u.Host+"/.extraHeader", header)
+	}
+	for _, p := range src.Pin {
+		if p == "" || strings.ContainsAny(p, " \t\r\n\x00") {
+			return nil, ErrPin
+		}
+		cfg = append(cfg, "http.curloptResolve", p)
+	}
+	s.masker = newMasker(secrets...)
+	s.env = c.env(allow, cfg)
+	return s, nil
+}
+
+// resolve returns the value of a credential reference, "scheme:name". The value must be one line of text.
+func (c *Client) resolve(ctx context.Context, ref string) (string, error) {
+	scheme, name, ok := strings.Cut(ref, ":")
+	if !ok || name == "" {
+		return "", fmt.Errorf("%w: %q is not a scheme:name reference", ErrNoCredential, ref)
+	}
+	r, ok := c.cfg.Resolvers[scheme]
+	if !ok {
+		return "", fmt.Errorf("%w: %q", ErrUnknownStore, scheme)
+	}
+	v, err := r.Resolve(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	if v == "" || strings.ContainsAny(v, "\r\n\x00") {
+		return "", fmt.Errorf("%w: %q", ErrNoCredential, ref)
+	}
+	return v, nil
+}
+
+// argv is the -c settings every git command takes before its subcommand. They carry no credential. Each one turns off a setting that
+// can run a program or change what the workspace gets: a hook, the fsmonitor, a credential helper, an ssh command, a repository's
+// own protocol choices. A submodule's file transport is refused unless the client was made for tests.
+func (c *Client) argv() []string {
+	args := []string{
+		"-c", "core.hooksPath=" + os.DevNull,
+		"-c", "core.fsmonitor=false",
+		"-c", "core.askPass=",
+		"-c", "credential.helper=",
+		"-c", "core.protectNTFS=true",
+		"-c", "core.protectHFS=true",
+		// Only https and http are allowed by default; a local path is allowed only when the user runs git (the file transport of a
+		// submodule is refused), and the other transports are refused.
+		"-c", "protocol.allow=never",
+		"-c", "protocol.https.allow=always",
+		"-c", "protocol.http.allow=always",
+		"-c", "protocol.file.allow=user",
+		"-c", "protocol.ext.allow=never",
+		"-c", "gc.auto=0",
+		"-c", "maintenance.auto=false",
+		"-c", "advice.detachedHead=false",
+		"-c", "transfer.fsckObjects=true",
+		"-c", "submodule.recurse=false",
+	}
+	if c.fileSubmodules {
+		args = append(args, "-c", "protocol.file.allow=always")
+	}
+	return args
+}
+
+// env is the whole environment of a git child: nothing is inherited. The config entries (key and value pairs, passed by
+// GIT_CONFIG_COUNT) and, with a credential, the allowed protocols are the only settings that vary per source.
+func (c *Client) env(allow string, cfg []string) []string {
+	env := []string{
+		pathEnv,
+		"HOME=" + c.home,
+		"XDG_CONFIG_HOME=" + c.home + "/.config",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_ASKPASS=/bin/false",
+		"SSH_ASKPASS_REQUIRE=never",
+		"GIT_PAGER=cat",
+		"LC_ALL=C",
+		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_NO_REPLACE_OBJECTS=1",
+		fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(cfg)/2),
+	}
+	if allow != "" {
+		env = append(env, "GIT_ALLOW_PROTOCOL="+allow)
+	}
+	for i := 0; i < len(cfg); i += 2 {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i/2, cfg[i]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i/2, cfg[i+1]))
+	}
+	return env
+}
+
+// git runs git with the arguments in dir. Its standard output is captured, masked, and returned; its standard error is masked and kept
+// for an error message. Every error it returns is masked and redacted.
+func (s *session) git(ctx context.Context, dir string, timeout time.Duration, args ...string) ([]byte, error) {
+	out := &capture{limit: maxOutput, fail: true}
+	errOut := &capture{limit: maxMessage}
+	stdout := s.masker.writer(out)
+	stderr := s.masker.writer(errOut)
+	err := s.c.cfg.Runner.Run(ctx, Command{
+		Program: s.c.cfg.Program,
+		Args:    append(slices.Clone(s.argv), args...),
+		Env:     s.env,
+		Dir:     dir,
+		Stdout:  stdout,
+		Stderr:  stderr,
+		Timeout: timeout,
+	})
+	err = errors.Join(err, stdout.Flush(), stderr.Flush())
+	if err != nil {
+		return nil, s.failure(ctx, args[0], err, errOut.buf.Bytes())
+	}
+	return out.buf.Bytes(), nil
+}
+
+// CommandError is a git command that failed. Output is what git wrote to its standard error, with the credential's value masked and
+// every URL redacted; it is empty when git wrote nothing. Cause is the runner's own error, which Unwrap returns.
+type CommandError struct {
+	Op     string
+	Output string
+	Cause  error
+}
+
+// Error is the message of the failure: the command and what git said.
+func (e *CommandError) Error() string {
+	if e.Output == "" {
+		return "git " + e.Op + " failed"
+	}
+	return "git " + e.Op + ": " + e.Output
+}
+
+// Unwrap returns the runner's error.
+func (e *CommandError) Unwrap() error { return e.Cause }
+
+// failure is the error of a git command that failed. A cancelled context is reported as the context's error.
+func (s *session) failure(ctx context.Context, op string, err error, stderr []byte) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("git %s: %w", op, ctxErr)
+	}
+	return &CommandError{Op: op, Output: s.clean(strings.TrimSpace(string(stderr))), Cause: err}
+}
+
+// clean hides the credential's value and any credential in a URL.
+func (s *session) clean(text string) string {
+	return redactURLs(s.masker.mask(text))
+}
+
+// listRefs returns the refs the origin advertises, in the order it lists them.
+func (s *session) listRefs(ctx context.Context) ([]ref, error) {
+	out, err := s.git(ctx, s.c.home, networkTimeout, "ls-remote", "--", s.url)
+	if err != nil {
+		return nil, err
+	}
+	var refs []ref
+	for _, line := range strings.Split(string(bytes.TrimSpace(out)), "\n") {
+		sha, name, ok := strings.Cut(line, "\t")
+		if ok {
+			refs = append(refs, ref{name: name, sha: sha})
+		}
+	}
+	return refs, nil
+}
+
+// ref is one ref the origin advertises. A peeled tag is listed as "refs/tags/NAME^{}" with the commit it names.
+type ref struct {
+	name string
+	sha  string
+}
+
+// resolve finds the commit a ref names. An empty ref is the origin's HEAD. A commit id is taken as it is, unless tip is set: a shallow
+// checkout must name a branch or tag tip, because only tips can be fetched at depth one.
+func (s *session) resolve(ctx context.Context, want string, tip bool) (target, error) {
+	if isSHA(want) && !tip {
+		return target{sha: want}, nil
+	}
+	refs, err := s.listRefs(ctx)
+	if err != nil {
+		return target{}, err
+	}
+	if want == "" {
+		for _, r := range refs {
+			if r.name == "HEAD" {
+				return target{sha: r.sha}, nil
+			}
+		}
+		return target{}, ErrNoRef
+	}
+	if isSHA(want) {
+		for _, r := range refs {
+			branch, ok := strings.CutPrefix(strings.TrimSuffix(r.name, "^{}"), "refs/heads/")
+			if !ok {
+				branch, ok = strings.CutPrefix(strings.TrimSuffix(r.name, "^{}"), "refs/tags/")
+			}
+			if ok && r.sha == want {
+				return target{branch: branch, sha: want}, nil
+			}
+		}
+		return target{}, fmt.Errorf("%w: %s", ErrNotTip, want)
+	}
+	for _, name := range []string{"refs/heads/" + want, "refs/tags/" + want + "^{}", "refs/tags/" + want} {
+		for _, r := range refs {
+			if r.name == name {
+				return target{branch: want, sha: r.sha}, nil
+			}
+		}
+	}
+	return target{}, fmt.Errorf("%w: %q", ErrNoRef, want)
+}
+
+// largeFiles fetches the Git LFS objects of a checkout whose root .gitattributes names filter=lfs. Only the root file is read.
+func (s *session) largeFiles(ctx context.Context, dir, sha string) error {
+	listing, err := s.git(ctx, dir, localTimeout, "ls-tree", "-z", sha, "--", ".gitattributes")
+	if err != nil || len(listing) == 0 {
+		return err
+	}
+	attrs, aerr := s.git(ctx, dir, localTimeout, "cat-file", "blob", sha+":.gitattributes")
+	if aerr != nil || !usesLFS(attrs) {
+		return aerr
+	}
+	if _, err := s.git(ctx, dir, localTimeout, "lfs", "version"); err != nil {
+		return ErrNoLFS
+	}
+	// The clone has no LFS filter (the checkout left the pointers), so the filter is set in the workspace's own configuration first.
+	if _, err := s.git(ctx, dir, localTimeout, "lfs", "install", "--local", "--skip-repo"); err != nil {
+		return err
+	}
+	_, pullErr := s.git(ctx, dir, networkTimeout, "lfs", "pull")
+	return pullErr
+}
+
+// usesLFS reports whether an attributes file names the LFS filter for any path.
+func usesLFS(attrs []byte) bool {
+	for _, line := range strings.Split(string(attrs), "\n") {
+		if slices.Contains(strings.Fields(line), "filter=lfs") {
+			return true
+		}
+	}
+	return false
+}
