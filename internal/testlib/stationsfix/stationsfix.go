@@ -25,7 +25,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
@@ -56,7 +55,7 @@ func (noRecord) Record(context.Context, tenancy.Tx, tenancy.Scope, entry.Entry) 
 
 // New makes the identity part and the queue over the cell, for the Organization of scope. keys is the key service the Organization
 // was provisioned with; kinds are the kinds of item the module declares (the queue's ModuleKinds).
-func New(t testing.TB, cell *admin.Cell, keys *crypt.Service, scope tenancy.Scope, kinds map[string]string) *Fixture {
+func New(t testing.TB, cell *wall.Cell, keys *crypt.Service, scope tenancy.Scope, kinds map[string]string) *Fixture {
 	t.Helper()
 	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	q, err := stations.New(stations.Config{Clock: clk, Recorder: noRecord{}, ModuleKinds: kinds})
