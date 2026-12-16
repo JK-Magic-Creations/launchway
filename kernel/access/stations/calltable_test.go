@@ -14,13 +14,14 @@ import (
 // itemCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb.
 func itemCalls() call.Table[itemdb.Queries] {
 	return call.Table[itemdb.Queries]{
-		Names: []string{"CancelItem", "ClaimItems", "EnqueueItem", "FinishItem", "GetItem", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
+		Names: []string{"CancelItem", "ClaimItems", "EnqueueItem", "FinishItem", "GetItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
 		Calls: []call.Call[itemdb.Queries]{
 			{Name: "CancelItem", Run: runCancelItem},
 			{Name: "ClaimItems", Run: runClaimItems},
 			{Name: "EnqueueItem", Run: runEnqueueItem},
 			{Name: "FinishItem", Run: runFinishItem},
 			{Name: "GetItem", Run: runGetItem},
+			{Name: "NotifyLost", Run: runNotifyLost},
 			{Name: "ReleaseItem", Run: runReleaseItem},
 			{Name: "ReleaseStationItems", Run: runReleaseStationItems},
 			{Name: "RenewLease", Run: runRenewLease},
@@ -80,6 +81,17 @@ func runGetItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune cal
 	r0, err := qr.GetItem(ctx, a1)
 	out.Err = err
 	collectitemdbGetItemRow(&out.Returned, r0)
+	return out
+}
+
+func runNotifyLost(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbNotifyLostParams(v)
+	call.Tune(tune, "NotifyLost", &a1)
+	collectitemdbNotifyLostParams(&out.Given, a1)
+	r0, err := qr.NotifyLost(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectitemdbNotifyLostRow)
 	return out
 }
 
@@ -208,6 +220,26 @@ func collectitemdbFinishItemParams(dst *[]string, v itemdb.FinishItemParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.IDPtr(dst, v.StationID)
+}
+
+func makeitemdbNotifyLostParams(v call.Values) itemdb.NotifyLostParams {
+	var out itemdb.NotifyLostParams
+	out.OrgID = v.OrgID()
+	out.Topics = v.Texts()
+	out.Batch = int32(100)
+	out.Now = wallStart
+	return out
+}
+
+func collectitemdbNotifyLostParams(dst *[]string, v itemdb.NotifyLostParams) {
+	call.ID(dst, v.OrgID)
+	call.Texts(dst, v.Topics)
+}
+
+func collectitemdbNotifyLostRow(dst *[]string, v itemdb.NotifyLostRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Topic)
+	call.ID(dst, v.Subject)
 }
 
 func makeitemdbGetItemParams(v call.Values) itemdb.GetItemParams {

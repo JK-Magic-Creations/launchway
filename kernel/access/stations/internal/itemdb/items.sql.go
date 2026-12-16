@@ -238,6 +238,70 @@ func (q *Queries) GetItem(ctx context.Context, arg GetItemParams) (GetItemRow, e
 	return i, err
 }
 
+const notifyLost = `-- name: NotifyLost :many
+WITH n AS MATERIALIZED (
+    SELECT q.org_id, q.id FROM kernel.station_items q
+    WHERE q.org_id = $2 AND q.state = 'failed' AND q.outcome = 'lost' AND q.lost_notified_at IS NULL AND q.topic = ANY($3::text[])
+    ORDER BY q.finished_at
+    LIMIT $4
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE kernel.station_items i SET lost_notified_at = $1::timestamptz
+FROM n
+WHERE i.org_id = n.org_id AND i.id = n.id
+RETURNING i.id, i.topic, i.subject, i.attempts, i.fence
+`
+
+type NotifyLostParams struct {
+	Now    time.Time
+	OrgID  uuid.UUID
+	Topics []string
+	Batch  int32
+}
+
+type NotifyLostRow struct {
+	ID       uuid.UUID
+	Topic    string
+	Subject  uuid.UUID
+	Attempts int32
+	Fence    int64
+}
+
+// Hands on at most batch items of the Organization that a claim failed as lost, of the topics given, that no job has been queued for: in
+// one statement, each gets its lost_notified_at now, and the rows are returned for the job each one is queued for. The rows are taken
+// FOR UPDATE SKIP LOCKED, so two runs never hand the same item on; a unit that rolls back hands on none.
+// The rows are chosen in a materialized step, for the reason the claim gives.
+func (q *Queries) NotifyLost(ctx context.Context, arg NotifyLostParams) ([]NotifyLostRow, error) {
+	rows, err := q.db.Query(ctx, notifyLost,
+		arg.Now,
+		arg.OrgID,
+		arg.Topics,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NotifyLostRow{}
+	for rows.Next() {
+		var i NotifyLostRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Topic,
+			&i.Subject,
+			&i.Attempts,
+			&i.Fence,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const releaseItem = `-- name: ReleaseItem :execrows
 UPDATE kernel.station_items SET state = 'queued', station_id = NULL, lease_expires_at = NULL, due_at = $1::timestamptz,
     attempts = attempts - 1

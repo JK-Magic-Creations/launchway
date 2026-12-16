@@ -83,3 +83,20 @@ ON CONFLICT (org_id, id) DO UPDATE SET seen_at = excluded.seen_at WHERE kernel.s
 UPDATE kernel.station_items SET state = 'failed', outcome = 'failed', result_code = @result_code, finished_at = @now::timestamptz,
     lease_expires_at = NULL, station_id = NULL, fence = fence + 1
 WHERE org_id = @org_id AND id = @id AND state IN ('queued', 'leased');
+
+-- name: NotifyLost :many
+-- Hands on at most batch items of the Organization that a claim failed as lost, of the topics given, that no job has been queued for: in
+-- one statement, each gets its lost_notified_at now, and the rows are returned for the job each one is queued for. The rows are taken
+-- FOR UPDATE SKIP LOCKED, so two runs never hand the same item on; a unit that rolls back hands on none.
+-- The rows are chosen in a materialized step, for the reason the claim gives.
+WITH n AS MATERIALIZED (
+    SELECT q.org_id, q.id FROM kernel.station_items q
+    WHERE q.org_id = @org_id AND q.state = 'failed' AND q.outcome = 'lost' AND q.lost_notified_at IS NULL AND q.topic = ANY(@topics::text[])
+    ORDER BY q.finished_at
+    LIMIT @batch
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE kernel.station_items i SET lost_notified_at = @now::timestamptz
+FROM n
+WHERE i.org_id = n.org_id AND i.id = n.id
+RETURNING i.id, i.topic, i.subject, i.attempts, i.fence;

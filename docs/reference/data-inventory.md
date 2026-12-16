@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-75 tables and 707 columns.
+75 tables and 708 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 10 |
 | personal | 13 |
 | customer-content | 9 |
-| operational | 673 |
+| operational | 674 |
 | public | 2 |
 
 ## Tables
@@ -779,6 +779,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_items` | `result_code` | operational | clear | - | - | a machine code the Station reports, never text it read |
 | `kernel.station_items` | `created_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `finished_at` | operational | clear | - | - | - |
+| `kernel.station_items` | `lost_notified_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `pool_id` | operational | clear | - | - | - |

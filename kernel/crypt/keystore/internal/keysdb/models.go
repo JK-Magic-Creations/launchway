@@ -3331,6 +3331,8 @@ type KernelStationItem struct {
 	CreatedAt time.Time
 	// class=operational
 	FinishedAt *time.Time
+	// class=operational
+	LostNotifiedAt *time.Time
 }
 
 // class=secret; about=the one-time codes a Station joins a pool with
