@@ -136,3 +136,64 @@ func TestALoadOfAnEmptyDirectoryIsNotJoined(t *testing.T) {
 		t.Fatalf("an empty state directory: %v, want ErrNotJoined", err)
 	}
 }
+
+func TestOpenRefusesAPathThatIsNotADirectoryOrCannotBeMade(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(file); err == nil {
+		t.Error("a file was opened as a state directory")
+	}
+	if _, err := Open(filepath.Join(file, "under")); err == nil {
+		t.Error("a directory was made under a file")
+	}
+	if _, err := Open(""); err == nil {
+		t.Error("an empty path was opened")
+	}
+}
+
+func TestLoadRefusesAKeyOfTheWrongLengthAndAnIdentityThatIsNotJSON(t *testing.T) {
+	d, path := openDir(t)
+	if err := d.Save(identity(), newKey(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, keyFile), []byte("short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.Load(); err == nil {
+		t.Error("a key of the wrong length was loaded")
+	}
+	if err := os.WriteFile(filepath.Join(path, identityFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.Load(); err == nil {
+		t.Error("an identity that is not JSON was loaded")
+	}
+}
+
+func TestLoadOfAnIdentityWithoutAKeyIsNotJoined(t *testing.T) {
+	d, path := openDir(t)
+	if err := d.Save(identity(), newKey(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(path, keyFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.Load(); !errors.Is(err, ErrNotJoined) {
+		t.Fatalf("an identity without its key: %v, want ErrNotJoined", err)
+	}
+}
+
+func TestSaveRefusesANonKeyAndAWriteToAVanishedDirectory(t *testing.T) {
+	d, path := openDir(t)
+	if err := d.Save(identity(), ed25519.PrivateKey("short")); err == nil {
+		t.Error("a key that is not Ed25519 was saved")
+	}
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Save(identity(), newKey(t)); err == nil {
+		t.Error("a write into a directory that is gone reported no error")
+	}
+}
