@@ -25,7 +25,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
 
-// alpine is the image of the runtime tests. Its digest is taken from the runtime by Prepare, so no test names a digest it did not see.
+// alpine is the image of the runtime tests. Its digest is taken from the runtime by Pull, so no test names a digest it did not see.
 const alpine = "docker.io/library/alpine:latest"
 
 // runtimeSocket returns the runtime and the socket of the first one that answers: podman's rootless socket, then Docker's.
