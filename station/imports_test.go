@@ -16,13 +16,16 @@ import (
 const module = "github.com/jk-magic-creations/launchway-kernel"
 
 // allowed are the packages outside the standard library that the Station program may import: the module's home packages for what
-// the rules keep out of ordinary code (goroutines, time, waiting, HTTP, invariants) and the signing package both ends use.
+// the rules keep out of ordinary code (goroutines, time, waiting, HTTP, invariants, starting a process) and the signing package both
+// ends use. kernel/proc is the home for starting a process, as the others are homes for goroutines, time, waiting and HTTP; the
+// process-stream ban still lets only a command's main call its Stream, so the Station's streamed runner is made in cmd/station.
 var allowed = []string{
 	"github.com/google/uuid",
 	module + "/kernel/access/stationkey",
 	module + "/kernel/clock",
 	module + "/kernel/httpclient",
 	module + "/kernel/invariant",
+	module + "/kernel/proc",
 	module + "/kernel/spawn",
 	module + "/kernel/wait",
 }
