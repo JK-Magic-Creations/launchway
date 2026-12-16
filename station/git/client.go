@@ -169,15 +169,7 @@ func (c *Client) Clone(ctx context.Context, src Source, dir string, co Checkout)
 	if err != nil {
 		return "", err
 	}
-	if isSHA(src.Ref) && co.History != HistoryFull {
-		err = s.cloneCommit(ctx, dir, t.sha, co)
-	} else {
-		err = s.clone(ctx, dir, t, co.History)
-		if err == nil {
-			err = s.commitExists(ctx, dir, t.sha)
-		}
-	}
-	if err != nil {
+	if err := s.materialize(ctx, dir, src.Ref, t, co); err != nil {
 		return "", err
 	}
 	if len(co.Sparse) > 0 {
@@ -201,6 +193,17 @@ func (c *Client) Clone(ctx context.Context, src Source, dir string, co Checkout)
 		}
 	}
 	return t.sha, nil
+}
+
+// materialize gets the commit into dir: a commit id is fetched alone where the history allows it, and anything else is cloned.
+func (s *session) materialize(ctx context.Context, dir, want string, t target, co Checkout) error {
+	if isSHA(want) && co.History != HistoryFull {
+		return s.cloneCommit(ctx, dir, t.sha, co)
+	}
+	if err := s.clone(ctx, dir, t, co.History); err != nil {
+		return err
+	}
+	return s.commitExists(ctx, dir, t.sha)
 }
 
 // clone runs the clone for the history asked. A partial clone that the origin refuses (its error names the filter) is retried as a

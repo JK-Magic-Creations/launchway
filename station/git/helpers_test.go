@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,13 +13,18 @@ import (
 )
 
 // execRunner is the test runner: it runs git with os/exec. Only test files start a process in this package; the Station's streamed
-// runner is made in cmd/station, and product code here never imports os/exec.
+// runner is made in cmd/station, and product code here never imports os/exec. The tests run git only, so the program is named as a
+// constant and the arguments are set on the command, which keeps every process start in a test to a fixed program.
 type execRunner struct{}
 
 func (execRunner) Run(ctx context.Context, c Command) error {
+	if c.Program != "git" {
+		return fmt.Errorf("the test runner runs git, not %q", c.Program)
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.Program, c.Args...)
+	cmd := exec.CommandContext(ctx, "git")
+	cmd.Args = append([]string{"git"}, c.Args...)
 	cmd.Env = c.Env
 	cmd.Dir = c.Dir
 	cmd.Stdout = c.Stdout
