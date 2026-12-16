@@ -37,11 +37,12 @@ type Viewer interface {
 }
 
 // Direction is the way a read follows edges: Out from their start to their end, In from their end to their start.
-// Direction is which way a read follows edges: Out from the node, In to it.
 type Direction int
 
 const (
+	// Out follows an edge from its start to its end.
 	Out Direction = iota
+	// In follows an edge from its end to its start.
 	In
 )
 
@@ -101,14 +102,17 @@ type Budget struct {
 }
 
 // Cut says why a walk stopped before it saw everything. CutNone means it saw every node it could reach.
-// Cut says why a walk stopped short of its whole reach; CutNone means it reached all of it.
 type Cut string
 
 const (
-	CutNone  Cut = ""
+	// CutNone means the walk saw every node it could reach.
+	CutNone Cut = ""
+	// CutDepth means the walk stopped at its depth limit.
 	CutDepth Cut = "depth"
-	CutRows  Cut = "rows"
-	CutTime  Cut = "time"
+	// CutRows means the walk stopped at its row limit.
+	CutRows Cut = "rows"
+	// CutTime means the walk stopped at its time limit.
+	CutTime Cut = "time"
 )
 
 // WalkQuery asks for the nodes reached from a node by edges of the kinds given, in one direction, now or at a time.
