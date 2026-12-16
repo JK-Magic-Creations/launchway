@@ -82,13 +82,7 @@ func refusedManifests() map[string][]module.Module {
 		"a kind of job twice": {with("notes", func(m *module.Manifest) {
 			m.Jobs = []module.JobKind{{Kind: "notes.a", Explain: "x"}, {Kind: "notes.a", Explain: "x"}}
 		})},
-		"a kind of job unexplained":         {with("notes", func(m *module.Manifest) { m.Jobs = []module.JobKind{{Kind: "notes.a"}} })},
-		"another's kind of station item":    {with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "billing.run", Explain: "x"}} })},
-		"a kind of station item not a code": {with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "notes.Run", Explain: "x"}} })},
-		"a kind of station item twice": {with("notes", func(m *module.Manifest) {
-			m.Items = []module.ItemKind{{Kind: "notes.run", Explain: "x"}, {Kind: "notes.run", Explain: "x"}}
-		})},
-		"a kind of station item unexplained": {with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "notes.run"}} })},
+		"a kind of job unexplained": {with("notes", func(m *module.Manifest) { m.Jobs = []module.JobKind{{Kind: "notes.a"}} })},
 		"another's kind of object": {with("notes", func(m *module.Manifest) {
 			m.Blobs = []blob.KindDecl{{Kind: "billing-pdf", Class: blob.ClassPublic}}
 			m.Participant = noErase{}
@@ -317,6 +311,23 @@ func TestAModuleWithResourcesIsGivenTheRegister(t *testing.T) {
 	}
 	if got != d.Projects {
 		t.Error("the module was not given the register")
+	}
+}
+
+// The kinds of station item a module declares are its own, well formed, declared once and explained: the queue takes them as they are.
+func TestLoadRefusesAStationItemItCannotHold(t *testing.T) {
+	cases := map[string][]module.Module{
+		"another's kind of station item":    {with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "billing.run", Explain: "x"}} })},
+		"a kind of station item not a code": {with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "notes.Run", Explain: "x"}} })},
+		"a kind of station item twice": {with("notes", func(m *module.Manifest) {
+			m.Items = []module.ItemKind{{Kind: "notes.run", Explain: "x"}, {Kind: "notes.run", Explain: "x"}}
+		})},
+		"a kind of station item unexplained": {with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "notes.run"}} })},
+	}
+	for name, mods := range cases {
+		if _, err := module.Load(mods...); !errors.Is(err, module.ErrManifest) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

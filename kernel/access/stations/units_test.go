@@ -24,7 +24,7 @@ var testKinds = map[string]string{"ping.echo": "ping", "other.note": "other"}
 var errRevoked = errors.New("test: the Station is refused")
 
 // EndCall is the recorder's call entry, which these tests do not use.
-func (r *recorder) EndCall(context.Context, tenancy.Tx, tenancy.Scope) error { return nil }
+func (*recorder) EndCall(context.Context, tenancy.Tx, tenancy.Scope) error { return nil }
 
 // unitFixture is two Organizations (acme and globex) on one cell, and the queue of one server with the module kinds of testKinds. The
 // module of the units is ping. A Station is refused by the test's check once it is revoked.
@@ -77,17 +77,17 @@ func (f *unitFixture) hold(_ context.Context, _ tenancy.Tx, _ tenancy.Scope, sta
 func (f *unitFixture) units() *stations.Units { return f.q.Units(f.hold) }
 
 // in runs fn as a unit of the module for the Organization of scope, acting as a person.
-func (f *unitFixture) in(scope tenancy.Scope, station uuid.UUID, fn func(ctx context.Context, u *work.Unit) error) error {
+func (f *unitFixture) in(scope tenancy.Scope, fn func(ctx context.Context, u *work.Unit) error) error {
 	// A Station's actor is set only by the API part, so these tests act as a person: the forms that name a Station refuse them, and
 	// the Station's own paths are tested through the server (cmd/server).
 	ctx := actortest.User(f.t.Context(), uuid.New(), uuid.New())
 	return f.checker.Do(ctx, scope, false, fn)
 }
 
-// must runs in for the Station and fails the test on an error.
-func (f *unitFixture) must(scope tenancy.Scope, station uuid.UUID, fn func(ctx context.Context, u *work.Unit) error) {
+// must runs fn in a unit as a person and fails the test on an error.
+func (f *unitFixture) must(scope tenancy.Scope, fn func(ctx context.Context, u *work.Unit) error) {
 	f.t.Helper()
-	if err := f.in(scope, station, fn); err != nil {
+	if err := f.in(scope, fn); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -108,7 +108,7 @@ func (f *unitFixture) station(scope tenancy.Scope) uuid.UUID {
 func (f *unitFixture) enqueueIn(scope tenancy.Scope, kind string) uuid.UUID {
 	f.t.Helper()
 	var id uuid.UUID
-	f.must(scope, uuid.Nil, func(ctx context.Context, u *work.Unit) error {
+	f.must(scope, func(ctx context.Context, u *work.Unit) error {
 		var err error
 		id, err = f.units().EnqueueIn(ctx, u, stations.Item{Pool: f.pool, Kind: kind, Subject: uuid.New()})
 		return err
@@ -147,7 +147,7 @@ func (f *unitFixture) claim(scope tenancy.Scope, station uuid.UUID) stations.Cla
 func TestEnqueueInQueuesOnlyTheModulesKinds(t *testing.T) {
 	f := newUnitFixture(t)
 	before := len(f.rec.entries)
-	f.must(f.acme, uuid.Nil, func(ctx context.Context, u *work.Unit) error {
+	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
 		for _, kind := range []string{"other.note", "test.step"} {
 			if _, err := f.units().EnqueueIn(ctx, u, stations.Item{Pool: f.pool, Kind: kind, Subject: uuid.New()}); !errors.Is(err, stations.ErrNotYourKind) {
 				t.Errorf("a unit of ping queued %s: %v", kind, err)
@@ -177,7 +177,7 @@ func TestTheFormsThatNameAStationRefuseAUnitThatIsNotItsStation(t *testing.T) {
 	st := f.station(f.acme)
 	item := f.enqueueIn(f.acme, "ping.echo")
 	got := f.claim(f.acme, st)
-	f.must(f.acme, uuid.Nil, func(ctx context.Context, u *work.Unit) error {
+	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
 		if _, err := f.units().HeldIn(ctx, u, st, item, got.Fence); !errors.Is(err, stations.ErrFence) {
 			t.Errorf("HeldIn in a person's unit: %v, want ErrFence", err)
 		}
@@ -203,7 +203,7 @@ func TestCancelInEndsAnItemAndRefusesItsHolder(t *testing.T) {
 	queued := f.enqueueIn(f.acme, "ping.echo")
 	cancel := func(item uuid.UUID) (bool, error) {
 		var changed bool
-		err := f.in(f.acme, uuid.Nil, func(ctx context.Context, u *work.Unit) error {
+		err := f.in(f.acme, func(ctx context.Context, u *work.Unit) error {
 			var cerr error
 			changed, cerr = f.units().CancelIn(ctx, u, item)
 			return cerr
@@ -214,7 +214,7 @@ func TestCancelInEndsAnItemAndRefusesItsHolder(t *testing.T) {
 		t.Fatalf("cancel of a queued item: %v, %v", changed, err)
 	}
 	var st1 stations.State
-	f.must(f.acme, uuid.Nil, func(ctx context.Context, u *work.Unit) error {
+	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
 		var err error
 		st1, err = f.units().StateIn(ctx, u, queued)
 		return err
@@ -242,7 +242,7 @@ func TestCancelInEndsAnItemAndRefusesItsHolder(t *testing.T) {
 	})
 
 	kernel := f.kernelEnqueue(f.acme, "test.step")
-	f.must(f.acme, uuid.Nil, func(ctx context.Context, u *work.Unit) error {
+	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
 		if _, err := f.units().CancelIn(ctx, u, kernel); !errors.Is(err, stations.ErrNotFound) {
 			t.Errorf("cancel of a kernel kind: %v, want ErrNotFound", err)
 		}
