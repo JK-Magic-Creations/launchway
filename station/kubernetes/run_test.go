@@ -1,0 +1,300 @@
+package kubernetes
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+)
+
+// syncBuf is a buffer two goroutines may write and read.
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func TestAStepsWorkspaceGoesInAndTheWorkspaceItLeftComesBack(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	s := stepOf(t, "echo hi > /workspace/out.txt", "rm /workspace/gone.txt")
+	if err := os.MkdirAll(filepath.Join(s.Workspace, "src", "deep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.Workspace, "src", "deep", "main.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.Workspace, "gone.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host.script = func(context.Context, io.Writer, io.Writer) (int, error) {
+		// The step's own work: it writes a file into the pod's workspace and removes one. The fake runs it on the directory the helper fills.
+		if err := os.WriteFile(filepath.Join(host.mapped("/workspace"), "out.txt"), []byte("hi\n"), 0o600); err != nil {
+			return 1, err
+		}
+		return 0, os.Remove(filepath.Join(host.mapped("/workspace"), "gone.txt"))
+	}
+	out, err := e.Run(context.Background(), io.Discard, io.Discard, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Exit != 0 || out.TimedOut || out.OOM {
+		t.Fatalf("outcome %+v: want a clean exit", out)
+	}
+	if got, err := os.ReadFile(filepath.Join(s.Workspace, "out.txt")); err != nil || string(got) != "hi\n" {
+		t.Errorf("the file the step wrote is %q (%v): want it copied back", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(s.Workspace, "src", "deep", "main.go")); err != nil || string(got) != "package main\n" {
+		t.Errorf("the source did not come back: %q (%v)", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(s.Workspace, "gone.txt")); !os.IsNotExist(err) {
+		t.Errorf("a file the step removed is still on the Station: %v", err)
+	}
+}
+
+func TestTheEnvironmentAndScriptAreFilesInThePodNotInTheSpec(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	s := stepOf(t, "echo $GREETING", "echo done")
+	if _, err := e.Run(context.Background(), io.Discard, io.Discard, s); err != nil {
+		t.Fatal(err)
+	}
+	env, err := os.ReadFile(filepath.Join(host.root, "lw", "step", "env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "export GREETING='hello there'\nexport QUOTE='it'\\''s'\n"; string(env) != want {
+		t.Errorf("env file %q: want %q", env, want)
+	}
+	script, err := os.ReadFile(filepath.Join(host.root, "lw", "step", "script"))
+	if err != nil || string(script) != "echo $GREETING\necho done\n" {
+		t.Errorf("script %q (%v): want the commands, one a line", script, err)
+	}
+	for _, c := range host.commands() {
+		if strings.Contains(strings.Join(c, " "), "hello there") {
+			t.Errorf("a step's value reached a command line: %v", c)
+		}
+	}
+}
+
+func TestTheStepsOutputComesFromTheExecStream(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	host.script = func(_ context.Context, stdout, stderr io.Writer) (int, error) {
+		if _, err := io.WriteString(stdout, "to stdout\n"); err != nil {
+			return 1, err
+		}
+		_, err := io.WriteString(stderr, "to stderr\n")
+		return 0, err
+	}
+	var stdout, stderr syncBuf
+	if _, err := e.Run(context.Background(), &stdout, &stderr, stepOf(t, "true")); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != "to stdout\n" || stderr.String() != "to stderr\n" {
+		t.Errorf("stdout %q, stderr %q: want each stream where it was written", stdout.String(), stderr.String())
+	}
+}
+
+func TestTheExitStatusIsTheOutcome(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	host.script = func(context.Context, io.Writer, io.Writer) (int, error) { return 3, nil }
+	out, err := e.Run(context.Background(), io.Discard, io.Discard, stepOf(t, "exit 3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Exit != 3 || out.OOM || out.TimedOut {
+		t.Errorf("outcome %+v: want exit 3 and nothing else", out)
+	}
+}
+
+func TestAKillForMemoryIsOutOfMemoryWithANote(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	host.script = func(context.Context, io.Writer, io.Writer) (int, error) { return 137, nil }
+	var stderr syncBuf
+	out, err := e.Run(context.Background(), io.Discard, &stderr, stepOf(t, "true"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.OOM || out.TimedOut || out.Exit != 137 {
+		t.Errorf("outcome %+v: want out of memory at exit 137, not timed out", out)
+	}
+	if !strings.Contains(stderr.String(), "memory") {
+		t.Errorf("the reason is not in the step's output: %q", stderr.String())
+	}
+}
+
+func TestAStepThatEndsOnTermIsTimedOutWithoutAKill(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	host.script = func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
+		select {
+		case <-host.signals:
+			return 143, nil
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		}
+	}
+	s := stepOf(t, "sleep 100")
+	s.Timeout = 30 * time.Millisecond
+	out, err := e.Run(context.Background(), io.Discard, io.Discard, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.TimedOut || out.OOM {
+		t.Errorf("outcome %+v: want timed out, not out of memory", out)
+	}
+	if got := host.signalsSent(); len(got) != 1 || got[0] != "TERM" {
+		t.Errorf("signals %v: want TERM alone", got)
+	}
+}
+
+func TestAStepThatIgnoresTermIsKilledAfterTheGrace(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	host.script = func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
+		for {
+			select {
+			case sig := <-host.signals:
+				if sig == "KILL" {
+					return 137, nil
+				}
+			case <-ctx.Done():
+				return -1, ctx.Err()
+			}
+		}
+	}
+	s := stepOf(t, "trap '' TERM; sleep 100")
+	s.Timeout = 30 * time.Millisecond
+	out, err := e.Run(context.Background(), io.Discard, io.Discard, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.TimedOut || out.OOM {
+		t.Errorf("outcome %+v: want timed out, and not out of memory though the kill was 137", out)
+	}
+	if got := host.signalsSent(); len(got) != 2 || got[0] != "TERM" || got[1] != "KILL" {
+		t.Errorf("signals %v: want TERM then KILL", got)
+	}
+}
+
+func TestACancelledStepIsNotTimedOutNorOutOfMemory(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	started := make(chan struct{})
+	host.script = func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
+		close(started)
+		select {
+		case <-host.signals:
+			return 143, nil
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		}
+	}
+	type result struct {
+		out agent.Outcome
+		err error
+	}
+	done := make(chan result, 1)
+	task := spawnRun(e, stepOf(t, "sleep 100"), func(out agent.Outcome, err error) { done <- result{out, err} })
+	<-started
+	e.Cancel("the Station is stopping")
+	r := <-done
+	if err := task.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if r.out.TimedOut || r.out.OOM {
+		t.Errorf("outcome %+v: a cancel is neither a timeout nor out of memory", r.out)
+	}
+}
+
+func TestACancelWhileThePodStartsIsAnError(t *testing.T) {
+	pending := func(*corev1.Pod) corev1.PodStatus { return corev1.PodStatus{Phase: corev1.PodPending} }
+	client := fakeCluster(pending)
+	created := make(chan struct{}, 1)
+	client.PrependReactor("create", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		created <- struct{}{}
+		return false, nil, nil
+	})
+	e, _, _ := testExecutor(t, client, newFakeHost(t), nil)
+	done := make(chan error, 1)
+	task := spawnRun(e, stepOf(t, "true"), func(_ agent.Outcome, err error) { done <- err })
+	<-created
+	e.Cancel("stop")
+	if err := <-done; !errors.Is(err, ErrCancelled) {
+		t.Errorf("err %v: want ErrCancelled", err)
+	}
+	if err := task.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// spawnRun runs a step on its own task and hands its outcome to done. The caller waits for the task.
+func spawnRun(e *Executor, s agent.Step, done func(agent.Outcome, error)) *spawn.Task {
+	return spawn.Go(context.Background(), "test run", func(ctx context.Context) error {
+		out, err := e.Run(ctx, io.Discard, io.Discard, s)
+		done(out, err)
+		return nil
+	})
+}
+
+func TestAnImageThatCannotBePulledNamesImagePullBackOff(t *testing.T) {
+	backoff := func(pod *corev1.Pod) corev1.PodStatus {
+		return corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+			Name: stepContainer, Image: pod.Spec.Containers[0].Image,
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "back-off pulling image"}},
+		}}}
+	}
+	e, _, _ := testExecutor(t, fakeCluster(backoff), newFakeHost(t), nil)
+	_, err := e.Run(context.Background(), io.Discard, io.Discard, stepOf(t, "true"))
+	var se *StartError
+	if !errors.As(err, &se) || !strings.Contains(se.Reason, "ImagePullBackOff") {
+		t.Errorf("err %v: want ErrCannotStart naming ImagePullBackOff", err)
+	}
+}
+
+func TestEveryPodIsRemovedWhenItsStepEnds(t *testing.T) {
+	host := newFakeHost(t)
+	client := fakeCluster(runningStatus)
+	e, _, _ := testExecutor(t, client, host, nil)
+	if _, err := e.Run(context.Background(), io.Discard, io.Discard, stepOf(t, "true")); err != nil {
+		t.Fatal(err)
+	}
+	list, err := client.CoreV1().Pods("launch").List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("%d pods are left after the step: want none", len(list.Items))
+	}
+}

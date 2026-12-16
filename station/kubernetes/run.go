@@ -1,0 +1,282 @@
+package kubernetes
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"time"
+
+	utilexec "k8s.io/client-go/util/exec"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+)
+
+// oomStatus is the exit status of a process the kernel killed for memory, or that was killed with SIGKILL.
+const oomStatus = 137
+
+// Bounds of the workspace's copy back and of the signals of a stop: a step that was stopped gets less time, as the run is going away.
+const (
+	copyBack        = 10 * time.Minute
+	copyBackStopped = 30 * time.Second
+	signalWithin    = 15 * time.Second
+)
+
+// Run runs the step in a pod of its own and returns when the pod has ended and been removed. The pod's lifetime is the step's: the step's
+// context ends at the step's timeout, at a Cancel, or when ctx ends. A step that is stopped is asked to end with TERM, and killed with KILL
+// after the stop grace; its pod is removed under ctx before Run returns. When ctx has ended by then, the removal fails and the error says
+// so, and Cleanup removes the pod later.
+func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (out agent.Outcome, err error) {
+	if cerr := checkStep(s); cerr != nil {
+		return out, cerr
+	}
+	limit := e.cfg.MaxTimeout
+	if s.Timeout > 0 {
+		limit = min(s.Timeout, limit)
+	}
+	rctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	name, err := newPodName()
+	if err != nil {
+		return out, err
+	}
+	st := e.track(cancel, name)
+	defer e.untrack(st)
+	if reason := e.cancelled(st); reason != "" {
+		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
+	}
+	pod := e.podFor(s, name)
+	if lerr := e.checkLimits(ctx, pod); lerr != nil {
+		return out, lerr
+	}
+	if cerr := e.create(ctx, pod); cerr != nil {
+		return out, cerr
+	}
+	defer func() { err = errors.Join(err, e.deletePod(ctx, name)) }()
+
+	// A step stopped before its script runs has no output and no exit status: it ends as a timeout, or as cancelled.
+	if werr := e.waitRunning(rctx, name); werr != nil {
+		return e.stoppedBeforeStart(ctx, rctx, st, out, werr)
+	}
+	if cerr := e.copyIn(rctx, name, s); cerr != nil {
+		return e.stoppedBeforeStart(ctx, rctx, st, out, cerr)
+	}
+	code, stopped, err := e.execute(ctx, rctx, name, stdout, stderr)
+	if err != nil {
+		return out, err
+	}
+	out.Exit = code
+	out.TimedOut = stopped && e.cancelled(st) == ""
+	if err := e.handBack(ctx, name, s, stderr, code, out.TimedOut, stopped); err != nil {
+		return out, err
+	}
+	out.OOM = code == oomStatus && !out.TimedOut && e.cancelled(st) == ""
+	return out, nil
+}
+
+// handBack copies the workspace the step left back to the Station, and writes what the step's exit says about its files: a note when they
+// cannot be copied for a step that failed or was stopped, and the error otherwise. A kill for memory is explained from the pod, which is still
+// there, before it is removed.
+func (e *Executor) handBack(ctx context.Context, name string, s agent.Step, stderr io.Writer, code int, timedOut, stopped bool) error {
+	backWithin := copyBack
+	if stopped {
+		backWithin = copyBackStopped
+	}
+	back, backCancel := context.WithTimeout(ctx, backWithin)
+	defer backCancel()
+	if cerr := e.receiveWorkspace(back, name, s.Workspace); cerr != nil {
+		if code == 0 && !timedOut {
+			return cerr
+		}
+		// The step failed or was stopped already: the files that could not be copied back are a note, and the cause is logged.
+		e.log.Warn("copying the workspace back from a step's pod", "pod", name, "error", cerr)
+		if _, err := fmt.Fprintln(stderr, "the workspace could not be copied back from the pod; files this step left may be missing"); err != nil {
+			e.log.Warn("writing a step's note", "error", err)
+		}
+	}
+	if code == oomStatus && !timedOut {
+		if note := e.explainKill(back, name, code); note != "" {
+			if _, err := fmt.Fprintln(stderr, note); err != nil {
+				e.log.Warn("writing a step's note", "error", err)
+			}
+		}
+	}
+	return nil
+}
+
+// stoppedBeforeStart is the outcome of a step whose wait or copy ended because its context did: a Cancel is an error, as the step never
+// started, and a timeout is an outcome. A failure of the caller's own context is returned as it is.
+func (e *Executor) stoppedBeforeStart(ctx, rctx context.Context, st *stepRun, out agent.Outcome, err error) (agent.Outcome, error) {
+	if rctx.Err() == nil || ctx.Err() != nil {
+		return out, err
+	}
+	if reason := e.cancelled(st); reason != "" {
+		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
+	}
+	out.TimedOut = true
+	return out, nil
+}
+
+// execute runs the step's script in the step container and returns its exit status. The exec runs as a task of its own, so that a stop
+// can outlive the step's context: when rctx ends first, the script is asked to stop with TERM, then killed with KILL after the stop grace,
+// and stopped is then true. A stream that failed without an exit status is an error.
+func (e *Executor) execute(ctx, rctx context.Context, pod string, stdout, stderr io.Writer) (code int, stopped bool, err error) {
+	var mu sync.Mutex
+	lo, le := &lockedWriter{mu: &mu, w: stdout}, &lockedWriter{mu: &mu, w: stderr}
+	script := fmt.Sprintf("echo $$ > %[1]s/pid; cd %[2]s; . %[1]s/env; exec sh -e %[1]s/script", stepDir, workspaceDir)
+	cmd := []string{"sh", "-c", script}
+	streamCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	stream := spawn.Go(streamCtx, "step output", func(c context.Context) error {
+		return e.exec(c, pod, stepContainer, cmd, nil, lo, le)
+	})
+	if ended, werr := endedBefore(rctx, stream); ended {
+		code, err = exitStatus(werr)
+		return code, false, err
+	}
+	e.signal(ctx, pod, "TERM")
+	if code, ok, err := awaitEnd(ctx, stream, e.stopGrace); ok {
+		return code, true, err
+	}
+	e.signal(ctx, pod, "KILL")
+	if code, ok, err := awaitEnd(ctx, stream, e.stopGrace); ok {
+		return code, true, err
+	}
+	// The stream is cancelled, which ends the exec; a stream that still does not end is left to end with the cancel.
+	stop()
+	if code, ok, err := awaitEnd(ctx, stream, e.stopGrace); ok {
+		return code, true, err
+	}
+	return -1, true, nil
+}
+
+// endedBefore waits for the stream task or for the context, whichever ends first. It reports whether the task ended, and the task's error.
+// A wait that returns the context's own error did not see the task end: the context ended first. An exec that fails with the same error
+// as the context at the same moment is read as the context's end, and the stop that follows ends it.
+func endedBefore(ctx context.Context, stream *spawn.Task) (bool, error) {
+	werr := stream.Wait(ctx)
+	if ctx.Err() != nil && werr != nil && errors.Is(werr, ctx.Err()) {
+		return false, nil
+	}
+	return true, werr
+}
+
+// awaitEnd waits for the stream task to end, for at most d. ok is false when it did not end in time.
+func awaitEnd(ctx context.Context, stream *spawn.Task, d time.Duration) (int, bool, error) {
+	wctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	ended, werr := endedBefore(wctx, stream)
+	if !ended {
+		return 0, false, nil
+	}
+	code, err := exitStatus(werr)
+	return code, true, err
+}
+
+// exitStatus is the exit status of an exec that ended: 0 for success, the status of an exit error, and an error for anything else.
+func exitStatus(err error) (int, error) {
+	if err == nil {
+		return 0, nil
+	}
+	var ee utilexec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitStatus(), nil
+	}
+	return -1, err
+}
+
+// signal sends TERM or KILL to the step's process group, or to the process when it is not a group leader. The request runs under the
+// step's context for at most signalWithin, so a stop that starts when the step's context has ended cannot be made.
+func (e *Executor) signal(ctx context.Context, pod, sig string) {
+	sctx, cancel := context.WithTimeout(ctx, signalWithin)
+	defer cancel()
+	cmd := fmt.Sprintf(`p=$(cat %[1]s/pid 2>/dev/null) || exit 0; kill -%[2]s -"$p" 2>/dev/null || kill -%[2]s "$p" 2>/dev/null; true`, stepDir, sig)
+	if err := e.exec(sctx, pod, stepContainer, []string{"sh", "-c", cmd}, nil, io.Discard, io.Discard); err != nil {
+		e.log.Debug("signalling a step", "signal", sig, "error", err)
+	}
+}
+
+// copyIn fills the pod: the step's environment, script and home directory in the shared volumes, then the workspace.
+func (e *Executor) copyIn(ctx context.Context, pod string, s agent.Step) error {
+	env, err := envFile(s.Env)
+	if err != nil {
+		return err
+	}
+	stepFiles := []tarEntry{
+		{name: "step/", dir: true},
+		{name: "step/env", data: []byte(env)},
+		{name: "step/script", data: []byte(strings.Join(s.Commands, "\n") + "\n")},
+	}
+	if err := e.upload(ctx, pod, "/launchway", stepFiles); err != nil {
+		return err
+	}
+	if err := e.upload(ctx, pod, homeVolume, []tarEntry{{name: "user/", dir: true}}); err != nil {
+		return err
+	}
+	return e.sendWorkspace(ctx, pod, s.Workspace)
+}
+
+// upload writes small entries into dir in the pod, through the helper container.
+func (e *Executor) upload(ctx context.Context, pod, dir string, entries []tarEntry) error {
+	var buf bytes.Buffer
+	if err := writeEntries(&buf, entries); err != nil {
+		return err
+	}
+	var stderr bytes.Buffer
+	if err := e.exec(ctx, pod, helperContainer, []string{"tar", "xf", "-", "-C", dir}, &buf, io.Discard, &stderr); err != nil {
+		return fmt.Errorf("kubernetes: copying files into the pod: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+// sendWorkspace copies the Station's workspace into the pod's, through the helper container, as a tar stream.
+func (e *Executor) sendWorkspace(ctx context.Context, pod, workspace string) error {
+	pr, pw := io.Pipe()
+	writer := spawn.Go(ctx, "send the workspace", func(context.Context) error {
+		if err := writeTree(pw, workspace); err != nil {
+			_ = pw.CloseWithError(err)
+			return err
+		}
+		return pw.Close()
+	})
+	var stderr bytes.Buffer
+	err := e.exec(ctx, pod, helperContainer, []string{"tar", "xf", "-", "-C", workspaceDir}, pr, io.Discard, &stderr)
+	// The helper may stop reading before the stream's end: the writer then fails with a closed pipe, which is not an error here.
+	if cerr := pr.Close(); cerr != nil {
+		return cerr
+	}
+	werr := writer.Wait(ctx)
+	if err == nil && errors.Is(werr, io.ErrClosedPipe) {
+		werr = nil
+	}
+	if err != nil {
+		return fmt.Errorf("kubernetes: copying the workspace into the pod: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return werr
+}
+
+// receiveWorkspace copies the pod's workspace back over the Station's, through the helper container, as a tar stream.
+func (e *Executor) receiveWorkspace(ctx context.Context, pod, workspace string) error {
+	pr, pw := io.Pipe()
+	reader := spawn.Go(ctx, "receive the workspace", func(context.Context) error {
+		if err := replaceTree(workspace, pr); err != nil {
+			_ = pr.CloseWithError(err)
+			return err
+		}
+		// Whatever follows the archive's end is read and dropped, so that the helper's stream finishes.
+		_, err := io.Copy(io.Discard, pr)
+		return err
+	})
+	var stderr bytes.Buffer
+	err := e.exec(ctx, pod, helperContainer, []string{"tar", "cf", "-", "-C", workspaceDir, "."}, nil, pw, &stderr)
+	_ = pw.CloseWithError(err)
+	rerr := reader.Wait(ctx)
+	if err != nil {
+		return fmt.Errorf("kubernetes: copying the workspace out of the pod: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return rerr
+}

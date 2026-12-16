@@ -1,0 +1,412 @@
+// Package kubernetes is the Station's Kubernetes executor. It runs a step's image as a pod of its own in a namespace of a cluster, and
+// implements the agent's Executor. A step attempt is one pod: the step's container, and a helper container that holds the workspace,
+// sharing emptyDir volumes. The host workspace is never mounted into the pod. It is copied in through the helper before the step runs,
+// and the workspace the step left is copied back through it when the step ends. The step's output comes from the exec stream, never
+// from the pod's log, and the step's environment is written into the pod as a file, so no value reaches the API server.
+//
+// The sandbox of a step: no privileges, no capabilities, no privilege escalation, the RuntimeDefault seccomp profile, a user of 1000 for
+// the pod, a read-only root filesystem in each container with private /tmp and /launchway volumes, no service account token unless one is
+// configured, and the memory and CPU requests of the Config. The pod is deleted when its step ends, however it ends.
+//
+// The package starts no process and reads no environment: its configuration is given to New, and every call is a request to the API
+// server or, for the output and the workspace, an exec stream of the API server.
+package kubernetes
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/client-go/kubernetes"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+)
+
+// StartError is the error for a step whose pod could not start. Reason says why in plain words: an image that cannot be pulled names
+// ImagePullBackOff, a limit names the LimitRange or ResourceQuota that refused it. Err is the API server's error, when there is one.
+type StartError struct {
+	Reason string
+	Err    error
+}
+
+func (e *StartError) Error() string {
+	if e.Err != nil {
+		return e.Reason + ": " + e.Err.Error()
+	}
+	return e.Reason
+}
+
+// Is says a StartError is an ErrCannotStart.
+func (*StartError) Is(target error) bool { return target == ErrCannotStart }
+func (e *StartError) Unwrap() error      { return e.Err }
+
+// cannotStart is the StartError of a reason given as a format and its arguments, none of which is an error.
+func cannotStart(format string, args ...any) error {
+	return &StartError{Reason: fmt.Sprintf(format, args...)}
+}
+
+// ErrConfig is returned by New for a configuration that cannot run steps. ErrStep is returned by Run and the cleanups for a step that is
+// not well formed. ErrCannotStart is returned by Run for a step whose pod could not start: an image that cannot be pulled, a pod that
+// stopped, or a pod the API server refused. ErrCancelled is returned by Run for a step cancelled before its pod was running.
+var (
+	ErrConfig      = errors.New("kubernetes: a bad configuration")
+	ErrStep        = errors.New("kubernetes: a bad step")
+	ErrCannotStart = errors.New("kubernetes: the step's pod could not be started")
+	ErrCancelled   = errors.New("kubernetes: the step was cancelled before it started")
+	ErrPull        = errors.New("kubernetes: an image's digest could not be resolved")
+)
+
+// Config is what the executor runs with. Station labels the pods the Station makes, so that the reaper of this Station leaves other
+// Stations' pods alone; it is required. Namespace is the namespace the pods are made in, and is required too.
+//
+// Kubeconfig and Context name the kubeconfig and its context. With neither set, a Station that runs in a pod uses that pod's own
+// account, and any other Station uses the default kubeconfig rules.
+//
+// HelperImage holds the workspace and needs sh and tar; empty means busybox 1.37. ServiceAccount is the account the pods run as, and
+// its token is mounted only when it is set. ImagePullSecrets are the names of secrets the pods pull with, NodeSelector and
+// PriorityClassName are copied into each pod's spec.
+//
+// CPU and Memory are the request of each container (empty means 50m and 64Mi); the memory limit is the memory request. CPULimit is the
+// CPU limit of each container, empty for none.
+//
+// MaxTimeout is the longest a step runs, whatever its own timeout says: more than zero and at most a day. KeepFailed is how long a
+// finished pod that the reaper finds stays before it is removed (zero removes it at once). MaxPodAge is the longest any pod of this
+// Station may live (zero means 24h). ReapEvery is how often the reaper runs (zero means a minute).
+//
+// Clock and Pacer are the time and the rhythm of the waits, and are required: the program chooses the machine's, once, where it is
+// wired. Log receives what the reaper reports; nil logs nothing.
+type Config struct {
+	Station           string
+	Namespace         string
+	Kubeconfig        string
+	Context           string
+	HelperImage       string
+	ServiceAccount    string
+	ImagePullSecrets  []string
+	NodeSelector      map[string]string
+	PriorityClassName string
+	CPU               string
+	Memory            string
+	CPULimit          string
+	MaxTimeout        time.Duration
+	KeepFailed        time.Duration
+	MaxPodAge         time.Duration
+	ReapEvery         time.Duration
+	Clock             clock.Clock
+	Pacer             wait.Pacer
+	Log               *slog.Logger
+}
+
+const (
+	defaultHelper = "docker.io/library/busybox:1.37"
+	defaultCPU    = "50m"
+	defaultMemory = "64Mi"
+	defaultMaxAge = 24 * time.Hour
+	defaultReap   = time.Minute
+	maxStep       = 24 * time.Hour
+	// registryTimeout bounds each request to a registry.
+	registryTimeout = 2 * time.Minute
+	// stepDir is where the step's files are in the pod: the environment, the script and the pid of the running shell.
+	stepDir = "/launchway/step"
+	// workspaceDir is the workspace in both containers, and stepHome the step's home directory, which the pod's HOME points into.
+	workspaceDir = "/workspace"
+	homeVolume   = "/home/launchway"
+	stepHome     = homeVolume + "/user"
+	// stepContainer runs the step and helperContainer holds the workspace.
+	stepContainer   = "step"
+	helperContainer = "workspace"
+	// labelManaged marks every pod this executor makes, so the reaper and the cleanups select them.
+	labelManaged   = "app.kubernetes.io/managed-by"
+	labelRun       = "launchway.dev/run"
+	labelStation   = "launchway.dev/station"
+	labelPod       = "launchway.dev/pod"
+	labelWorkspace = "launchway.station.workspace"
+	annoImage      = "launchway.dev/image"
+	annoWorkspace  = "launchway.dev/workspace"
+	managedBy      = "Launchway"
+	// uid is the user the pod's containers run as: runAsNonRoot, and the same user for the step and its helper.
+	uid = 1000
+)
+
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// Executor runs steps in pods. It is made with New and is safe for concurrent use by the agent's items.
+type Executor struct {
+	cfg      Config
+	clk      clock.Clock
+	pacer    wait.Pacer
+	log      *slog.Logger
+	client   kubernetes.Interface
+	exec     execFunc
+	registry *httpclient.Client
+	// registryBase is the address of an image's registry, from its host: https at the host. A test replaces it.
+	registryBase func(host string) string
+	cpu          resource.Quantity
+	memory       resource.Quantity
+	cpuLimit     *resource.Quantity
+	stopGrace    time.Duration
+	startWait    time.Duration
+
+	mu      sync.Mutex
+	running map[*stepRun]struct{}
+}
+
+// stepRun is a step while it runs: the cancel of its own context, which ends at the step's deadline or a Cancel, the reason Cancel
+// gave (empty when it was not cancelled), and the pod the step runs in. A step is registered before its pod is made, so a Cancel that
+// comes first is not missed.
+type stepRun struct {
+	cancel    context.CancelFunc
+	cancelled string
+	pod       string
+}
+
+// New returns an executor for the configuration, connected to the cluster the configuration names. It makes no request to the cluster
+// beyond building the client: a cluster that does not answer is an error of the first step, not of New.
+func New(cfg Config) (*Executor, error) {
+	cfg, err := withDefaults(cfg)
+	if err != nil {
+		return nil, err
+	}
+	rc, err := connect(cfg)
+	if err != nil {
+		return nil, err
+	}
+	client, err := kubernetes.NewForConfig(rc)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	return newExecutor(cfg, client, realExec(rc, client, cfg.Namespace))
+}
+
+// withDefaults fills in the settings that were left out, and refuses a configuration that cannot run steps.
+func withDefaults(cfg Config) (Config, error) {
+	if err := checkConfig(cfg); err != nil {
+		return cfg, err
+	}
+	err := applyDefaults(&cfg)
+	return cfg, err
+}
+
+// checkConfig refuses a configuration that cannot run steps, before any default is filled in.
+func checkConfig(cfg Config) error {
+	switch {
+	case cfg.Station == "" || len(validation.IsValidLabelValue(cfg.Station)) > 0:
+		return fmt.Errorf("%w: the Station's id is a label value, and is required", ErrConfig)
+	case cfg.Namespace == "":
+		return fmt.Errorf("%w: the namespace is required", ErrConfig)
+	case cfg.MaxTimeout <= 0 || cfg.MaxTimeout > maxStep:
+		return fmt.Errorf("%w: the longest step is more than zero and at most %s", ErrConfig, maxStep)
+	case cfg.KeepFailed < 0:
+		return fmt.Errorf("%w: keep_failed is not negative", ErrConfig)
+	case cfg.MaxPodAge < 0 || cfg.ReapEvery < 0:
+		return fmt.Errorf("%w: the reaper's times are not negative", ErrConfig)
+	}
+	return nil
+}
+
+// applyDefaults fills in the settings that were left out, and refuses a configuration that has no clock or pacer.
+func applyDefaults(cfg *Config) error {
+	if cfg.HelperImage == "" {
+		cfg.HelperImage = defaultHelper
+	}
+	if cfg.CPU == "" {
+		cfg.CPU = defaultCPU
+	}
+	if cfg.Memory == "" {
+		cfg.Memory = defaultMemory
+	}
+	if cfg.MaxPodAge == 0 {
+		cfg.MaxPodAge = defaultMaxAge
+	}
+	if cfg.ReapEvery == 0 {
+		cfg.ReapEvery = defaultReap
+	}
+	if cfg.Clock == nil || cfg.Pacer == nil {
+		return fmt.Errorf("%w: the clock and the pacer are required", ErrConfig)
+	}
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	return nil
+}
+
+// newExecutor builds the executor over a client and its exec function. The configuration is the one withDefaults returned.
+func newExecutor(cfg Config, client kubernetes.Interface, ex execFunc) (*Executor, error) {
+	cpu, err := resource.ParseQuantity(cfg.CPU)
+	if err != nil {
+		return nil, fmt.Errorf("%w: cpu %q is not a quantity", ErrConfig, cfg.CPU)
+	}
+	memory, err := resource.ParseQuantity(cfg.Memory)
+	if err != nil {
+		return nil, fmt.Errorf("%w: memory %q is not a quantity", ErrConfig, cfg.Memory)
+	}
+	e := &Executor{
+		cfg: cfg, clk: cfg.Clock, pacer: cfg.Pacer, log: cfg.Log, client: client, exec: ex,
+		cpu: cpu, memory: memory, stopGrace: 10 * time.Second, startWait: 10 * time.Minute,
+		running:      map[*stepRun]struct{}{},
+		registryBase: func(host string) string { return "https://" + host },
+	}
+	reg, err := httpclient.New(registryTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	e.registry = reg
+	if cfg.CPULimit != "" {
+		lim, err := resource.ParseQuantity(cfg.CPULimit)
+		if err != nil {
+			return nil, fmt.Errorf("%w: cpu_limit %q is not a quantity", ErrConfig, cfg.CPULimit)
+		}
+		e.cpuLimit = &lim
+	}
+	return e, nil
+}
+
+// checkStep refuses a step the executor cannot run: no image or commands, a workspace that is not an absolute path, a workspace whose
+// base name is not a label value (the run label is taken from it), a negative timeout, and an environment entry that is not NAME=value
+// with a name a shell can export.
+func checkStep(s agent.Step) error {
+	switch {
+	case s.Image == "" || strings.ContainsAny(s.Image, " \t\n"):
+		return fmt.Errorf("%w: the image is a reference", ErrStep)
+	case len(s.Commands) == 0:
+		return fmt.Errorf("%w: a step has no commands", ErrStep)
+	case !filepath.IsAbs(s.Workspace):
+		return fmt.Errorf("%w: the workspace is an absolute path", ErrStep)
+	case len(validation.IsValidLabelValue(filepath.Base(s.Workspace))) > 0:
+		return fmt.Errorf("%w: the workspace's name is a label value", ErrStep)
+	case s.Timeout < 0:
+		return fmt.Errorf("%w: the timeout is negative", ErrStep)
+	}
+	for _, kv := range s.Env {
+		name, _, ok := strings.Cut(kv, "=")
+		if !ok || !envName.MatchString(name) {
+			return fmt.Errorf("%w: an environment entry is not NAME=value", ErrStep)
+		}
+	}
+	return nil
+}
+
+// labels are the labels of a step's pod: managed by Launchway, the run and the Station that made it, the pod's own name, and the hash of
+// the workspace, which Cleanup selects by. A label value cannot hold a slash or a colon, so the workspace's absolute path is hashed.
+func (e *Executor) labels(s agent.Step, pod string) map[string]string {
+	return map[string]string{
+		labelManaged:   managedBy,
+		labelRun:       filepath.Base(s.Workspace),
+		labelStation:   e.cfg.Station,
+		labelPod:       pod,
+		labelWorkspace: workspaceHash(s.Workspace),
+	}
+}
+
+// Cancel stops every step that is running: each step's context ends, so its Run stops the step and returns, with the reason kept for the
+// step. A cancelled step is not reported as timed out or out of memory.
+func (e *Executor) Cancel(reason string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for st := range e.running {
+		st.cancelled = reason
+		st.cancel()
+	}
+}
+
+// track registers a step for Cancel and the reaper; untrack removes it when Run ends.
+func (e *Executor) track(cancel context.CancelFunc, pod string) *stepRun {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st := &stepRun{cancel: cancel, pod: pod}
+	e.running[st] = struct{}{}
+	return st
+}
+
+func (e *Executor) untrack(st *stepRun) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.running, st)
+}
+
+// cancelled returns the reason a step was cancelled, or empty.
+func (e *Executor) cancelled(st *stepRun) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return st.cancelled
+}
+
+// active says whether a step of this process runs in the pod.
+func (e *Executor) active(pod string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for st := range e.running {
+		if st.pod == pod {
+			return true
+		}
+	}
+	return false
+}
+
+// Cleanup removes the pods made for the step's workspace, with grace zero. Run removes its own pod before it returns, so what is left is
+// a pod Run could not remove because its context had ended; Cleanup removes it under the caller's context.
+func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
+	return e.deletePodsOf(ctx, s)
+}
+
+// ForceCleanup ends the step's pods and removes them, under ctx: a pod deleted with grace zero is killed at once, and then removed. A pod
+// already gone, or already being removed, is not an error.
+func (e *Executor) ForceCleanup(ctx context.Context, s agent.Step) error {
+	return e.deletePodsOf(ctx, s)
+}
+
+// deletePodsOf deletes, with grace zero, every pod labelled with the step's workspace.
+func (e *Executor) deletePodsOf(ctx context.Context, s agent.Step) error {
+	if !filepath.IsAbs(s.Workspace) {
+		return fmt.Errorf("%w: a workspace is needed to find the step's pods", ErrStep)
+	}
+	list, err := e.client.CoreV1().Pods(e.cfg.Namespace).List(ctx, metav1.ListOptions{LabelSelector: labelWorkspace + "=" + workspaceHash(s.Workspace)})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, p := range list.Items {
+		if err := e.deletePod(ctx, p.Name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// workspaceHash is the value of the workspace label: the first 40 hex digits of the SHA-256 of the workspace's absolute path, a value a
+// label can hold.
+func workspaceHash(path string) string {
+	return sha256Hex(path)[:40]
+}
+
+// isGone reports whether an error from the API server is one a delete may ignore: the pod is already gone or already being removed.
+func isGone(err error) bool {
+	return apierrors.IsNotFound(err) || apierrors.IsConflict(err)
+}
+
+// lockedWriter serializes writes to a writer. The two streams of a step share one mutex, so the output of both reaches the step's writers
+// one write at a time.
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}

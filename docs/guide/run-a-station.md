@@ -98,7 +98,17 @@ The one setting that is not a restriction is that SELinux labelling is turned of
 
 **Timeouts and memory.** A step that runs past its timeout is killed and reported as timed out. A step that the kernel kills for memory is reported as out of memory. Either way the step's container is removed, with its anonymous volumes, before the step ends, whether the step succeeded or not. A step that is stopped early is killed first.
 
-## Where the key lives
+## Running steps in Kubernetes
+
+**Status**: built, as the Kubernetes executor (`station/kubernetes`). Not yet wired into `station run`: the settings are given to the executor in code.
+
+A step runs as a pod of its own in a namespace of a cluster, with a helper container that holds the workspace. The host's workspace is never mounted into the pod: it is copied in before the step runs and copied back when the step ends. The step's output comes from the exec stream, and its environment is written into the pod as a file, so no value reaches the API server. The pod is removed when its step ends, and a reaper removes the pods a stopped Station leaves behind.
+
+The sandbox is the same as the container executor's: no privileges and no capabilities, no privilege escalation, a read-only root filesystem with private `/tmp` and `/launchway`, the RuntimeDefault seccomp profile, and a user of 1000. A pod that cannot be admitted for lack of room is a wait for room, not a failure. An image that cannot be pulled fails the step at once.
+
+**What this executor does not do yet.** An image is resolved to its digest by asking its registry for the manifest with no login, so an image that needs a login cannot be resolved. The workspace has no size limit.
+
+
 
 `--state-dir` is required on every command; the program never picks a directory for you. It creates the directory with mode 0700 and keeps two files in it, both with mode 0600:
 

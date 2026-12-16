@@ -53,7 +53,7 @@ func TestEveryImportOfTheStationProgramIsAllowed(t *testing.T) {
 				if err != nil {
 					return fmt.Errorf("%s: %w", path, err)
 				}
-				if !allowedImport(p) {
+				if !allowedImport(path, p) {
 					t.Errorf("%s imports %s, which the Station program may not import", path, p)
 				}
 			}
@@ -65,12 +65,20 @@ func TestEveryImportOfTheStationProgramIsAllowed(t *testing.T) {
 	}
 }
 
-// allowedImport says whether an import of the Station program is one it may make: a standard library path has no dot in its first
-// element, and every other path must be on the list or in the Station tree itself.
-func allowedImport(p string) bool {
+// kubernetesModules are the Kubernetes client modules the executor in station/kubernetes may import, and only there: the client, the API
+// types, the machinery they share and the streams of exec. Nothing else of the Station tree may reach a cluster's client.
+var kubernetesModules = []string{"k8s.io/client-go", "k8s.io/api", "k8s.io/apimachinery", "k8s.io/streaming"}
+
+// allowedImport says whether an import of the Station program, made by the file at path, is one it may make: a standard library path has
+// no dot in its first element, the Kubernetes client modules only in station/kubernetes, and every other path must be on the list or in
+// the Station tree itself.
+func allowedImport(path, p string) bool {
 	first, _, _ := strings.Cut(p, "/")
 	if !strings.Contains(first, ".") {
 		return true
+	}
+	if slices.ContainsFunc(kubernetesModules, func(m string) bool { return p == m || strings.HasPrefix(p, m+"/") }) {
+		return strings.HasPrefix(filepath.ToSlash(path), "kubernetes/")
 	}
 	return slices.Contains(allowed, p) || strings.HasPrefix(p, module+"/station/") || p == module+"/station"
 }
