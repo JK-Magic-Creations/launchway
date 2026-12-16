@@ -35,7 +35,7 @@ The packages that have no Internals page each hold one capability, described in 
 | `kernel/clock` | The clock, real or fake. |
 | `kernel/wait` | Waiting with a reason, back-off and jitter. |
 | `kernel/proc` | Running a process with an explicit environment and a timeout, buffered (`Run`, ten minutes) or streamed (`Stream`: input and output never held, group signals before the leader is reaped, bounded output draining, and every caller Read and Write joined before return). |
-| `kernel/httpclient` | The HTTP client with timeouts, redirect limits and an egress guard. |
+| `kernel/httpclient` | The HTTP client with timeouts, redirect limits, an egress guard and extra roots for a private certificate authority. |
 | `kernel/spawn` | Goroutines with a name and a panic handler. |
 | `kernel/invariant` | A state the code has made impossible. |
 | `kernel/module` | The files of a module's migrations. |

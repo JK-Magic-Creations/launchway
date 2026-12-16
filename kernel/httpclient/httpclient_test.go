@@ -219,6 +219,6 @@ func TestSurfaceIsPinned(t *testing.T) {
 	testlib.PinSurface(t, ".", []string{
 		"Client", "Client.Do", "Client.Get", "Client.HTTPClient", "Client.Post", "ErrBadOption", "ErrBlockedAddress", "ErrNoTimeout",
 		"ErrRedirect", "ErrTimeoutTooLong", "Guard", "MaxRedirects", "MaxTimeout", "New", "Option", "Range", "Range.Name", "Range.Prefix",
-		"WithAllowedRange", "WithGuard", "WithMaxRedirects", "WithRedirectHosts",
+		"WithAllowedRange", "WithExtraRoots", "WithGuard", "WithMaxRedirects", "WithRedirectHosts",
 	})
 }

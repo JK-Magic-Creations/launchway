@@ -9,10 +9,15 @@
 // a range to allow. A redirect may only stay on the host of the first request, a bounded
 // number of times, and may not leave https for http. There is no proxy: a proxy would be
 // the address the guard sees.
+//
+// A client trusts the system's certificate authorities. WithExtraRoots adds the certificates of a private authority to them, for a
+// server whose certificate that authority signed; nothing turns verification off.
 package httpclient
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -63,6 +68,7 @@ type settings struct {
 	guards    []Guard
 	redirects int
 	hosts     []string
+	roots     *x509.CertPool
 }
 
 // WithAllowedRange lets connections to addresses inside the range, which are refused by default.
@@ -94,6 +100,23 @@ func WithMaxRedirects(n int) Option {
 			return fmt.Errorf("%w: redirects must be from 0 to %d", ErrBadOption, MaxRedirects)
 		}
 		s.redirects = n
+		return nil
+	}
+}
+
+// WithExtraRoots adds the certificates in pemText, PEM blocks of certificates, to the system's roots for the client's connections.
+// Verification stays on: a server's certificate must still chain to one of them, or to a system root, and match its name. A text
+// with no certificate in it is refused.
+func WithExtraRoots(pemText []byte) Option {
+	return func(s *settings) error {
+		pool, err := x509.SystemCertPool()
+		if err != nil {
+			return fmt.Errorf("%w: the system's roots: %w", ErrBadOption, err)
+		}
+		if !pool.AppendCertsFromPEM(pemText) {
+			return fmt.Errorf("%w: the text holds no certificate", ErrBadOption)
+		}
+		s.roots = pool
 		return nil
 	}
 }
@@ -184,6 +207,9 @@ func New(timeout time.Duration, opts ...Option) (*Client, error) {
 		IdleConnTimeout:       90 * time.Second,
 		MaxIdleConns:          100,
 		ForceAttemptHTTP2:     true,
+	}
+	if s.roots != nil {
+		transport.TLSClientConfig = &tls.Config{RootCAs: s.roots}
 	}
 	return &Client{c: &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: s.redirect}}, nil
 }
