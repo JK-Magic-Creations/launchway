@@ -23,14 +23,21 @@ func socketServer(t *testing.T, handler http.Handler) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			t.Error(rmErr)
+		}
+	})
 	path := filepath.Join(dir, "s.sock")
-	l, err := net.Listen("unix", path)
+	var lc net.ListenConfig
+	l, err := lc.Listen(t.Context(), "unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(handler)
-	_ = srv.Listener.Close()
+	if closeErr := srv.Listener.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
 	srv.Listener = l
 	srv.Start()
 	t.Cleanup(srv.Close)
@@ -38,12 +45,23 @@ func socketServer(t *testing.T, handler http.Handler) string {
 }
 
 // TestAUnixSocketServerAnswersGetAndPost checks that a client given WithUnixSocket reaches the server on the socket: a GET and a POST
-// both arrive and their bodies come back.
+// both arrive, and the server answers each with what it was asked for.
 func TestAUnixSocketServerAnswersGetAndPost(t *testing.T) {
 	path := socketServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+		// The answers are fixed texts, chosen by the method and the path: no request data is written back.
+		var answer string
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/ping":
+			answer = "pong"
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/items":
+			answer = "stored"
+		default:
+			answer = "unexpected"
+		}
 		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte(r.Method + " " + r.URL.Path + " " + string(body)))
+		if _, err := io.WriteString(w, answer); err != nil {
+			t.Error(err)
+		}
 	}))
 	c, err := httpclient.New(time.Minute, httpclient.WithUnixSocket(path))
 	if err != nil {
@@ -53,18 +71,24 @@ func TestAUnixSocketServerAnswersGetAndPost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if string(got) != "GET /v1/ping " {
+	got, readErr := io.ReadAll(resp.Body)
+	closeErr := resp.Body.Close()
+	if joinErr := errors.Join(readErr, closeErr); joinErr != nil {
+		t.Fatal(joinErr)
+	}
+	if string(got) != "pong" {
 		t.Fatalf("GET answered %q", got)
 	}
 	resp, err = c.Post(t.Context(), "http://engine/v1/items", "text/plain", strings.NewReader("payload"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ = io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if string(got) != "POST /v1/items payload" {
+	got, readErr = io.ReadAll(resp.Body)
+	closeErr = resp.Body.Close()
+	if joinErr := errors.Join(readErr, closeErr); joinErr != nil {
+		t.Fatal(joinErr)
+	}
+	if string(got) != "stored" {
 		t.Fatalf("POST answered %q", got)
 	}
 }
@@ -75,8 +99,10 @@ func TestAMissingUnixSocketIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Get(t.Context(), "http://engine/v1/ping"); err == nil {
-		t.Fatal("a request to a missing socket succeeded")
+	resp, err := c.Get(t.Context(), "http://engine/v1/ping")
+	if err == nil {
+		closeErr := resp.Body.Close()
+		t.Fatalf("a request to a missing socket succeeded (closing its answer: %v)", closeErr)
 	}
 }
 
@@ -84,21 +110,31 @@ func TestAMissingUnixSocketIsRefused(t *testing.T) {
 // to an IP address, even one with a live server behind it, is refused, and so is an https request.
 func TestWithUnixSocketRefusesTCPAndHTTPS(t *testing.T) {
 	tcp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("tcp"))
+		if _, err := io.WriteString(w, "tcp"); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(tcp.Close)
 	path := socketServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("socket"))
+		if _, err := io.WriteString(w, "socket"); err != nil {
+			t.Error(err)
+		}
 	}))
 	c, err := httpclient.New(time.Minute, httpclient.WithUnixSocket(path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Get(t.Context(), tcp.URL)
+	resp, err := c.Get(t.Context(), tcp.URL)
+	if resp != nil {
+		t.Fatalf("a TCP address gave an answer (closing it: %v)", resp.Body.Close())
+	}
 	if !errors.Is(err, httpclient.ErrBlockedAddress) {
 		t.Fatalf("a TCP address gave %v, want ErrBlockedAddress", err)
 	}
-	_, err = c.Get(t.Context(), "https://engine/v1/ping")
+	resp, err = c.Get(t.Context(), "https://engine/v1/ping")
+	if resp != nil {
+		t.Fatalf("an https request gave an answer (closing it: %v)", resp.Body.Close())
+	}
 	if !errors.Is(err, httpclient.ErrBlockedAddress) {
 		t.Fatalf("an https request gave %v, want ErrBlockedAddress", err)
 	}

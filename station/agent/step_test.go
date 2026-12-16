@@ -34,7 +34,7 @@ func newFakeExecutor() *fakeExecutor {
 	return &fakeExecutor{digest: "sha256:abc", cancelCh: make(chan struct{}), started: make(chan struct{}, 4)}
 }
 
-func (f *fakeExecutor) Pull(_ context.Context, image string) (string, error) {
+func (f *fakeExecutor) Pull(_ context.Context, _ string) (string, error) {
 	return f.digest, nil
 }
 

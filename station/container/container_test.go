@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -28,6 +29,7 @@ import (
 // output it was given, each frame with the time the runtime would stamp it, and ends with the exit status it was given. A container
 // ends when it is killed, when the test releases it (later), or at once (the default); hang holds it until it is killed.
 type fakeEngine struct {
+	t          *testing.T
 	mu         sync.Mutex
 	socket     string
 	creates    []map[string]any
@@ -74,21 +76,35 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			t.Error(rmErr)
+		}
+	})
 	f := &fakeEngine{
+		t:          t,
 		socket:     filepath.Join(dir, "engine.sock"),
 		containers: map[string]*fakeContainer{},
 		digests:    []string{"docker.io/library/alpine@sha256:1111"},
 		started:    make(chan struct{}, 16),
 		waits:      make(chan struct{}, 64),
 	}
-	l, err := net.Listen("unix", f.socket)
+	var lc net.ListenConfig
+	l, err := lc.Listen(t.Context(), "unix", f.socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: f}
-	go func() { _ = srv.Serve(l) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	srv := &http.Server{Handler: f, ReadHeaderTimeout: time.Minute}
+	go func() {
+		if serveErr := srv.Serve(l); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(func() {
+		if err := srv.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return f
 }
 
@@ -100,7 +116,7 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && p == "/images/create":
 		f.pull(w, r)
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/images/") && strings.HasSuffix(p, "/json"):
-		writeJSON(w, map[string]any{"RepoDigests": f.digests})
+		writeJSON(f.t, w, map[string]any{"RepoDigests": f.digests})
 	case r.Method == http.MethodPost && p == "/containers/create":
 		f.create(w, r)
 	case r.Method == http.MethodGet && p == "/containers/json":
@@ -109,28 +125,34 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id, action, _ := strings.Cut(strings.TrimPrefix(p, "/containers/"), "/")
 		f.container(w, r, id, action)
 	default:
-		http.Error(w, "no route "+r.Method+" "+p, http.StatusNotFound)
+		http.Error(w, "no route", http.StatusNotFound)
 	}
 }
 
 func (f *fakeEngine) pull(w http.ResponseWriter, r *http.Request) {
 	if f.pullErr != "" {
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": f.pullErr})
+		writeJSON(f.t, w, map[string]string{"error": f.pullErr})
 		return
 	}
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "Pulled " + r.URL.Query().Get("fromImage")})
+	writeJSON(f.t, w, map[string]string{"status": "Pulled " + r.URL.Query().Get("fromImage")})
 }
 
 func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		f.t.Error(err)
+	}
 	f.creates = append(f.creates, body)
 	f.nextID++
 	id := fmt.Sprintf("c%d", f.nextID)
 	labels := map[string]string{}
 	if l, ok := body["Labels"].(map[string]any); ok {
 		for k, v := range l {
-			labels[k], _ = v.(string)
+			s, isText := v.(string)
+			if !isText {
+				f.t.Errorf("label %s is not text", k)
+			}
+			labels[k] = s
 		}
 	}
 	// The output is stamped a millisecond apart, so the order of the frames is the order of their times.
@@ -139,12 +161,14 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 	c.out = []frameOut{{stream: 1, at: base, text: f.stdout}, {stream: 2, at: base.Add(time.Millisecond), text: f.stderr}}
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
-	writeJSON(w, map[string]any{"Id": id})
+	writeJSON(f.t, w, map[string]any{"Id": id})
 }
 
 func (f *fakeEngine) list(w http.ResponseWriter, r *http.Request) {
 	var filters map[string][]string
-	_ = json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters)
+	if err := json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters); err != nil {
+		f.t.Error(err)
+	}
 	out := []map[string]string{}
 	for _, c := range f.containers {
 		if c.deleted {
@@ -157,11 +181,11 @@ func (f *fakeEngine) list(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, out)
+	writeJSON(f.t, w, out)
 }
 
 // finish ends a container with a status, once.
-func (f *fakeEngine) finish(c *fakeContainer, code int) {
+func finish(c *fakeContainer, code int) {
 	select {
 	case <-c.done:
 	default:
@@ -175,7 +199,7 @@ func (f *fakeEngine) releaseAll() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.containers {
-		f.finish(c, c.exit)
+		finish(c, c.exit)
 	}
 }
 
@@ -191,29 +215,10 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 		f.started <- struct{}{}
 	case r.Method == http.MethodPost && action == "kill":
 		f.kills++
-		f.finish(c, oomStatus)
+		finish(c, oomStatus)
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && action == "wait":
-		f.waitCalls++
-		select {
-		case f.waits <- struct{}{}:
-		default:
-		}
-		if c.hang || c.later {
-			// The request is held until the container ends or the client gives up, as the runtime holds it.
-			f.mu.Unlock()
-			select {
-			case <-c.done:
-			case <-r.Context().Done():
-			}
-			f.mu.Lock()
-			if r.Context().Err() != nil {
-				return
-			}
-		} else {
-			f.finish(c, c.exit)
-		}
-		writeJSON(w, map[string]any{"StatusCode": c.code, "Error": nil})
+		f.wait(w, r, c)
 	case r.Method == http.MethodGet && action == "logs":
 		f.logs(w, r, c)
 	case r.Method == http.MethodDelete && action == "":
@@ -223,6 +228,30 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// wait answers a wait request with the container's status. A container that is held (hang or later) keeps the request until it ends
+// or the client gives up, as the runtime does.
+func (f *fakeEngine) wait(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
+	f.waitCalls++
+	select {
+	case f.waits <- struct{}{}:
+	default:
+	}
+	if !c.hang && !c.later {
+		finish(c, c.exit)
+	} else {
+		f.mu.Unlock()
+		select {
+		case <-c.done:
+		case <-r.Context().Done():
+		}
+		f.mu.Lock()
+		if r.Context().Err() != nil {
+			return
+		}
+	}
+	writeJSON(f.t, w, map[string]any{"StatusCode": c.code, "Error": nil})
 }
 
 // logs writes the frames after the time asked for, and then, while the container runs, holds the answer until it ends or the client
@@ -243,10 +272,12 @@ func (f *fakeEngine) logs(w http.ResponseWriter, r *http.Request, c *fakeContain
 	var buf bytes.Buffer
 	for _, o := range c.out {
 		if o.at.After(since) {
-			frame(&buf, o.stream, o.at.Format(time.RFC3339Nano)+" "+o.text)
+			frame(f.t, &buf, o.stream, o.at.Format(time.RFC3339Nano)+" "+o.text)
 		}
 	}
-	_, _ = w.Write(buf.Bytes())
+	if _, err := w.Write(buf.Bytes()); err != nil {
+		f.t.Error(err)
+	}
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}
@@ -262,21 +293,35 @@ func (f *fakeEngine) logs(w http.ResponseWriter, r *http.Request, c *fakeContain
 const oomStatus = 137
 
 // frame writes one frame of a container's output: the stream, three zero bytes, the length and the payload. A frame with no payload is
-// written as nothing.
-func frame(buf *bytes.Buffer, stream byte, payload string) {
+// written as nothing. A payload longer than a frame can carry is a mistake of the test.
+func frame(t *testing.T, buf *bytes.Buffer, stream byte, payload string) {
 	if payload == "" {
 		return
 	}
+	n, ok := frameLength(len(payload))
+	if !ok {
+		t.Fatalf("a frame of %d bytes cannot be written", len(payload))
+	}
 	var h [8]byte
 	h[0] = stream
-	binary.BigEndian.PutUint32(h[4:], uint32(len(payload)))
+	binary.BigEndian.PutUint32(h[4:], n)
 	buf.Write(h[:])
 	buf.WriteString(payload)
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
+// frameLength is the length a frame header carries, and whether the length fits in one.
+func frameLength(n int) (uint32, bool) {
+	if n < 0 || n > math.MaxUint32 {
+		return 0, false
+	}
+	return uint32(n), true
+}
+
+func writeJSON(t *testing.T, w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		t.Error(err)
+	}
 }
 
 // executor makes an executor on the fake engine's socket with limits that are the ones the tests check.
@@ -341,12 +386,23 @@ func TestTheSandboxIsInTheCreateRequest(t *testing.T) {
 		}
 		body = f.creates[0]
 	})
-	host, _ := body["HostConfig"].(map[string]any)
-	binds, _ := host["Binds"].([]any)
-	if len(binds) != 1 || binds[0] != s.Workspace+":/workspace:rw" {
-		t.Fatalf("binds = %v, want only the workspace", binds)
+	checkSandbox(t, s, body)
+}
+
+// checkSandbox checks the sandbox of a create request against the step it was made for.
+func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
+	t.Helper()
+	host, ok := body["HostConfig"].(map[string]any)
+	if !ok {
+		t.Fatalf("no host config in %v", body)
 	}
-	if host["Privileged"] != false || host["ReadonlyRootfs"] != true || host["NetworkMode"] != "bridge" {
+	binds := anyStrings(host["Binds"])
+	if len(binds) != 1 || binds[0] != s.Workspace+":/workspace:rw" {
+		t.Fatalf("binds = %v, want only the workspace", host["Binds"])
+	}
+	privileged, isBool := host["Privileged"].(bool)
+	readOnly, isBool2 := host["ReadonlyRootfs"].(bool)
+	if !isBool || !isBool2 || privileged || !readOnly || host["NetworkMode"] != "bridge" {
 		t.Fatalf("host config = %v", host)
 	}
 	if !slices.Equal(anyStrings(host["CapDrop"]), []string{"ALL"}) || !slices.Equal(anyStrings(host["SecurityOpt"]), []string{"no-new-privileges", "label=disable"}) {
@@ -363,13 +419,17 @@ func TestTheSandboxIsInTheCreateRequest(t *testing.T) {
 	}
 }
 
-// anyStrings reads a JSON array of strings.
+// anyStrings reads a JSON array of strings. An element that is not text is left out, so the comparison that uses it fails.
 func anyStrings(v any) []string {
-	a, _ := v.([]any)
+	a, ok := v.([]any)
+	if !ok {
+		return nil
+	}
 	out := make([]string, 0, len(a))
 	for _, x := range a {
-		s, _ := x.(string)
-		out = append(out, s)
+		if s, isText := x.(string); isText {
+			out = append(out, s)
+		}
 	}
 	return out
 }

@@ -84,9 +84,11 @@ type Executor struct {
 	running map[*stepRun]struct{}
 }
 
-// stepRun is a step while it runs: the cancel of its own context, which Cancel calls, and the reason Cancel gave, empty when it was
-// not cancelled. A step is registered before its container is made, so a Cancel that comes first is not missed.
+// stepRun is a step while it runs: its own context, which ends at the step's deadline or a Cancel, that context's cancel, and the reason
+// Cancel gave, empty when it was not cancelled. A step is registered before its container is made, so a Cancel that comes first is not
+// missed.
 type stepRun struct {
+	run       context.Context
 	cancel    context.CancelFunc
 	cancelled string
 }
@@ -160,7 +162,7 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	}
 	runCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	st := e.track(cancel)
+	st := e.track(runCtx, cancel)
 	defer e.untrack(st)
 	id, err := e.create(ctx, s)
 	if err != nil {
@@ -169,35 +171,23 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if reason := e.cancelled(st); reason != "" {
 		return agent.Outcome{}, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
-	if err := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); err != nil {
-		return agent.Outcome{}, err
+	if startErr := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); startErr != nil {
+		return agent.Outcome{}, startErr
 	}
 	// A Cancel that came while the container was being started may have found it not yet running: it is killed again.
 	if e.cancelled(st) != "" {
-		_ = e.kill(s.Lifetime, id)
+		if killErr := e.kill(s.Lifetime, id); killErr != nil {
+			return agent.Outcome{}, killErr
+		}
 	}
 	logCtx, cancelLogs := context.WithCancel(s.Lifetime)
 	defer cancelLogs()
 	logs := spawn.Go(logCtx, "step output "+id, func(c context.Context) error {
 		return e.logs(c, id, stdout, stderr)
 	})
-	code, werr := e.waitForExit(runCtx, id)
-	var out agent.Outcome
-	if werr != nil {
-		_ = e.kill(s.Lifetime, id)
-		if ctx.Err() != nil {
-			return out, ctx.Err()
-		}
-		if e.cancelled(st) == "" && runCtx.Err() == nil {
-			return out, werr
-		}
-		out.TimedOut = e.cancelled(st) == ""
-		stopped, cancelStop := context.WithTimeout(s.Lifetime, stopWait)
-		code, werr = e.waitForExit(stopped, id)
-		cancelStop()
-		if werr != nil {
-			return out, werr
-		}
+	code, out, err := e.exitOf(ctx, s, st, id)
+	if err != nil {
+		return out, err
 	}
 	out.Exit = code
 	out.OOM = code == oomStatus && !out.TimedOut && e.cancelled(st) == ""
@@ -207,6 +197,34 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return out, err
 	}
 	return out, nil
+}
+
+// exitOf waits for the container to end. When the step's deadline or a Cancel ends that wait first, the container is killed and its exit
+// status is waited for, and the outcome says whether the step timed out. ctx ending is the caller's own error.
+func (e *Executor) exitOf(ctx context.Context, s agent.Step, st *stepRun, id string) (int, agent.Outcome, error) {
+	runCtx := st.run
+	code, werr := e.waitForExit(runCtx, id)
+	var out agent.Outcome
+	if werr == nil {
+		return code, out, nil
+	}
+	if err := e.kill(s.Lifetime, id); err != nil {
+		return 0, out, err
+	}
+	if ctx.Err() != nil {
+		return 0, out, ctx.Err()
+	}
+	if e.cancelled(st) == "" && runCtx.Err() == nil {
+		return 0, out, werr
+	}
+	out.TimedOut = e.cancelled(st) == ""
+	stopped, cancelStop := context.WithTimeout(s.Lifetime, stopWait)
+	defer cancelStop()
+	code, err := e.waitForExit(stopped, id)
+	if err != nil {
+		return 0, out, err
+	}
+	return code, out, nil
 }
 
 // Cancel stops every step that is running: each step's context ends, so its Run kills the container and returns the exit it ended
@@ -341,10 +359,10 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 }
 
 // track registers a step for Cancel; untrack removes it when Run ends.
-func (e *Executor) track(cancel context.CancelFunc) *stepRun {
+func (e *Executor) track(run context.Context, cancel context.CancelFunc) *stepRun {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	st := &stepRun{cancel: cancel}
+	st := &stepRun{run: run, cancel: cancel}
 	e.running[st] = struct{}{}
 	return st
 }
@@ -402,7 +420,23 @@ func (e *Executor) wait(ctx context.Context, id string) (int, error) {
 func (e *Executor) kill(parent context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(parent, stopWait)
 	defer cancel()
-	return e.call(ctx, http.MethodPost, "/containers/"+id+"/kill", url.Values{"signal": {"SIGKILL"}}, nil, nil)
+	err := e.call(ctx, http.MethodPost, "/containers/"+id+"/kill", url.Values{"signal": {"SIGKILL"}}, nil, nil)
+	var refused *refusal
+	if errors.As(err, &refused) && refused.code == http.StatusConflict {
+		// The runtime answers a conflict for a container that has already ended: there is nothing left to kill.
+		return nil
+	}
+	return err
+}
+
+// refusal is an answer of the runtime that is not a success: the request, the status line and the message it gave.
+type refusal struct {
+	method, path, status, message string
+	code                          int
+}
+
+func (r *refusal) Error() string {
+	return fmt.Sprintf("container: %s %s: %s: %s", r.method, r.path, r.status, r.message)
 }
 
 // logs streams the container's output to the writers, in windows like the wait. A window that ends asks again from the last line given,
@@ -419,7 +453,7 @@ func (e *Executor) logs(ctx context.Context, id string, stdout, stderr io.Writer
 }
 
 // logWindow makes one request for the output after last, which lasts for the poll window. It reports whether the stream is over.
-func (e *Executor) logWindow(ctx context.Context, id string, last *time.Time, stdout, stderr io.Writer) (bool, error) {
+func (e *Executor) logWindow(ctx context.Context, id string, last *time.Time, stdout, stderr io.Writer) (done bool, err error) {
 	window, cancel := context.WithTimeout(ctx, e.cfg.Poll)
 	defer cancel()
 	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "follow": {"1"}, "timestamps": {"1"}}
@@ -437,15 +471,15 @@ func (e *Executor) logWindow(ctx context.Context, id string, last *time.Time, st
 		}
 		return false, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	err = demux(resp.Body, last, stdout, stderr)
+	demuxErr := demux(resp.Body, last, stdout, stderr)
+	closeErr := resp.Body.Close()
 	switch {
-	case err == nil, ctx.Err() != nil:
-		return true, nil
+	case demuxErr == nil, ctx.Err() != nil:
+		return true, closeErr
 	case window.Err() != nil:
-		return false, nil
+		return false, closeErr
 	}
-	return false, err
+	return false, errors.Join(demuxErr, closeErr)
 }
 
 // demux copies the frames of a container's output to stdout and stderr, and ends cleanly at the end of the stream, at a frame boundary.
@@ -498,8 +532,12 @@ func (e *Executor) pull(ctx context.Context, name, ref string) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	dec := json.NewDecoder(resp.Body)
+	return errors.Join(readPull(resp.Body, name), resp.Body.Close())
+}
+
+// readPull reads the progress of a pull to its end. A message with an error in it is the pull's failure.
+func readPull(r io.Reader, name string) error {
+	dec := json.NewDecoder(r)
 	for {
 		var msg struct {
 			Error string `json:"error"`
@@ -522,15 +560,16 @@ func (e *Executor) call(ctx context.Context, method, path string, query url.Valu
 	if err != nil {
 		return err
 	}
-	defer func() { _ = resp.Body.Close() }()
 	if out == nil {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		return nil
+		_, copyErr := io.Copy(io.Discard, resp.Body)
+		return errors.Join(copyErr, resp.Body.Close())
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fmt.Errorf("container: the answer of %s %s: %w", method, path, err)
+	decodeErr := json.NewDecoder(resp.Body).Decode(out)
+	closeErr := resp.Body.Close()
+	if decodeErr != nil {
+		return errors.Join(fmt.Errorf("container: the answer of %s %s: %w", method, path, decodeErr), closeErr)
 	}
-	return nil
+	return closeErr
 }
 
 // open makes a request to the runtime and returns its answer when it is a success. The caller closes the body. A failure is the
@@ -560,12 +599,15 @@ func (e *Executor) open(ctx context.Context, method, path string, query url.Valu
 		return nil, err
 	}
 	if resp.StatusCode >= 300 {
-		defer func() { _ = resp.Body.Close() }()
 		var msg struct {
 			Message string `json:"message"`
 		}
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&msg)
-		return nil, fmt.Errorf("container: %s %s: %s: %s", method, path, resp.Status, msg.Message)
+		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&msg)
+		closeErr := resp.Body.Close()
+		if decodeErr != nil && !errors.Is(decodeErr, io.EOF) {
+			return nil, errors.Join(&refusal{method, path, resp.Status, "the message could not be read", resp.StatusCode}, decodeErr, closeErr)
+		}
+		return nil, errors.Join(&refusal{method, path, resp.Status, msg.Message, resp.StatusCode}, closeErr)
 	}
 	return resp, nil
 }

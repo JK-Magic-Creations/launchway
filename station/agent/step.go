@@ -21,7 +21,7 @@ type StepHandler struct {
 }
 
 // Handle runs the item's step. A failure to start the step is an error of the handler; a step that ran and exited is a result.
-func (h StepHandler) Handle(ctx context.Context, w Work) (Result, error) {
+func (h StepHandler) Handle(ctx context.Context, w Work) (res Result, err error) {
 	if w.Lifetime == nil {
 		return Result{}, errors.New("agent: a work item has no lifetime context")
 	}
@@ -36,14 +36,15 @@ func (h StepHandler) Handle(ctx context.Context, w Work) (Result, error) {
 	}
 	s.Image = imageAt(s.Image, digest)
 	s.Workspace = filepath.Join(h.Workspaces, w.Item.String())
-	if err := os.MkdirAll(s.Workspace, 0o700); err != nil {
+	if err = os.MkdirAll(s.Workspace, 0o700); err != nil {
 		return Result{}, fmt.Errorf("agent: making the workspace: %w", err)
 	}
 	logf, err := os.OpenFile(filepath.Join(h.LogDir, w.Item.String()+".log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return Result{}, fmt.Errorf("agent: making the log: %w", err)
 	}
-	defer func() { _ = logf.Close() }()
+	// A close that fails may be the loss of the log's last writes, so it is an error of the step like any other.
+	defer func() { err = errors.Join(err, logf.Close()) }()
 	if _, err := fmt.Fprintf(logf, "image %s\n", s.Image); err != nil {
 		return Result{}, err
 	}
