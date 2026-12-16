@@ -147,3 +147,31 @@ func TestTheQueuesAnswersBecomeTheRoutesAnswers(t *testing.T) {
 		t.Errorf("an error the routes do not name: %v", err)
 	}
 }
+
+// The module's finish writes its own entry, ping.station_echo.finished, naming the echo and the result, in the unit that finishes it:
+// the queue records none of it. The entry is read from the test's ledger after the unit commits.
+func TestTheModulesFinishWritesItsEntryInTheSameUnit(t *testing.T) {
+	w := newWorld(t)
+	se := stationEchoesFor(t, w)
+	var echoID, item uuid.UUID
+	inUnit(t, w, func(ctx context.Context, call *api.OrgCall) error {
+		echo, err := se.queue(ctx, call, StationEchoQueue{Pool: uuid.New().String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		echoID, item = mustParse(t, echo.ID), mustParse(t, echo.Item)
+		return nil
+	})
+	before := len(w.rec.Entries())
+	inUnit(t, w, func(ctx context.Context, call *api.OrgCall) error {
+		return finalize(ctx, call.Unit, item, echoID, StationEchoResult{Fence: 1, Outcome: stations.OutcomeSucceeded, Code: "ok"})
+	})
+	entries := w.rec.Entries()
+	if len(entries) != before+1 {
+		t.Fatalf("the finish wrote %d entries, want 1", len(entries)-before)
+	}
+	got := entries[len(entries)-1]
+	if got.Kind != KindStationEchoFinished || got.Target.ID != echoID {
+		t.Errorf("the entry is %+v, want %s of the echo %v", got, KindStationEchoFinished, echoID)
+	}
+}
