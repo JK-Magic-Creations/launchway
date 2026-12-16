@@ -670,11 +670,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return fmt.Errorf("build the server: %w", err)
 	}
 	if a.more.check {
-		checks := []api.ReadyCheck{{Name: "listen", Check: canListen(a.listen)}}
-		if a.more.probeListen != "" {
-			checks = append(checks, api.ReadyCheck{Name: "probe-listen", Check: canListen(a.more.probeListen)})
-		}
-		return report(ctx, out, state, p, w.leftoverBudgetOr(), append(checks, ready...))
+		return reportCheck(ctx, out, a, w, state, p, ready)
 	}
 	warnLeftoverSettings(ctx, log, p.cell, w.leftoverBudgetOr())
 	stopGit, err := startGit(base, log, clk, a.more.git, w.gitRunner)
@@ -689,6 +685,15 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	grace, cancel := context.WithTimeout(base, shutdownGrace)
 	defer cancel()
 	return errors.Join(err, stopProbe(grace), stopGit(grace))
+}
+
+// reportCheck answers -check: it reports what the server would need to start, the listen addresses included, and opens nothing.
+func reportCheck(ctx context.Context, out io.Writer, a serveArgs, w wiring, state data.SchemaState, p *parts, ready []api.ReadyCheck) error {
+	checks := []api.ReadyCheck{{Name: "listen", Check: canListen(a.listen)}}
+	if a.more.probeListen != "" {
+		checks = append(checks, api.ReadyCheck{Name: "probe-listen", Check: canListen(a.more.probeListen)})
+	}
+	return report(ctx, out, state, p, w.leftoverBudgetOr(), append(checks, ready...))
 }
 
 // serveUntilStopped serves until ctx ends, then stops in order, each step bounded: it says it is not ready and keeps serving for the
