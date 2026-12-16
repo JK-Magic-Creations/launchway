@@ -29,10 +29,13 @@ import (
 )
 
 // ErrConfig is returned by New for a configuration that cannot run steps. ErrStep is returned by Run and Cleanup for a step that is
-// not well formed.
+// not well formed. ErrPull is returned by Prepare for an image the runtime refused to pull, and ErrCancelled by Run for a step that
+// was cancelled before its container started.
 var (
-	ErrConfig = errors.New("container: a bad configuration")
-	ErrStep   = errors.New("container: a bad step")
+	ErrConfig    = errors.New("container: a bad configuration")
+	ErrStep      = errors.New("container: a bad step")
+	ErrPull      = errors.New("container: an image could not be pulled")
+	ErrCancelled = errors.New("container: the step was cancelled before it started")
 )
 
 // Config is what the executor runs with. Runtime is "docker" or "podman", Socket the absolute path of that runtime's API socket.
@@ -73,10 +76,10 @@ type Executor struct {
 	running map[*stepRun]struct{}
 }
 
-// stepRun is a step while it runs: its container's id once it is made, and the reason Cancel gave, empty when it was not cancelled.
-// A step is registered before its container is made, so a Cancel that comes first is not missed.
+// stepRun is a step while it runs: the cancel of its context, which Cancel calls, and the reason Cancel gave, empty when it was not
+// cancelled. A step is registered before its container is made, so a Cancel that comes first is not missed.
 type stepRun struct {
-	id        string
+	cancel    context.CancelFunc
 	cancelled string
 }
 
@@ -140,15 +143,16 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if s.Timeout > 0 {
 		limit = min(s.Timeout, limit)
 	}
-	st := e.track()
+	runCtx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	st := e.track(cancel)
 	defer e.untrack(st)
 	id, err := e.create(ctx, s)
 	if err != nil {
 		return agent.Outcome{}, err
 	}
-	e.setID(st, id)
 	if reason := e.cancelled(st); reason != "" {
-		return agent.Outcome{}, fmt.Errorf("container: the step was cancelled before it started: %s", reason)
+		return agent.Outcome{}, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
 	if err := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); err != nil {
 		return agent.Outcome{}, err
@@ -157,8 +161,6 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if e.cancelled(st) != "" {
 		_ = e.kill(ctx, id)
 	}
-	runCtx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
 	logs := spawn.Go(ctx, "step output "+id, func(c context.Context) error {
 		return e.logs(c, id, stdout, stderr)
 	})
@@ -194,16 +196,10 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 // reason is kept for the step, which is not reported as out of memory.
 func (e *Executor) Cancel(reason string) {
 	e.mu.Lock()
-	ids := make([]string, 0, len(e.running))
+	defer e.mu.Unlock()
 	for st := range e.running {
 		st.cancelled = reason
-		if st.id != "" {
-			ids = append(ids, st.id)
-		}
-	}
-	e.mu.Unlock()
-	for _, id := range ids {
-		_ = e.kill(context.Background(), id)
+		st.cancel()
 	}
 }
 
@@ -326,10 +322,10 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 }
 
 // track registers a step for Cancel; untrack removes it when Run ends.
-func (e *Executor) track() *stepRun {
+func (e *Executor) track(cancel context.CancelFunc) *stepRun {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	st := &stepRun{}
+	st := &stepRun{cancel: cancel}
 	e.running[st] = struct{}{}
 	return st
 }
@@ -338,13 +334,6 @@ func (e *Executor) untrack(st *stepRun) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	delete(e.running, st)
-}
-
-// setID records the container of a step.
-func (e *Executor) setID(st *stepRun, id string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	st.id = id
 }
 
 // cancelled returns the reason a step was cancelled, or empty.
@@ -430,7 +419,7 @@ func (e *Executor) pull(ctx context.Context, name, ref string) error {
 			return fmt.Errorf("container: reading the pull: %w", err)
 		}
 		if msg.Error != "" {
-			return fmt.Errorf("container: pulling %s: %s", name, msg.Error)
+			return fmt.Errorf("%w: %s: %s", ErrPull, name, msg.Error)
 		}
 	}
 }

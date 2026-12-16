@@ -418,8 +418,8 @@ func TestPrepareRefusesAFailedPull(t *testing.T) {
 	f := newFakeEngine(t)
 	f.pullErr = "manifest unknown"
 	_, err := executor(t, f).Prepare(t.Context(), "example.test/missing:1")
-	if err == nil || !strings.Contains(err.Error(), "manifest unknown") {
-		t.Fatalf("a failed pull gave %v", err)
+	if !errors.Is(err, container.ErrPull) {
+		t.Fatalf("a failed pull gave %v, want ErrPull", err)
 	}
 }
 
