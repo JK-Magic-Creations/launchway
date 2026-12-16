@@ -220,6 +220,10 @@
           "title": "Encryption at rest"
         },
         {
+          "slug": "architecture/keys/index",
+          "title": "Secrets and keys"
+        },
+        {
           "slug": "architecture/classification/index",
           "title": "Data classification"
         },

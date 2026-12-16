@@ -305,6 +305,9 @@ export default defineConfig({
           { text: "Encryption at rest", collapsed: true, items: [
             { text: "Encryption at rest", link: '/architecture/crypt/' },
           ] },
+          { text: "Secrets and keys", collapsed: true, items: [
+            { text: "Secrets and keys", link: '/architecture/keys/' },
+          ] },
           { text: "Data classification", collapsed: true, items: [
             { text: "Data classification", link: '/architecture/classification/' },
           ] },

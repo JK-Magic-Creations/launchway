@@ -73,7 +73,7 @@ flowchart LR
 | Item | Design |
 |---|---|
 | Location | `.launchway/pipeline.yaml` is the repository's default pipeline. `.launchway/pipelines/<key>.yaml` adds further pipelines, keyed by the file name. |
-| Identity | A pipeline is the pair of repository and key. It is created the first time a file with that key is read at a commit. |
+| Identity | A pipeline is its Organization and its name, unique among the Organization's live pipelines. The create operation makes it, with the repository address it reads from, a credential reference, a default branch and the path of the definition file. Planning never creates a pipeline. |
 | No file | A repository with no file gets a starter chosen from its files (language files win over a container build file); the Flight records which starter and why. An Organization may set its own default pipeline. |
 | Browser edit | The editor saves by committing to the branch, or to a new branch with a pull request. |
 | Draft Flight | The editor can start a Flight from unsaved text, with library overrides, that never launches, publishes, pushes or writes a shared cache. |

@@ -57,12 +57,14 @@ The status of each part is the status of its area page. A part that is in develo
 | `kernel/expression` | Exists | `main` | The expression language. |
 | `kernel/jobs` | Exists | `main` | The job queue. |
 | `kernel/api`, `modules/ping`, `cmd/server` | Exists | `main` | The contract, the server, one module, the serving command. |
+| `modules/pipelines` | In development | `p1` | The pipeline records: create, read, change, archive, trash, restore and purge. The definition is read by a Station, which is next. |
 | `kernel/projects` | In development | `perm1` | The folders of each Organization: nesting, paths, moves with old paths, archive, deletion, settings, and the register of modules' resources. |
 | `kernel/blob` | In development | `blob` | Objects in stores: uploads, sealing, references, holds, lifetimes, quota and the erasure of a deleted Organization's bytes. |
 | `kernel/records` | In development | `records` | The ledger of each Organization and the installation's trail, insert only, written in the transaction of the change. |
 | `kernel/records/graph` | In development | `graph1` | The [software graph](graph/index.md) of each Organization: declared kinds of node and edge, kept as spans, written in the transaction of the work that learns them. |
 | Web application | Exists | `main` | The frame, the page registry, the generated client and the pages that show the server's state and contract. |
-| `kernel/access`, `events`, `keys`, `observe`, `storage` | Next | none | A package with a `doc.go` and no code. |
+| `kernel/keys` | In development | `p1` | The [secret reference](keys/index.md): the one type that names where a secret is kept, with no value field. Custody and rotation are next. |
+| `kernel/access`, `events`, `observe`, `storage` | Next | none | A package with a `doc.go` and no code. |
 | Station | Next | none | Nothing. See [Stations](../concepts/next/stations.md). |
 | Role servers (Git server, device server) | Next | none | The record of the Git servers that hold repositories is built. The role itself is not; it reuses the Station identity, which is in development. See [Server roles and placement](server-roles.md). |
 

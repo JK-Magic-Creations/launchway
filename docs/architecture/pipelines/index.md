@@ -10,7 +10,7 @@ question: "How is a pipeline planned, run and recorded, from the start of a Flig
 **In short.** The server will read a pipeline file at the Flight's commit, plan it within visible limits, and write the Flight, its step attempts, the queued steps and the ledger entry in one transaction. Stations will claim steps under a lease and a fence, so a result counts only from the live claimant. Every wait, retry, cancel and re-run will be a recorded state with a reason, and a re-run will reuse the recorded commit, definition, library versions and image digests.
 
 ::: warning Planned
-Nothing on this page is built. It is the specification that the pipeline code is written against. Every invariant on it is planned, and a name in a code span is the planned spelling of a key, a table or a message, not an identifier that exists in the repository.
+Only the pipeline record is built (the first slice, P1). The rest of this page is the specification that the pipeline code is written against. Every invariant on it is planned, and a name in a code span is the planned spelling of a key, a table or a message, not an identifier that exists in the repository.
 :::
 
 **Up:** [Pipelines](../../concepts/next/pipelines.md) · [Architecture](../index.md)  
@@ -228,14 +228,16 @@ erDiagram
 
 *Figure: every table carries the Organization and is walled; Flights, attempts and files are partitioned by month and dropped by partition.*
 
-| Planned table | Key columns | Partitioned | Notes |
+| Table | Key columns | Partitioned | Notes |
 |---|---|---|---|
-| `pipelines.pipelines` | `org_id`, `id`, `repository_id`, `key` | no | One row per pipeline file of a repository. |
+| `pipelines.pipelines` | `org_id`, `id`, `name`, `repository_url`, `credential_store`, `credential_key`, `credential_field`, `default_branch`, `definition_path`, `settings`, `version`, `is_archived`, `state` | no | Built in P1. One row per pipeline of an Organization: where its definition is read from. The create operation makes it; planning does not. |
 | `pipelines.definitions` | `org_id`, `hash` | no | The body, stored once. |
 | `pipelines.flights` | `org_id`, `id`, `created_at`, `pipeline_id`, `number`, `status`, `ref`, `commit`, `definition_hash`, `started_by` | monthly | |
 | `pipelines.step_attempts` | `org_id`, `id`, `flight_id`, `step`, `attempt`, `status`, `image_digest`, `exit_code`, `cause`, `log_object_id` | monthly | Current state is the latest attempt. |
 | `pipelines.flight_counters` | `org_id`, `pipeline_id`, `next_number` | no | One row lock per pipeline. |
 | `pipelines.artifacts` | `org_id`, `flight_id`, `name`, `object_id` | monthly | Bytes are blob objects. |
+
+The first row is built in P1; the other rows are planned.
 
 Queued steps are rows of the kernel queue in its remote-claim mode, deleted when the claim ends. Logs are blob objects, never rows.
 
@@ -277,7 +279,7 @@ Every limit is a visible setting with a default; none is a code constant. The de
 
 ## Verification
 
-None of this is built, so no test exists. When it is built, the invariants above are held by integration tests against PostgreSQL in `modules/pipelines` and `modules/stations`, by the wall suite over their tables, and by an end-to-end test that runs a Station against a Kubernetes cluster. Plan tests at the scale targets must show that claiming costs the same with twenty or twenty thousand queued steps.
+Only the pipeline record is built, and its tests are in `modules/pipelines`. For the rest, no test exists yet. When it is built, the invariants above are held by integration tests against PostgreSQL in `modules/pipelines` and `modules/stations`, by the wall suite over their tables, and by an end-to-end test that runs a Station against a Kubernetes cluster. Plan tests at the scale targets must show that claiming costs the same with twenty or twenty thousand queued steps.
 
 ## Known limits
 
