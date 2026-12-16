@@ -1,0 +1,419 @@
+// Package agent is the loop of the Station program: it claims work from the server, runs the handler of each item's kind in its own
+// task, renews each item's lease while the handler runs, and finishes or hands back each item. It runs no work itself: a handler is
+// registered for a kind of item, and an item of a kind with no handler is handed back.
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
+)
+
+// Work is an item a handler runs: what it is for, the fence every write names, and the client to make the Station's other calls
+// with. LeaseExpires is when the lease ends unless it is renewed.
+type Work struct {
+	Item, Subject uuid.UUID
+	Kind          string
+	Fence         int64
+	Attempt       int
+	LeaseExpires  time.Time
+	Client        *client.Client
+}
+
+// Result is how a handler ended. Outcome is "succeeded" or "failed" and Code a result code of the work. Reported is true when the
+// handler has already given the result to the route of its own owner, so the agent does not finish the item.
+type Result struct {
+	Outcome, Code string
+	Reported      bool
+}
+
+// Handler runs an item. It returns when its work is done or when its context ends, and a context that ends is the agent's
+// signal that the item's lease is lost or the Station is stopping.
+type Handler interface {
+	Handle(ctx context.Context, w Work) (Result, error)
+}
+
+// Server is the part of the client the loop uses. The client implements it; a test gives a fake.
+type Server interface {
+	Claim(ctx context.Context, limit, wait int) ([]client.Item, error)
+	Renew(ctx context.Context, item uuid.UUID, fence int64) (time.Time, error)
+	Finish(ctx context.Context, item uuid.UUID, fence int64, outcome, code string) (bool, error)
+	Release(ctx context.Context, item uuid.UUID, fence int64) error
+}
+
+// Config is what the loop runs with. Only Server, Clock and Slots are needed; the rest default as their comments say.
+type Config struct {
+	Server Server
+	// Client is handed to each handler in its Work; nil for a loop that does not need one.
+	Client *client.Client
+	Clock  clock.Clock
+	// Slots is how many items run at once, and the most a claim takes.
+	Slots int
+	// Grace is how long running handlers may go on after the Station is asked to stop.
+	Grace time.Duration
+	// Pacer sets the rhythm of the renewals (default wait.Real()); Wait and Jitter are the waits of the loop (default wait.For and
+	// wait.Jitter). Tests replace them to run without real time.
+	Pacer  wait.Pacer
+	Wait   func(ctx context.Context, reason string, d time.Duration) error
+	Jitter func(time.Duration) time.Duration
+	// Log receives what the loop does. It never holds a key or a join code.
+	Log *slog.Logger
+}
+
+// Timing of the loop: how long a claim waits for work, the back-off of a failed call, the pause before a claim when an item of a kind
+// with no handler was handed back, and the longest a stopping Station waits for a handler that did not end.
+const (
+	claimWait      = 20
+	backoffFirst   = time.Second
+	backoffLimit   = 30 * time.Second
+	unknownPause   = 5 * time.Second
+	hardStopWait   = 10 * time.Second
+	minRenewPeriod = time.Second
+)
+
+// codePattern is the shape of a result code, as the server accepts it.
+var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
+
+// Agent runs the loop. It is made with New, given its handlers with Register, and run with Run.
+type Agent struct {
+	cfg      Config
+	handlers map[string]Handler
+}
+
+// New returns an agent for the configuration, with defaults for what the configuration leaves out.
+func New(cfg Config) (*Agent, error) {
+	switch {
+	case cfg.Server == nil:
+		return nil, errors.New("agent: a server is needed")
+	case cfg.Clock == nil:
+		return nil, errors.New("agent: a clock is needed")
+	case cfg.Slots < 1:
+		return nil, errors.New("agent: at least one slot is needed")
+	case cfg.Grace < 0:
+		return nil, errors.New("agent: the grace period is negative")
+	}
+	if cfg.Pacer == nil {
+		cfg.Pacer = wait.Real()
+	}
+	if cfg.Wait == nil {
+		cfg.Wait = wait.For
+	}
+	if cfg.Jitter == nil {
+		cfg.Jitter = wait.Jitter
+	}
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Agent{cfg: cfg, handlers: map[string]Handler{}}, nil
+}
+
+// Register gives the handler for items of a kind. Handlers are registered before Run.
+func (a *Agent) Register(kind string, h Handler) {
+	a.handlers[kind] = h
+}
+
+// run is the state of one call of Run.
+type run struct {
+	a          *Agent
+	hardCancel context.CancelFunc
+	stop       context.CancelFunc
+	sem        chan struct{}
+	freed      chan struct{}
+
+	mu    sync.Mutex
+	tasks map[uuid.UUID]*spawn.Task
+	err   error
+}
+
+// Run runs the loop until ctx ends or the server refuses the Station. When ctx ends it stops claiming, gives running handlers the
+// grace period, then cancels them; each item still held is handed back. It returns an error that matches client.ErrRefused when the
+// server refused the Station's credential, and nil otherwise.
+func (a *Agent) Run(ctx context.Context) error {
+	hard, hardCancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer hardCancel()
+	stopCtx, stopCancel := context.WithCancel(ctx)
+	defer stopCancel()
+	r := &run{
+		a: a, hardCancel: hardCancel, stop: stopCancel, sem: make(chan struct{}, a.cfg.Slots), freed: make(chan struct{}, 1),
+		tasks: map[uuid.UUID]*spawn.Task{},
+	}
+	if err := r.claims(stopCtx, hard); err != nil {
+		r.fail(err)
+	}
+	r.drain()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.err
+}
+
+// fail records the first error that ends the loop, and stops claiming and cancels the handlers at once.
+func (r *run) fail(err error) {
+	r.mu.Lock()
+	if r.err == nil {
+		r.err = err
+	}
+	r.mu.Unlock()
+	r.stop()
+	r.hardCancel()
+}
+
+// failure is the error the loop ended with, if any.
+func (r *run) failure() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.err
+}
+
+// claims claims work until ctx ends, and returns the error that ends it when the server refused the Station. A failure to reach the
+// server is waited out with back-off, which grows and starts again after a claim that answers.
+func (r *run) claims(ctx context.Context, hard context.Context) error {
+	attempt := 0
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		free := cap(r.sem) - len(r.sem)
+		if free == 0 {
+			select {
+			case <-r.freed:
+			case <-ctx.Done():
+				return nil
+			}
+			continue
+		}
+		claimed, err := r.a.cfg.Server.Claim(ctx, free, claimWait)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			if errors.Is(err, client.ErrRefused) {
+				return err
+			}
+			attempt++
+			r.a.cfg.Log.Warn("the server did not answer the claim; trying again", "error", err, "attempt", attempt)
+			if werr := r.a.cfg.Wait(ctx, "the server to answer", r.backoff(attempt)); werr != nil {
+				return nil
+			}
+			continue
+		}
+		attempt = 0
+		claimedAt := r.a.cfg.Clock.Now()
+		for _, it := range claimed {
+			if ctx.Err() != nil {
+				// Stopping: an item claimed as the Station stops is handed back, not started.
+				r.handBack(hard, it)
+				continue
+			}
+			r.start(ctx, hard, it, claimedAt)
+		}
+		if ctx.Err() == nil && len(claimed) > 0 && r.unknownKinds(claimed) {
+			if werr := r.a.cfg.Wait(ctx, "a kind of work this Station does not run", unknownPause); werr != nil {
+				return nil
+			}
+		}
+	}
+}
+
+// unknownKinds says whether a claim gave an item of a kind with no handler, which is handed back: the loop waits before it claims
+// again, or the same item is claimed and handed back in a loop.
+func (r *run) unknownKinds(items []client.Item) bool {
+	for _, it := range items {
+		if _, ok := r.a.handlers[it.Kind]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
+// backoff is the delay before attempt number n of a failed call.
+func (r *run) backoff(n int) time.Duration {
+	return r.a.cfg.Jitter(wait.Backoff(n, backoffFirst, backoffLimit))
+}
+
+// start takes a slot and runs the item in its own task.
+func (r *run) start(ctx, hard context.Context, it client.Item, claimedAt time.Time) {
+	select {
+	case r.sem <- struct{}{}:
+	case <-ctx.Done():
+		r.handBack(hard, it)
+		return
+	}
+	name := fmt.Sprintf("item %s", it.Item)
+	task := spawn.Go(hard, name, func(c context.Context) error {
+		defer r.done(it.Item)
+		r.item(c, it, claimedAt)
+		return nil
+	})
+	r.mu.Lock()
+	r.tasks[it.Item] = task
+	r.mu.Unlock()
+}
+
+// done frees the slot of an item and removes its task.
+func (r *run) done(item uuid.UUID) {
+	r.mu.Lock()
+	delete(r.tasks, item)
+	r.mu.Unlock()
+	<-r.sem
+	select {
+	case r.freed <- struct{}{}:
+	default:
+	}
+}
+
+// item runs one item: its handler, the renewal of its lease while the handler runs, and its end. It is a task of the agent, so a
+// refusal it meets ends the loop through fail.
+func (r *run) item(ctx context.Context, it client.Item, claimedAt time.Time) {
+	log := r.a.cfg.Log.With("item", it.Item.String(), "kind", it.Kind, "fence", it.Fence)
+	h, ok := r.a.handlers[it.Kind]
+	if !ok {
+		log.Warn("no handler for this kind of work; handing the item back")
+		r.handBack(ctx, it)
+		return
+	}
+	hctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	dropped := make(chan struct{})
+	var dropOnce sync.Once
+	lease := it.LeaseExpiresAt.Sub(claimedAt)
+	period := max(lease/3, minRenewPeriod)
+	renewer := spawn.Go(hctx, "renew "+it.Item.String(), func(c context.Context) error {
+		return wait.EveryOn(c, r.a.cfg.Pacer, period, func(c context.Context) {
+			_, err := r.a.cfg.Server.Renew(c, it.Item, it.Fence)
+			switch {
+			case err == nil:
+			case errors.Is(err, client.ErrRefused):
+				r.fail(err)
+			case errors.Is(err, client.ErrConflict), errors.Is(err, client.ErrNotFound):
+				log.Warn("the lease is lost; the handler is cancelled", "error", err)
+				dropOnce.Do(func() { close(dropped) })
+				cancel()
+			default:
+				log.Warn("the lease was not renewed; trying again at the next renewal", "error", err)
+			}
+		})
+	})
+	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client}
+	var res Result
+	handler := spawn.Go(hctx, "handler "+it.Item.String(), func(c context.Context) error {
+		var err error
+		res, err = h.Handle(c, w)
+		return err
+	})
+	herr := handler.Wait(context.Background())
+	cancel()
+	_ = renewer.Wait(context.Background())
+	select {
+	case <-dropped:
+		return
+	default:
+	}
+	if res.Reported {
+		return
+	}
+	if ctx.Err() != nil {
+		r.handBack(ctx, it)
+		return
+	}
+	outcome, code := res.Outcome, res.Code
+	if herr != nil {
+		log.Warn("the handler failed", "error", herr)
+		outcome, code = "failed", "handler_error"
+	} else if (outcome != "succeeded" && outcome != "failed") || !codePattern.MatchString(code) {
+		log.Warn("the handler gave a result the server does not accept", "outcome", outcome, "code", code)
+		outcome, code = "failed", "handler_error"
+	}
+	r.finish(ctx, it, outcome, code)
+}
+
+// finish writes the item's result, trying the same finish again while the server cannot be reached.
+func (r *run) finish(ctx context.Context, it client.Item, outcome, code string) {
+	log := r.a.cfg.Log.With("item", it.Item.String(), "fence", it.Fence)
+	err := r.retry(ctx, "the result to be written", func(c context.Context) error {
+		_, err := r.a.cfg.Server.Finish(c, it.Item, it.Fence, outcome, code)
+		return err
+	})
+	switch {
+	case err == nil:
+		log.Info("item finished", "outcome", outcome, "code", code)
+	case errors.Is(err, client.ErrRefused):
+		r.fail(err)
+	case errors.Is(err, client.ErrConflict), errors.Is(err, client.ErrNotFound):
+		log.Warn("the item is no longer held; its result was not written", "error", err)
+	default:
+		log.Warn("the item's result was not written; the server will hand the item back when its lease ends", "error", err)
+	}
+}
+
+// handBack gives an item back under its fence, trying again while the server cannot be reached.
+func (r *run) handBack(ctx context.Context, it client.Item) {
+	log := r.a.cfg.Log.With("item", it.Item.String(), "fence", it.Fence)
+	err := r.retry(ctx, "the item to be handed back", func(c context.Context) error {
+		return r.a.cfg.Server.Release(c, it.Item, it.Fence)
+	})
+	switch {
+	case err == nil:
+		log.Info("item handed back")
+	case errors.Is(err, client.ErrRefused):
+		r.fail(err)
+	default:
+		log.Warn("the item was not handed back; the server will queue it again when its lease ends", "error", err)
+	}
+}
+
+// retry runs a call of the server, and when the server cannot be reached waits and runs it again, until it answers, ctx ends, or the
+// answer is one a retry does not change. The call is made with a context that a stop does not cancel, so a write that has begun
+// is not cut short by it; the wait between tries is.
+func (r *run) retry(ctx context.Context, what string, call func(context.Context) error) error {
+	c := context.WithoutCancel(ctx)
+	for attempt := 1; ; attempt++ {
+		err := call(c)
+		if err == nil || !client.IsNetwork(err) {
+			return err
+		}
+		r.a.cfg.Log.Warn("the server did not answer; trying again", "error", err, "for", what, "attempt", attempt)
+		if werr := r.a.cfg.Wait(ctx, what, r.backoff(attempt)); werr != nil {
+			return err
+		}
+	}
+}
+
+// drain waits for the running items, first for the grace period, then cancels the handlers and waits for them to end, for a bounded
+// time, since a handler that ignores its context is not waited for for ever.
+func (r *run) drain() {
+	grace := r.a.cfg.Grace
+	r.mu.Lock()
+	tasks := make([]*spawn.Task, 0, len(r.tasks))
+	for _, t := range r.tasks {
+		tasks = append(tasks, t)
+	}
+	r.mu.Unlock()
+	graceCtx, cancelGrace := context.WithTimeout(context.Background(), grace)
+	defer cancelGrace()
+	for _, t := range tasks {
+		if err := t.Wait(graceCtx); err != nil {
+			r.hardCancel()
+			r.a.cfg.Log.Warn("the handlers did not end within the grace period; cancelling them")
+			break
+		}
+	}
+	hardCtx, cancelHard := context.WithTimeout(context.Background(), hardStopWait)
+	defer cancelHard()
+	for _, t := range tasks {
+		if err := t.Wait(hardCtx); err != nil {
+			r.a.cfg.Log.Warn("a handler did not end after it was cancelled; its item is left to its lease", "task", t.Name())
+			return
+		}
+	}
+}
