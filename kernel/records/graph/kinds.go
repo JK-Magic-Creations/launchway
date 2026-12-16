@@ -12,13 +12,13 @@ import (
 type How string
 
 const (
-	// Observed: the platform saw it happen (a build made this image, a Launch put it in that environment).
+	// Observed means the platform saw it happen (a build made this image, a Launch put it in that environment).
 	Observed How = "observed"
-	// Declared: a person said so (a requirements file, a correction).
+	// Declared means a person said so (a requirements file, a correction).
 	Declared How = "declared"
-	// Rule: a rule of the platform derived it from other facts; it is as good as the rule.
+	// Rule means a rule of the platform derived it from other facts; it is as good as the rule.
 	Rule How = "rule"
-	// AI: a model derived it. Reserved: the writer refuses it (ErrReserved) until the part that derives it, and the way its answers
+	// AI means a model derived it. Reserved: the writer refuses it (ErrReserved) until the part that derives it, and the way its answers
 	// are shown apart, exist.
 	AI How = "ai"
 )
@@ -28,12 +28,12 @@ func (h How) valid() bool { return h == Observed || h == Declared || h == Rule }
 // PropType is the type of a property a kind declares.
 type PropType string
 
+// The types of a property: text, a whole number, a truth value, and an instant (kept as RFC 3339 text in UTC).
 const (
 	PropString PropType = "string"
 	PropInt    PropType = "int"
 	PropBool   PropType = "bool"
-	// PropTime is an instant, kept as RFC 3339 text in UTC.
-	PropTime PropType = "time"
+	PropTime   PropType = "time"
 )
 
 // Prop is a property a kind of node or edge declares: its name, its type, and for a string the most bytes it holds (zero is the
@@ -92,8 +92,8 @@ type edgeDecl struct {
 	kind  EdgeKind
 }
 
-// Registry is the catalogue of kinds of the graph: every kind is declared once, by its owner, before the graph is used, and the
-// catalogue is sealed before any write (Seal).
+// Registry is the catalog of kinds of the graph: every kind is declared once, by its owner, before the graph is used, and the
+// catalog is sealed before any write (Seal).
 type Registry struct {
 	mu     sync.RWMutex
 	owners map[string]bool
@@ -102,19 +102,19 @@ type Registry struct {
 	sealed bool
 }
 
-// NewRegistry makes an empty catalogue.
+// NewRegistry makes an empty catalog.
 func NewRegistry() *Registry {
 	return &Registry{owners: map[string]bool{}, nodes: map[string]nodeDecl{}, edges: map[string]edgeDecl{}}
 }
 
 // Declare adds what an owner declares. Every kind starts with the owner's name and a dot; a kind is declared once; an owner
-// declares once; the catalogue must not be sealed. Nothing is added when anything is refused (ErrDeclaration).
+// declares once; the catalog must not be sealed. Nothing is added when anything is refused (ErrDeclaration).
 func (r *Registry) Declare(owner string, d Decl) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch {
 	case r.sealed:
-		return fmt.Errorf("%w: the catalogue is sealed", ErrDeclaration)
+		return fmt.Errorf("%w: the catalog is sealed", ErrDeclaration)
 	case !ownerName.MatchString(owner):
 		return fmt.Errorf("%w: owner %q is not a name of a kernel part or a module", ErrDeclaration, owner)
 	case r.owners[owner]:
@@ -170,7 +170,7 @@ func (r *Registry) Declare(owner string, d Decl) error {
 	return nil
 }
 
-// Seal ends the declarations: every end of every edge kind must name a declared kind of node. After it the catalogue only reads.
+// Seal ends the declarations: every end of every edge kind must name a declared kind of node. After it the catalog only reads.
 func (r *Registry) Seal() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

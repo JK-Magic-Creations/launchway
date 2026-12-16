@@ -43,7 +43,7 @@ const (
 	ErrNoTransaction Err = "graph: no transaction"
 	// ErrReadOnly means a write in a read-only unit of work.
 	ErrReadOnly Err = "graph: read-only work"
-	// ErrNotReady means the graph was made with a catalogue that is not sealed, or settings out of bounds.
+	// ErrNotReady means the graph was made with a catalog that is not sealed, or settings out of bounds.
 	ErrNotReady Err = "graph: not ready"
 )
 
@@ -59,6 +59,13 @@ type Settings struct {
 	MaxStringBytes int
 	// MaxEndedByRemove is the most edges the removal of the nodes of one write ends.
 	MaxEndedByRemove int
+	// Page is the items of a page of a read that asks for none; MaxPage the most it may ask for.
+	Page, MaxPage int
+	// WalkDepth, WalkRows and WalkTime are the budget of a walk that asks for none: the most steps from its start, the most edges
+	// it reads and the longest it runs. MaxWalkDepth, MaxWalkRows and MaxWalkTime are the most a walk may ask for.
+	WalkDepth, MaxWalkDepth int
+	WalkRows, MaxWalkRows   int
+	WalkTime, MaxWalkTime   time.Duration
 }
 
 // Ceilings of the settings: the bounds the tables hold whatever the settings say.
@@ -69,11 +76,37 @@ const (
 
 // Defaults are the settings a server has unless its configuration says otherwise.
 func Defaults() Settings {
-	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 4096, MaxStringBytes: 1024, MaxEndedByRemove: 10000}
+	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 4096, MaxStringBytes: 1024, MaxEndedByRemove: 10000,
+		Page: 100, MaxPage: 1000, WalkDepth: 8, MaxWalkDepth: 64, WalkRows: 2000, MaxWalkRows: 50000, WalkTime: 5 * time.Second, MaxWalkTime: time.Minute}
+}
+
+// withDefaults gives each setting left at zero its default.
+func (s Settings) withDefaults() Settings {
+	d := Defaults()
+	for _, f := range []struct{ v, d *int }{
+		{&s.MaxBatch, &d.MaxBatch}, {&s.MaxKeyBytes, &d.MaxKeyBytes}, {&s.MaxPropsBytes, &d.MaxPropsBytes}, {&s.MaxStringBytes, &d.MaxStringBytes},
+		{&s.Page, &d.Page}, {&s.MaxPage, &d.MaxPage}, {&s.WalkDepth, &d.WalkDepth}, {&s.MaxWalkDepth, &d.MaxWalkDepth}, {&s.WalkRows, &d.WalkRows}, {&s.MaxWalkRows, &d.MaxWalkRows},
+	} {
+		if *f.v == 0 {
+			*f.v = *f.d
+		}
+	}
+	if s.MaxEndedByRemove == 0 {
+		s.MaxEndedByRemove = d.MaxEndedByRemove
+	}
+	if s.WalkTime == 0 {
+		s.WalkTime = d.WalkTime
+	}
+	if s.MaxWalkTime == 0 {
+		s.MaxWalkTime = d.MaxWalkTime
+	}
+	return s
 }
 
 func (s Settings) valid() bool {
-	return s.MaxBatch >= 1 && s.MaxBatch <= 100000 && s.MaxKeyBytes >= 1 && s.MaxKeyBytes <= CeilingKeyBytes &&
+	return s.Page >= 1 && s.Page <= s.MaxPage && s.MaxPage <= 10000 && s.WalkDepth >= 1 && s.WalkDepth <= s.MaxWalkDepth && s.MaxWalkDepth <= 1024 &&
+		s.WalkRows >= 1 && s.WalkRows <= s.MaxWalkRows && s.MaxWalkRows <= 1000000 && s.WalkTime > 0 && s.WalkTime <= s.MaxWalkTime && s.MaxWalkTime <= 10*time.Minute &&
+		s.MaxBatch >= 1 && s.MaxBatch <= 100000 && s.MaxKeyBytes >= 1 && s.MaxKeyBytes <= CeilingKeyBytes &&
 		s.MaxPropsBytes >= 2 && s.MaxPropsBytes <= CeilingPropsBytes && s.MaxStringBytes >= 1 && s.MaxStringBytes <= s.MaxPropsBytes &&
 		s.MaxEndedByRemove >= 0 && s.MaxEndedByRemove <= 1000000
 }
@@ -85,11 +118,9 @@ type Graph struct {
 	ids func() (uuid.UUID, error)
 }
 
-// New makes the graph on a sealed catalogue of kinds, with the settings given (Defaults when zero).
+// New makes the graph on a sealed catalog of kinds, with the settings given (a setting left at zero is its default).
 func New(reg *Registry, set Settings) (*Graph, error) {
-	if set == (Settings{}) {
-		set = Defaults()
-	}
+	set = set.withDefaults()
 	if reg == nil || !reg.isSealed() || !set.valid() {
 		return nil, ErrNotReady
 	}
@@ -99,15 +130,17 @@ func New(reg *Registry, set Settings) (*Graph, error) {
 // Settings are the graph's limits.
 func (g *Graph) Settings() Settings { return g.set }
 
-// namespace is the namespace of the ids of nodes (RFC 9562 name-based ids).
-var namespace = uuid.MustParse("6f1d7c3e-2b8a-5e44-9c1d-3a7b5e2f0c91")
+// namespace is the namespace of the ids of nodes (RFC 9562 name-based ids): 6f1d7c3e-2b8a-5e44-9c1d-3a7b5e2f0c91.
+func namespace() uuid.UUID {
+	return uuid.UUID{0x6f, 0x1d, 0x7c, 0x3e, 0x2b, 0x8a, 0x5e, 0x44, 0x9c, 0x1d, 0x3a, 0x7b, 0x5e, 0x2f, 0x0c, 0x91}
+}
 
 // NodeID is the id of the node of a kind and a key in an Organization: the same on every server and in every write, so the same
 // thing recorded twice is one node, and an edge names its ends without reading them.
 func NodeID(org uuid.UUID, kind, key string) uuid.UUID {
 	name := make([]byte, 0, 16+len(kind)+1+len(key))
 	name = append(append(append(append(name, org[:]...), kind...), 0), key...)
-	return uuid.NewSHA1(namespace, name)
+	return uuid.NewSHA1(namespace(), name)
 }
 
 // Ref names a node by its kind and key.
@@ -170,7 +203,7 @@ func (g *Graph) Write(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, w
 	return g.write(ctx, tx, scope.Organization().ID(), writer, call, b)
 }
 
-// prepared is a batch checked against the catalogue and turned into the arrays the statements take.
+// prepared is a batch checked against the catalog and turned into the arrays the statements take.
 type prepared struct {
 	nodes struct {
 		ids, nodeIDs []uuid.UUID
@@ -248,7 +281,7 @@ func (g *Graph) write(ctx context.Context, tx tenancy.Tx, org uuid.UUID, writer 
 		if err != nil {
 			return Result{}, err
 		}
-		if err = g.endEdges(ctx, q, org, writer, call, ids, &r); err != nil {
+		if err = endEdges(ctx, q, org, writer, call, ids, &r); err != nil {
 			return Result{}, err
 		}
 	}
@@ -261,7 +294,7 @@ func (g *Graph) write(ctx context.Context, tx tenancy.Tx, org uuid.UUID, writer 
 }
 
 // endEdges ends the edges given: one begun in this transaction is deleted, any other ended now.
-func (g *Graph) endEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, ids []uuid.UUID, r *Result) error {
+func endEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, ids []uuid.UUID, r *Result) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -301,7 +334,7 @@ func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID,
 	if len(ids) > g.set.MaxEndedByRemove {
 		return fmt.Errorf("%w: more than %d", ErrTooManyEdges, g.set.MaxEndedByRemove)
 	}
-	if err := g.endEdges(ctx, q, org, writer, call, ids, r); err != nil {
+	if err := endEdges(ctx, q, org, writer, call, ids, r); err != nil {
 		return err
 	}
 	gone, err := q.DeleteNodesBegunHere(ctx, recordsdb.DeleteNodesBegunHereParams{OrgID: org, NodeIds: p.removes, Writer: writer, Request: call.Request})
@@ -326,100 +359,123 @@ func endsOf(p *prepared) []uuid.UUID {
 	return out
 }
 
-// prepare checks a batch against the catalogue and the settings, and turns it into arrays. Nothing is written when it refuses.
+// prepare checks a batch against the catalog and the settings, and turns it into arrays. Nothing is written when it refuses.
 func (g *Graph) prepare(org uuid.UUID, writer string, b Batch) (*prepared, error) {
 	p := &prepared{ends2: map[uuid.UUID]Ref{}}
-	type seenNode struct {
-		props []byte
-		how   How
+	for _, step := range []func(uuid.UUID, string, Batch, *prepared) error{g.prepareNodes, g.prepareEdges, g.prepareEnds, g.prepareRemoves} {
+		if err := step(org, writer, b, p); err != nil {
+			return nil, err
+		}
 	}
-	nodes := map[uuid.UUID]seenNode{}
+	return p, nil
+}
+
+// seen is what a batch said of a node or an edge, to tell a repeat from a conflict.
+type seen struct {
+	props []byte
+	how   How
+}
+
+func (g *Graph) prepareNodes(org uuid.UUID, writer string, b Batch, p *prepared) error {
+	nodes := map[uuid.UUID]seen{}
 	for _, n := range b.Nodes {
 		d, err := g.own(n.Kind, writer, true)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := g.key(n.Ref); err != nil {
-			return nil, err
+			return err
 		}
 		props, err := g.props(n.Kind, d.kind.Props, n.Props)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := how(n.How); err != nil {
-			return nil, err
+			return err
 		}
 		id := NodeID(org, n.Kind, n.Key)
 		if s, ok := nodes[id]; ok {
 			if string(s.props) != string(props) || s.how != n.How {
-				return nil, fmt.Errorf("%w: node %s %q twice with different contents", ErrBadWrite, n.Kind, n.Key)
+				return fmt.Errorf("%w: node %s %q twice with different contents", ErrBadWrite, n.Kind, n.Key)
 			}
 			continue
 		}
-		nodes[id] = seenNode{props: props, how: n.How}
+		nodes[id] = seen{props: props, how: n.How}
 		sid, err := g.ids()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		p.nodes.ids, p.nodes.nodeIDs = append(p.nodes.ids, sid), append(p.nodes.nodeIDs, id)
 		p.nodes.kinds, p.nodes.keys = append(p.nodes.kinds, n.Kind), append(p.nodes.keys, n.Key)
 		p.nodes.props, p.nodes.hows = append(p.nodes.props, props), append(p.nodes.hows, string(n.How))
 	}
+	return nil
+}
+
+func (g *Graph) prepareEdges(org uuid.UUID, writer string, b Batch, p *prepared) error {
 	type edgeKey struct {
 		from, to uuid.UUID
 		kind     string
 	}
-	edges := map[edgeKey]seenNode{}
+	edges := map[edgeKey]seen{}
 	for _, e := range b.Edges {
 		d, err := g.ownEdge(e.Kind, writer)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		from, to, err := g.ends(d, e.From, e.To, org)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		props, err := g.props(e.Kind, d.kind.Props, e.Props)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := how(e.How); err != nil {
-			return nil, err
+			return err
 		}
 		k := edgeKey{from, to, e.Kind}
 		if s, ok := edges[k]; ok {
 			if string(s.props) != string(props) || s.how != e.How {
-				return nil, fmt.Errorf("%w: edge %s twice with different contents", ErrBadWrite, e.Kind)
+				return fmt.Errorf("%w: edge %s twice with different contents", ErrBadWrite, e.Kind)
 			}
 			continue
 		}
-		edges[k] = seenNode{props: props, how: e.How}
+		edges[k] = seen{props: props, how: e.How}
 		p.ends2[from], p.ends2[to] = e.From, e.To
 		sid, err := g.ids()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		p.edges.ids, p.edges.from, p.edges.to = append(p.edges.ids, sid), append(p.edges.from, from), append(p.edges.to, to)
 		p.edges.kinds, p.edges.props, p.edges.hows = append(p.edges.kinds, e.Kind), append(p.edges.props, props), append(p.edges.hows, string(e.How))
 	}
+	return nil
+}
+
+func (g *Graph) prepareEnds(org uuid.UUID, writer string, b Batch, p *prepared) error {
 	for _, e := range b.Ends {
 		d, err := g.ownEdge(e.Kind, writer)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		from, to, err := g.ends(d, e.From, e.To, org)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		p.ends.from, p.ends.to, p.ends.kinds = append(p.ends.from, from), append(p.ends.to, to), append(p.ends.kinds, e.Kind)
 	}
+	return nil
+}
+
+func (g *Graph) prepareRemoves(org uuid.UUID, writer string, b Batch, p *prepared) error {
 	removed := map[uuid.UUID]bool{}
 	for _, ref := range b.Removes {
 		if _, err := g.own(ref.Kind, writer, true); err != nil {
-			return nil, err
+			return err
 		}
 		if err := g.key(ref); err != nil {
-			return nil, err
+			return err
 		}
 		id := NodeID(org, ref.Kind, ref.Key)
 		if removed[id] {
@@ -435,7 +491,7 @@ func (g *Graph) prepare(org uuid.UUID, writer string, b Batch) (*prepared, error
 			p.inIDs, p.inK = append(p.inIDs, id), append(p.inK, k)
 		}
 	}
-	return p, nil
+	return nil
 }
 
 // own finds a kind of node and checks the writer owns it.

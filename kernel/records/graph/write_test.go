@@ -3,13 +3,15 @@ package graph_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -31,6 +33,7 @@ func decls() map[string]graph.Decl {
 			},
 			Edges: []graph.EdgeKind{
 				{Name: "notes.builds", Explain: "a repository builds an image", From: []string{"notes.repository"}, To: []string{"notes.image"}, Props: []graph.Prop{{Name: "step", Type: graph.PropString}}},
+				{Name: "notes.depends_on", Explain: "a repository depends on another", From: []string{"notes.repository"}, To: []string{"notes.repository"}},
 				{Name: "notes.runs_in", Explain: "an image runs in an environment", From: []string{"notes.image"}, To: []string{"core.environment"}},
 			},
 		},
@@ -39,7 +42,12 @@ func decls() map[string]graph.Decl {
 }
 
 type world struct {
-	t     *testing.T
+	t *testing.T
+	// door opens transactions bound to an Organization for the reads and the kernel part's writes of the tests: the test double's
+	// door, which counts no entry (the real recorder records them).
+	door  *recordtest.MemoryRecorder
+	cell  *wall.Cell
+	url   string
 	a, b  tenancy.Scope
 	g     *graph.Graph
 	rec   *records.Recorder
@@ -48,8 +56,14 @@ type world struct {
 
 func newWorld(t *testing.T, set graph.Settings) *world {
 	t.Helper()
-	cell := wall.NewCell(t)
-	w := &world{t: t, a: wall.NewOrganization(t, cell, "org-a"), b: wall.NewOrganization(t, cell, "org-b")}
+	return newWorldWith(t, set, wall.Pool{})
+}
+
+// newWorldWith is newWorld on a pool of the size given.
+func newWorldWith(t *testing.T, set graph.Settings, pool wall.Pool) *world {
+	t.Helper()
+	cell, url := wall.NewCellWith(t, pool)
+	w := &world{t: t, cell: cell, url: url, a: wall.NewOrganization(t, cell, "org-a"), b: wall.NewOrganization(t, cell, "org-b"), door: recordtest.Memory()}
 	reg := graph.NewRegistry()
 	for owner, d := range decls() {
 		if err := reg.Declare(owner, d); err != nil {
@@ -65,14 +79,14 @@ func newWorld(t *testing.T, set graph.Settings) *world {
 	}
 	w.g = g
 	kinds := entry.NewRegistry()
-	if err := kinds.Declare("notes", entry.Spec{Kind: "notes.changed", Explain: "the notes changed"}); err != nil {
+	if err = kinds.Declare("notes", entry.Spec{Kind: "notes.changed", Explain: "the notes changed"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := kinds.Declare("core", entry.Spec{Kind: "core.changed", Explain: "the core changed"}); err != nil {
+	if err = kinds.Declare("core", entry.Spec{Kind: "core.changed", Explain: "the core changed"}); err != nil {
 		t.Fatal(err)
 	}
 	w.rec, err = records.New(t.Context(), kinds, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
-		return tenancy.InOrg(ctx, w.a, tenancy.Options{ReadOnly: true}, fn)
+		return w.door.InOrg(ctx, w.a, tenancy.Options{ReadOnly: true}, fn)
 	}, entry.WithClock(clock.NewFake(time.Now())))
 	if err != nil {
 		t.Fatal(err)
@@ -83,8 +97,13 @@ func newWorld(t *testing.T, set graph.Settings) *world {
 
 // write runs one unit of the notes module that writes the batch and records its entry.
 func (w *world) write(scope tenancy.Scope, b graph.Batch) (graph.Result, error) {
+	return w.writeIn(w.t.Context(), scope, b)
+}
+
+// writeIn is write on the context given.
+func (w *world) writeIn(ctx context.Context, scope tenancy.Scope, b graph.Batch) (graph.Result, error) {
 	var r graph.Result
-	err := w.units.Do(w.t.Context(), scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+	err := w.units.Do(ctx, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
 		if r, err = w.g.Units().WriteIn(ctx, u, b); err != nil {
 			return err
 		}
@@ -93,49 +112,45 @@ func (w *world) write(scope tenancy.Scope, b graph.Batch) (graph.Result, error) 
 	return r, err
 }
 
-// span is a row of the graph's tables as a test reads it.
+// span is a span of the graph's tables as a test sees it, read through Changes: every span begun since the test began.
 type span struct {
 	kind, key, how, writer, request string
 	from, to                        uuid.UUID
 	props                           string
-	begun, ended                    time.Time
+	begun                           time.Time
+	ended                           *time.Time
 }
 
-func (s span) holds() bool { return s.ended.Equal(infinity) }
-
-var infinity = time.Date(294276, 12, 31, 23, 59, 59, 999999000, time.UTC)
+func (s span) holds() bool { return s.ended == nil }
 
 func (w *world) spans(scope tenancy.Scope, edges bool) []span {
 	w.t.Helper()
-	q := `SELECT kind_name, key, how, writer, request, node_id, node_id, props::text, begun_at, ended_at FROM kernel.graph_nodes ORDER BY begun_at, id`
-	if edges {
-		q = `SELECT kind_name, '', how, writer, request, from_id, to_id, props::text, begun_at, ended_at FROM kernel.graph_edges ORDER BY begun_at, id`
-	}
 	var out []span
-	err := tenancy.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		rows, err := tx.Query(ctx, q)
-		if err != nil {
+	cursor := ""
+	for {
+		var page graph.ChangePage
+		err := w.door.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			page, err = w.g.Changes(ctx, tx, scope, anyone{}, graph.ChangeQuery{From: time.Now().Add(-time.Hour), Until: time.Now().Add(time.Hour), After: cursor, Limit: 1000})
 			return err
+		})
+		if err != nil {
+			w.t.Fatal(err)
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var s span
-			var ended pgtype.Timestamptz
-			if err := rows.Scan(&s.kind, &s.key, &s.how, &s.writer, &s.request, &s.from, &s.to, &s.props, &s.begun, &ended); err != nil {
-				return err
+		for _, c := range page.Items {
+			switch {
+			case !c.Began:
+			case c.Node != nil && !edges:
+				n := c.Node
+				out = append(out, span{kind: n.Kind, key: n.Key, how: string(n.How), writer: n.Writer, request: n.Request, from: n.ID, to: n.ID, props: string(n.Props), begun: n.Begun, ended: n.Ended})
+			case c.Edge != nil && edges:
+				e := c.Edge
+				out = append(out, span{kind: e.Kind, how: string(e.How), writer: e.Writer, request: e.Request, from: e.From, to: e.To, props: string(e.Props), begun: e.Begun, ended: e.Ended})
 			}
-			s.ended = ended.Time
-			if ended.InfinityModifier == pgtype.Infinity {
-				s.ended = infinity
-			}
-			out = append(out, s)
 		}
-		return rows.Err()
-	})
-	if err != nil {
-		w.t.Fatal(err)
+		if cursor = page.Next; cursor == "" {
+			return out
+		}
 	}
-	return out
 }
 
 func repo(key string) graph.Ref  { return graph.Ref{Kind: "notes.repository", Key: key} }
@@ -176,7 +191,7 @@ func TestTheSameThingRecordedTwiceIsOneNodeAndAChangeKeepsItsHistory(t *testing.
 		t.Fatalf("a changed property: %+v, %v", r, err)
 	}
 	edges := w.spans(w.a, true)
-	if len(edges) != 2 || count(edges, true) != 1 || !strings.Contains(edges[1].props, "release") || !edges[0].ended.Equal(edges[1].begun) {
+	if len(edges) != 2 || count(edges, true) != 1 || !strings.Contains(edges[1].props, "release") || edges[0].ended == nil || !edges[0].ended.Equal(edges[1].begun) {
 		t.Fatalf("history of the edge: %+v", edges)
 	}
 	r, err = w.write(w.a, graph.Batch{Ends: []graph.EdgeEnd{{Kind: "notes.builds", From: repo("acme/svc"), To: image("sha256:aa")}}})
@@ -195,8 +210,8 @@ func TestTheSameThingRecordedTwiceIsOneNodeAndAChangeKeepsItsHistory(t *testing.
 	}
 }
 
-// Ported from TestApplyRefusesBadInput, and widened to every rule of the catalogue: a refused write leaves nothing.
-func TestAWriteThatBreaksTheCatalogueIsRefusedAndLeavesNothing(t *testing.T) {
+// Ported from TestApplyRefusesBadInput, and widened to every rule of the catalog: a refused write leaves nothing.
+func TestAWriteThatBreaksTheCatalogIsRefusedAndLeavesNothing(t *testing.T) {
 	w := newWorld(t, graph.Settings{MaxBatch: 3, MaxKeyBytes: 16, MaxPropsBytes: 200, MaxStringBytes: 20, MaxEndedByRemove: 5})
 	node := func(n graph.Node) graph.Batch { return graph.Batch{Nodes: []graph.Node{n}} }
 	ok := graph.Node{Ref: repo("acme/svc"), How: graph.Observed}
@@ -210,7 +225,7 @@ func TestAWriteThatBreaksTheCatalogueIsRefusedAndLeavesNothing(t *testing.T) {
 		{"another owner's removal", graph.Batch{Removes: []graph.Ref{{Kind: "core.environment", Key: "prod"}}}, graph.ErrNotYourKind},
 		{"an empty key", node(graph.Node{Ref: repo(""), How: graph.Observed}), graph.ErrBadWrite},
 		{"a key past the setting", node(graph.Node{Ref: repo(strings.Repeat("k", 17)), How: graph.Observed}), graph.ErrBadWrite},
-		{"an undeclared property", node(graph.Node{Ref: repo("a"), How: graph.Observed, Props: map[string]any{"colour": "red"}}), graph.ErrBadWrite},
+		{"an undeclared property", node(graph.Node{Ref: repo("a"), How: graph.Observed, Props: map[string]any{"color": "red"}}), graph.ErrBadWrite},
 		{"a property of the wrong type", node(graph.Node{Ref: repo("a"), How: graph.Observed, Props: map[string]any{"stars": "many"}}), graph.ErrBadWrite},
 		{"a string past its kind's most", node(graph.Node{Ref: repo("a"), How: graph.Observed, Props: map[string]any{"branch": strings.Repeat("b", 41)}}), graph.ErrBadWrite},
 		{"a string past the setting", graph.Batch{Edges: []graph.Edge{builds(repo("a"), image("b"), strings.Repeat("s", 21))}}, graph.ErrBadWrite},
@@ -260,12 +275,22 @@ func TestEachSpanNamesTheCallWhoseEntriesRecordIt(t *testing.T) {
 	if e.how != "observed" || e.writer != "notes" || e.request == "" {
 		t.Fatalf("provenance: %+v", e)
 	}
-	var kind string
-	err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		return tx.QueryRow(ctx, `SELECT topic FROM kernel.record_entries WHERE request = $1 AND txn_at = $2 AND topic <> 'api.call'`, e.request, e.begun).Scan(&kind)
+	var page records.Page
+	err := w.door.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		page, err = records.Read(ctx, tx, w.a, records.Query{Request: e.request, From: e.begun.Add(-time.Hour), Until: e.begun.Add(time.Hour)})
+		return err
 	})
-	if err != nil || kind != "notes.changed" {
-		t.Fatalf("the entry of the span's call: %q, %v", kind, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, r := range page.Rows {
+		if r.TxnAt.Equal(e.begun) {
+			kinds = append(kinds, string(r.Kind))
+		}
+	}
+	if !slices.Contains(kinds, "notes.changed") {
+		t.Fatalf("the entries of the span's call: %v", kinds)
 	}
 }
 
@@ -362,10 +387,9 @@ func TestTheGraphOfOneOrganizationIsNotAnothers(t *testing.T) {
 // to another Organization is refused.
 func TestAKernelPartWritesItsOwnKindsInItsTransaction(t *testing.T) {
 	w := newWorld(t, graph.Settings{})
-	ctx := entry.WithActor(t.Context(), entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob})
-	ctx = entry.WithCall(ctx, entry.Call{Operation: "core.sync", Request: uuid.NewString()})
+	ctx := actortest.Job(t.Context(), "core.sync", uuid.New())
 	env := graph.Batch{Nodes: []graph.Node{{Ref: graph.Ref{Kind: "core.environment", Key: "prod"}, How: graph.Declared}}}
-	err := tenancy.InOrg(ctx, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	err := w.door.InOrg(ctx, w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		if _, err := w.g.Write(ctx, tx, w.b, "core", env); !errors.Is(err, tenancy.ErrWrongOrganization) {
 			t.Errorf("another Organization's scope: %v", err)
 		}
@@ -388,7 +412,7 @@ func TestAKernelPartWritesItsOwnKindsInItsTransaction(t *testing.T) {
 	}
 }
 
-func TestTheCatalogueRefusesBadDeclarations(t *testing.T) {
+func TestTheCatalogRefusesBadDeclarations(t *testing.T) {
 	r := graph.NewRegistry()
 	for name, d := range map[string]graph.Decl{
 		"a kind without its owner":       {Nodes: []graph.NodeKind{{Name: "other.thing"}}},
@@ -414,7 +438,7 @@ func TestTheCatalogueRefusesBadDeclarations(t *testing.T) {
 		t.Errorf("an owner twice: %v", err)
 	}
 	if _, err := graph.New(r, graph.Settings{}); !errors.Is(err, graph.ErrNotReady) {
-		t.Errorf("an unsealed catalogue: %v", err)
+		t.Errorf("an unsealed catalog: %v", err)
 	}
 	if err := r.Seal(); !errors.Is(err, graph.ErrDeclaration) {
 		t.Errorf("an end nobody declares: %v", err)
@@ -426,7 +450,7 @@ func TestTheCatalogueRefusesBadDeclarations(t *testing.T) {
 	if err := ok.Declare("late", graph.Decl{}); !errors.Is(err, graph.ErrDeclaration) {
 		t.Errorf("a declaration after the seal: %v", err)
 	}
-	if _, err := graph.New(ok, graph.Settings{MaxBatch: 1}); !errors.Is(err, graph.ErrNotReady) {
+	if _, err := graph.New(ok, graph.Settings{MaxBatch: -1}); !errors.Is(err, graph.ErrNotReady) {
 		t.Errorf("settings out of bounds: %v", err)
 	}
 }

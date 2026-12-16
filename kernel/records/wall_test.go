@@ -119,6 +119,30 @@ func tuneGraph(params any) {
 		p.NodeIds, p.Writer, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, wallWriter, wallRequest
 	case *recordsdb.EndNodesParams:
 		p.NodeIds, p.Request = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, "probe"
+	case *recordsdb.GraphNodeHoldingParams:
+		p.NodeID = seedNode(p.OrgID, 0)
+	case *recordsdb.GraphNodeAtParams:
+		p.NodeID, p.At = seedNode(p.OrgID, 0), wallFrom
+	case *recordsdb.GraphOutHoldingParams:
+		p.NodeID, p.Kind, p.AfterID, p.PageSize = seedNode(p.OrgID, 0), "wall.edge", uuid.Nil, 100
+	case *recordsdb.GraphInHoldingParams:
+		p.NodeID, p.Kind, p.AfterID, p.PageSize = seedNode(p.OrgID, 1), "wall.edge", uuid.Nil, 100
+	case *recordsdb.GraphOutEndedAfterParams:
+		p.NodeID, p.Kind, p.At, p.AfterAt, p.AfterID, p.PageSize = seedNode(p.OrgID, 0), "wall.edge", wallFrom, wallFrom, uuid.Nil, 100
+	case *recordsdb.GraphInEndedAfterParams:
+		p.NodeID, p.Kind, p.At, p.AfterAt, p.AfterID, p.PageSize = seedNode(p.OrgID, 1), "wall.edge", wallFrom, wallFrom, uuid.Nil, 100
+	case *recordsdb.GraphFrontierOutParams:
+		p.NodeIds, p.Kinds, p.At, p.Most = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, []string{"wall.edge"}, wallUntil, 100
+	case *recordsdb.GraphFrontierInParams:
+		p.NodeIds, p.Kinds, p.At, p.Most = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, []string{"wall.edge"}, wallUntil, 100
+	case *recordsdb.GraphNodesBegunParams:
+		p.UntilAt, p.AfterAt, p.AfterID, p.PageSize = wallUntil, wallFrom, uuid.Nil, 100
+	case *recordsdb.GraphNodesEndedParams:
+		p.UntilAt, p.AfterAt, p.AfterID, p.PageSize = wallUntil, wallFrom, uuid.Nil, 100
+	case *recordsdb.GraphEdgesBegunParams:
+		p.UntilAt, p.AfterAt, p.AfterID, p.PageSize = wallUntil, wallFrom, uuid.Nil, 100
+	case *recordsdb.GraphEdgesEndedParams:
+		p.UntilAt, p.AfterAt, p.AfterID, p.PageSize = wallUntil, wallFrom, uuid.Nil, 100
 	case *recordsdb.DeleteEdgesBegunHereParams, *recordsdb.EndEdgesParams:
 		// these name edges by their ids, which a probe cannot know: a random id reaches no row of either Organization
 	}

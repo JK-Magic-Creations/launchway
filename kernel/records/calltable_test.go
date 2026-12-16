@@ -15,7 +15,7 @@ import (
 // recordsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb.
 func recordsCalls() call.Table[recordsdb.Queries] {
 	return call.Table[recordsdb.Queries]{
-		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "MissingNodes", "MonthsEnd", "ValidIndexes"},
+		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "GraphEdgesBegun", "GraphEdgesEnded", "GraphFrontierIn", "GraphFrontierOut", "GraphInEndedAfter", "GraphInHolding", "GraphNodeAt", "GraphNodeHolding", "GraphNodesBegun", "GraphNodesEnded", "GraphOutEndedAfter", "GraphOutHolding", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "MissingNodes", "MonthsEnd", "ValidIndexes"},
 		Calls: []call.Call[recordsdb.Queries]{
 			{Name: "ChangeEdgesBegunHere", Run: runChangeEdgesBegunHere},
 			{Name: "ChangeNodesBegunHere", Run: runChangeNodesBegunHere},
@@ -27,6 +27,18 @@ func recordsCalls() call.Table[recordsdb.Queries] {
 			{Name: "EndNodes", Run: runEndNodes},
 			{Name: "GetEntry", Run: runGetEntry},
 			{Name: "GetPrivate", Run: runGetPrivate},
+			{Name: "GraphEdgesBegun", Run: runGraphEdgesBegun},
+			{Name: "GraphEdgesEnded", Run: runGraphEdgesEnded},
+			{Name: "GraphFrontierIn", Run: runGraphFrontierIn},
+			{Name: "GraphFrontierOut", Run: runGraphFrontierOut},
+			{Name: "GraphInEndedAfter", Run: runGraphInEndedAfter},
+			{Name: "GraphInHolding", Run: runGraphInHolding},
+			{Name: "GraphNodeAt", Run: runGraphNodeAt},
+			{Name: "GraphNodeHolding", Run: runGraphNodeHolding},
+			{Name: "GraphNodesBegun", Run: runGraphNodesBegun},
+			{Name: "GraphNodesEnded", Run: runGraphNodesEnded},
+			{Name: "GraphOutEndedAfter", Run: runGraphOutEndedAfter},
+			{Name: "GraphOutHolding", Run: runGraphOutHolding},
 			{Name: "InsertEdges", Run: runInsertEdges},
 			{Name: "InsertEntry", Run: runInsertEntry},
 			{Name: "InsertNodes", Run: runInsertNodes},
@@ -152,6 +164,138 @@ func runGetPrivate(ctx context.Context, qr *recordsdb.Queries, v call.Values, tu
 	r0, err := qr.GetPrivate(ctx, a1)
 	out.Err = err
 	collectrecordsdbGetPrivateRow(&out.Returned, r0)
+	return out
+}
+
+func runGraphEdgesBegun(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphEdgesBegunParams(v)
+	call.Tune(tune, "GraphEdgesBegun", &a1)
+	collectrecordsdbGraphEdgesBegunParams(&out.Given, a1)
+	r0, err := qr.GraphEdgesBegun(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphEdgesBegunRow)
+	return out
+}
+
+func runGraphEdgesEnded(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphEdgesEndedParams(v)
+	call.Tune(tune, "GraphEdgesEnded", &a1)
+	collectrecordsdbGraphEdgesEndedParams(&out.Given, a1)
+	r0, err := qr.GraphEdgesEnded(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphEdgesEndedRow)
+	return out
+}
+
+func runGraphFrontierIn(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphFrontierInParams(v)
+	call.Tune(tune, "GraphFrontierIn", &a1)
+	collectrecordsdbGraphFrontierInParams(&out.Given, a1)
+	r0, err := qr.GraphFrontierIn(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphFrontierInRow)
+	return out
+}
+
+func runGraphFrontierOut(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphFrontierOutParams(v)
+	call.Tune(tune, "GraphFrontierOut", &a1)
+	collectrecordsdbGraphFrontierOutParams(&out.Given, a1)
+	r0, err := qr.GraphFrontierOut(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphFrontierOutRow)
+	return out
+}
+
+func runGraphInEndedAfter(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphInEndedAfterParams(v)
+	call.Tune(tune, "GraphInEndedAfter", &a1)
+	collectrecordsdbGraphInEndedAfterParams(&out.Given, a1)
+	r0, err := qr.GraphInEndedAfter(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphInEndedAfterRow)
+	return out
+}
+
+func runGraphInHolding(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphInHoldingParams(v)
+	call.Tune(tune, "GraphInHolding", &a1)
+	collectrecordsdbGraphInHoldingParams(&out.Given, a1)
+	r0, err := qr.GraphInHolding(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphInHoldingRow)
+	return out
+}
+
+func runGraphNodeAt(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphNodeAtParams(v)
+	call.Tune(tune, "GraphNodeAt", &a1)
+	collectrecordsdbGraphNodeAtParams(&out.Given, a1)
+	r0, err := qr.GraphNodeAt(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphNodeAtRow)
+	return out
+}
+
+func runGraphNodeHolding(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphNodeHoldingParams(v)
+	call.Tune(tune, "GraphNodeHolding", &a1)
+	collectrecordsdbGraphNodeHoldingParams(&out.Given, a1)
+	r0, err := qr.GraphNodeHolding(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphNodeHoldingRow)
+	return out
+}
+
+func runGraphNodesBegun(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphNodesBegunParams(v)
+	call.Tune(tune, "GraphNodesBegun", &a1)
+	collectrecordsdbGraphNodesBegunParams(&out.Given, a1)
+	r0, err := qr.GraphNodesBegun(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphNodesBegunRow)
+	return out
+}
+
+func runGraphNodesEnded(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphNodesEndedParams(v)
+	call.Tune(tune, "GraphNodesEnded", &a1)
+	collectrecordsdbGraphNodesEndedParams(&out.Given, a1)
+	r0, err := qr.GraphNodesEnded(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphNodesEndedRow)
+	return out
+}
+
+func runGraphOutEndedAfter(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphOutEndedAfterParams(v)
+	call.Tune(tune, "GraphOutEndedAfter", &a1)
+	collectrecordsdbGraphOutEndedAfterParams(&out.Given, a1)
+	r0, err := qr.GraphOutEndedAfter(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphOutEndedAfterRow)
+	return out
+}
+
+func runGraphOutHolding(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makerecordsdbGraphOutHoldingParams(v)
+	call.Tune(tune, "GraphOutHolding", &a1)
+	collectrecordsdbGraphOutHoldingParams(&out.Given, a1)
+	r0, err := qr.GraphOutHolding(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectrecordsdbGraphOutHoldingRow)
 	return out
 }
 
@@ -343,16 +487,16 @@ func collectrecordsdbDeleteEdgesBegunHereParams(dst *[]string, v recordsdb.Delet
 
 func makerecordsdbDeleteNodesBegunHereParams(v call.Values) recordsdb.DeleteNodesBegunHereParams {
 	var out recordsdb.DeleteNodesBegunHereParams
-	out.NodeIds = v.IDs()
 	out.OrgID = v.OrgID()
+	out.NodeIds = v.IDs()
 	out.Writer = v.Text()
 	out.Request = v.Text()
 	return out
 }
 
 func collectrecordsdbDeleteNodesBegunHereParams(dst *[]string, v recordsdb.DeleteNodesBegunHereParams) {
-	call.IDs(dst, v.NodeIds)
 	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.NodeIds)
 	call.Text(dst, v.Writer)
 	call.Text(dst, v.Request)
 }
@@ -360,19 +504,19 @@ func collectrecordsdbDeleteNodesBegunHereParams(dst *[]string, v recordsdb.Delet
 func collectrecordsdbEndChangedEdgesParams(dst *[]string, v recordsdb.EndChangedEdgesParams) {
 	call.Text(dst, v.Request)
 	call.ID(dst, v.OrgID)
-	call.Text(dst, v.Writer)
 	call.IDs(dst, v.FromIds)
 	call.Texts(dst, v.Kinds)
 	call.IDs(dst, v.ToIds)
 	call.Texts(dst, v.Hows)
+	call.Text(dst, v.Writer)
 }
 
 func collectrecordsdbEndChangedNodesParams(dst *[]string, v recordsdb.EndChangedNodesParams) {
 	call.Text(dst, v.Request)
 	call.ID(dst, v.OrgID)
-	call.Text(dst, v.Writer)
 	call.IDs(dst, v.NodeIds)
 	call.Texts(dst, v.Hows)
+	call.Text(dst, v.Writer)
 }
 
 func makerecordsdbEndEdgesParams(v call.Values) recordsdb.EndEdgesParams {
@@ -448,6 +592,221 @@ func collectrecordsdbGetPrivateParams(dst *[]string, v recordsdb.GetPrivateParam
 
 func collectrecordsdbGetPrivateRow(dst *[]string, v recordsdb.GetPrivateRow) {
 	call.IDPtr(dst, v.SubjectRef)
+}
+
+func makerecordsdbGraphEdgesBegunParams(v call.Values) recordsdb.GraphEdgesBegunParams {
+	var out recordsdb.GraphEdgesBegunParams
+	out.OrgID = v.OrgID()
+	out.AfterID = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectrecordsdbGraphEdgesBegunParams(dst *[]string, v recordsdb.GraphEdgesBegunParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.AfterID)
+}
+
+func collectrecordsdbGraphEdgesBegunRow(dst *[]string, v recordsdb.GraphEdgesBegunRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.KindName)
+	call.ID(dst, v.FromID)
+	call.ID(dst, v.ToID)
+	call.Text(dst, v.Props)
+	call.Text(dst, v.How)
+	call.Text(dst, v.Writer)
+	call.Text(dst, v.Operation)
+	call.Text(dst, v.Request)
+	call.TextPtr(dst, v.EndedRequest)
+}
+
+func makerecordsdbGraphEdgesEndedParams(v call.Values) recordsdb.GraphEdgesEndedParams {
+	return recordsdb.GraphEdgesEndedParams(makerecordsdbGraphEdgesBegunParams(v))
+}
+
+func collectrecordsdbGraphEdgesEndedParams(dst *[]string, v recordsdb.GraphEdgesEndedParams) {
+	collectrecordsdbGraphEdgesBegunParams(dst, recordsdb.GraphEdgesBegunParams(v))
+}
+
+func collectrecordsdbGraphEdgesEndedRow(dst *[]string, v recordsdb.GraphEdgesEndedRow) {
+	collectrecordsdbGraphEdgesBegunRow(dst, recordsdb.GraphEdgesBegunRow(v))
+}
+
+func makerecordsdbGraphFrontierInParams(v call.Values) recordsdb.GraphFrontierInParams {
+	var out recordsdb.GraphFrontierInParams
+	out.NodeIds = v.IDs()
+	out.Kinds = v.Texts()
+	out.OrgID = v.OrgID()
+	out.Most = int32(100)
+	return out
+}
+
+func collectrecordsdbGraphFrontierInParams(dst *[]string, v recordsdb.GraphFrontierInParams) {
+	call.IDs(dst, v.NodeIds)
+	call.Texts(dst, v.Kinds)
+	call.ID(dst, v.OrgID)
+}
+
+func collectrecordsdbGraphFrontierInRow(dst *[]string, v recordsdb.GraphFrontierInRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.KindName)
+	call.ID(dst, v.FromID)
+	call.ID(dst, v.ToID)
+	call.Text(dst, v.Props)
+	call.Text(dst, v.How)
+	call.Text(dst, v.Writer)
+	call.Text(dst, v.Operation)
+	call.Text(dst, v.Request)
+	call.TextPtr(dst, v.EndedRequest)
+	call.Text(dst, v.EndKind)
+	call.Text(dst, v.EndKey)
+}
+
+func makerecordsdbGraphFrontierOutParams(v call.Values) recordsdb.GraphFrontierOutParams {
+	return recordsdb.GraphFrontierOutParams(makerecordsdbGraphFrontierInParams(v))
+}
+
+func collectrecordsdbGraphFrontierOutParams(dst *[]string, v recordsdb.GraphFrontierOutParams) {
+	collectrecordsdbGraphFrontierInParams(dst, recordsdb.GraphFrontierInParams(v))
+}
+
+func collectrecordsdbGraphFrontierOutRow(dst *[]string, v recordsdb.GraphFrontierOutRow) {
+	collectrecordsdbGraphFrontierInRow(dst, recordsdb.GraphFrontierInRow(v))
+}
+
+func makerecordsdbGraphInEndedAfterParams(v call.Values) recordsdb.GraphInEndedAfterParams {
+	var out recordsdb.GraphInEndedAfterParams
+	out.OrgID = v.OrgID()
+	out.NodeID = v.ID()
+	out.Kind = v.Text()
+	out.AfterID = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectrecordsdbGraphInEndedAfterParams(dst *[]string, v recordsdb.GraphInEndedAfterParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.NodeID)
+	call.Text(dst, v.Kind)
+	call.ID(dst, v.AfterID)
+}
+
+func collectrecordsdbGraphInEndedAfterRow(dst *[]string, v recordsdb.GraphInEndedAfterRow) {
+	collectrecordsdbGraphFrontierInRow(dst, recordsdb.GraphFrontierInRow(v))
+}
+
+func makerecordsdbGraphInHoldingParams(v call.Values) recordsdb.GraphInHoldingParams {
+	var out recordsdb.GraphInHoldingParams
+	out.OrgID = v.OrgID()
+	out.NodeID = v.ID()
+	out.Kind = v.Text()
+	out.AfterID = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectrecordsdbGraphInHoldingParams(dst *[]string, v recordsdb.GraphInHoldingParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.NodeID)
+	call.Text(dst, v.Kind)
+	call.ID(dst, v.AfterID)
+}
+
+func collectrecordsdbGraphInHoldingRow(dst *[]string, v recordsdb.GraphInHoldingRow) {
+	collectrecordsdbGraphFrontierInRow(dst, recordsdb.GraphFrontierInRow(v))
+}
+
+func makerecordsdbGraphNodeAtParams(v call.Values) recordsdb.GraphNodeAtParams {
+	var out recordsdb.GraphNodeAtParams
+	out.OrgID = v.OrgID()
+	out.NodeID = v.ID()
+	return out
+}
+
+func collectrecordsdbGraphNodeAtParams(dst *[]string, v recordsdb.GraphNodeAtParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.NodeID)
+}
+
+func collectrecordsdbGraphNodeAtRow(dst *[]string, v recordsdb.GraphNodeAtRow) {
+	call.ID(dst, v.NodeID)
+	call.Text(dst, v.KindName)
+	call.Text(dst, v.Key)
+	call.Text(dst, v.Props)
+	call.Text(dst, v.How)
+	call.Text(dst, v.Writer)
+	call.Text(dst, v.Operation)
+	call.Text(dst, v.Request)
+	call.TextPtr(dst, v.EndedRequest)
+}
+
+func makerecordsdbGraphNodeHoldingParams(v call.Values) recordsdb.GraphNodeHoldingParams {
+	var out recordsdb.GraphNodeHoldingParams
+	out.OrgID = v.OrgID()
+	out.NodeID = v.ID()
+	return out
+}
+
+func collectrecordsdbGraphNodeHoldingParams(dst *[]string, v recordsdb.GraphNodeHoldingParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.NodeID)
+}
+
+func collectrecordsdbGraphNodeHoldingRow(dst *[]string, v recordsdb.GraphNodeHoldingRow) {
+	collectrecordsdbGraphNodeAtRow(dst, recordsdb.GraphNodeAtRow(v))
+}
+
+func makerecordsdbGraphNodesBegunParams(v call.Values) recordsdb.GraphNodesBegunParams {
+	return recordsdb.GraphNodesBegunParams(makerecordsdbGraphEdgesBegunParams(v))
+}
+
+func collectrecordsdbGraphNodesBegunParams(dst *[]string, v recordsdb.GraphNodesBegunParams) {
+	collectrecordsdbGraphEdgesBegunParams(dst, recordsdb.GraphEdgesBegunParams(v))
+}
+
+func collectrecordsdbGraphNodesBegunRow(dst *[]string, v recordsdb.GraphNodesBegunRow) {
+	call.ID(dst, v.ID)
+	call.ID(dst, v.NodeID)
+	for _, text := range []string{v.KindName, v.Key, v.Props, v.How, v.Writer, v.Operation, v.Request} {
+		call.Text(dst, text)
+	}
+	call.TextPtr(dst, v.EndedRequest)
+}
+
+func makerecordsdbGraphNodesEndedParams(v call.Values) recordsdb.GraphNodesEndedParams {
+	return recordsdb.GraphNodesEndedParams(makerecordsdbGraphEdgesBegunParams(v))
+}
+
+func collectrecordsdbGraphNodesEndedParams(dst *[]string, v recordsdb.GraphNodesEndedParams) {
+	collectrecordsdbGraphEdgesBegunParams(dst, recordsdb.GraphEdgesBegunParams(v))
+}
+
+func collectrecordsdbGraphNodesEndedRow(dst *[]string, v recordsdb.GraphNodesEndedRow) {
+	collectrecordsdbGraphNodesBegunRow(dst, recordsdb.GraphNodesBegunRow(v))
+}
+
+func makerecordsdbGraphOutEndedAfterParams(v call.Values) recordsdb.GraphOutEndedAfterParams {
+	return recordsdb.GraphOutEndedAfterParams(makerecordsdbGraphInEndedAfterParams(v))
+}
+
+func collectrecordsdbGraphOutEndedAfterParams(dst *[]string, v recordsdb.GraphOutEndedAfterParams) {
+	collectrecordsdbGraphInEndedAfterParams(dst, recordsdb.GraphInEndedAfterParams(v))
+}
+
+func collectrecordsdbGraphOutEndedAfterRow(dst *[]string, v recordsdb.GraphOutEndedAfterRow) {
+	collectrecordsdbGraphFrontierInRow(dst, recordsdb.GraphFrontierInRow(v))
+}
+
+func makerecordsdbGraphOutHoldingParams(v call.Values) recordsdb.GraphOutHoldingParams {
+	return recordsdb.GraphOutHoldingParams(makerecordsdbGraphInHoldingParams(v))
+}
+
+func collectrecordsdbGraphOutHoldingParams(dst *[]string, v recordsdb.GraphOutHoldingParams) {
+	collectrecordsdbGraphInHoldingParams(dst, recordsdb.GraphInHoldingParams(v))
+}
+
+func collectrecordsdbGraphOutHoldingRow(dst *[]string, v recordsdb.GraphOutHoldingRow) {
+	collectrecordsdbGraphFrontierInRow(dst, recordsdb.GraphFrontierInRow(v))
 }
 
 func collectrecordsdbInsertEdgesParams(dst *[]string, v recordsdb.InsertEdgesParams) {
@@ -526,22 +885,7 @@ func collectrecordsdbListEntriesParams(dst *[]string, v recordsdb.ListEntriesPar
 }
 
 func collectrecordsdbListEntriesRow(dst *[]string, v recordsdb.ListEntriesRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbGetEntryRow(dst, recordsdb.GetEntryRow(v))
 }
 
 func makerecordsdbListEntriesOfActorParams(v call.Values) recordsdb.ListEntriesOfActorParams {
@@ -560,22 +904,7 @@ func collectrecordsdbListEntriesOfActorParams(dst *[]string, v recordsdb.ListEnt
 }
 
 func collectrecordsdbListEntriesOfActorRow(dst *[]string, v recordsdb.ListEntriesOfActorRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbGetEntryRow(dst, recordsdb.GetEntryRow(v))
 }
 
 func makerecordsdbListEntriesOfKindParams(v call.Values) recordsdb.ListEntriesOfKindParams {
@@ -594,22 +923,7 @@ func collectrecordsdbListEntriesOfKindParams(dst *[]string, v recordsdb.ListEntr
 }
 
 func collectrecordsdbListEntriesOfKindRow(dst *[]string, v recordsdb.ListEntriesOfKindRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbGetEntryRow(dst, recordsdb.GetEntryRow(v))
 }
 
 func makerecordsdbListEntriesOfRequestParams(v call.Values) recordsdb.ListEntriesOfRequestParams {
@@ -628,22 +942,7 @@ func collectrecordsdbListEntriesOfRequestParams(dst *[]string, v recordsdb.ListE
 }
 
 func collectrecordsdbListEntriesOfRequestRow(dst *[]string, v recordsdb.ListEntriesOfRequestRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbGetEntryRow(dst, recordsdb.GetEntryRow(v))
 }
 
 func makerecordsdbListEntriesOfTargetParams(v call.Values) recordsdb.ListEntriesOfTargetParams {
@@ -662,22 +961,7 @@ func collectrecordsdbListEntriesOfTargetParams(dst *[]string, v recordsdb.ListEn
 }
 
 func collectrecordsdbListEntriesOfTargetRow(dst *[]string, v recordsdb.ListEntriesOfTargetRow) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.Text(dst, v.Topic)
-	call.Text(dst, v.Outcome)
-	call.Text(dst, v.ActorKind)
-	call.IDPtr(dst, v.ActorRef)
-	call.IDPtr(dst, v.OnBehalfRef)
-	call.Text(dst, v.Via)
-	call.IDPtr(dst, v.TokenRef)
-	call.TextPtr(dst, v.Operation)
-	call.TextPtr(dst, v.Request)
-	call.Text(dst, v.TargetTopic)
-	call.ID(dst, v.TargetID)
-	call.Text(dst, v.Facts)
-	call.Bytes(dst, v.PrivateCommit)
-	call.Bytes(dst, v.EntrySum)
+	collectrecordsdbGetEntryRow(dst, recordsdb.GetEntryRow(v))
 }
 
 func makerecordsdbLiveEdgeIDsParams(v call.Values) recordsdb.LiveEdgeIDsParams {
@@ -712,18 +996,11 @@ func collectrecordsdbLiveEdgesFromParams(dst *[]string, v recordsdb.LiveEdgesFro
 }
 
 func makerecordsdbLiveEdgesToParams(v call.Values) recordsdb.LiveEdgesToParams {
-	var out recordsdb.LiveEdgesToParams
-	out.NodeIds = v.IDs()
-	out.Kinds = v.Texts()
-	out.OrgID = v.OrgID()
-	out.Most = int32(100)
-	return out
+	return recordsdb.LiveEdgesToParams(makerecordsdbLiveEdgesFromParams(v))
 }
 
 func collectrecordsdbLiveEdgesToParams(dst *[]string, v recordsdb.LiveEdgesToParams) {
-	call.IDs(dst, v.NodeIds)
-	call.Texts(dst, v.Kinds)
-	call.ID(dst, v.OrgID)
+	collectrecordsdbLiveEdgesFromParams(dst, recordsdb.LiveEdgesFromParams(v))
 }
 
 func makerecordsdbMissingNodesParams(v call.Values) recordsdb.MissingNodesParams {

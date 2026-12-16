@@ -1,0 +1,675 @@
+package graph
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+)
+
+const (
+	// ErrDenied means the viewer may not read the graph of the Organization.
+	ErrDenied Err = "graph: denied"
+	// ErrNotFound means the node did not hold at the time asked.
+	ErrNotFound Err = "graph: not found"
+	// ErrBadCursor means a cursor that no read of the graph made.
+	ErrBadCursor Err = "graph: bad cursor"
+)
+
+// PermissionRead is the permission a read of an Organization's graph needs.
+const PermissionRead = "graph.read"
+
+// Viewer says whether the caller may read the graph of an Organization (PermissionRead). Every read asks it first, through one
+// function (Graph.allowed), which is where a check of each node's Project will be asked when Projects carry permissions.
+type Viewer interface {
+	MayReadGraph(ctx context.Context, scope tenancy.Scope) error
+}
+
+// Direction is the way a read follows edges: Out from their start to their end, In from their end to their start.
+// Direction is which way a read follows edges: Out from the node, In to it.
+type Direction int
+
+const (
+	Out Direction = iota
+	In
+)
+
+// NodeSpan is a span of a node. Ended is nil while it holds.
+type NodeSpan struct {
+	Ref
+	ID                                  uuid.UUID
+	Props                               json.RawMessage
+	How                                 How
+	Writer, Operation, Request, EndedBy string
+	Begun                               time.Time
+	Ended                               *time.Time
+}
+
+// EdgeSpan is a span of an edge. Ended is nil while it holds.
+type EdgeSpan struct {
+	ID                                  uuid.UUID
+	Kind                                string
+	From, To                            uuid.UUID
+	Props                               json.RawMessage
+	How                                 How
+	Writer, Operation, Request, EndedBy string
+	Begun                               time.Time
+	Ended                               *time.Time
+}
+
+// Neighbor is an edge and the node at its other end.
+type Neighbor struct {
+	Edge EdgeSpan
+	Node Ref
+}
+
+// NeighborQuery asks for the edges of one kind out of or into a node, now (At nil) or at a time, a page at a time.
+type NeighborQuery struct {
+	Of        Ref
+	Kind      string
+	Direction Direction
+	At        *time.Time
+	// After is the Next of the page before; empty for the first page. Limit is the most items (zero is the setting Page).
+	After string
+	Limit int
+}
+
+// NeighborPage is a page of neighbors. Next is empty on the last page. SettledBefore is the time before which the graph is
+// final: a transaction begun before it has committed or never will, so a read at a time after it may still change.
+type NeighborPage struct {
+	Items         []Neighbor
+	Next          string
+	SettledBefore time.Time
+}
+
+// Budget bounds a walk: the most steps from its start, the most edges it reads, and the longest it runs. A zero field is the
+// setting's default; a field past the setting's most is the most.
+type Budget struct {
+	Depth, Rows int
+	Time        time.Duration
+}
+
+// Cut says why a walk stopped before it saw everything. CutNone means it saw every node it could reach.
+// Cut says why a walk stopped short of its whole reach; CutNone means it reached all of it.
+type Cut string
+
+const (
+	CutNone  Cut = ""
+	CutDepth Cut = "depth"
+	CutRows  Cut = "rows"
+	CutTime  Cut = "time"
+)
+
+// WalkQuery asks for the nodes reached from a node by edges of the kinds given, in one direction, now or at a time.
+type WalkQuery struct {
+	From      Ref
+	Kinds     []string
+	Direction Direction
+	At        *time.Time
+	Budget    Budget
+}
+
+// Reached is a node a walk reached, how far from the start, and the edge it was first reached by.
+type Reached struct {
+	Node  Ref
+	ID    uuid.UUID
+	Depth int
+	Via   EdgeSpan
+}
+
+// Walk is what a walk reached, in the order reached (breadth first), and whether it was cut.
+type Walk struct {
+	Reached       []Reached
+	Cut           Cut
+	SettledBefore time.Time
+}
+
+// ChangeQuery asks what began or ended after From and by Until, a page at a time.
+type ChangeQuery struct {
+	From, Until time.Time
+	After       string
+	Limit       int
+}
+
+// Change is a span that began or ended at a time: a node's or an edge's.
+type Change struct {
+	At    time.Time
+	Began bool
+	Node  *NodeSpan
+	Edge  *EdgeSpan
+}
+
+// ChangePage is a page of changes in the order of their time.
+type ChangePage struct {
+	Items         []Change
+	Next          string
+	SettledBefore time.Time
+}
+
+// farAhead stands for "now" in the statements that take a time: every span that holds now ends after it, and began before it.
+func farAhead() time.Time { return time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC) }
+
+// open checks the transaction and the permission, and holds the planner to walks of indexes for the rest of the transaction.
+func (g *Graph) open(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer) (*recordsdb.Queries, time.Time, error) {
+	if tx == nil {
+		return nil, time.Time{}, ErrNoTransaction
+	}
+	if err := tenancy.BoundTo(ctx, tx, scope); err != nil {
+		return nil, time.Time{}, err
+	}
+	if err := g.allowed(ctx, v, scope); err != nil {
+		return nil, time.Time{}, err
+	}
+	settled, err := tenancy.HoldToIndexes(ctx, tx)
+	return recordsdb.New(tx), settled, err
+}
+
+// allowed is the one place a read asks whether the viewer may read the graph.
+func (*Graph) allowed(ctx context.Context, v Viewer, scope tenancy.Scope) error {
+	if v == nil {
+		return ErrDenied
+	}
+	if err := v.MayReadGraph(ctx, scope); err != nil {
+		if errors.Is(err, ErrDenied) {
+			return err
+		}
+		return fmt.Errorf("%w: %w", ErrDenied, err)
+	}
+	return nil
+}
+
+func (g *Graph) limit(n int) int {
+	switch {
+	case n <= 0:
+		return g.set.Page
+	case n > g.set.MaxPage:
+		return g.set.MaxPage
+	}
+	return n
+}
+
+// Node returns the span of a node that holds now (at nil) or held at a time. Cost: one probe of the key of the nodes.
+func (g *Graph) Node(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, ref Ref, at *time.Time) (NodeSpan, error) {
+	if _, err := g.own(ref.Kind, "", false); err != nil {
+		return NodeSpan{}, err
+	}
+	q, _, err := g.open(ctx, tx, scope, v)
+	if err != nil {
+		return NodeSpan{}, err
+	}
+	id := NodeID(scope.Organization().ID(), ref.Kind, ref.Key)
+	var rows []recordsdb.GraphNodeHoldingRow
+	if at == nil {
+		rows, err = q.GraphNodeHolding(ctx, recordsdb.GraphNodeHoldingParams{OrgID: id0(scope), NodeID: id})
+	} else {
+		var got []recordsdb.GraphNodeAtRow
+		got, err = q.GraphNodeAt(ctx, recordsdb.GraphNodeAtParams{OrgID: id0(scope), NodeID: id, At: *at})
+		for _, r := range got {
+			if !r.BegunAt.After(*at) {
+				rows = append(rows, recordsdb.GraphNodeHoldingRow(r))
+			}
+		}
+	}
+	if err != nil {
+		return NodeSpan{}, err
+	}
+	if len(rows) == 0 || rows[0].KindName != ref.Kind || rows[0].Key != ref.Key {
+		return NodeSpan{}, fmt.Errorf("%w: %s %q", ErrNotFound, ref.Kind, ref.Key)
+	}
+	r := rows[0]
+	return NodeSpan{Ref: ref, ID: r.NodeID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer, Operation: r.Operation, Request: r.Request,
+		EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}, nil
+}
+
+func id0(scope tenancy.Scope) uuid.UUID { return scope.Organization().ID() }
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// ended is the end of a span as the reads return it: the last day of the year 9999 stands for a span that holds.
+func ended(t time.Time) *time.Time {
+	if !t.Before(farAhead()) {
+		return nil
+	}
+	return &t
+}
+
+// edgeRow is the shape every read of edges with their other end returns.
+type edgeRow = recordsdb.GraphFrontierOutRow
+
+func neighbor(r edgeRow) Neighbor {
+	return Neighbor{Edge: EdgeSpan{ID: r.ID, Kind: r.KindName, From: r.FromID, To: r.ToID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer,
+		Operation: r.Operation, Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}, Node: Ref{Kind: r.EndKind, Key: r.EndKey}}
+}
+
+// The cursors of the reads are opaque text: base64 of the phase and the position after which the next page starts.
+func encodeCursor(parts ...string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join(parts, "|")))
+}
+
+func decodeCursor(c string, n int) ([]string, error) {
+	b, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil {
+		return nil, ErrBadCursor
+	}
+	parts := strings.Split(string(b), "|")
+	if len(parts) != n {
+		return nil, ErrBadCursor
+	}
+	return parts, nil
+}
+
+func micros(t time.Time) string { return strconv.FormatInt(t.UnixMicro(), 10) }
+
+func parseMicros(s string) (time.Time, error) {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return time.Time{}, ErrBadCursor
+	}
+	return time.UnixMicro(n).UTC(), nil
+}
+
+// Neighbors returns a page of the edges of one kind out of (Out) or into (In) a node, with the node at the other end. Now, the
+// edges that hold, in the order of the other end's id. At a time, first those that held then and still hold, then those that held
+// then and have ended since, in the order of their end. Cost: at most two walks of an index of the edges from the cursor that
+// together read at most Limit+1 rows, and one probe of the nodes per row. A page at a time leaves out the edges read that began
+// after the time, so it may hold fewer than Limit items with a Next: its cost is bounded, not its length.
+func (g *Graph) Neighbors(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, nq NeighborQuery) (NeighborPage, error) {
+	if _, err := g.own(nq.Of.Kind, "", false); err != nil {
+		return NeighborPage{}, err
+	}
+	if _, ok := g.reg.edge(nq.Kind); !ok {
+		return NeighborPage{}, fmt.Errorf("%w: kind of edge %q", ErrUndeclared, nq.Kind)
+	}
+	phase, afterAt, afterID, err := neighborCursor(nq.After)
+	if err != nil {
+		return NeighborPage{}, err
+	}
+	q, settled, err := g.open(ctx, tx, scope, v)
+	if err != nil {
+		return NeighborPage{}, err
+	}
+	org, node, limit := id0(scope), NodeID(id0(scope), nq.Of.Kind, nq.Of.Key), g.limit(nq.Limit)
+	page := NeighborPage{SettledBefore: settled}
+	// held says whether an edge a statement read held at the time of the read; a read now keeps every edge, since every one read
+	// holds now. A page reads at most Limit rows and returns those that held: a page of a read at a time may be short, and Next
+	// says whether more may follow, so the cost of a page is bounded by its Limit whatever the history of the node.
+	held := func(r edgeRow) bool { return nq.At == nil || !r.BegunAt.After(*nq.At) }
+	examined := 0
+	if phase == "h" {
+		rows, herr := g.holding(ctx, q, nq.Direction, org, node, nq.Kind, afterID, limit+1)
+		if herr != nil {
+			return NeighborPage{}, herr
+		}
+		for _, r := range rows[:min(len(rows), limit)] {
+			if held(r) {
+				page.Items = append(page.Items, neighbor(r))
+			}
+		}
+		if len(rows) > limit {
+			page.Next = encodeCursor("h", "", g.end(rows[limit-1], nq.Direction).String())
+			return page, nil
+		}
+		if nq.At == nil {
+			return page, nil
+		}
+		examined, afterAt, afterID = len(rows), *nq.At, uuid.Nil
+	}
+	room := limit - examined
+	if nq.At == nil {
+		return NeighborPage{}, ErrBadCursor
+	}
+	if room == 0 {
+		page.Next = encodeCursor("e", micros(*nq.At), uuid.Nil.String())
+		return page, nil
+	}
+	rows, err := g.endedAfter(ctx, q, nq.Direction, org, node, nq.Kind, *nq.At, afterAt, afterID, room+1)
+	if err != nil {
+		return NeighborPage{}, err
+	}
+	for _, r := range rows[:min(len(rows), room)] {
+		if held(r) {
+			page.Items = append(page.Items, neighbor(r))
+		}
+	}
+	if len(rows) > room {
+		last := rows[room-1]
+		page.Next = encodeCursor("e", micros(last.EndsAt), g.end(last, nq.Direction).String())
+	}
+	return page, nil
+}
+
+// neighborCursor reads the cursor of a page of neighbors: the phase ("h" for the edges that hold, "e" for those ended since the
+// time of the read) and the position after which the page starts.
+func neighborCursor(c string) (phase string, afterAt time.Time, afterID uuid.UUID, err error) {
+	if c == "" {
+		return "h", time.Time{}, uuid.Nil, nil
+	}
+	parts, err := decodeCursor(c, 3)
+	if err != nil {
+		return "", time.Time{}, uuid.Nil, err
+	}
+	if afterID, err = uuid.Parse(parts[2]); err != nil || (parts[0] != "h" && parts[0] != "e") {
+		return "", time.Time{}, uuid.Nil, ErrBadCursor
+	}
+	if parts[0] == "e" {
+		if afterAt, err = parseMicros(parts[1]); err != nil {
+			return "", time.Time{}, uuid.Nil, err
+		}
+	}
+	return parts[0], afterAt, afterID, nil
+}
+
+func (*Graph) holding(ctx context.Context, q *recordsdb.Queries, d Direction, org, node uuid.UUID, kind string, after uuid.UUID, n int) ([]edgeRow, error) {
+	if d == In {
+		rows, err := q.GraphInHolding(ctx, recordsdb.GraphInHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: int32(n)})
+		return convert(rows, func(r recordsdb.GraphInHoldingRow) edgeRow { return edgeRow(r) }), err
+	}
+	rows, err := q.GraphOutHolding(ctx, recordsdb.GraphOutHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: int32(n)})
+	return convert(rows, func(r recordsdb.GraphOutHoldingRow) edgeRow { return edgeRow(r) }), err
+}
+
+func (*Graph) endedAfter(ctx context.Context, q *recordsdb.Queries, d Direction, org, node uuid.UUID, kind string, at, afterAt time.Time, after uuid.UUID, n int) ([]edgeRow, error) {
+	if d == In {
+		rows, err := q.GraphInEndedAfter(ctx, recordsdb.GraphInEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: int32(n)})
+		return convert(rows, func(r recordsdb.GraphInEndedAfterRow) edgeRow { return edgeRow(r) }), err
+	}
+	rows, err := q.GraphOutEndedAfter(ctx, recordsdb.GraphOutEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: int32(n)})
+	return convert(rows, func(r recordsdb.GraphOutEndedAfterRow) edgeRow { return edgeRow(r) }), err
+}
+
+func convert[T any](rows []T, f func(T) edgeRow) []edgeRow {
+	out := make([]edgeRow, len(rows))
+	for i, r := range rows {
+		out[i] = f(r)
+	}
+	return out
+}
+
+// beyondProbe is how many edges out of the last level a walk reads to tell whether it was cut by its depth: an edge to a node not
+// yet reached says it was; when every edge read leads back and as many were read as asked, the walk says it may have been.
+const beyondProbe = 64
+
+func (g *Graph) budget(b Budget) Budget {
+	pick := func(v, def, most int) int {
+		if v <= 0 {
+			return def
+		}
+		return min(v, most)
+	}
+	b.Depth, b.Rows = pick(b.Depth, g.set.WalkDepth, g.set.MaxWalkDepth), pick(b.Rows, g.set.WalkRows, g.set.MaxWalkRows)
+	switch {
+	case b.Time <= 0:
+		b.Time = g.set.WalkTime
+	case b.Time > g.set.MaxWalkTime:
+		b.Time = g.set.MaxWalkTime
+	}
+	return b
+}
+
+// Walk follows the edges of the kinds given from a node, breadth first, level by level, now or at a time, within its budget: each
+// level is one statement over the level's nodes, which reads at most the edges left in the budget of rows plus one. It never
+// recurses in the database and never loops (a node is reached once). It reports why it stopped (Cut) instead of returning a
+// shorter answer as if it were whole. Cost: at most Depth statements and one more to tell a cut by depth; at most Rows edges read;
+// each edge one probe of the index of the edges and one of the nodes.
+func (g *Graph) Walk(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, wq WalkQuery) (Walk, error) {
+	if err := g.checkWalk(wq); err != nil {
+		return Walk{}, err
+	}
+	q, settled, err := g.open(ctx, tx, scope, v)
+	if err != nil {
+		return Walk{}, err
+	}
+	b := g.budget(wq.Budget)
+	wctx, cancel := context.WithTimeout(ctx, b.Time)
+	defer cancel()
+	w := &walker{g: g, q: q, ctx: ctx, wctx: wctx, org: id0(scope), wq: wq, at: farAhead(), seen: map[uuid.UUID]bool{}}
+	if wq.At != nil {
+		w.at = *wq.At
+	}
+	start := NodeID(w.org, wq.From.Kind, wq.From.Key)
+	w.seen[start] = true
+	out := Walk{SettledBefore: settled}
+	frontier, read := []uuid.UUID{start}, 0
+	for depth := 1; depth <= b.Depth && len(frontier) > 0; depth++ {
+		room := b.Rows - read
+		if room <= 0 {
+			out.Cut, err = w.beyond(frontier, CutRows)
+			return out, err
+		}
+		rows, serr := w.step(frontier, room+1)
+		if w.timedOut(serr) {
+			out.Cut = CutTime
+			return out, nil
+		} else if serr != nil {
+			return Walk{}, serr
+		}
+		if len(rows) > room {
+			rows, out.Cut = rows[:room], CutRows
+		}
+		read += len(rows)
+		var reached []Reached
+		frontier, reached = w.reach(rows, depth)
+		out.Reached = append(out.Reached, reached...)
+		if out.Cut != CutNone {
+			return out, nil
+		}
+	}
+	if len(frontier) > 0 {
+		out.Cut, err = w.beyond(frontier, CutDepth)
+	}
+	return out, err
+}
+
+func (g *Graph) checkWalk(wq WalkQuery) error {
+	if _, err := g.own(wq.From.Kind, "", false); err != nil {
+		return err
+	}
+	if len(wq.Kinds) == 0 {
+		return fmt.Errorf("%w: a walk follows at least one kind of edge", ErrBadWrite)
+	}
+	for _, k := range wq.Kinds {
+		if _, ok := g.reg.edge(k); !ok {
+			return fmt.Errorf("%w: kind of edge %q", ErrUndeclared, k)
+		}
+	}
+	return nil
+}
+
+// walker is one walk under way: the nodes it has reached and how it reads a level.
+type walker struct {
+	g         *Graph
+	q         *recordsdb.Queries
+	ctx, wctx context.Context
+	org       uuid.UUID
+	wq        WalkQuery
+	at        time.Time
+	seen      map[uuid.UUID]bool
+}
+
+// step reads at most most edges of the walk's kinds out of (or into) the nodes given that end after the walk's time.
+func (w *walker) step(ids []uuid.UUID, most int) ([]edgeRow, error) {
+	if w.wq.Direction == In {
+		rows, err := w.q.GraphFrontierIn(w.wctx, recordsdb.GraphFrontierInParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: int32(most)})
+		return convert(rows, func(r recordsdb.GraphFrontierInRow) edgeRow { return edgeRow(r) }), err
+	}
+	return w.q.GraphFrontierOut(w.wctx, recordsdb.GraphFrontierOutParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: int32(most)})
+}
+
+// timedOut says whether a statement failed because the walk's time ran out, not its caller's.
+func (w *walker) timedOut(err error) bool {
+	return err != nil && w.wctx.Err() != nil && w.ctx.Err() == nil
+}
+
+// fresh says whether an edge read leads to a node not yet reached and held at the walk's time.
+func (w *walker) fresh(r edgeRow) bool {
+	return !w.seen[w.g.end(r, w.wq.Direction)] && !r.BegunAt.After(w.at)
+}
+
+// reach marks the nodes the edges read lead to, and returns those reached for the first time.
+func (w *walker) reach(rows []edgeRow, depth int) ([]uuid.UUID, []Reached) {
+	var next []uuid.UUID
+	var reached []Reached
+	for _, r := range rows {
+		if !w.fresh(r) {
+			continue
+		}
+		id := w.g.end(r, w.wq.Direction)
+		w.seen[id] = true
+		n := neighbor(r)
+		reached = append(reached, Reached{Node: n.Node, ID: id, Depth: depth, Via: n.Edge})
+		next = append(next, id)
+	}
+	return next, reached
+}
+
+// beyond reads a few edges past where the walk stopped to tell whether it left anything out: cut when one leads to a new node,
+// or when as many were read as asked.
+func (w *walker) beyond(frontier []uuid.UUID, cut Cut) (Cut, error) {
+	rows, err := w.step(frontier, beyondProbe)
+	switch {
+	case w.timedOut(err):
+		return CutTime, nil
+	case err != nil:
+		return CutNone, err
+	case slices.ContainsFunc(rows, w.fresh) || len(rows) == beyondProbe:
+		return cut, nil
+	}
+	return CutNone, nil
+}
+
+func (*Graph) end(r edgeRow, d Direction) uuid.UUID {
+	if d == In {
+		return r.FromID
+	}
+	return r.ToID
+}
+
+// The four kinds of change, in the order a page gives changes of the same time.
+const (
+	nodeBegun = iota
+	nodeEnded
+	edgeBegun
+	edgeEnded
+	streams
+)
+
+// Changes returns a page of what began or ended after From and by Until, nodes and edges, in the order of time (and, at one time,
+// nodes before edges, beginnings before ends). Cost: four walks of the indexes of the times from the cursor, each at most a page
+// plus one row; nothing is skipped.
+func (g *Graph) Changes(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, cq ChangeQuery) (ChangePage, error) {
+	if !cq.Until.After(cq.From) {
+		return ChangePage{}, fmt.Errorf("%w: until is not after from", ErrBadWrite)
+	}
+	at, stream, after := cq.From, streams, uuid.Max
+	if cq.After != "" {
+		parts, err := decodeCursor(cq.After, 3)
+		if err != nil {
+			return ChangePage{}, err
+		}
+		if at, err = parseMicros(parts[0]); err != nil {
+			return ChangePage{}, err
+		}
+		if stream, err = strconv.Atoi(parts[1]); err != nil || stream < 0 || stream >= streams {
+			return ChangePage{}, ErrBadCursor
+		}
+		if after, err = uuid.Parse(parts[2]); err != nil {
+			return ChangePage{}, ErrBadCursor
+		}
+	}
+	q, settled, err := g.open(ctx, tx, scope, v)
+	if err != nil {
+		return ChangePage{}, err
+	}
+	limit, org := g.limit(cq.Limit), id0(scope)
+	type item struct {
+		c      Change
+		stream int
+		id     uuid.UUID
+	}
+	var all []item
+	for s := range streams {
+		// The position of the cursor in this stream: the same time and a later id when it is the cursor's stream, every id of the same
+		// time when the stream comes after it, none when before.
+		aid := uuid.Nil
+		switch {
+		case s == stream:
+			aid = after
+		case s < stream:
+			aid = uuid.Max
+		}
+		p := recordsdb.GraphNodesBegunParams{OrgID: org, UntilAt: cq.Until, AfterAt: at, AfterID: aid, PageSize: int32(limit + 1)}
+		switch s {
+		case nodeBegun, nodeEnded:
+			var rows []recordsdb.GraphNodesBegunRow
+			if s == nodeBegun {
+				rows, err = q.GraphNodesBegun(ctx, p)
+			} else {
+				var got []recordsdb.GraphNodesEndedRow
+				got, err = q.GraphNodesEnded(ctx, recordsdb.GraphNodesEndedParams(p))
+				for _, r := range got {
+					rows = append(rows, recordsdb.GraphNodesBegunRow(r))
+				}
+			}
+			for _, r := range rows {
+				n := NodeSpan{Ref: Ref{Kind: r.KindName, Key: r.Key}, ID: r.NodeID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer, Operation: r.Operation,
+					Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}
+				c := Change{At: n.Begun, Began: true, Node: &n}
+				if s == nodeEnded {
+					c.At, c.Began = *n.Ended, false
+				}
+				all = append(all, item{c: c, stream: s, id: r.ID})
+			}
+		default:
+			var rows []recordsdb.GraphEdgesBegunRow
+			if s == edgeBegun {
+				rows, err = q.GraphEdgesBegun(ctx, recordsdb.GraphEdgesBegunParams(p))
+			} else {
+				var got []recordsdb.GraphEdgesEndedRow
+				got, err = q.GraphEdgesEnded(ctx, recordsdb.GraphEdgesEndedParams(p))
+				for _, r := range got {
+					rows = append(rows, recordsdb.GraphEdgesBegunRow(r))
+				}
+			}
+			for _, r := range rows {
+				e := EdgeSpan{ID: r.ID, Kind: r.KindName, From: r.FromID, To: r.ToID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer, Operation: r.Operation,
+					Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}
+				c := Change{At: e.Begun, Began: true, Edge: &e}
+				if s == edgeEnded {
+					c.At, c.Began = *e.Ended, false
+				}
+				all = append(all, item{c: c, stream: s, id: r.ID})
+			}
+		}
+		if err != nil {
+			return ChangePage{}, err
+		}
+	}
+	slices.SortFunc(all, func(a, b item) int {
+		return cmp.Or(a.c.At.Compare(b.c.At), cmp.Compare(a.stream, b.stream), slices.Compare(a.id[:], b.id[:]))
+	})
+	page := ChangePage{SettledBefore: settled}
+	for _, it := range all[:min(len(all), limit)] {
+		page.Items = append(page.Items, it.c)
+	}
+	if len(all) > limit {
+		last := all[limit-1]
+		page.Next = encodeCursor(micros(last.c.At), strconv.Itoa(last.stream), last.id.String())
+	}
+	return page, nil
+}
