@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
@@ -60,9 +61,10 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", err)
 	}
-	hs := &http.Server{Handler: gitRoutes(srv)}
+	hs := &http.Server{Handler: gitRoutes(srv), ReadHeaderTimeout: gitHeaderTimeout}
 	srv.ConfigureHTTP(hs)
-	ln, err := net.Listen("tcp", g.listen)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(life, "tcp", g.listen)
 	if err != nil {
 		endLife()
 		return nil, fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err)
@@ -81,6 +83,9 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		return errors.Join(shut, srv.Wait(ctx), task.Wait(ctx))
 	}, nil
 }
+
+// gitHeaderTimeout bounds how long a client may take to send its headers; it is the role's default, which ConfigureHTTP applies too.
+const gitHeaderTimeout = 20 * time.Second
 
 // gitPrefix is the path the transport is mounted at; the role's own addresses follow it.
 const gitPrefix = "/git"
