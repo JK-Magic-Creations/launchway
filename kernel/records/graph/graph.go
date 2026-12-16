@@ -105,9 +105,18 @@ func (s Settings) withDefaults() Settings {
 }
 
 func (s Settings) valid() bool {
+	return s.validReads() && s.validWrites()
+}
+
+// validReads says whether the limits of the reads are in range: the pages and the walks.
+func (s Settings) validReads() bool {
 	return s.Page >= 1 && s.Page <= s.MaxPage && s.MaxPage <= 10000 && s.WalkDepth >= 1 && s.WalkDepth <= s.MaxWalkDepth && s.MaxWalkDepth <= 1024 &&
-		s.WalkRows >= 1 && s.WalkRows <= s.MaxWalkRows && s.MaxWalkRows <= 1000000 && s.WalkTime > 0 && s.WalkTime <= s.MaxWalkTime && s.MaxWalkTime <= 10*time.Minute &&
-		s.MaxBatch >= 1 && s.MaxBatch <= 100000 && s.MaxKeyBytes >= 1 && s.MaxKeyBytes <= CeilingKeyBytes &&
+		s.WalkRows >= 1 && s.WalkRows <= s.MaxWalkRows && s.MaxWalkRows <= 1000000 && s.WalkTime > 0 && s.WalkTime <= s.MaxWalkTime && s.MaxWalkTime <= 10*time.Minute
+}
+
+// validWrites says whether the limits of the writes are in range: the batches, the keys, the properties and the removals.
+func (s Settings) validWrites() bool {
+	return s.MaxBatch >= 1 && s.MaxBatch <= 100000 && s.MaxKeyBytes >= 1 && s.MaxKeyBytes <= CeilingKeyBytes &&
 		s.MaxPropsBytes >= 2 && s.MaxPropsBytes <= CeilingPropsBytes && s.MaxStringBytes >= 1 && s.MaxStringBytes <= s.MaxPropsBytes &&
 		s.MaxEndedByRemove >= 0 && s.MaxEndedByRemove <= 1000000
 }
@@ -246,43 +255,17 @@ func (g *Graph) write(ctx context.Context, tx tenancy.Tx, org uuid.UUID, writer 
 	q := recordsdb.New(tx)
 	var r Result
 	if len(p.nodes.nodeIDs) > 0 {
-		if r.NodesChanged, err = q.ChangeNodesBegunHere(ctx, recordsdb.ChangeNodesBegunHereParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request}); err != nil {
-			return Result{}, err
-		}
-		if r.NodesEnded, err = q.EndChangedNodes(ctx, recordsdb.EndChangedNodesParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request}); err != nil {
-			return Result{}, err
-		}
-		if r.NodesBegun, err = q.InsertNodes(ctx, recordsdb.InsertNodesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
-			Ids: p.nodes.ids, NodeIds: p.nodes.nodeIDs, Kinds: p.nodes.kinds, Keys: p.nodes.keys, Props: p.nodes.props, Hows: p.nodes.hows}); err != nil {
+		if err = writeNodes(ctx, q, org, writer, call, p, &r); err != nil {
 			return Result{}, err
 		}
 	}
 	if len(p.edges.ids) > 0 {
-		missing, merr := q.MissingNodes(ctx, recordsdb.MissingNodesParams{OrgID: org, NodeIds: endsOf(p)})
-		if merr != nil {
-			return Result{}, merr
-		}
-		if len(missing) > 0 {
-			ref := p.ends2[missing[0]]
-			return Result{}, fmt.Errorf("%w: %s %q holds no span now", ErrNoNode, ref.Kind, ref.Key)
-		}
-		if r.EdgesChanged, err = q.ChangeEdgesBegunHere(ctx, recordsdb.ChangeEdgesBegunHereParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request}); err != nil {
-			return Result{}, err
-		}
-		if r.EdgesEnded, err = q.EndChangedEdges(ctx, recordsdb.EndChangedEdgesParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request}); err != nil {
-			return Result{}, err
-		}
-		if r.EdgesBegun, err = q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
-			Ids: p.edges.ids, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows}); err != nil {
+		if err = writeEdges(ctx, q, org, writer, call, p, &r); err != nil {
 			return Result{}, err
 		}
 	}
 	if len(p.ends.kinds) > 0 {
-		ids, lerr := q.LiveEdgeIDs(ctx, recordsdb.LiveEdgeIDsParams{OrgID: org, FromIds: p.ends.from, Kinds: p.ends.kinds, ToIds: p.ends.to})
-		if lerr != nil {
-			return Result{}, lerr
-		}
-		if err = endEdges(ctx, q, org, writer, call, ids, &r); err != nil {
+		if err = endListedEdges(ctx, q, org, writer, call, p, &r); err != nil {
 			return Result{}, err
 		}
 	}
@@ -292,6 +275,55 @@ func (g *Graph) write(ctx context.Context, tx tenancy.Tx, org uuid.UUID, writer 
 		}
 	}
 	return r, nil
+}
+
+// writeNodes ends the spans of the nodes that change and begins the spans of all the nodes of the batch.
+func writeNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
+	var err error
+	if r.NodesChanged, err = q.ChangeNodesBegunHere(ctx, recordsdb.ChangeNodesBegunHereParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request}); err != nil {
+		return err
+	}
+	if r.NodesEnded, err = q.EndChangedNodes(ctx, recordsdb.EndChangedNodesParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request}); err != nil {
+		return err
+	}
+	if r.NodesBegun, err = q.InsertNodes(ctx, recordsdb.InsertNodesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
+		Ids: p.nodes.ids, NodeIds: p.nodes.nodeIDs, Kinds: p.nodes.kinds, Keys: p.nodes.keys, Props: p.nodes.props, Hows: p.nodes.hows}); err != nil {
+		return err
+	}
+	return nil
+}
+
+// writeEdges refuses a batch whose edges name a node that holds no span now, then ends the spans of the edges that change and
+// begins the spans of all the edges of the batch.
+func writeEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
+	missing, err := q.MissingNodes(ctx, recordsdb.MissingNodesParams{OrgID: org, NodeIds: endsOf(p)})
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		ref := p.ends2[missing[0]]
+		return fmt.Errorf("%w: %s %q holds no span now", ErrNoNode, ref.Kind, ref.Key)
+	}
+	if r.EdgesChanged, err = q.ChangeEdgesBegunHere(ctx, recordsdb.ChangeEdgesBegunHereParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request}); err != nil {
+		return err
+	}
+	if r.EdgesEnded, err = q.EndChangedEdges(ctx, recordsdb.EndChangedEdgesParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request}); err != nil {
+		return err
+	}
+	if r.EdgesBegun, err = q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
+		Ids: p.edges.ids, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows}); err != nil {
+		return err
+	}
+	return nil
+}
+
+// endListedEdges ends the live edges that the batch names to end: those of its kinds, between its ends.
+func endListedEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
+	ids, err := q.LiveEdgeIDs(ctx, recordsdb.LiveEdgeIDsParams{OrgID: org, FromIds: p.ends.from, Kinds: p.ends.kinds, ToIds: p.ends.to})
+	if err != nil {
+		return err
+	}
+	return endEdges(ctx, q, org, writer, call, ids, r)
 }
 
 // endEdges ends the edges given: one begun in this transaction is deleted, any other ended now.
@@ -580,42 +612,12 @@ func (g *Graph) props(kind string, decl []Prop, in map[string]any) ([]byte, erro
 		if i < 0 {
 			return nil, fmt.Errorf("%w: %s declares no property %q", ErrBadWrite, kind, name)
 		}
-		p := decl[i]
-		bad := fmt.Errorf("%w: %s property %s is a %s", ErrBadWrite, kind, name, p.Type)
-		switch p.Type {
-		case PropString:
-			s, ok := v.(string)
-			most := p.Max
-			if most == 0 {
-				most = g.set.MaxStringBytes
-			}
-			if !ok || !utf8.ValidString(s) || len(s) > most {
-				return nil, fmt.Errorf("%w of at most %d bytes", bad, most)
-			}
-			out[name] = s
-		case PropInt:
-			switch n := v.(type) {
-			case int:
-				out[name] = int64(n)
-			case int32:
-				out[name] = int64(n)
-			case int64:
-				out[name] = n
-			default:
-				return nil, bad
-			}
-		case PropBool:
-			bv, ok := v.(bool)
-			if !ok {
-				return nil, bad
-			}
-			out[name] = bv
-		case PropTime:
-			t, ok := v.(time.Time)
-			if !ok || t.IsZero() {
-				return nil, bad
-			}
-			out[name] = t.UTC().Format(time.RFC3339Nano)
+		val, err := g.propValue(kind, name, decl[i], v)
+		if err != nil {
+			return nil, err
+		}
+		if val != nil {
+			out[name] = val
 		}
 	}
 	b, err := json.Marshal(out)
@@ -626,4 +628,46 @@ func (g *Graph) props(kind string, decl []Prop, in map[string]any) ([]byte, erro
 		return nil, fmt.Errorf("%w: the properties of a %s take %d bytes, at most %d", ErrBadWrite, kind, len(b), g.set.MaxPropsBytes)
 	}
 	return b, nil
+}
+
+// propValue is the value of one property as it is stored, or an error when the value does not fit the type the property declares.
+// A type the catalogue does not name gives nil: nothing is stored for it.
+func (g *Graph) propValue(kind, name string, p Prop, v any) (any, error) {
+	bad := fmt.Errorf("%w: %s property %s is a %s", ErrBadWrite, kind, name, p.Type)
+	switch p.Type {
+	case PropString:
+		s, ok := v.(string)
+		most := p.Max
+		if most == 0 {
+			most = g.set.MaxStringBytes
+		}
+		if !ok || !utf8.ValidString(s) || len(s) > most {
+			return nil, fmt.Errorf("%w of at most %d bytes", bad, most)
+		}
+		return s, nil
+	case PropInt:
+		switch n := v.(type) {
+		case int:
+			return int64(n), nil
+		case int32:
+			return int64(n), nil
+		case int64:
+			return n, nil
+		default:
+			return nil, bad
+		}
+	case PropBool:
+		bv, ok := v.(bool)
+		if !ok {
+			return nil, bad
+		}
+		return bv, nil
+	case PropTime:
+		t, ok := v.(time.Time)
+		if !ok || t.IsZero() {
+			return nil, bad
+		}
+		return t.UTC().Format(time.RFC3339Nano), nil
+	}
+	return nil, nil
 }

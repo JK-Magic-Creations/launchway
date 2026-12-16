@@ -121,43 +121,17 @@ func (r *Registry) Declare(owner string, d Decl) error {
 		return fmt.Errorf("%w: owner %s declares twice", ErrDeclaration, owner)
 	}
 	seen := map[string]bool{}
-	check := func(name string, props []Prop) error {
-		switch {
-		case len(name) > maxKindBytes || !kindName.MatchString(name) || !strings.HasPrefix(name, owner+"."):
-			return fmt.Errorf("%w: kind %q is not the owner %s's name, a dot and a name", ErrDeclaration, name, owner)
-		case seen[name] || r.nodes[name].owner != "" || r.edges[name].owner != "":
-			return fmt.Errorf("%w: kind %s is declared twice", ErrDeclaration, name)
-		case len(props) > MaxPropsPerKind:
-			return fmt.Errorf("%w: kind %s declares more than %d properties", ErrDeclaration, name, MaxPropsPerKind)
-		}
-		seen[name] = true
-		names := map[string]bool{}
-		for _, p := range props {
-			switch {
-			case !propName.MatchString(p.Name) || names[p.Name]:
-				return fmt.Errorf("%w: kind %s: property %q is not a name or is declared twice", ErrDeclaration, name, p.Name)
-			case p.Type != PropString && p.Type != PropInt && p.Type != PropBool && p.Type != PropTime:
-				return fmt.Errorf("%w: kind %s: property %s has no type", ErrDeclaration, name, p.Name)
-			case p.Max < 0 || (p.Max > 0 && p.Type != PropString):
-				return fmt.Errorf("%w: kind %s: property %s: only a string has a most bytes, and it is not negative", ErrDeclaration, name, p.Name)
-			}
-			names[p.Name] = true
-		}
-		return nil
-	}
 	for _, k := range d.Nodes {
-		if err := check(k.Name, k.Props); err != nil {
+		if err := r.checkKind(owner, k.Name, k.Props, seen); err != nil {
 			return err
 		}
 	}
 	for _, k := range d.Edges {
-		if err := check(k.Name, k.Props); err != nil {
+		if err := r.checkKind(owner, k.Name, k.Props, seen); err != nil {
 			return err
 		}
-		for _, end := range [][]string{k.From, k.To} {
-			if len(end) == 0 || len(end) > MaxEndKinds || slices.ContainsFunc(end, func(s string) bool { return !kindName.MatchString(s) }) {
-				return fmt.Errorf("%w: edge kind %s: each end names 1 to %d kinds of node", ErrDeclaration, k.Name, MaxEndKinds)
-			}
+		if err := checkEnds(k); err != nil {
+			return err
 		}
 	}
 	r.owners[owner] = true
@@ -166,6 +140,48 @@ func (r *Registry) Declare(owner string, d Decl) error {
 	}
 	for _, k := range d.Edges {
 		r.edges[k.Name] = edgeDecl{owner: owner, kind: k}
+	}
+	return nil
+}
+
+// checkKind says whether a kind of the owner may be declared: its name, that no kind of that name is declared, its properties.
+// seen holds the names this declaration has taken so far, so a name given twice in one declaration is refused.
+func (r *Registry) checkKind(owner, name string, props []Prop, seen map[string]bool) error {
+	switch {
+	case len(name) > maxKindBytes || !kindName.MatchString(name) || !strings.HasPrefix(name, owner+"."):
+		return fmt.Errorf("%w: kind %q is not the owner %s's name, a dot and a name", ErrDeclaration, name, owner)
+	case seen[name] || r.nodes[name].owner != "" || r.edges[name].owner != "":
+		return fmt.Errorf("%w: kind %s is declared twice", ErrDeclaration, name)
+	case len(props) > MaxPropsPerKind:
+		return fmt.Errorf("%w: kind %s declares more than %d properties", ErrDeclaration, name, MaxPropsPerKind)
+	}
+	seen[name] = true
+	return checkProps(name, props)
+}
+
+// checkProps says whether the properties of a kind are named and typed as the catalog allows, each name given once.
+func checkProps(name string, props []Prop) error {
+	names := map[string]bool{}
+	for _, p := range props {
+		switch {
+		case !propName.MatchString(p.Name) || names[p.Name]:
+			return fmt.Errorf("%w: kind %s: property %q is not a name or is declared twice", ErrDeclaration, name, p.Name)
+		case p.Type != PropString && p.Type != PropInt && p.Type != PropBool && p.Type != PropTime:
+			return fmt.Errorf("%w: kind %s: property %s has no type", ErrDeclaration, name, p.Name)
+		case p.Max < 0 || (p.Max > 0 && p.Type != PropString):
+			return fmt.Errorf("%w: kind %s: property %s: only a string has a most bytes, and it is not negative", ErrDeclaration, name, p.Name)
+		}
+		names[p.Name] = true
+	}
+	return nil
+}
+
+// checkEnds says whether each end of an edge kind names one to MaxEndKinds kinds of node, each a valid kind name.
+func checkEnds(k EdgeKind) error {
+	for _, end := range [][]string{k.From, k.To} {
+		if len(end) == 0 || len(end) > MaxEndKinds || slices.ContainsFunc(end, func(s string) bool { return !kindName.MatchString(s) }) {
+			return fmt.Errorf("%w: edge kind %s: each end names 1 to %d kinds of node", ErrDeclaration, k.Name, MaxEndKinds)
+		}
 	}
 	return nil
 }
