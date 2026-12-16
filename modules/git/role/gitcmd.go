@@ -62,6 +62,8 @@ type gitCommand struct {
 	// gitDir is the repository's absolute path, given to Git as GIT_DIR, for every command but the two pack services, which are
 	// given the path as their argument. With safe.bareRepository=explicit a command that is given neither finds no repository.
 	gitDir string
+	// denyNonFastForward refuses every non-fast-forward update of the push, on the command line (see Storage.touchesDefault).
+	denyNonFastForward bool
 }
 
 // hookEvents are every hook event Git knows, those of its documentation of hooks, the ones for its Perforce bridge, and the one the
@@ -196,7 +198,13 @@ func (g *git) environment(c gitCommand) []string {
 
 // process makes the Process for a command with the streams given.
 func (g *git) process(c gitCommand, stdin io.Reader, stdout, stderr io.Writer) Process {
-	args := append(pinnedConfig(c.maxInput), c.args...)
+	pinned := pinnedConfig(c.maxInput)
+	if c.denyNonFastForward {
+		// Git checks ancestry itself, inside its receive, against the objects of the push. Given here it beats the repository's own
+		// configuration, and it is the one place a push's non-fast-forward updates are refused.
+		pinned = append(pinned, "-c", "receive.denyNonFastForwards=true")
+	}
+	args := append(pinned, c.args...)
 	dir := c.repo
 	if dir == "" {
 		dir = g.temp

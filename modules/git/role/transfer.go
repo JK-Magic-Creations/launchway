@@ -67,7 +67,7 @@ func (s *Server) advertise(parent context.Context, w *respWriter, r *http.Reques
 	out := &streamWriter{w: w, d: d, log: s.log}
 	c.out = &out.n
 	prepareAnswer(w, out, c.req, protocol)
-	stderr, err := s.runGit(ctx, c, l, protocol, 0, nil, out)
+	stderr, err := s.runGit(ctx, c, l, protocol, 0, nil, nil, out)
 	if err != nil {
 		s.failed(ctx, w, r, c, nil, errors.Join(err, out.err), stderr, 0)
 		return
@@ -97,7 +97,7 @@ func (s *Server) fetch(parent context.Context, w *respWriter, r *http.Request, c
 	out := &streamWriter{w: w, d: d, log: s.log}
 	c.out = &out.n
 	prepareAnswer(w, out, c.req, protocol)
-	stderr, runErr := s.runGit(ctx, c, l, protocol, 0, stdin, out)
+	stderr, runErr := s.runGit(ctx, c, l, protocol, 0, nil, stdin, out)
 	if runErr != nil {
 		s.failed(ctx, w, r, c, track, errors.Join(runErr, out.err), stderr, limit)
 		return
@@ -308,7 +308,7 @@ func (s *Server) runPush(life context.Context, j *pushJob) {
 	out := &streamWriter{w: w, d: d, log: s.log, tee: rep.write, keep: true}
 	c.out = &out.n
 	prepareAnswer(w, out, c.req, j.protocol)
-	stderr, runErr := s.runGit(ctx, c, l, j.protocol, j.limit, j.held.file, out)
+	stderr, runErr := s.runGit(ctx, c, l, j.protocol, j.limit, j.held.req.updates, j.held.file, out)
 	res := rep.result(j.held.req.updates)
 	c.push = res.State
 	s.notifyPush(life, c, res)
@@ -331,9 +331,13 @@ func (s *Server) runPush(life context.Context, j *pushJob) {
 
 // runGit runs Git for a request. Every caller has checked the repository again (recheck) immediately before, so that the
 // configuration Git reads is the one the server wrote at the moment it starts, and not only when the request began.
-func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string, limit int64, stdin io.Reader, out io.Writer) (string, error) {
+func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string, limit int64, updates []RefUpdate, stdin io.Reader, out io.Writer) (string, error) {
 	var stderr bytes.Buffer
-	proc := s.storage.git.process(command(c.req, l.path, protocol, limit), stdin, out, &limitedBuffer{buf: &stderr, max: 64 << 10})
+	cmd := command(c.req, l.path, protocol, limit)
+	if c.req.service == receivePack {
+		cmd.denyNonFastForward = s.storage.touchesDefault(l.path, updates)
+	}
+	proc := s.storage.git.process(cmd, stdin, out, &limitedBuffer{buf: &stderr, max: 64 << 10})
 	err := s.storage.git.runner.Run(ctx, proc)
 	return stderr.String(), err
 }

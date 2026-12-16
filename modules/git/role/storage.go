@@ -71,9 +71,10 @@ type Storage struct {
 	leases map[repoKey]*leaseGroup
 }
 
-// storageDirectories are the housekeeping directories the service itself owns directly below its root.
+// storageDirectories are the housekeeping directories the service itself owns directly below its root. visibility holds the
+// projection of who may read a repository without signing in (see SetPublic).
 func storageDirectories() []string {
-	return []string{"repositories", ".tmp", ".removed", ".home", ".staging"}
+	return []string{"repositories", ".tmp", ".removed", ".home", ".staging", "visibility"}
 }
 
 // NewStorage opens the storage under root, making its directories, to run Git at the absolute path binary through runner. The root
@@ -394,6 +395,11 @@ func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
 		return err
 	}
 	if err = s.checkAncestors(final); err != nil {
+		return err
+	}
+	// The projection goes first: a repository that is deleted must not stay readable without a sign-in while its files wait to be
+	// erased. If that cannot be done the deletion is refused, and nothing has moved.
+	if err = s.SetPublic(org, repo, false); err != nil {
 		return err
 	}
 	goneRel := filepath.Join(".removed", repo.String()+"-"+uuid.NewString())
