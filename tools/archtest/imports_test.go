@@ -462,7 +462,7 @@ func runTreeFixtures(t *testing.T, cases []treeFixture) {
 func TestImportRulesRefuseViolations(t *testing.T) { runTreeFixtures(t, importFixtures) }
 
 func TestAModulesSurfaceIsExactlyThese(t *testing.T) {
-	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression"
+	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/access/stations kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression"
 	if got := strings.Join(moduleSurface(), " "); got != want {
 		t.Fatalf("the kernel packages a module may import changed: %q, was %q: a change here is a design decision", got, want)
 	}
