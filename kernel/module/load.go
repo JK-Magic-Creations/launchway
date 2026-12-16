@@ -185,6 +185,10 @@ func checkItems(m Manifest) error {
 			return fmt.Errorf("the kind of station item %s is declared twice", it.Kind)
 		case strings.TrimSpace(it.Explain) == "":
 			return fmt.Errorf("the kind of station item %s says nothing of what a Station does with it", it.Kind)
+		case it.OnLost != "" && !strings.HasPrefix(it.OnLost, m.Name+"."):
+			return fmt.Errorf("the kind of station item %s names %s as its lost job, which is another module's kind of job", it.Kind, it.OnLost)
+		case it.OnLost != "" && !slices.ContainsFunc(m.Jobs, func(j JobKind) bool { return j.Kind == it.OnLost }):
+			return fmt.Errorf("the kind of station item %s names %s as its lost job, which the module does not declare in Jobs", it.Kind, it.OnLost)
 		}
 		seen[it.Kind] = true
 	}
@@ -328,6 +332,20 @@ func (s *Set) ItemKinds() map[string]string {
 	for _, m := range s.manifests {
 		for _, it := range m.Items {
 			out[it.Kind] = m.Name
+		}
+	}
+	return out
+}
+
+// LostHandlers maps each kind of station item that names a lost job (ItemKind.OnLost) to that job's kind: the kernel hands an item of
+// the kind that a claim failed as lost to the job, and no other.
+func (s *Set) LostHandlers() map[string]string {
+	out := map[string]string{}
+	for _, m := range s.manifests {
+		for _, it := range m.Items {
+			if it.OnLost != "" {
+				out[it.Kind] = it.OnLost
+			}
 		}
 	}
 	return out

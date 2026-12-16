@@ -1,11 +1,21 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
+	"github.com/jk-magic-creations/launchway-kernel/modules/ping/pingdb"
 )
 
 // The Station echoes are the ping module's work for Stations: ping queues an echo for a pool, a Station claims it, and the Station
@@ -209,6 +219,65 @@ func TestARevokedStationIsRefusedByTheEchoRoutesOnTheRealServer(t *testing.T) {
 	if status, body := st.do(r, "PUT", "/v1/organizations/acme/station-echoes/"+item.String()+"/held", map[string]int64{"fence": 1}); status != 401 {
 		t.Errorf("a read by a revoked Station: %d %s", status, body)
 	}
+	r.stop()
+	<-r.done
+}
+
+// echoStateOf reads an echo of the Organization from ping's table, in a read-only transaction of it.
+func (w *stationWorld) echoStateOf(slug string, echo uuid.UUID) pingdb.GetStationEchoRow {
+	w.t.Helper()
+	scope := w.scopes[slug]
+	var row pingdb.GetStationEchoRow
+	if err := wall.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		row, err = pingdb.New(tx).GetStationEcho(ctx, pingdb.GetStationEchoParams{OrgID: scope.Organization().ID(), ID: echo})
+		return err
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+	return row
+}
+
+// entriesOf counts the entries of a kind the Organization's ledger holds around the present time, which the database stamps them with.
+func (w *stationWorld) entriesOf(slug string, kind entry.Kind) int {
+	w.t.Helper()
+	scope := w.scopes[slug]
+	var n int
+	if err := wall.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		page, err := records.Read(ctx, tx, scope, records.Query{Kind: kind, From: time.Now().Add(-time.Hour), Until: time.Now().Add(time.Hour)})
+		n = len(page.Rows)
+		return err
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+	return n
+}
+
+// A queued echo no Station finishes is lost by the queue when its last claim's lease ends: the queue's hand-off gives the loss to ping,
+// whose job fails the echo as lost and records it once.
+func TestALostEchoIsFailedByPingOnTheRealServer(t *testing.T) {
+	w, servers := startStationsEvery(t, 1, time.Second)
+	r := servers[0]
+	st, pool := w.joined(r, "acme")
+	echo, item := w.queueEcho(r, "acme", pool)
+	for range 3 {
+		status, claimed := st.claim(r, "?wait=0")
+		if status != 200 || len(claimed) != 1 || claimed[0].Item != item {
+			t.Fatalf("claimed %d %v, want the echo's item %v", status, claimed, item)
+		}
+		w.clk.Advance(stations.Defaults().Lease + time.Second)
+	}
+	if status, claimed := st.claim(r, "?wait=0"); status != 200 || len(claimed) != 0 {
+		t.Fatalf("the claim after the last lease: %d %v, want none", status, claimed)
+	}
+	if got := w.item(0, "acme", item); got.State != "failed" || got.Outcome != "lost" {
+		t.Fatalf("the item after its last lease: %+v, want failed as lost", got)
+	}
+	eventually(t, "ping to fail the echo", func() bool { return w.echoStateOf("acme", echo).State == "failed" })
+	if row := w.echoStateOf("acme", echo); row.ResultCode.String != ping.CodeLost || !row.FinishedAt.Valid {
+		t.Errorf("the echo after the loss: %+v, want the code lost", row)
+	}
+	eventually(t, "the loss to be recorded", func() bool { return w.entriesOf("acme", ping.KindStationEchoLost) == 1 })
 	r.stop()
 	<-r.done
 }

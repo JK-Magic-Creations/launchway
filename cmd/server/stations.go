@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -35,6 +36,15 @@ func (p poolSignals) Listen(ctx context.Context, heard func(text string), listen
 			p.log.LogAttrs(ctx, slog.LevelWarn, "the listener of the Stations' work signals lost its connection; it listens again", slog.Any("error", err))
 		},
 	})
+}
+
+// stationItemJobs are what the kernel's two jobs of the queue of station items are made from: the queue, the job queue the lost items
+// are handed on through, the kinds of job a lost item of each kind goes to (module.Set.LostHandlers), and how often both run.
+type stationItemJobs struct {
+	queue   *stations.Queue
+	enqueue stations.Enqueuer
+	lost    map[string]string
+	every   time.Duration
 }
 
 // stationParts are what a server of the cell has of the Stations: the queue of station items, the registry of Stations waiting on

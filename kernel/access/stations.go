@@ -329,8 +329,10 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		return Joined{}, nil, nil, err
 	}
 	if s.jobs != nil {
-		if err = s.jobs.Subscribe(ctx, tx, scope, SweepKind); err != nil {
-			return Joined{}, nil, nil, err
+		for _, kind := range []string{SweepKind, LostKind, SweepItemsKind} {
+			if err = s.jobs.Subscribe(ctx, tx, scope, kind); err != nil {
+				return Joined{}, nil, nil, err
+			}
 		}
 	}
 	return Joined{Station: station, Organization: org, Pool: row.PoolID, KeyVersion: 1, Labels: row.Labels},

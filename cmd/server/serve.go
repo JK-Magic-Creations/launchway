@@ -98,6 +98,8 @@ type wiring struct {
 	round func(name string)
 	// sweepEvery, when set, replaces how often deleted Organizations are swept (sweepEvery).
 	sweepEvery time.Duration
+	// itemsEvery, when set, replaces how often the lost station items are handed on and the finished ones swept (access.DefaultItemsEvery).
+	itemsEvery time.Duration
 	// jobs, when set, registers more work with the job queue (a test's).
 	jobs func(*operate.Registry) error
 	// jobsGrace, when set, replaces jobsGrace.
@@ -139,6 +141,9 @@ func (w wiring) sweepInterval() time.Duration {
 	}
 	return sweepEvery
 }
+
+// itemsInterval is how often the queue of station items runs its two jobs (access.RegisterItemJobs), zero for the default.
+func (w wiring) itemsInterval() time.Duration { return w.itemsEvery }
 
 func (w wiring) moreJobs(reg *operate.Registry) error {
 	if w.jobs == nil {
@@ -444,15 +449,15 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
-	jobReg, err := jobRegistry(cell, clk, log, rec, svc, w)
+	sp, err := newStationParts(pool, clk, log, rec, set.ItemKinds())
+	if err != nil {
+		return nil, err
+	}
+	jobReg, err := jobRegistry(cell, clk, log, rec, svc, w, stationItemJobs{queue: sp.queue, enqueue: fwd, lost: set.LostHandlers(), every: w.itemsInterval()})
 	if err != nil {
 		return nil, err
 	}
 	places, err := projectsPart(a, rec, clk, set)
-	if err != nil {
-		return nil, err
-	}
-	sp, err := newStationParts(pool, clk, log, rec, set.ItemKinds())
 	if err != nil {
 		return nil, err
 	}
@@ -478,9 +483,9 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 }
 
 // jobRegistry makes the registry of the jobs the queue runs: those of registerJobs and the more the wiring adds.
-func jobRegistry(cell *admin.Cell, clk clock.Clock, log *slog.Logger, rec *records.Recorder, svc *blob.Service, w wiring) (*operate.Registry, error) {
+func jobRegistry(cell *admin.Cell, clk clock.Clock, log *slog.Logger, rec *records.Recorder, svc *blob.Service, w wiring, items stationItemJobs) (*operate.Registry, error) {
 	reg := operate.NewRegistry()
-	if err := registerJobs(reg, cell, w.sweepInterval(), clk, log, rec, svc); err != nil {
+	if err := registerJobs(reg, cell, w.sweepInterval(), clk, log, rec, svc, items); err != nil {
 		return nil, err
 	}
 	if err := w.moreJobs(reg); err != nil {
@@ -523,7 +528,7 @@ func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs,
 // registerJobs registers what the job queue runs: the API part's jobs, the blob part's, the sweep that carries on the deletion of
 // Organizations, and the daily check of the months ahead of the ledger. The last two are schedules of the cell: one server runs each
 // in each period, however many run.
-func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, clk clock.Clock, log *slog.Logger, rec *records.Recorder, svc *blob.Service) error {
+func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, clk clock.Clock, log *slog.Logger, rec *records.Recorder, svc *blob.Service, items stationItemJobs) error {
 	if err := api.RegisterJobs(jobs.RegistryOf(reg), clk, 0); err != nil {
 		return fmt.Errorf("the API part's jobs: %w", err)
 	}
@@ -532,6 +537,9 @@ func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, 
 	}
 	if err := access.RegisterJobs(jobs.RegistryOf(reg), clk, 0); err != nil {
 		return fmt.Errorf("the identity part's jobs: %w", err)
+	}
+	if err := access.RegisterItemJobs(jobs.RegistryOf(reg), items.queue, items.enqueue, items.lost, items.every); err != nil {
+		return fmt.Errorf("the queue of station items' jobs: %w", err)
 	}
 	if err := operate.SweepDeletions(reg, cell, every); err != nil {
 		return fmt.Errorf("the sweep of deleted Organizations: %w", err)

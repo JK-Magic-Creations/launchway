@@ -123,6 +123,12 @@ func organizations(t *testing.T, s setup, clk clock.Clock, slugs ...string) map[
 // is Alice, who may manage and read Stations.
 func startStations(t *testing.T, n int) (*stationWorld, []*running) {
 	t.Helper()
+	return startStationsEvery(t, n, 0)
+}
+
+// startStationsEvery is startStations with the period of the queue's two jobs given (zero is the default).
+func startStationsEvery(t *testing.T, n int, itemsEvery time.Duration) (*stationWorld, []*running) {
+	t.Helper()
 	s := newSetup(t)
 	w := &stationWorld{t: t, setup: s, clk: clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))}
 	w.scopes = organizations(t, s, w.clk, "acme", "globex")
@@ -130,7 +136,8 @@ func startStations(t *testing.T, n int) (*stationWorld, []*running) {
 	var servers []*running
 	for range n {
 		wire := wiring{
-			clock: w.clk,
+			clock:      w.clk,
+			itemsEvery: itemsEvery,
 			hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
 				roles := holds{asked: &asked, byCaller: map[string][]string{alice: {"stations.manage", "stations.read", "ping.write", "audit.read"}}}
 				return peopleAndStations{ids}, stationsOrRoles{ids: ids, roles: roles}

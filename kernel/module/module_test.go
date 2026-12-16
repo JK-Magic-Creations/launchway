@@ -331,6 +331,45 @@ func TestLoadRefusesAStationItemItCannotHold(t *testing.T) {
 	}
 }
 
+// A kind of station item names a lost job the module declares, and no other: Load refuses one that names a kind of job the module does
+// not declare, and one that names a kind another module declares.
+func TestLoadRefusesALostJobTheModuleDoesNotDeclare(t *testing.T) {
+	item := func(on string) func(m *module.Manifest) {
+		return func(m *module.Manifest) {
+			m.Items = []module.ItemKind{{Kind: "notes.run", Explain: "x", OnLost: on}}
+		}
+	}
+	declaresBilling := func(m *module.Manifest) {
+		m.Jobs = []module.JobKind{{Kind: "billing.run", Explain: "x"}}
+	}
+	cases := map[string][]module.Module{
+		"a lost job the module does not declare": {with("notes", item("notes.lost"))},
+		"a lost job another module declares": {
+			with("notes", item("billing.run")),
+			with("billing", declaresBilling),
+		},
+	}
+	for name, mods := range cases {
+		if _, err := module.Load(mods...); !errors.Is(err, module.ErrManifest) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A lost job the module declares is accepted, and the set names it for the kind of item it belongs to; an item with no lost job names none.
+func TestTheSetGivesTheLostJobOfEachItemKind(t *testing.T) {
+	set, err := module.Load(with("notes", func(m *module.Manifest) {
+		m.Jobs = []module.JobKind{{Kind: "notes.lost", Explain: "x"}}
+		m.Items = []module.ItemKind{{Kind: "notes.run", Explain: "x", OnLost: "notes.lost"}, {Kind: "notes.plain", Explain: "x"}}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := set.LostHandlers(); len(got) != 1 || got["notes.run"] != "notes.lost" {
+		t.Fatalf("the lost handlers: %v", got)
+	}
+}
+
 // The kinds of station item a module declares are the queue's, each with its module's name; a module declares none by default.
 func TestTheSetGivesTheQueueTheItemKindsOfEachModule(t *testing.T) {
 	set, err := module.Load(with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "notes.run", Explain: "x"}} }), named("billing"))

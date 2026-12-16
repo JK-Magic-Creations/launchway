@@ -325,3 +325,10 @@ func (s *Service) HoldStationForTest(ctx context.Context, tx tenancy.Tx, scope t
 // BeforeAdmissionForTest makes the service call fn, with the stage, in the gaps between the verification of an assertion and its
 // admission, in which time passes: "verified", and "recording" just before the record is made in the database.
 func (s *Service) BeforeAdmissionForTest(fn func(stage string)) { s.beforeAdmission = fn }
+
+// HandOnLost is the handler of the hand-off of lost station items; LostPayload is the payload it queues, and LostPayloadVersion its version.
+var HandOnLost = stations.HandOnLost
+
+type LostPayload = stations.LostPayload
+
+const LostPayloadVersion = stations.LostPayloadVersion

@@ -79,6 +79,10 @@ type ItemKind struct {
 	Kind string
 	// Explain says what a Station does with an item of the kind.
 	Explain string
+	// OnLost names a kind of job the module declares in Jobs, which the kernel queues for an item of the kind that a claim failed as
+	// lost (its lease ended after the last attempt). The job is given a LostPayload-shaped payload (see docs/architecture/modules).
+	// Empty when the module does not hear of a loss; the item is then lost with no word to the module.
+	OnLost string
 }
 
 // Setting is a setting of a module: a value of one type, with a default, that the module reads at run time (Kit.Settings). The
