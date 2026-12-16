@@ -257,9 +257,9 @@ func (g *Graph) write(ctx context.Context, tx tenancy.Tx, org uuid.UUID, writer 
 		}
 	}
 	if len(p.edges.ids) > 0 {
-		missing, err := q.MissingNodes(ctx, recordsdb.MissingNodesParams{OrgID: org, NodeIds: endsOf(p)})
-		if err != nil {
-			return Result{}, err
+		missing, merr := q.MissingNodes(ctx, recordsdb.MissingNodesParams{OrgID: org, NodeIds: endsOf(p)})
+		if merr != nil {
+			return Result{}, merr
 		}
 		if len(missing) > 0 {
 			ref := p.ends2[missing[0]]
@@ -277,9 +277,9 @@ func (g *Graph) write(ctx context.Context, tx tenancy.Tx, org uuid.UUID, writer 
 		}
 	}
 	if len(p.ends.kinds) > 0 {
-		ids, err := q.LiveEdgeIDs(ctx, recordsdb.LiveEdgeIDsParams{OrgID: org, FromIds: p.ends.from, Kinds: p.ends.kinds, ToIds: p.ends.to})
-		if err != nil {
-			return Result{}, err
+		ids, lerr := q.LiveEdgeIDs(ctx, recordsdb.LiveEdgeIDsParams{OrgID: org, FromIds: p.ends.from, Kinds: p.ends.kinds, ToIds: p.ends.to})
+		if lerr != nil {
+			return Result{}, lerr
 		}
 		if err = endEdges(ctx, q, org, writer, call, ids, &r); err != nil {
 			return Result{}, err
@@ -383,14 +383,14 @@ func (g *Graph) prepareNodes(org uuid.UUID, writer string, b Batch, p *prepared)
 		if err != nil {
 			return err
 		}
-		if err := g.key(n.Ref); err != nil {
+		if err = g.key(n.Ref); err != nil {
 			return err
 		}
 		props, err := g.props(n.Kind, d.kind.Props, n.Props)
 		if err != nil {
 			return err
 		}
-		if err := how(n.How); err != nil {
+		if err = how(n.How); err != nil {
 			return err
 		}
 		id := NodeID(org, n.Kind, n.Key)
@@ -431,7 +431,7 @@ func (g *Graph) prepareEdges(org uuid.UUID, writer string, b Batch, p *prepared)
 		if err != nil {
 			return err
 		}
-		if err := how(e.How); err != nil {
+		if err = how(e.How); err != nil {
 			return err
 		}
 		k := edgeKey{from, to, e.Kind}

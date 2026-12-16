@@ -126,19 +126,19 @@ func TestNeighborsArePagedByKindAndDirectionNowAndAtATime(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("out of the repository: %v", got)
 	}
-	if got := w.neighbors(image("sha256:03"), "notes.builds", graph.In, nil, 2); !slices.Equal(got, []string{"acme/svc"}) {
-		t.Fatalf("into an image: %v", got)
+	if into := w.neighbors(image("sha256:03"), "notes.builds", graph.In, nil, 2); !slices.Equal(into, []string{"acme/svc"}) {
+		t.Fatalf("into an image: %v", into)
 	}
-	if got := w.neighbors(repo("acme/svc"), "notes.runs_in", graph.Out, nil, 2); len(got) != 0 {
-		t.Fatalf("another kind: %v", got)
+	if other := w.neighbors(repo("acme/svc"), "notes.runs_in", graph.Out, nil, 2); len(other) != 0 {
+		t.Fatalf("another kind: %v", other)
 	}
 	held, err := w.node(repo("acme/svc"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.mustWrite(graph.Batch{Ends: []graph.EdgeEnd{{Kind: "notes.builds", From: repo("acme/svc"), To: image("sha256:02")}}})
-	if got := w.neighbors(repo("acme/svc"), "notes.builds", graph.Out, nil, 2); len(got) != 4 || slices.Contains(got, "sha256:02") {
-		t.Fatalf("after an end: %v", got)
+	if after := w.neighbors(repo("acme/svc"), "notes.builds", graph.Out, nil, 2); len(after) != 4 || slices.Contains(after, "sha256:02") {
+		t.Fatalf("after an end: %v", after)
 	}
 	// Ported from TestIncrementalPushClosesTheOldEdgeAndAsOfSeesBoth: as of before the end, the ended edge is still there.
 	at := held.Begun
