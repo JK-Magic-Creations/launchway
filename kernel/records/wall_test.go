@@ -91,6 +91,12 @@ func seedGraph(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag str
 // tuneGraph makes each statement of the graph name the seeded rows of the Organization the suite gives it, with contents that
 // differ from them, so a statement that reached another Organization's rows would change or return them.
 func tuneGraph(params any) {
+	tuneGraphWrites(params)
+	tuneGraphReads(params)
+}
+
+// tuneGraphWrites names the rows of the write statements of the graph, each type in one case.
+func tuneGraphWrites(params any) {
 	other := []byte(`{"tag":"probe"}`)
 	switch p := params.(type) {
 	case *recordsdb.ChangeNodesBegunHereParams:
@@ -119,6 +125,14 @@ func tuneGraph(params any) {
 		p.NodeIds, p.Writer, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, wallWriter, wallRequest
 	case *recordsdb.EndNodesParams:
 		p.NodeIds, p.Request = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, "probe"
+	case *recordsdb.DeleteEdgesBegunHereParams, *recordsdb.EndEdgesParams:
+		// these name edges by their ids, which a probe cannot know: a random id reaches no row of either Organization
+	}
+}
+
+// tuneGraphReads names the rows of the read statements of the graph, each type in one case.
+func tuneGraphReads(params any) {
+	switch p := params.(type) {
 	case *recordsdb.GraphNodeHoldingParams:
 		p.NodeID = seedNode(p.OrgID, 0)
 	case *recordsdb.GraphNodeAtParams:
@@ -143,8 +157,6 @@ func tuneGraph(params any) {
 		p.UntilAt, p.AfterAt, p.AfterID, p.PageSize = wallUntil, wallFrom, uuid.Nil, 100
 	case *recordsdb.GraphEdgesEndedParams:
 		p.UntilAt, p.AfterAt, p.AfterID, p.PageSize = wallUntil, wallFrom, uuid.Nil, 100
-	case *recordsdb.DeleteEdgesBegunHereParams, *recordsdb.EndEdgesParams:
-		// these name edges by their ids, which a probe cannot know: a random id reaches no row of either Organization
 	}
 }
 
