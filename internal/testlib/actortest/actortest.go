@@ -25,6 +25,17 @@ func Token(ctx context.Context, service, token, request uuid.UUID) context.Conte
 	return stamp(ctx, entry.Actor{Kind: entry.ActorService, Ref: service, Via: entry.ViaToken, TokenRef: token}, request)
 }
 
+// Station returns ctx carrying a Station that signed its request with the key version whose reference is tokenRef (the text of the
+// reference, as the unit's actor carries it), and a call whose request id is request. A tokenRef that is not an id is kept as the nil
+// reference, which no key version has, so the Station's check refuses the call.
+func Station(ctx context.Context, station uuid.UUID, tokenRef string, request uuid.UUID) context.Context {
+	ref := uuid.Nil
+	if parsed, err := uuid.Parse(tokenRef); err == nil {
+		ref = parsed
+	}
+	return stamp(ctx, entry.Actor{Kind: entry.ActorStation, Ref: station, Via: entry.ViaStation, TokenRef: ref}, request)
+}
+
 // Operator returns ctx carrying an operator of the installation, signed in with a token, and a call whose request id is request:
 // who may work on the installation as a whole (begin the deletion of an Organization, sweep it).
 func Operator(ctx context.Context, operator, request uuid.UUID) context.Context {
