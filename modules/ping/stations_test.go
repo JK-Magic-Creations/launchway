@@ -25,63 +25,87 @@ func stationEchoesFor(t *testing.T, w *world) stationEchoes {
 	return stationEchoes{units: q.Units(func(context.Context, tenancy.Tx, tenancy.Scope, uuid.UUID, string) error { return nil })}
 }
 
-// A member queues an echo for a pool, cancels it once, and not again; a route given no item, or an item that is not there, says so.
-// The Stations' routes refuse a caller that is not a Station, with the answer of a missing item.
-func TestTheStationEchoesQueueCancelAndRefuseWhatTheyDoNotOwn(t *testing.T) {
-	w := newWorld(t)
-	se := stationEchoesFor(t, w)
-	pool := uuid.New()
-	var echo StationEchoQueued
+// inUnit runs fn in a unit of the module for the test's Organization, as a call of a member.
+func inUnit(t *testing.T, w *world, fn func(ctx context.Context, call *api.OrgCall) error) {
+	t.Helper()
 	err := w.units.Do(t.Context(), w.scope, false, func(ctx context.Context, u *work.Unit) error {
-		call := &api.OrgCall{Call: &api.Call{Principal: api.Principal{ID: user7}}, Unit: u}
-		if _, err := se.queue(ctx, call, StationEchoQueue{Pool: "not-a-pool"}); !isUnprocessable(err) {
-			t.Errorf("a pool that is not an id: %v", err)
-		}
-		var err error
-		echo, err = se.queue(ctx, call, StationEchoQueue{Pool: pool.String()})
-		if err != nil || echo.ID == "" || echo.Item == "" {
-			t.Fatalf("queue: %+v, %v", echo, err)
-		}
-		if _, err = se.cancel(ctx, call, api.None{}); !isNotFound(err) {
-			t.Errorf("cancel with no item: %v", err)
-		}
-		item, err := uuid.Parse(echo.Item)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out, err := se.canceled(ctx, u, item); err != nil || !out.Canceled {
-			t.Errorf("cancel of a queued echo: %+v, %v", out, err)
-		}
-		if out, err := se.canceled(ctx, u, item); err != nil || out.Canceled {
-			t.Errorf("cancel of a final echo: %+v, %v", out, err)
-		}
-		echoID, err := uuid.Parse(echo.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := finalize(ctx, u, item, echoID, StationEchoResult{Fence: 1, Outcome: stations.OutcomeFailed, Code: "no_match"}); err != nil {
-			t.Errorf("the module's finish of its echo: %v", err)
-		}
-		if _, err := se.canceled(ctx, u, uuid.New()); !isNotFound(err) {
-			t.Errorf("cancel of an item that is not there: %v", err)
-		}
-		if _, err := se.held(ctx, u, uuid.New(), 1); !isConflict(err) {
-			t.Errorf("a read of an item that is not there: %v", err)
-		}
-		if _, err := se.finished(ctx, u, uuid.New(), StationEchoResult{Fence: 1, Outcome: stations.OutcomeSucceeded, Code: "ok"}); !isConflict(err) {
-			t.Errorf("a finish of an item that is not there: %v", err)
-		}
-		if _, err = se.get(ctx, call, StationEchoFence{Fence: 1}); !isConflict(err) {
-			t.Errorf("a read with no item: %v", err)
-		}
-		if _, err = se.finish(ctx, call, StationEchoResult{Fence: 1, Outcome: stations.OutcomeSucceeded, Code: "ok"}); !isConflict(err) {
-			t.Errorf("a finish with no item: %v", err)
-		}
-		return nil
+		return fn(ctx, &api.OrgCall{Call: &api.Call{Principal: api.Principal{ID: user7}}, Unit: u})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A pool that is not an id is refused as unprocessable; a pool that is one queues an echo, answered with the echo and its item.
+func TestAMemberQueuesAnEchoForAPool(t *testing.T) {
+	w := newWorld(t)
+	se := stationEchoesFor(t, w)
+	inUnit(t, w, func(ctx context.Context, call *api.OrgCall) error {
+		if _, err := se.queue(ctx, call, StationEchoQueue{Pool: "not-a-pool"}); !isUnprocessable(err) {
+			t.Errorf("a pool that is not an id: %v", err)
+		}
+		echo, err := se.queue(ctx, call, StationEchoQueue{Pool: uuid.New().String()})
+		if err != nil || echo.ID == "" || echo.Item == "" {
+			t.Errorf("queue: %+v, %v", echo, err)
+		}
+		return nil
+	})
+}
+
+// A member cancels a queued echo once: the second cancel changes nothing, and an item that is not there is not found. The module's own
+// finish records its entry in the unit, and a read or finish of an item that is not there is a conflict.
+func TestAMemberCancelsAnEchoOnceAndTheStationAnswersAreConflicts(t *testing.T) {
+	w := newWorld(t)
+	se := stationEchoesFor(t, w)
+	inUnit(t, w, func(ctx context.Context, call *api.OrgCall) error {
+		echo, err := se.queue(ctx, call, StationEchoQueue{Pool: uuid.New().String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		item, echoID := mustParse(t, echo.Item), mustParse(t, echo.ID)
+		if out, cerr := se.canceled(ctx, call.Unit, item); cerr != nil || !out.Canceled {
+			t.Errorf("cancel of a queued echo: %+v, %v", out, cerr)
+		}
+		if out, cerr := se.canceled(ctx, call.Unit, item); cerr != nil || out.Canceled {
+			t.Errorf("cancel of a final echo: %+v, %v", out, cerr)
+		}
+		if err = finalize(ctx, call.Unit, item, echoID, StationEchoResult{Fence: 1, Outcome: stations.OutcomeFailed, Code: "no_match"}); err != nil {
+			t.Errorf("the module's finish of its echo: %v", err)
+		}
+		return nil
+	})
+	inUnit(t, w, func(ctx context.Context, call *api.OrgCall) error {
+		if _, err := se.canceled(ctx, call.Unit, uuid.New()); !isNotFound(err) {
+			t.Errorf("cancel of an item that is not there: %v", err)
+		}
+		if _, err := se.held(ctx, call.Unit, uuid.New(), 1); !isConflict(err) {
+			t.Errorf("a read of an item that is not there: %v", err)
+		}
+		finish := StationEchoResult{Fence: 1, Outcome: stations.OutcomeSucceeded, Code: "ok"}
+		if _, err := se.finished(ctx, call.Unit, uuid.New(), finish); !isConflict(err) {
+			t.Errorf("a finish of an item that is not there: %v", err)
+		}
+		return nil
+	})
+}
+
+// A route given no item, or a Station's route in a unit that is not a Station's, answers as an item the Station does not hold.
+func TestTheStationRoutesRefuseARequestWithNoItem(t *testing.T) {
+	w := newWorld(t)
+	se := stationEchoesFor(t, w)
+	inUnit(t, w, func(ctx context.Context, call *api.OrgCall) error {
+		if _, err := se.cancel(ctx, call, api.None{}); !isNotFound(err) {
+			t.Errorf("cancel with no item: %v", err)
+		}
+		if _, err := se.get(ctx, call, StationEchoFence{Fence: 1}); !isConflict(err) {
+			t.Errorf("a read with no item: %v", err)
+		}
+		finish := StationEchoResult{Fence: 1, Outcome: stations.OutcomeSucceeded, Code: "ok"}
+		if _, err := se.finish(ctx, call, finish); !isConflict(err) {
+			t.Errorf("a finish with no item: %v", err)
+		}
+		return nil
+	})
 }
 
 // isUnprocessable, isNotFound and isConflict say what an answer of the API is.
@@ -95,6 +119,15 @@ func answerCode(err error) string {
 		return e.Code()
 	}
 	return ""
+}
+
+func mustParse(t *testing.T, s string) uuid.UUID {
+	t.Helper()
+	id, err := uuid.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 // The queue's answers map to the answers of the Stations' routes: a conflict for an item the Station does not hold, not found for one
