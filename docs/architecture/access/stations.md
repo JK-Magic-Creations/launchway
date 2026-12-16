@@ -108,11 +108,32 @@ The claim stream opens a unit of work for each attempt to claim (`api.PartWork`)
 
 ### Module work
 
-A module reaches the queue only through `stations.Units`, which takes the module's unit of work and works on the kinds of item its manifest declares (`module.Manifest.Items`, each named with the module's name and a dot). The module queues an item in its unit (`EnqueueIn`) and records its own entry; the item becomes claimable when the unit commits, and its waiters are woken then. A Station reports the work to a route of the module, which reads the item under the Station's fence (`HeldIn`) or finishes it (`FinishIn`) in the same unit: the finish is exactly once, as the kernel's is, and writes no entry of the queue's. A member's route cancels a queued or leased item (`CancelIn`): the item becomes failed with the result code `canceled`, its fence grows, and its holder's next read, renewal or finish is refused. The lease that ends with no claim left fails the item as `lost` without telling the module (see Known limits).
+A module reaches the queue only through `stations.Units`, which takes the module's unit of work and works on the kinds of item its manifest declares (`module.Manifest.Items`, each named with the module's name and a dot). The module queues an item in its unit (`EnqueueIn`) and records its own entry; the item becomes claimable when the unit commits, and its waiters are woken then. A Station reports the work to a route of the module, which reads the item under the Station's fence (`HeldIn`) or finishes it (`FinishIn`) in the same unit: the finish is exactly once, as the kernel's is, and writes no entry of the queue's. A member's route cancels a queued or leased item (`CancelIn`): the item becomes failed with the result code `canceled`, its fence grows, and its holder's next read, renewal or finish is refused. The lease that ends with no claim left fails the item as `lost` in the claim that finds it. A module that asks to hear of it names a job for the kind of item (`module.ItemKind.OnLost`): the kernel's hand-off job queues that job, in its own unit, with the kind, the subject, the attempts and the fence of the loss, and marks the item handed on, once (see [Lost items](#lost-items)).
+
+### Lost items
+
+The kernel's job `access.station-items-lost` runs for each Organization with a Station, every `DefaultItemsEvery` (a minute). Each run takes at most 100 items (the queue takes at most `MaxClaim` of them) that a claim failed as lost, of the kinds whose module names a lost job, and in the same transaction queues that job for each one and marks the item with `lost_notified_at`. An item that is marked is never taken again, and a transaction that rolls back marks none. The job of the module is an ordinary job of the module: it runs in the module's own unit of work and records its own entry. Its payload is versioned JSON (`v` is 1):
+
+```json
+{"v": 1, "kind": "ping.station_echo", "subject": "<the id of the module's row>", "attempt": 3, "fence": 4}
+```
+
+`kind` is the kind of item, `subject` the id of the module's row the item is for, `attempt` the claims the item had and `fence` the fence the loss took. The hand-off records no entry: the module's job records what it does with the loss.
+
+### Background jobs
+
+Two kernel jobs keep the queue, each a schedule of its own for each Organization that has a Station:
+
+| Job | Does | Period |
+|---|---|---|
+| `access.station-items-lost` | Hands lost items on to their modules' jobs (above). | `DefaultItemsEvery`, a minute |
+| `access.station-items-sweep` | Removes finished items whose `finished_at` is older than `Retention`, at most `SweepBatch` a run, recording one entry of `access.station_items.swept` a run that removes any. | `DefaultItemsEvery`, a minute |
+
+The schedule starts when a Station joins (the join subscribes the Organization to each job), as the sweep of claims does.
 
 ### Scale
 
-A claim is one statement: two reads of the Station's row by its key, then an ordered range of the pool's partial index, bounded by the claim's size; it reads no row of another Organization or pool; it locks the items it takes and takes a shared lock on its own Station's row, which a revocation or a rotation of that Station waits for (STN-37) and which other claims do not conflict with. Finished items leave the index at once. They are to be removed after `Retention` by `Queue.Sweep`, at most `SweepBatch` a run, from the second partial index on `finished_at`; that sweep is not scheduled yet (see [Known limits](#known-limits)). The last time a Station was seen is in a table of its own, written at most once a `SeenEvery`. Fairness between Organizations: a Station claims only its own Organization's rows, so one Organization's queue costs another's Stations nothing; the request limits of each Organization bound its claims. The claim rate measured with 3,000 Stations is in [Measured](#measured).
+A claim is one statement: two reads of the Station's row by its key, then an ordered range of the pool's partial index, bounded by the claim's size; it reads no row of another Organization or pool; it locks the items it takes and takes a shared lock on its own Station's row, which a revocation or a rotation of that Station waits for (STN-37) and which other claims do not conflict with. Finished items leave the index at once. They are to be removed after `Retention` by `Queue.Sweep`, at most `SweepBatch` a run, from the second partial index on `finished_at`; the kernel's sweep job removes them, once per period for each Organization that has a Station, at most `SweepBatch` a run (see [Background jobs](#background-jobs)). The last time a Station was seen is in a table of its own, written at most once a `SeenEvery`. Fairness between Organizations: a Station claims only its own Organization's rows, so one Organization's queue costs another's Stations nothing; the request limits of each Organization bound its claims. The claim rate measured with 3,000 Stations is in [Measured](#measured).
 
 The table is not partitioned in this slice: its live part is the partial index, which holds only queued and leased rows. A known cost: an item no Station of its pool has the labels for stays at the head of its pool's index and is passed over by each claim of that pool.
 
@@ -134,10 +155,10 @@ This version runs no work: it has no executor, so an item it claims is handed ba
 
 ## Known limits
 
-- **Retention of finished items is not scheduled.** `Queue.Sweep` exists and is tested, but nothing calls it: it needs the Organization's scope and transaction together, which a job's unit does not give a kernel part. Finished station items stay until it is wired. It must be wired before any producer of station items is enabled.
 - A server whose clock differs from another's by more than `MaxSkew` is outside the guarantee of STN-36.
 - An item no Station of its pool has the labels for stays at the head of its pool's index and is passed over by each claim.
-- A module is not told that an item was lost: when a lease ends after the item's last attempt, the claim fails it and no callback runs.
+- A lost item is handed to its module only when the module names a job for its kind (`OnLost`). A lost item of a kind with no such job stays lost with no word to anyone.
+- An Organization that had a Station join before these two jobs existed runs them only after a Station of it joins again, because a join starts each Organization's schedule.
 - The commit-time check does not refuse a module's unit that changes a queue item and records nothing, because the queue's table is bookkeeping; a module's own operations must record their entry, and each module's tests check it.
 
 ## Settings

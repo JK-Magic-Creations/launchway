@@ -2,7 +2,9 @@ package ping
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -25,13 +27,56 @@ const (
 	KindStationEchoQueued   entry.Kind = "ping.station_echo.queued"
 	KindStationEchoFinished entry.Kind = "ping.station_echo.finished"
 	KindStationEchoCanceled entry.Kind = "ping.station_echo.canceled"
+	// KindStationEchoLost: the queue lost the item (no Station finished it within its attempts) and the module failed the echo.
+	KindStationEchoLost entry.Kind = "ping.station_echo.lost"
 )
+
+// JobEchoLost is the kind of job the queue's loss of a Station echo is handed to (the item kind's OnLost).
+const JobEchoLost = "ping.echo_lost"
 
 // TargetStationEcho is the kind of the target of an entry about a Station echo.
 const TargetStationEcho = "ping.station_echo"
 
 // stationEchoes binds the Station echoes' operations to the module's units of work and the queue of its kind of item.
 type stationEchoes struct{ units *stations.Units }
+
+// echoLostVersion is the version of the payload of the lost job that this module reads (the kernel writes access.LostPayload).
+const echoLostVersion = 1
+
+// echoLost is the payload of the lost job: the kind of the item, the echo it is for (its subject), the attempts and the fence of the loss.
+type echoLost struct {
+	Version int       `json:"v"`
+	Kind    string    `json:"kind"`
+	Subject uuid.UUID `json:"subject"`
+	Attempt int       `json:"attempt"`
+	Fence   int64     `json:"fence"`
+}
+
+// lost is the job of a Station echo the queue lost: the echo is kept as failed with the code lost, and the loss recorded, in the job's
+// unit. An echo no longer queued (a finish or a cancel reached it first) is left as it is.
+func (stationEchoes) lost(ctx context.Context, u *work.Unit, raw []byte) error {
+	var in echoLost
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return fmt.Errorf("the payload of a lost echo: %w", err)
+	}
+	if in.Version != echoLostVersion || in.Kind != KindStationEcho {
+		return fmt.Errorf("the payload of a lost echo is version %d of %q, not one this module reads", in.Version, in.Kind)
+	}
+	db := pingdb.New(u.Tx())
+	row, err := db.GetStationEcho(ctx, pingdb.GetStationEchoParams{OrgID: u.Organization(), ID: in.Subject})
+	if err != nil {
+		return fmt.Errorf("the echo of a lost item: %w", err)
+	}
+	if row.State != "queued" {
+		return nil
+	}
+	if _, err = db.FinishStationEcho(ctx, pingdb.FinishStationEchoParams{OrgID: u.Organization(), ID: in.Subject, State: "failed", ResultCode: CodeLost, Now: u.Now()}); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindStationEchoLost, Target: entry.Ref{Kind: TargetStationEcho, ID: in.Subject}, Facts: map[string]any{
+		"attempt": int64(in.Attempt), "fence": in.Fence, "result_code": CodeLost,
+	}})
+}
 
 // StationEchoQueue is the body of the queuing of an echo: the pool whose Stations may claim it.
 type StationEchoQueue struct {
@@ -94,6 +139,9 @@ func itemOf(call *api.Call, answer error) (uuid.UUID, error) {
 	}
 	return id, nil
 }
+
+// CodeLost is the result code of an echo the queue lost: no Station finished it within its attempts.
+const CodeLost = "lost"
 
 // The answers of the routes for a request the queue does not name (the same answers stationEchoError gives).
 func notHeld() error {

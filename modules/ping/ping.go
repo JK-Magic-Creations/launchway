@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -57,8 +58,12 @@ func (Module) Manifest() module.Manifest {
 				Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result", Type: entry.FieldString, Max: 16}, {Name: "result_code", Type: entry.FieldString, Max: 64}}},
 			{Kind: KindStationEchoCanceled, Explain: "A queued echo was canceled before a Station finished it.",
 				Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}}},
+			{Kind: KindStationEchoLost, Explain: "A queued echo was failed as lost: no Station finished it within its attempts.",
+				Fields: []entry.Field{{Name: "attempt", Type: entry.FieldInt}, {Name: "fence", Type: entry.FieldInt}, {Name: "result_code", Type: entry.FieldString, Max: 64}}},
 		},
-		Items: []module.ItemKind{{Kind: KindStationEcho, Explain: "An echo a Station of the pool repeats back: the Station reports it to ping's result route, which finishes it."}},
+		Jobs: []module.JobKind{{Kind: JobEchoLost, Explain: "Fails a queued echo as lost, once the queue has lost its item: the echo is kept as failed with the code lost."}},
+		Items: []module.ItemKind{{Kind: KindStationEcho, Explain: "An echo a Station of the pool repeats back: the Station reports it to ping's result route, which finishes it.",
+			OnLost: JobEchoLost}},
 		Settings: []module.Setting{{
 			Name: SettingMaxMessage, Explain: "The longest message an echo takes, in characters; a longer one is refused.",
 			Class: blob.ClassOperational, Type: module.SettingInt, Default: "200", Min: 1, Max: 200, Organization: true,
@@ -103,6 +108,7 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	e := echoer{settings: kit.Settings()}
 	se := stationEchoes{units: kit.Stations()}
 	return errors.Join(
+		kit.Job(JobEchoLost, se.lost, jobs.KindOptions{}),
 		api.Handle(r, "ping", func(context.Context, *api.Call, api.None) (Pong, error) { return Pong{Message: "pong"}, nil }),
 		api.HandleOrg(r, "whoami", whoami),
 		api.HandleOrg(r, "echo", e.echo),
