@@ -172,12 +172,12 @@ func TestARevokedStationStopsWithTheRefusalOnTheRealServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad, err := client.New(client.Config{Server: r.base, Organization: "acme", Clock: w.clk})
-	if err != nil {
-		t.Fatal(err)
+	bad, cerr := client.New(client.Config{Server: r.base, Organization: "acme", Clock: w.clk})
+	if cerr != nil {
+		t.Fatal(cerr)
 	}
-	if _, err := bad.Join(t.Context(), "lwj_test-only-not-a-code", key); err == nil || client.IsNetwork(err) {
-		t.Fatalf("a join with a wrong code: %v, want an answer of the server", err)
+	if _, jerr := bad.Join(t.Context(), "lwj_test-only-not-a-code", key); jerr == nil || client.IsNetwork(jerr) {
+		t.Fatalf("a join with a wrong code: %v, want an answer of the server", jerr)
 	}
 	status, body := w.asAlice(r, "DELETE", "/v1/organizations/acme/stations/"+st.id.String(), nil)
 	check(t, status, body, 204, "revoke")
