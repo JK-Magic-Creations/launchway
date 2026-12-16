@@ -63,7 +63,7 @@ func TestAStationRunsAContainerStepAndFinishesItWithItsExitOnTheRealServer(t *te
 		filepath.Join(dir, "work"), logs)
 
 	pacer := wait.NewFakePacer()
-	a, err := agent.New(agent.Config{Root: t.Context(), Server: &programServer{Client: st.cl}, Client: st.cl, Clock: w.clk, Slots: 1, Grace: time.Second, Pacer: pacer})
+	a, err := agent.New(agent.Config{Server: &programServer{Client: st.cl}, Client: st.cl, Clock: w.clk, Slots: 1, Grace: time.Second, Pacer: pacer})
 	if err != nil {
 		t.Fatal(err)
 	}

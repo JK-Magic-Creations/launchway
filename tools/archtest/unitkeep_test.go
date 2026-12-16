@@ -167,13 +167,21 @@ func hiddenIn(s *source, n ast.Node, holds func(ast.Expr) bool, what string) []h
 			}
 		}
 	case *ast.SendStmt:
-		if t := s.info.TypeOf(n.Chan); t != nil {
-			if ch, ok := types.Unalias(t).Underlying().(*types.Chan); ok {
-				into(n.Value, ch.Elem())
-			}
-		}
+		into(n.Value, chanElem(s, n.Chan))
 	}
 	return out
+}
+
+// chanElem is the element type of the channel an expression is, or nil when the checker gave the expression no type or it is no channel.
+func chanElem(s *source, ch ast.Expr) types.Type {
+	t := s.info.TypeOf(ch)
+	if t == nil {
+		return nil
+	}
+	if c, ok := types.Unalias(t).Underlying().(*types.Chan); ok {
+		return c.Elem()
+	}
+	return nil
 }
 
 // isEmptyInterface is whether t is the interface with no methods.

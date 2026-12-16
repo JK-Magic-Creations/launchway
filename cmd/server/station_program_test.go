@@ -114,7 +114,7 @@ func TestTheStationProgramJoinsRunsRenewsAndFinishesAnItemOnTheRealServer(t *tes
 
 	pacer := wait.NewFakePacer()
 	srv := &programServer{Client: st.cl}
-	a, err := agent.New(agent.Config{Root: t.Context(), Server: srv, Client: st.cl, Clock: w.clk, Slots: 1, Grace: time.Second, Pacer: pacer})
+	a, err := agent.New(agent.Config{Server: srv, Client: st.cl, Clock: w.clk, Slots: 1, Grace: time.Second, Pacer: pacer})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestARevokedStationStopsWithTheRefusalOnTheRealServer(t *testing.T) {
 	}
 	status, body := w.asAlice(r, "DELETE", "/v1/organizations/acme/stations/"+st.id.String(), nil)
 	check(t, status, body, 204, "revoke")
-	a, err := agent.New(agent.Config{Root: t.Context(), Server: st.cl, Client: st.cl, Clock: w.clk, Slots: 1})
+	a, err := agent.New(agent.Config{Server: st.cl, Client: st.cl, Clock: w.clk, Slots: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

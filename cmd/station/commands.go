@@ -263,16 +263,14 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	root, cancelRoot := context.WithCancel(context.Background())
-	defer cancelRoot()
 	a, err := agent.New(agent.Config{
-		Root: root, Server: cl, Client: cl, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
+		Server: cl, Client: cl, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
 	})
 	if err != nil {
 		return failed(stderr, err)
 	}
 	log.Info("running", "station", id.Station.String(), "max_items", maxItems)
-	if err := runUntilStopped(root, a, log); err != nil {
+	if err := runUntilStopped(a, log); err != nil {
 		if errors.Is(err, client.ErrRefused) {
 			return refused(stderr)
 		}
@@ -284,7 +282,9 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 
 // runUntilStopped runs the agent until a signal asks the program to stop, or until the agent ends by itself. A signal stops the agent
 // through Stop: the root of its calls is the program's own, so a signal never cuts a write short.
-func runUntilStopped(root context.Context, a *agent.Agent, log *slog.Logger) error {
+func runUntilStopped(a *agent.Agent, log *slog.Logger) error {
+	root, cancelRoot := context.WithCancel(context.Background())
+	defer cancelRoot()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)

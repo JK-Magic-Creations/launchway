@@ -245,7 +245,7 @@ func TestRealStopEndsTheContainerOfARunningStep(t *testing.T) {
 		return agent.Step{Image: alpine, Commands: []string{"touch /workspace/started", "sleep 60"}}, nil
 	}
 	h := agent.NewStepHandler(e, plan, workspaces, logs)
-	a, err := agent.New(agent.Config{Root: t.Context(), Server: &oneItem{item: item}, Clock: clock.Real(), Slots: 1, Grace: 50 * time.Millisecond, Pacer: wait.Real()})
+	a, err := agent.New(agent.Config{Server: &oneItem{item: item}, Clock: clock.Real(), Slots: 1, Grace: 50 * time.Millisecond, Pacer: wait.Real()})
 	if err != nil {
 		t.Fatal(err)
 	}
