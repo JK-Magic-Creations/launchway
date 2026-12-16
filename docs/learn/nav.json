@@ -355,6 +355,10 @@
           "title": "Using Git hosting"
         },
         {
+          "slug": "guide/run-a-station",
+          "title": "Run a Station"
+        },
+        {
           "slug": "guide/library",
           "title": "Using the shared library"
         },

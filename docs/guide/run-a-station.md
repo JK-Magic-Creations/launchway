@@ -1,0 +1,112 @@
+---
+title: "Run a Station"
+level: how-to
+status: in-development
+branch: st1
+question: "How do I join a Station program to a pool on my server, run it on my own machine and stop it?"
+---
+
+# Run a Station
+
+A **Station** is the program you run on your own machines to take work from the server. You join it once to a pool with a join code, and then it asks the server for work, renews its lease while the work runs and reports the result. The program keeps its own key on your machine; the server keeps only the public half.
+
+::: warning Limits of this version
+This version joins, claims, renews and finishes work, and it rotates its key. It runs no work itself yet: it has no executor, so every item it claims is handed back to the server. Follow the [roadmap](../roadmap.md) for when work runs.
+:::
+
+## Before you start
+
+- An Organization on the server, and a pool of Stations in it. A member with the `stations.manage` permission issues a join code for the pool, with the labels the Stations of the code get and the number of Stations that may use it.
+- The server's address. It must be `https`. Only a loopback address (`127.0.0.1`, `::1` or `localhost`) may be `http`.
+- A private certificate authority only if the server's certificate is signed by one. Keep its certificates in a PEM file and pass it with `--ca-file`.
+
+## 1. Keep the join code in a file only you can read
+
+Create the file with your editor, put the code in it and make it readable only by you:
+
+```sh
+chmod 600 ~/launchway-join-code.txt
+```
+
+The program refuses a file that another person can read. It trims the code and never prints it. You can also paste the code on standard input and pass `-` instead of a file name.
+
+## 2. Join the pool
+
+```sh
+station join \
+  --state-dir ~/launchway-station \
+  --server https://launchway.example.com \
+  --organization acme \
+  --join-code-file ~/launchway-join-code.txt
+```
+
+The program makes a new key on your machine, sends its public key and a proof that it holds the private key, and keeps the identity the server answers. You should see one line:
+
+```text
+station: joined acme, in pool 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+```
+
+The join code works once for each use the pool gave it. Once every use is taken, or the code expires or is voided, the same command is refused and says the code is wrong, used up, voided or expired. A Station that has joined does not join again: `join` refuses a state directory that already holds an identity.
+
+## 3. Run the Station
+
+```sh
+station run --state-dir ~/launchway-station --max-items 2 --grace 30s
+```
+
+The program claims up to `--max-items` items at a time (one by default, at most 32) and waits on the server while there is no work. It logs what it does with each item, one line at a time, to standard error. Use `--log-format json` for one JSON object a line.
+
+## 4. Stop the Station
+
+Press Ctrl-C, or send the process `SIGTERM`. The program stops claiming at once, and gives the work that is running `--grace` (30 seconds by default) to finish. Work still running after that is canceled, and every item the Station holds is handed back to the server, so another Station can take it. The program then exits with code 0.
+
+## 5. Rotate the key
+
+```sh
+station rotate-key --state-dir ~/launchway-station
+```
+
+The program makes a new key, the server accepts it in place of the old one, and the program keeps the new key. The old key is refused from that moment on, on every server. If the server accepts the rotation but the new key cannot be written to your state directory, the program says so and the Station must join again with a new join code.
+
+## Where the key lives
+
+`--state-dir` is required on every command; the program never picks a directory for you. It creates the directory with mode 0700 and keeps two files in it, both with mode 0600:
+
+| File | Holds |
+|---|---|
+| `station.json` | The server's address, the Organization, the Station's id, the pool, the key version and the labels. Nothing secret. |
+| `station.key` | The Station's private key. Anyone who reads it can act as the Station, so back it up only as you would any private key. |
+
+A file that another person can read, or a directory another person can enter, is refused. The program writes each file in one step, so a write that is interrupted leaves the file it replaces.
+
+## Flags
+
+| Flag | Commands | Meaning |
+|---|---|---|
+| `--state-dir DIR` | all but `version` | The directory of the identity. Required. |
+| `--server URL` | `join` | The server's address, `https` (or `http` for a loopback address). |
+| `--organization SLUG` | `join` | The Organization to join. |
+| `--join-code-file PATH` | `join` | The file that holds the join code, or `-` for standard input. |
+| `--max-items N` | `run` | How many items run at once, from 1 to 32. Default 1. |
+| `--grace DURATION` | `run` | How long running work may go on after a stop. Default 30s. |
+| `--ca-file PATH` | all but `version` | A PEM file of a private certificate authority. |
+| `--log-format text\|json` | all but `version` | The format of the log on standard error. Default text. |
+
+The program reads no environment variables and takes no setting from a file besides the ones above, so a command line says everything it does.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | The command ended as asked. |
+| 1 | A failure: the server could not be reached, the state directory could not be read, or the like. |
+| 2 | A usage error, such as a missing flag. |
+| 3 | The server no longer accepts the Station's credential, because the Station was revoked or its key was moved. The program says so in one line. Join again with a new join code. |
+
+## What can go wrong
+
+- **The program says a join code file is readable by others.** Run `chmod 600` on it.
+- **The join is refused.** Check the code, the Organization slug and that the pool still has uses left and has not expired.
+- **`run` exits with code 3.** A member revoked the Station, or the key was rotated on another machine. The Station cannot recover its identity; join again.
+- **The server cannot be reached.** The program waits and tries again, with a wait that grows from one second to thirty.
+- **A certificate is refused.** Pass the private authority's PEM with `--ca-file`. The program still checks the certificate; it never skips the check.

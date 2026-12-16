@@ -122,6 +122,7 @@ const guideItems = [{
     { text: "Using pipelines", link: '/guide/pipelines' },
     { text: "Using the shared library", link: '/guide/library' },
     { text: "Using Git hosting", link: '/guide/git-hosting' },
+    { text: "Run a Station", link: '/guide/run-a-station' },
     { text: "Roll out an image to a fleet", link: '/guide/fleet-rollout' },
     { text: "Set up devices for a small office", link: '/guide/small-office-devices' },
   ],

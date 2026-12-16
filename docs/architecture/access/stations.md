@@ -19,7 +19,7 @@ A Station runs on the customer's side and can only call the server. It needs an 
 
 In scope: pools, join codes, a Station's key and signed requests, rotation and revocation (the identity part, `kernel/access`), the queue of **station items** with its long-poll waiting (`kernel/access/stations`), and the API operations that members and Stations call (see [API](#api)). A station item is generic: it names what it is for by a topic and the id of a row of the code that queued it, and holds nothing else of the work.
 
-Out of scope in this slice: the Station program, steps, logs, secrets and pipelines.
+Out of scope in this slice: steps, logs, secrets and pipelines. The Station program is in scope only for joining, claiming, renewing, finishing and rotating its key; [The Station program](#the-station-program) says what it is.
 
 Terms used exactly. A **pool** is a named set of an Organization's Stations. A **join code** lets at most a set number of Stations join one pool until it expires. An **assertion** is a request's signature: a compact token the Station signs with its key for one request: its method, path, query, body and idempotency key. A **fence** is the number an item's claim gives; every later write of that claim names it.
 
@@ -118,6 +118,14 @@ The table is not partitioned in this slice: its live part is the partial index, 
 `BenchmarkAWaitingStationIsWokenByWorkQueued`: 3,000 Stations of one pool wait; 200 items are queued one at a time, each once the one before was claimed, and the time from each item's commit to its claim is measured. On the same server: 3.8 ms at the 50th percentile and 19.6 ms at the 99th. From another server (a second queue, registry, pool of connections and listener in the same process, so the signal goes through the database): 48.5 ms and 52.3 ms. Because each item is queued just after the claim of the one before, which follows a signal, each item waits nearly a whole period of the notifier; work that arrives at random waits half a period on average, and never more than one period and the signal's delivery. `BenchmarkEnqueueWithAndWithoutTheNotifier`: 32 writers, one item to a transaction, queued 7,794 to 8,298 items a second with no wake and 8,106 to 8,296 with the wake and the notifier running: the notifier does not slow the queuing, since it sends nothing inside a transaction.
 
 An earlier form of the claim joined the Station's row to find its pool. The pool was then not a constant of the scan, so the planner could not read the pool's index in order and stop: with statistics it read the whole table and sorted it, and the claim also locked the Station's row. It measured under 500 claims a second. The claim now reads the Station's pool and labels once, before the scan, which is an ordered range of the pool's index that stops at the first rows it can lock.
+
+## The Station program
+
+The Station program is the customer-side program that the identity and the queue serve. Its code is in `station/` and its command in `cmd/station`: `station/state` keeps the identity on the machine, `station/client` makes each signed request as the server verifies it, and `station/agent` runs the loop that claims, renews and finishes items. It reads no environment variable and takes every setting as a flag. Its join code comes from a file only its owner can read, so it never shows in the process list.
+
+The tree may import only the standard library, `github.com/google/uuid`, the signing package `kernel/access/stationkey` and the kernel's home packages for goroutines, time, waiting, HTTP and invariants. `TestEveryImportOfTheStationProgramIsAllowed` reads every file of the tree, and the rule `station-door` in `quality/rules.json` keeps nothing under `kernel/` or `modules/` from importing it. The program reaches one server: its connections go to loopback and private addresses only, and it never follows a redirect.
+
+This version runs no work: it has no executor, so an item it claims is handed back. The guide [Run a Station](../../guide/run-a-station.md) shows the commands and the files the program keeps.
 
 ## Known limits
 
