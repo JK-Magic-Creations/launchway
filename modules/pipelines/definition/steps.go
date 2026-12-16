@@ -8,6 +8,8 @@ import (
 	"unicode"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 )
 
 // stepRead is a step with the nodes the checks across steps need.
@@ -75,7 +77,7 @@ func (p *parser) parseStep(k, v *yaml.Node, def defaultsRead) *stepRead {
 	case reservedStepName(name):
 		p.fail(k, at, CodeReserved, fmt.Sprintf("the step name %q is reserved: the platform adds that step itself", name), "choose another name")
 	}
-	r := &stepRead{key: k, path: at, step: Step{Name: name, Needs: []string{}, Env: map[string]string{}, Secrets: map[string]SecretRef{}, Artifacts: []Artifact{}}}
+	r := &stepRead{key: k, path: at, step: Step{Name: name, Needs: []string{}, Env: map[string]string{}, Secrets: map[string]keys.SecretRef{}, Artifacts: []Artifact{}}}
 	if isNull(v) {
 		p.fail(k, at, CodeRequired, fmt.Sprintf("the step %q has no keys", name), "a step needs run: the commands to run, and an image unless defaults.image is set")
 		return nil
@@ -239,8 +241,8 @@ func (p *parser) parseIf(n *yaml.Node, at string) *Condition {
 	return &Condition{If: text, Language: checked.LibraryVersion()}
 }
 
-func (p *parser) parseSecrets(n *yaml.Node, at string, env map[string]string) map[string]SecretRef {
-	out := map[string]SecretRef{}
+func (p *parser) parseSecrets(n *yaml.Node, at string, env map[string]string) map[string]keys.SecretRef {
+	out := map[string]keys.SecretRef{}
 	if isNull(n) {
 		return out
 	}
@@ -273,8 +275,8 @@ func (p *parser) parseSecrets(n *yaml.Node, at string, env map[string]string) ma
 }
 
 // secretRef reads the store, key and field of one reference.
-func (p *parser) secretRef(k, v *yaml.Node, kp string) (SecretRef, bool) {
-	var ref SecretRef
+func (p *parser) secretRef(k, v *yaml.Node, kp string) (keys.SecretRef, bool) {
+	var ref keys.SecretRef
 	wrote := map[string]bool{}
 	ok := p.object(v, kp, p.g.secret, func(name string, _, val *yaml.Node) {
 		wrote[name] = true
@@ -312,7 +314,7 @@ func (p *parser) secretText(val *yaml.Node, fp string) (string, bool) {
 	return text, true
 }
 
-func (p *parser) setSecretField(ref *SecretRef, name, text string, val *yaml.Node, fp string) {
+func (p *parser) setSecretField(ref *keys.SecretRef, name, text string, val *yaml.Node, fp string) {
 	switch name {
 	case "store":
 		if !storeNameRe.MatchString(text) {

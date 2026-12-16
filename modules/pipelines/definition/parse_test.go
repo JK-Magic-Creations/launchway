@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 )
 
 func TestTheFileIsRead(t *testing.T) {
@@ -293,7 +295,7 @@ func TestSecretsAreReferences(t *testing.T) {
 	t.Run("a reference", func(t *testing.T) {
 		d := valid(t, step("image: "+okImage+"\nrun: x\nsecrets:\n  A: { store: vault, key: apps/registry/robot, field: password }\n  B: { store: kube, key: pkg }"))
 		got := d.Steps[0].Secrets
-		if got["A"] != (SecretRef{Store: "vault", Key: "apps/registry/robot", Field: "password"}) || got["B"] != (SecretRef{Store: "kube", Key: "pkg"}) {
+		if got["A"] != (keys.SecretRef{Store: "vault", Key: "apps/registry/robot", Field: "password"}) || got["B"] != (keys.SecretRef{Store: "kube", Key: "pkg"}) {
 			t.Fatalf("got %+v", got)
 		}
 	})

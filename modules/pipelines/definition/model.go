@@ -8,6 +8,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 )
 
 // SchemaVersion is the highest version of the normalized definition this package reads and writes. The version
@@ -93,11 +95,11 @@ type Step struct {
 	// Needs are the steps that must finish first, in the order the file wrote them.
 	Needs []string `json:"needs"`
 	// When is the condition under which the step runs; nil means always.
-	When           *Condition           `json:"when,omitempty"`
-	TimeoutSeconds int                  `json:"timeout_seconds"`
-	Env            map[string]string    `json:"env"`
-	Secrets        map[string]SecretRef `json:"secrets"`
-	Artifacts      []Artifact           `json:"artifacts"`
+	When           *Condition                `json:"when,omitempty"`
+	TimeoutSeconds int                       `json:"timeout_seconds"`
+	Env            map[string]string         `json:"env"`
+	Secrets        map[string]keys.SecretRef `json:"secrets"`
+	Artifacts      []Artifact                `json:"artifacts"`
 }
 
 // Image is an image reference that names its registry and is either pinned by a digest or a tag the Station
@@ -112,13 +114,6 @@ type Image struct {
 	Digest     string `json:"digest,omitempty"`
 	// Pinned is true when the reference carries a digest, so nothing is left to resolve at start.
 	Pinned bool `json:"pinned"`
-}
-
-// SecretRef names where a Station finds a secret. It has no field that can hold a value (PIPE-25).
-type SecretRef struct {
-	Store string `json:"store"`
-	Key   string `json:"key"`
-	Field string `json:"field,omitempty"`
 }
 
 // Condition is a CEL expression that decides whether a step runs. Language is the version of the expression

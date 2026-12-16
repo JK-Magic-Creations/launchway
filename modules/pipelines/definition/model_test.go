@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 )
 
 func TestTheJSONFormIsStable(t *testing.T) {
@@ -51,12 +53,12 @@ func TestSecretsSurviveAsReferencesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := back.Steps[0].Secrets
-	if got["REGISTRY_PASSWORD"] != (SecretRef{Store: "vault", Key: "apps/registry/robot", Field: "password"}) || got["PACKAGE_TOKEN"].Field != "" {
+	if got["REGISTRY_PASSWORD"] != (keys.SecretRef{Store: "vault", Key: "apps/registry/robot", Field: "password"}) || got["PACKAGE_TOKEN"].Field != "" {
 		t.Fatalf("got %+v", got)
 	}
 	// the type has fields for where a secret is, and for nothing else
 	var fields map[string]any
-	ref, err := json.Marshal(SecretRef{Store: "a", Key: "b", Field: "c"})
+	ref, err := json.Marshal(keys.SecretRef{Store: "a", Key: "b", Field: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}

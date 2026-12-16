@@ -97,10 +97,12 @@ func dataImporters() []string {
 // (kernel/tenancy, whose raw door rule org-door keeps from modules) and the home packages every program uses. A part of the
 // kernel that names any Organization (kernel/tenancy/admin), runs the queue (kernel/jobs/operate), writes the ledger
 // (kernel/records), holds the keys (kernel/crypt) or reaches the database (kernel/data) is not on it. Growing it is a design
-// decision, and a test names every entry so the growth shows in review.
+// decision, and a test names every entry so the growth shows in review. kernel/keys is on it as the surface for references to
+// secrets and credentials (where a key is kept, who may use it, and how it is rotated), so every module shares one reference type
+// instead of inventing its own.
 func moduleSurface() []string {
 	return []string{"kernel/module", "kernel/work", "kernel/api", "kernel/jobs", "kernel/blob", "kernel/projects", "kernel/access/stations", "kernel/records/entry", "kernel/tenancy",
-		"kernel/clock", "kernel/wait", "kernel/spawn", "kernel/invariant", "kernel/httpclient", "kernel/expression"}
+		"kernel/clock", "kernel/wait", "kernel/spawn", "kernel/invariant", "kernel/httpclient", "kernel/expression", "kernel/keys"}
 }
 
 // moduleSurfaceHas says whether a package is on the surface: exactly one of the listed packages, never one under it.
@@ -464,7 +466,7 @@ func runTreeFixtures(t *testing.T, cases []treeFixture) {
 func TestImportRulesRefuseViolations(t *testing.T) { runTreeFixtures(t, importFixtures) }
 
 func TestAModulesSurfaceIsExactlyThese(t *testing.T) {
-	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/access/stations kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression"
+	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/access/stations kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression kernel/keys"
 	if got := strings.Join(moduleSurface(), " "); got != want {
 		t.Fatalf("the kernel packages a module may import changed: %q, was %q: a change here is a design decision", got, want)
 	}
