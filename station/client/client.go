@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -207,7 +208,7 @@ func (c *Client) Join(ctx context.Context, code string, key ed25519.PrivateKey) 
 	var j Joined
 	body, err := json.Marshal(map[string]string{
 		"code":       code,
-		"public_key": stationkey.EncodeKey(key.Public().(ed25519.PublicKey)),
+		"public_key": stationkey.EncodeKey(publicOf(key)),
 		"proof":      stationkey.JoinProof(key, code),
 	})
 	if err != nil {
@@ -257,11 +258,11 @@ func (c *Client) Claim(ctx context.Context, limit, wait int) ([]Item, error) {
 	if err != nil {
 		return nil, fmt.Errorf("client: claim: %w", err)
 	}
-	defer closeBody(resp)
 	if resp.StatusCode != http.StatusOK {
-		return nil, answerError(resp)
+		return nil, answerOf(resp)
 	}
-	return readClaim(resp.Body)
+	items, rerr := readClaim(resp.Body)
+	return items, closeWith(resp, rerr)
 }
 
 // readClaim reads the events of a claim's stream up to its answer: claimed with the items, or empty.
@@ -374,7 +375,7 @@ func (c *Client) RotateKey(ctx context.Context, next ed25519.PrivateKey) (int, e
 	if err != nil {
 		return 0, err
 	}
-	claims.NewKey = stationkey.EncodeKey(next.Public().(ed25519.PublicKey))
+	claims.NewKey = stationkey.EncodeKey(publicOf(next))
 	token, err := stationkey.Sign(c.key, claims)
 	if err != nil {
 		return 0, err
@@ -436,11 +437,11 @@ func (c *Client) callWithToken(ctx context.Context, method, path, rawQuery strin
 	if err != nil {
 		return nil, fmt.Errorf("client: %s: %w", method, err)
 	}
-	defer closeBody(resp)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, answerError(resp)
+		return nil, answerOf(resp)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	return raw, closeWith(resp, rerr)
 }
 
 // claims are the claims of an assertion for a request: its binding as stationkey defines it, and the Station's identity.
@@ -452,6 +453,9 @@ func (c *Client) claims(method, path, rawQuery string, body []byte) (stationkey.
 	audience, digest, idem, err := stationkey.Binding(stationkey.Request{Method: method, Path: path, RawQuery: rawQuery, Body: body})
 	if err != nil {
 		return zero, err
+	}
+	if c.version < 1 || c.version > math.MaxInt32 {
+		return zero, errors.New("client: the key version is out of range")
 	}
 	now := c.clk.Now()
 	jti, err := stationkey.Random(16)
@@ -483,19 +487,28 @@ func (c *Client) request(ctx context.Context, method, path, rawQuery string, bod
 	return req, nil
 }
 
-// answerError reads a problem answer that is not a success.
-func answerError(resp *http.Response) error {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+// answerOf is the error of an answer that is not a success: its status, and the code its problem names. It reads and closes the
+// body; a failure to read or close it is joined to the error, so the answer keeps its type.
+func answerOf(resp *http.Response) error {
+	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	ans := &Error{Status: resp.StatusCode}
 	var p struct {
 		Code string `json:"code"`
 	}
-	_ = json.Unmarshal(raw, &p)
-	return &Error{Status: resp.StatusCode, Code: p.Code}
+	if json.Unmarshal(raw, &p) == nil {
+		ans.Code = p.Code
+	}
+	return closeWith(resp, errors.Join(ans, rerr))
 }
 
-// closeBody closes an answer's body; a failure to close it changes nothing the caller can do.
-func closeBody(resp *http.Response) {
-	_ = resp.Body.Close()
+// closeWith closes the body of an answer and joins a failure to close it to err.
+func closeWith(resp *http.Response, err error) error {
+	return errors.Join(err, resp.Body.Close())
+}
+
+// publicOf is the public half of a key: an Ed25519 private key ends with it.
+func publicOf(key ed25519.PrivateKey) ed25519.PublicKey {
+	return ed25519.PublicKey(key[ed25519.SeedSize:])
 }
 
 // isNetwork says whether an error is a failure to reach the server, rather than an answer of it.

@@ -33,7 +33,11 @@ type fakeServer struct {
 }
 
 func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	raw, _ := io.ReadAll(r.Body)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	f.mu.Lock()
 	f.requests = append(f.requests, seen{
 		method: r.Method, path: r.URL.EscapedPath(), rawQuery: r.URL.RawQuery, auth: r.Header.Get("Authorization"),
@@ -45,6 +49,14 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// reply writes the text of an answer; a write that fails fails the test.
+func reply(t *testing.T, w http.ResponseWriter, text string) {
+	t.Helper()
+	if _, err := io.WriteString(w, text); err != nil {
+		t.Error(err)
+	}
 }
 
 func (f *fakeServer) last(t *testing.T) seen {
@@ -97,7 +109,7 @@ func (s *station) verify(t *testing.T, got seen) stationkey.Claims {
 	if !ok {
 		t.Fatalf("the Authorization header is %q, not a Station's", got.auth)
 	}
-	pub := s.key.Public().(ed25519.PublicKey)
+	pub := pubOf(s.key)
 	aud, err := stationkey.Audience(got.method, got.path, got.rawQuery)
 	if err != nil {
 		t.Fatal(err)
@@ -119,15 +131,15 @@ func TestTheSignedRequestOfEachOperationIsTheOneTheServerVerifies(t *testing.T) 
 	s := newStation(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet:
-			_, _ = io.WriteString(w, "event: claimed\ndata: {\"items\":[]}\n\n")
+			reply(t, w, "event: claimed\ndata: {\"items\":[]}\n\n")
 		case strings.HasSuffix(r.URL.Path, "/lease"):
-			_, _ = io.WriteString(w, `{"lease_expires_at":"2026-12-15T09:01:30Z"}`)
+			reply(t, w, `{"lease_expires_at":"2026-12-15T09:01:30Z"}`)
 		case strings.HasSuffix(r.URL.Path, "/result"):
-			_, _ = io.WriteString(w, `{"replayed":false}`)
+			reply(t, w, `{"replayed":false}`)
 		case strings.HasSuffix(r.URL.Path, "/station-key"):
-			_, _ = io.WriteString(w, `{"key_version":2}`)
+			reply(t, w, `{"key_version":2}`)
 		case strings.HasSuffix(r.URL.Path, "/join"):
-			_, _ = io.WriteString(w, `{"station":"`+s0().String()+`","organization":"`+s0().String()+`","pool":"`+s0().String()+`","key_version":1,"labels":[]}`)
+			reply(t, w, `{"station":"`+s0().String()+`","organization":"`+s0().String()+`","pool":"`+s0().String()+`","key_version":1,"labels":[]}`)
 		}
 	})
 	ctx := t.Context()
@@ -153,10 +165,10 @@ func TestTheSignedRequestOfEachOperationIsTheOneTheServerVerifies(t *testing.T) 
 	}
 	got := s.handler.last(t)
 	c := s.verify(t, got)
-	if c.NewKey != stationkey.EncodeKey(next.Public().(ed25519.PublicKey)) {
+	if c.NewKey != stationkey.EncodeKey(pubOf(next)) {
 		t.Errorf("the rotation's token names %q, not the new key", c.NewKey)
 	}
-	if !stationkey.VerifyRotateProof(next.Public().(ed25519.PublicKey), got.auth[len("Station "):], got.proof) {
+	if !stationkey.VerifyRotateProof(pubOf(next), got.auth[len("Station "):], got.proof) {
 		t.Error("the new key's proof does not verify over the token")
 	}
 	if _, err := s.client.Join(ctx, "lwj_test-only-code", newKey(t)); err != nil {
@@ -170,6 +182,11 @@ func TestTheSignedRequestOfEachOperationIsTheOneTheServerVerifies(t *testing.T) 
 // s0 is a fixed id for the answers the tests give.
 func s0() uuid.UUID { return uuid.Must(uuid.Parse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70")) }
 
+// pubOf is the public half of a key the test made.
+func pubOf(key ed25519.PrivateKey) ed25519.PublicKey {
+	return ed25519.PublicKey(key[ed25519.SeedSize:])
+}
+
 func newKey(t *testing.T) ed25519.PrivateKey {
 	t.Helper()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
@@ -182,20 +199,20 @@ func newKey(t *testing.T) ed25519.PrivateKey {
 // TestAChangedBodyQueryOrKeyIsRefusedByTheVerifier takes a signed request and changes what it binds: the body, the query and the
 // Idempotency-Key. The verifier refuses each.
 func TestAChangedBodyQueryOrKeyIsRefusedByTheVerifier(t *testing.T) {
-	s := newStation(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, "event: empty\ndata: {}\n\n")
+	s := newStation(t, func(w http.ResponseWriter, _ *http.Request) {
+		reply(t, w, "event: empty\ndata: {}\n\n")
 	})
 	if _, err := s.client.Claim(t.Context(), 1, 0); err != nil {
 		t.Fatal(err)
 	}
 	got := s.handler.last(t)
-	pub := s.key.Public().(ed25519.PublicKey)
+	pub := pubOf(s.key)
 	aud, err := stationkey.Audience(got.method, got.path, "limit=9&wait=0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stationkey.Verify(strings.TrimPrefix(got.auth, "Station "), pub, aud, s.clk.Now(), stationkey.Limits{MaxLife: time.Minute, MaxSkew: 2 * time.Minute}); !errors.Is(err, stationkey.ErrAudience) {
-		t.Errorf("a changed query: %v, want the audience refused", err)
+	if _, verr := stationkey.Verify(strings.TrimPrefix(got.auth, "Station "), pub, aud, s.clk.Now(), stationkey.Limits{MaxLife: time.Minute, MaxSkew: 2 * time.Minute}); !errors.Is(verr, stationkey.ErrAudience) {
+		t.Errorf("a changed query: %v, want the audience refused", verr)
 	}
 	c, _, _, err := stationkey.Peek(strings.TrimPrefix(got.auth, "Station "))
 	if err != nil {
@@ -212,15 +229,15 @@ func TestAChangedBodyQueryOrKeyIsRefusedByTheVerifier(t *testing.T) {
 // TestAClaimReadsItsItemsAndAnEmptyAnswer reads the two events a claim can end with.
 func TestAClaimReadsItsItemsAndAnEmptyAnswer(t *testing.T) {
 	item := uuid.New()
-	s := newStation(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, "event: claimed\ndata: {\"items\":[{\"item\":\""+item.String()+"\",\"kind\":\"test.step\",\"subject\":\""+s0().String()+"\",\"fence\":4,\"attempt\":1,\"lease_expires_at\":\"2026-12-15T09:01:30Z\"}]}\n\n")
+	s := newStation(t, func(w http.ResponseWriter, _ *http.Request) {
+		reply(t, w, "event: claimed\ndata: {\"items\":[{\"item\":\""+item.String()+"\",\"kind\":\"test.step\",\"subject\":\""+s0().String()+"\",\"fence\":4,\"attempt\":1,\"lease_expires_at\":\"2026-12-15T09:01:30Z\"}]}\n\n")
 	})
 	items, err := s.client.Claim(t.Context(), 1, 0)
 	if err != nil || len(items) != 1 || items[0].Item != item || items[0].Fence != 4 {
 		t.Fatalf("claimed %v, %v", items, err)
 	}
-	s = newStation(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, ": heartbeat\n\nevent: empty\ndata: {}\n\nevent: close\ndata: {\"reason\":\"completed\"}\n\n")
+	s = newStation(t, func(w http.ResponseWriter, _ *http.Request) {
+		reply(t, w, ": heartbeat\n\nevent: empty\ndata: {}\n\nevent: close\ndata: {\"reason\":\"completed\"}\n\n")
 	})
 	items, err = s.client.Claim(t.Context(), 1, 0)
 	if err != nil || len(items) != 0 {
@@ -230,8 +247,8 @@ func TestAClaimReadsItsItemsAndAnEmptyAnswer(t *testing.T) {
 
 // TestAClaimStreamThatEndsWithNoAnswerIsAFailureToReach refuses a stream that closes with no claim and no revocation.
 func TestAClaimStreamThatEndsWithNoAnswerIsAFailureToReach(t *testing.T) {
-	s := newStation(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, "event: close\ndata: {\"reason\":\"shutdown\"}\n\n")
+	s := newStation(t, func(w http.ResponseWriter, _ *http.Request) {
+		reply(t, w, "event: close\ndata: {\"reason\":\"shutdown\"}\n\n")
 	})
 	_, err := s.client.Claim(t.Context(), 1, 0)
 	if !errors.Is(err, client.ErrStreamEnded) || !client.IsNetwork(err) {
@@ -241,8 +258,8 @@ func TestAClaimStreamThatEndsWithNoAnswerIsAFailureToReach(t *testing.T) {
 
 // TestARevokedStreamIsARefusal reads the close that a stream gives when the Station's credential is no longer accepted.
 func TestARevokedStreamIsARefusal(t *testing.T) {
-	s := newStation(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, "event: close\ndata: {\"reason\":\"identity_revoked\"}\n\n")
+	s := newStation(t, func(w http.ResponseWriter, _ *http.Request) {
+		reply(t, w, "event: close\ndata: {\"reason\":\"identity_revoked\"}\n\n")
 	})
 	if _, err := s.client.Claim(t.Context(), 1, 0); !errors.Is(err, client.ErrRefused) || client.IsNetwork(err) {
 		t.Fatalf("a revoked stream: %v, want a refusal", err)
@@ -265,10 +282,10 @@ func TestTheAnswersOfTheServerAreTypedErrors(t *testing.T) {
 		{http.StatusUnprocessableEntity, "unprocessable", client.ErrRejected},
 	}
 	for _, c := range cases {
-		s := newStation(t, func(w http.ResponseWriter, r *http.Request) {
+		s := newStation(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(c.status)
-			_, _ = io.WriteString(w, `{"title":"t","code":"`+c.code+`"}`)
+			reply(t, w, `{"title":"t","code":"`+c.code+`"}`)
 		})
 		_, err := s.client.Renew(t.Context(), uuid.New(), 1)
 		if !errors.Is(err, c.want) || client.IsNetwork(err) {
@@ -284,13 +301,13 @@ func TestTheAnswersOfTheServerAreTypedErrors(t *testing.T) {
 // TestARedirectIsNeverFollowed sends the Station to another address on the server's network, and the client refuses to go there.
 func TestARedirectIsNeverFollowed(t *testing.T) {
 	var hit bool
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hit = true
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(other.Close)
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
 	}))
 	t.Cleanup(redirect.Close)
 	_, key, err := ed25519.GenerateKey(rand.Reader)
@@ -334,8 +351,8 @@ func TestTheServerAddressIsHTTPSOrLoopbackHTTP(t *testing.T) {
 
 // TestAJoinSendsItsPublicKeyAndProof checks the join's body: the public key of the key given, and a proof that verifies under it.
 func TestAJoinSendsItsPublicKeyAndProof(t *testing.T) {
-	s := newStation(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"station":"`+s0().String()+`","organization":"`+s0().String()+`","pool":"`+s0().String()+`","key_version":1,"labels":["linux"]}`)
+	s := newStation(t, func(w http.ResponseWriter, _ *http.Request) {
+		reply(t, w, `{"station":"`+s0().String()+`","organization":"`+s0().String()+`","pool":"`+s0().String()+`","key_version":1,"labels":["linux"]}`)
 	})
 	key := newKey(t)
 	j, err := s.client.Join(t.Context(), "lwj_test-only-code", key)
@@ -350,11 +367,11 @@ func TestAJoinSendsItsPublicKeyAndProof(t *testing.T) {
 	if err := json.Unmarshal([]byte(s.handler.last(t).body), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.PublicKey != stationkey.EncodeKey(key.Public().(ed25519.PublicKey)) {
+	if want := stationkey.EncodeKey(pubOf(key)); body.PublicKey != want {
 		t.Errorf("the join sends the key %q", body.PublicKey)
 	}
-	pub, err := stationkey.DecodeKey(body.PublicKey)
-	if err != nil || !stationkey.VerifyJoinProof(pub, "lwj_test-only-code", body.Proof) {
-		t.Errorf("the join proof does not verify under the key sent: %v", err)
+	pub, derr := stationkey.DecodeKey(body.PublicKey)
+	if derr != nil || !stationkey.VerifyJoinProof(pub, "lwj_test-only-code", body.Proof) {
+		t.Errorf("the join proof does not verify under the key sent: %v", derr)
 	}
 }
