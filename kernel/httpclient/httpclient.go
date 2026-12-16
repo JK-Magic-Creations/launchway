@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"time"
@@ -69,6 +70,7 @@ type settings struct {
 	redirects int
 	hosts     []string
 	roots     *x509.CertPool
+	socket    string
 }
 
 // WithAllowedRange lets connections to addresses inside the range, which are refused by default.
@@ -128,6 +130,20 @@ func WithRedirectHosts(hosts ...string) Option {
 			return fmt.Errorf("%w: an empty host", ErrBadOption)
 		}
 		s.hosts = append(s.hosts, hosts...)
+		return nil
+	}
+}
+
+// WithUnixSocket makes the client speak plain HTTP to the unix socket at path, and to nothing else: every connection is made to that
+// socket. A request's host is only the name sent in the Host header and is not dialled; a request whose host is an IP address is
+// refused, and so is https, since no TLS is attempted over a socket. It cannot be combined with WithExtraRoots. The other limits
+// (timeouts, redirects) apply as they do to a TCP client.
+func WithUnixSocket(path string) Option {
+	return func(s *settings) error {
+		if !filepath.IsAbs(path) {
+			return fmt.Errorf("%w: a unix socket needs an absolute path", ErrBadOption)
+		}
+		s.socket = path
 		return nil
 	}
 }
@@ -211,6 +227,15 @@ func New(timeout time.Duration, opts ...Option) (*Client, error) {
 	if s.roots != nil {
 		transport.TLSClientConfig = &tls.Config{RootCAs: s.roots}
 	}
+	if s.socket != "" {
+		if s.roots != nil {
+			return nil, fmt.Errorf("%w: a unix socket has no TLS, so it cannot take extra roots", ErrBadOption)
+		}
+		transport.DialContext = unixDialer(s.socket, stage)
+		transport.DialTLSContext = func(context.Context, string, string) (net.Conn, error) {
+			return nil, fmt.Errorf("%w: no TLS over a unix socket", ErrBlockedAddress)
+		}
+	}
 	return &Client{c: &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: s.redirect}}, nil
 }
 
@@ -225,6 +250,22 @@ func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, err
 		return nil, fmt.Errorf("http %s %s: %w", req.Method, req.URL.Redacted(), err)
 	}
 	return resp, nil
+}
+
+// unixDialer returns the dialler of a client with WithUnixSocket: it connects to path whatever the request's host, and refuses a host
+// that is an IP address, which would be a TCP connection the client was not given.
+func unixDialer(path string, stage time.Duration) func(context.Context, string, string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: stage}
+	return func(ctx context.Context, _, address string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrBlockedAddress, err)
+		}
+		if _, perr := netip.ParseAddr(host); perr == nil {
+			return nil, fmt.Errorf("%w: %s is a TCP address; the client speaks only to its unix socket", ErrBlockedAddress, host)
+		}
+		return d.DialContext(ctx, "unix", path)
+	}
 }
 
 // Get sends a GET request for url with ctx. The caller closes the response body.
