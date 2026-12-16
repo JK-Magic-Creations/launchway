@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -35,17 +36,16 @@ func addCommon(fs *flag.FlagSet, c *common) {
 	fs.StringVar(&c.logFormat, "log-format", "text", "the format of the log: text or json")
 }
 
-// parse reads a command's flags. It writes the usage of the command to stderr when the flags are wrong.
-func parse(name string, fs *flag.FlagSet, args []string, stderr io.Writer) bool {
+// parse reads a command's flags, and returns exitOK when they are right, or the exit code of the usage error they are.
+func parse(name string, fs *flag.FlagSet, args []string, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	if err := fs.Parse(args); err != nil {
-		return false
+		return exitUsage
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintf(stderr, "station %s: no argument is taken: %s\n", name, strings.Join(fs.Args(), " "))
-		return false
+		return say(stderr, exitUsage, "station %s: no argument is taken: %s\n", name, strings.Join(fs.Args(), " "))
 	}
-	return true
+	return exitOK
 }
 
 // logger writes the log to stderr in the format the flags name.
@@ -77,13 +77,12 @@ func (c common) openState() (*state.Dir, error) {
 	return state.Open(c.stateDir)
 }
 
-// needState says whether the state directory flag was given; without it a command is a usage error.
-func (c common) needState(stderr io.Writer) bool {
+// needState says whether the state directory flag was given: without it a command is a usage error, and the result is that code.
+func (c common) needState(stderr io.Writer) int {
 	if c.stateDir == "" {
-		fmt.Fprintln(stderr, "station: --state-dir is required: the directory the Station keeps its identity in")
-		return false
+		return say(stderr, exitUsage, "station: --state-dir is required: the directory the Station keeps its identity in\n")
 	}
-	return true
+	return exitOK
 }
 
 // signalled is a context that ends when the program is asked to stop: the commands that make one call stop with it.
@@ -102,8 +101,7 @@ func failed(stderr io.Writer, err error) int {
 
 // refused writes the one line a refused Station gets and returns the exit code for a refusal.
 func refused(stderr io.Writer) int {
-	fmt.Fprintln(stderr, "station: the server no longer accepts this Station: it was revoked or its key was moved. Join again with a new join code.")
-	return exitRefused
+	return say(stderr, exitRefused, "station: the server no longer accepts this Station: it was revoked or its key was moved. Join again with a new join code.\n")
 }
 
 // join makes the Station's key, joins a pool with a join code and keeps the identity the server gave.
@@ -115,15 +113,14 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 	fs.StringVar(&server, "server", "", "the server's address, https (or http for a loopback host)")
 	fs.StringVar(&organization, "organization", "", "the slug of the Organization to join")
 	fs.StringVar(&codeFile, "join-code-file", "", "a file that holds the join code, readable only by its owner; - reads it from standard input")
-	if !parse("join", fs, args, stderr) {
-		return exitUsage
+	if code := parse("join", fs, args, stderr); code != exitOK {
+		return code
 	}
 	if server == "" || organization == "" || codeFile == "" {
-		fmt.Fprintln(stderr, "station join: --server, --organization and --join-code-file are required")
-		return exitUsage
+		return say(stderr, exitUsage, "station join: --server, --organization and --join-code-file are required\n")
 	}
-	if !c.needState(stderr) {
-		return exitUsage
+	if code := c.needState(stderr); code != exitOK {
+		return code
 	}
 	log, err := c.logger(stderr)
 	if err != nil {
@@ -133,10 +130,10 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 	if err != nil {
 		return failed(stderr, err)
 	}
-	if _, _, err := dir.Load(); err == nil {
+	if _, _, lerr := dir.Load(); lerr == nil {
 		return failed(stderr, errors.New("the Station has already joined: its identity is in the state directory"))
-	} else if !errors.Is(err, state.ErrNotJoined) {
-		return failed(stderr, err)
+	} else if !errors.Is(lerr, state.ErrNotJoined) {
+		return failed(stderr, lerr)
 	}
 	code, err := readJoinCode(codeFile, stdin)
 	if err != nil {
@@ -146,22 +143,9 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 	if err != nil {
 		return failed(stderr, err)
 	}
-	_, key, err := ed25519.GenerateKey(rand.Reader)
+	j, key, err := joinPool(clk, server, organization, ca, code)
 	if err != nil {
-		return failed(stderr, fmt.Errorf("make the key: %w", err))
-	}
-	cl, err := client.New(client.Config{Server: server, Organization: organization, CA: ca, Clock: clk})
-	if err != nil {
-		return failed(stderr, err)
-	}
-	ctx, stop := signalled()
-	defer stop()
-	j, err := cl.Join(ctx, code, key)
-	if err != nil {
-		if isAnswer(err) {
-			return failed(stderr, errors.New("the server refused the join: the code is wrong, used up, voided or expired"))
-		}
-		return failed(stderr, fmt.Errorf("the join did not reach the server: %w", err))
+		return joinFailed(stderr, err)
 	}
 	id := state.Identity{
 		Server: server, Organization: organization, OrganizationID: j.OrganizationID, Station: j.Station, Pool: j.Pool,
@@ -171,8 +155,39 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 		return failed(stderr, err)
 	}
 	log.Info("joined", "station", j.Station.String(), "pool", j.Pool.String(), "organization", organization)
-	fmt.Fprintf(stderr, "station: joined %s, in pool %s\n", organization, j.Pool)
-	return exitOK
+	return say(stderr, exitOK, "station: joined %s, in pool %s\n", organization, j.Pool)
+}
+
+// joinPool makes the Station's key and joins the pool with the code. The key is returned for the caller to keep when the join is answered.
+func joinPool(clk clock.Clock, server, organization string, ca []byte, code string) (client.Joined, ed25519.PrivateKey, error) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return client.Joined{}, nil, fmt.Errorf("make the key: %w", err)
+	}
+	cl, err := client.New(client.Config{Server: server, Organization: organization, CA: ca, Clock: clk})
+	if err != nil {
+		return client.Joined{}, nil, err
+	}
+	ctx, stop := signalled()
+	defer stop()
+	j, err := cl.Join(ctx, code, key)
+	return j, key, err
+}
+
+// joinFailed writes the one line a failed join gets: a refusal of the server, or a join that did not reach it.
+func joinFailed(stderr io.Writer, err error) int {
+	if isAnswer(err) {
+		return failed(stderr, errors.New("the server refused the join: the code is wrong, used up, voided or expired"))
+	}
+	return failed(stderr, fmt.Errorf("the join did not reach the server: %w", err))
+}
+
+// stationClient is the client of a Station with its identity and key.
+func stationClient(id state.Identity, key ed25519.PrivateKey, ca []byte, clk clock.Clock) (*client.Client, error) {
+	return client.New(client.Config{
+		Server: id.Server, Organization: id.Organization, CA: ca, Clock: clk,
+		Key: key, OrganizationID: id.OrganizationID, Station: id.Station, KeyVersion: id.KeyVersion,
+	})
 }
 
 // isAnswer says whether an error is an answer of the server, rather than a failure to reach it.
@@ -198,7 +213,7 @@ func readJoinCode(path string, stdin io.Reader) (string, error) {
 		if info.Mode().Perm()&0o077 != 0 {
 			return "", errJoinCodeOpen
 		}
-		raw, err = os.ReadFile(path)
+		raw, err = os.ReadFile(filepath.Clean(path))
 		if err != nil {
 			return "", fmt.Errorf("read --join-code-file: %w", err)
 		}
@@ -219,15 +234,14 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	addCommon(fs, &c)
 	fs.IntVar(&maxItems, "max-items", 1, "how many items run at once, from 1 to 32")
 	fs.DurationVar(&grace, "grace", 30*time.Second, "how long running handlers may go on after the program is asked to stop")
-	if !parse("run", fs, args, stderr) {
-		return exitUsage
+	if code := parse("run", fs, args, stderr); code != exitOK {
+		return code
 	}
 	if maxItems < 1 || maxItems > 32 {
-		fmt.Fprintln(stderr, "station run: --max-items is from 1 to 32")
-		return exitUsage
+		return say(stderr, exitUsage, "station run: --max-items is from 1 to 32\n")
 	}
-	if !c.needState(stderr) {
-		return exitUsage
+	if code := c.needState(stderr); code != exitOK {
+		return code
 	}
 	log, err := c.logger(stderr)
 	if err != nil {
@@ -245,10 +259,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	cl, err := client.New(client.Config{
-		Server: id.Server, Organization: id.Organization, CA: ca, Clock: clk,
-		Key: key, OrganizationID: id.OrganizationID, Station: id.Station, KeyVersion: id.KeyVersion,
-	})
+	cl, err := stationClient(id, key, ca, clk)
 	if err != nil {
 		return failed(stderr, err)
 	}
@@ -258,33 +269,37 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	// The root is the program's own: a signal stops the agent through Stop, and the calls it is making are not cut short by it.
+	log.Info("running", "station", id.Station.String(), "max_items", maxItems)
+	if err := runUntilStopped(a, log); err != nil {
+		if errors.Is(err, client.ErrRefused) {
+			return refused(stderr)
+		}
+		return failed(stderr, err)
+	}
+	log.Info("stopped")
+	return exitOK
+}
+
+// runUntilStopped runs the agent until a signal asks the program to stop, or until the agent ends by itself. A signal stops the agent
+// through Stop: the root of its calls is the program's own, so a signal never cuts a write short.
+func runUntilStopped(a *agent.Agent, log *slog.Logger) error {
 	root, cancelRoot := context.WithCancel(context.Background())
 	defer cancelRoot()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	stopper := spawn.Go(root, "stop on a signal", func(c context.Context) error {
-		select {
-		case <-signals:
-			log.Info("stopping: running work gets the grace period")
-			a.Stop()
-		case <-c.Done():
-		}
-		return nil
+	done := make(chan struct{})
+	task := spawn.Go(root, "run the Station", func(c context.Context) error {
+		defer close(done)
+		return a.Run(c)
 	})
-	log.Info("running", "station", id.Station.String(), "max_items", maxItems)
-	runErr := spawn.Go(root, "run", func(c context.Context) error { return a.Run(c) }).Wait(root)
-	cancelRoot()
-	_ = stopper.Wait(context.Background())
-	if runErr != nil {
-		if errors.Is(runErr, client.ErrRefused) {
-			return refused(stderr)
-		}
-		return failed(stderr, runErr)
+	select {
+	case <-signals:
+		log.Info("stopping: running work gets the grace period")
+		a.Stop()
+	case <-done:
 	}
-	log.Info("stopped")
-	return exitOK
+	return task.Wait(root)
 }
 
 // rotateKey moves the Station to a new key, and keeps the new key and the version the server answered.
@@ -292,8 +307,11 @@ func rotateKey(args []string, stderr io.Writer, clk clock.Clock) int {
 	var c common
 	fs := flag.NewFlagSet("rotate-key", flag.ContinueOnError)
 	addCommon(fs, &c)
-	if !parse("rotate-key", fs, args, stderr) || !c.needState(stderr) {
-		return exitUsage
+	if code := parse("rotate-key", fs, args, stderr); code != exitOK {
+		return code
+	}
+	if code := c.needState(stderr); code != exitOK {
+		return code
 	}
 	dir, err := c.openState()
 	if err != nil {
@@ -307,10 +325,7 @@ func rotateKey(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	cl, err := client.New(client.Config{
-		Server: id.Server, Organization: id.Organization, CA: ca, Clock: clk,
-		Key: key, OrganizationID: id.OrganizationID, Station: id.Station, KeyVersion: id.KeyVersion,
-	})
+	cl, err := stationClient(id, key, ca, clk)
 	if err != nil {
 		return failed(stderr, err)
 	}
@@ -331,6 +346,5 @@ func rotateKey(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err := dir.Save(id, next); err != nil {
 		return failed(stderr, fmt.Errorf("the server moved the Station to a new key, but the new key could not be saved: join again with a new join code: %w", err))
 	}
-	fmt.Fprintf(stderr, "station: moved to key version %d\n", ver)
-	return exitOK
+	return say(stderr, exitOK, "station: moved to key version %d\n", ver)
 }

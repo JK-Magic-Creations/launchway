@@ -31,8 +31,7 @@ func main() {
 // run is the program with its inputs and outputs given, so a test can drive it.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, clk clock.Clock) int {
 	if len(args) == 0 {
-		usage(stderr)
-		return exitUsage
+		return usage(stderr)
 	}
 	switch args[0] {
 	case "join":
@@ -43,19 +42,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, clk clock.Clo
 		return rotateKey(args[1:], stderr, clk)
 	case "version":
 		if len(args) != 1 {
-			usage(stderr)
-			return exitUsage
+			return usage(stderr)
 		}
-		fmt.Fprintf(stdout, "station %s\n", version)
-		return exitOK
+		return say(stdout, exitOK, "station %s\n", version)
 	default:
-		usage(stderr)
-		return exitUsage
+		return usage(stderr)
 	}
 }
 
-func usage(w io.Writer) {
-	fmt.Fprint(w, `usage:
+// usage writes the usage of the program, for a command it does not know or a use it does not take.
+func usage(w io.Writer) int {
+	return say(w, exitUsage, `usage:
   station join --state-dir DIR --server URL --organization SLUG --join-code-file PATH|-
   station run --state-dir DIR [--max-items N] [--grace DURATION]
   station rotate-key --state-dir DIR
@@ -63,4 +60,13 @@ func usage(w io.Writer) {
 
 every command takes --ca-file PATH (a private certificate authority) and --log-format text|json; version takes no other flag
 `)
+}
+
+// say writes the text of the program's output and returns code. A text that cannot be written is a failure, since the person who runs
+// the program could not read what happened.
+func say(w io.Writer, code int, format string, args ...any) int {
+	if _, err := fmt.Fprintf(w, format, args...); err != nil {
+		return exitFailed
+	}
+	return code
 }

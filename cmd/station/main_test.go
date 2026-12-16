@@ -49,12 +49,7 @@ func TestEveryCommandThatKeepsAnIdentityNeedsTheStateDirectoryFlag(t *testing.T)
 // TestAJoinCodeFileThatOthersCanReadIsRefused keeps the code out of a file another person can read.
 func TestAJoinCodeFileThatOthersCanReadIsRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "code")
-	if err := os.WriteFile(path, []byte("lwj_test-only-code\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeWithMode(t, path, "lwj_test-only-code\n", 0o644)
 	if _, err := readJoinCode(path, nil); !errors.Is(err, errJoinCodeOpen) {
 		t.Fatalf("a join code file others can read: %v, want it refused", err)
 	}
@@ -63,12 +58,7 @@ func TestAJoinCodeFileThatOthersCanReadIsRefused(t *testing.T) {
 // TestTheJoinCodeIsReadTrimmedFromAFileOrFromStandardInput reads the code both ways and keeps only its text.
 func TestTheJoinCodeIsReadTrimmedFromAFileOrFromStandardInput(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "code")
-	if err := os.WriteFile(path, []byte("  lwj_test-only-code\n\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeWithMode(t, path, "  lwj_test-only-code\n\n", 0o600)
 	got, err := readJoinCode(path, nil)
 	if err != nil || got != "lwj_test-only-code" {
 		t.Fatalf("the file's code: %q, %v", got, err)
@@ -79,6 +69,17 @@ func TestTheJoinCodeIsReadTrimmedFromAFileOrFromStandardInput(t *testing.T) {
 	}
 	if _, err := readJoinCode("-", strings.NewReader(" \n")); err == nil {
 		t.Fatal("an empty code was accepted")
+	}
+}
+
+// writeWithMode writes a file with the mode given. The mode is a parameter, so a test that needs a file others may read can make one.
+func writeWithMode(t *testing.T, path, text string, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
 	}
 }
 
