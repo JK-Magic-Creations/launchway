@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -96,7 +97,7 @@ func checkManifest(m Manifest) error {
 	case (m.Migrations != nil || len(m.Blobs) > 0) && m.Participant == nil:
 		return bad("it keeps data of Organizations and has no part in their deletion (Participant)")
 	}
-	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkBlobs, checkResources, checkSettings, checkBookkeeping, checkHealth} {
+	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkItems, checkBlobs, checkResources, checkSettings, checkBookkeeping, checkHealth} {
 		if err := check(m); err != nil {
 			return fmt.Errorf("%w: module %s: %w", ErrManifest, m.Name, err)
 		}
@@ -170,6 +171,22 @@ func checkJobs(m Manifest) error {
 			return fmt.Errorf("the kind of job %s says nothing of what it does", j.Kind)
 		}
 		seen[j.Kind] = true
+	}
+	return nil
+}
+
+func checkItems(m Manifest) error {
+	seen := map[string]bool{}
+	for _, it := range m.Items {
+		switch {
+		case !strings.HasPrefix(it.Kind, m.Name+".") || !stations.ValidKind(it.Kind):
+			return fmt.Errorf("the kind of station item %q is not its name, a dot and a lower-case code", it.Kind)
+		case seen[it.Kind]:
+			return fmt.Errorf("the kind of station item %s is declared twice", it.Kind)
+		case strings.TrimSpace(it.Explain) == "":
+			return fmt.Errorf("the kind of station item %s says nothing of what a Station does with it", it.Kind)
+		}
+		seen[it.Kind] = true
 	}
 	return nil
 }
@@ -293,7 +310,27 @@ func (s *Set) checkTogether() error {
 	if _, err := contract.Merge(api.CoreContract(), s.Fragments()...); err != nil {
 		return fmt.Errorf("%w: the contract: %w", ErrManifest, err)
 	}
+	owner := map[string]string{}
+	for _, m := range s.manifests {
+		for _, it := range m.Items {
+			if other, dup := owner[it.Kind]; dup {
+				return fmt.Errorf("%w: the kind of station item %s is declared by module %s and by module %s", ErrManifest, it.Kind, other, m.Name)
+			}
+			owner[it.Kind] = m.Name
+		}
+	}
 	return nil
+}
+
+// ItemKinds are the kinds of station item the modules declare, each with the name of its module (for the queue's ModuleKinds).
+func (s *Set) ItemKinds() map[string]string {
+	out := map[string]string{}
+	for _, m := range s.manifests {
+		for _, it := range m.Items {
+			out[it.Kind] = m.Name
+		}
+	}
+	return out
 }
 
 // Fragments are the modules' parts of the contract, in the start order, for the API part to merge with its core.

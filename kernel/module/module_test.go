@@ -82,7 +82,13 @@ func refusedManifests() map[string][]module.Module {
 		"a kind of job twice": {with("notes", func(m *module.Manifest) {
 			m.Jobs = []module.JobKind{{Kind: "notes.a", Explain: "x"}, {Kind: "notes.a", Explain: "x"}}
 		})},
-		"a kind of job unexplained": {with("notes", func(m *module.Manifest) { m.Jobs = []module.JobKind{{Kind: "notes.a"}} })},
+		"a kind of job unexplained":         {with("notes", func(m *module.Manifest) { m.Jobs = []module.JobKind{{Kind: "notes.a"}} })},
+		"another's kind of station item":    {with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "billing.run", Explain: "x"}} })},
+		"a kind of station item not a code": {with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "notes.Run", Explain: "x"}} })},
+		"a kind of station item twice": {with("notes", func(m *module.Manifest) {
+			m.Items = []module.ItemKind{{Kind: "notes.run", Explain: "x"}, {Kind: "notes.run", Explain: "x"}}
+		})},
+		"a kind of station item unexplained": {with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "notes.run"}} })},
 		"another's kind of object": {with("notes", func(m *module.Manifest) {
 			m.Blobs = []blob.KindDecl{{Kind: "billing-pdf", Class: blob.ClassPublic}}
 			m.Participant = noErase{}
@@ -311,5 +317,16 @@ func TestAModuleWithResourcesIsGivenTheRegister(t *testing.T) {
 	}
 	if got != d.Projects {
 		t.Error("the module was not given the register")
+	}
+}
+
+// The kinds of station item a module declares are the queue's, each with its module's name; a module declares none by default.
+func TestTheSetGivesTheQueueTheItemKindsOfEachModule(t *testing.T) {
+	set, err := module.Load(with("notes", func(m *module.Manifest) { m.Items = []module.ItemKind{{Kind: "notes.run", Explain: "x"}} }), named("billing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := set.ItemKinds(); len(got) != 1 || got["notes.run"] != "notes" {
+		t.Fatalf("the item kinds: %v", got)
 	}
 }

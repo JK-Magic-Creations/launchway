@@ -42,6 +42,9 @@ type Manifest struct {
 	Records []entry.Spec
 	// Jobs are the kinds of job the module runs.
 	Jobs []JobKind
+	// Items are the kinds of work the module queues for the Stations of an Organization (stations.Units). The module finishes and
+	// cancels them itself, and records its own entries.
+	Items []ItemKind
 	// Blobs are the kinds of stored object the module keeps.
 	Blobs []blob.KindDecl
 	// Resources are the kinds of resource the module places in Projects (a repository, a pipeline): each lives in one Project,
@@ -67,6 +70,15 @@ type JobKind struct {
 	Explain string
 	// Long says the kind is of the long form (Kit.JobLong) and not a short one (Kit.Job).
 	Long bool
+}
+
+// ItemKind is a kind of work a module queues for Stations: its name is the module's name, a dot and a code (stations.Units.EnqueueIn
+// takes it). A Station reports the work to the module's own route, which finishes the item.
+type ItemKind struct {
+	// Kind is the kind's name, as the queue's kinds are (a lower-case code, at most 64 characters, starting with the module's name).
+	Kind string
+	// Explain says what a Station does with an item of the kind.
+	Explain string
 }
 
 // Setting is a setting of a module: a value of one type, with a default, that the module reads at run time (Kit.Settings). The

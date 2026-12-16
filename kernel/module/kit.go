@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -38,6 +39,7 @@ type Kit struct {
 	bound    map[string]bool
 	health   map[string]func(ctx context.Context) error
 	settings *Settings
+	stations *stations.Units
 	closed   bool
 }
 
@@ -97,6 +99,10 @@ func (k *Kit) Settings() *Settings { return k.settings }
 // with its unit of work. Nil for a module that declared none.
 func (k *Kit) Projects() *projects.Units { return k.places }
 
+// Stations queues the module's work for Stations and finishes it, in the module's units of work (stations.Units). It is nil when the
+// server gives none.
+func (k *Kit) Stations() *stations.Units { return k.stations }
+
 // Clock is the kernel's clock.
 func (k *Kit) Clock() clock.Clock { return k.clock }
 
@@ -115,6 +121,8 @@ type Deps struct {
 	Projects *projects.Units
 	// StartBudget is the time each module's Start may take; zero is StartBudget.
 	StartBudget time.Duration
+	// Stations is the queue of station items as the modules use it; nil when the server has none.
+	Stations *stations.Units
 }
 
 // Started is a set of modules that started: what the API part serves and the checks of readiness.
@@ -153,7 +161,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 		k := &Kit{
 			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, clock: d.Clock, places: places,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
-			settings: s.Settings(man.Name),
+			settings: s.Settings(man.Name), stations: d.Stations,
 		}
 		sctx, cancel := context.WithTimeout(ctx, budget)
 		err := m.Start(sctx, k)
