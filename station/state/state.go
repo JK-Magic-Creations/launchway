@@ -63,11 +63,11 @@ func Open(path string) (*Dir, error) {
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		if err := os.MkdirAll(path, dirMode); err != nil {
-			return nil, fmt.Errorf("state: make the directory: %w", err)
+		if merr := os.MkdirAll(path, dirMode); merr != nil {
+			return nil, fmt.Errorf("state: make the directory: %w", merr)
 		}
-		if err := os.Chmod(path, dirMode); err != nil {
-			return nil, fmt.Errorf("state: set the directory's mode: %w", err)
+		if cerr := os.Chmod(path, dirMode); cerr != nil {
+			return nil, fmt.Errorf("state: set the directory's mode: %w", cerr)
 		}
 	case err != nil:
 		return nil, fmt.Errorf("state: read the directory: %w", err)
@@ -104,8 +104,8 @@ func (d *Dir) Load() (Identity, ed25519.PrivateKey, error) {
 	if err != nil {
 		return id, nil, err
 	}
-	if err := json.Unmarshal(raw, &id); err != nil {
-		return id, nil, fmt.Errorf("state: station.json: %w", err)
+	if jerr := json.Unmarshal(raw, &id); jerr != nil {
+		return id, nil, fmt.Errorf("state: station.json: %w", jerr)
 	}
 	key, err := readPrivate(d.path, keyFile)
 	if err != nil {
@@ -131,7 +131,7 @@ func readPrivate(dir, name string) ([]byte, error) {
 	if info.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("%w: %s has mode %v", ErrPermissions, name, info.Mode().Perm())
 	}
-	raw, err := os.ReadFile(p)
+	raw, err := os.ReadFile(filepath.Clean(p))
 	if err != nil {
 		return nil, fmt.Errorf("state: read %s: %w", name, err)
 	}
@@ -146,10 +146,17 @@ func (d *Dir) writeAtomic(name string, data []byte) (err error) {
 	if err != nil {
 		return fmt.Errorf("state: write %s: %w", name, err)
 	}
+	closed := false
 	defer func() {
-		if err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
+		if err == nil {
+			return
+		}
+		if !closed {
+			err = errors.Join(err, tmp.Close())
+		}
+		// The temporary file is gone already when the rename was made; that is not a failure to clean up.
+		if rerr := os.Remove(tmp.Name()); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+			err = errors.Join(err, rerr)
 		}
 	}()
 	if err = tmp.Chmod(fileMode); err != nil {
@@ -161,6 +168,7 @@ func (d *Dir) writeAtomic(name string, data []byte) (err error) {
 	if err = tmp.Sync(); err != nil {
 		return fmt.Errorf("state: write %s: %w", name, err)
 	}
+	closed = true
 	if err = tmp.Close(); err != nil {
 		return fmt.Errorf("state: write %s: %w", name, err)
 	}
@@ -175,13 +183,12 @@ func (d *Dir) writeAtomic(name string, data []byte) (err error) {
 
 // syncDir makes a rename durable: the directory's entry is synced.
 func syncDir(dir string) error {
-	f, err := os.Open(dir)
+	f, err := os.Open(filepath.Clean(dir))
 	if err != nil {
 		return fmt.Errorf("state: sync the directory: %w", err)
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return fmt.Errorf("state: sync the directory: %w", err)
 	}
-	return f.Close()
+	return nil
 }

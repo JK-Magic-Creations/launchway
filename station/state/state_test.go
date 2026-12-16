@@ -33,6 +33,22 @@ func newKey(t *testing.T) ed25519.PrivateKey {
 	return key
 }
 
+// setMode gives a file the mode a test needs, which may be wider than the Station allows: the refusal of such a file is what is tested.
+func setMode(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// makeDir makes a directory with the mode given, which may be wider than the Station allows, for the same reason as setMode.
+func makeDir(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := os.Mkdir(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func openDir(t *testing.T) (*Dir, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "state")
@@ -73,17 +89,13 @@ func TestALoadRefusesAFileWithWiderPermissions(t *testing.T) {
 		if err := d.Save(identity(), newKey(t)); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(filepath.Join(path, name), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		setMode(t, filepath.Join(path, name), 0o644)
 		if _, _, err := d.Load(); !errors.Is(err, ErrPermissions) {
 			t.Errorf("a %s readable by others: %v, want ErrPermissions", name, err)
 		}
 	}
 	dir := filepath.Join(t.TempDir(), "open")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	makeDir(t, dir, 0o755)
 	if _, err := Open(dir); !errors.Is(err, ErrPermissions) {
 		t.Errorf("a directory others may enter: %v, want ErrPermissions", err)
 	}
