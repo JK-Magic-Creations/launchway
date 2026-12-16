@@ -13,6 +13,7 @@ package stations
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -90,6 +91,8 @@ type Config struct {
 	// Wake, when set, is told of every item queued once the transaction that queued it has committed (After), never before and
 	// never when it rolls back: the waiters of this server, and the notifier that tells the other servers.
 	Wake func(org, pool uuid.UUID, labels []string)
+	// ModuleKinds maps each kind of item a module declares to that module's name. A kind not in it is the kernel's.
+	ModuleKinds map[string]string
 }
 
 // Queue is the queue of station items of one server.
@@ -98,6 +101,7 @@ type Queue struct {
 	rec    Recorder
 	limits Limits
 	wake   func(org, pool uuid.UUID, labels []string)
+	kinds  map[string]string
 }
 
 // Errors of the queue.
@@ -115,7 +119,12 @@ var (
 	ErrNotFound = errors.New("stations: no such item")
 	// ErrOutcome: a finish names an outcome other than succeeded or failed, or a code outside its pattern.
 	ErrOutcome = errors.New("stations: the outcome is not valid")
+	// ErrNotYourKind: the kind of an item is not one the unit's module declares.
+	ErrNotYourKind = errors.New("stations: the kind of work is not the module's")
 )
+
+// CodeCanceled is the result code of an item a module canceled: its outcome is failed, as for any item that did not succeed.
+const CodeCanceled = "canceled"
 
 // The kinds of the entries the queue records. Every change to an item is recorded except a claim (with the expiry and the loss
 // it finds), a renewal and the time a Station was seen: those are the kernel's bookkeeping (work.KernelBookkeeping).
@@ -163,16 +172,25 @@ func New(cfg Config) (*Queue, error) {
 	if cfg.Clock == nil || cfg.Recorder == nil {
 		return nil, ErrConfig
 	}
-	return &Queue{clock: cfg.Clock, rec: cfg.Recorder, limits: cfg.Limits.withDefaults(), wake: cfg.Wake}, nil
+	return &Queue{clock: cfg.Clock, rec: cfg.Recorder, limits: cfg.Limits.withDefaults(), wake: cfg.Wake, kinds: maps.Clone(cfg.ModuleKinds)}, nil
 }
 
 // Limits are the settings the queue runs with.
 func (q *Queue) Limits() Limits { return q.limits }
 
+// ModuleOf names the module that declared a kind of item; false for a kind no module declared, which is the kernel's.
+func (q *Queue) ModuleOf(kind string) (string, bool) {
+	m, ok := q.kinds[kind]
+	return m, ok
+}
+
 var (
 	codePattern  = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
 	labelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.=-]{0,62}$`)
 )
+
+// ValidKind says whether a kind of item is well formed: a lower-case code of at most 64 characters.
+func ValidKind(kind string) bool { return codePattern.MatchString(kind) }
 
 // Labels checks and orders a set of labels: each of lower-case letters, digits, dots, dashes and equals signs, at most max of
 // them; duplicates are dropped. The order is the canonical one, so two equal sets are equal slices.
@@ -221,6 +239,12 @@ func InUnit(u *work.Unit) After {
 // transaction commits. after is where the wake of the item's waiters is registered, to run once that transaction has committed.
 // It returns the item's id.
 func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, it Item, after After) (uuid.UUID, error) {
+	return q.enqueue(ctx, tx, scope, it, after, true)
+}
+
+// enqueue is Enqueue; record says whether the queue writes the entry of the item. A module's item is recorded by the module's own
+// entry, so the module's form does not.
+func (q *Queue) enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, it Item, after After, record bool) (uuid.UUID, error) {
 	labels, ok := Labels(it.Labels, q.limits.MaxLabels)
 	if !ok || after == nil || it.Pool == uuid.Nil || it.Subject == uuid.Nil || !codePattern.MatchString(it.Kind) {
 		return uuid.Nil, ErrItem
@@ -239,10 +263,12 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	}); err != nil {
 		return uuid.Nil, err
 	}
-	if err = q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemQueued, Target: entry.Ref{Kind: "station_item", ID: id}, Facts: map[string]any{
-		"item": id, "pool": it.Pool, "item_kind": it.Kind, "item_subject": it.Subject, "labels": int64(len(labels)),
-	}}); err != nil {
-		return uuid.Nil, err
+	if record {
+		if err = q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemQueued, Target: entry.Ref{Kind: "station_item", ID: id}, Facts: map[string]any{
+			"item": id, "pool": it.Pool, "item_kind": it.Kind, "item_subject": it.Subject, "labels": int64(len(labels)),
+		}}); err != nil {
+			return uuid.Nil, err
+		}
 	}
 	if q.wake != nil {
 		wake, pool := q.wake, it.Pool
@@ -318,11 +344,26 @@ type Finished struct {
 // in the same transaction. Its effect is exactly once: the same finish repeated under the same fence changes nothing and answers
 // Replayed; another outcome or code under that fence is ErrConflict; any other fence is ErrFence.
 func (q *Queue) Finish(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64, outcome, code string) (Finished, error) {
+	return q.finish(ctx, tx, scope, station, item, fence, outcome, code, nil)
+}
+
+// finish is Finish. When owned is set, the item must be of a kind it accepts (else ErrFence, the same answer as a missing item), and
+// the finish is not recorded: the module that owns the kind records it. Owned is nil for the kernel's own finish, which records.
+func (q *Queue) finish(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64, outcome, code string, owned func(kind string) bool) (Finished, error) {
 	if outcome != OutcomeSucceeded && outcome != OutcomeFailed || !codePattern.MatchString(code) {
 		return Finished{}, ErrOutcome
 	}
 	org := scope.Organization().ID()
 	db := itemdb.New(tx)
+	if owned != nil {
+		before, err := db.GetItem(ctx, itemdb.GetItemParams{OrgID: org, ID: item})
+		if tenancy.IsNoRows(err) || err == nil && !owned(before.Topic) {
+			return Finished{}, ErrFence
+		}
+		if err != nil {
+			return Finished{}, err
+		}
+	}
 	n, err := db.FinishItem(ctx, itemdb.FinishItemParams{
 		OrgID: org, ID: item, Fence: fence, StationID: &station, Outcome: outcome, ResultCode: &code, Now: q.clock.Now(),
 	})
@@ -338,6 +379,9 @@ func (q *Queue) Finish(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 	}
 	if n == 0 {
 		return finishedBefore(row, station, fence, outcome, code)
+	}
+	if owned != nil {
+		return Finished{}, nil
 	}
 	return Finished{}, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemFinished, Target: entry.Ref{Kind: "station_item", ID: item}, Facts: map[string]any{
 		"item": item, "item_kind": row.Topic, "item_subject": row.Subject, "result": outcome, "result_code": code, "fence": fence,
@@ -400,6 +444,10 @@ func (*Queue) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, item 
 	if err != nil {
 		return State{}, err
 	}
+	return stateOf(r), nil
+}
+
+func stateOf(r itemdb.GetItemRow) State {
 	s := State{Item: r.ID, Kind: r.Topic, Subject: r.Subject, State: r.State, Fence: r.Fence, Attempts: int(r.Attempts), FinishedAt: r.FinishedAt}
 	if r.Outcome != nil {
 		s.Outcome = *r.Outcome
@@ -407,7 +455,25 @@ func (*Queue) Get(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, item 
 	if r.ResultCode != nil {
 		s.ResultCode = *r.ResultCode
 	}
-	return s, nil
+	return s
+}
+
+// cancel makes an item final as failed with CodeCanceled, if it is queued or leased, and bumps its fence so the holder's renewal and
+// finish are refused from here on. It reports whether it changed the item: an item that is already final is not changed. An item of
+// a kind owned does not accept is ErrNotFound. It records nothing: the module that owns the kind records the cancel.
+func (q *Queue) cancel(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, item uuid.UUID, owned func(kind string) bool) (bool, error) {
+	org := scope.Organization().ID()
+	db := itemdb.New(tx)
+	row, err := db.GetItem(ctx, itemdb.GetItemParams{OrgID: org, ID: item})
+	if tenancy.IsNoRows(err) || err == nil && !owned(row.Topic) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	code := CodeCanceled
+	n, err := db.CancelItem(ctx, itemdb.CancelItemParams{OrgID: org, ID: item, ResultCode: &code, Now: q.clock.Now()})
+	return n == 1, err
 }
 
 // Sweep removes a batch of the Organization's items that finished longer than Retention ago and says how many it removed.

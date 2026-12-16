@@ -14,8 +14,9 @@ import (
 // itemCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb.
 func itemCalls() call.Table[itemdb.Queries] {
 	return call.Table[itemdb.Queries]{
-		Names: []string{"ClaimItems", "EnqueueItem", "FinishItem", "GetItem", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
+		Names: []string{"CancelItem", "ClaimItems", "EnqueueItem", "FinishItem", "GetItem", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
 		Calls: []call.Call[itemdb.Queries]{
+			{Name: "CancelItem", Run: runCancelItem},
 			{Name: "ClaimItems", Run: runClaimItems},
 			{Name: "EnqueueItem", Run: runEnqueueItem},
 			{Name: "FinishItem", Run: runFinishItem},
@@ -27,6 +28,17 @@ func itemCalls() call.Table[itemdb.Queries] {
 			{Name: "TouchSeen", Run: runTouchSeen},
 		},
 	}
+}
+
+func runCancelItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbCancelItemParams(v)
+	call.Tune(tune, "CancelItem", &a1)
+	collectitemdbCancelItemParams(&out.Given, a1)
+	r0, err := qr.CancelItem(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
 }
 
 func runClaimItems(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
@@ -163,6 +175,20 @@ func collectitemdbEnqueueItemParams(dst *[]string, v itemdb.EnqueueItemParams) {
 	call.Text(dst, v.Topic)
 	call.ID(dst, v.Subject)
 	call.Texts(dst, v.Labels)
+}
+
+func makeitemdbCancelItemParams(v call.Values) itemdb.CancelItemParams {
+	var out itemdb.CancelItemParams
+	out.ResultCode = call.Ptr(v.Text())
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectitemdbCancelItemParams(dst *[]string, v itemdb.CancelItemParams) {
+	call.TextPtr(dst, v.ResultCode)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makeitemdbFinishItemParams(v call.Values) itemdb.FinishItemParams {

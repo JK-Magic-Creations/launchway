@@ -76,3 +76,10 @@ DELETE FROM kernel.station_items WHERE (org_id, id) IN (
 -- Notes that a Station was seen now, unless it was noted since the time given: at most one write a period for each Station.
 INSERT INTO kernel.station_seen (org_id, id, seen_at) VALUES (@org_id, @id, @now)
 ON CONFLICT (org_id, id) DO UPDATE SET seen_at = excluded.seen_at WHERE kernel.station_seen.seen_at < @stale_before;
+
+-- name: CancelItem :execrows
+-- Makes a queued or leased item final as failed with a result code of its own, and grows its fence: the holder's renewal and finish
+-- name the old fence and are refused. An item already final is not changed.
+UPDATE kernel.station_items SET state = 'failed', outcome = 'failed', result_code = @result_code, finished_at = @now::timestamptz,
+    lease_expires_at = NULL, station_id = NULL, fence = fence + 1
+WHERE org_id = @org_id AND id = @id AND state IN ('queued', 'leased');

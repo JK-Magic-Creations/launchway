@@ -1,0 +1,155 @@
+package stations
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// Hold is the check every transaction that changes an item for a Station makes first: it holds the Station's row and refuses the call
+// when the Station is revoked or is on another key version than tokenRef names (access.HoldStation is the server's).
+type Hold func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID, tokenRef string) error
+
+// Units is the queue of station items as a module uses it: its forms take the module's unit of work, and each works only on the kinds of
+// item the module declared. A module is handed Units, never the Queue, whose other forms take a Scope and are the kernel's (rule
+// module-surface).
+type Units struct {
+	q    *Queue
+	hold Hold
+}
+
+// Units is the queue as a module uses it. hold is the Station check of the server.
+func (q *Queue) Units(hold Hold) *Units { return &Units{q: q, hold: hold} }
+
+// Held is an item a Station holds under a fence, as a module reads it.
+type Held struct {
+	Kind         string
+	Subject      uuid.UUID
+	Attempt      int
+	LeaseExpires time.Time
+}
+
+// ready refuses a Units that was not made with a queue and a Station check.
+func (x *Units) ready() error {
+	if x == nil || x.q == nil || x.hold == nil {
+		return ErrConfig
+	}
+	return nil
+}
+
+// owned says whether an item's kind is one the unit's module declared.
+func (x *Units) owned(u *work.Unit) func(kind string) bool {
+	return func(kind string) bool {
+		m, ok := x.q.ModuleOf(kind)
+		return ok && m == u.Module()
+	}
+}
+
+// station is the start of every form that names a Station: the unit's actor must be that Station (else ErrFence), and the Station is
+// held in the unit's transaction (Hold), which refuses a revoked Station or another key version. It returns the unit's kernel handle.
+func (x *Units) station(ctx context.Context, u *work.Unit, station uuid.UUID) (context.Context, work.Kernel, error) {
+	if err := x.ready(); err != nil {
+		return ctx, work.Kernel{}, err
+	}
+	a := u.Actor()
+	if a.Kind != entry.ActorStation || a.Ref != station {
+		return ctx, work.Kernel{}, ErrFence
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return ctx, work.Kernel{}, err
+	}
+	return ctx, k, x.hold(ctx, k.Tx, k.Scope, station, a.TokenRef.String())
+}
+
+// EnqueueIn queues an item of a kind the unit's module declared, in the unit's transaction: it exists when the unit commits, and its
+// waiters are woken then. It records no entry; the module records its own.
+func (x *Units) EnqueueIn(ctx context.Context, u *work.Unit, it Item) (uuid.UUID, error) {
+	if err := x.ready(); err != nil {
+		return uuid.Nil, err
+	}
+	if !x.owned(u)(it.Kind) {
+		return uuid.Nil, ErrNotYourKind
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return x.q.enqueue(ctx, k.Tx, k.Scope, it, InUnit(u), false)
+}
+
+// HeldIn reads an item the Station holds under fence, for the module's kind: the item must be leased to that Station under that fence
+// and its lease must not have ended. Every other case (no such item, another Organization's, another module's, another holder, another
+// fence, a lease that ended) is ErrFence.
+func (x *Units) HeldIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64) (Held, error) {
+	ctx, k, err := x.station(ctx, u, station)
+	if err != nil {
+		return Held{}, err
+	}
+	row, err := itemdb.New(k.Tx).GetItem(ctx, itemdb.GetItemParams{OrgID: k.Scope.Organization().ID(), ID: item})
+	if tenancy.IsNoRows(err) {
+		return Held{}, ErrFence
+	}
+	if err != nil {
+		return Held{}, err
+	}
+	if !x.owned(u)(row.Topic) || row.State != "leased" || row.Fence != fence || row.StationID == nil || *row.StationID != station {
+		return Held{}, ErrFence
+	}
+	if row.LeaseExpiresAt == nil || !row.LeaseExpiresAt.After(x.q.clock.Now()) {
+		return Held{}, ErrFence
+	}
+	return Held{Kind: row.Topic, Subject: row.Subject, Attempt: int(row.Attempts), LeaseExpires: *row.LeaseExpiresAt}, nil
+}
+
+// FinishIn finishes an item of the module's kind that the Station holds under fence, exactly once, as Queue.Finish does. It records no
+// entry: the module records its own, in the same unit.
+func (x *Units) FinishIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64, outcome, code string) (Finished, error) {
+	ctx, k, err := x.station(ctx, u, station)
+	if err != nil {
+		return Finished{}, err
+	}
+	if err = x.q.Seen(ctx, k.Tx, k.Scope, station); err != nil {
+		return Finished{}, err
+	}
+	return x.q.finish(ctx, k.Tx, k.Scope, station, item, fence, outcome, code, x.owned(u))
+}
+
+// CancelIn makes an item of the module's kind final as failed with CodeCanceled, if it is queued or leased; the Station that holds it
+// is refused from then on (its fence has grown). It reports false, and changes nothing, when the item was already final. An item of
+// another kind or another Organization is ErrNotFound. It records no entry.
+func (x *Units) CancelIn(ctx context.Context, u *work.Unit, item uuid.UUID) (bool, error) {
+	if err := x.ready(); err != nil {
+		return false, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	return x.q.cancel(ctx, k.Tx, k.Scope, item, x.owned(u))
+}
+
+// StateIn reads an item of the module's kind. An item of another kind or another Organization is ErrNotFound.
+func (x *Units) StateIn(ctx context.Context, u *work.Unit, item uuid.UUID) (State, error) {
+	if err := x.ready(); err != nil {
+		return State{}, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return State{}, err
+	}
+	row, err := itemdb.New(k.Tx).GetItem(ctx, itemdb.GetItemParams{OrgID: k.Scope.Organization().ID(), ID: item})
+	if tenancy.IsNoRows(err) || err == nil && !x.owned(u)(row.Topic) {
+		return State{}, ErrNotFound
+	}
+	if err != nil {
+		return State{}, err
+	}
+	return stateOf(row), nil
+}

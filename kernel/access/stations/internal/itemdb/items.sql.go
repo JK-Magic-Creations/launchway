@@ -12,6 +12,34 @@ import (
 	"github.com/google/uuid"
 )
 
+const cancelItem = `-- name: CancelItem :execrows
+UPDATE kernel.station_items SET state = 'failed', outcome = 'failed', result_code = $1, finished_at = $2::timestamptz,
+    lease_expires_at = NULL, station_id = NULL, fence = fence + 1
+WHERE org_id = $3 AND id = $4 AND state IN ('queued', 'leased')
+`
+
+type CancelItemParams struct {
+	ResultCode *string
+	Now        time.Time
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+}
+
+// Makes a queued or leased item final as failed with a result code of its own, and grows its fence: the holder's renewal and finish
+// name the old fence and are refused. An item already final is not changed.
+func (q *Queries) CancelItem(ctx context.Context, arg CancelItemParams) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelItem,
+		arg.ResultCode,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimItems = `-- name: ClaimItems :many
 WITH c AS MATERIALIZED (
     SELECT q.org_id, q.id, (q.state = 'leased' AND q.attempts >= q.max_attempts) AS lost
