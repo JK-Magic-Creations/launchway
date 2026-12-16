@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -40,48 +41,41 @@ func privateRoot(t *testing.T) string {
 	return root
 }
 
-// transportServer serves the role's Server at the transport's prefix, as startGit does, on a test server.
-func transportServer(t *testing.T) *httptest.Server {
+// testClock is the clock of these tests: a fake, so nothing waits on the machine's time.
+func gitTestClock() clock.Clock { return clock.NewFake(time.Unix(1_700_000_000, 0)) }
+
+// transport is the handler the server mounts, as startGit makes it, with the role's server under it.
+func transport(t *testing.T) http.Handler {
 	t.Helper()
 	storage, err := role.NewStorage(t.Context(), privateRoot(t), "/usr/bin/git", versionRunner{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: role.PublicOnly(storage), Gate: role.NewNameGate(storage),
-		Context: t.Context(), Clock: clock.Real(), Logger: slog.New(slog.DiscardHandler)})
+		Context: t.Context(), Clock: gitTestClock(), Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(gitRoutes(srv))
-	t.Cleanup(ts.Close)
-	return ts
+	return gitRoutes(srv)
 }
 
-// do sends one request without following a redirect, so a redirect is seen as what it is.
-func do(t *testing.T, method, url string, header map[string]string) (int, string, string) {
+// do sends one request to the handler and returns the status, the Location header (a redirect) and the body. The request is made
+// in memory, so no client is involved and nothing follows a redirect.
+func do(t *testing.T, h http.Handler, method, url string, header map[string]string) (int, string, string) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), method, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	req := httptest.NewRequestWithContext(t.Context(), method, url, nil)
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return res.StatusCode, res.Header.Get("Location"), string(body)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Code, rec.Header().Get("Location"), rec.Body.String()
 }
 
+const host = "http://transport.test"
+
 func TestTheGitTransportIsOffUnlessItsListenAddressIsGiven(t *testing.T) {
-	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), clock.Real(), gitArgs{}, versionRunner{})
+	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), gitTestClock(), gitArgs{}, versionRunner{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +91,7 @@ func TestTheGitTransportIsOffUnlessItsListenAddressIsGiven(t *testing.T) {
 }
 
 func TestTheGitTransportStartsAndStopsOnItsListener(t *testing.T) {
-	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), clock.Real(),
+	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), gitTestClock(),
 		gitArgs{listen: "127.0.0.1:0", root: privateRoot(t), binary: "/usr/bin/git"}, versionRunner{})
 	if err != nil {
 		t.Fatal(err)
@@ -110,10 +104,10 @@ func TestTheGitTransportStartsAndStopsOnItsListener(t *testing.T) {
 // The transport answers what it does not serve in the same way every time, and never with a redirect: a path that is not the one
 // the server writes is not sent somewhere else.
 func TestTheTransportRefusesWhatItDoesNotServeWithoutARedirect(t *testing.T) {
-	ts := transportServer(t)
+	h := transport(t)
 	org, repo := uuid.NewString(), uuid.NewString()
-	base := ts.URL + "/git/" + org + "/" + repo + ".git"
-	upper := ts.URL + "/git/" + strings.ToUpper(org) + "/" + repo + ".git"
+	base := host + "/git/" + org + "/" + repo + ".git"
+	upper := host + "/git/" + strings.ToUpper(org) + "/" + repo + ".git"
 	cases := []struct {
 		name, method, url string
 		header            map[string]string
@@ -125,11 +119,11 @@ func TestTheTransportRefusesWhatItDoesNotServeWithoutARedirect(t *testing.T) {
 		{"an uppercase id is refused, not redirected", "GET", upper + "/info/refs?service=git-upload-pack", nil, http.StatusNotFound},
 		{"Basic credentials are refused over plain HTTP", "GET", base + "/info/refs?service=git-upload-pack", map[string]string{"Authorization": "Basic dXNlcjpwYXNz"}, http.StatusBadRequest},
 		{"a credential in the address is refused", "GET", base + "/info/refs?service=git-upload-pack&token=x", nil, http.StatusBadRequest},
-		{"a path outside the prefix is not the transport's", "GET", ts.URL + "/gitx/" + org + "/" + repo + ".git/info/refs", nil, http.StatusNotFound},
-		{"the root is not the transport's", "GET", ts.URL + "/", nil, http.StatusNotFound},
+		{"a path outside the prefix is not the transport's", "GET", host + "/gitx/" + org + "/" + repo + ".git/info/refs", nil, http.StatusNotFound},
+		{"the root is not the transport's", "GET", host + "/", nil, http.StatusNotFound},
 	}
 	for _, c := range cases {
-		status, location, body := do(t, c.method, c.url, c.header)
+		status, location, body := do(t, h, c.method, c.url, c.header)
 		if status != c.status {
 			t.Errorf("%s: answered %d %q, want %d", c.name, status, body, c.status)
 		}
@@ -141,11 +135,11 @@ func TestTheTransportRefusesWhatItDoesNotServeWithoutARedirect(t *testing.T) {
 
 // A private repository and a missing one are answered with the same status and the same words to a caller who has not signed in.
 func TestAPrivateAndAMissingRepositoryAreAnsweredAlikeByTheTransport(t *testing.T) {
-	ts := transportServer(t)
-	a := ts.URL + "/git/" + uuid.NewString() + "/" + uuid.NewString() + ".git/info/refs?service=git-upload-pack"
-	b := ts.URL + "/git/" + uuid.NewString() + "/" + uuid.NewString() + ".git/info/refs?service=git-upload-pack"
-	sa, _, ba := do(t, "GET", a, nil)
-	sb, _, bb := do(t, "GET", b, nil)
+	h := transport(t)
+	a := host + "/git/" + uuid.NewString() + "/" + uuid.NewString() + ".git/info/refs?service=git-upload-pack"
+	b := host + "/git/" + uuid.NewString() + "/" + uuid.NewString() + ".git/info/refs?service=git-upload-pack"
+	sa, _, ba := do(t, h, "GET", a, nil)
+	sb, _, bb := do(t, h, "GET", b, nil)
 	if sa != sb || ba != bb || !strings.Contains(ba, "Authentication is required") {
 		t.Fatalf("the answers differ: %d %q and %d %q", sa, ba, sb, bb)
 	}

@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
@@ -19,14 +19,14 @@ const gitStderrKeep = 64 << 10
 // The stream's stdin and stdout are not given unblock functions: the role ends a blocked read of a request's body or a blocked write
 // of its answer itself, when the context ends (its guard moves the connection's deadlines), so the stream returns once the role has
 // given up.
-type gitRunner struct{}
+type gitRunner struct{ clk clock.Clock }
 
-func (gitRunner) Run(ctx context.Context, p role.Process) error {
+func (g gitRunner) Run(ctx context.Context, p role.Process) error {
 	deadline, ok := ctx.Deadline()
 	if !ok {
 		return errors.New("the Git transport starts a process only under a deadline")
 	}
-	timeout := time.Until(deadline)
+	timeout := g.clk.Until(deadline)
 	if timeout <= 0 {
 		return context.Cause(ctx)
 	}
