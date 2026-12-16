@@ -77,9 +77,27 @@ func stationUse(code string) string {
 		code + "\n"
 }
 
+// graphFixture adds the software graph to the surface fixture: the form a kernel part writes with, which takes a transaction, a
+// Scope and the name of the writer, and the form of a unit, which takes them from the unit.
+var graphFixture = overlay(surfaceFixture, map[string]string{
+	"kernel/records/graph/g.go": "package graph\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n\t\"example.test/fx/kernel/work\"\n)\n\n" +
+		"type Batch struct{}\n\ntype Graph struct{}\n\n" +
+		"func (*Graph) Write(ctx context.Context, tx tenancy.Tx, s tenancy.Scope, writer string, b Batch) error { return nil }\n\n" +
+		"type Units struct{}\n\nfunc (*Units) WriteIn(ctx context.Context, u *work.Unit, b Batch) error { return nil }\n",
+})
+
+// graphUses is a file of a module that imports the software graph beside the surface fixture's parts, and declares the given code.
+func graphUses(code string) string {
+	entry := "\t\"example.test/fx/kernel/records/entry\"\n"
+	return strings.Replace(moduleUses(code), entry, entry+"\t\"example.test/fx/kernel/records/graph\"\n", 1)
+}
+
 var surfaceFixtures = []dataFixture{
 	tf("a module queues a Station item through its unit", "modules/m/a.go", stationUse("func f(ctx context.Context, u *work.Unit, s *stations.Units) error {\n\t_, err := s.EnqueueIn(ctx, u, stations.Item{Kind: \"m.x\"})\n\treturn err\n}"), "", surfaceFixture),
 	tf("a module queues a Station item through the queue itself", "modules/m/a.go", stationUse("func f(ctx context.Context, q *stations.Queue) error {\n\t_, err := q.Enqueue(ctx, stations.Item{Kind: \"m.x\"})\n\treturn err\n}"), "module-surface", surfaceFixture),
+	tf("a module writes the graph by the form of a kernel part, as another writer", "modules/m/a.go",
+		graphUses("func g(ctx context.Context, gr *graph.Graph, u *work.Unit) error {\n\treturn gr.Write(ctx, u.Tx(), tenancy.Scope{}, \"other\", graph.Batch{})\n}"),
+		"module-surface", graphFixture),
 	tf("a module opens the recorder's door", "modules/m/a.go", moduleUses("func f(ctx context.Context) { _ = entry.Memory() }"), "module-surface", surfaceFixture),
 	tf("a module reads the Scope of a job's reference", "modules/m/a.go", moduleUses("func f(r work.Ref) { _ = r.Scope() }"), "scope-type", surfaceFixture),
 	tf("a module declares a Scope", "modules/m/a.go", moduleUses("func f(s tenancy.Scope) { _ = s }"), "scope-type", surfaceFixture),
