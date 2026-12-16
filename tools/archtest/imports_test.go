@@ -218,9 +218,11 @@ func layerFindings(s *scanned, layers []string) []string {
 var buildTags = regexp.MustCompile(`^go1\.\d+$`)
 
 // allowedTag says whether a build constraint may name the tag: an operating system, an architecture,
-// unix, or a Go release. Anything else (cgo, ignore, a custom tag) makes a file invisible to some builds.
+// unix, a Go release, or runtime. Anything else (cgo, ignore, a custom tag) makes a file invisible to some builds.
+// runtime: the file builds only where a container runtime is provided to the tests (the default and CI lanes build without it, so the
+// tests that need real containers are compiled in no lane that lacks one).
 func allowedTag(tag string) bool {
-	if tag == "unix" || buildTags.MatchString(tag) {
+	if tag == "unix" || tag == "runtime" || buildTags.MatchString(tag) {
 		return true
 	}
 	for _, p := range platforms {
@@ -278,7 +280,7 @@ func lineConstraintFindings(rel string, c *ast.Comment) []string {
 	var out []string
 	expr.Eval(func(tag string) bool {
 		if !allowedTag(tag) {
-			out = append(out, fmt.Sprintf("%s: build tag %q: only operating systems, architectures, unix and go1.N may constrain a file", rel, tag))
+			out = append(out, fmt.Sprintf("%s: build tag %q: only operating systems, architectures, unix, runtime and go1.N may constrain a file", rel, tag))
 		}
 		return false
 	})

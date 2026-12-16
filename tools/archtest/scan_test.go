@@ -154,6 +154,8 @@ func platformsNeeded(root string, files []string) (needed []string, never []stri
 		goos, goarch, _ := strings.Cut(platform, "/")
 		ctx := build.Default
 		ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = goos, goarch, false
+		// runtime is a lane of its own (see allowedTag): a file that builds only there is built by that lane, not never.
+		ctx.BuildTags = []string{"runtime"}
 		ok, err := ctx.MatchFile(filepath.Join(root, filepath.FromSlash(path0(rel))), filepath.Base(rel))
 		return ok && err == nil
 	}
