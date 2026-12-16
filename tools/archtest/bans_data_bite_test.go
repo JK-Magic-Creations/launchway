@@ -113,6 +113,7 @@ var operateFixtures = []dataFixture{
 	tf("the server's wiring starts the queue", "cmd/server/a.go", hostileModule("q.Start()"), "", jobsFixture),
 	tf("the part a module uses imports the operator's part", "kernel/jobs/a.go", hostileModule("q.Start()"), "", jobsFixture),
 	tf("the part a module uses reaches for the admin part", "kernel/jobs/a.go", head+"import a \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f(c *a.Cell) { c.Sweep() }\n", "tenancy-admin", jobsFixture),
+	tf("a kernel part that imports the Station program", "kernel/jobs/a.go", head+"import \"example.test/fx/station/client\"\n\nfunc f() any { return client.New }\n", "station-door", jobsFixture),
 	tf("the part a module uses reaches for global work", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/tenancy/admin\"\n\nfunc f() { admin.Global() }\n", "global-work", jobsFixture),
 	tf("the part a module uses waits and tries again", "kernel/jobs/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "retry-loop", overlay(jobsFixture, waitFixture)),
 }
