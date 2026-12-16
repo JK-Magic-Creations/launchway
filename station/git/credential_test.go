@@ -238,10 +238,10 @@ func TestTheClientNeedsItsRunnerProgramAndScratch(t *testing.T) {
 	if _, err := New(Config{Program: "git", Scratch: t.TempDir()}); err == nil {
 		t.Fatal("no runner is refused")
 	}
-	if _, err := New(Config{Runner: procRunner{}, Scratch: t.TempDir()}); err == nil {
+	if _, err := New(Config{Runner: execRunner{}, Scratch: t.TempDir()}); err == nil {
 		t.Fatal("no program is refused")
 	}
-	if _, err := New(Config{Runner: procRunner{}, Program: "git"}); err == nil {
+	if _, err := New(Config{Runner: execRunner{}, Program: "git"}); err == nil {
 		t.Fatal("no scratch directory is refused")
 	}
 }

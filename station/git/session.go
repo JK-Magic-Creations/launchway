@@ -227,10 +227,10 @@ type ref struct {
 	sha  string
 }
 
-// resolve finds the commit a ref names. An empty ref is the origin's HEAD. A commit id is taken as it is, unless tip is set: a shallow
-// checkout must name a branch or tag tip, because only tips can be fetched at depth one.
-func (s *session) resolve(ctx context.Context, want string, tip bool) (target, error) {
-	if isSHA(want) && !tip {
+// resolve finds the commit a ref names. An empty ref is the origin's HEAD, and a commit id is taken as it is: whether the origin holds
+// it is checked where it is fetched.
+func (s *session) resolve(ctx context.Context, want string) (target, error) {
+	if isSHA(want) {
 		return target{sha: want}, nil
 	}
 	refs, err := s.listRefs(ctx)
@@ -245,18 +245,6 @@ func (s *session) resolve(ctx context.Context, want string, tip bool) (target, e
 		}
 		return target{}, ErrNoRef
 	}
-	if isSHA(want) {
-		for _, r := range refs {
-			branch, ok := strings.CutPrefix(strings.TrimSuffix(r.name, "^{}"), "refs/heads/")
-			if !ok {
-				branch, ok = strings.CutPrefix(strings.TrimSuffix(r.name, "^{}"), "refs/tags/")
-			}
-			if ok && r.sha == want {
-				return target{branch: branch, sha: want}, nil
-			}
-		}
-		return target{}, fmt.Errorf("%w: %s", ErrNotTip, want)
-	}
 	for _, name := range []string{"refs/heads/" + want, "refs/tags/" + want + "^{}", "refs/tags/" + want} {
 		for _, r := range refs {
 			if r.name == name {
@@ -265,6 +253,80 @@ func (s *session) resolve(ctx context.Context, want string, tip bool) (target, e
 		}
 	}
 	return target{}, fmt.Errorf("%w: %q", ErrNoRef, want)
+}
+
+// initRepo makes the repository dir, with the origin as its remote. The origin's address is not a credential: a credential is in
+// the environment of each command, never in the repository.
+func (s *session) initRepo(ctx context.Context, dir string) error {
+	if _, err := s.git(ctx, s.c.home, localTimeout, "init", "--quiet", dir); err != nil {
+		return err
+	}
+	_, err := s.git(ctx, dir, localTimeout, "remote", "add", "origin", s.url)
+	return err
+}
+
+// cloneCommit checks out a commit id that the ref names: the repository is made with the origin, the commit is fetched, and the
+// caller checks it out. Only the commit is fetched at depth one; when the origin will not serve it alone, the whole history is fetched,
+// and the caller is told so in one line.
+func (s *session) cloneCommit(ctx context.Context, dir, sha string, co Checkout) error {
+	if err := s.initRepo(ctx, dir); err != nil {
+		return err
+	}
+	fellBack, err := s.fetchCommit(ctx, dir, sha, co.History == HistoryPartial)
+	if err != nil {
+		return err
+	}
+	if err := s.commitExists(ctx, dir, sha); err != nil {
+		return err
+	}
+	if fellBack && co.Note != nil {
+		if _, err := fmt.Fprintf(co.Note, "git: the origin would not serve commit %s alone, so its whole history was fetched\n", sha); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fetchCommit fetches the commit at depth one from the origin. A partial checkout also filters blobs, and an origin that refuses the
+// filter is asked without it. When the origin refuses the commit alone, the whole history is fetched instead, and fellBack reports it.
+// A commit the origin does not hold is not an error here: commitExists names it.
+func (s *session) fetchCommit(ctx context.Context, dir, sha string, filter bool) (bool, error) {
+	var first error
+	if filter {
+		first = s.fetch(ctx, dir, "--depth=1", "--filter=blob:none", "origin", sha)
+		if refused(first, "filter") {
+			first = s.fetch(ctx, dir, "--depth=1", "origin", sha)
+		}
+	} else {
+		first = s.fetch(ctx, dir, "--depth=1", "origin", sha)
+	}
+	if first == nil {
+		return false, nil
+	}
+	if _, err := s.git(ctx, dir, networkTimeout, "fetch", "--quiet", "--tags", "origin"); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// fetch runs a fetch of the origin with the arguments, in dir.
+func (s *session) fetch(ctx context.Context, dir string, args ...string) error {
+	_, err := s.git(ctx, dir, networkTimeout, append([]string{"fetch", "--quiet", "--no-tags"}, args...)...)
+	return err
+}
+
+// commitExists fails with ErrNoCommit when the repository does not hold the commit.
+func (s *session) commitExists(ctx context.Context, dir, sha string) error {
+	if _, err := s.git(ctx, dir, localTimeout, "cat-file", "-e", sha+"^{commit}"); err != nil {
+		return fmt.Errorf("%w: %s", ErrNoCommit, sha)
+	}
+	return nil
+}
+
+// refused reports whether err is a command's failure whose standard error names word.
+func refused(err error, word string) bool {
+	var ce *CommandError
+	return errors.As(err, &ce) && strings.Contains(strings.ToLower(ce.Output), word)
 }
 
 // largeFiles fetches the Git LFS objects of a checkout whose root .gitattributes names filter=lfs. Only the root file is read.

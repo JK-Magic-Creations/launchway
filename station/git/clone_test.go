@@ -44,7 +44,7 @@ func slicesContains(list []string, s string) bool {
 
 func TestShallowIsTheDefault(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	if _, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, dir, Checkout{}); err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestFullHistoryHasNoDepth(t *testing.T) {
 	gitIn(t, work, "clone", "--quiet", origin, work)
 	commitIn(t, work, map[string]string{"a.txt": "two\n"}, "second")
 	gitIn(t, work, "push", "--quiet", origin, "HEAD:refs/heads/main")
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	if _, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, dir, Checkout{History: HistoryFull}); err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestFullHistoryHasNoDepth(t *testing.T) {
 func TestPartialCloneKeepsTheFilterOnTheRemote(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	gitIn(t, origin, "config", "uploadpack.allowFilter", "true")
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	if _, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, dir, Checkout{History: HistoryPartial}); err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestPartialFallsBackToShallowWhenTheOriginRefusesFilters(t *testing.T) {
 			}
 			return errors.New("exit status 128")
 		}
-		return procRunner{}.Run(context.Background(), c)
+		return execRunner{}.Run(context.Background(), c)
 	})}
 	c := newClient(t, r, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
@@ -134,7 +134,7 @@ func TestPartialFallsBackToShallowWhenTheOriginRefusesFilters(t *testing.T) {
 
 func TestSparseCheckoutHasOnlyTheListedPaths(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a/x.txt": "x\n", "b/y.txt": "y\n", "root.txt": "r\n"})
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	if _, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, dir, Checkout{Sparse: []string{"a"}}); err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func nestedOrigin(t *testing.T) string {
 
 func TestSubmodulesAreCheckedOut(t *testing.T) {
 	parent := nestedOrigin(t)
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	c.fileSubmodules = true // a submodule in a test is a local repository; production refuses the file transport, see the next test
 	dir := filepath.Join(t.TempDir(), "ws")
 	if _, err := c.Clone(context.Background(), Source{URL: fileURL(parent), Ref: "main"}, dir, Checkout{History: HistoryFull, Submodules: true}); err != nil {
@@ -177,7 +177,7 @@ func TestSubmodulesAreCheckedOut(t *testing.T) {
 // made for tests.
 func TestASubmoduleOverTheFileTransportIsRefused(t *testing.T) {
 	parent := nestedOrigin(t)
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	_, err := c.Clone(context.Background(), Source{URL: fileURL(parent), Ref: "main"}, dir, Checkout{History: HistoryFull, Submodules: true})
 	if err == nil {
@@ -193,7 +193,7 @@ func TestRefsAreResolved(t *testing.T) {
 	gitIn(t, origin, "tag", "v1")
 	gitIn(t, origin, "tag", "-a", "-m", "annotated", "v2")
 	head := strings.TrimSpace(gitIn(t, origin, "rev-parse", "main"))
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	for _, ref := range []string{"main", "v1", "v2", head, ""} {
 		dir := filepath.Join(t.TempDir(), "ws")
 		sha, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: ref}, dir, Checkout{})
@@ -209,19 +209,94 @@ func TestRefsAreResolved(t *testing.T) {
 	}
 }
 
-func TestAShallowCheckoutNeedsATip(t *testing.T) {
+// v0Runner runs every command with protocol version 0. Protocol version 2 serves any commit a client asks for, so an origin that
+// refuses a commit no ref names can only be shown refusing under version 0: the fallback test needs that refusal.
+type v0Runner struct{ next Runner }
+
+func (r v0Runner) Run(ctx context.Context, c Command) error {
+	c.Args = append([]string{"-c", "protocol.version=0"}, c.Args...)
+	return r.next.Run(ctx, c)
+}
+
+func TestAShallowCheckoutFetchesAnOlderCommit(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	first := strings.TrimSpace(gitIn(t, origin, "rev-parse", "main"))
 	commitIn2(t, origin, "two")
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
-	if _, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: first}, dir, Checkout{}); !errors.Is(err, ErrNotTip) {
-		t.Fatalf("a shallow checkout of an old commit is refused: %v", err)
-	}
-	full := filepath.Join(t.TempDir(), "full")
-	sha, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: first}, full, Checkout{History: HistoryFull})
+	var note bytes.Buffer
+	sha, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: first}, dir, Checkout{Note: &note})
 	if err != nil || sha != first {
-		t.Fatalf("a full checkout takes any commit: %s, %v", sha, err)
+		t.Fatalf("an older commit is checked out shallow: %s, %v", sha, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", "shallow")); err != nil {
+		t.Fatalf("the checkout is shallow: %v", err)
+	}
+	if got := strings.TrimSpace(gitIn(t, dir, "rev-list", "--count", "HEAD")); got != "1" {
+		t.Fatalf("one commit was fetched, got %s", got)
+	}
+	if got := mustRead(t, filepath.Join(dir, "a.txt")); got != "one\n" {
+		t.Fatalf("the tree of the older commit is checked out: %q", got)
+	}
+	if note.Len() != 0 {
+		t.Fatalf("no fallback, so no note: %q", note.String())
+	}
+}
+
+// TestAShallowCheckoutFallsBackWhenTheOriginRefusesTheCommit makes the origin refuse a commit no ref names, under protocol version 0.
+// The checkout still succeeds, with the whole history, and the one note line says why.
+func TestAShallowCheckoutFallsBackWhenTheOriginRefusesTheCommit(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	first := strings.TrimSpace(gitIn(t, origin, "rev-parse", "main"))
+	commitIn2(t, origin, "two")
+	gitIn(t, origin, "config", "uploadpack.allowAnySHA1InWant", "false")
+	gitIn(t, origin, "config", "uploadpack.allowReachableSHA1InWant", "false")
+	r := &recorder{next: v0Runner{next: execRunner{}}}
+	c := newClient(t, r, nil)
+	dir := filepath.Join(t.TempDir(), "ws")
+	var note bytes.Buffer
+	sha, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: first}, dir, Checkout{Note: &note})
+	if err != nil || sha != first {
+		t.Fatalf("a refused commit is checked out with its history: %s, %v", sha, err)
+	}
+	want := "git: the origin would not serve commit " + first + " alone, so its whole history was fetched\n"
+	if note.String() != want {
+		t.Fatalf("the note says the history was fetched: %q", note.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", "shallow")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the fallback fetched the whole history, not a shallow one: %v", err)
+	}
+	if got := strings.TrimSpace(gitIn(t, dir, "rev-list", "--count", "HEAD")); got != "1" {
+		t.Fatalf("the commit's own history is what was fetched, got %s commits", got)
+	}
+	if got := mustRead(t, filepath.Join(dir, "a.txt")); got != "one\n" {
+		t.Fatalf("the tree of the refused commit is checked out: %q", got)
+	}
+	var shallow, whole int
+	for _, cmd := range r.calls() {
+		if subcommand(cmd) != "fetch" {
+			continue
+		}
+		if hasArg(cmd, "--depth=1") {
+			shallow++
+		} else if hasArg(cmd, "--tags") {
+			whole++
+		}
+	}
+	if shallow != 1 || whole != 1 {
+		t.Fatalf("the commit was asked for alone, then the whole history: %d shallow, %d whole", shallow, whole)
+	}
+}
+
+func TestACommitTheOriginLacksIsNamed(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	missing := strings.Repeat("1", 40)
+	c := newClient(t, execRunner{}, nil)
+	for _, co := range []Checkout{{}, {History: HistoryFull}} {
+		_, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: missing}, filepath.Join(t.TempDir(), "ws"), co)
+		if !errors.Is(err, ErrNoCommit) {
+			t.Fatalf("a commit the origin lacks is named, history %d: %v", co.History, err)
+		}
 	}
 }
 
@@ -236,7 +311,7 @@ func commitIn2(t *testing.T, origin, msg string) {
 
 func TestAMissingRefIsNamed(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	_, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "no-such-branch"}, filepath.Join(t.TempDir(), "ws"), Checkout{})
 	if !errors.Is(err, ErrNoRef) {
 		t.Fatalf("a ref the origin lacks is named: %v", err)
@@ -260,7 +335,7 @@ func TestBadCheckoutsAreRefusedBeforeAnyCommand(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &recorder{next: procRunner{}}
+			r := &recorder{next: execRunner{}}
 			c := newClient(t, r, nil)
 			_, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, tc.dir, tc.co)
 			if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
@@ -281,7 +356,7 @@ func TestLargeFilesWithoutGitLFSIsANamedError(t *testing.T) {
 		if subcommand(c) == "lfs" {
 			return errors.New("exit status 1")
 		}
-		return procRunner{}.Run(context.Background(), c)
+		return execRunner{}.Run(context.Background(), c)
 	})}
 	c := newClient(t, r, nil)
 	_, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, filepath.Join(t.TempDir(), "ws"), Checkout{LargeFiles: true})
@@ -298,7 +373,7 @@ func TestLargeFilesWithoutGitLFSIsANamedError(t *testing.T) {
 // TestLargeFilesAreLeftAsPointersWithoutTheOption: the old product's floor. A clone with LargeFiles off does not even look at them.
 func TestLargeFilesAreLeftAsPointersWithoutTheOption(t *testing.T) {
 	origin := lfsOrigin(t, false)
-	r := &recorder{next: procRunner{}}
+	r := &recorder{next: execRunner{}}
 	c := newClient(t, r, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	if _, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, dir, Checkout{}); err != nil {
@@ -331,11 +406,11 @@ func lfsOrigin(t *testing.T, withObjects bool) string {
 func TestLargeFilesPullWhenGitLFSIsInstalled(t *testing.T) {
 	origin := lfsOrigin(t, true)
 	// Whether git-lfs is installed is detected with the runner, not a PATH lookup: the test goes deeper only when the tool answers.
-	installed := procRunner{}.Run(context.Background(), Command{
+	installed := execRunner{}.Run(context.Background(), Command{
 		Program: "git", Args: []string{"lfs", "version"}, Env: testEnv(t), Dir: t.TempDir(), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
 		Timeout: localTimeout,
 	}) == nil
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	_, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, dir, Checkout{LargeFiles: true})
 	if !installed {

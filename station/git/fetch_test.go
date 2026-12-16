@@ -13,7 +13,7 @@ func TestFetchFileReadsAtABranchATagAndACommit(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"service.yaml": "name: api\n", "d/other.txt": "x\n"})
 	gitIn(t, origin, "tag", "v1")
 	head := strings.TrimSpace(gitIn(t, origin, "rev-parse", "main"))
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	for _, ref := range []string{"main", "v1", head} {
 		var buf bytes.Buffer
 		sha, err := c.FetchFile(context.Background(), Source{URL: fileURL(origin), Ref: ref}, "service.yaml", &buf)
@@ -26,9 +26,21 @@ func TestFetchFileReadsAtABranchATagAndACommit(t *testing.T) {
 	}
 }
 
+func TestFetchFileReadsAnOlderCommit(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"service.yaml": "name: api\n"})
+	first := strings.TrimSpace(gitIn(t, origin, "rev-parse", "main"))
+	commitIn2(t, origin, "later")
+	c := newClient(t, execRunner{}, nil)
+	var buf bytes.Buffer
+	sha, err := c.FetchFile(context.Background(), Source{URL: fileURL(origin), Ref: first}, "service.yaml", &buf)
+	if err != nil || sha != first || buf.String() != "name: api\n" {
+		t.Fatalf("a file is read at an older commit: %s, %q, %v", sha, buf.String(), err)
+	}
+}
+
 func TestFetchFileRefusesWhatIsNotAFileAtThePath(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "d/other.txt": "x\n"})
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	for _, path := range []string{"missing.txt", "d", "*.txt"} {
 		var buf bytes.Buffer
 		_, err := c.FetchFile(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, path, &buf)
@@ -44,7 +56,7 @@ func TestFetchFileRefusesWhatIsNotAFileAtThePath(t *testing.T) {
 func TestFetchFileHasACap(t *testing.T) {
 	exact := strings.Repeat("x", MaxFile)
 	origin := newOrigin(t, map[string]string{"exact.txt": exact, "over.txt": exact + "x"})
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	var buf bytes.Buffer
 	if _, err := c.FetchFile(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, "exact.txt", &buf); err != nil || buf.String() != exact {
 		t.Fatalf("a file of exactly the cap is read: %v", err)
@@ -59,7 +71,7 @@ func TestFetchFileHasACap(t *testing.T) {
 }
 
 func TestFetchFileRefusesPathsOutsideTheRepositoryBeforeAnyCommand(t *testing.T) {
-	r := &recorder{next: procRunner{}}
+	r := &recorder{next: execRunner{}}
 	c := newClient(t, r, nil)
 	for _, path := range []string{"", "../x", "/etc/passwd", "a/../../b", ".", "a\nb"} {
 		var buf bytes.Buffer
@@ -74,7 +86,7 @@ func TestFetchFileRefusesPathsOutsideTheRepositoryBeforeAnyCommand(t *testing.T)
 
 func TestFetchFileRemovesItsTemporaryRepository(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "a\n"})
-	c := newClient(t, procRunner{}, nil)
+	c := newClient(t, execRunner{}, nil)
 	var buf bytes.Buffer
 	if _, err := c.FetchFile(context.Background(), Source{URL: fileURL(origin), Ref: "main"}, "a.txt", &buf); err != nil {
 		t.Fatal(err)

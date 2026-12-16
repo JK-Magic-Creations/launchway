@@ -21,8 +21,8 @@ var (
 	ErrURL = errors.New("git: the clone address is not usable: it may not carry a user name or token, and a credential needs an http or https address")
 	// ErrNoRef is returned when the ref is not a branch, tag or commit of the repository.
 	ErrNoRef = errors.New("git: the ref is not a branch, tag or commit of the repository")
-	// ErrNotTip is returned for a shallow checkout of a commit that is not the tip of a branch or tag: a shallow clone fetches tips.
-	ErrNotTip = errors.New("git: a shallow checkout takes a commit that is the tip of a branch or tag: name the branch or tag instead")
+	// ErrNoCommit is returned when the origin does not hold the commit the ref names.
+	ErrNoCommit = errors.New("git: the origin has no commit with that id")
 	// ErrNoFile is returned when the file is not in the repository at the ref.
 	ErrNoFile = errors.New("git: the file is not in the repository at that ref")
 	// ErrTooLarge is returned by FetchFile for a file larger than MaxFile.
@@ -133,6 +133,9 @@ type Checkout struct {
 	// LargeFiles fetches the Git LFS objects when the root .gitattributes names filter=lfs. It needs git-lfs on the Station and fails
 	// with ErrNoLFS without it. Off, the large files stay as their pointers, as the old product left them.
 	LargeFiles bool
+	// Note receives one line when a commit id was checked out by fetching the whole history, because the origin would not serve that
+	// commit alone. Nil discards it.
+	Note io.Writer
 }
 
 func (co Checkout) check() error {
@@ -162,11 +165,19 @@ func (c *Client) Clone(ctx context.Context, src Source, dir string, co Checkout)
 	if err != nil {
 		return "", err
 	}
-	t, err := s.resolve(ctx, src.Ref, co.History == HistoryShallow)
+	t, err := s.resolve(ctx, src.Ref)
 	if err != nil {
 		return "", err
 	}
-	if err := s.clone(ctx, dir, t, co.History); err != nil {
+	if isSHA(src.Ref) && co.History != HistoryFull {
+		err = s.cloneCommit(ctx, dir, t.sha, co)
+	} else {
+		err = s.clone(ctx, dir, t, co.History)
+		if err == nil {
+			err = s.commitExists(ctx, dir, t.sha)
+		}
+	}
+	if err != nil {
 		return "", err
 	}
 	if len(co.Sparse) > 0 {
@@ -206,8 +217,7 @@ func (s *session) clone(ctx context.Context, dir string, t target, history Histo
 		_, err = s.git(ctx, s.c.home, networkTimeout, append(args, "--", s.url, dir)...)
 	case HistoryPartial:
 		_, err = s.git(ctx, s.c.home, networkTimeout, append(args, "--filter=blob:none", "--", s.url, dir)...)
-		var ce *CommandError
-		if errors.As(err, &ce) && strings.Contains(strings.ToLower(ce.Output), "filter") {
+		if refused(err, "filter") {
 			_, err = s.git(ctx, s.c.home, networkTimeout, append(append(args, shallow...), "--", s.url, dir)...)
 		}
 	default:
@@ -226,7 +236,7 @@ func (c *Client) FetchFile(ctx context.Context, src Source, name string, w io.Wr
 	if err != nil {
 		return "", err
 	}
-	t, err := s.resolve(ctx, src.Ref, true)
+	t, err := s.resolve(ctx, src.Ref)
 	if err != nil {
 		return "", err
 	}
@@ -235,10 +245,13 @@ func (c *Client) FetchFile(ctx context.Context, src Source, name string, w io.Wr
 		return "", fmt.Errorf("git: making the temporary repository: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	if _, err = s.git(ctx, dir, localTimeout, "init", "--quiet"); err != nil {
+	if err = s.initRepo(ctx, dir); err != nil {
 		return "", err
 	}
-	if _, err = s.git(ctx, dir, networkTimeout, "fetch", "--quiet", "--depth=1", "--no-tags", "--", s.url, t.sha); err != nil {
+	if _, err = s.fetchCommit(ctx, dir, t.sha, false); err != nil {
+		return "", err
+	}
+	if err = s.commitExists(ctx, dir, t.sha); err != nil {
 		return "", err
 	}
 	if err = s.checkFileSize(ctx, dir, t.sha, name); err != nil {

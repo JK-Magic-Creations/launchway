@@ -9,4 +9,7 @@
 //
 // The exact bound: a credential's value lives in the git child's environment, which a process of the same user can read through
 // /proc. That is the old product's floor. It is kept on purpose and stated here, so that no later change assumes the value is hidden.
+//
+// Known limit: the Station's streamed runner returns a command's standard error only when the command has ended, since kernel/proc's
+// stream has no standard error writer. A long-running command therefore shows none of its error output until it ends.
 package git

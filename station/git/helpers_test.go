@@ -2,26 +2,28 @@ package git
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
 )
 
-// procRunner is the test runner: it runs git through kernel/proc.Run, which buffers the output, and then writes it to the command's
-// writers. The Station's streamed runner lives in cmd/station; these tests need only a runner that runs git.
-type procRunner struct{}
+// execRunner is the test runner: it runs git with os/exec. Only test files start a process in this package; the Station's streamed
+// runner is made in cmd/station, and product code here never imports os/exec.
+type execRunner struct{}
 
-func (procRunner) Run(ctx context.Context, c Command) error {
-	res, err := proc.Run(ctx, proc.Command{Program: c.Program, Args: c.Args, Env: c.Env, Dir: c.Dir, Timeout: c.Timeout})
-	_, werr := c.Stdout.Write(res.Stdout)
-	_, eerr := c.Stderr.Write(res.Stderr)
-	return errors.Join(err, werr, eerr)
+func (execRunner) Run(ctx context.Context, c Command) error {
+	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, c.Program, c.Args...)
+	cmd.Env = c.Env
+	cmd.Dir = c.Dir
+	cmd.Stdout = c.Stdout
+	cmd.Stderr = c.Stderr
+	return cmd.Run()
 }
 
 // recorder keeps every command it runs, and runs it on next.
@@ -59,7 +61,7 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	var out, errOut capture
 	out.limit, errOut.limit = maxOutput, maxOutput
-	err := procRunner{}.Run(context.Background(), Command{
+	err := execRunner{}.Run(context.Background(), Command{
 		Program: "git", Args: append([]string{"-c", "init.defaultBranch=main"}, args...), Env: testEnv(t), Dir: dir,
 		Stdout: &out, Stderr: &errOut, Timeout: localTimeout,
 	})
