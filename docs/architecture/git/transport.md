@@ -11,7 +11,7 @@ question: "How does a Git server keep repository data and serve clone, fetch and
 **Question.** How does a Git server keep repository data and serve clone, fetch and push over smart HTTP, and what must hold before and while it runs Git?
 
 ::: warning In development
-The transport is built in `modules/git/role` and served by the server on its own listener, `-git-listen`, which is off unless an address is given. Only anonymous clone and fetch of a public repository work: every push is refused until the personal token that carries a push permission exists. Two parts are not wired yet: the module does not yet write a repository's visibility to disk, so no repository is public to the transport until it does, and a push that is accepted is not yet recorded in the ledger (see [known limits](#known-limits)).
+The transport's listener, routes, runner and gate rules are built in `modules/git/role` and the server can serve them on `-git-listen`, which is off unless an address is given. It serves nothing yet: it is deny-all. The kernel door that resolves names, checks visibility and records pushes is the next piece, and until it lands addressing is by repository id only. Nothing writes the visibility projection, so no repository is public: every fetch answers 404 or 401, and every push answers 401. A push that is accepted is not yet recorded in the ledger, and refs are not recorded in the database (see [known limits](#known-limits)).
 :::
 
 **Up:** [Git hosting](index.md#git-servers) · [Server roles and placement](../index.md)  
@@ -219,6 +219,8 @@ The tests run the real `git` binary against a test HTTP server: a push, a clone,
 What is not tested: a `Runner` other than the one the tests use, a Git process killed by a limit while it is writing refs (the notice says *unknown*, which is tested with a process that loses its report, not with a real kill), a real network that is slow, and the wiring, which does not exist yet.
 
 ## Known limits
+
+**Known limit, the door.** The kernel door that resolves a repository's name to its id, checks its visibility and records each push is not written. Until it is, the transport is deny-all and addresses are repository ids.
 
 **Known limit, ledger.** A push that is accepted is not recorded in the ledger in this branch. The notice (`Notifier`) is not wired, because the module has no seam for writing an entry from a request that is not an API call; that is a decision for the owner. No push reaches the notice in this branch, because every push is refused without a credential, so nothing accepted goes unrecorded.
 
