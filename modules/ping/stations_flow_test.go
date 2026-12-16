@@ -36,6 +36,30 @@ func echoEntries(w *world) []entry.Kind {
 	return out
 }
 
+// heldEcho is a Station's read of the echo under its fence: the echo and the first attempt.
+func heldEcho(t *testing.T, w *world, se stationEchoes, st stationsfix.Station, item, echo uuid.UUID, fence int64) {
+	t.Helper()
+	asStation(t, w, st, func(ctx context.Context, u *work.Unit) error {
+		held, err := se.held(ctx, u, item, fence)
+		if err != nil || held.ID != echo.String() || held.Attempt != 1 {
+			t.Errorf("the held echo: %+v, %v", held, err)
+		}
+		return err
+	})
+}
+
+// finishEcho is a Station's finish of the item: the first one is not a replay, a repeat of it is.
+func finishEcho(t *testing.T, w *world, se stationEchoes, st stationsfix.Station, item uuid.UUID, finish StationEchoResult, replayed bool) {
+	t.Helper()
+	asStation(t, w, st, func(ctx context.Context, u *work.Unit) error {
+		done, err := se.finished(ctx, u, item, finish)
+		if err != nil || done.Replayed != replayed {
+			t.Errorf("the finish (replayed %v): %+v, %v", replayed, done, err)
+		}
+		return err
+	})
+}
+
 // The success path, through the identity part's real Station: a member queues an echo for a pool, a Station of the pool claims it, reads
 // it under its fence, and finishes it; the row is done and the module records the queuing and the finish, once. A replayed finish
 // changes nothing.
@@ -54,28 +78,10 @@ func TestAStationRepeatsAnEchoThroughItsRoutesAndTheModuleRecordsIt(t *testing.T
 	if claimed != item {
 		t.Fatalf("the Station claimed %v, want the echo's item %v", claimed, item)
 	}
-	asStation(t, w, st, func(ctx context.Context, u *work.Unit) error {
-		held, err := se.held(ctx, u, item, fence)
-		if err != nil || held.ID != echoID.String() || held.Attempt != 1 {
-			t.Errorf("the held echo: %+v, %v", held, err)
-		}
-		return err
-	})
+	heldEcho(t, w, se, st, item, echoID, fence)
 	finish := StationEchoResult{Fence: fence, Outcome: stations.OutcomeSucceeded, Code: "ok"}
-	asStation(t, w, st, func(ctx context.Context, u *work.Unit) error {
-		done, err := se.finished(ctx, u, item, finish)
-		if err != nil || done.Replayed {
-			t.Errorf("the finish: %+v, %v", done, err)
-		}
-		return err
-	})
-	asStation(t, w, st, func(ctx context.Context, u *work.Unit) error {
-		done, err := se.finished(ctx, u, item, finish)
-		if err != nil || !done.Replayed {
-			t.Errorf("the replayed finish: %+v, %v", done, err)
-		}
-		return err
-	})
+	finishEcho(t, w, se, st, item, finish, false)
+	finishEcho(t, w, se, st, item, finish, true)
 	if got := echoEntries(w); len(got) != 2 || got[0] != KindStationEchoQueued || got[1] != KindStationEchoFinished {
 		t.Errorf("the module's entries: %v, want the queuing then the finish, once each", got)
 	}
