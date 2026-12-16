@@ -115,6 +115,9 @@ func (s *Service) registerStations(r *api.Registry) error {
 	)
 }
 
+// errModuleKind refuses the finish of an item whose kind a module declared, on the kernel's route.
+var errModuleKind = errors.New("access: the item is of a module's kind")
+
 // stationAnswer turns an error of the Stations into the API's; what it does not know is answered as answer does.
 func stationAnswer(err error) error {
 	switch {
@@ -122,6 +125,8 @@ func stationAnswer(err error) error {
 		return api.NewError("already_exists", "A pool of that name exists.")
 	case errors.Is(err, ErrStationRequest), errors.Is(err, stations.ErrOutcome):
 		return api.NewError("unprocessable", "The request cannot be applied.")
+	case errors.Is(err, errModuleKind):
+		return api.NewError("unprocessable", "This kind of work is finished through its owner's route.")
 	case errors.Is(err, stations.ErrFence), errors.Is(err, stations.ErrConflict):
 		// One answer for every cause: an item this Station does not hold under that fence, one it finished with another result,
 		// one of another Organization and one that is not there are not told apart.
@@ -364,6 +369,14 @@ func (s *Service) finishIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 	}
 	if err = queue.Seen(ctx, tx, scope, p.ID); err != nil {
 		return stations.Finished{}, err
+	}
+	// The owner of a module's kind records its finish in its own unit of work (stations.Units.FinishIn); this route does not.
+	if st, gerr := queue.Get(ctx, tx, scope, item); gerr == nil {
+		if _, owned := queue.ModuleOf(st.Kind); owned {
+			return stations.Finished{}, errModuleKind
+		}
+	} else if !errors.Is(gerr, stations.ErrNotFound) {
+		return stations.Finished{}, gerr
 	}
 	return queue.Finish(ctx, tx, scope, p.ID, item, in.Fence, in.Outcome, in.Code)
 }

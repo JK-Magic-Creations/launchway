@@ -467,14 +467,25 @@ func (s *Service) readStation(ctx context.Context, org, station uuid.UUID) (row 
 // under. A revocation or a rotation in another transaction either committed before (and this is refused) or waits for this one; so a
 // claim can never commit a lease after a revocation, and a Station revoked while its request was on its way changes nothing.
 func (*Service) holdStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal) error {
-	row, err := stationdb.New(tx).HoldStation(ctx, stationdb.HoldStationParams{OrgID: scope.Organization().ID(), ID: p.ID})
+	return HoldStation(ctx, tx, scope, p.ID, p.TokenRef.String())
+}
+
+// HoldStation is holdStation for a caller that holds the Station's id and the reference of its key version as text: the check of the
+// queue's Units (stations.Hold), which the server gives a module's unit of work. It refuses a revoked Station, and a reference that is
+// not the one of its current key version, with api.ErrUnauthenticated.
+func HoldStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID, tokenRef string) error {
+	ref, err := uuid.Parse(tokenRef)
+	if err != nil {
+		return api.ErrUnauthenticated
+	}
+	row, err := stationdb.New(tx).HoldStation(ctx, stationdb.HoldStationParams{OrgID: scope.Organization().ID(), ID: station})
 	if tenancy.IsNoRows(err) {
 		return api.ErrUnauthenticated
 	}
 	if err != nil {
 		return err
 	}
-	if row.RevokedAt != nil || stationKeyRef(p.ID, row.KeyVersion) != p.TokenRef {
+	if row.RevokedAt != nil || stationKeyRef(station, row.KeyVersion) != ref {
 		return api.ErrUnauthenticated
 	}
 	return nil
