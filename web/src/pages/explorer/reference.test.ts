@@ -33,7 +33,15 @@ describe("readReference, on the contract the server serves", () => {
         .filter((o) => o.sender === null)
         .map((o) => o.id)
         .sort(),
-    ).toEqual(["claimStationItems", "finishStationItem", "releaseStationItem", "renewStationItem", "rotateStationKey"]);
+    ).toEqual([
+      "claimStationItems",
+      "finishStationItem",
+      "pingFinishStationEcho",
+      "pingGetStationEcho",
+      "releaseStationItem",
+      "renewStationItem",
+      "rotateStationKey",
+    ]);
     const by = (id: string) => ref.operations.find((o) => o.id === id);
     expect(by("getHealth")?.sender).toBe("none");
     expect(by("listOrganizations")?.sender).toBe("operator");
