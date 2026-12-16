@@ -3,7 +3,7 @@ package access
 // Stations are principals of an Organization, as its members are: the program on the customer's side that connects outbound only.
 // A member makes a pool and issues a one-time join code for it; a Station makes its own Ed25519 key pair and exchanges the code, its
 // public key and a proof that it holds the private key for an identity in the pool (Join). Every later request carries an assertion
-// the Station signs with that key for the one operation it calls (kernel/access/internal/stationkey), valid for at most
+// the Station signs with that key for the one operation it calls (kernel/access/stationkey), valid for at most
 // StationLimits.AssertionLife and accepted once by a server; the server keeps only the public key and the join code's sealed
 // verifier, so nothing it stores lets a Station in. A Station is read on every request it signs, so a revoked Station, or a token
 // signed under a key it rotated away from, is refused on every server from the commit on.
@@ -24,7 +24,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/actor"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationkey"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationkey"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"

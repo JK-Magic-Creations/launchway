@@ -18,7 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationkey"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationkey"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
