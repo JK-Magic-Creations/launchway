@@ -96,7 +96,7 @@ The one setting that is not a restriction is that SELinux labelling is turned of
 
 **Images are resolved to digests.** Before a step runs, the Station pulls its image and resolves it to a digest, and runs the image at that digest. The log of the item starts with the digest, `image name@sha256:…`, so the record says what ran. An image that cannot be pulled, because the machine is offline or the image does not exist, fails the item before any container starts.
 
-**Timeouts and memory.** A step that runs past its timeout is killed and reported as timed out. A step that the kernel kills for memory is reported as out of memory. Either way its container is removed, with its anonymous volumes, when the step is cleaned up, whether the step succeeded or not.
+**Timeouts and memory.** A step that runs past its timeout is killed and reported as timed out. A step that the kernel kills for memory is reported as out of memory. Either way the step's container is removed, with its anonymous volumes, before the step ends, whether the step succeeded or not. A step that is stopped early is killed first.
 
 ## Where the key lives
 
