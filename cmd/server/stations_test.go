@@ -132,7 +132,7 @@ func startStations(t *testing.T, n int) (*stationWorld, []*running) {
 		wire := wiring{
 			clock: w.clk,
 			hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
-				roles := holds{asked: &asked, byCaller: map[string][]string{alice: {"stations.manage", "stations.read"}}}
+				roles := holds{asked: &asked, byCaller: map[string][]string{alice: {"stations.manage", "stations.read", "ping.write", "audit.read"}}}
 				return peopleAndStations{ids}, stationsOrRoles{ids: ids, roles: roles}
 			},
 			composed: func(p *parts) {

@@ -452,7 +452,11 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Clock: clk, Logger: log, Projects: places.Units()})
+	sp, err := newStationParts(pool, clk, log, rec, set.ItemKinds())
+	if err != nil {
+		return nil, err
+	}
+	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units})
 	if err != nil {
 		return nil, err
 	}
@@ -463,10 +467,6 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	fwd.set(jobs.QueueOf(queue))
 	late.set(svc)
 	if err = checkStores(ctx, log, svc); err != nil {
-		return nil, err
-	}
-	sp, err := newStationParts(pool, clk, log, rec)
-	if err != nil {
 		return nil, err
 	}
 	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue))
