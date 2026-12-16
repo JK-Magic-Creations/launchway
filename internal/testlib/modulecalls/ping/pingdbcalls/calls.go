@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/ping/pingdb.
 func Calls() call.Table[pingdb.Queries] {
 	return call.Table[pingdb.Queries]{
-		Names: []string{"AddEcho", "AddStationEcho", "CancelStationEcho", "EraseEchoes", "EraseStationEchoes", "FinishStationEcho", "GetEcho"},
+		Names: []string{"AddEcho", "AddStationEcho", "CancelStationEcho", "EraseEchoes", "EraseStationEchoes", "FinishStationEcho", "GetEcho", "GetStationEcho"},
 		Calls: []call.Call[pingdb.Queries]{
 			{Name: "AddEcho", Run: runAddEcho},
 			{Name: "AddStationEcho", Run: runAddStationEcho},
@@ -21,6 +21,7 @@ func Calls() call.Table[pingdb.Queries] {
 			{Name: "EraseStationEchoes", Run: runEraseStationEchoes},
 			{Name: "FinishStationEcho", Run: runFinishStationEcho},
 			{Name: "GetEcho", Run: runGetEcho},
+			{Name: "GetStationEcho", Run: runGetStationEcho},
 		},
 	}
 }
@@ -95,6 +96,17 @@ func runGetEcho(ctx context.Context, qr *pingdb.Queries, v call.Values, tune cal
 	r0, err := qr.GetEcho(ctx, a1)
 	out.Err = err
 	collectpingdbPingEcho(&out.Returned, r0)
+	return out
+}
+
+func runGetStationEcho(ctx context.Context, qr *pingdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepingdbGetStationEchoParams(v)
+	call.Tune(tune, "GetStationEcho", &a1)
+	collectpingdbGetStationEchoParams(&out.Given, a1)
+	r0, err := qr.GetStationEcho(ctx, a1)
+	out.Err = err
+	collectpingdbGetStationEchoRow(&out.Returned, r0)
 	return out
 }
 
@@ -190,4 +202,21 @@ func collectpingdbGetEchoParams(dst *[]string, v pingdb.GetEchoParams) {
 func collectpingdbPingEcho(dst *[]string, v pingdb.PingEcho) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makepingdbGetStationEchoParams(v call.Values) pingdb.GetStationEchoParams {
+	var out pingdb.GetStationEchoParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpingdbGetStationEchoParams(dst *[]string, v pingdb.GetStationEchoParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectpingdbGetStationEchoRow(dst *[]string, v pingdb.GetStationEchoRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.State)
 }

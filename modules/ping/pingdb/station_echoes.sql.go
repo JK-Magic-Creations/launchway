@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addStationEcho = `-- name: AddStationEcho :exec
@@ -96,4 +97,33 @@ func (q *Queries) FinishStationEcho(ctx context.Context, arg FinishStationEchoPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getStationEcho = `-- name: GetStationEcho :one
+SELECT id, state, result_code, finished_at FROM ping.station_echoes WHERE org_id = $1 AND id = $2
+`
+
+type GetStationEchoParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GetStationEchoRow struct {
+	ID         uuid.UUID
+	State      string
+	ResultCode pgtype.Text
+	FinishedAt pgtype.Timestamptz
+}
+
+// A station echo of the Organization: its state, its result code and when it ended.
+func (q *Queries) GetStationEcho(ctx context.Context, arg GetStationEchoParams) (GetStationEchoRow, error) {
+	row := q.db.QueryRow(ctx, getStationEcho, arg.OrgID, arg.ID)
+	var i GetStationEchoRow
+	err := row.Scan(
+		&i.ID,
+		&i.State,
+		&i.ResultCode,
+		&i.FinishedAt,
+	)
+	return i, err
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/modulecalls/ping/pingdbcalls"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -35,6 +36,8 @@ type world struct {
 	rec   *recordtest.MemoryRecorder
 	units worktest.Units
 	echo  echoer
+	// stations makes the Stations of the Organization: a pool and joined Stations, through the identity part.
+	stations *stationsfix.Fixture
 }
 
 func newWorld(t *testing.T) *world {
@@ -50,7 +53,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	return &world{cell: cell, scope: scope, rec: rec, units: worktest.Units{Module: Name, Recorder: rec, Checker: wall.Checker(t, cell)},
-		echo: echoer{settings: started.Set.Settings(Name)}}
+		echo: echoer{settings: started.Set.Settings(Name)}, stations: stationsfix.New(t, cell, keys, scope, map[string]string{KindStationEcho: Name})}
 }
 
 // An echo keeps its length and its time, never its message, and records the change in the same unit: the row and the entry

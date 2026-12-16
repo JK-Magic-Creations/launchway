@@ -4,25 +4,18 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
-// stationEchoesFor makes the module's Station echoes on a queue of the test's recorder, in the module's units of work.
+// stationEchoesFor makes the module's Station echoes on the world's queue, in the module's units of work.
 func stationEchoesFor(t *testing.T, w *world) stationEchoes {
 	t.Helper()
-	q, err := stations.New(stations.Config{Clock: clock.NewFake(time.Now()), Recorder: w.rec, ModuleKinds: map[string]string{KindStationEcho: Name}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return stationEchoes{units: q.Units(func(context.Context, tenancy.Tx, tenancy.Scope, uuid.UUID, string) error { return nil })}
+	return stationEchoes{units: w.stations.Units()}
 }
 
 // inUnit runs fn in a unit of the module for the test's Organization, as a call of a member.
