@@ -9,6 +9,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping/pingdb"
 )
 
@@ -132,12 +133,16 @@ func (s stationEchoes) queue(ctx context.Context, call *api.OrgCall, in StationE
 // get is a Station's read of an item it holds under the fence it names: the echo and the attempt. Anything else is the conflict. It is a
 // write route (PUT), not a read: the Station is held for the read in the unit's transaction, which a read-only unit cannot do.
 func (s stationEchoes) get(ctx context.Context, call *api.OrgCall, in StationEchoFence) (StationEchoHeld, error) {
-	u := call.Unit
 	item, err := itemOf(call.Call, notHeld())
 	if err != nil {
 		return StationEchoHeld{}, err
 	}
-	held, err := s.units.HeldIn(ctx, u, u.Actor().Ref, item, in.Fence)
+	return s.held(ctx, call.Unit, item, in.Fence)
+}
+
+// held is get for the item of the path.
+func (s stationEchoes) held(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) (StationEchoHeld, error) {
+	held, err := s.units.HeldIn(ctx, u, u.Actor().Ref, item, fence)
 	if err != nil {
 		return StationEchoHeld{}, stationEchoError(err)
 	}
@@ -147,11 +152,15 @@ func (s stationEchoes) get(ctx context.Context, call *api.OrgCall, in StationEch
 // finish is a Station's finish of an item it holds: the echo is ended with the state the outcome gives, and the finish is recorded.
 // Its replay changes nothing and answers replayed.
 func (s stationEchoes) finish(ctx context.Context, call *api.OrgCall, in StationEchoResult) (StationEchoFinished, error) {
-	u := call.Unit
 	item, err := itemOf(call.Call, notHeld())
 	if err != nil {
 		return StationEchoFinished{}, err
 	}
+	return s.finished(ctx, call.Unit, item, in)
+}
+
+// finished is finish for the item of the path.
+func (s stationEchoes) finished(ctx context.Context, u *work.Unit, item uuid.UUID, in StationEchoResult) (StationEchoFinished, error) {
 	done, err := s.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
 	if err != nil {
 		return StationEchoFinished{}, stationEchoError(err)
@@ -163,30 +172,39 @@ func (s stationEchoes) finish(ctx context.Context, call *api.OrgCall, in Station
 	if err != nil {
 		return StationEchoFinished{}, stationEchoError(err)
 	}
-	state := "failed"
-	if in.Outcome == stations.OutcomeSucceeded {
-		state = "done"
-	}
-	code := in.Code
-	if _, err = pingdb.New(u.Tx()).FinishStationEcho(ctx, pingdb.FinishStationEchoParams{OrgID: u.Organization(), ID: st.Subject, State: state, ResultCode: code, Now: u.Now()}); err != nil {
-		return StationEchoFinished{}, err
-	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindStationEchoFinished, Target: entry.Ref{Kind: TargetStationEcho, ID: st.Subject}, Facts: map[string]any{
-		"item": item, "result": in.Outcome, "result_code": in.Code,
-	}}); err != nil {
+	if err = finalize(ctx, u, item, st.Subject, in); err != nil {
 		return StationEchoFinished{}, err
 	}
 	return StationEchoFinished{Replayed: false}, nil
 }
 
+// finalize ends the echo (its row) with the state the outcome gives and the result code, and records the module's entry of the
+// finish, in the unit. The queue has already made the finish once (FinishIn).
+func finalize(ctx context.Context, u *work.Unit, item, echo uuid.UUID, in StationEchoResult) error {
+	state := "failed"
+	if in.Outcome == stations.OutcomeSucceeded {
+		state = "done"
+	}
+	if _, err := pingdb.New(u.Tx()).FinishStationEcho(ctx, pingdb.FinishStationEchoParams{OrgID: u.Organization(), ID: echo, State: state, ResultCode: in.Code, Now: u.Now()}); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindStationEchoFinished, Target: entry.Ref{Kind: TargetStationEcho, ID: echo}, Facts: map[string]any{
+		"item": item, "result": in.Outcome, "result_code": in.Code,
+	}})
+}
+
 // cancel cancels a queued or leased echo, if it is not final: the holder is refused from then on, and the echo is recorded as canceled.
 // An echo already final is answered canceled false and changes nothing.
 func (s stationEchoes) cancel(ctx context.Context, call *api.OrgCall, _ api.None) (StationEchoCanceled, error) {
-	u := call.Unit
 	item, err := itemOf(call.Call, noItem())
 	if err != nil {
 		return StationEchoCanceled{}, err
 	}
+	return s.canceled(ctx, call.Unit, item)
+}
+
+// canceled is cancel for the item of the path.
+func (s stationEchoes) canceled(ctx context.Context, u *work.Unit, item uuid.UUID) (StationEchoCanceled, error) {
 	st, err := s.units.StateIn(ctx, u, item)
 	if err != nil {
 		return StationEchoCanceled{}, stationEchoError(err)
