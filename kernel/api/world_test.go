@@ -585,7 +585,10 @@ func (relay) Contract() contract.Fragment {
 	if err != nil {
 		return contract.Fragment{Name: "relay"}
 	}
-	return contract.Fragment{Name: "relay", Data: data}
+	// The Stations' routes of the file name stations.work, which the identity part declares; the server lints a route against the
+	// catalogue it serves, so the relay's copy of the file declares it too (the test has no identity part).
+	stations := "x-launchway-permissions:\n  stations.work:\n    description: \"Lets a Station claim, renew, finish and hand back its items.\"\n    held: station\n"
+	return contract.Fragment{Name: "relay", Data: []byte(strings.Replace(string(data), "x-launchway-permissions:\n", stations, 1))}
 }
 
 type pong struct {
@@ -629,8 +632,19 @@ func (relay) Register(r *api.Registry) error {
 	}); err != nil {
 		return err
 	}
-	return api.HandleOrgStream(r, "watch", func(ctx context.Context, _ *api.StreamCall, _ *api.Stream) error {
+	if err := api.HandleOrgStream(r, "watch", func(ctx context.Context, _ *api.StreamCall, _ *api.Stream) error {
 		<-ctx.Done()
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	// The Stations' operations of the file are bound too: the server needs a handler for each operation it serves.
+	for _, op := range []string{"pingQueueStationEcho", "pingGetStationEcho", "pingFinishStationEcho", "pingCancelStationEcho"} {
+		if err := api.HandleOrg(r, op, func(context.Context, *api.OrgCall, map[string]any) (map[string]any, error) {
+			return map[string]any{}, nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
