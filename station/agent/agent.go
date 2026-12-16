@@ -46,7 +46,7 @@ type Handler interface {
 
 // Server is the part of the client the loop uses. The client implements it; a test gives a fake.
 type Server interface {
-	Claim(ctx context.Context, limit, wait int) ([]client.Item, error)
+	Claim(ctx context.Context, limit, seconds int) ([]client.Item, error)
 	Renew(ctx context.Context, item uuid.UUID, fence int64) (time.Time, error)
 	Finish(ctx context.Context, item uuid.UUID, fence int64, outcome, code string) (bool, error)
 	Release(ctx context.Context, item uuid.UUID, fence int64) error
@@ -177,7 +177,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	if err := r.claims(); err != nil {
 		r.fail(err)
 	}
-	r.drain()
+	r.drain(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.err
@@ -194,61 +194,69 @@ func (r *run) fail(err error) {
 	r.hardCancel()
 }
 
-// failure is the error the loop ended with, if any.
-func (r *run) failure() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.err
-}
-
-// claims claims work until ctx ends, and returns the error that ends it when the server refused the Station. A failure to reach the
-// server is waited out with back-off, which grows and starts again after a claim that answers.
+// claims claims work until the loop stops, and returns the error that ends it when the server refused the Station. A failure to reach
+// the server is waited out with back-off, which grows and starts again after a claim that answers.
 func (r *run) claims() error {
 	ctx := r.stopCtx
 	attempt := 0
-	for {
-		if ctx.Err() != nil {
-			return nil
-		}
+	for ctx.Err() == nil {
 		free := cap(r.sem) - len(r.sem)
 		if free == 0 {
 			select {
 			case <-r.freed:
 			case <-ctx.Done():
-				return nil
 			}
 			continue
 		}
 		claimed, err := r.a.cfg.Server.Claim(ctx, free, claimWait)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			if errors.Is(err, client.ErrRefused) {
-				return err
-			}
 			attempt++
-			r.a.cfg.Log.Warn("the server did not answer the claim; trying again", "error", err, "attempt", attempt)
-			if werr := r.a.cfg.Wait(r.hard, "the server to answer", r.backoff(attempt)); werr != nil {
-				return nil
+			if done, ferr := r.afterFailedClaim(err, attempt); done {
+				return ferr
 			}
 			continue
 		}
 		attempt = 0
-		claimedAt := r.a.cfg.Clock.Now()
-		for _, it := range claimed {
-			if ctx.Err() != nil {
-				// Stopping: an item claimed as the Station stops is handed back, not started.
-				r.handBack(it)
-				continue
-			}
-			r.start(it, claimedAt)
+		r.begin(claimed, r.a.cfg.Clock.Now())
+		if r.stopCtx.Err() == nil && len(claimed) > 0 && r.unknownKinds(claimed) && !r.pause("a kind of work this Station does not run", unknownPause) {
+			return nil
 		}
-		if ctx.Err() == nil && len(claimed) > 0 && r.unknownKinds(claimed) {
-			if werr := r.a.cfg.Wait(r.hard, "a kind of work this Station does not run", unknownPause); werr != nil {
-				return nil
-			}
+	}
+	return nil
+}
+
+// afterFailedClaim handles a claim that did not answer. It reports whether the loop ends, and with what error: a refusal ends it with
+// the refusal, a stop ends it with none, and a failure to reach the server waits and lets the loop claim again.
+func (r *run) afterFailedClaim(err error, attempt int) (bool, error) {
+	if errors.Is(err, client.ErrRefused) {
+		return true, err
+	}
+	if ended(r.stopCtx) {
+		return true, nil
+	}
+	r.a.cfg.Log.Warn("the server did not answer the claim; trying again", "error", err, "attempt", attempt)
+	return !r.pause("the server to answer", r.backoff(attempt)), nil
+}
+
+// ended says whether a context has ended, without comparing its error.
+func ended(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+// begin takes the items a claim gave: each is handed back when the loop is stopping, and otherwise started in its own task.
+func (r *run) begin(claimed []client.Item, claimedAt time.Time) {
+	for _, it := range claimed {
+		if r.stopCtx.Err() != nil {
+			// Stopping: an item claimed as the Station stops is handed back, not started.
+			r.handBack(it)
+			continue
 		}
+		r.start(it, claimedAt)
 	}
 }
 
@@ -261,6 +269,11 @@ func (r *run) unknownKinds(items []client.Item) bool {
 		}
 	}
 	return false
+}
+
+// pause waits for d, for a reason, unless the handlers are cancelled first. It reports whether the wait ran its full length.
+func (r *run) pause(reason string, d time.Duration) bool {
+	return r.a.cfg.Wait(r.hard, reason, d) == nil
 }
 
 // backoff is the delay before attempt number n of a failed call.
@@ -279,7 +292,7 @@ func (r *run) start(it client.Item, claimedAt time.Time) {
 	name := fmt.Sprintf("item %s", it.Item)
 	task := spawn.Go(r.hard, name, func(c context.Context) error {
 		defer r.done(it.Item)
-		r.item(c, it, claimedAt)
+		r.item(c, r.root, it, claimedAt)
 		return nil
 	})
 	r.mu.Lock()
@@ -301,7 +314,7 @@ func (r *run) done(item uuid.UUID) {
 
 // item runs one item: its handler, the renewal of its lease while the handler runs, and its end. It is a task of the agent, so a
 // refusal it meets ends the loop through fail.
-func (r *run) item(ctx context.Context, it client.Item, claimedAt time.Time) {
+func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Time) {
 	log := r.a.cfg.Log.With("item", it.Item.String(), "kind", it.Kind, "fence", it.Fence)
 	h, ok := r.a.handlers[it.Kind]
 	if !ok {
@@ -338,9 +351,11 @@ func (r *run) item(ctx context.Context, it client.Item, claimedAt time.Time) {
 		res, err = h.Handle(c, w)
 		return err
 	})
-	herr := handler.Wait(r.root)
+	herr := handler.Wait(root)
 	cancel()
-	_ = renewer.Wait(r.root)
+	if werr := renewer.Wait(root); werr != nil && !errors.Is(werr, context.Canceled) {
+		log.Warn("the renewals ended with an error", "error", werr)
+	}
 	select {
 	case <-dropped:
 		return
@@ -409,7 +424,7 @@ func (r *run) retry(what string, call func(context.Context) error) error {
 			return err
 		}
 		r.a.cfg.Log.Warn("the server did not answer; trying again", "error", err, "for", what, "attempt", attempt)
-		if werr := r.a.cfg.Wait(r.hard, what, r.backoff(attempt)); werr != nil {
+		if !r.pause(what, r.backoff(attempt)) {
 			return err
 		}
 	}
@@ -417,14 +432,14 @@ func (r *run) retry(what string, call func(context.Context) error) error {
 
 // drain waits for the running items, first for the grace period, then cancels the handlers and waits for them to end, for a bounded
 // time, since a handler that ignores its context is not waited for for ever.
-func (r *run) drain() {
+func (r *run) drain(root context.Context) {
 	r.mu.Lock()
 	tasks := make([]*spawn.Task, 0, len(r.tasks))
 	for _, t := range r.tasks {
 		tasks = append(tasks, t)
 	}
 	r.mu.Unlock()
-	graceCtx, cancelGrace := context.WithTimeout(r.root, r.a.cfg.Grace)
+	graceCtx, cancelGrace := context.WithTimeout(root, r.a.cfg.Grace)
 	defer cancelGrace()
 	for _, t := range tasks {
 		if err := t.Wait(graceCtx); err != nil {
@@ -433,7 +448,7 @@ func (r *run) drain() {
 			break
 		}
 	}
-	hardCtx, cancelHard := context.WithTimeout(r.root, hardStopWait)
+	hardCtx, cancelHard := context.WithTimeout(root, hardStopWait)
 	defer cancelHard()
 	for _, t := range tasks {
 		if err := t.Wait(hardCtx); err != nil {

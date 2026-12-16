@@ -204,7 +204,9 @@ func TestTheLeaseIsRenewedAtAThirdOfItsLength(t *testing.T) {
 	close(release)
 	until(t, "the finish", func() bool { _, f, _ := srv.counts(); return f == 1 })
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAHandlerIsCancelledWhenItsLeaseIsLost(t *testing.T) {
@@ -233,7 +235,9 @@ func TestAHandlerIsCancelledWhenItsLeaseIsLost(t *testing.T) {
 		}
 	})
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	if _, f, rel := srv.counts(); f != 0 || rel != 0 {
 		t.Fatalf("a lost item was finished %d times and handed back %d times; both must be zero", f, rel)
 	}
@@ -254,7 +258,9 @@ func TestAFinishIsTriedAgainWithTheSameResultOnANetworkError(t *testing.T) {
 	done := runAgent(ctx, a)
 	until(t, "the third finish", func() bool { _, f, _ := srv.counts(); return f == 3 })
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
 	for _, f := range srv.finishes {
@@ -275,7 +281,9 @@ func TestAnItemOfAKindWithNoHandlerIsHandedBack(t *testing.T) {
 	done := runAgent(ctx, a)
 	until(t, "the release", func() bool { _, _, r := srv.counts(); return r == 1 })
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	if _, f, _ := srv.counts(); f != 0 {
 		t.Fatalf("an item with no handler was finished %d times", f)
 	}
@@ -325,7 +333,9 @@ func TestBackOffGrowsWhileTheServerIsUnreachableAndStartsAgainAfterAnAnswer(t *t
 	done := runAgent(ctx, a)
 	until(t, "five waits", func() bool { return len(w.list()) == 5 })
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, time.Second}
 	got := w.list()
 	for i := range want {
@@ -358,7 +368,9 @@ func TestAHandlerErrorFinishesTheItemFailedWithHandlerError(t *testing.T) {
 	done := runAgent(ctx, a)
 	until(t, "the finish", func() bool { _, f, _ := srv.counts(); return f == 1 })
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
 	if want := (finishCall{item: it.Item, fence: 7, outcome: "failed", code: "handler_error"}); srv.finishes[0] != want {
@@ -381,7 +393,9 @@ func TestAHandlerThatReportedItsResultIsNotFinishedAgain(t *testing.T) {
 	done := runAgent(ctx, a)
 	<-ran
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	if _, f, rel := srv.counts(); f != 0 || rel != 0 {
 		t.Fatalf("a reported item was finished %d times and handed back %d times", f, rel)
 	}
