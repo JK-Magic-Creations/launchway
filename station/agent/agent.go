@@ -54,8 +54,17 @@ type Server interface {
 	Release(ctx context.Context, item uuid.UUID, fence int64) error
 }
 
-// Config is what the loop runs with. Only Server, Clock and Slots are needed; the rest default as their comments say.
+// Stopper is a handler that holds work running outside the agent's own calls, such as a container. When the grace period of a shutdown
+// is over, the agent calls StopAll on each registered handler that is one, under its shutdown context, before it cancels the handlers.
+type Stopper interface {
+	StopAll(ctx context.Context) error
+}
+
+// Config is what the loop runs with. Only Root, Server, Clock and Slots are needed; the rest default as their comments say.
 type Config struct {
+	// Root is the context the agent was constructed with: the program's own, which ends only when the program ends. A shutdown derives
+	// its context from it, so the work of a stopping Station can still be ended after the item's contexts have ended.
+	Root   context.Context
 	Server Server
 	// Client is handed to each handler in its Work; nil for a loop that does not need one.
 	Client *client.Client
@@ -100,6 +109,8 @@ type Agent struct {
 // New returns an agent for the configuration, with defaults for what the configuration leaves out.
 func New(cfg Config) (*Agent, error) {
 	switch {
+	case cfg.Root == nil:
+		return nil, errors.New("agent: a root context is needed")
 	case cfg.Server == nil:
 		return nil, errors.New("agent: a server is needed")
 	case cfg.Clock == nil:
@@ -435,6 +446,22 @@ func (r *run) retry(what string, call func(context.Context) error) error {
 	}
 }
 
+// shutdown ends the work the handlers hold outside the agent's calls, once the grace period is over. Each handler that is a Stopper is
+// stopped under a context derived from the agent's root, so the stop does not depend on the cancelled contexts of the items.
+func (a *Agent) shutdown() {
+	ctx, cancel := context.WithTimeout(a.cfg.Root, hardStopWait)
+	defer cancel()
+	for kind, h := range a.handlers {
+		st, ok := h.(Stopper)
+		if !ok {
+			continue
+		}
+		if err := st.StopAll(ctx); err != nil {
+			a.cfg.Log.Warn("the work of a kind could not be stopped", "kind", kind, "error", err)
+		}
+	}
+}
+
 // drain waits for the running items, first for the grace period, then cancels the handlers and waits for them to end, for a bounded
 // time, since a handler that ignores its context is not waited for for ever.
 func (r *run) drain(root context.Context) {
@@ -448,8 +475,9 @@ func (r *run) drain(root context.Context) {
 	defer cancelGrace()
 	for _, t := range tasks {
 		if err := t.Wait(graceCtx); err != nil {
+			r.a.shutdown()
 			r.hardCancel()
-			r.a.cfg.Log.Warn("the handlers did not end within the grace period; cancelling them")
+			r.a.cfg.Log.Warn("the handlers did not end within the grace period; stopping their work and cancelling them")
 			break
 		}
 	}

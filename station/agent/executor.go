@@ -33,4 +33,5 @@ type Executor interface {
 	Run(ctx context.Context, stdout io.Writer, stderr io.Writer, s Step) (Outcome, error)
 	Cancel(reason string)
 	Cleanup(ctx context.Context, s Step) error
+	ForceCleanup(ctx context.Context, s Step) error
 }

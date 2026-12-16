@@ -134,6 +134,9 @@ func item(clk clock.Clock, kind string) client.Item {
 func newAgent(t *testing.T, srv *fakeServer, clk clock.Clock, cfg Config) *Agent {
 	t.Helper()
 	cfg.Server, cfg.Clock = srv, clk
+	if cfg.Root == nil {
+		cfg.Root = t.Context()
+	}
 	if cfg.Slots == 0 {
 		cfg.Slots = 1
 	}

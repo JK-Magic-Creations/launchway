@@ -9,9 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
 
@@ -28,6 +30,8 @@ type fakeExecutor struct {
 	started  chan struct{}
 	steps    []Step
 	cleanups []Step
+	// forced records whether the context of each ForceCleanup had ended when the call was made.
+	forced []bool
 }
 
 func newFakeExecutor() *fakeExecutor {
@@ -70,6 +74,15 @@ func (f *fakeExecutor) Cancel(string) {
 	}
 }
 
+// ForceCleanup records the call and ends a running step, as a kill of its container does.
+func (f *fakeExecutor) ForceCleanup(ctx context.Context, _ Step) error {
+	f.mu.Lock()
+	f.forced = append(f.forced, ctx.Err() != nil)
+	f.mu.Unlock()
+	f.Cancel("force")
+	return nil
+}
+
 func (f *fakeExecutor) Cleanup(_ context.Context, s Step) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -78,21 +91,17 @@ func (f *fakeExecutor) Cleanup(_ context.Context, s Step) error {
 }
 
 // stepHandler makes a handler over the fake executor, with a workspace and a log directory of the test's own.
-func stepHandler(t *testing.T, ex Executor) StepHandler {
+func stepHandler(t *testing.T, ex Executor) *StepHandler {
 	t.Helper()
 	dir := t.TempDir()
 	logs := filepath.Join(dir, "logs")
 	if err := os.MkdirAll(logs, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return StepHandler{
-		Exec: ex,
-		Plan: func(Work) (Step, error) {
-			return Step{Image: "docker.io/library/alpine:3.20", Commands: []string{"echo hi"}, Env: []string{"A=1"}}, nil
-		},
-		Workspaces: filepath.Join(dir, "work"),
-		LogDir:     logs,
+	plan := func(Work) (Step, error) {
+		return Step{Image: "docker.io/library/alpine:3.20", Commands: []string{"echo hi"}, Env: []string{"A=1"}}, nil
 	}
+	return NewStepHandler(ex, plan, filepath.Join(dir, "work"), logs)
 }
 
 // TestAStepRunsTheImageAtItsDigestAndReportsIt checks that the step runs the image at the digest Pull resolved, in a workspace of its
@@ -234,5 +243,55 @@ func TestAHandlerRunsNoStepWithoutAPlan(t *testing.T) {
 	defer ex.mu.Unlock()
 	if len(ex.steps) != 0 {
 		t.Fatal("a step ran with no plan")
+	}
+}
+
+// TestStopAllEndsARunningStepUnderTheContextGiven checks that StopAll calls the executor's ForceCleanup for each running step, under the
+// context it is given, and that the step ends with it.
+func TestStopAllEndsARunningStepUnderTheContextGiven(t *testing.T) {
+	ex := newFakeExecutor()
+	ex.block = true
+	h := stepHandler(t, ex)
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.Handle(t.Context(), work())
+		done <- err
+	}()
+	<-ex.started
+	if err := h.StopAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the stopped step's handler gave %v", err)
+	}
+	ex.mu.Lock()
+	defer ex.mu.Unlock()
+	if len(ex.forced) != 1 || ex.forced[0] {
+		t.Fatalf("ForceCleanup calls = %v, want one call made under a live context", ex.forced)
+	}
+}
+
+// TestShutdownForceCleansARunningStepAfterTheGrace checks the agent's shutdown: a step still running when the grace period is over has
+// its container ended by ForceCleanup, under a live context, before its handler is cancelled.
+func TestShutdownForceCleansARunningStepAfterTheGrace(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	it := item(clk, "test.step")
+	srv := &fakeServer{script: [][]client.Item{{it}}}
+	a := newAgent(t, srv, clk, Config{Grace: 20 * time.Millisecond})
+	ex := newFakeExecutor()
+	ex.block = true
+	a.Register("test.step", stepHandler(t, ex))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	<-ex.started
+	a.Stop()
+	if err := <-done; err != nil {
+		t.Fatalf("a shutdown returned %v", err)
+	}
+	ex.mu.Lock()
+	defer ex.mu.Unlock()
+	if len(ex.forced) != 1 || ex.forced[0] {
+		t.Fatalf("ForceCleanup calls = %v, want one call made under a live context", ex.forced)
 	}
 }

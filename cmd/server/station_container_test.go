@@ -56,17 +56,14 @@ func TestAStationRunsAContainerStepAndFinishesItWithItsExitOnTheRealServer(t *te
 	if err := os.Mkdir(logs, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	handler := agent.StepHandler{
-		Exec: ex,
-		Plan: func(agent.Work) (agent.Step, error) {
+	handler := agent.NewStepHandler(ex,
+		func(agent.Work) (agent.Step, error) {
 			return agent.Step{Image: "docker.io/library/alpine:latest", Commands: []string{"echo hi"}}, nil
 		},
-		Workspaces: filepath.Join(dir, "work"),
-		LogDir:     logs,
-	}
+		filepath.Join(dir, "work"), logs)
 
 	pacer := wait.NewFakePacer()
-	a, err := agent.New(agent.Config{Server: &programServer{Client: st.cl}, Client: st.cl, Clock: w.clk, Slots: 1, Grace: time.Second, Pacer: pacer})
+	a, err := agent.New(agent.Config{Root: t.Context(), Server: &programServer{Client: st.cl}, Client: st.cl, Clock: w.clk, Slots: 1, Grace: time.Second, Pacer: pacer})
 	if err != nil {
 		t.Fatal(err)
 	}

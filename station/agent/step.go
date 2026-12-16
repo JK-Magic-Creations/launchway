@@ -4,24 +4,61 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+
+	"github.com/google/uuid"
 )
 
 // StepHandler runs an item as one container step. It resolves the step's image to a digest and runs the image at that digest, so the
 // Station reports what it ran; it writes the step's output to a log file named after the item; it makes the step's workspace, a
 // directory of its own under Workspaces; and it cleans up after the run whether or not the run succeeded. Plan says what the item
-// runs. The exit status is the result: 0 is succeeded, anything else failed, with a code naming the exit, a timeout or memory.
+// runs. The exit status is the result: 0 is succeeded, anything else failed, with a code naming the exit, a timeout or memory. It is a
+// Stopper: a shutdown ends the containers of the steps it is running.
 type StepHandler struct {
 	Exec       Executor
 	Plan       func(w Work) (Step, error)
 	Workspaces string
 	LogDir     string
+
+	mu      sync.Mutex
+	running map[uuid.UUID]Step
+}
+
+// NewStepHandler returns a step handler over the executor, with the plan and the directories given.
+func NewStepHandler(exec Executor, plan func(w Work) (Step, error), workspaces, logDir string) *StepHandler {
+	return &StepHandler{Exec: exec, Plan: plan, Workspaces: workspaces, LogDir: logDir, running: map[uuid.UUID]Step{}}
+}
+
+// StopAll ends the containers of the steps that are running, under ctx, by the executor's ForceCleanup. It is the shutdown's call.
+func (h *StepHandler) StopAll(ctx context.Context) error {
+	h.mu.Lock()
+	steps := slices.Collect(maps.Values(h.running))
+	h.mu.Unlock()
+	var errs []error
+	for _, s := range steps {
+		errs = append(errs, h.Exec.ForceCleanup(ctx, s))
+	}
+	return errors.Join(errs...)
+}
+
+// setRunning records a step as running, or forgets it when s is nil.
+func (h *StepHandler) setRunning(item uuid.UUID, s *Step) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s == nil {
+		delete(h.running, item)
+		return
+	}
+	h.running[item] = *s
 }
 
 // Handle runs the item's step. A failure to start the step is an error of the handler; a step that ran and exited is a result.
-func (h StepHandler) Handle(ctx context.Context, w Work) (res Result, err error) {
+func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error) {
 	s, err := h.Plan(w)
 	if err != nil {
 		return Result{}, err
@@ -32,6 +69,8 @@ func (h StepHandler) Handle(ctx context.Context, w Work) (res Result, err error)
 	}
 	s.Image = imageAt(s.Image, digest)
 	s.Workspace = filepath.Join(h.Workspaces, w.Item.String())
+	h.setRunning(w.Item, &s)
+	defer h.setRunning(w.Item, nil)
 	if err = os.MkdirAll(s.Workspace, 0o700); err != nil {
 		return Result{}, fmt.Errorf("agent: making the workspace: %w", err)
 	}

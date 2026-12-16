@@ -249,26 +249,68 @@ func (e *Executor) Cancel(reason string) {
 // what is left is a container Run could not remove because its context had ended; Cleanup removes it under the caller's context, if that
 // is still live.
 func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
+	ids, err := e.containersOf(ctx, s)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, id := range ids {
+		if err := e.remove(ctx, id); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ForceCleanup ends the step's containers and removes them, under ctx: each container of the step's workspace is killed and removed
+// with its volumes. A container already ended, or already removed by its Run, is not an error.
+//
+// The invariant: a container is ended by its Run, or by ForceCleanup under the agent's shutdown context; one of the two always happens,
+// whatever ended the step.
+func (e *Executor) ForceCleanup(ctx context.Context, s agent.Step) error {
+	ids, err := e.containersOf(ctx, s)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, id := range ids {
+		if err := e.kill(ctx, id); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := e.remove(ctx, id); err != nil && !isStatus(err, http.StatusNotFound) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// containersOf lists the containers, stopped or not, that were made for the step's workspace.
+func (e *Executor) containersOf(ctx context.Context, s agent.Step) ([]string, error) {
 	if s.Workspace == "" {
-		return fmt.Errorf("%w: a workspace is needed to clean up", ErrStep)
+		return nil, fmt.Errorf("%w: a workspace is needed to find the step's containers", ErrStep)
 	}
 	filters, err := json.Marshal(map[string][]string{"label": {labelWorkspace + "=" + s.Workspace}})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var list []struct {
 		ID string `json:"Id"`
 	}
 	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list); err != nil {
-		return err
+		return nil, err
 	}
-	var errs []error
+	ids := make([]string, 0, len(list))
 	for _, c := range list {
-		if err := e.remove(ctx, c.ID); err != nil {
-			errs = append(errs, err)
-		}
+		ids = append(ids, c.ID)
 	}
-	return errors.Join(errs...)
+	return ids, nil
+}
+
+// isStatus says whether err is the runtime's refusal with the status code given.
+func isStatus(err error, code int) bool {
+	var refused *refusal
+	return errors.As(err, &refused) && refused.code == code
 }
 
 // splitImage cuts a reference into its name and its tag or digest. A reference with neither is the tag latest.
@@ -427,8 +469,7 @@ func (e *Executor) kill(parent context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(parent, stopWait)
 	defer cancel()
 	err := e.call(ctx, http.MethodPost, "/containers/"+id+"/kill", url.Values{"signal": {"SIGKILL"}}, nil, nil)
-	var refused *refusal
-	if errors.As(err, &refused) && refused.code == http.StatusConflict {
+	if isStatus(err, http.StatusConflict) {
 		// The runtime answers a conflict for a container that has already ended: there is nothing left to kill.
 		return nil
 	}

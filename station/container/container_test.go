@@ -706,3 +706,37 @@ func TestAStepWhoseContextEndedBeforeItRansIsRefused(t *testing.T) {
 		t.Fatal("a step with a context that had ended ran")
 	}
 }
+
+// TestForceCleanupEndsARunningStepAndItsRunReturns checks that ForceCleanup ends a container that is running, killing it and removing it,
+// and that the run of that step returns once the container is gone.
+func TestForceCleanupEndsARunningStepAndItsRunReturns(t *testing.T) {
+	f := newFakeEngine(t)
+	f.hang = true
+	e := executor(t, f)
+	s := step(t, 0)
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s)
+		done <- err
+	}()
+	waitForStart(t, f)
+	if err := e.ForceCleanup(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-t.Context().Done():
+		t.Fatal("the run did not return after ForceCleanup")
+	}
+	f.locked(func() {
+		if !f.containers["c1"].deleted {
+			t.Fatal("ForceCleanup left the container")
+		}
+		if f.kills < 1 {
+			t.Fatal("ForceCleanup did not kill the container")
+		}
+	})
+}

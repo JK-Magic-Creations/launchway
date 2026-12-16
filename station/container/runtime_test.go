@@ -9,19 +9,26 @@ package container_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
 
@@ -193,4 +200,80 @@ func containersOf(t *testing.T, ws string) int {
 		t.Fatal(err)
 	}
 	return len(list)
+}
+
+// oneItem is a server for the runtime tests of a shutdown: it hands the agent one item and then no more, and it takes the agent's
+// answers as they come.
+type oneItem struct {
+	item  client.Item
+	given bool
+}
+
+func (o *oneItem) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
+	if !o.given {
+		o.given = true
+		return []client.Item{o.item}, nil
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (o *oneItem) Renew(context.Context, uuid.UUID, int64) (time.Time, error) {
+	return time.Time{}, nil
+}
+
+func (o *oneItem) Finish(context.Context, uuid.UUID, int64, string, string) (bool, error) {
+	return false, nil
+}
+
+func (o *oneItem) Release(context.Context, uuid.UUID, int64) error {
+	return nil
+}
+
+// TestRealStopEndsTheContainerOfARunningStep runs an agent with a step that is running, stops the agent, and checks that the container
+// is gone once the agent has returned: the shutdown ended it under its own context.
+func TestRealStopEndsTheContainerOfARunningStep(t *testing.T) {
+	e := realExecutor(t, 64<<20, time.Minute)
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "logs")
+	if err := os.Mkdir(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	workspaces := filepath.Join(dir, "work")
+	item := client.Item{Item: uuid.New(), Kind: "test.step", Subject: uuid.New(), Fence: 1, Attempt: 1, LeaseExpiresAt: clock.Real().Now().Add(time.Hour)}
+	plan := func(agent.Work) (agent.Step, error) {
+		return agent.Step{Image: alpine, Commands: []string{"touch /workspace/started", "sleep 60"}}, nil
+	}
+	h := agent.NewStepHandler(e, plan, workspaces, logs)
+	a, err := agent.New(agent.Config{Root: t.Context(), Server: &oneItem{item: item}, Clock: clock.Real(), Slots: 1, Grace: 50 * time.Millisecond, Pacer: wait.Real()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Register("test.step", h)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx) }()
+	started := filepath.Join(workspaces, item.Item.String(), "started")
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if t.Context().Err() != nil {
+			t.Fatal("the step did not start")
+		}
+		runtime.Gosched()
+	}
+	a.Stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("the shutdown returned %v", err)
+		}
+	case <-t.Context().Done():
+		t.Fatal("the agent did not return after its stop")
+	}
+	if n := containersOf(t, filepath.Join(workspaces, item.Item.String())); n != 0 {
+		t.Fatalf("%d containers of the stopped step are left", n)
+	}
 }
