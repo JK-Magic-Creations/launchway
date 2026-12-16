@@ -167,8 +167,10 @@ func hiddenIn(s *source, n ast.Node, holds func(ast.Expr) bool, what string) []h
 			}
 		}
 	case *ast.SendStmt:
-		if ch, ok := types.Unalias(s.info.TypeOf(n.Chan)).Underlying().(*types.Chan); ok {
-			into(n.Value, ch.Elem())
+		if t := s.info.TypeOf(n.Chan); t != nil {
+			if ch, ok := types.Unalias(t).Underlying().(*types.Chan); ok {
+				into(n.Value, ch.Elem())
+			}
 		}
 	}
 	return out
@@ -183,7 +185,12 @@ func isEmptyInterface(t types.Type) bool {
 // elementType is the type an element of a composite literal is put in: the field a key names, or the element type of a slice,
 // array or map.
 func elementType(s *source, lit *ast.CompositeLit, key ast.Expr) types.Type {
-	switch u := types.Unalias(s.info.TypeOf(lit)).Underlying().(type) {
+	t := s.info.TypeOf(lit)
+	if t == nil {
+		// A literal the checker gave no type (in a file its build tags leave out of the type check) is opaque, as in `into`.
+		return nil
+	}
+	switch u := types.Unalias(t).Underlying().(type) {
 	case *types.Struct:
 		if id, ok := key.(*ast.Ident); ok {
 			for i := range u.NumFields() {
