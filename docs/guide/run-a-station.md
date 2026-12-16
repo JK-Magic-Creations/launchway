@@ -11,7 +11,7 @@ question: "How do I join a Station program to a pool on my server, run it on my 
 A **Station** is the program you run on your own machines to take work from the server. You join it once to a pool with a join code, and then it asks the server for work, renews its lease while the work runs and reports the result. The program keeps its own key on your machine; the server keeps only the public half.
 
 ::: warning Limits of this version
-This version joins, claims, renews and finishes work, and it rotates its key. It runs no work itself yet: it has no executor, so every item it claims is handed back to the server. Follow the [roadmap](../roadmap.md) for when work runs.
+This version joins, claims, renews and finishes work, rotates its key, and has a container executor that runs a step's image. No pipeline item kind is registered with the program yet, and `station run` takes none of the executor's settings, so every item it claims is still handed back to the server. Follow the [roadmap](../roadmap.md) for when work runs.
 :::
 
 ## Before you start
@@ -67,6 +67,35 @@ station rotate-key --state-dir ~/launchway-station
 ```
 
 The program makes a new key, the server accepts it in place of the old one, and the program keeps the new key. The old key is refused from that moment on, on every server. If the server accepts the rotation but the new key cannot be written to your state directory, the program says so and the Station must join again with a new join code.
+
+## Running steps in containers
+
+A step runs a container image on the machine the Station runs on. The executor talks to the container runtime's API over a unix socket. Podman and Docker both answer that API, so the same client works with either: Podman's rootless socket, started with `podman system service`, or Docker's socket, `/var/run/docker.sock`.
+
+**Status**: built, as the container executor (`station/container`). Planned: the `station run` flags below. Until they exist, the settings are given to the executor in code.
+
+| Setting | Meaning |
+|---|---|
+| Runtime | `docker` or `podman`. |
+| Socket | The absolute path of the runtime's API socket. |
+| Memory | The memory limit of each step's container, at least 4 MiB. |
+| CPUs | The CPU limit of each step's container, more than zero. |
+| Longest step | The most a step may run, whatever its own timeout says, at most five minutes. A step's exit is waited for in one request to the runtime, and that request is limited to five minutes. |
+
+**What a step's container may not do.** The sandbox gives each step:
+
+- no privileges, no added capabilities (all are dropped) and no new privileges;
+- a read-only root filesystem, with a private `/tmp` of 768 MiB in memory;
+- the workspace the Station made for the step as the only mount from the Station's disk, read-write, at `/workspace`; no other host path is visible;
+- the runtime's default bridge network, never the host's network;
+- the image's own environment and the step's environment, and no environment of the Station's;
+- the memory and CPU limits above, and at most 2048 processes.
+
+The one setting that is not a restriction is that SELinux labelling is turned off for the container, so the workspace can be read on a system that labels home directories. The old executor made the same choice.
+
+**Images are resolved to digests.** Before a step runs, the Station pulls its image and resolves it to a digest, and runs the image at that digest. The log of the item starts with the digest, `image name@sha256:…`, so the record says what ran. An image that cannot be pulled, because the machine is offline or the image does not exist, fails the item before any container starts.
+
+**Timeouts and memory.** A step that runs past its timeout is killed and reported as timed out. A step that the kernel kills for memory is reported as out of memory. Either way its container is removed, with its anonymous volumes, when the step is cleaned up, whether the step succeeded or not.
 
 ## Where the key lives
 
