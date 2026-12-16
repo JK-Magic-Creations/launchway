@@ -15,7 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
 
-// fakeExecutor runs no container. Prepare gives digest; Run records the step, writes output and gives the outcome and error it was
+// fakeExecutor runs no container. Pull gives digest; Run records the step, writes output and gives the outcome and error it was
 // given. Run returns when it is cancelled, with exit 137, when block is set.
 type fakeExecutor struct {
 	mu       sync.Mutex
@@ -34,7 +34,7 @@ func newFakeExecutor() *fakeExecutor {
 	return &fakeExecutor{digest: "sha256:abc", cancelCh: make(chan struct{}), started: make(chan struct{}, 4)}
 }
 
-func (f *fakeExecutor) Prepare(_ context.Context, image string) (string, error) {
+func (f *fakeExecutor) Pull(_ context.Context, image string) (string, error) {
 	return f.digest, nil
 }
 
@@ -95,13 +95,13 @@ func stepHandler(t *testing.T, ex Executor) StepHandler {
 	}
 }
 
-// TestAStepRunsTheImageAtItsDigestAndReportsIt checks that the step runs the image at the digest Prepare resolved, in a workspace of its
+// TestAStepRunsTheImageAtItsDigestAndReportsIt checks that the step runs the image at the digest Pull resolved, in a workspace of its
 // own, that its output lands in the item's log, and that the result carries the digest and the exit status.
 func TestAStepRunsTheImageAtItsDigestAndReportsIt(t *testing.T) {
 	ex := newFakeExecutor()
 	ex.output = "hi\n"
 	h := stepHandler(t, ex)
-	w := work()
+	w := work(t)
 	res, err := h.Handle(t.Context(), w)
 	if err != nil {
 		t.Fatal(err)
@@ -130,9 +130,9 @@ func TestAStepRunsTheImageAtItsDigestAndReportsIt(t *testing.T) {
 	}
 }
 
-// work is an item of the tests, held under a fence.
-func work() Work {
-	return Work{Item: uuid.New(), Subject: uuid.New(), Kind: "test.step", Fence: 1, Attempt: 1}
+// work is an item of the tests, held under a fence, with the test's own context as the agent's lifetime.
+func work(t *testing.T) Work {
+	return Work{Item: uuid.New(), Subject: uuid.New(), Kind: "test.step", Fence: 1, Attempt: 1, Lifetime: t.Context()}
 }
 
 // TestTheResultCodesOfAStep checks the outcome and code of each way a step can end.
@@ -149,7 +149,7 @@ func TestTheResultCodesOfAStep(t *testing.T) {
 	for name, c := range cases {
 		ex := newFakeExecutor()
 		ex.outcome = c.o
-		res, err := stepHandler(t, ex).Handle(t.Context(), work())
+		res, err := stepHandler(t, ex).Handle(t.Context(), work(t))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -164,7 +164,7 @@ func TestCleanupRunsWhenTheRunFails(t *testing.T) {
 	ex := newFakeExecutor()
 	ex.runErr = errors.New("the socket is gone")
 	h := stepHandler(t, ex)
-	if _, err := h.Handle(t.Context(), work()); err == nil {
+	if _, err := h.Handle(t.Context(), work(t)); err == nil {
 		t.Fatal("a failed run gave no error")
 	}
 	ex.mu.Lock()
@@ -186,7 +186,7 @@ func TestCancelStopsARunningStep(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		res, err := h.Handle(t.Context(), work())
+		res, err := h.Handle(t.Context(), work(t))
 		done <- result{res, err}
 	}()
 	<-ex.started
@@ -227,7 +227,7 @@ func TestAHandlerRunsNoStepWithoutAPlan(t *testing.T) {
 	ex := newFakeExecutor()
 	h := stepHandler(t, ex)
 	h.Plan = func(Work) (Step, error) { return Step{}, client.ErrRefused }
-	if _, err := h.Handle(t.Context(), work()); !errors.Is(err, client.ErrRefused) {
+	if _, err := h.Handle(t.Context(), work(t)); !errors.Is(err, client.ErrRefused) {
 		t.Fatalf("a plan error gave %v", err)
 	}
 	ex.mu.Lock()
