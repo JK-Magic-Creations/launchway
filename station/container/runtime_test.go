@@ -46,11 +46,17 @@ func runtimeSocket(t *testing.T) (string, string) {
 	return "", ""
 }
 
-// realExecutor makes an executor on the runtime that answers, with the limits given.
+// realExecutor makes an executor on the runtime that answers, with the limits given and the default poll window.
 func realExecutor(t *testing.T, memory int64, maxTimeout time.Duration) *container.Executor {
 	t.Helper()
+	return realExecutorPolling(t, memory, maxTimeout, 0)
+}
+
+// realExecutorPolling is realExecutor with a poll window of the given length (zero is the default).
+func realExecutorPolling(t *testing.T, memory int64, maxTimeout, poll time.Duration) *container.Executor {
+	t.Helper()
 	rt, sock := runtimeSocket(t)
-	e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: memory, CPUs: 0.5, MaxTimeout: maxTimeout})
+	e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: memory, CPUs: 0.5, MaxTimeout: maxTimeout, Poll: poll})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,11 +66,11 @@ func realExecutor(t *testing.T, memory int64, maxTimeout time.Duration) *contain
 // runStep prepares the image and runs a step of the given commands in a workspace of its own, and returns the outcome and the output.
 func runStep(t *testing.T, e *container.Executor, workspace string, timeout time.Duration, commands ...string) (agent.Outcome, string, string) {
 	t.Helper()
-	digest, err := e.Prepare(t.Context(), alpine)
+	digest, err := e.Pull(t.Context(), alpine)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := agent.Step{Image: "docker.io/library/alpine@" + digest, Commands: commands, Workspace: workspace, Timeout: timeout}
+	s := agent.Step{Image: "docker.io/library/alpine@" + digest, Commands: commands, Workspace: workspace, Timeout: timeout, Lifetime: t.Context()}
 	var stdout, stderr bytes.Buffer
 	out, err := e.Run(t.Context(), &stdout, &stderr, s)
 	if err != nil {
@@ -85,6 +91,16 @@ func TestRealEchoHasItsOutputAndExitZero(t *testing.T) {
 	}
 }
 
+// TestRealStepLongerThanOnePollCompletes runs a step that outlasts the poll window, so its wait and its output are asked for again, and
+// checks that the output arrives once and the exit status is the outcome.
+func TestRealStepLongerThanOnePollCompletes(t *testing.T) {
+	e := realExecutorPolling(t, 64<<20, time.Minute, time.Second)
+	out, stdout, _ := runStep(t, e, t.TempDir(), 0, "sleep 3", "echo late")
+	if out.Exit != 0 || out.TimedOut || stdout != "late\n" {
+		t.Fatalf("outcome %+v, stdout %q", out, stdout)
+	}
+}
+
 // TestRealExitStatusIsReported runs a command that exits 7 and checks the exit status is the outcome.
 func TestRealExitStatusIsReported(t *testing.T) {
 	e := realExecutor(t, 64<<20, time.Minute)
@@ -96,7 +112,7 @@ func TestRealExitStatusIsReported(t *testing.T) {
 
 // TestRealOutOfMemoryIsOOM runs a command that holds more memory than the step's limit and checks the step is reported as out of memory.
 func TestRealOutOfMemoryIsOOM(t *testing.T) {
-	e := realExecutor(t, 4<<20, time.Minute)
+	e := realExecutor(t, 6<<20, time.Minute)
 	out, _, _ := runStep(t, e, t.TempDir(), 0, "x=$(head -c 200000000 /dev/zero | tr '\\0' a); echo ${#x}")
 	if !out.OOM || out.Exit != 137 {
 		t.Fatalf("outcome %+v, want out of memory with exit 137", out)

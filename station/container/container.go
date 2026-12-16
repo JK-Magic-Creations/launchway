@@ -6,6 +6,9 @@
 // The sandbox of a step: no privileges, no capabilities, no new privileges, a read-only root filesystem with a private /tmp, the
 // workspace as the only bind mount (read-write), the runtime's default bridge network, and the memory and CPU limits of the Config.
 // The step gets the image's own environment and the step's environment, and nothing of the host's.
+//
+// A step may run for hours. No request to the runtime is held longer than the Config's poll window: the wait for the step's end and
+// the stream of its output are each made of requests that end at the window and are made again.
 package container
 
 import (
@@ -29,8 +32,8 @@ import (
 )
 
 // ErrConfig is returned by New for a configuration that cannot run steps. ErrStep is returned by Run and Cleanup for a step that is
-// not well formed. ErrPull is returned by Prepare for an image the runtime refused to pull, and ErrCancelled by Run for a step that
-// was cancelled before its container started.
+// not well formed. ErrPull is returned by Pull for an image the runtime refused to pull, and ErrCancelled by Run for a step that was
+// cancelled before its container started.
 var (
 	ErrConfig    = errors.New("container: a bad configuration")
 	ErrStep      = errors.New("container: a bad step")
@@ -40,18 +43,23 @@ var (
 
 // Config is what the executor runs with. Runtime is "docker" or "podman", Socket the absolute path of that runtime's API socket.
 // MemoryBytes and CPUs are the limit of each step's container: at least 4 MiB, and more than zero CPUs. MaxTimeout is the longest a
-// step runs, whatever its own timeout says; it is at most httpclient.MaxTimeout, since each call to the runtime is made with that
-// client, and the wait for a step's exit is one of those calls.
+// step runs, whatever its own timeout says: more than zero and at most a day. Poll is the window of each request to the runtime, which
+// the wait and the output are made of: zero means half of httpclient.MaxTimeout, and it is less than httpclient.MaxTimeout.
 type Config struct {
 	Runtime     string
 	Socket      string
 	MemoryBytes int64
 	CPUs        float64
 	MaxTimeout  time.Duration
+	Poll        time.Duration
 }
 
 const (
-	minMemory = 4 << 20
+	minMemory = 6 << 20
+	// maxStep is the longest step a Config may allow.
+	maxStep = 24 * time.Hour
+	// maxFrame is the largest frame of output the executor reads: a frame is one write of the container's output.
+	maxFrame = 1 << 20
 	// labelWorkspace names the workspace a container was made for, so Cleanup finds the containers of a step with no record of its own.
 	labelWorkspace = "launchway.station.workspace"
 	// stopWait bounds the kill of a container and its exit; drainWait bounds the read of its output after it exits.
@@ -76,8 +84,8 @@ type Executor struct {
 	running map[*stepRun]struct{}
 }
 
-// stepRun is a step while it runs: the cancel of its context, which Cancel calls, and the reason Cancel gave, empty when it was not
-// cancelled. A step is registered before its container is made, so a Cancel that comes first is not missed.
+// stepRun is a step while it runs: the cancel of its own context, which Cancel calls, and the reason Cancel gave, empty when it was
+// not cancelled. A step is registered before its container is made, so a Cancel that comes first is not missed.
 type stepRun struct {
 	cancel    context.CancelFunc
 	cancelled string
@@ -92,12 +100,18 @@ func New(cfg Config) (*Executor, error) {
 	case !filepath.IsAbs(cfg.Socket):
 		return nil, fmt.Errorf("%w: the socket is an absolute path", ErrConfig)
 	case cfg.MemoryBytes < minMemory:
-		return nil, fmt.Errorf("%w: a step needs at least 4 MiB of memory", ErrConfig)
+		return nil, fmt.Errorf("%w: a step needs at least 6 MiB of memory", ErrConfig)
 	case cfg.CPUs <= 0:
 		return nil, fmt.Errorf("%w: a step needs more than zero CPUs", ErrConfig)
-	case cfg.MaxTimeout <= 0 || cfg.MaxTimeout > httpclient.MaxTimeout:
-		return nil, fmt.Errorf("%w: the longest step is more than zero and at most %s", ErrConfig, httpclient.MaxTimeout)
+	case cfg.MaxTimeout <= 0 || cfg.MaxTimeout > maxStep:
+		return nil, fmt.Errorf("%w: the longest step is more than zero and at most %s", ErrConfig, maxStep)
+	case cfg.Poll < 0 || cfg.Poll >= httpclient.MaxTimeout:
+		return nil, fmt.Errorf("%w: the poll window is at least zero and less than %s", ErrConfig, httpclient.MaxTimeout)
 	}
+	if cfg.Poll == 0 {
+		cfg.Poll = httpclient.MaxTimeout / 2
+	}
+	// The client's own limit is the largest of any request, so it is never reached before the window: each request ends at the window.
 	hc, err := httpclient.New(httpclient.MaxTimeout, httpclient.WithUnixSocket(cfg.Socket))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
@@ -105,9 +119,9 @@ func New(cfg Config) (*Executor, error) {
 	return &Executor{cfg: cfg, http: hc, running: map[*stepRun]struct{}{}}, nil
 }
 
-// Prepare pulls the image and returns its digest, as "sha256:" and the hash. An image given with a digest is pulled as that digest.
-// A tag the runtime holds no digest for is an error: the Station reports what it ran, and a run must name what it ran.
-func (e *Executor) Prepare(ctx context.Context, image string) (string, error) {
+// Pull pulls the image from its registry and returns its digest, as "sha256:" and the hash. An image given with a digest is pulled as
+// that digest. A tag the runtime holds no digest for is an error: the Station reports what it ran, and a run must name what it ran.
+func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	name, ref, err := splitImage(image)
 	if err != nil {
 		return "", err
@@ -133,8 +147,9 @@ func (e *Executor) Prepare(ctx context.Context, image string) (string, error) {
 }
 
 // Run starts the step's container, streams its output to stdout and stderr as it is written, and waits for it to end. The step runs
-// for the shorter of its own timeout and the Config's MaxTimeout; when that passes, or ctx ends, or Cancel is called, the container
-// is killed. Run does not remove the container: Cleanup does, and the agent calls it after every run.
+// for the shorter of its own timeout and the Config's MaxTimeout. When that passes, or ctx ends, or Cancel is called, the container is
+// killed: the kill, and the output read after it, use the step's Lifetime, so they happen even though ctx has ended. Run does not
+// remove the container: Cleanup does, and the agent calls it after every run.
 func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (agent.Outcome, error) {
 	if err := checkStep(s); err != nil {
 		return agent.Outcome{}, err
@@ -159,24 +174,26 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	}
 	// A Cancel that came while the container was being started may have found it not yet running: it is killed again.
 	if e.cancelled(st) != "" {
-		_ = e.kill(ctx, id)
+		_ = e.kill(s.Lifetime, id)
 	}
-	logs := spawn.Go(ctx, "step output "+id, func(c context.Context) error {
+	logCtx, cancelLogs := context.WithCancel(s.Lifetime)
+	defer cancelLogs()
+	logs := spawn.Go(logCtx, "step output "+id, func(c context.Context) error {
 		return e.logs(c, id, stdout, stderr)
 	})
-	code, werr := e.wait(runCtx, id)
+	code, werr := e.waitForExit(runCtx, id)
 	var out agent.Outcome
 	if werr != nil {
-		_ = e.kill(ctx, id)
+		_ = e.kill(s.Lifetime, id)
 		if ctx.Err() != nil {
 			return out, ctx.Err()
 		}
 		if e.cancelled(st) == "" && runCtx.Err() == nil {
 			return out, werr
 		}
-		out.TimedOut = e.cancelled(st) == "" && runCtx.Err() != nil
-		stopped, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
-		code, werr = e.wait(stopped, id)
+		out.TimedOut = e.cancelled(st) == ""
+		stopped, cancelStop := context.WithTimeout(s.Lifetime, stopWait)
+		code, werr = e.waitForExit(stopped, id)
 		cancelStop()
 		if werr != nil {
 			return out, werr
@@ -184,7 +201,7 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	}
 	out.Exit = code
 	out.OOM = code == oomStatus && !out.TimedOut && e.cancelled(st) == ""
-	drained, cancelDrain := context.WithTimeout(context.WithoutCancel(ctx), drainWait)
+	drained, cancelDrain := context.WithTimeout(s.Lifetime, drainWait)
 	defer cancelDrain()
 	if err := logs.Wait(drained); err != nil {
 		return out, err
@@ -192,8 +209,8 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	return out, nil
 }
 
-// Cancel stops every step that is running: each container is killed, and its Run returns the exit it ended with, not a timeout. The
-// reason is kept for the step, which is not reported as out of memory.
+// Cancel stops every step that is running: each step's context ends, so its Run kills the container and returns the exit it ended
+// with, not a timeout. The reason is kept for the step, which is not reported as out of memory.
 func (e *Executor) Cancel(reason string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -204,7 +221,7 @@ func (e *Executor) Cancel(reason string) {
 }
 
 // Cleanup removes every container made for the step's workspace, with its anonymous volumes, whether or not the step ran. It is
-// called after each run, including a run that failed.
+// called after each run, including a run that failed, with the agent's lifetime context.
 func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
 	if s.Workspace == "" {
 		return fmt.Errorf("%w: a workspace is needed to clean up", ErrStep)
@@ -243,12 +260,14 @@ func splitImage(image string) (name, ref string, err error) {
 	return image, "latest", nil
 }
 
-// checkStep refuses a step the executor cannot run: no image, no commands, a workspace that is not an absolute path or holds a colon
-// (which the runtime reads as the end of the host path), and an environment entry that is not KEY=value.
+// checkStep refuses a step the executor cannot run: no image, no commands, no lifetime context, a workspace that is not an absolute
+// path or holds a colon (which the runtime reads as the end of the host path), and an environment entry that is not KEY=value.
 func checkStep(s agent.Step) error {
 	switch {
 	case len(s.Commands) == 0:
 		return fmt.Errorf("%w: a step has no commands", ErrStep)
+	case s.Lifetime == nil:
+		return fmt.Errorf("%w: a step needs the agent's lifetime context", ErrStep)
 	case !filepath.IsAbs(s.Workspace) || strings.Contains(s.Workspace, ":"):
 		return fmt.Errorf("%w: the workspace is an absolute path with no colon", ErrStep)
 	case s.Timeout < 0:
@@ -343,7 +362,26 @@ func (e *Executor) cancelled(st *stepRun) string {
 	return st.cancelled
 }
 
-// wait blocks until the container ends and returns its exit status. A context that ends first is the error.
+// waitForExit waits until the container ends. Each request waits for at most the poll window; when the window ends the container is
+// still running, and the wait is made again. It ends with ctx's error when ctx ends first.
+func (e *Executor) waitForExit(ctx context.Context, id string) (int, error) {
+	for {
+		window, cancel := context.WithTimeout(ctx, e.cfg.Poll)
+		code, err := e.wait(window, id)
+		expired := window.Err() != nil
+		cancel()
+		switch {
+		case err == nil:
+			return code, nil
+		case ctx.Err() != nil:
+			return 0, ctx.Err()
+		case !expired:
+			return 0, err
+		}
+	}
+}
+
+// wait makes one request that returns when the container ends, and the request's context ends it earlier.
 func (e *Executor) wait(ctx context.Context, id string) (int, error) {
 	var out struct {
 		StatusCode int `json:"StatusCode"`
@@ -362,25 +400,59 @@ func (e *Executor) wait(ctx context.Context, id string) (int, error) {
 
 // kill sends SIGKILL to the container, bounded by stopWait. A container that already ended is an error the caller may ignore.
 func (e *Executor) kill(parent context.Context, id string) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), stopWait)
+	ctx, cancel := context.WithTimeout(parent, stopWait)
 	defer cancel()
 	return e.call(ctx, http.MethodPost, "/containers/"+id+"/kill", url.Values{"signal": {"SIGKILL"}}, nil, nil)
 }
 
-// logs streams the container's output, from its first byte, until it ends. The runtime sends each chunk as a frame: an eight-byte
-// header, the stream (1 for standard output, 2 for standard error) and the length of the payload, then the payload.
+// logs streams the container's output to the writers, in windows like the wait. A window that ends asks again from the last line given,
+// until the stream ends because the container did. Each line carries the time the runtime wrote it, and a line at or before the last one
+// given is not given again.
 func (e *Executor) logs(ctx context.Context, id string, stdout, stderr io.Writer) error {
-	resp, err := e.open(ctx, http.MethodGet, "/containers/"+id+"/logs",
-		url.Values{"stdout": {"1"}, "stderr": {"1"}, "follow": {"1"}}, nil)
-	if err != nil {
-		return err
+	var last time.Time
+	for {
+		done, err := e.logWindow(ctx, id, &last, stdout, stderr)
+		if err != nil || done {
+			return err
+		}
 	}
-	defer func() { _ = resp.Body.Close() }()
-	return demux(resp.Body, stdout, stderr)
 }
 
-// demux copies the frames of a container's output to stdout and stderr. It ends cleanly at the end of the stream, at a frame boundary.
-func demux(r io.Reader, stdout, stderr io.Writer) error {
+// logWindow makes one request for the output after last, which lasts for the poll window. It reports whether the stream is over.
+func (e *Executor) logWindow(ctx context.Context, id string, last *time.Time, stdout, stderr io.Writer) (bool, error) {
+	window, cancel := context.WithTimeout(ctx, e.cfg.Poll)
+	defer cancel()
+	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "follow": {"1"}, "timestamps": {"1"}}
+	if !last.IsZero() {
+		// The runtimes take a unix time with its fraction; RFC 3339 is refused.
+		q.Set("since", fmt.Sprintf("%d.%09d", last.Unix(), last.Nanosecond()))
+	}
+	resp, err := e.open(window, http.MethodGet, "/containers/"+id+"/logs", q, nil)
+	if err != nil {
+		switch {
+		case ctx.Err() != nil:
+			return true, nil
+		case window.Err() != nil:
+			return false, nil
+		}
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	err = demux(resp.Body, last, stdout, stderr)
+	switch {
+	case err == nil, ctx.Err() != nil:
+		return true, nil
+	case window.Err() != nil:
+		return false, nil
+	}
+	return false, err
+}
+
+// demux copies the frames of a container's output to stdout and stderr, and ends cleanly at the end of the stream, at a frame boundary.
+// A frame is an eight-byte header, the stream (1 for standard output, 2 for standard error), three zero bytes and the length of the
+// payload, then the payload, which is the time the runtime wrote it, a space, and the text. A frame at or before last is skipped; last
+// is the time of the last frame given.
+func demux(r io.Reader, last *time.Time, stdout, stderr io.Writer) error {
 	var header [8]byte
 	for {
 		if _, err := io.ReadFull(r, header[:]); err != nil {
@@ -389,18 +461,38 @@ func demux(r io.Reader, stdout, stderr io.Writer) error {
 			}
 			return fmt.Errorf("container: reading the output: %w", err)
 		}
+		n := binary.BigEndian.Uint32(header[4:])
+		if n > maxFrame {
+			return fmt.Errorf("container: an output frame of %d bytes is too large", n)
+		}
+		payload := make([]byte, n)
+		if _, err := io.ReadFull(r, payload); err != nil {
+			return fmt.Errorf("container: reading the output: %w", err)
+		}
+		stamp, text, ok := bytes.Cut(payload, []byte(" "))
+		if !ok {
+			return errors.New("container: an output frame has no time")
+		}
+		at, err := time.Parse(time.RFC3339Nano, string(stamp))
+		if err != nil {
+			return fmt.Errorf("container: an output frame's time: %w", err)
+		}
+		if !last.IsZero() && !at.After(*last) {
+			continue
+		}
 		dst := stdout
 		if header[0] == 2 {
 			dst = stderr
 		}
-		if _, err := io.CopyN(dst, r, int64(binary.BigEndian.Uint32(header[4:]))); err != nil {
-			return fmt.Errorf("container: copying the output: %w", err)
+		if _, err := dst.Write(text); err != nil {
+			return fmt.Errorf("container: writing the output: %w", err)
 		}
+		*last = at
 	}
 }
 
-// pull asks the runtime to pull the image, reading its progress until it ends. The runtime reports a failed pull in the progress,
-// with its status still 200, so each message is read for an error.
+// pull asks the runtime to pull the image, reading its progress until it ends. The runtime reports a failed pull in the progress, with
+// its status still 200, so each message is read for an error.
 func (e *Executor) pull(ctx context.Context, name, ref string) error {
 	resp, err := e.open(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {name}, "tag": {ref}}, nil)
 	if err != nil {
