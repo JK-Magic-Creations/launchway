@@ -164,15 +164,15 @@ const (
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// TokenService is a token service a registry may name, as the registry's host and the token service's host.
+// TokenService is a token service a registry may name: the registry's host, and the host of its token service.
 type TokenService struct {
 	Registry string
-	Token    string
+	AuthHost string
 }
 
 // builtinTokenServices are the token services the Station trusts without configuration: Docker Hub's registry and its token service.
 func builtinTokenServices() []TokenService {
-	return []TokenService{{Registry: "registry-1.docker.io", Token: "auth.docker.io"}}
+	return []TokenService{{Registry: "registry-1.docker.io", AuthHost: "auth.docker.io"}}
 }
 
 // Executor runs steps in pods. It is made with New and is safe for concurrent use by the agent's items.
@@ -250,7 +250,7 @@ func checkConfig(cfg Config) error {
 		return fmt.Errorf("%w: the copy back's limits are not negative", ErrConfig)
 	}
 	for _, ts := range cfg.TokenServices {
-		if ts.Registry == "" || ts.Token == "" {
+		if ts.Registry == "" || ts.AuthHost == "" {
 			return fmt.Errorf("%w: a token service names its registry and its token host", ErrConfig)
 		}
 	}

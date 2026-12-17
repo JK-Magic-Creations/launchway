@@ -69,8 +69,14 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return e.stoppedBeforeStart(ctx, rctx, st, out, cerr)
 	}
 	code, stopped, err := e.execute(ctx, rctx, name, stdout, stderr)
-	// What the step was told decides its outcome: a Cancel, or the step's end. A step that was stopped is never a success, whatever its
-	// exit status says.
+	return e.settle(ctx, name, s, st, stderr, code, stopped, err)
+}
+
+// settle is the outcome of a step whose script ran: what it exited with, whether the executor stopped it, and whether the kernel killed it
+// for memory. What the step was told decides its outcome: a Cancel, or the step's end. A step that was stopped is never a success, whatever
+// its exit status says.
+func (e *Executor) settle(ctx context.Context, name string, s agent.Step, st *stepRun, stderr io.Writer, code int, stopped bool, err error) (agent.Outcome, error) {
+	var out agent.Outcome
 	canceled := e.cancelled(st) != ""
 	timedOut := stopped && !canceled
 	// The container's recorded state is read on both paths: a stream that broke after the kernel killed the step is still a kill for memory.
@@ -80,7 +86,7 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		if !oom {
 			return out, err
 		}
-		code, err = oomStatus, nil
+		code = oomStatus
 	}
 	out.Exit, out.Canceled, out.TimedOut, out.OOM = code, canceled, timedOut, oom
 	if err := e.handBack(ctx, name, s, stderr, code, timedOut, stopped); err != nil {
@@ -275,13 +281,13 @@ func (e *Executor) receiveWorkspace(ctx context.Context, pod, workspace string) 
 	lim := copyLimits{archive: e.cfg.MaxArchiveBytes, extracted: e.cfg.MaxExtractedBytes, entries: e.cfg.MaxEntries}
 	pr, pw := io.Pipe()
 	reader := spawn.Go(ctx, "receive the workspace", func(context.Context) error {
-		if err := extractTar(staged, pr, lim); err != nil {
-			_ = pr.CloseWithError(err)
-			return err
+		if xerr := extractTar(staged, pr, lim); xerr != nil {
+			_ = pr.CloseWithError(xerr)
+			return xerr
 		}
 		// Whatever follows the archive's end is read and dropped, so that the helper's stream finishes.
-		_, err := io.Copy(io.Discard, pr)
-		return err
+		_, drainErr := io.Copy(io.Discard, pr)
+		return drainErr
 	})
 	var stderr bytes.Buffer
 	err = e.exec(ctx, pod, helperContainer, []string{"tar", "cf", "-", "-C", workspaceDir, "."}, nil, pw, &stderr)

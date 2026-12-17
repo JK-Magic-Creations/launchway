@@ -112,11 +112,7 @@ func TestARegistryReachedOverPlainHTTPIsRefused(t *testing.T) {
 
 // TestATokenServiceReachedOverPlainHTTPIsRefused checks that a registry which names an http token service is refused.
 func TestATokenServiceReachedOverPlainHTTPIsRefused(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="http://127.0.0.1:9/token",service="registry.test"`)
-		w.WriteHeader(http.StatusUnauthorized)
-	}))
-	t.Cleanup(srv.Close)
+	srv := challengeServer(t, `Bearer realm="http://127.0.0.1:9/token",service="registry.test"`)
 	_, err := pullFrom(t, srv).Pull(t.Context(), "registry.test/team/app:1.0")
 	if !errors.Is(err, ErrPull) || !errors.Is(err, errNotHTTPS) {
 		t.Errorf("err %v: want ErrPull for a token service over http", err)
@@ -126,11 +122,7 @@ func TestATokenServiceReachedOverPlainHTTPIsRefused(t *testing.T) {
 // TestATokenServiceThatIsNotTrustedIsRefused checks that a registry cannot send the Station to a token service on another host, unless
 // the pair is trusted.
 func TestATokenServiceThatIsNotTrustedIsRefused(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="https://evil.example.test/token",service="registry.test"`)
-		w.WriteHeader(http.StatusUnauthorized)
-	}))
-	t.Cleanup(srv.Close)
+	srv := challengeServer(t, `Bearer realm="https://evil.example.test/token",service="registry.test"`)
 	_, err := pullFrom(t, srv).Pull(t.Context(), "registry.test/team/app:1.0")
 	if !errors.Is(err, ErrPull) || !errors.Is(err, errUntrusted) {
 		t.Errorf("err %v: want ErrPull for a token service the Station does not trust", err)
@@ -140,7 +132,7 @@ func TestATokenServiceThatIsNotTrustedIsRefused(t *testing.T) {
 // TestTheTokenServicesTheStationTrusts checks the pairs: a registry's own host, the built-in Docker Hub pair, and the configured pairs.
 func TestTheTokenServicesTheStationTrusts(t *testing.T) {
 	e, _, _ := testExecutor(t, nil, newFakeHost(t), func(c *Config) {
-		c.TokenServices = []TokenService{{Registry: "registry.test", Token: "auth.test"}}
+		c.TokenServices = []TokenService{{Registry: "registry.test", AuthHost: "auth.test"}}
 	})
 	cases := []struct {
 		registry, token string
@@ -158,4 +150,15 @@ func TestTheTokenServicesTheStationTrusts(t *testing.T) {
 			t.Errorf("registry %s, token service %s: allowed %v, want %v", c.registry, c.token, got, c.want)
 		}
 	}
+}
+
+// challengeServer is a registry over https that asks every request for a login with the challenge given.
+func challengeServer(t *testing.T, challenge string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", challenge)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }

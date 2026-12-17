@@ -210,7 +210,7 @@ func extractEntry(root *os.Root, h *tar.Header, r io.Reader) error {
 	case tar.TypeSymlink:
 		// The target is read from the link's directory, as the link will be read. One that leaves the workspace, or is absolute, is refused,
 		// so that nothing the Station later reads through a link of the workspace leads out of it.
-		if path.IsAbs(h.Linkname) || leavesRoot(path.Join(path.Dir(name), h.Linkname)) {
+		if path.IsAbs(h.Linkname) || leavesRoot(name, h.Linkname) {
 			return fmt.Errorf("kubernetes: the link %q points outside the workspace", h.Name)
 		}
 		return root.Symlink(h.Linkname, name)
@@ -219,9 +219,23 @@ func extractEntry(root *os.Root, h *tar.Header, r io.Reader) error {
 	}
 }
 
-// leavesRoot says whether a cleaned path climbs out of the directory it is relative to.
-func leavesRoot(p string) bool {
-	return p == ".." || strings.HasPrefix(p, "../")
+// leavesRoot says whether a link at name, with the target given, leaves the workspace: walking the link's directory and then the target, the
+// depth below the workspace's root never goes negative.
+func leavesRoot(name, target string) bool {
+	depth := 0
+	for _, part := range strings.Split(path.Dir(name)+"/"+target, "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			depth--
+			if depth < 0 {
+				return true
+			}
+		default:
+			depth++
+		}
+	}
+	return false
 }
 
 // makeDirs makes the directories of dir below root, one by one. A part that exists and is not a directory, a symbolic link included, is an

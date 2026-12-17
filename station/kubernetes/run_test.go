@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -379,7 +380,7 @@ func TestTheLogOfAKubernetesStepHidesItsSecrets(t *testing.T) {
 	if _, err := h.Handle(context.Background(), w); err != nil {
 		t.Fatal(err)
 	}
-	logged, err := os.ReadFile(filepath.Join(logs, w.Item.String()+".log"))
+	logged, err := fs.ReadFile(os.DirFS(logs), w.Item.String()+".log")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -285,11 +285,8 @@ func fakeCluster(status func(*corev1.Pod) corev1.PodStatus, objects ...runtime.O
 		if !ok || da.GetDeleteOptions().Preconditions == nil || da.GetDeleteOptions().Preconditions.UID == nil {
 			return false, nil, nil
 		}
-		obj, err := c.Tracker().Get(corev1.SchemeGroupVersion.WithResource("pods"), a.GetNamespace(), da.GetName())
-		if err != nil {
-			return false, nil, nil
-		}
-		if obj.(*corev1.Pod).UID != *da.GetDeleteOptions().Preconditions.UID {
+		// A pod the tracker does not hold is left to the default reactor, which answers not found.
+		if p := storedPod(c, a.GetNamespace(), da.GetName()); p != nil && p.UID != *da.GetDeleteOptions().Preconditions.UID {
 			return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "pods"}, da.GetName(), nil)
 		}
 		return false, nil, nil
@@ -468,11 +465,11 @@ func recordOOMKill(client *fake.Clientset, oom *atomic.Bool) {
 		if !oom.Load() {
 			return false, nil, nil
 		}
-		obj, err := client.Tracker().Get(corev1.SchemeGroupVersion.WithResource("pods"), a.GetNamespace(), a.(k8stesting.GetAction).GetName())
-		if err != nil {
+		stored := storedPod(client, a.GetNamespace(), getName(a))
+		if stored == nil {
 			return false, nil, nil
 		}
-		pod := obj.(*corev1.Pod).DeepCopy()
+		pod := stored.DeepCopy()
 		for i := range pod.Status.ContainerStatuses {
 			if pod.Status.ContainerStatuses[i].Name == stepContainer {
 				pod.Status.ContainerStatuses[i].State = corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}
@@ -480,4 +477,26 @@ func recordOOMKill(client *fake.Clientset, oom *atomic.Bool) {
 		}
 		return true, pod, nil
 	})
+}
+
+// storedPod is the pod the fake cluster holds under the name, or nil when it holds none. It reads the tracker, not the clientset, so that a
+// reactor may use it.
+func storedPod(c *fake.Clientset, namespace, name string) *corev1.Pod {
+	obj, err := c.Tracker().Get(corev1.SchemeGroupVersion.WithResource("pods"), namespace, name)
+	if err != nil {
+		return nil
+	}
+	pod, ok := obj.(*corev1.Pod)
+	if !ok {
+		return nil
+	}
+	return pod
+}
+
+// getName is the name of the object a get action names, or empty for another action.
+func getName(a k8stesting.Action) string {
+	if ga, ok := a.(k8stesting.GetAction); ok {
+		return ga.GetName()
+	}
+	return ""
 }

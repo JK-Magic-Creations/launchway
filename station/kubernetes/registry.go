@@ -111,7 +111,7 @@ func (e *Executor) tokenServiceAllowed(registry, token string) bool {
 		return true
 	}
 	for _, ts := range append(builtinTokenServices(), e.cfg.TokenServices...) {
-		if ts.Registry == registry && ts.Token == token {
+		if ts.Registry == registry && ts.AuthHost == token {
 			return true
 		}
 	}

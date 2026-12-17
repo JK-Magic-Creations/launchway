@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"net"
 	"net/http"
@@ -764,7 +765,7 @@ func TestTheLogOfAContainerStepHidesItsSecrets(t *testing.T) {
 	if _, err := h.Handle(t.Context(), w); err != nil {
 		t.Fatal(err)
 	}
-	logged, err := os.ReadFile(filepath.Join(logs, w.Item.String()+".log"))
+	logged, err := fs.ReadFile(os.DirFS(logs), w.Item.String()+".log")
 	if err != nil {
 		t.Fatal(err)
 	}
