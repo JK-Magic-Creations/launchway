@@ -12,6 +12,8 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/mask"
 )
 
 // StepHandler runs an item as one container step. It resolves the step's image to a digest and runs the image at that digest, so the
@@ -83,10 +85,12 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	if _, err := fmt.Fprintf(logf, "image %s\n", s.Image); err != nil {
 		return Result{}, err
 	}
-	// The executor writes the output of both streams from one goroutine, so the two writers need no lock.
-	run, runErr := h.Exec.Run(ctx, logf, logf, s)
+	// Both streams go to the log through one masking writer, so a secret the step prints is never written unmasked.
+	masked := mask.New(s.Secrets...).Writer(logf)
+	run, runErr := h.Exec.Run(ctx, masked, masked, s)
+	flushErr := masked.Flush()
 	cleanErr := h.Exec.Cleanup(ctx, s)
-	if err := errors.Join(runErr, cleanErr); err != nil {
+	if err := errors.Join(runErr, flushErr, cleanErr); err != nil {
 		return Result{Digest: digest}, err
 	}
 	outcome, code := resultOf(run)

@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
@@ -739,4 +741,34 @@ func TestForceCleanupEndsARunningStepAndItsRunReturns(t *testing.T) {
 			t.Fatal("ForceCleanup did not kill the container")
 		}
 	})
+}
+
+// TestTheLogOfAContainerStepHidesItsSecrets runs a step through the agent's handler, which writes the log: the container prints its
+// secret on both streams, and the log holds *** where the secret was.
+func TestTheLogOfAContainerStepHidesItsSecrets(t *testing.T) {
+	const secret = "test-only-not-a-secret"
+	f := newFakeEngine(t)
+	f.exit, f.stdout, f.stderr = 0, "out "+secret+"\n", "err "+secret+"\n"
+	logs := filepath.Join(t.TempDir(), "logs")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	plan := func(agent.Work) (agent.Step, error) {
+		s := step(t, 0)
+		s.Env = append(s.Env, "TOKEN="+secret)
+		s.Secrets = []string{secret}
+		return s, nil
+	}
+	h := agent.NewStepHandler(executor(t, f), plan, t.TempDir(), logs)
+	w := agent.Work{Item: uuid.New(), Subject: uuid.New(), Kind: "test.step", Fence: 1, Attempt: 1}
+	if _, err := h.Handle(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := os.ReadFile(filepath.Join(logs, w.Item.String()+".log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(logged), secret) || !strings.Contains(string(logged), "out ***\nerr ***\n") {
+		t.Fatalf("log %q: want the secret masked on both streams", logged)
+	}
 }

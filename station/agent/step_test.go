@@ -23,6 +23,7 @@ type fakeExecutor struct {
 	mu       sync.Mutex
 	digest   string
 	output   string
+	errOut   string
 	outcome  Outcome
 	runErr   error
 	block    bool
@@ -42,11 +43,14 @@ func (f *fakeExecutor) Pull(_ context.Context, _ string) (string, error) {
 	return f.digest, nil
 }
 
-func (f *fakeExecutor) Run(ctx context.Context, stdout, _ io.Writer, s Step) (Outcome, error) {
+func (f *fakeExecutor) Run(ctx context.Context, stdout, stderr io.Writer, s Step) (Outcome, error) {
 	f.mu.Lock()
 	f.steps = append(f.steps, s)
 	f.mu.Unlock()
 	if _, err := io.WriteString(stdout, f.output); err != nil {
+		return Outcome{}, err
+	}
+	if _, err := io.WriteString(stderr, f.errOut); err != nil {
 		return Outcome{}, err
 	}
 	if f.runErr != nil {
@@ -136,6 +140,35 @@ func TestAStepRunsTheImageAtItsDigestAndReportsIt(t *testing.T) {
 	}
 	if !strings.Contains(string(logged), "image docker.io/library/alpine@sha256:abc") || !strings.Contains(string(logged), "hi\n") {
 		t.Fatalf("log = %q", logged)
+	}
+}
+
+// TestTheLogHidesTheStepsSecrets checks that a secret the step prints on either stream is masked in the log, and that the step itself
+// was given the secret in its environment, unmasked.
+func TestTheLogHidesTheStepsSecrets(t *testing.T) {
+	const secret = "test-only-not-a-secret"
+	ex := newFakeExecutor()
+	ex.output = "out " + secret + "\n"
+	ex.errOut = "err " + secret + "\n"
+	h := stepHandler(t, ex)
+	h.Plan = func(Work) (Step, error) {
+		return Step{Image: "docker.io/library/alpine:3.20", Commands: []string{"echo $TOKEN"}, Env: []string{"TOKEN=" + secret}, Secrets: []string{secret}}, nil
+	}
+	w := work()
+	if _, err := h.Handle(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := os.ReadFile(filepath.Join(h.LogDir, w.Item.String()+".log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(logged), secret) || !strings.Contains(string(logged), "out ***\nerr ***\n") {
+		t.Fatalf("log = %q: want the secret masked on both streams", logged)
+	}
+	ex.mu.Lock()
+	defer ex.mu.Unlock()
+	if len(ex.steps) != 1 || ex.steps[0].Env[0] != "TOKEN="+secret {
+		t.Fatalf("the step ran with env %v: want the secret in it", ex.steps)
 	}
 }
 

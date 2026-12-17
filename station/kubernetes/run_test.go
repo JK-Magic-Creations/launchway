@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -296,5 +297,42 @@ func TestEveryPodIsRemovedWhenItsStepEnds(t *testing.T) {
 	}
 	if len(list.Items) != 0 {
 		t.Errorf("%d pods are left after the step: want none", len(list.Items))
+	}
+}
+
+// TestTheLogOfAKubernetesStepHidesItsSecrets runs a step through the agent's handler, which writes the log: the step prints its secret
+// on both streams, and the log holds *** where the secret was.
+func TestTheLogOfAKubernetesStepHidesItsSecrets(t *testing.T) {
+	const secret = "test-only-not-a-secret"
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	host.script = func(_ context.Context, stdout, stderr io.Writer) (int, error) {
+		if _, err := io.WriteString(stdout, "out "+secret+"\n"); err != nil {
+			return 1, err
+		}
+		_, err := io.WriteString(stderr, "err "+secret+"\n")
+		return 0, err
+	}
+	logs := filepath.Join(t.TempDir(), "logs")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	plan := func(agent.Work) (agent.Step, error) {
+		s := stepOf(t, "echo $TOKEN")
+		s.Env = append(s.Env, "TOKEN="+secret)
+		s.Secrets = []string{secret}
+		return s, nil
+	}
+	h := agent.NewStepHandler(e, plan, t.TempDir(), logs)
+	w := agent.Work{Item: uuid.New(), Subject: uuid.New(), Kind: "test.step", Fence: 1, Attempt: 1}
+	if _, err := h.Handle(context.Background(), w); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := os.ReadFile(filepath.Join(logs, w.Item.String()+".log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(logged), secret) || !strings.Contains(string(logged), "out ***\nerr ***\n") {
+		t.Errorf("log %q: want the secret masked on both streams", logged)
 	}
 }

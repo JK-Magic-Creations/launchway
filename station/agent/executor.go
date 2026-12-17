@@ -8,12 +8,16 @@ import (
 
 // Step is one run of a container image: the image, its commands, its environment and the directory the Station made for it. The
 // image is a full reference with a digest or a tag. Timeout is how long the step may run; the executor caps it at its own limit.
+//
+// Secrets are the values the step's output must not show. The agent masks them as *** in the step's log, whichever executor ran the
+// step. No executor logs, reports in an error or serializes a secret, and a value in Env that is a secret is listed here as well.
 type Step struct {
 	Image     string
 	Commands  []string
 	Env       []string
 	Workspace string
 	Timeout   time.Duration
+	Secrets   []string
 }
 
 // Outcome is how a step's container ended. Exit is its exit status; OOM is true when the runtime killed it for memory, and TimedOut

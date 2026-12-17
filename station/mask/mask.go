@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -68,11 +69,15 @@ func (m *Masker) Writer(w io.Writer) *Writer {
 type Writer struct {
 	m       *Masker
 	w       io.Writer
+	mu      sync.Mutex
 	pending []byte
 }
 
 // Write masks p and writes what can be written now. It reports all of p as written, since the bytes are kept until they can be shown.
+// Write and Flush may be called from several goroutines: the streams of one command share a Writer.
 func (mw *Writer) Write(p []byte) (int, error) {
+	mw.mu.Lock()
+	defer mw.mu.Unlock()
 	mw.pending = append(mw.pending, p...)
 	whole := bytes.LastIndexAny(mw.pending, "\r\n") + 1
 	safe := len(mw.pending) - mw.m.hold(string(mw.pending[whole:]))
@@ -83,6 +88,8 @@ func (mw *Writer) Write(p []byte) (int, error) {
 
 // Flush writes the bytes that were held back. A value at the very end of the stream is masked here.
 func (mw *Writer) Flush() error {
+	mw.mu.Lock()
+	defer mw.mu.Unlock()
 	_, err := io.WriteString(mw.w, mw.m.Mask(string(mw.pending)))
 	mw.pending = nil
 	return err
