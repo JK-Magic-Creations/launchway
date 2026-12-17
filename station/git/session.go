@@ -49,7 +49,7 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 		return nil, ErrURL
 	}
 	s := &session{c: c, url: src.URL, argv: c.argv(), auth: src.Auth.Credential != ""}
-	if err := s.checkAddress(u, c.cfg.AllowLocal); err != nil {
+	if err = s.checkAddress(u, c.cfg.AllowLocal); err != nil {
 		return nil, err
 	}
 	// Anonymously, the protocols are the -c settings of argv. With a credential, only https is allowed in the environment. The
@@ -62,16 +62,10 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 		if u.Host == "" {
 			return nil, ErrURL
 		}
-		value, err := c.resolve(ctx, src.Auth.Credential)
+		var header string
+		header, secrets, err = c.credential(ctx, src.Auth)
 		if err != nil {
 			return nil, err
-		}
-		header := "Authorization: Bearer " + value
-		secrets = append(secrets, value)
-		if src.Auth.User != "" {
-			basic := base64.StdEncoding.EncodeToString([]byte(src.Auth.User + ":" + value))
-			header = "Authorization: Basic " + basic
-			secrets = append(secrets, basic)
 		}
 		allow = "https"
 		cfg = append(cfg, "http.https://"+u.Host+"/.extraHeader", header)
@@ -80,17 +74,42 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	if s.auth || len(src.Pin) > 0 {
 		cfg = append(cfg, "http.followRedirects", "false")
 	}
+	if s.pins, err = parsePins(src.Pin); err != nil {
+		return nil, err
+	}
 	for _, p := range src.Pin {
-		parts := strings.SplitN(p, ":", 3)
-		if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" || strings.ContainsAny(p, " \t\r\n\x00") {
-			return nil, ErrPin
-		}
-		s.pins = append(s.pins, pin{host: parts[0], port: parts[1]})
 		cfg = append(cfg, "http.curloptResolve", p)
 	}
 	s.masker = newMasker(secrets...)
 	s.env = c.env(allow, cfg)
 	return s, nil
+}
+
+// credential resolves the credential of auth into the Authorization header git sends, and returns the values to mask: the secret, and
+// with a user name the encoded basic credential.
+func (c *Client) credential(ctx context.Context, auth Auth) (string, []string, error) {
+	value, err := c.resolve(ctx, auth.Credential)
+	if err != nil {
+		return "", nil, err
+	}
+	if auth.User == "" {
+		return "Authorization: Bearer " + value, []string{value}, nil
+	}
+	basic := base64.StdEncoding.EncodeToString([]byte(auth.User + ":" + value))
+	return "Authorization: Basic " + basic, []string{value, basic}, nil
+}
+
+// parsePins checks the host pins of a source, each HOST:PORT:ADDRESS, and returns the host and port of each.
+func parsePins(list []string) ([]pin, error) {
+	var pins []pin
+	for _, p := range list {
+		parts := strings.SplitN(p, ":", 3)
+		if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" || strings.ContainsAny(p, " \t\r\n\x00") {
+			return nil, ErrPin
+		}
+		pins = append(pins, pin{host: parts[0], port: parts[1]})
+	}
+	return pins, nil
 }
 
 // checkAddress applies the scheme rules to a clone address: a credential goes only to https, and a local repository is refused unless
@@ -122,14 +141,14 @@ func (s *session) submodules(ctx context.Context, dir string) error {
 		return err
 	}
 	for _, raw := range urls {
-		if err := s.checkSubmoduleURL(raw); err != nil {
+		if err = s.checkSubmoduleURL(raw); err != nil {
 			return err
 		}
 	}
 	if len(urls) == 0 {
 		return nil
 	}
-	if _, err := s.git(ctx, dir, networkTimeout, "submodule", "update", "--quiet"); err != nil {
+	if _, err = s.git(ctx, dir, networkTimeout, "submodule", "update", "--quiet"); err != nil {
 		return err
 	}
 	links, err := s.gitlinks(ctx, dir)

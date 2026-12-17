@@ -139,8 +139,8 @@ type Checkout struct {
 	History History
 	// Sparse limits the checkout to these directories and the files directly in the root (cone mode). Empty means the whole tree.
 	Sparse []string
-	// Submodules initializes and checks out the submodules at the commit, recursively. Each submodule's origin is fetched as its own
-	// address says.
+	// Submodules initializes and checks out the submodules at the commit, recursively. Each level's addresses are checked against the
+	// source's rules before that level is fetched.
 	Submodules bool
 	// LargeFiles fetches the Git LFS objects when the root .gitattributes names filter=lfs. It needs git-lfs on the Station and fails
 	// with ErrNoLFS without it. Off, the large files stay as their pointers, as the old product left them.
