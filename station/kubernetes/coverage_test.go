@@ -223,7 +223,7 @@ func TestAnImageReferenceSplitsIntoNameAndTag(t *testing.T) {
 
 func TestARegistryThatRefusesOrFailsIsAPullError(t *testing.T) {
 	manifest := []byte(`{"schemaVersion":2}`)
-	gone := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gone := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v2/" {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -234,16 +234,16 @@ func TestARegistryThatRefusesOrFailsIsAPullError(t *testing.T) {
 	if _, err := pullFrom(t, gone).Pull(t.Context(), "registry.test/team/app:missing"); !errors.Is(err, ErrPull) {
 		t.Errorf("a missing tag: err %v, want ErrPull", err)
 	}
-	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	broken := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "down", http.StatusInternalServerError)
 	}))
 	t.Cleanup(broken.Close)
 	if _, err := pullFrom(t, broken).Pull(t.Context(), "registry.test/team/app:1.0"); !errors.Is(err, ErrPull) {
 		t.Errorf("a registry that is down: err %v, want ErrPull", err)
 	}
-	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	refused := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v2/" {
-			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s/token",service="registry.test"`, "http://"+r.Host))
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s/token",service="registry.test"`, "https://"+r.Host))
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"archive/tar"
 	"context"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -366,15 +367,18 @@ func registryServer(t *testing.T, manifest []byte, login bool) *httptest.Server 
 		}
 		respond(t, w, manifest)
 	})
-	srv = httptest.NewServer(mux)
+	srv = httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
 }
 
-// registryClient is an httpclient that may reach the loopback test server.
-func registryClient(t *testing.T) *httpclient.Client {
+// registryClient is an httpclient that may reach the loopback test server, and trusts the certificate of that server.
+func registryClient(t *testing.T, srv *httptest.Server) *httpclient.Client {
 	t.Helper()
-	c, err := httpclient.New(time.Minute, httpclient.WithAllowedRange(httpclient.Range{Name: "test", Prefix: netip.MustParsePrefix("127.0.0.0/8")}))
+	roots := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	c, err := httpclient.New(time.Minute,
+		httpclient.WithAllowedRange(httpclient.Range{Name: "test", Prefix: netip.MustParsePrefix("127.0.0.0/8")}),
+		httpclient.WithExtraRoots(roots))
 	if err != nil {
 		t.Fatal(err)
 	}

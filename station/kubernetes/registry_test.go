@@ -16,11 +16,11 @@ func manifestOf(body []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// pullFrom returns an executor whose registry is the test server, over plain http on the loopback address.
+// pullFrom returns an executor whose registry is the test server, over https on the loopback address.
 func pullFrom(t *testing.T, srv *httptest.Server) *Executor {
 	t.Helper()
 	e, _, _ := testExecutor(t, nil, newFakeHost(t), nil)
-	e.registry = registryClient(t)
+	e.registry = registryClient(t, srv)
 	e.registryBase = func(string) string { return srv.URL }
 	return e
 }
@@ -59,7 +59,7 @@ func TestAnImageGivenWithADigestIsItsOwnDigest(t *testing.T) {
 }
 
 func TestARegistryDigestThatIsNotTheManifestsIsAnError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v2/" {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -74,7 +74,7 @@ func TestARegistryDigestThatIsNotTheManifestsIsAnError(t *testing.T) {
 }
 
 func TestARegistryThatNeedsALoginAndGivesNoAnonymousTokenIsRefused(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="private"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
@@ -97,6 +97,65 @@ func TestDockerHubNamesResolveToTheHubRegistryAndLibrary(t *testing.T) {
 		host, repo := registryName(name)
 		if host != want[0] || repo != want[1] {
 			t.Errorf("%s: got %s %s, want %s %s", name, host, repo, want[0], want[1])
+		}
+	}
+}
+
+// TestARegistryReachedOverPlainHTTPIsRefused checks that a registry the executor would reach over http is refused before any request.
+func TestARegistryReachedOverPlainHTTPIsRefused(t *testing.T) {
+	e, _, _ := testExecutor(t, nil, newFakeHost(t), nil)
+	e.registryBase = func(host string) string { return "http://" + host }
+	if _, err := e.Pull(t.Context(), "registry.test/team/app:1.0"); !errors.Is(err, ErrPull) || !strings.Contains(err.Error(), "https") {
+		t.Errorf("err %v: want ErrPull for a registry reached over http", err)
+	}
+}
+
+// TestATokenServiceReachedOverPlainHTTPIsRefused checks that a registry which names an http token service is refused.
+func TestATokenServiceReachedOverPlainHTTPIsRefused(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="http://127.0.0.1:9/token",service="registry.test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	_, err := pullFrom(t, srv).Pull(t.Context(), "registry.test/team/app:1.0")
+	if !errors.Is(err, ErrPull) || !strings.Contains(err.Error(), "only https") {
+		t.Errorf("err %v: want ErrPull for a token service over http", err)
+	}
+}
+
+// TestATokenServiceThatIsNotTrustedIsRefused checks that a registry cannot send the Station to a token service on another host, unless
+// the pair is trusted.
+func TestATokenServiceThatIsNotTrustedIsRefused(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="https://evil.example.test/token",service="registry.test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	_, err := pullFrom(t, srv).Pull(t.Context(), "registry.test/team/app:1.0")
+	if !errors.Is(err, ErrPull) || !strings.Contains(err.Error(), "does not trust") {
+		t.Errorf("err %v: want ErrPull for a token service the Station does not trust", err)
+	}
+}
+
+// TestTheTokenServicesTheStationTrusts checks the pairs: a registry's own host, the built-in Docker Hub pair, and the configured pairs.
+func TestTheTokenServicesTheStationTrusts(t *testing.T) {
+	e, _, _ := testExecutor(t, nil, newFakeHost(t), func(c *Config) {
+		c.TokenServices = []TokenService{{Registry: "registry.test", Token: "auth.test"}}
+	})
+	cases := []struct {
+		registry, token string
+		want            bool
+	}{
+		{"registry.test", "registry.test", true},
+		{"registry-1.docker.io", "auth.docker.io", true},
+		{"registry.test", "auth.test", true},
+		{"registry.test", "auth.docker.io", false},
+		{"other.test", "auth.test", false},
+		{"registry.test", "evil.example.test", false},
+	}
+	for _, c := range cases {
+		if got := e.tokenServiceAllowed(c.registry, c.token); got != c.want {
+			t.Errorf("registry %s, token service %s: allowed %v, want %v", c.registry, c.token, got, c.want)
 		}
 	}
 }

@@ -33,6 +33,9 @@ func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	}
 	host, repo := registryName(name)
 	base := e.registryBase(host)
+	if !strings.HasPrefix(base, "https://") {
+		return "", fmt.Errorf("%w: %s: the registry is reached over https only", ErrPull, image)
+	}
 	token, err := e.anonymousToken(ctx, base, repo)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %w", ErrPull, image, err)
@@ -87,7 +90,25 @@ func (e *Executor) anonymousToken(ctx context.Context, base, repo string) (strin
 	if params["realm"] == "" {
 		return "", errors.New("the registry asks for a login the Station does not have: only images that need no login can be pulled")
 	}
-	return e.fetchToken(ctx, params, repo)
+	reg, err := url.Parse(base)
+	if err != nil {
+		return "", err
+	}
+	return e.fetchToken(ctx, params, repo, reg.Host)
+}
+
+// tokenServiceAllowed says whether a registry at the host may send the Station to the token service at the host: the registry's own host,
+// or a pair the Station trusts, built in or configured.
+func (e *Executor) tokenServiceAllowed(registry, token string) bool {
+	if token == registry {
+		return true
+	}
+	for _, ts := range append(append([]TokenService{}, builtinTokenServices...), e.cfg.TokenServices...) {
+		if ts.Registry == registry && ts.Token == token {
+			return true
+		}
+	}
+	return false
 }
 
 // versionCheck asks the registry for its version. It returns the challenge of a registry that asks for a login, and whether it did.
@@ -117,11 +138,18 @@ func (e *Executor) versionCheck(ctx context.Context, base string) (string, bool,
 	}
 }
 
-// fetchToken asks the token service the challenge names for a token that reads the repository.
-func (e *Executor) fetchToken(ctx context.Context, params map[string]string, repo string) (string, error) {
+// fetchToken asks the token service the challenge names for a token that reads the repository. The token service must be reached over
+// https, and be a host the Station trusts for the registry at the host registry.
+func (e *Executor) fetchToken(ctx context.Context, params map[string]string, repo, registry string) (string, error) {
 	tokenURL, err := url.Parse(params["realm"])
 	if err != nil {
 		return "", fmt.Errorf("the registry's token realm: %w", err)
+	}
+	if tokenURL.Scheme != "https" {
+		return "", fmt.Errorf("the registry's token service is reached over %q: only https is used", tokenURL.Scheme)
+	}
+	if !e.tokenServiceAllowed(registry, tokenURL.Host) {
+		return "", fmt.Errorf("the registry names %s as its token service, which the Station does not trust for %s", tokenURL.Host, registry)
 	}
 	q := tokenURL.Query()
 	if s := params["service"]; s != "" {

@@ -94,6 +94,10 @@ var (
 // finished pod that the reaper finds stays before it is removed (zero removes it at once). MaxPodAge is the longest any pod of this
 // Station may live (zero means 24h). ReapEvery is how often the reaper runs (zero means a minute).
 //
+// TokenServices are the token services a registry may send the Station to, besides the registry's own host, each as the registry's host
+// and the token service's host. Docker Hub's registry and its token service are always allowed, and any other token service must be
+// named here. A registry is always reached over https, and so is its token service.
+//
 // Clock and Pacer are the time and the rhythm of the waits, and are required: the program chooses the machine's, once, where it is
 // wired. Log receives what the reaper reports; nil logs nothing.
 type Config struct {
@@ -110,6 +114,7 @@ type Config struct {
 	Memory            string
 	CPULimit          string
 	EphemeralStorage  string
+	TokenServices     []TokenService
 	MaxArchiveBytes   int64
 	MaxExtractedBytes int64
 	MaxEntries        int
@@ -158,6 +163,15 @@ const (
 )
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// TokenService is a token service a registry may name, as the registry's host and the token service's host.
+type TokenService struct {
+	Registry string
+	Token    string
+}
+
+// builtinTokenServices are the token services the Station trusts without configuration: Docker Hub's registry and its token service.
+var builtinTokenServices = []TokenService{{Registry: "registry-1.docker.io", Token: "auth.docker.io"}}
 
 // Executor runs steps in pods. It is made with New and is safe for concurrent use by the agent's items.
 type Executor struct {
@@ -232,6 +246,11 @@ func checkConfig(cfg Config) error {
 		return fmt.Errorf("%w: the reaper's times are not negative", ErrConfig)
 	case cfg.MaxArchiveBytes < 0 || cfg.MaxExtractedBytes < 0 || cfg.MaxEntries < 0:
 		return fmt.Errorf("%w: the copy back's limits are not negative", ErrConfig)
+	}
+	for _, ts := range cfg.TokenServices {
+		if ts.Registry == "" || ts.Token == "" {
+			return fmt.Errorf("%w: a token service names its registry and its token host", ErrConfig)
+		}
 	}
 	return nil
 }
