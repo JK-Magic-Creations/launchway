@@ -15,6 +15,13 @@ import (
 // answer is the manifest, whose SHA-256 is the digest, so the digest is computed from the bytes the registry gave, and checked against
 // the registry's own header when it sends one. Only anonymous access is used: a registry that asks for a login is an error.
 
+// errNotHTTPS says a registry or token service would be reached over a scheme other than https. errUntrusted says a registry names a
+// token service the Station does not trust for it. Both are wrapped in ErrPull.
+var (
+	errNotHTTPS  = errors.New("only https is used for a registry and its token service")
+	errUntrusted = errors.New("the Station does not trust that token service for the registry")
+)
+
 // maxManifest bounds the manifest read: a manifest or an index is far smaller.
 const maxManifest = 4 << 20
 
@@ -34,7 +41,7 @@ func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	host, repo := registryName(name)
 	base := e.registryBase(host)
 	if !strings.HasPrefix(base, "https://") {
-		return "", fmt.Errorf("%w: %s: the registry is reached over https only", ErrPull, image)
+		return "", fmt.Errorf("%w: %s: %w", ErrPull, image, errNotHTTPS)
 	}
 	token, err := e.anonymousToken(ctx, base, repo)
 	if err != nil {
@@ -103,7 +110,7 @@ func (e *Executor) tokenServiceAllowed(registry, token string) bool {
 	if token == registry {
 		return true
 	}
-	for _, ts := range append(append([]TokenService{}, builtinTokenServices...), e.cfg.TokenServices...) {
+	for _, ts := range append(builtinTokenServices(), e.cfg.TokenServices...) {
 		if ts.Registry == registry && ts.Token == token {
 			return true
 		}
@@ -146,10 +153,10 @@ func (e *Executor) fetchToken(ctx context.Context, params map[string]string, rep
 		return "", fmt.Errorf("the registry's token realm: %w", err)
 	}
 	if tokenURL.Scheme != "https" {
-		return "", fmt.Errorf("the registry's token service is reached over %q: only https is used", tokenURL.Scheme)
+		return "", fmt.Errorf("the token service %s: %w", tokenURL.Host, errNotHTTPS)
 	}
 	if !e.tokenServiceAllowed(registry, tokenURL.Host) {
-		return "", fmt.Errorf("the registry names %s as its token service, which the Station does not trust for %s", tokenURL.Host, registry)
+		return "", fmt.Errorf("the token service %s for registry %s: %w", tokenURL.Host, registry, errUntrusted)
 	}
 	q := tokenURL.Query()
 	if s := params["service"]; s != "" {

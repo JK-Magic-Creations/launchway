@@ -105,7 +105,7 @@ func TestDockerHubNamesResolveToTheHubRegistryAndLibrary(t *testing.T) {
 func TestARegistryReachedOverPlainHTTPIsRefused(t *testing.T) {
 	e, _, _ := testExecutor(t, nil, newFakeHost(t), nil)
 	e.registryBase = func(host string) string { return "http://" + host }
-	if _, err := e.Pull(t.Context(), "registry.test/team/app:1.0"); !errors.Is(err, ErrPull) || !strings.Contains(err.Error(), "https") {
+	if _, err := e.Pull(t.Context(), "registry.test/team/app:1.0"); !errors.Is(err, errNotHTTPS) {
 		t.Errorf("err %v: want ErrPull for a registry reached over http", err)
 	}
 }
@@ -118,7 +118,7 @@ func TestATokenServiceReachedOverPlainHTTPIsRefused(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	_, err := pullFrom(t, srv).Pull(t.Context(), "registry.test/team/app:1.0")
-	if !errors.Is(err, ErrPull) || !strings.Contains(err.Error(), "only https") {
+	if !errors.Is(err, ErrPull) || !errors.Is(err, errNotHTTPS) {
 		t.Errorf("err %v: want ErrPull for a token service over http", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestATokenServiceThatIsNotTrustedIsRefused(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	_, err := pullFrom(t, srv).Pull(t.Context(), "registry.test/team/app:1.0")
-	if !errors.Is(err, ErrPull) || !strings.Contains(err.Error(), "does not trust") {
+	if !errors.Is(err, ErrPull) || !errors.Is(err, errUntrusted) {
 		t.Errorf("err %v: want ErrPull for a token service the Station does not trust", err)
 	}
 }

@@ -171,7 +171,9 @@ type TokenService struct {
 }
 
 // builtinTokenServices are the token services the Station trusts without configuration: Docker Hub's registry and its token service.
-var builtinTokenServices = []TokenService{{Registry: "registry-1.docker.io", Token: "auth.docker.io"}}
+func builtinTokenServices() []TokenService {
+	return []TokenService{{Registry: "registry-1.docker.io", Token: "auth.docker.io"}}
+}
 
 // Executor runs steps in pods. It is made with New and is safe for concurrent use by the agent's items.
 type Executor struct {
