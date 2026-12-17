@@ -53,6 +53,7 @@ type fakeEngine struct {
 	exit           int
 	stdout, stderr string
 	hang, later    bool
+	killExit       int
 }
 
 // frameOut is one frame of a container's output.
@@ -93,6 +94,7 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 		digests:    []string{"docker.io/library/alpine@sha256:1111"},
 		started:    make(chan struct{}, 16),
 		waits:      make(chan struct{}, 64),
+		killExit:   oomStatus,
 	}
 	var lc net.ListenConfig
 	l, err := lc.Listen(t.Context(), "unix", f.socket)
@@ -220,7 +222,7 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 		f.started <- struct{}{}
 	case r.Method == http.MethodPost && action == "kill":
 		f.kills++
-		finish(c, oomStatus)
+		finish(c, f.killExit)
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && action == "wait":
 		f.wait(w, r, c)
@@ -504,6 +506,39 @@ func TestCancelKillsARunningStep(t *testing.T) {
 		}
 		if r.out.TimedOut || r.out.OOM {
 			t.Fatalf("a cancelled step gave %+v", r.out)
+		}
+		if !r.out.Canceled {
+			t.Fatalf("a cancelled step gave %+v, want Canceled", r.out)
+		}
+	case <-t.Context().Done():
+		t.Fatal("Run did not return after Cancel")
+	}
+}
+
+// TestACancelledStepThatExitsZeroIsNotASuccess checks that a step stopped by a Cancel is cancelled, whatever its exit status says.
+func TestACancelledStepThatExitsZeroIsNotASuccess(t *testing.T) {
+	f := newFakeEngine(t)
+	f.hang = true
+	f.killExit = 0
+	e := executor(t, f)
+	type result struct {
+		out agent.Outcome
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 0))
+		done <- result{out, err}
+	}()
+	waitForStart(t, f)
+	e.Cancel("the station is stopping")
+	select {
+	case r := <-done:
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+		if !r.out.Canceled || r.out.TimedOut || r.out.OOM || r.out.Exit != 0 {
+			t.Fatalf("outcome = %+v, want canceled with exit 0 and nothing else", r.out)
 		}
 	case <-t.Context().Done():
 		t.Fatal("Run did not return after Cancel")

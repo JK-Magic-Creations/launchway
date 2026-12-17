@@ -191,7 +191,10 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		}
 	}
 	out.Exit = code
-	out.OOM = code == oomStatus && !out.TimedOut && e.cancelled(st) == ""
+	canceled := e.cancelled(st) != ""
+	out.Canceled = canceled
+	out.TimedOut = out.TimedOut && !canceled
+	out.OOM = code == oomStatus && !out.TimedOut && !canceled
 	drained, drainCancel := context.WithTimeout(ctx, drainWait)
 	defer drainCancel()
 	if lerr := logs.Wait(drained); lerr != nil {
