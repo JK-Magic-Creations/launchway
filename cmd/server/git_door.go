@@ -40,12 +40,12 @@ func makeGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Aut
 func tuneGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Authorizer, clk clock.Clock, srv *role.Server,
 	tune func(*api.TransportConfig),
 ) (http.Handler, error) {
-	path, routes, decide, record, ok := p.started.Transport(gitmodule.Name)
+	path, routes, validate, decide, record, ok := p.started.Transport(gitmodule.Name)
 	if !ok {
 		return nil, errors.New("server: the Git module declared no transport")
 	}
 	cfg := api.TransportConfig{
-		Module: gitmodule.Name, Path: path, Routes: routes, Decide: decide, Record: record, Backend: roleTransport{srv: srv},
+		Module: gitmodule.Name, Path: path, Routes: routes, ValidateName: validate, Decide: decide, Record: record, Backend: roleTransport{srv: srv},
 		Organizations: api.CellOrganizations(p.cell), Authenticator: authn, Authorizer: authz, Recorder: p.rec, Logger: p.log, Units: p.units, Clock: clk,
 	}
 	if tune != nil {
@@ -75,11 +75,15 @@ func (gitAuthorizer) Authorize(ctx context.Context, a role.Access) (role.Decisio
 	if !ok {
 		return role.Decision{}, errors.New("server: the transport request has no door decision")
 	}
+	provisionalOrg, provisionalRepo := call.Organization, call.Repository
+	if call.Resolve != nil {
+		call = call.Resolve(ctx)
+	}
 	operation := api.TransportFetch
 	if a.Operation == role.Write {
 		operation = api.TransportReceive
 	}
-	if operation != call.Operation || a.Organization != call.Organization || a.Repository != call.Repository {
+	if operation != call.Operation || a.Organization != provisionalOrg || a.Repository != provisionalRepo {
 		return role.Decision{}, errors.New("server: the transport route and door decision disagree")
 	}
 	if call.Err != nil {
@@ -91,7 +95,8 @@ func (gitAuthorizer) Authorize(ctx context.Context, a role.Access) (role.Decisio
 		}
 		return role.Decision{Verdict: role.NotFound, Caller: call.Caller}, nil
 	}
-	decision := role.Decision{Verdict: role.Allow, Caller: call.Caller}
+	decision := role.Decision{Verdict: role.Allow, Organization: call.Organization, Repository: call.Repository, Caller: call.Caller,
+		StartBy: call.StartBy, RepositoryVersion: call.RepositoryVersion}
 	if call.Operation == api.TransportReceive {
 		decision.Notify = transportNotifier{call: call}
 	}
@@ -106,6 +111,9 @@ func (n transportNotifier) PushReceived(ctx context.Context, result role.PushRes
 	}
 	if n.call.Record == nil {
 		return errors.New("server: an allowed receive has no push recorder")
+	}
+	if result.RepositoryVersion != n.call.RepositoryVersion {
+		return errors.New("server: the push notice and door decision have different repository versions")
 	}
 	updates := make(map[string][2]string, len(result.Updates))
 	for _, update := range result.Updates {

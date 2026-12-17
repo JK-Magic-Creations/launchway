@@ -60,14 +60,14 @@ func newTransportWorld(t *testing.T) *transportWorld {
 
 func (w *transportWorld) config(backend api.TransportBackend) api.TransportConfig {
 	return api.TransportConfig{Module: "example", Path: "/git/{org}/{name}", Routes: []string{"info/refs", "git-upload-pack", "git-receive-pack"},
-		Backend: backend, Organizations: api.CellOrganizations(w.cell), Recorder: w.rec, Units: w.units, Clock: clock.NewFake(time.Unix(1_700_000_000, 0)),
-		Decide: func(context.Context, *work.Unit, string, string, func(context.Context, string) error) (uuid.UUID, bool, error) {
-			return uuid.Nil, false, nil
+		ValidateName: func(string) error { return nil }, Backend: backend, Organizations: api.CellOrganizations(w.cell), Recorder: w.rec, Units: w.units, Clock: clock.NewFake(time.Unix(1_700_000_000, 0)),
+		Decide: func(context.Context, *work.Unit, string, string, func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			return uuid.Nil, 0, false, nil
 		}}
 }
 
 func transportCallMatches(call api.TransportCall, repository uuid.UUID) bool {
-	return call.Allowed && call.Repository == repository && call.Record != nil
+	return call.Allowed && call.Repository == repository && call.RepositoryVersion == 7 && !call.StartBy.IsZero() && call.Record != nil
 }
 
 func transportPermissionMatches(req api.AuthzRequest, principal api.Principal, org uuid.UUID) bool {
@@ -86,6 +86,7 @@ func TestTheTransportDoorEndsTheDecideUnitBeforeStreamingAndRecordsInAnotherUnit
 	var recordErr error
 	unitEnded, permission, validCall, validNames, validRecord, headerOK := false, false, false, false, false, false
 	backend := transportBackendFunc(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {
+		call = call.Resolve(t.Context())
 		unitEnded = errors.Is(unit.Err(), work.ErrUnitEnded)
 		validCall = transportCallMatches(call, repository)
 		recordErr = call.Record(t.Context(), map[string][2]string{"refs/heads/main": {"old", "new"}})
@@ -100,10 +101,10 @@ func TestTheTransportDoorEndsTheDecideUnitBeforeStreamingAndRecordsInAnotherUnit
 		permission = transportPermissionMatches(req, principal, w.scope.Organization().ID())
 		return nil
 	})
-	cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, bool, error) {
+	cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
 		unit = u
 		validNames = name == "open" && operation == api.TransportReceive
-		return repository, true, authorize(ctx, "git.push")
+		return repository, 7, true, authorize(ctx, "git.push")
 	}
 	cfg.Record = func(ctx context.Context, u *work.Unit, id uuid.UUID, updates map[string][2]string) error {
 		validRecord = transportRecordMatches(id, repository, updates)
@@ -164,13 +165,14 @@ func TestTheTransportDecideDeadlineReachesTheBackendAsAFailure(t *testing.T) {
 	w := newTransportWorld(t)
 	var got error
 	cfg := w.config(transportBackendFunc(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {
+		call = call.Resolve(t.Context())
 		got = call.Err
 		out.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	cfg.DecideTimeout = 10 * time.Millisecond
-	cfg.Decide = func(ctx context.Context, _ *work.Unit, _, _ string, _ func(context.Context, string) error) (uuid.UUID, bool, error) {
+	cfg.Decide = func(ctx context.Context, _ *work.Unit, _, _ string, _ func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
 		<-ctx.Done()
-		return uuid.Nil, false, ctx.Err()
+		return uuid.Nil, 0, false, ctx.Err()
 	}
 	handler, err := api.NewTransport(cfg)
 	if err != nil {
@@ -190,6 +192,7 @@ func TestTheTransportConfigurationIsChecked(t *testing.T) {
 	for _, tune := range []func(*api.TransportConfig){
 		func(c *api.TransportConfig) { c.Path = "/git/{org}" },
 		func(c *api.TransportConfig) { c.Module = "" },
+		func(c *api.TransportConfig) { c.ValidateName = nil },
 		func(c *api.TransportConfig) { c.Decide = nil },
 		func(c *api.TransportConfig) { c.Backend = nil },
 		func(c *api.TransportConfig) { c.Organizations = nil },

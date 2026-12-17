@@ -157,6 +157,8 @@ type call struct {
 	caller  string
 	verdict Verdict
 	notify  Notifier
+	startBy time.Time
+	version int64
 	// push is what is known of a push's refs, from Git's report.
 	push PushState
 	// client is the address the request came from, as the server believes it (see TrustedProxies).
@@ -470,6 +472,16 @@ func (s *Server) recheck(w http.ResponseWriter, c *call, l *lease) bool {
 	return true
 }
 
+// startAllowed is the last check before a Git child starts. An expired access decision gets the missing-repository answer; no
+// process runs. A stream that has already started is not revoked by a later database visibility or trash change.
+func (s *Server) startAllowed(w http.ResponseWriter, c *call, l *lease) bool {
+	if !c.startBy.IsZero() && !s.clock.Now().Before(c.startBy) {
+		s.answerNotAllowed(w, c, Decision{Verdict: NotFound, Caller: c.caller})
+		return false
+	}
+	return s.recheck(w, c, l)
+}
+
 // unservable answers a repository that cannot be served: a missing one as any missing repository is answered, and one that is not
 // as the server made it, or that could not be looked at, as a failure of the server, with the reason kept in the server's log and
 // none in the answer.
@@ -541,7 +553,10 @@ func (s *Server) authorize(w *respWriter, r *http.Request, c *call) bool {
 		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "Access to this repository could not be checked just now. Try again in a minute.")
 		return false
 	}
-	c.caller, c.verdict, c.notify = decision.Caller, decision.Verdict, decision.Notify
+	if decision.Organization != uuid.Nil && decision.Repository != uuid.Nil {
+		c.req.org, c.req.repo = decision.Organization, decision.Repository
+	}
+	c.caller, c.verdict, c.notify, c.startBy, c.version = decision.Caller, decision.Verdict, decision.Notify, decision.StartBy, decision.RepositoryVersion
 	switch decision.Verdict {
 	case Allow:
 		return true

@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -30,7 +31,7 @@ const (
 // TransportDecide resolves one repository name and decides one operation. authorize asks whether the authenticated caller
 // holds a permission in the resolved Organization. The returned id and true allow the request. A zero id and false answer a
 // repository the caller may not know; a real id and false on receive distinguish a reader who may not push. The unit is read-only.
-type TransportDecide func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, bool, error)
+type TransportDecide func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error)
 
 // TransportRecord records the refs a receive acknowledged, keyed by full ref name with old and new object ids. It runs in a
 // short write unit after streaming, in the name of the principal the transport authenticated.
@@ -49,12 +50,17 @@ type TransportCall struct {
 	Organization, Repository uuid.UUID
 	Operation                string
 	Tail                     string
+	RepositoryVersion        int64
+	StartBy                  time.Time
 	Allowed                  bool
 	// Denied says a receive's caller may read but may not push, rather than not being allowed to know the repository exists.
 	Denied bool
 	Caller string
 	Err    error
 	Record func(ctx context.Context, updates map[string][2]string) error
+	// Resolve is non-nil while admission is still lazy. A backend invokes it only after its protocol, size, rate and pending
+	// checks, then uses the returned call. It runs authentication, Organization resolution and the decide unit under one deadline.
+	Resolve func(ctx context.Context) TransportCall
 }
 
 // TransportBackend serves the raw protocol after the door has finished its decide unit. A denied call is still given to the
@@ -69,6 +75,7 @@ type TransportConfig struct {
 	Module        string
 	Path          string
 	Routes        []string
+	ValidateName  func(string) error
 	Decide        TransportDecide
 	Record        TransportRecord
 	Backend       TransportBackend
@@ -128,7 +135,7 @@ func transportPrefix(path string) (string, error) {
 }
 
 func transportCoreMissing(cfg TransportConfig) bool {
-	return cfg.Module == "" || cfg.Decide == nil || cfg.Backend == nil || cfg.Organizations == nil || cfg.Recorder == nil || cfg.Units == nil || cfg.Clock == nil
+	return cfg.Module == "" || cfg.ValidateName == nil || cfg.Decide == nil || cfg.Backend == nil || cfg.Organizations == nil || cfg.Recorder == nil || cfg.Units == nil || cfg.Clock == nil
 }
 
 func checkTransportRoutes(routes []string) error {
@@ -157,31 +164,42 @@ func (d *transportDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.refuse(w, "Cookies are not accepted on this transport. Use an Authorization header without a session cookie.", http.StatusForbidden)
 		return
 	}
-	who, authErr := d.authenticate(r)
-	call := TransportCall{Operation: a.operation, Tail: a.tail, Organization: uuid.NameSpaceOID, Repository: uuid.NameSpaceOID}
+	call := TransportCall{Operation: a.operation, Tail: a.tail, Organization: uuid.NameSpaceOID, Repository: uuid.NameSpaceOID,
+		StartBy: d.cfg.Clock.Now().Add(d.cfg.DecideTimeout)}
+	// Nothing that needs a credential or a database runs here. The role invokes Resolve only after its protocol, size, rate and
+	// pending checks, with its shutdown-aware request context. StartBy also bounds the time until the child actually starts.
+	call.Resolve = func(ctx context.Context) TransportCall { return d.resolve(ctx, r, a, call) }
+	d.cfg.Backend.ServeTransport(w, r, call)
+}
+
+// resolve is the one bounded access-decision phase. Its context covers authentication, the Organization resolver and the unit;
+// it ends before any repository data streams.
+func (d *transportDoor) resolve(ctx context.Context, r *http.Request, a transportAddress, call TransportCall) TransportCall {
+	ctx, cancel := context.WithTimeout(ctx, d.cfg.DecideTimeout)
+	defer cancel()
+	call.Resolve = nil
+	who, err := d.authenticate(ctx, r)
+	if err != nil {
+		call.Err = err
+		return call
+	}
 	if !who.IsZero() {
 		call.Caller = who.ID.String()
 	}
-	if authErr != nil {
-		call.Err = authErr
-		d.cfg.Backend.ServeTransport(w, r, call)
-		return
+	org, err := d.cfg.Organizations.Organization(ctx, a.org)
+	if errors.Is(err, tenancy.ErrGone) || errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrNotHere) {
+		return call
 	}
-	org, err := d.cfg.Organizations.Organization(r.Context(), a.org)
-	if err != nil && !errors.Is(err, tenancy.ErrNotFound) && !errors.Is(err, tenancy.ErrNotHere) {
+	if err != nil {
 		call.Err = err
-		d.cfg.Backend.ServeTransport(w, r, call)
-		return
+		return call
 	}
-	if err == nil {
-		call.Organization = org.ID()
-		if who.boundElsewhere(org) {
-			d.cfg.Backend.ServeTransport(w, r, call)
-			return
-		}
-		d.decide(r, &call, org, a, who)
+	call.Organization = org.ID()
+	if org.State() == tenancy.Deleting || org.State() == tenancy.Deleted || a.operation == TransportReceive && org.State() != tenancy.Active || who.boundElsewhere(org) {
+		return call
 	}
-	d.cfg.Backend.ServeTransport(w, r, call)
+	d.decide(ctx, r, &call, org, a, who)
+	return call
 }
 
 // refuse answers before the role owns the request. Closing HTTP/1 and expiring its read deadline keep an unread or slow body
@@ -209,6 +227,14 @@ func (d *transportDoor) address(w http.ResponseWriter, r *http.Request) (transpo
 			status, message = http.StatusForbidden, "This transport speaks the smart protocol only."
 		}
 		d.refuse(w, message, status)
+		return transportAddress{}, false
+	}
+	if err := admin.ValidateSlug(a.org); err != nil {
+		d.refuse(w, "The Organization slug is not in its canonical lowercase form.", http.StatusBadRequest)
+		return transportAddress{}, false
+	}
+	if err := d.cfg.ValidateName(a.name); err != nil {
+		d.refuse(w, "The repository name is not in the form the module serves.", http.StatusBadRequest)
 		return transportAddress{}, false
 	}
 	status, message := checkTransportAddress(&a, r.Method, r.URL.RawQuery)
@@ -267,11 +293,11 @@ func transportCredential(query url.Values) bool {
 	return false
 }
 
-func (d *transportDoor) authenticate(r *http.Request) (Principal, error) {
+func (d *transportDoor) authenticate(ctx context.Context, r *http.Request) (Principal, error) {
 	if d.cfg.Authenticator == nil {
 		return Principal{}, nil
 	}
-	who, err := d.cfg.Authenticator.AuthenticateTransport(r.Context(), r.Header.Get("Authorization"))
+	who, err := d.cfg.Authenticator.AuthenticateTransport(ctx, r.Header.Get("Authorization"))
 	if errors.Is(err, ErrUnauthenticated) {
 		return Principal{}, nil
 	}
@@ -286,9 +312,8 @@ func (d *transportDoor) authenticate(r *http.Request) (Principal, error) {
 
 // decide runs the whole module decision in a read-only unit and returns only after that unit and its transaction have ended.
 // The stream therefore holds no database transaction or unit.
-func (d *transportDoor) decide(r *http.Request, call *TransportCall, org tenancy.Organization, a transportAddress, who Principal) {
+func (d *transportDoor) decide(ctx context.Context, r *http.Request, call *TransportCall, org tenancy.Organization, a transportAddress, who Principal) {
 	caller := transportCaller(who, a.operation, r.Method)
-	ctx, cancel := context.WithTimeout(r.Context(), d.cfg.DecideTimeout)
 	err := door.Org(ctx, d.cfg.Organizations.Scope(org), true, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, caller,
 		func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
 			authorize := func(ctx context.Context, permission string) error {
@@ -298,12 +323,13 @@ func (d *transportDoor) decide(r *http.Request, call *TransportCall, org tenancy
 				}
 				return d.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: r.Method, Permission: permission, Organization: org})
 			}
-			repository, allowed, err := d.cfg.Decide(ctx, u, a.name, a.operation, authorize)
+			repository, version, allowed, err := d.cfg.Decide(ctx, u, a.name, a.operation, authorize)
 			if err == nil && allowed && repository == uuid.Nil {
 				err = errors.New("api: the transport decide allowed the zero repository id")
 			}
 			if err == nil {
 				call.Allowed = allowed
+				call.RepositoryVersion = version
 				call.Denied = a.operation == TransportReceive && !allowed && repository != uuid.Nil
 				if repository != uuid.Nil {
 					call.Repository = repository
@@ -311,7 +337,6 @@ func (d *transportDoor) decide(r *http.Request, call *TransportCall, org tenancy
 			}
 			return false, err
 		})
-	cancel()
 	if err != nil {
 		call.Allowed = false
 		call.Err = err

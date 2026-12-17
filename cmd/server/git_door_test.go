@@ -30,6 +30,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -95,6 +96,7 @@ type gitDoorWorld struct {
 	binary  string
 	url     string
 	hosting *gitmodule.Hosting
+	clk     *clock.Fake
 }
 
 func newGitDoorWorld(t *testing.T) *gitDoorWorld {
@@ -121,7 +123,7 @@ func newGitDoorWorld(t *testing.T) *gitDoorWorld {
 	}
 	parts := gitDoorParts{started: started.Started, cell: cell, rec: rec, units: units}
 	return &gitDoorWorld{started: started, cell: cell, scope: scope, rec: rec, units: units, parts: parts, storage: storage,
-		runner: runner, root: root, binary: binary, url: url, hosting: hosting}
+		runner: runner, root: root, binary: binary, url: url, hosting: hosting, clk: clock.NewFake(time.Unix(1_700_000_000, 0))}
 }
 
 // create makes both halves of the fixture: the module's database row and the role's repository on disk.
@@ -145,6 +147,15 @@ func (w *gitDoorWorld) create(t *testing.T, name string, visibility gitmodule.Vi
 	return made
 }
 
+func (w *gitDoorWorld) setVisibility(parent context.Context, r gitmodule.Repository, visibility gitmodule.Visibility) error {
+	units := worktest.Units{Module: gitmodule.Name, Recorder: w.rec, Checker: w.units}
+	ctx := actortest.User(parent, uuid.New(), uuid.New())
+	return units.Do(ctx, w.scope, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.hosting.Update(ctx, u, r.ID, r.Version, gitmodule.Change{Visibility: &visibility})
+		return err
+	})
+}
+
 func (w *gitDoorWorld) wrap(t *testing.T, authn api.TransportAuthenticator, authz api.Authorizer) func(*role.Server) (http.Handler, error) {
 	t.Helper()
 	return w.wrapTune(t, authn, authz, nil)
@@ -155,7 +166,7 @@ func (w *gitDoorWorld) wrapTune(t *testing.T, authn api.TransportAuthenticator, 
 ) func(*role.Server) (http.Handler, error) {
 	t.Helper()
 	return func(srv *role.Server) (http.Handler, error) {
-		return tuneGitDoor(w.parts, authn, authz, gitTestClock(), srv, tune)
+		return tuneGitDoor(w.parts, authn, authz, w.clk, srv, tune)
 	}
 }
 
@@ -165,7 +176,7 @@ func (w *gitDoorWorld) server(t *testing.T, authn api.TransportAuthenticator, au
 	t.Helper()
 	life, cancel := context.WithCancel(t.Context())
 	srv, err := role.NewServer(role.Config{Storage: w.storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(w.storage),
-		Context: life, Clock: gitTestClock(), Logger: slog.New(slog.DiscardHandler)})
+		Context: life, Clock: w.clk, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,14 +192,14 @@ func (w *gitDoorWorld) server(t *testing.T, authn api.TransportAuthenticator, au
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gitRoutes(door, gitTestClock(), slog.New(slog.DiscardHandler))
+	return gitRoutes(door, w.clk, slog.New(slog.DiscardHandler))
 }
 
 func (w *gitDoorWorld) handler(t *testing.T) http.Handler {
 	return w.server(t, nil, api.DenyAll(), nil)
 }
 
-func transportRequest(t *testing.T, h http.Handler, method, target, body string, header map[string]string) (int, string) {
+func transportResponse(t *testing.T, h http.Handler, method, target, body string, header map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
 	for k, v := range header {
@@ -196,6 +207,12 @@ func transportRequest(t *testing.T, h http.Handler, method, target, body string,
 	}
 	res := httptest.NewRecorder()
 	h.ServeHTTP(res, req)
+	return res
+}
+
+func transportRequest(t *testing.T, h http.Handler, method, target, body string, header map[string]string) (int, string) {
+	t.Helper()
+	res := transportResponse(t, h, method, target, body, header)
 	return res.Code, res.Body.String()
 }
 
@@ -222,6 +239,67 @@ func TestAnonymousPublicFetchEndsItsUnitBeforeTheFakeRunnerStreams(t *testing.T)
 	}
 }
 
+func TestAVisibilityChangePastTheDecisionStartBoundIsRefusedLikeAMissingRepository(t *testing.T) {
+	w := newGitDoorWorld(t)
+	made := w.create(t, "open", gitmodule.Public)
+	flipCtx, endFlip := context.WithTimeout(context.Background(), 5*time.Second)
+	defer endFlip()
+	var flipErr error
+	tune := func(cfg *api.TransportConfig) {
+		decide := cfg.Decide
+		cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			id, version, allowed, err := decide(ctx, u, name, operation, authorize)
+			if err == nil && allowed {
+				err = work.AfterCommit(u, func() {
+					flipErr = w.setVisibility(flipCtx, made, gitmodule.Private)
+					w.clk.Advance(6 * time.Second)
+				})
+			}
+			return id, version, allowed, err
+		}
+	}
+	h := w.server(t, nil, api.DenyAll(), tune)
+	expired := transportResponse(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
+	missing := transportResponse(t, h, http.MethodGet, host+"/git/acme/missing/info/refs?service=git-upload-pack", "", nil)
+	if expired.Code != http.StatusUnauthorized || expired.Body.String() != missing.Body.String() || expired.Header().Get("WWW-Authenticate") != missing.Header().Get("WWW-Authenticate") {
+		t.Fatalf("expired decision: %d %q %#v; missing: %d %q %#v", expired.Code, expired.Body, expired.Header(), missing.Code, missing.Body, missing.Header())
+	}
+	if flipErr != nil {
+		t.Fatalf("changing visibility after the decide commit: %v", flipErr)
+	}
+	if w.runner.runs.Load() != 0 {
+		t.Fatal("Git started with an expired decision")
+	}
+}
+
+func TestAVisibilityChangeAfterTheRunnerStartedDoesNotRevokeTheStream(t *testing.T) {
+	w := newGitDoorWorld(t)
+	made := w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(ctx context.Context, p role.Process) error {
+		if err := w.setVisibility(ctx, made, gitmodule.Private); err != nil {
+			return err
+		}
+		_, err := io.WriteString(p.Stdout, "0000")
+		return err
+	})
+	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
+	if status != http.StatusOK || !strings.Contains(body, "# service=git-upload-pack") || w.runner.runs.Load() != 1 {
+		t.Fatalf("the started stream did not complete: %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+func TestAnOnDiskRepositoryThatIsGoneBeforeStartIsRefusedWithoutRunningGit(t *testing.T) {
+	w := newGitDoorWorld(t)
+	made := w.create(t, "open", gitmodule.Public)
+	if err := w.storage.Delete(t.Context(), w.scope.Organization().ID(), made.ID); err != nil {
+		t.Fatal(err)
+	}
+	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
+	if status != http.StatusNotFound || !strings.Contains(body, "Repository not found") || w.runner.runs.Load() != 0 {
+		t.Fatalf("the missing on-disk repository answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
 func TestAnOldPublicMarkOnDiskDoesNotGrantAPrivateRepository(t *testing.T) {
 	w := newGitDoorWorld(t)
 	made := w.create(t, "private", gitmodule.Private)
@@ -235,6 +313,31 @@ func TestAnOldPublicMarkOnDiskDoesNotGrantAPrivateRepository(t *testing.T) {
 	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/git/acme/private/info/refs?service=git-upload-pack", "", nil)
 	if status != http.StatusUnauthorized || !strings.Contains(body, "Authentication is required") || w.runner.runs.Load() != 0 {
 		t.Fatalf("the old public mark granted a read: %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+func TestADeletingOrganizationIsAnsweredExactlyLikeAnUnknownSlug(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	if _, err := w.cell.BeginDeletion(t.Context(), w.scope.Organization().ID()); err != nil {
+		t.Fatal(err)
+	}
+	h := w.handler(t)
+	for _, c := range []struct {
+		name, method, tail, body, contentType string
+	}{
+		{"advertisement", http.MethodGet, "/info/refs?service=git-upload-pack", "", ""},
+		{"transfer", http.MethodPost, "/git-upload-pack", "0000", "application/x-git-upload-pack-request"},
+	} {
+		var header map[string]string
+		if c.contentType != "" {
+			header = map[string]string{"Content-Type": c.contentType}
+		}
+		gone := transportResponse(t, h, c.method, host+"/git/acme/open"+c.tail, c.body, header)
+		unknown := transportResponse(t, h, c.method, host+"/git/unknown/open"+c.tail, c.body, header)
+		if gone.Code != unknown.Code || gone.Body.String() != unknown.Body.String() || gone.Header().Get("Content-Type") != unknown.Header().Get("Content-Type") || gone.Header().Get("WWW-Authenticate") != unknown.Header().Get("WWW-Authenticate") {
+			t.Errorf("%s: deleting answered %d %q %#v; unknown answered %d %q %#v", c.name, gone.Code, gone.Body, gone.Header(), unknown.Code, unknown.Body, unknown.Header())
+		}
 	}
 }
 
@@ -275,6 +378,49 @@ func (gitDoorAuthn) AuthenticateTransport(_ context.Context, authorization strin
 	return api.Principal{}, api.ErrUnauthenticated
 }
 
+type resolverSpy struct{ calls int }
+
+func (s *resolverSpy) Organization(context.Context, string) (tenancy.Organization, error) {
+	s.calls++
+	return tenancy.Organization{}, errors.New("the resolver was called")
+}
+
+func (*resolverSpy) Scope(org tenancy.Organization) tenancy.Scope { return admin.OrgScope(org) }
+
+func TestAProtocolRejectionNeverReachesTheOrganizationResolver(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	resolver := &resolverSpy{}
+	tune := func(cfg *api.TransportConfig) { cfg.Organizations = resolver }
+	h := w.server(t, nil, api.DenyAll(), tune)
+	status, _ := transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", "0000",
+		map[string]string{"Content-Type": "text/plain"})
+	if status != http.StatusUnsupportedMediaType || resolver.calls != 0 {
+		t.Fatalf("the rejection answered %d and resolved %d Organizations", status, resolver.calls)
+	}
+}
+
+func TestInvalidOrganizationAndRepositoryNamesNeverReachTheResolver(t *testing.T) {
+	w := newGitDoorWorld(t)
+	resolver := &resolverSpy{}
+	h := w.server(t, nil, api.DenyAll(), func(cfg *api.TransportConfig) { cfg.Organizations = resolver })
+	for _, target := range []string{
+		host + "/git/Acme/open/info/refs?service=git-upload-pack",
+		host + "/git/ab/open/info/refs?service=git-upload-pack",
+		host + "/git/../open/info/refs?service=git-upload-pack",
+		host + "/git/acme/../info/refs?service=git-upload-pack",
+		host + "/git/acme/con/info/refs?service=git-upload-pack",
+	} {
+		status, _ := transportRequest(t, h, http.MethodGet, target, "", nil)
+		if status != http.StatusBadRequest {
+			t.Errorf("%s answered %d", target, status)
+		}
+	}
+	if resolver.calls != 0 {
+		t.Fatalf("an invalid name reached the resolver %d times", resolver.calls)
+	}
+}
+
 type pushPermission struct{}
 
 func (pushPermission) Authorize(_ context.Context, req api.AuthzRequest) error {
@@ -282,6 +428,33 @@ func (pushPermission) Authorize(_ context.Context, req api.AuthzRequest) error {
 		return nil
 	}
 	return api.ErrDenied
+}
+
+func TestASuspendedOrganizationCannotStartAReceive(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	if _, err := w.cell.Suspend(t.Context(), w.scope.Organization().ID()); err != nil {
+		t.Fatal(err)
+	}
+	decisions := 0
+	tune := func(cfg *api.TransportConfig) {
+		decide := cfg.Decide
+		cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			decisions++
+			return decide(ctx, u, name, operation, authorize)
+		}
+	}
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, tune)
+	header := map[string]string{"Authorization": "test-only-not-a-secret"}
+	status, body := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-receive-pack", "", header)
+	if status != http.StatusNotFound || !strings.Contains(body, "Repository not found") {
+		t.Fatalf("a suspended receive advertisement answered %d %q", status, body)
+	}
+	header["Content-Type"] = "application/x-git-receive-pack-request"
+	status, body = transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
+	if status != http.StatusOK || !strings.Contains(body, "ERR Repository not found") || decisions != 0 || w.runner.runs.Load() != 0 {
+		t.Fatalf("a suspended receive answered %d %q, %d decisions, %d runs", status, body, decisions, w.runner.runs.Load())
+	}
 }
 
 type readPermission struct{}
@@ -376,9 +549,9 @@ func TestTheDecideUnitHasItsOwnDeadline(t *testing.T) {
 	w.create(t, "open", gitmodule.Public)
 	tune := func(cfg *api.TransportConfig) {
 		cfg.DecideTimeout = 20 * time.Millisecond
-		cfg.Decide = func(ctx context.Context, _ *work.Unit, _, _ string, _ func(context.Context, string) error) (uuid.UUID, bool, error) {
+		cfg.Decide = func(ctx context.Context, _ *work.Unit, _, _ string, _ func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
 			<-ctx.Done()
-			return uuid.Nil, false, ctx.Err()
+			return uuid.Nil, 0, false, ctx.Err()
 		}
 	}
 	h := w.server(t, nil, api.DenyAll(), tune)
@@ -455,8 +628,11 @@ var listenerAddress = regexp.MustCompile(`address=(?:"([^"]+)"|([^\s]+))`)
 func startTestListener(t *testing.T, w *gitDoorWorld, root string, runner role.Runner) string {
 	t.Helper()
 	var log lockedBuffer
+	wrap := func(srv *role.Server) (http.Handler, error) {
+		return tuneGitDoor(w.parts, nil, api.DenyAll(), gitDoorClock{}, srv, nil)
+	}
 	stop, err := startGit(t.Context(), slog.New(slog.NewTextHandler(&log, nil)), gitDoorClock{},
-		gitArgs{listen: "127.0.0.1:0", root: root, binary: w.binary}, runner, w.wrap(t, nil, api.DenyAll()))
+		gitArgs{listen: "127.0.0.1:0", root: root, binary: w.binary}, runner, wrap)
 	if err != nil {
 		t.Fatal(err)
 	}

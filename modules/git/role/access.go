@@ -64,10 +64,17 @@ type Access struct {
 // Decision is the answer to an Access.
 type Decision struct {
 	Verdict Verdict
+	// Organization and Repository, when non-zero, replace the provisional ids parsed from the address. An authorizer that
+	// resolves names supplies them after the role's admission checks; the lease and every later stage use the resolved pair.
+	Organization, Repository uuid.UUID
 	// Caller names who is calling, for the share of the server one caller may take and for the notification of a push. The
 	// empty string means no one has signed in: an anonymous caller, who is answered with a request to sign in when the verdict is
 	// Deny or NotFound, and is never told which.
 	Caller string
+	// StartBy is the latest time the Git child may start. Zero leaves the request's ordinary total deadline as the only bound.
+	StartBy time.Time
+	// RepositoryVersion is the optimistic version of the repository record the authorizer read.
+	RepositoryVersion int64
 	// Notify, when set, is this request's push destination. It lets the transport door keep the write unit and caller of this
 	// request apart from every other request using the same Server. Nil uses Config.Notifier.
 	Notify Notifier
@@ -100,8 +107,9 @@ func isZeroID(id string) bool { return id != "" && strings.Trim(id, "0") == "" }
 
 // Push is the ref commands one push asks Git to apply.
 type Push struct {
-	Organization uuid.UUID
-	Repository   uuid.UUID
+	Organization      uuid.UUID
+	Repository        uuid.UUID
+	RepositoryVersion int64
 	// Caller is the Decision's Caller.
 	Caller  string
 	Updates []RefUpdate

@@ -61,7 +61,7 @@ func (s *Server) fullDuplex(c *call) {
 func (s *Server) advertise(parent context.Context, w *respWriter, r *http.Request, c *call, l *lease, protocol string) {
 	ctx, d, done := s.stage(parent, c, l)
 	defer done()
-	if !s.recheck(w, c, l) {
+	if !s.startAllowed(w, c, l) {
 		return
 	}
 	out := &streamWriter{w: w, d: d, log: s.log}
@@ -91,7 +91,7 @@ func (s *Server) fetch(parent context.Context, w *respWriter, r *http.Request, c
 		s.refuseBody(ctx, w, r, c, err, limit)
 		return
 	}
-	if !s.recheck(w, c, l) {
+	if !s.startAllowed(w, c, l) {
 		return
 	}
 	out := &streamWriter{w: w, d: d, log: s.log}
@@ -301,7 +301,7 @@ func (s *Server) runPush(life context.Context, j *pushJob) {
 	defer cancelBase()
 	ctx, d, done := s.stage(base, c, l)
 	defer done()
-	if !s.recheck(w, c, l) {
+	if !s.startAllowed(w, c, l) {
 		return
 	}
 	rep := newReport(j.held.req.sideband)
@@ -329,8 +329,8 @@ func (s *Server) runPush(life context.Context, j *pushJob) {
 	}
 }
 
-// runGit runs Git for a request. Every caller has checked the repository again (recheck) immediately before, so that the
-// configuration Git reads is the one the server wrote at the moment it starts, and not only when the request began.
+// runGit runs Git for a request. Every caller has checked the decision's start deadline and the repository again (startAllowed)
+// immediately before, so Git starts only while the decision is valid and reads the configuration the server wrote at that moment.
 func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string, limit int64, updates []RefUpdate, stdin io.Reader, out io.Writer) (string, error) {
 	var stderr bytes.Buffer
 	cmd := command(c.req, l.path, protocol, limit)
@@ -389,7 +389,7 @@ func (s *Server) notifyPush(life context.Context, c *call, res PushResult) {
 	if notify == nil || (len(res.Updates) == 0 && res.State != PushUnknown) {
 		return
 	}
-	res.Push = Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: res.Updates}
+	res.Push = Push{Organization: c.req.org, Repository: c.req.repo, RepositoryVersion: c.version, Caller: c.caller, Updates: res.Updates}
 	ctx, cancel := context.WithTimeout(life, notifyTimeout)
 	defer cancel()
 	if err := s.bounded(ctx, "git notify", func(ctx context.Context) error { return notify.PushReceived(ctx, res) }); err != nil {

@@ -53,19 +53,20 @@ func (k *Kit) API() *api.Registry { return k.api }
 // transportBinding is the one raw transport a module declares. Its decide and record functions run only in the short units the
 // API transport door makes; the raw handler itself is supplied by the server's wiring and runs after the decide unit has ended.
 type transportBinding struct {
-	path   string
-	routes []string
-	decide api.TransportDecide
-	record api.TransportRecord
+	path     string
+	routes   []string
+	validate func(string) error
+	decide   api.TransportDecide
+	record   api.TransportRecord
 }
 
 // Transport declares the module's raw transport routes (for example info/refs, git-upload-pack and git-receive-pack) under a
-// path such as /git/{org}/{name}. The path names an Organization and a repository by name. decide runs in a short read-only unit and answers with the repository's id and whether the request is allowed;
+// path such as /git/{org}/{name}. The path names an Organization and a repository by name; validate applies the module's name rule before any lookup. decide runs in a short read-only unit and answers with the repository's id, optimistic version and whether the request is allowed;
 // its operation is "fetch" or "receive", and authorize asks the door whether the caller holds a permission. record, when given,
 // runs in a short write unit after the raw transport reports refs a receive acknowledged. Neither unit is held while the raw
 // transport streams. A module declares at most one transport.
-func (k *Kit) Transport(path string, routes []string,
-	decide func(context.Context, *work.Unit, string, string, func(context.Context, string) error) (uuid.UUID, bool, error),
+func (k *Kit) Transport(path string, routes []string, validate func(string) error,
+	decide func(context.Context, *work.Unit, string, string, func(context.Context, string) error) (uuid.UUID, int64, bool, error),
 	record func(context.Context, *work.Unit, uuid.UUID, map[string][2]string) error,
 ) error {
 	switch {
@@ -73,12 +74,14 @@ func (k *Kit) Transport(path string, routes []string,
 		return fmt.Errorf("%w: module %s bound a transport after it started", ErrStart, k.name)
 	case k.transport != nil:
 		return fmt.Errorf("%w: module %s bound a transport twice", ErrStart, k.name)
+	case validate == nil:
+		return fmt.Errorf("%w: module %s bound a transport with no name validation", ErrStart, k.name)
 	case decide == nil:
 		return fmt.Errorf("%w: module %s bound a transport with no decide function", ErrStart, k.name)
 	case len(routes) == 0:
 		return fmt.Errorf("%w: module %s bound a transport with no routes", ErrStart, k.name)
 	}
-	k.transport = &transportBinding{path: path, routes: slices.Clone(routes), decide: decide, record: record}
+	k.transport = &transportBinding{path: path, routes: slices.Clone(routes), validate: validate, decide: decide, record: record}
 	return nil
 }
 
@@ -175,9 +178,9 @@ func (s *Started) Ready() []api.ReadyCheck { return slices.Clone(s.ready) }
 
 // Transport returns the raw transport the named module declared. The server's wiring uses it to make an API transport door; a
 // module never receives the raw handler or a transaction outside the two short units.
-func (s *Started) Transport(name string) (string, []string, api.TransportDecide, api.TransportRecord, bool) {
+func (s *Started) Transport(name string) (string, []string, func(string) error, api.TransportDecide, api.TransportRecord, bool) {
 	b, ok := s.transports[name]
-	return b.path, slices.Clone(b.routes), b.decide, b.record, ok
+	return b.path, slices.Clone(b.routes), b.validate, b.decide, b.record, ok
 }
 
 // Start starts the modules in their order, each with its own kit and within StartBudget, and checks that each bound a handler for
