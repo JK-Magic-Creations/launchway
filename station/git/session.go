@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/mask"
 )
 
 // session is one source's settings for the git commands that read it: the environment and the -c settings of every child, and the
@@ -23,7 +25,7 @@ type session struct {
 	url    string
 	argv   []string
 	env    []string
-	masker *masker
+	masker *mask.Masker
 	// auth says the source carries a credential.
 	auth bool
 	// pins are the host pins of the source; a submodule of a pinned source must be on one of them.
@@ -80,7 +82,7 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	for _, p := range src.Pin {
 		cfg = append(cfg, "http.curloptResolve", p)
 	}
-	s.masker = newMasker(secrets...)
+	s.masker = mask.New(secrets...)
 	s.env = c.env(allow, cfg)
 	return s, nil
 }
@@ -325,8 +327,8 @@ func (c *Client) env(allow string, cfg []string) []string {
 func (s *session) git(ctx context.Context, dir string, timeout time.Duration, args ...string) ([]byte, error) {
 	out := &capture{limit: maxOutput, fail: true}
 	errOut := &capture{limit: maxStderr}
-	stdout := s.masker.writer(out)
-	stderr := s.masker.writer(errOut)
+	stdout := s.masker.Writer(out)
+	stderr := s.masker.Writer(errOut)
 	err := s.c.cfg.Runner.Run(ctx, Command{
 		Program: s.c.cfg.Program,
 		Args:    append(slices.Clone(s.argv), args...),
@@ -399,7 +401,7 @@ func cutMessage(text string) string {
 
 // clean hides the credential's value and any credential in a URL.
 func (s *session) clean(text string) string {
-	return redactURLs(s.masker.mask(text))
+	return redactURLs(s.masker.Mask(text))
 }
 
 // listRefs returns the refs the origin advertises, in the order it lists them.
