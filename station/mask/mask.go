@@ -12,9 +12,9 @@ import (
 	"unicode/utf8"
 )
 
-// minMask is the length, in characters, of the shortest value that is masked. A shorter value would turn ordinary output into stars
+// MinMask is the length, in characters, of the shortest value a Masker masks. A shorter value would turn ordinary output into stars
 // without hiding much (the old product's secrets.MinMaskLen).
-const minMask = 4
+const MinMask = 4
 
 // Masker replaces values in text with ***, longest first, so that where two values overlap the longer one is hidden whole.
 type Masker struct {
@@ -22,11 +22,11 @@ type Masker struct {
 	pieces []string
 }
 
-// New returns a Masker for the values. A value shorter than minMask, or one with a line break, is not masked.
+// New returns a Masker for the values. A value shorter than MinMask, or one with a line break, is not masked.
 func New(values ...string) *Masker {
 	var pieces []string
 	for _, v := range values {
-		if utf8.RuneCountInString(v) >= minMask && !strings.ContainsAny(v, "\r\n") {
+		if utf8.RuneCountInString(v) >= MinMask && !strings.ContainsAny(v, "\r\n") {
 			pieces = append(pieces, v)
 		}
 	}

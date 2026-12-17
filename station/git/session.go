@@ -259,7 +259,7 @@ func (c *Client) resolve(ctx context.Context, ref string) (string, error) {
 	if v == "" || strings.ContainsAny(v, "\r\n\x00") {
 		return "", fmt.Errorf("%w: %q", ErrNoCredential, ref)
 	}
-	if utf8.RuneCountInString(v) < minMask {
+	if utf8.RuneCountInString(v) < mask.MinMask {
 		return "", fmt.Errorf("%w: %q", ErrShortCredential, ref)
 	}
 	return v, nil
