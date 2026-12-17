@@ -369,3 +369,45 @@ func TestTheFakeClusterWritesOnlyWhereAContainerMounts(t *testing.T) {
 		}
 	}
 }
+
+// TestAWorkspaceOverACopyBackLimitFailsTheStep checks that a step whose workspace passes a copy-back limit fails with ErrWorkspaceTooLarge,
+// and that the workspace the Station had is kept as it was.
+func TestAWorkspaceOverACopyBackLimitFailsTheStep(t *testing.T) {
+	cases := map[string]struct {
+		mod   func(*Config)
+		files int
+		size  int
+	}{
+		"archive bytes":   {func(c *Config) { c.MaxArchiveBytes = 1000 }, 1, 2000},
+		"extracted bytes": {func(c *Config) { c.MaxExtractedBytes = 1000 }, 1, 2000},
+		"entries":         {func(c *Config) { c.MaxEntries = 2 }, 3, 10},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			host := newFakeHost(t)
+			e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, c.mod)
+			s := stepOf(t, "true")
+			if err := os.WriteFile(filepath.Join(s.Workspace, "kept.txt"), []byte("kept"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			host.script = func(context.Context, io.Writer, io.Writer) (int, error) {
+				for i := range c.files {
+					if err := os.WriteFile(filepath.Join(host.mapped("/workspace"), "big"+string(rune('0'+i))), []byte(strings.Repeat("x", c.size)), 0o600); err != nil {
+						return 1, err
+					}
+				}
+				return 0, nil
+			}
+			_, err := e.Run(context.Background(), io.Discard, io.Discard, s)
+			if !errors.Is(err, ErrWorkspaceTooLarge) {
+				t.Fatalf("err %v: want ErrWorkspaceTooLarge", err)
+			}
+			if got, err := os.ReadFile(filepath.Join(s.Workspace, "kept.txt")); err != nil || string(got) != "kept" {
+				t.Errorf("the Station's workspace is %q (%v): want it kept", got, err)
+			}
+			if _, err := os.Stat(filepath.Join(s.Workspace, "big0")); !os.IsNotExist(err) {
+				t.Errorf("a file of the step was copied back past the limit: %v", err)
+			}
+		})
+	}
+}

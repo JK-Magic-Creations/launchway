@@ -258,7 +258,7 @@ func TestAnArchiveThatIsNotAWorkspaceLeavesTheWorkspaceAsItWas(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "keep"), []byte("kept"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceTree(root, strings.NewReader("this is not a tar archive at all, just text padding to fill a block")); err == nil {
+	if err := replaceTree(root, strings.NewReader("this is not a tar archive at all, just text padding to fill a block"), roomy); err == nil {
 		t.Fatal("a stream that is not a tar archive was accepted")
 	}
 	if got, err := readUnder(root, "keep"); err != nil || string(got) != "kept" {
@@ -273,7 +273,7 @@ func TestAnEntryOfAnUnsupportedTypeOrThroughAFileIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	closeTar(t, tw)
-	if err := extractTar(t.TempDir(), &hard); err == nil {
+	if err := extractTar(t.TempDir(), &hard, roomy); err == nil {
 		t.Error("a hard link was accepted")
 	}
 	var through bytes.Buffer
@@ -287,7 +287,7 @@ func TestAnEntryOfAnUnsupportedTypeOrThroughAFileIsRefused(t *testing.T) {
 	}
 	writeBody(t, tw, "y")
 	closeTar(t, tw)
-	if err := extractTar(t.TempDir(), &through); err == nil {
+	if err := extractTar(t.TempDir(), &through, roomy); err == nil {
 		t.Error("a file written beneath a file was accepted")
 	}
 }
@@ -381,6 +381,9 @@ func TestTheConfigReadsItsDefaultsAndRefusesAnUnreadableQuantity(t *testing.T) {
 	}
 	if cfg.HelperImage != defaultHelper || cfg.CPU != "50m" || cfg.Memory != "64Mi" || cfg.MaxPodAge != 24*time.Hour || cfg.ReapEvery != time.Minute {
 		t.Errorf("defaults %+v", cfg)
+	}
+	if cfg.EphemeralStorage != "20Gi" || cfg.MaxArchiveBytes != 10<<30 || cfg.MaxExtractedBytes != 10<<30 || cfg.MaxEntries != 1_000_000 {
+		t.Errorf("copy-back and storage defaults %+v", cfg)
 	}
 	bad := cfg
 	bad.Memory = "lots"

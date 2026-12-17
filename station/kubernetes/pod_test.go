@@ -241,3 +241,16 @@ func TestTheResourcesAreTheDefaultsAndTheMemoryLimitIsTheRequest(t *testing.T) {
 		t.Errorf("cpu request %s: want it lowered to the limit", got)
 	}
 }
+
+func TestTheEphemeralStorageLimitIsFromConfig(t *testing.T) {
+	for _, c := range podUnderTest(t, nil).Spec.Containers {
+		if got := c.Resources.Limits.StorageEphemeral().String(); got != "20Gi" {
+			t.Errorf("%s ephemeral storage limit %s: want the 20Gi default", c.Name, got)
+		}
+	}
+	for _, c := range podUnderTest(t, func(c *Config) { c.EphemeralStorage = "3Gi" }).Spec.Containers {
+		if got := c.Resources.Limits.StorageEphemeral().String(); got != "3Gi" {
+			t.Errorf("%s ephemeral storage limit %s: want 3Gi as configured", c.Name, got)
+		}
+	}
+}

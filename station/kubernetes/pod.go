@@ -108,12 +108,12 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 	return pod
 }
 
-// resources is what each container asks of the cluster: the CPU request, the memory request, which is also the memory limit, and a CPU
-// limit only when the Config names one. A CPU limit below the request lowers the request to it.
+// resources is what each container asks of the cluster: the CPU request, the memory request, which is also the memory limit, the ephemeral
+// storage limit, and a CPU limit only when the Config names one. A CPU limit below the request lowers the request to it.
 func (e *Executor) resources() corev1.ResourceRequirements {
 	cpu := e.cpu.DeepCopy()
 	req := corev1.ResourceList{corev1.ResourceMemory: e.memory.DeepCopy()}
-	lim := corev1.ResourceList{corev1.ResourceMemory: e.memory.DeepCopy()}
+	lim := corev1.ResourceList{corev1.ResourceMemory: e.memory.DeepCopy(), corev1.ResourceEphemeralStorage: e.ephemeral.DeepCopy()}
 	if e.cpuLimit != nil {
 		lim[corev1.ResourceCPU] = e.cpuLimit.DeepCopy()
 		if cpu.Cmp(*e.cpuLimit) > 0 {

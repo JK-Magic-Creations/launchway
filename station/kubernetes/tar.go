@@ -97,14 +97,37 @@ func writeTree(w io.Writer, dir string) (err error) {
 	return tw.Close()
 }
 
+// copyLimits are the bounds of a copy back: the bytes of the archive, the bytes of its files, and its number of entries.
+type copyLimits struct {
+	archive   int64
+	extracted int64
+	entries   int
+}
+
+// capReader reads from r, and fails once more than max bytes have been read from it.
+type capReader struct {
+	r    io.Reader
+	max  int64
+	read int64
+}
+
+func (c *capReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.read += int64(n)
+	if c.read > c.max {
+		return n, fmt.Errorf("%w: the archive is more than %d bytes", ErrWorkspaceTooLarge, c.max)
+	}
+	return n, err
+}
+
 // replaceTree makes dir the tree that the tar stream r holds: the stream is extracted beside dir, and only when all of it has been
-// extracted does it replace dir. A stream that fails leaves dir as it was.
-func replaceTree(dir string, r io.Reader) error {
+// extracted does it replace dir. A stream that fails, or is larger than lim allows, leaves dir as it was.
+func replaceTree(dir string, r io.Reader, lim copyLimits) error {
 	tmp, err := os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+".out-")
 	if err != nil {
 		return fmt.Errorf("kubernetes: a directory for the workspace: %w", err)
 	}
-	if err := extractTar(tmp, r); err != nil {
+	if err := extractTar(tmp, r, lim); err != nil {
 		return errors.Join(err, os.RemoveAll(tmp))
 	}
 	if err := os.RemoveAll(dir); err != nil {
@@ -116,14 +139,17 @@ func replaceTree(dir string, r io.Reader) error {
 	return nil
 }
 
-// extractTar extracts the tar stream below dir, which exists and is empty. The extraction is made through an os.Root of dir.
-func extractTar(dir string, r io.Reader) (err error) {
+// extractTar extracts the tar stream below dir, which exists and is empty. The extraction is made through an os.Root of dir, and stops with
+// ErrWorkspaceTooLarge when the stream passes one of the limits: its bytes, the bytes of its files, or its entries.
+func extractTar(dir string, r io.Reader, lim copyLimits) (err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	tr := tar.NewReader(r)
+	tr := tar.NewReader(&capReader{r: r, max: lim.archive})
+	var extracted int64
+	entries := 0
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -131,6 +157,16 @@ func extractTar(dir string, r io.Reader) (err error) {
 		}
 		if err != nil {
 			return fmt.Errorf("kubernetes: reading the workspace: %w", err)
+		}
+		entries++
+		if entries > lim.entries {
+			return fmt.Errorf("%w: it has more than %d entries", ErrWorkspaceTooLarge, lim.entries)
+		}
+		if h.Typeflag == tar.TypeReg {
+			extracted += h.Size
+			if extracted > lim.extracted {
+				return fmt.Errorf("%w: its files are more than %d bytes", ErrWorkspaceTooLarge, lim.extracted)
+			}
 		}
 		if err := extractEntry(root, h, tr); err != nil {
 			return err

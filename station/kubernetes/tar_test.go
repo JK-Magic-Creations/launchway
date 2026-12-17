@@ -3,8 +3,11 @@ package kubernetes
 import (
 	"archive/tar"
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -35,7 +38,7 @@ func TestAWriteThroughALinkIsRefused(t *testing.T) {
 		&tar.Header{Name: "escape", Typeflag: tar.TypeSymlink, Linkname: ".."},
 		&tar.Header{Name: "escape/victim", Typeflag: tar.TypeReg, Size: 4, Mode: 0o600},
 	)
-	if err := extractTar(root, stream); err == nil {
+	if err := extractTar(root, stream, roomy); err == nil {
 		t.Fatal("a file written through a link was accepted")
 	}
 	if _, err := os.Lstat(filepath.Join(root, "..", "victim")); err == nil {
@@ -45,7 +48,7 @@ func TestAWriteThroughALinkIsRefused(t *testing.T) {
 
 func TestAnAbsoluteLinkIsRefusedAndAnEscapingOneCannotBeWrittenThrough(t *testing.T) {
 	stream := tarOf(t, &tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})
-	if err := extractTar(t.TempDir(), stream); err == nil {
+	if err := extractTar(t.TempDir(), stream, roomy); err == nil {
 		t.Error("an absolute link was accepted")
 	}
 	// A relative link that climbs out of the workspace is kept as a link, but a file written through it is refused by the root.
@@ -54,7 +57,7 @@ func TestAnAbsoluteLinkIsRefusedAndAnEscapingOneCannotBeWrittenThrough(t *testin
 		&tar.Header{Name: "up", Typeflag: tar.TypeSymlink, Linkname: "../../outside"},
 		&tar.Header{Name: "up/file", Typeflag: tar.TypeReg, Size: 4, Mode: 0o600},
 	)
-	if err := extractTar(dir, stream); err == nil {
+	if err := extractTar(dir, stream, roomy); err == nil {
 		t.Error("a file was written through a link that leaves the workspace")
 	}
 }
@@ -62,7 +65,7 @@ func TestAnAbsoluteLinkIsRefusedAndAnEscapingOneCannotBeWrittenThrough(t *testin
 func TestANameOutsideTheWorkspaceIsRefused(t *testing.T) {
 	for _, name := range []string{"../x", "/abs/x"} {
 		stream := tarOf(t, &tar.Header{Name: name, Typeflag: tar.TypeReg, Size: 4, Mode: 0o600})
-		if err := extractTar(t.TempDir(), stream); err == nil {
+		if err := extractTar(t.TempDir(), stream, roomy); err == nil {
 			t.Errorf("the name %q was accepted", name)
 		}
 	}
@@ -90,7 +93,7 @@ func TestAWorkspaceComesBackWhole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dst, "stale"), []byte("gone"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceTree(dst, &buf); err != nil {
+	if err := replaceTree(dst, &buf, roomy); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := readUnder(dst, "a/b/f"); err != nil || string(got) != "kept" {
@@ -101,5 +104,45 @@ func TestAWorkspaceComesBackWhole(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dst, "stale")); !os.IsNotExist(err) {
 		t.Errorf("a file the workspace no longer has is still there: %v", err)
+	}
+}
+
+// TestACopyBackOverEachLimitIsWorkspaceTooLarge checks that an archive which passes any one of the three limits is refused with
+// ErrWorkspaceTooLarge, and that one within all three is extracted.
+func TestACopyBackOverEachLimitIsWorkspaceTooLarge(t *testing.T) {
+	big := strings.Repeat("x", 2000)
+	archive := func(bodies ...string) *bytes.Buffer {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		for i, b := range bodies {
+			name := "f" + strconv.Itoa(i)
+			if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(b))}); err != nil {
+				t.Fatal(err)
+			}
+			writeBody(t, tw, b)
+		}
+		closeTar(t, tw)
+		return &buf
+	}
+	cases := map[string]struct {
+		lim    copyLimits
+		bodies []string
+		fail   bool
+	}{
+		"within all three": {copyLimits{archive: 1 << 20, extracted: 1 << 20, entries: 10}, []string{big}, false},
+		"archive bytes":    {copyLimits{archive: 1000, extracted: 1 << 20, entries: 10}, []string{big}, true},
+		"extracted bytes":  {copyLimits{archive: 1 << 20, extracted: 1000, entries: 10}, []string{big}, true},
+		"entries":          {copyLimits{archive: 1 << 20, extracted: 1 << 20, entries: 1}, []string{"a", "b"}, true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := extractTar(t.TempDir(), archive(c.bodies...), c.lim)
+			if c.fail != errors.Is(err, ErrWorkspaceTooLarge) {
+				t.Fatalf("err %v: want ErrWorkspaceTooLarge=%v", err, c.fail)
+			}
+			if !c.fail && err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

@@ -263,8 +263,9 @@ func (e *Executor) sendWorkspace(ctx context.Context, pod, workspace string) err
 // receiveWorkspace copies the pod's workspace back over the Station's, through the helper container, as a tar stream.
 func (e *Executor) receiveWorkspace(ctx context.Context, pod, workspace string) error {
 	pr, pw := io.Pipe()
+	lim := copyLimits{archive: e.cfg.MaxArchiveBytes, extracted: e.cfg.MaxExtractedBytes, entries: e.cfg.MaxEntries}
 	reader := spawn.Go(ctx, "receive the workspace", func(context.Context) error {
-		if err := replaceTree(workspace, pr); err != nil {
+		if err := replaceTree(workspace, pr, lim); err != nil {
 			_ = pr.CloseWithError(err)
 			return err
 		}
@@ -276,6 +277,10 @@ func (e *Executor) receiveWorkspace(ctx context.Context, pod, workspace string) 
 	err := e.exec(ctx, pod, helperContainer, []string{"tar", "cf", "-", "-C", workspaceDir, "."}, nil, pw, &stderr)
 	_ = pw.CloseWithError(err)
 	rerr := reader.Wait(ctx)
+	// A copy that stopped at a limit fails the exec as well, as its reader closed the pipe: the limit is the cause, and is reported.
+	if errors.Is(rerr, ErrWorkspaceTooLarge) {
+		return rerr
+	}
 	if err != nil {
 		return fmt.Errorf("kubernetes: copying the workspace out of the pod: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}

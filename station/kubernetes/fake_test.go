@@ -428,3 +428,6 @@ func createdPod(a k8stesting.Action) *corev1.Pod {
 	}
 	return &corev1.Pod{}
 }
+
+// roomy is a set of copy-back limits no test workspace reaches.
+var roomy = copyLimits{archive: 1 << 30, extracted: 1 << 30, entries: 1000}

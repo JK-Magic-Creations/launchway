@@ -68,6 +68,8 @@ var (
 	ErrCannotStart = errors.New("kubernetes: the step's pod could not be started")
 	ErrCancelled   = errors.New("kubernetes: the step was cancelled before it started")
 	ErrPull        = errors.New("kubernetes: an image's digest could not be resolved")
+	// ErrWorkspaceTooLarge is returned by Run for a step whose workspace is larger than the copy back allows.
+	ErrWorkspaceTooLarge = errors.New("kubernetes: the workspace is larger than the copy back allows")
 )
 
 // Config is what the executor runs with. Station labels the pods the Station makes, so that the reaper of this Station leaves other
@@ -81,7 +83,12 @@ var (
 // PriorityClassName are copied into each pod's spec.
 //
 // CPU and Memory are the request of each container (empty means 50m and 64Mi); the memory limit is the memory request. CPULimit is the
-// CPU limit of each container, empty for none.
+// CPU limit of each container, empty for none. EphemeralStorage is the ephemeral storage limit of each container (empty means 20Gi), which
+// bounds the files a step writes.
+//
+// The copy back of a step's workspace is bounded by three limits, so that a step cannot fill the Station: MaxArchiveBytes is the bytes of
+// the archive, MaxExtractedBytes the bytes of its files, and MaxEntries its number of entries. Zero means 10 GiB, 10 GiB and 1,000,000. A
+// step whose workspace passes one of them fails, and the workspace the Station had is kept.
 //
 // MaxTimeout is the longest a step runs, whatever its own timeout says: more than zero and at most a day. KeepFailed is how long a
 // finished pod that the reaper finds stays before it is removed (zero removes it at once). MaxPodAge is the longest any pod of this
@@ -102,6 +109,10 @@ type Config struct {
 	CPU               string
 	Memory            string
 	CPULimit          string
+	EphemeralStorage  string
+	MaxArchiveBytes   int64
+	MaxExtractedBytes int64
+	MaxEntries        int
 	MaxTimeout        time.Duration
 	KeepFailed        time.Duration
 	MaxPodAge         time.Duration
@@ -112,12 +123,16 @@ type Config struct {
 }
 
 const (
-	defaultHelper = "docker.io/library/busybox:1.37"
-	defaultCPU    = "50m"
-	defaultMemory = "64Mi"
-	defaultMaxAge = 24 * time.Hour
-	defaultReap   = time.Minute
-	maxStep       = 24 * time.Hour
+	defaultHelper    = "docker.io/library/busybox:1.37"
+	defaultCPU       = "50m"
+	defaultMemory    = "64Mi"
+	defaultEphem     = "20Gi"
+	defaultArchive   = 10 << 30
+	defaultExtracted = 10 << 30
+	defaultEntries   = 1_000_000
+	defaultMaxAge    = 24 * time.Hour
+	defaultReap      = time.Minute
+	maxStep          = 24 * time.Hour
 	// registryTimeout bounds each request to a registry.
 	registryTimeout = 2 * time.Minute
 	// stepDir is where the step's files are in the pod: the environment, the script and the pid of the running shell.
@@ -157,6 +172,7 @@ type Executor struct {
 	registryBase func(host string) string
 	cpu          resource.Quantity
 	memory       resource.Quantity
+	ephemeral    resource.Quantity
 	cpuLimit     *resource.Quantity
 	stopGrace    time.Duration
 	startWait    time.Duration
@@ -214,6 +230,8 @@ func checkConfig(cfg Config) error {
 		return fmt.Errorf("%w: keep_failed is not negative", ErrConfig)
 	case cfg.MaxPodAge < 0 || cfg.ReapEvery < 0:
 		return fmt.Errorf("%w: the reaper's times are not negative", ErrConfig)
+	case cfg.MaxArchiveBytes < 0 || cfg.MaxExtractedBytes < 0 || cfg.MaxEntries < 0:
+		return fmt.Errorf("%w: the copy back's limits are not negative", ErrConfig)
 	}
 	return nil
 }
@@ -228,6 +246,18 @@ func applyDefaults(cfg *Config) error {
 	}
 	if cfg.Memory == "" {
 		cfg.Memory = defaultMemory
+	}
+	if cfg.EphemeralStorage == "" {
+		cfg.EphemeralStorage = defaultEphem
+	}
+	if cfg.MaxArchiveBytes == 0 {
+		cfg.MaxArchiveBytes = defaultArchive
+	}
+	if cfg.MaxExtractedBytes == 0 {
+		cfg.MaxExtractedBytes = defaultExtracted
+	}
+	if cfg.MaxEntries == 0 {
+		cfg.MaxEntries = defaultEntries
 	}
 	if cfg.MaxPodAge == 0 {
 		cfg.MaxPodAge = defaultMaxAge
@@ -254,9 +284,13 @@ func newExecutor(cfg Config, client kubernetes.Interface, ex execFunc) (*Executo
 	if err != nil {
 		return nil, fmt.Errorf("%w: memory %q is not a quantity", ErrConfig, cfg.Memory)
 	}
+	ephemeral, err := resource.ParseQuantity(cfg.EphemeralStorage)
+	if err != nil {
+		return nil, fmt.Errorf("%w: ephemeral storage %q is not a quantity", ErrConfig, cfg.EphemeralStorage)
+	}
 	e := &Executor{
 		cfg: cfg, clk: cfg.Clock, pacer: cfg.Pacer, log: cfg.Log, client: client, exec: ex,
-		cpu: cpu, memory: memory, stopGrace: 10 * time.Second, startWait: 10 * time.Minute,
+		cpu: cpu, memory: memory, ephemeral: ephemeral, stopGrace: 10 * time.Second, startWait: 10 * time.Minute,
 		running:      map[*stepRun]struct{}{},
 		registryBase: func(host string) string { return "https://" + host },
 	}
