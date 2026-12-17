@@ -105,6 +105,64 @@ type countingAuth struct {
 	clients []string
 }
 
+type queuedAuth struct {
+	clock  *clock.Fake
+	second Decision
+	calls  atomic.Int64
+}
+
+func (a *queuedAuth) Authorize(context.Context, Access) (Decision, error) {
+	if a.calls.Add(1) == 1 {
+		return Decision{Verdict: Allow, StartBy: a.clock.Now().Add(5 * time.Second)}, nil
+	}
+	return a.second, nil
+}
+
+func TestAQueuedRequestStartsOnlyWithFreshAccessForItsCallerSlot(t *testing.T) {
+	epoch := time.Unix(1_700_000_000, 0)
+	for _, tc := range []struct {
+		name  string
+		fresh Decision
+		runs  int
+		code  int
+	}{
+		{"unchanged", Decision{Verdict: Allow, StartBy: epoch.Add(10 * time.Second)}, 1, http.StatusOK},
+		{"expired", Decision{Verdict: Allow, StartBy: epoch.Add(5 * time.Second)}, 0, http.StatusServiceUnavailable},
+		{"different caller", Decision{Verdict: Allow, Caller: "alice", StartBy: epoch.Add(10 * time.Second)}, 0, http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := &queuedAuth{clock: clock.NewFake(epoch), second: tc.fresh}
+			h := newHarness(t, func(c *Config) {
+				c.Clock, c.Authorizer = auth.clock, auth
+				c.Limits.MaxConcurrent, c.Limits.MaxPerCaller = 1, 1
+			})
+			org, repo := newID(t), newID(t)
+			h.repository(org, repo, "main", policy{public: true})
+			release, err := h.srv.slots.acquire(t.Context(), "other", time.Second, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := len(h.runner.processes())
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, h.url(org, repo)+"/info/refs?service=git-upload-pack", nil)
+			w := httptest.NewRecorder()
+			var wg sync.WaitGroup
+			wg.Go(func() { h.srv.ServeHTTP(w, req) })
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			err = h.srv.slots.waitUntilWaiting(ctx, 1)
+			auth.clock.Advance(5 * time.Second)
+			release()
+			wg.Wait()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runs := len(h.runner.processes()) - before; w.Code != tc.code || runs != tc.runs || auth.calls.Load() != 2 {
+				t.Fatalf("queued request: status %d, %d Git starts, %d authorization calls", w.Code, runs, auth.calls.Load())
+			}
+		})
+	}
+}
+
 func (a *countingAuth) Authorize(ctx context.Context, acc Access) (Decision, error) {
 	a.asked.Add(1)
 	if a.entered != nil {

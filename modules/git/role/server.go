@@ -159,6 +159,9 @@ type call struct {
 	notify  Notifier
 	startBy time.Time
 	version int64
+	// access is the request as it was first put to the Authorizer, before a decision replaced its provisional ids. A stale
+	// decision is put again with it before Git starts.
+	access Access
 	// push is what is known of a push's refs, from Git's report.
 	push PushState
 	// client is the address the request came from, as the server believes it (see TrustedProxies).
@@ -387,6 +390,23 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 
 var errServerStopped = errors.New("role: the Git server is stopping")
 
+// valuesContext borrows the request's values for the worker. Consult the worker first so its cancellation cause stays its own.
+type valuesContext struct {
+	context.Context
+	values context.Context
+}
+
+func (c valuesContext) Value(key any) any {
+	if v := c.Context.Value(key); v != nil {
+		return v
+	}
+	return c.values.Value(key)
+}
+
+func withRequestValues(worker, request context.Context) context.Context {
+	return valuesContext{worker, request}
+}
+
 func isStopped(ch <-chan struct{}) bool {
 	select {
 	case <-ch:
@@ -472,14 +492,61 @@ func (s *Server) recheck(w http.ResponseWriter, c *call, l *lease) bool {
 	return true
 }
 
-// startAllowed is the last check before a Git child starts. An expired access decision gets the missing-repository answer; no
-// process runs. A stream that has already started is not revoked by a later database visibility or trash change.
-func (s *Server) startAllowed(w http.ResponseWriter, c *call, l *lease) bool {
-	if !c.startBy.IsZero() && !s.clock.Now().Before(c.startBy) {
-		s.answerNotAllowed(w, c, Decision{Verdict: NotFound, Caller: c.caller})
+func (s *Server) startExpired(c *call) bool {
+	return !c.startBy.IsZero() && !s.clock.Now().Before(c.startBy)
+}
+
+func (s *Server) refresh(ctx context.Context, w http.ResponseWriter, c *call) bool {
+	decision, err := s.askAuthorizer(ctx, c.access)
+	if s.startEnded(ctx, w, c) {
 		return false
 	}
-	return s.recheck(w, c, l)
+	if err != nil {
+		s.authFailed(w, c, err)
+		return false
+	}
+	if decision.Verdict == Allow {
+		org, repo := decision.Organization, decision.Repository
+		if org == uuid.Nil && repo == uuid.Nil {
+			org, repo = c.access.Organization, c.access.Repository
+		}
+		if org != c.req.org || repo != c.req.repo || decision.Caller != c.caller {
+			s.authFailed(w, c, errors.New("refreshed access does not match the repository lease or caller slot"))
+			return false
+		}
+	} else {
+		// A fresh refusal keeps the lease's ids: only a fresh allow may name the repository.
+		decision.Organization, decision.Repository = uuid.Nil, uuid.Nil
+	}
+	decision = s.applyDecision(c, decision)
+	if decision.Verdict != Allow {
+		s.answerNotAllowed(w, c, decision)
+		return false
+	}
+	return true
+}
+
+// startEnded answers a refresh whose context ended, from the reason the staged work ended. A client that left a fetch or an
+// advertisement is not answered; a push held by a worker runs under the server's life, so its client leaving does not end it.
+func (s *Server) startEnded(ctx context.Context, w http.ResponseWriter, c *call) bool {
+	if isStopped(s.stopped) {
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "This Git server is stopping. Try again in a minute.")
+		return true
+	}
+	if status, outcome, msg, ok := s.stageProblem(ctx); ok {
+		s.refuse(w, c, outcome, status, msg)
+		return true
+	}
+	if !s.clock.Now().Before(c.abs) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		s.refuse(w, c, OutcomeTimeout, http.StatusGatewayTimeout, fmt.Sprintf(
+			"The request took longer than the %s one request may last, before the transfer began, and was ended. Try again in a moment.", s.totalTime(c)))
+		return true
+	}
+	if ctx.Err() == nil {
+		return false
+	}
+	c.outcome = OutcomeCanceled
+	return true
 }
 
 // unservable answers a repository that cannot be served: a missing one as any missing repository is answered, and one that is not
@@ -540,33 +607,56 @@ func (s *Server) authorize(w *respWriter, r *http.Request, c *call) bool {
 	if c.client.IsValid() {
 		access.ClientAddr = c.client.String()
 	}
-	var decision Decision
-	err := s.bounded(c.ctx, "git authorize", func(ctx context.Context) (err error) {
-		decision, err = s.auth.Authorize(ctx, access)
-		return err
-	})
+	c.access = access
+	decision, err := s.askAuthorizer(c.ctx, access)
 	if err != nil {
 		if s.endedEarly(w, r, c) {
 			return false
 		}
-		s.log.Error("deciding who may use a repository", "error", err)
-		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "Access to this repository could not be checked just now. Try again in a minute.")
+		s.authFailed(w, c, err)
 		return false
+	}
+	decision = s.applyDecision(c, decision)
+	if decision.Verdict == Allow {
+		return true
+	}
+	s.answerNotAllowed(w, c, decision)
+	return false
+}
+
+// askAuthorizer puts one Access to the Authorizer, within the context's time and the bounded callback count.
+func (s *Server) askAuthorizer(ctx context.Context, access Access) (Decision, error) {
+	var decision Decision
+	err := s.bounded(ctx, "git authorize", func(ctx context.Context) (err error) {
+		decision, err = s.auth.Authorize(ctx, access)
+		return err
+	})
+	if err != nil {
+		return Decision{}, err
+	}
+	return decision, nil
+}
+
+// applyDecision records an Authorizer's answer on the call and returns it with its verdict normalized. A fresh pair of ids,
+// when both are non-zero, replaces the provisional ids.
+func (s *Server) applyDecision(c *call, decision Decision) Decision {
+	switch decision.Verdict {
+	case Allow, Deny, NotFound:
+	default:
+		s.log.Error("an authorizer gave an answer that is not allow, deny or not found", "verdict", int(decision.Verdict))
+		decision.Verdict = NotFound
 	}
 	if decision.Organization != uuid.Nil && decision.Repository != uuid.Nil {
 		c.req.org, c.req.repo = decision.Organization, decision.Repository
 	}
 	c.caller, c.verdict, c.notify, c.startBy, c.version = decision.Caller, decision.Verdict, decision.Notify, decision.StartBy, decision.RepositoryVersion
-	switch decision.Verdict {
-	case Allow:
-		return true
-	case Deny, NotFound:
-	default:
-		s.log.Error("an authorizer gave an answer that is not allow, deny or not found", "verdict", int(decision.Verdict))
-		decision.Verdict = NotFound
-	}
-	s.answerNotAllowed(w, c, decision)
-	return false
+	return decision
+}
+
+// authFailed answers an Authorizer that failed, with no detail in the answer.
+func (s *Server) authFailed(w http.ResponseWriter, c *call, err error) {
+	s.log.Error("deciding who may use a repository", "error", err)
+	s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "Access to this repository could not be checked just now. Try again in a minute.")
 }
 
 var errCallbacksFull = errors.New("role: too many callbacks have not exited")

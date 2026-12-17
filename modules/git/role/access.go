@@ -71,7 +71,9 @@ type Decision struct {
 	// empty string means no one has signed in: an anonymous caller, who is answered with a request to sign in when the verdict is
 	// Deny or NotFound, and is never told which.
 	Caller string
-	// StartBy is the latest time the Git child may start. Zero leaves the request's ordinary total deadline as the only bound.
+	// StartBy is the latest time the Git child may start under this decision. When it has passed before Git starts, the server
+	// puts the request's original Access to the Authorizer again and starts Git only if the fresh decision still allows it.
+	// Zero leaves the request's ordinary total deadline as the only bound.
 	StartBy time.Time
 	// RepositoryVersion is the optimistic version of the repository record the authorizer read.
 	RepositoryVersion int64
@@ -82,8 +84,9 @@ type Decision struct {
 
 // An Authorizer decides whether a request may go on. It is the only place a permission is read: this package has none of its
 // own. An error is a failure to decide, and the request is refused (the server fails closed) with an answer that says nothing of
-// the repository. The context ends with the request's total time, and the request does not wait for an Authorizer past it, whether
-// or not it heeds the context.
+// the repository. The server asks once when the request begins and asks again with the request's original Access if a decision's
+// StartBy has passed before Git starts. The context ends no later than the request's total time, and the request does not wait
+// for an Authorizer past it, whether or not it heeds the context.
 type Authorizer interface {
 	Authorize(ctx context.Context, a Access) (Decision, error)
 }

@@ -61,13 +61,12 @@ func (s *Server) fullDuplex(c *call) {
 func (s *Server) advertise(parent context.Context, w *respWriter, r *http.Request, c *call, l *lease, protocol string) {
 	ctx, d, done := s.stage(parent, c, l)
 	defer done()
-	if !s.startAllowed(w, c, l) {
-		return
-	}
 	out := &streamWriter{w: w, d: d, log: s.log}
 	c.out = &out.n
-	prepareAnswer(w, out, c.req, protocol)
-	stderr, err := s.runGit(ctx, c, l, protocol, 0, nil, nil, out)
+	stderr, started, err := s.runGit(ctx, c, l, protocol, 0, nil, nil, out)
+	if !started {
+		return
+	}
 	if err != nil {
 		s.failed(ctx, w, r, c, nil, errors.Join(err, out.err), stderr, 0)
 		return
@@ -91,13 +90,12 @@ func (s *Server) fetch(parent context.Context, w *respWriter, r *http.Request, c
 		s.refuseBody(ctx, w, r, c, err, limit)
 		return
 	}
-	if !s.startAllowed(w, c, l) {
-		return
-	}
 	out := &streamWriter{w: w, d: d, log: s.log}
 	c.out = &out.n
-	prepareAnswer(w, out, c.req, protocol)
-	stderr, runErr := s.runGit(ctx, c, l, protocol, 0, nil, stdin, out)
+	stderr, started, runErr := s.runGit(ctx, c, l, protocol, 0, nil, stdin, out)
+	if !started {
+		return
+	}
 	if runErr != nil {
 		s.failed(ctx, w, r, c, track, errors.Join(runErr, out.err), stderr, limit)
 		return
@@ -299,16 +297,15 @@ func (s *Server) runPush(life context.Context, j *pushJob) {
 	}
 	base, cancelBase := context.WithTimeout(life, remaining)
 	defer cancelBase()
-	ctx, d, done := s.stage(base, c, l)
+	ctx, d, done := s.stage(withRequestValues(base, r.Context()), c, l)
 	defer done()
-	if !s.startAllowed(w, c, l) {
-		return
-	}
 	rep := newReport(j.held.req.sideband)
 	out := &streamWriter{w: w, d: d, log: s.log, tee: rep.write, keep: true}
 	c.out = &out.n
-	prepareAnswer(w, out, c.req, j.protocol)
-	stderr, runErr := s.runGit(ctx, c, l, j.protocol, j.limit, j.held.req.updates, j.held.file, out)
+	stderr, started, runErr := s.runGit(ctx, c, l, j.protocol, j.limit, j.held.req.updates, j.held.file, out)
+	if !started {
+		return
+	}
 	res := rep.result(j.held.req.updates)
 	c.push = res.State
 	s.notifyPush(life, c, res)
@@ -329,17 +326,49 @@ func (s *Server) runPush(life context.Context, j *pushJob) {
 	}
 }
 
-// runGit runs Git for a request. Every caller has checked the decision's start deadline and the repository again (startAllowed)
-// immediately before, so Git starts only while the decision is valid and reads the configuration the server wrote at that moment.
-func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string, limit int64, updates []RefUpdate, stdin io.Reader, out io.Writer) (string, error) {
+// runGit checks the decision and lease just before invoking the runner. If it refuses the request, started is false: there
+// is no Git output to parse, and in particular no push result to record.
+func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string, limit int64, updates []RefUpdate, stdin io.Reader, out *streamWriter) (string, bool, error) {
 	var stderr bytes.Buffer
+	refreshed := false
+	for {
+		if s.startEnded(ctx, out.w, c) {
+			return "", false, nil
+		}
+		if s.startExpired(c) {
+			if refreshed {
+				s.authFailed(out.w, c, errors.New("refreshed access expired before Git could start"))
+				return "", false, nil
+			}
+			if !s.refresh(ctx, out.w, c) {
+				return "", false, nil
+			}
+			refreshed = true
+			continue
+		}
+		if !s.recheck(out.w, c, l) {
+			return "", false, nil
+		}
+		proc := s.packProcess(c, l, protocol, limit, updates, stdin, out, &stderr)
+		// Checking the lease and reading HEAD can take time. Do not extend a decision past either filesystem read.
+		if s.startExpired(c) {
+			continue
+		}
+		if s.startEnded(ctx, out.w, c) {
+			return "", false, nil
+		}
+		prepareAnswer(out.w, out, c.req, protocol)
+		err := s.storage.git.runner.Run(ctx, proc)
+		return stderr.String(), true, err
+	}
+}
+
+func (s *Server) packProcess(c *call, l *lease, protocol string, limit int64, updates []RefUpdate, stdin io.Reader, out io.Writer, stderr *bytes.Buffer) Process {
 	cmd := command(c.req, l.path, protocol, limit)
 	if c.req.service == receivePack {
 		cmd.denyNonFastForward = s.storage.touchesDefault(l.path, updates)
 	}
-	proc := s.storage.git.process(cmd, stdin, out, &limitedBuffer{buf: &stderr, max: 64 << 10})
-	err := s.storage.git.runner.Run(ctx, proc)
-	return stderr.String(), err
+	return s.storage.git.process(cmd, stdin, out, &limitedBuffer{buf: stderr, max: 64 << 10})
 }
 
 // command is the git command for a request. The repository is the exact path the lease was taken on, given as the argument of the

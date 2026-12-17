@@ -174,6 +174,11 @@ func (w *gitDoorWorld) server(t *testing.T, authn api.TransportAuthenticator, au
 	tune func(*api.TransportConfig),
 ) http.Handler {
 	t.Helper()
+	return w.serverWith(t, w.wrapTune(t, authn, authz, tune))
+}
+
+func (w *gitDoorWorld) serverWith(t *testing.T, wrap func(*role.Server) (http.Handler, error)) http.Handler {
+	t.Helper()
 	life, cancel := context.WithCancel(t.Context())
 	srv, err := role.NewServer(role.Config{Storage: w.storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(w.storage),
 		Context: life, Clock: w.clk, Logger: slog.New(slog.DiscardHandler)})
@@ -188,7 +193,7 @@ func (w *gitDoorWorld) server(t *testing.T, authn api.TransportAuthenticator, au
 			t.Errorf("waiting for the role server: %v", waitErr)
 		}
 	})
-	door, err := w.wrapTune(t, authn, authz, tune)(srv)
+	door, err := wrap(srv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,15 +244,61 @@ func TestAnonymousPublicFetchEndsItsUnitBeforeTheFakeRunnerStreams(t *testing.T)
 	}
 }
 
+func transportResponseReader(t *testing.T, h http.Handler, method, target string, body io.Reader, size int64, header map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), method, target, body)
+	req.ContentLength = size
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, req)
+	return res
+}
+
+// firstReadHook calls hook once, during the first read of a request body.
+type firstReadHook struct {
+	r     io.Reader
+	hook  func()
+	fired bool
+}
+
+func (r *firstReadHook) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if !r.fired {
+		r.fired = true
+		r.hook()
+	}
+	return n, err
+}
+
+// eofHook calls hook once, during the first read that finds the body at its end, after the push head has been read.
+type eofHook struct {
+	r     io.Reader
+	hook  func()
+	fired bool
+}
+
+func (r *eofHook) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if err == io.EOF && !r.fired {
+		r.fired = true
+		r.hook()
+	}
+	return n, err
+}
+
 func TestAVisibilityChangePastTheDecisionStartBoundIsRefusedLikeAMissingRepository(t *testing.T) {
 	w := newGitDoorWorld(t)
 	made := w.create(t, "open", gitmodule.Public)
 	flipCtx, endFlip := context.WithTimeout(context.Background(), 5*time.Second)
 	defer endFlip()
 	var flipErr error
+	decisions := 0
 	tune := func(cfg *api.TransportConfig) {
 		decide := cfg.Decide
 		cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			decisions++
 			id, version, allowed, err := decide(ctx, u, name, operation, authorize)
 			if err == nil && allowed {
 				err = work.AfterCommit(u, func() {
@@ -259,17 +310,304 @@ func TestAVisibilityChangePastTheDecisionStartBoundIsRefusedLikeAMissingReposito
 		}
 	}
 	h := w.server(t, nil, api.DenyAll(), tune)
-	expired := transportResponse(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
-	missing := transportResponse(t, h, http.MethodGet, host+"/git/acme/missing/info/refs?service=git-upload-pack", "", nil)
+	body := "0000"
+	expired := transportResponse(t, h, http.MethodPost, host+"/git/acme/open/git-upload-pack", body,
+		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
+	decided := decisions
+	missing := transportResponse(t, h, http.MethodPost, host+"/git/acme/missing/git-upload-pack", body,
+		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
 	if expired.Code != http.StatusUnauthorized || expired.Body.String() != missing.Body.String() || expired.Header().Get("WWW-Authenticate") != missing.Header().Get("WWW-Authenticate") {
-		t.Fatalf("expired decision: %d %q %#v; missing: %d %q %#v", expired.Code, expired.Body, expired.Header(), missing.Code, missing.Body, missing.Header())
+		t.Fatalf("revoked decision: %d %q %#v; missing: %d %q %#v", expired.Code, expired.Body, expired.Header(), missing.Code, missing.Body, missing.Header())
 	}
 	if flipErr != nil {
 		t.Fatalf("changing visibility after the decide commit: %v", flipErr)
 	}
+	if decided != 2 {
+		t.Fatalf("the stale decision reached the Authorizer %d times, want a fresh decision", decided)
+	}
 	if w.runner.runs.Load() != 0 {
 		t.Fatal("Git started with an expired decision")
 	}
+}
+
+func TestASlowPublicFetchPastTheStartBoundIsRefreshedAndServed(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, "0000")
+		return err
+	})
+	decisions := 0
+	tune := func(cfg *api.TransportConfig) {
+		decide := cfg.Decide
+		cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			decisions++
+			return decide(ctx, u, name, operation, authorize)
+		}
+	}
+	h := w.server(t, nil, api.DenyAll(), tune)
+	body := "0000"
+	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
+	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-upload-pack", slow, int64(len(body)),
+		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
+	if res.Code != http.StatusOK || w.runner.runs.Load() != 1 || decisions != 2 {
+		t.Fatalf("the slow public fetch answered %d %q after %d runs and %d decisions", res.Code, res.Body.String(), w.runner.runs.Load(), decisions)
+	}
+}
+
+func TestTimeSpentDecidingCountsTowardTheStartBound(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, "0000")
+		return err
+	})
+	decisions := 0
+	tune := func(cfg *api.TransportConfig) {
+		decide := cfg.Decide
+		cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			decisions++
+			if decisions == 1 {
+				w.clk.Advance(4 * time.Second)
+			}
+			return decide(ctx, u, name, operation, authorize)
+		}
+	}
+	h := w.server(t, nil, api.DenyAll(), tune)
+	body := "0000"
+	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(1 * time.Second) }}
+	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-upload-pack", slow, int64(len(body)),
+		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
+	if res.Code != http.StatusOK || res.Body.String() != "0000" || w.runner.runs.Load() != 1 || decisions != 2 {
+		t.Fatalf("a fetch whose decision took four seconds and whose body took one answered %d %q after %d runs and %d decisions",
+			res.Code, res.Body.String(), w.runner.runs.Load(), decisions)
+	}
+}
+
+type countingAuthorizer struct {
+	inner api.Authorizer
+	calls atomic.Int64
+}
+
+func (a *countingAuthorizer) Authorize(ctx context.Context, req api.AuthzRequest) error {
+	a.calls.Add(1)
+	return a.inner.Authorize(ctx, req)
+}
+
+func TestASlowFetchThroughMakeGitDoorPastTheStartBoundIsRefreshedAndServed(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "private", gitmodule.Private)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, "0000")
+		return err
+	})
+	authz := &countingAuthorizer{inner: readPermission{}}
+	h := w.serverWith(t, func(srv *role.Server) (http.Handler, error) {
+		return makeGitDoor(w.parts, gitDoorAuthn{}, authz, w.clk, srv)
+	})
+	body := "0000"
+	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
+	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/private/git-upload-pack", slow, int64(len(body)),
+		map[string]string{"Content-Type": "application/x-git-upload-pack-request", "Authorization": "test-only-not-a-secret"})
+	if res.Code != http.StatusOK || res.Body.String() != "0000" || w.runner.runs.Load() != 1 || authz.calls.Load() != 2 {
+		t.Fatalf("the slow fetch through makeGitDoor answered %d %q after %d runs and %d authorizations",
+			res.Code, res.Body.String(), w.runner.runs.Load(), authz.calls.Load())
+	}
+}
+
+type failingAfterFirstAuthorizer struct {
+	inner api.Authorizer
+	calls atomic.Int64
+}
+
+func (a *failingAfterFirstAuthorizer) Authorize(ctx context.Context, req api.AuthzRequest) error {
+	if a.calls.Add(1) > 1 {
+		return errors.New("the authorizer is unavailable")
+	}
+	return a.inner.Authorize(ctx, req)
+}
+
+func TestARefreshThatFailsIsRefusedLikeTheStart(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "private", gitmodule.Private)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, "0000")
+		return err
+	})
+	authz := &failingAfterFirstAuthorizer{inner: readPermission{}}
+	h := w.serverWith(t, func(srv *role.Server) (http.Handler, error) {
+		return makeGitDoor(w.parts, gitDoorAuthn{}, authz, w.clk, srv)
+	})
+	body := "0000"
+	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
+	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/private/git-upload-pack", slow, int64(len(body)),
+		map[string]string{"Content-Type": "application/x-git-upload-pack-request", "Authorization": "test-only-not-a-secret"})
+	want := "Access to this repository could not be checked just now. Try again in a minute.\n"
+	if res.Code != http.StatusServiceUnavailable || res.Body.String() != want || w.runner.runs.Load() != 0 || authz.calls.Load() != 2 {
+		t.Fatalf("the failed refresh answered %d %q after %d runs and %d authorizations",
+			res.Code, res.Body.String(), w.runner.runs.Load(), authz.calls.Load())
+	}
+}
+
+func TestARefreshedDecisionForAnotherRepositoryIsRefusedBeforeGit(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, "0000")
+		return err
+	})
+	other := uuid.New()
+	var decisions atomic.Int64
+	tune := func(cfg *api.TransportConfig) {
+		decide := cfg.Decide
+		cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			n := decisions.Add(1)
+			id, version, allowed, err := decide(ctx, u, name, operation, authorize)
+			if n == 2 && err == nil && allowed {
+				id = other
+			}
+			return id, version, allowed, err
+		}
+	}
+	h := w.server(t, nil, api.DenyAll(), tune)
+	body := "0000"
+	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
+	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-upload-pack", slow, int64(len(body)),
+		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
+	want := "Access to this repository could not be checked just now. Try again in a minute.\n"
+	if res.Code != http.StatusServiceUnavailable || res.Body.String() != want || w.runner.runs.Load() != 0 || decisions.Load() != 2 {
+		t.Fatalf("the changed refresh answered %d %q after %d runs and %d decisions",
+			res.Code, res.Body.String(), w.runner.runs.Load(), decisions.Load())
+	}
+}
+
+func TestAStagedPushPastTheStartBoundIsRefreshedAndServed(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+		return err
+	})
+	body := pushBody("refs/heads/main")
+	reader := &eofHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
+	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", reader, int64(len(body)),
+		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
+	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "ERR") || w.runner.runs.Load() != 1 {
+		t.Fatalf("the staged push answered %d %q after %d runs", res.Code, res.Body.String(), w.runner.runs.Load())
+	}
+}
+
+func TestAStagedPushWhoseAccessIsRevokedDuringStagingIsRefusedBeforeGit(t *testing.T) {
+	w := newGitDoorWorld(t)
+	made := w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+		return err
+	})
+	permission := &togglePushPermission{}
+	permission.allow.Store(true)
+	decisions := 0
+	tune := func(cfg *api.TransportConfig) {
+		cfg.PushEnabled = true
+		decide := cfg.Decide
+		cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			decisions++
+			return decide(ctx, u, name, operation, authorize)
+		}
+	}
+	var hookErr error
+	body := pushBody("refs/heads/main")
+	reader := &eofHook{r: strings.NewReader(body), hook: func() {
+		hookErr = w.setVisibility(t.Context(), made, gitmodule.Private)
+		permission.allow.Store(false)
+		w.clk.Advance(6 * time.Second)
+	}}
+	h := w.server(t, gitDoorAuthn{}, permission, tune)
+	before := doorRefs(t, w, w.scope.Organization().ID(), made.ID)
+	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", reader, int64(len(body)),
+		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "ERR Repository not found") {
+		t.Fatalf("the revoked staged push answered %d %q", res.Code, res.Body.String())
+	}
+	if hookErr != nil {
+		t.Fatalf("revoking access during staging: %v", hookErr)
+	}
+	if decisions != 2 {
+		t.Fatalf("the stale push decision reached the Authorizer %d times, want a fresh decision", decisions)
+	}
+	if w.runner.runs.Load() != 0 {
+		t.Fatal("Git started after the fresh decision refused the push")
+	}
+	if entries := pushEntries(w.rec.Entries()); len(entries) != 0 {
+		t.Fatalf("a refused push left %d ledger entries", len(entries))
+	}
+	if after := doorRefs(t, w, w.scope.Organization().ID(), made.ID); after != before {
+		t.Fatalf("the refs changed from %q to %q", before, after)
+	}
+}
+
+func TestARefreshedPushDecisionRecordsThePushUnderItsFreshVersion(t *testing.T) {
+	w := newGitDoorWorld(t)
+	made := w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+		return err
+	})
+	var versions []int64
+	decisions := 0
+	tune := func(cfg *api.TransportConfig) {
+		cfg.PushEnabled = true
+		decide := cfg.Decide
+		cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			decisions++
+			id, version, allowed, err := decide(ctx, u, name, operation, authorize)
+			versions = append(versions, version)
+			return id, version, allowed, err
+		}
+	}
+	var hookErr error
+	body := pushBody("refs/heads/main")
+	reader := &eofHook{r: strings.NewReader(body), hook: func() {
+		hookErr = w.setVisibility(t.Context(), made, gitmodule.Private)
+		w.clk.Advance(6 * time.Second)
+	}}
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, tune)
+	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", reader, int64(len(body)),
+		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
+	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "ERR") || w.runner.runs.Load() != 1 {
+		t.Fatalf("the refreshed push answered %d %q after %d runs", res.Code, res.Body.String(), w.runner.runs.Load())
+	}
+	if hookErr != nil {
+		t.Fatalf("changing the repository during staging: %v", hookErr)
+	}
+	if decisions != 2 || len(versions) != 2 || versions[0] == versions[1] {
+		t.Fatalf("the re-decided push saw versions %v over %d decisions, want a changed version", versions, decisions)
+	}
+	entries := pushEntries(w.rec.Entries())
+	if len(entries) != 1 || entryFacts(t, entries[0])["ref_1"] != "refs/heads/main" {
+		t.Fatalf("the refreshed push recorded %+v", entries)
+	}
+}
+
+type togglePushPermission struct{ allow atomic.Bool }
+
+func (p *togglePushPermission) Authorize(_ context.Context, req api.AuthzRequest) error {
+	if req.Principal == gitDoorPrincipal && req.Permission == "git.push" && p.allow.Load() {
+		return nil
+	}
+	return api.ErrDenied
+}
+
+func doorRefs(t *testing.T, w *gitDoorWorld, org, repo uuid.UUID) string {
+	t.Helper()
+	dir := filepath.Join(w.root, "repositories", org.String(), repo.String()[len(repo.String())-2:], repo.String()+".git")
+	res, err := proc.Run(t.Context(), proc.Command{Program: w.binary, Args: []string{"--git-dir=" + dir, "for-each-ref"},
+		Env: []string{"PATH=" + filepath.Dir(w.binary), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}, Timeout: 20 * time.Second})
+	if err != nil {
+		t.Fatalf("listing the refs: %v\n%s%s", err, res.Stdout, res.Stderr)
+	}
+	return string(res.Stdout)
 }
 
 func TestAVisibilityChangeAfterTheRunnerStartedDoesNotRevokeTheStream(t *testing.T) {

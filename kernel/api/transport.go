@@ -51,8 +51,9 @@ type TransportCall struct {
 	Operation                string
 	Tail                     string
 	RepositoryVersion        int64
-	StartBy                  time.Time
-	Allowed                  bool
+	// StartBy bounds the age of the authorization inputs when Git starts, including time spent committing the decide unit.
+	StartBy time.Time
+	Allowed bool
 	// Denied says a receive's caller may read but may not push, rather than not being allowed to know the repository exists.
 	Denied bool
 	Caller string
@@ -60,6 +61,7 @@ type TransportCall struct {
 	Record func(ctx context.Context, updates map[string][2]string) error
 	// Resolve is non-nil while admission is still lazy. A backend invokes it only after its protocol, size, rate and pending
 	// checks, then uses the returned call. It runs authentication, Organization resolution and the decide unit under one deadline.
+	// It is reusable: each call resolves from scratch, with a new start bound.
 	Resolve func(ctx context.Context) TransportCall
 }
 
@@ -70,7 +72,8 @@ type TransportBackend interface {
 }
 
 // TransportConfig wires a module's raw transport declaration to the API's unit door. DecideTimeout and RecordTimeout default
-// to five seconds and bound only their own units, never the stream between them.
+// to five seconds and bound only their own phases, never the stream between them. DecideTimeout also bounds the age of a
+// decision before the backend asks the Authorizer again.
 type TransportConfig struct {
 	Module        string
 	Path          string
@@ -165,10 +168,10 @@ func (d *transportDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.refuse(w, "Cookies are not accepted on this transport. Use an Authorization header without a session cookie.", http.StatusForbidden)
 		return
 	}
-	call := TransportCall{Operation: a.operation, Tail: a.tail, Organization: uuid.NameSpaceOID, Repository: uuid.NameSpaceOID,
-		StartBy: d.cfg.Clock.Now().Add(d.cfg.DecideTimeout)}
+	call := TransportCall{Operation: a.operation, Tail: a.tail, Organization: uuid.NameSpaceOID, Repository: uuid.NameSpaceOID}
 	// Nothing that needs a credential or a database runs here. The role invokes Resolve only after its protocol, size, rate and
-	// pending checks, with its shutdown-aware request context. StartBy also bounds the time until the child actually starts.
+	// pending checks, with its shutdown-aware request context. Resolve is reusable: each call runs authentication, Organization
+	// resolution and the decide unit from scratch.
 	call.Resolve = func(ctx context.Context) TransportCall { return d.resolve(ctx, r, a, call) }
 	d.cfg.Backend.ServeTransport(w, r, call)
 }
@@ -179,6 +182,8 @@ func (d *transportDoor) resolve(ctx context.Context, r *http.Request, a transpor
 	ctx, cancel := context.WithTimeout(ctx, d.cfg.DecideTimeout)
 	defer cancel()
 	call.Resolve = nil
+	// Sample before the first authorization input is read. A slow commit or after-commit hook must not extend the decision.
+	call.StartBy = d.cfg.Clock.Now().Add(d.cfg.DecideTimeout)
 	who, err := d.authenticate(ctx, r)
 	if err != nil {
 		call.Err = err
