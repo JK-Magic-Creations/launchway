@@ -120,21 +120,24 @@ func (c *capReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// replaceTree makes dir the tree that the tar stream r holds: the stream is extracted beside dir, and only when all of it has been
-// extracted does it replace dir. A stream that fails, or is larger than lim allows, leaves dir as it was.
-func replaceTree(dir string, r io.Reader, lim copyLimits) error {
-	tmp, err := os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+".out-")
+// stageTree makes an empty directory beside workspace, for a copy back to be extracted into. The workspace is not touched until
+// publishTree.
+func stageTree(workspace string) (string, error) {
+	tmp, err := os.MkdirTemp(filepath.Dir(workspace), filepath.Base(workspace)+".out-")
 	if err != nil {
-		return fmt.Errorf("kubernetes: a directory for the workspace: %w", err)
+		return "", fmt.Errorf("kubernetes: a directory for the workspace: %w", err)
 	}
-	if err := extractTar(tmp, r, lim); err != nil {
-		return errors.Join(err, os.RemoveAll(tmp))
+	return tmp, nil
+}
+
+// publishTree makes the staged tree the workspace, in place of the workspace's old tree. It is called only once the whole copy back has
+// succeeded.
+func publishTree(staged, workspace string) error {
+	if err := os.RemoveAll(workspace); err != nil {
+		return errors.Join(err, os.RemoveAll(staged))
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return errors.Join(err, os.RemoveAll(tmp))
-	}
-	if err := os.Rename(tmp, dir); err != nil {
-		return errors.Join(err, os.RemoveAll(tmp))
+	if err := os.Rename(staged, workspace); err != nil {
+		return errors.Join(err, os.RemoveAll(staged))
 	}
 	return nil
 }
@@ -175,7 +178,8 @@ func extractTar(dir string, r io.Reader, lim copyLimits) (err error) {
 }
 
 // extractEntry extracts one entry below root. A name must be a path inside root, and no entry may be written through a symbolic link: the
-// parents of an entry are made as directories, and an existing parent that is a link is an error. A link must point inside root.
+// parents of an entry are made as directories, and an existing parent that is a link is an error. A symbolic link must point inside root,
+// relative to its own directory, and a hard link is refused.
 func extractEntry(root *os.Root, h *tar.Header, r io.Reader) error {
 	name := path.Clean(h.Name)
 	if name == "." {
@@ -204,15 +208,20 @@ func extractEntry(root *os.Root, h *tar.Header, r io.Reader) error {
 		_, err = io.CopyN(f, r, h.Size)
 		return errors.Join(err, f.Close())
 	case tar.TypeSymlink:
-		// A link may name a path outside the workspace, as a link a step made may: root refuses to follow it, so nothing is written
-		// through it. An absolute target is refused outright.
-		if filepath.IsAbs(h.Linkname) {
+		// The target is read from the link's directory, as the link will be read. One that leaves the workspace, or is absolute, is refused,
+		// so that nothing the Station later reads through a link of the workspace leads out of it.
+		if path.IsAbs(h.Linkname) || leavesRoot(path.Join(path.Dir(name), h.Linkname)) {
 			return fmt.Errorf("kubernetes: the link %q points outside the workspace", h.Name)
 		}
 		return root.Symlink(h.Linkname, name)
 	default:
 		return fmt.Errorf("kubernetes: %q is of a type the workspace does not take", h.Name)
 	}
+}
+
+// leavesRoot says whether a cleaned path climbs out of the directory it is relative to.
+func leavesRoot(p string) bool {
+	return p == ".." || strings.HasPrefix(p, "../")
 }
 
 // makeDirs makes the directories of dir below root, one by one. A part that exists and is not a directory, a symbolic link included, is an

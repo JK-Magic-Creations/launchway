@@ -258,7 +258,7 @@ func TestAnArchiveThatIsNotAWorkspaceLeavesTheWorkspaceAsItWas(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "keep"), []byte("kept"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceTree(root, strings.NewReader("this is not a tar archive at all, just text padding to fill a block"), roomy); err == nil {
+	if err := copyBackOf(root, strings.NewReader("this is not a tar archive at all, just text padding to fill a block"), roomy); err == nil {
 		t.Fatal("a stream that is not a tar archive was accepted")
 	}
 	if got, err := readUnder(root, "keep"); err != nil || string(got) != "kept" {

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -51,15 +52,45 @@ func TestAnAbsoluteLinkIsRefusedAndAnEscapingOneCannotBeWrittenThrough(t *testin
 	if err := extractTar(t.TempDir(), stream, roomy); err == nil {
 		t.Error("an absolute link was accepted")
 	}
-	// A relative link that climbs out of the workspace is kept as a link, but a file written through it is refused by the root.
+	// A relative link that climbs out of the workspace is refused as a link, so nothing can be read or written through it.
 	dir := t.TempDir()
 	stream = tarOf(t,
 		&tar.Header{Name: "up", Typeflag: tar.TypeSymlink, Linkname: "../../outside"},
 		&tar.Header{Name: "up/file", Typeflag: tar.TypeReg, Size: 4, Mode: 0o600},
 	)
 	if err := extractTar(dir, stream, roomy); err == nil {
-		t.Error("a file was written through a link that leaves the workspace")
+		t.Error("a link that leaves the workspace was accepted")
 	}
+}
+
+// TestALinkThatLeavesTheWorkspaceIsRefusedWhateverItsPath checks that a link is judged from its own directory: one that climbs out of the
+// workspace from a subdirectory is refused, and one that stays inside is kept.
+func TestALinkThatLeavesTheWorkspaceIsRefusedWhateverItsPath(t *testing.T) {
+	out := tarOf(t, &tar.Header{Name: "a/b/up", Typeflag: tar.TypeSymlink, Linkname: "../../../x"})
+	if err := extractTar(t.TempDir(), out, roomy); err == nil {
+		t.Error("a link in a subdirectory that climbs out of the workspace was accepted")
+	}
+	in := tarOf(t, &tar.Header{Name: "a/b/in", Typeflag: tar.TypeSymlink, Linkname: "../c"})
+	dir := t.TempDir()
+	if err := extractTar(dir, in, roomy); err != nil {
+		t.Fatalf("a link that stays inside the workspace was refused: %v", err)
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "a", "b", "in")); err != nil || target != "../c" {
+		t.Errorf("the link is %q (%v): want it kept as it was", target, err)
+	}
+}
+
+// copyBackOf is a copy back of a tar stream over a workspace, made as receiveWorkspace makes it: the stream is extracted into a staging
+// directory, and the workspace is replaced only once that succeeds.
+func copyBackOf(workspace string, r io.Reader, lim copyLimits) error {
+	staged, err := stageTree(workspace)
+	if err != nil {
+		return err
+	}
+	if err := extractTar(staged, r, lim); err != nil {
+		return errors.Join(err, os.RemoveAll(staged))
+	}
+	return publishTree(staged, workspace)
 }
 
 func TestANameOutsideTheWorkspaceIsRefused(t *testing.T) {
@@ -93,7 +124,7 @@ func TestAWorkspaceComesBackWhole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dst, "stale"), []byte("gone"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceTree(dst, &buf, roomy); err != nil {
+	if err := copyBackOf(dst, &buf, roomy); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := readUnder(dst, "a/b/f"); err != nil || string(got) != "kept" {

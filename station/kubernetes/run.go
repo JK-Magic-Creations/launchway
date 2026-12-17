@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -264,12 +265,18 @@ func (e *Executor) sendWorkspace(ctx context.Context, pod, workspace string) err
 	return werr
 }
 
-// receiveWorkspace copies the pod's workspace back over the Station's, through the helper container, as a tar stream.
+// receiveWorkspace copies the pod's workspace back over the Station's, through the helper container, as a tar stream. The stream is
+// extracted into a staging directory, and the Station's workspace is replaced only when the stream and the exec both ended in success: a
+// copy that fails, or is over a limit, leaves the workspace as it was.
 func (e *Executor) receiveWorkspace(ctx context.Context, pod, workspace string) error {
-	pr, pw := io.Pipe()
+	staged, err := stageTree(workspace)
+	if err != nil {
+		return err
+	}
 	lim := copyLimits{archive: e.cfg.MaxArchiveBytes, extracted: e.cfg.MaxExtractedBytes, entries: e.cfg.MaxEntries}
+	pr, pw := io.Pipe()
 	reader := spawn.Go(ctx, "receive the workspace", func(context.Context) error {
-		if err := replaceTree(workspace, pr, lim); err != nil {
+		if err := extractTar(staged, pr, lim); err != nil {
 			_ = pr.CloseWithError(err)
 			return err
 		}
@@ -278,15 +285,17 @@ func (e *Executor) receiveWorkspace(ctx context.Context, pod, workspace string) 
 		return err
 	})
 	var stderr bytes.Buffer
-	err := e.exec(ctx, pod, helperContainer, []string{"tar", "cf", "-", "-C", workspaceDir, "."}, nil, pw, &stderr)
+	err = e.exec(ctx, pod, helperContainer, []string{"tar", "cf", "-", "-C", workspaceDir, "."}, nil, pw, &stderr)
 	_ = pw.CloseWithError(err)
 	rerr := reader.Wait(ctx)
 	// A copy that stopped at a limit fails the exec as well, as its reader closed the pipe: the limit is the cause, and is reported.
-	if errors.Is(rerr, ErrWorkspaceTooLarge) {
-		return rerr
+	switch {
+	case errors.Is(rerr, ErrWorkspaceTooLarge):
+		return errors.Join(rerr, os.RemoveAll(staged))
+	case err != nil:
+		return errors.Join(fmt.Errorf("kubernetes: copying the workspace out of the pod: %w: %s", err, strings.TrimSpace(stderr.String())), os.RemoveAll(staged))
+	case rerr != nil:
+		return errors.Join(rerr, os.RemoveAll(staged))
 	}
-	if err != nil {
-		return fmt.Errorf("kubernetes: copying the workspace out of the pod: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	return rerr
+	return publishTree(staged, workspace)
 }

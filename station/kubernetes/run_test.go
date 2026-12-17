@@ -467,3 +467,41 @@ func TestAStepWhoseDeadlinePassesBeforeItsPodIsMadeMakesNoPod(t *testing.T) {
 		}
 	}
 }
+
+// TestAFailedCopyBackKeepsTheWorkspaceAndStagesNothing checks that a copy back whose exec fails after the whole archive was read leaves the
+// Station's workspace as it was, and no staging directory behind.
+func TestAFailedCopyBackKeepsTheWorkspaceAndStagesNothing(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	e.exec = func(ctx context.Context, pod, container string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) error {
+		if len(cmd) > 1 && cmd[1] == "cf" {
+			return errors.Join(host.exec(ctx, pod, container, cmd, stdin, stdout, stderr), errors.New("the helper stopped early"))
+		}
+		return host.exec(ctx, pod, container, cmd, stdin, stdout, stderr)
+	}
+	s := stepOf(t, "true")
+	if err := os.WriteFile(filepath.Join(s.Workspace, "kept.txt"), []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host.script = func(context.Context, io.Writer, io.Writer) (int, error) {
+		return 0, os.WriteFile(filepath.Join(host.mapped("/workspace"), "new.txt"), []byte("new"), 0o600)
+	}
+	if _, err := e.Run(context.Background(), io.Discard, io.Discard, s); err == nil {
+		t.Fatal("a copy back that failed reported no error")
+	}
+	if _, err := os.Stat(filepath.Join(s.Workspace, "new.txt")); !os.IsNotExist(err) {
+		t.Errorf("the step's file reached the Station's workspace from a failed copy back: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(s.Workspace, "kept.txt")); err != nil || string(got) != "kept" {
+		t.Errorf("the Station's workspace changed: %q (%v)", got, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(s.Workspace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, de := range entries {
+		if strings.Contains(de.Name(), ".out-") {
+			t.Errorf("a staging directory %s was left behind", de.Name())
+		}
+	}
+}
