@@ -40,8 +40,10 @@ var (
 	ErrNoLFS = errors.New("git: the repository keeps large files in Git LFS (filter=lfs in .gitattributes), and git-lfs is not installed on this Station: install git-lfs on the Station, or check out without LargeFiles")
 	// ErrOutputTooLarge is returned when a command writes more standard output than the client keeps.
 	ErrOutputTooLarge = errors.New("git: a command wrote more output than the client keeps")
-	// ErrPin is returned for a host pin with a space, a tab, a line break or a NUL.
+	// ErrPin is returned for a host pin that is not HOST:PORT:ADDRESS, or has a space, a tab, a line break or a NUL.
 	ErrPin = errors.New("git: a host pin is not usable")
+	// ErrSubmoduleHost is returned for a submodule of a pinned source whose host and port are not pinned.
+	ErrSubmoduleHost = errors.New("git: a submodule of a pinned source must be on a pinned host and port")
 )
 
 // MaxFile is the largest file FetchFile returns.
@@ -189,9 +191,9 @@ func (c *Client) Clone(ctx context.Context, src Source, dir string, co Checkout)
 	if _, err := s.git(ctx, dir, localTimeout, "checkout", "--quiet", "--detach", t.sha); err != nil {
 		return "", err
 	}
-	// A clone with no checkout initializes no submodule, so they are initialized here, at the commit checked out, recursively.
+	// A clone with no checkout initializes no submodule, so they are initialized here, at the commit checked out, a level at a time.
 	if co.Submodules {
-		if _, err := s.git(ctx, dir, networkTimeout, "submodule", "update", "--quiet", "--init", "--recursive"); err != nil {
+		if err := s.submodules(ctx, dir); err != nil {
 			return "", err
 		}
 	}

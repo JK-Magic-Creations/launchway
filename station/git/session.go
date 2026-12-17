@@ -6,8 +6,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +25,13 @@ type session struct {
 	masker *masker
 	// auth says the source carries a credential.
 	auth bool
+	// pins are the host pins of the source; a submodule of a pinned source must be on one of them.
+	pins []pin
+}
+
+// pin is one host pin of a source: the host and the port the origin was checked at.
+type pin struct {
+	host, port string
 }
 
 // target is the commit a ref names, and the branch or tag a shallow clone must fetch to reach it ("" for the remote's HEAD).
@@ -64,13 +73,18 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 			secrets = append(secrets, basic)
 		}
 		allow = "https"
-		// A redirect could carry the header to another host, so git follows none.
-		cfg = append(cfg, "http.followRedirects", "false", "http.https://"+u.Host+"/.extraHeader", header)
+		cfg = append(cfg, "http.https://"+u.Host+"/.extraHeader", header)
+	}
+	// A redirect could carry the header to another host, or leave a pinned address for one that was never checked, so git follows none.
+	if s.auth || len(src.Pin) > 0 {
+		cfg = append(cfg, "http.followRedirects", "false")
 	}
 	for _, p := range src.Pin {
-		if p == "" || strings.ContainsAny(p, " \t\r\n\x00") {
+		parts := strings.SplitN(p, ":", 3)
+		if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" || strings.ContainsAny(p, " \t\r\n\x00") {
 			return nil, ErrPin
 		}
+		s.pins = append(s.pins, pin{host: parts[0], port: parts[1]})
 		cfg = append(cfg, "http.curloptResolve", p)
 	}
 	s.masker = newMasker(secrets...)
@@ -93,6 +107,117 @@ func (s *session) checkAddress(u *url.URL, local bool) error {
 // isLocal reports whether a clone address names a local repository: a plain path, or a file:// address.
 func isLocal(u *url.URL) bool {
 	return u.Scheme == "" || u.Scheme == "file"
+}
+
+// submodules checks out the submodules of the checkout in dir, and then those of each of them, one level at a time. A level's addresses
+// are read after `submodule init` has copied them from .gitmodules and made any relative one absolute, and they are all checked before
+// that level is updated.
+func (s *session) submodules(ctx context.Context, dir string) error {
+	if _, err := s.git(ctx, dir, localTimeout, "submodule", "init"); err != nil {
+		return err
+	}
+	urls, err := s.submoduleURLs(ctx, dir)
+	if err != nil {
+		return err
+	}
+	for _, raw := range urls {
+		if err := s.checkSubmoduleURL(raw); err != nil {
+			return err
+		}
+	}
+	if len(urls) == 0 {
+		return nil
+	}
+	if _, err := s.git(ctx, dir, networkTimeout, "submodule", "update", "--quiet"); err != nil {
+		return err
+	}
+	links, err := s.gitlinks(ctx, dir)
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		sub := filepath.Join(dir, link)
+		// A submodule with no address in .gitmodules is not initialized, so it has no checkout to look into.
+		_, err := os.Stat(filepath.Join(sub, ".git"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.submodules(ctx, sub); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// submoduleURLs returns the address of each submodule that the checkout in dir has initialized.
+func (s *session) submoduleURLs(ctx context.Context, dir string) ([]string, error) {
+	out, err := s.git(ctx, dir, localTimeout, "config", "--local", "-z", "--list")
+	if err != nil {
+		return nil, err
+	}
+	var urls []string
+	for _, rec := range strings.Split(string(out), "\x00") {
+		key, value, _ := strings.Cut(rec, "\n")
+		if strings.HasPrefix(key, "submodule.") && strings.HasSuffix(key, ".url") {
+			urls = append(urls, value)
+		}
+	}
+	return urls, nil
+}
+
+// gitlinks returns the path of each submodule entry in the index of dir.
+func (s *session) gitlinks(ctx context.Context, dir string) ([]string, error) {
+	out, err := s.git(ctx, dir, localTimeout, "ls-files", "-z", "-s")
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, rec := range strings.Split(string(out), "\x00") {
+		meta, p, ok := strings.Cut(rec, "\t")
+		if ok && strings.HasPrefix(meta, "160000 ") {
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
+}
+
+// checkSubmoduleURL holds a submodule's address to the source's rules, before the submodule is updated: the scheme rules of a clone
+// address apply, and under a pinned source the host and port must be pinned.
+func (s *session) checkSubmoduleURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || hasSecretQuery(u) {
+		return ErrURL
+	}
+	// A submodule may be local only where the client is made for tests, as the file transport of a submodule is refused otherwise.
+	if err := s.checkAddress(u, s.c.fileSubmodules); err != nil {
+		return err
+	}
+	if len(s.pins) > 0 && !s.pinned(u) {
+		return ErrSubmoduleHost
+	}
+	return nil
+}
+
+// pinned reports whether the host and port of the address are pinned by the source.
+func (s *session) pinned(u *url.URL) bool {
+	port := u.Port()
+	if port == "" {
+		switch u.Scheme {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
+	}
+	for _, p := range s.pins {
+		if strings.EqualFold(p.host, u.Hostname()) && p.port == port {
+			return true
+		}
+	}
+	return false
 }
 
 // resolve returns the value of a credential reference, "scheme:name". The value must be one line of text.

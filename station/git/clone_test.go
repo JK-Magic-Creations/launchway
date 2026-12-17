@@ -180,8 +180,8 @@ func TestASubmoduleOverTheFileTransportIsRefused(t *testing.T) {
 	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	_, err := c.Clone(context.Background(), Source{URL: fileURL(parent), Ref: "main"}, dir, Checkout{History: HistoryFull, Submodules: true})
-	if err == nil {
-		t.Fatal("a submodule over the file transport is refused")
+	if !errors.Is(err, ErrLocal) {
+		t.Fatalf("a submodule over the file transport is refused: %v", err)
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, "sub", "inner.txt")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("the refused submodule is not checked out: %v", statErr)
@@ -221,6 +221,82 @@ func TestALocalOriginIsCheckedOutWhenAllowed(t *testing.T) {
 		}
 		if got := mustRead(t, filepath.Join(dir, "a.txt")); got != "one\n" {
 			t.Fatalf("the file of %s is checked out: %q", addr, got)
+		}
+	}
+}
+
+// originWithSubmodule returns a bare origin whose main branch holds a submodule at sub, with the address subURL, at the commit gitlink.
+// The commit is not fetched by the tests that refuse the address before the submodule is updated.
+func originWithSubmodule(t *testing.T, subURL, gitlink string) string {
+	t.Helper()
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	gitIn(t, t.TempDir(), "init", "--quiet", "--bare", bare)
+	work := t.TempDir()
+	gitIn(t, work, "init", "--quiet")
+	writeFiles(t, work, map[string]string{".gitmodules": "[submodule \"sub\"]\n\tpath = sub\n\turl = " + subURL + "\n", "top.txt": "top\n"})
+	gitIn(t, work, "add", "-A")
+	gitIn(t, work, "update-index", "--add", "--cacheinfo", "160000,"+gitlink+",sub")
+	gitIn(t, work, "commit", "--quiet", "-m", "submodule")
+	gitIn(t, work, "push", "--quiet", bare, "HEAD:refs/heads/main")
+	return bare
+}
+
+// TestNestedSubmodulesAreCheckedOutLevelByLevel: a submodule of a submodule is checked out, each level after its address is read.
+func TestNestedSubmodulesAreCheckedOutLevelByLevel(t *testing.T) {
+	inner := newOrigin(t, map[string]string{"inner.txt": "inner\n"})
+	middle := originWithSubmodule(t, inner, strings.TrimSpace(gitIn(t, inner, "rev-parse", "main")))
+	top := originWithSubmodule(t, middle, strings.TrimSpace(gitIn(t, middle, "rev-parse", "main")))
+	c := newClient(t, execRunner{}, nil)
+	c.fileSubmodules = true
+	dir := filepath.Join(t.TempDir(), "ws")
+	if _, err := c.Clone(context.Background(), Source{URL: fileURL(top), Ref: "main"}, dir, Checkout{History: HistoryFull, Submodules: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRead(t, filepath.Join(dir, "sub", "sub", "inner.txt")); got != "inner\n" {
+		t.Fatalf("the submodule of the submodule is checked out: %q", got)
+	}
+}
+
+// TestASubmoduleOnAnotherHostIsRefusedBeforeItsUpdate: under a pinned source, a submodule must be on a pinned host and port. It is
+// refused before the submodules are updated, so no update of it runs.
+func TestASubmoduleOnAnotherHostIsRefusedBeforeItsUpdate(t *testing.T) {
+	origin := originWithSubmodule(t, "https://other.example.invalid/sub.git", strings.Repeat("1", 40))
+	r := &recorder{next: execRunner{}}
+	c := newClient(t, r, nil)
+	src := Source{URL: fileURL(origin), Ref: "main", Pin: []string{"git.example.invalid:443:192.0.2.10"}}
+	_, err := c.Clone(context.Background(), src, filepath.Join(t.TempDir(), "ws"), Checkout{History: HistoryFull, Submodules: true})
+	if !errors.Is(err, ErrSubmoduleHost) {
+		t.Fatalf("a submodule on another host is refused: %v", err)
+	}
+	for _, cmd := range r.calls() {
+		if subcommand(cmd) == "submodule" && hasArg(cmd, "update") {
+			t.Fatal("no submodule is updated once one is refused")
+		}
+	}
+}
+
+// TestASubmoduleKeepsTheSourcesRules checks the rules a submodule address is held to, at each level: a credentialed source's submodule
+// is https, a local submodule is refused, and under a pinned source the host and port must be pinned.
+func TestASubmoduleKeepsTheSourcesRules(t *testing.T) {
+	c := newClient(t, execRunner{}, nil)
+	cases := []struct {
+		name string
+		s    *session
+		url  string
+		want error
+	}{
+		{"credentialed, plain http", &session{c: c, auth: true}, "http://git.example.invalid/sub.git", ErrCredentialScheme},
+		{"credentialed, https", &session{c: c, auth: true}, "https://git.example.invalid/sub.git", nil},
+		{"local path", &session{c: c}, "/srv/sub.git", ErrLocal},
+		{"user name in the address", &session{c: c}, "https://u:p@git.example.invalid/sub.git", ErrURL},
+		{"pinned host and port", &session{c: c, pins: []pin{{host: "git.example.invalid", port: "443"}}}, "https://GIT.example.invalid/sub.git", nil},
+		{"pinned host, other port", &session{c: c, pins: []pin{{host: "git.example.invalid", port: "443"}}}, "https://git.example.invalid:8443/sub.git", ErrSubmoduleHost},
+		{"pinned host, port 80 of http", &session{c: c, pins: []pin{{host: "git.example.invalid", port: "443"}}}, "http://git.example.invalid/sub.git", ErrSubmoduleHost},
+		{"pinned, other host", &session{c: c, pins: []pin{{host: "git.example.invalid", port: "443"}}}, "https://other.example.invalid/sub.git", ErrSubmoduleHost},
+	}
+	for _, tc := range cases {
+		if err := tc.s.checkSubmoduleURL(tc.url); !errors.Is(err, tc.want) {
+			t.Fatalf("%s: %q is checked as %v, want %v", tc.name, tc.url, err, tc.want)
 		}
 	}
 }

@@ -185,6 +185,47 @@ func allArgsHas(cmds []Command, s string) bool {
 	return strings.Contains(allArgs(cmds), s)
 }
 
+// configValue returns the value git is given for key in an environment that Client.env built.
+func configValue(env []string, key string) (string, bool) {
+	for _, kv := range env {
+		name, ok := strings.CutPrefix(kv, "GIT_CONFIG_KEY_")
+		if !ok {
+			continue
+		}
+		index, k, ok := strings.Cut(name, "=")
+		if !ok || k != key {
+			continue
+		}
+		for _, v := range env {
+			if value, ok := strings.CutPrefix(v, "GIT_CONFIG_VALUE_"+index+"="); ok {
+				return value, true
+			}
+		}
+	}
+	return "", false
+}
+
+// TestPinnedSourcesDoNotFollowRedirects: a pinned source follows no redirect, anonymous or not, since a redirect could leave the
+// pinned address for one that was never checked. An unpinned anonymous source is not changed.
+func TestPinnedSourcesDoNotFollowRedirects(t *testing.T) {
+	r := credentialRunner(t)
+	c := newClient(t, r, nil)
+	pinned := Source{URL: "https://git.example.invalid/a.git", Ref: "main", Pin: []string{"git.example.invalid:443:192.0.2.10"}}
+	if _, err := c.Clone(context.Background(), pinned, filepath.Join(t.TempDir(), "ws"), Checkout{}); err == nil {
+		t.Fatal("the clone is refused")
+	}
+	if v, ok := configValue(r.calls()[0].Env, "http.followRedirects"); !ok || v != "false" {
+		t.Fatalf("an anonymous pinned source follows no redirect: %q, set %v", v, ok)
+	}
+	plain := credentialRunner(t)
+	if _, err := newClient(t, plain, nil).Clone(context.Background(), Source{URL: "https://git.example.invalid/a.git", Ref: "main"}, filepath.Join(t.TempDir(), "ws"), Checkout{}); err == nil {
+		t.Fatal("the clone is refused")
+	}
+	if _, ok := configValue(plain.calls()[0].Env, "http.followRedirects"); ok {
+		t.Fatal("an unpinned anonymous source is not changed")
+	}
+}
+
 func TestPinsAreInTheEnvironment(t *testing.T) {
 	r := credentialRunner(t)
 	c := newClient(t, r, nil)
@@ -192,12 +233,16 @@ func TestPinsAreInTheEnvironment(t *testing.T) {
 	if _, err := c.Clone(context.Background(), src, filepath.Join(t.TempDir(), "ws"), Checkout{}); err == nil {
 		t.Fatal("the clone is refused")
 	}
-	if !slicesContain(r.calls()[0].Env, "GIT_CONFIG_VALUE_0=git.example.invalid:443:192.0.2.10") {
-		t.Fatalf("the pinned address is given to git: %v", r.calls()[0].Env)
+	if v, ok := configValue(r.calls()[0].Env, "http.curloptResolve"); !ok || v != "git.example.invalid:443:192.0.2.10" {
+		t.Fatalf("the pinned address is given to git: %q, set %v", v, ok)
 	}
 	_, err := c.Clone(context.Background(), Source{URL: "https://git.example.invalid/a.git", Ref: "main", Pin: []string{"a b:443:1.2.3.4"}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
 	if !errors.Is(err, ErrPin) {
 		t.Fatalf("a pin with a space is refused: %v", err)
+	}
+	_, err = c.Clone(context.Background(), Source{URL: "https://git.example.invalid/a.git", Ref: "main", Pin: []string{"git.example.invalid:443"}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+	if !errors.Is(err, ErrPin) {
+		t.Fatalf("a pin without an address is refused: %v", err)
 	}
 }
 
