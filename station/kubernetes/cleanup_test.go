@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -9,15 +10,27 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
 
-// stepPod is a pod labelled as the pod of a step in the workspace.
+// stepPod is a pod of this Station labelled as the pod of a step in the workspace.
 func stepPod(name string, s agent.Step) *corev1.Pod {
-	return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "launch",
-		Labels: map[string]string{labelWorkspace: workspaceHash(s.Workspace)}}}
+	return labelledPod(name, "station-test", s, map[string]string{labelManaged: managedBy})
+}
+
+// labelledPod is a pod with the labels given, and the workspace label of the step when station is not empty.
+func labelledPod(name, station string, s agent.Step, labels map[string]string) *corev1.Pod {
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	labels[labelWorkspace] = workspaceHash(s.Workspace)
+	if station != "" {
+		labels[labelStation] = station
+	}
+	return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "launch", UID: types.UID("uid-" + name), Labels: labels}}
 }
 
 func TestCleanupRemovesTheStepsPodsByTheWorkspaceLabel(t *testing.T) {
@@ -30,6 +43,50 @@ func TestCleanupRemovesTheStepsPodsByTheWorkspaceLabel(t *testing.T) {
 	}
 	if got := podNames(t, client); len(got) != 1 || got[0] != "other" {
 		t.Errorf("pods left %v: want only the other step's pod", got)
+	}
+}
+
+// TestCleanupNeverTouchesAPodOfAnotherStationOrNotManaged checks that a pod with this step's workspace label is left alone when another
+// Station made it, or when Launchway does not manage it.
+func TestCleanupNeverTouchesAPodOfAnotherStationOrNotManaged(t *testing.T) {
+	mine := stepOf(t, "true")
+	client := fakeCluster(nil,
+		stepPod("mine", mine),
+		labelledPod("other-station", "station-other", mine, map[string]string{labelManaged: managedBy}),
+		labelledPod("not-managed", "station-test", mine, nil),
+	)
+	e, _, _ := testExecutor(t, client, newFakeHost(t), nil)
+	if err := e.Cleanup(context.Background(), mine); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := podNames(t, client), []string{"not-managed", "other-station"}; !slices.Equal(got, want) {
+		t.Errorf("pods left %v: want %v", got, want)
+	}
+}
+
+// TestCleanupDoesNotDeleteAPodReplacedAfterItWasListed checks that a pod replaced under the same name between the list and the delete is
+// not deleted: the delete names the UID that was listed.
+func TestCleanupDoesNotDeleteAPodReplacedAfterItWasListed(t *testing.T) {
+	mine := stepOf(t, "true")
+	listed := stepPod("p", mine)
+	replacement := labelledPod("p", "station-test", mine, map[string]string{labelManaged: managedBy})
+	replacement.UID = types.UID("replacement")
+	client := fakeCluster(nil, replacement)
+	// The first list sees the pod as it was; later lists, the test's own, see the replacement.
+	listedOnce := false
+	client.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if listedOnce {
+			return false, nil, nil
+		}
+		listedOnce = true
+		return true, &corev1.PodList{Items: []corev1.Pod{*listed}}, nil
+	})
+	e, _, _ := testExecutor(t, client, newFakeHost(t), nil)
+	if err := e.Cleanup(context.Background(), mine); err != nil {
+		t.Fatalf("a pod replaced under a listed name is not an error: %v", err)
+	}
+	if got := podNames(t, client); len(got) != 1 || got[0] != "p" {
+		t.Errorf("pods left %v: want the replacement kept", got)
 	}
 }
 

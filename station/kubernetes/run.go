@@ -53,10 +53,11 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if lerr := e.checkLimits(ctx, pod); lerr != nil {
 		return out, lerr
 	}
-	if cerr := e.create(ctx, pod); cerr != nil {
+	made, cerr := e.create(ctx, pod)
+	if cerr != nil {
 		return out, cerr
 	}
-	defer func() { err = errors.Join(err, e.deletePod(ctx, name)) }()
+	defer func() { err = errors.Join(err, e.deletePod(ctx, name, made.UID)) }()
 
 	// A step stopped before its script runs has no output and no exit status: it ends as a timeout, or as cancelled.
 	if werr := e.waitRunning(rctx, name); werr != nil {

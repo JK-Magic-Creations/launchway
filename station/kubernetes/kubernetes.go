@@ -369,18 +369,25 @@ func (e *Executor) ForceCleanup(ctx context.Context, s agent.Step) error {
 	return e.deletePodsOf(ctx, s)
 }
 
-// deletePodsOf deletes, with grace zero, every pod labelled with the step's workspace.
+// stationSelector selects the pods this Station made: managed by Launchway, and labelled with this Station. A pod of another Station, or one
+// that is not managed here, is never selected, whatever its other labels.
+func (e *Executor) stationSelector() string {
+	return labelManaged + "=" + managedBy + "," + labelStation + "=" + e.cfg.Station
+}
+
+// deletePodsOf deletes, with grace zero, every pod of this Station labelled with the step's workspace.
 func (e *Executor) deletePodsOf(ctx context.Context, s agent.Step) error {
 	if !filepath.IsAbs(s.Workspace) {
 		return fmt.Errorf("%w: a workspace is needed to find the step's pods", ErrStep)
 	}
-	list, err := e.client.CoreV1().Pods(e.cfg.Namespace).List(ctx, metav1.ListOptions{LabelSelector: labelWorkspace + "=" + workspaceHash(s.Workspace)})
+	selector := e.stationSelector() + "," + labelWorkspace + "=" + workspaceHash(s.Workspace)
+	list, err := e.client.CoreV1().Pods(e.cfg.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, p := range list.Items {
-		if err := e.deletePod(ctx, p.Name); err != nil {
+		if err := e.deletePod(ctx, p.Name, p.UID); err != nil {
 			errs = append(errs, err)
 		}
 	}

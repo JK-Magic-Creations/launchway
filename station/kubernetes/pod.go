@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
@@ -123,21 +124,27 @@ func (e *Executor) resources() corev1.ResourceRequirements {
 	return corev1.ResourceRequirements{Requests: req, Limits: lim}
 }
 
-// create makes the pod. A quota the API server refuses is the capacity wait, and anything else is a pod that cannot start.
-func (e *Executor) create(ctx context.Context, pod *corev1.Pod) error {
-	_, err := e.client.CoreV1().Pods(e.cfg.Namespace).Create(ctx, pod, metav1.CreateOptions{})
+// create makes the pod and returns it as the API server stored it. A quota the API server refuses is the capacity wait, and anything else is
+// a pod that cannot start.
+func (e *Executor) create(ctx context.Context, pod *corev1.Pod) (*corev1.Pod, error) {
+	made, err := e.client.CoreV1().Pods(e.cfg.Namespace).Create(ctx, pod, metav1.CreateOptions{})
 	if err == nil {
-		return nil
+		return made, nil
 	}
 	if isQuotaRefusal(err) {
-		return &CapacityError{Code: WaitQuotaFull, Reason: "waiting for room in the namespace: its quota refused pod " + pod.Name, Err: err}
+		return nil, &CapacityError{Code: WaitQuotaFull, Reason: "waiting for room in the namespace: its quota refused pod " + pod.Name, Err: err}
 	}
-	return &StartError{Reason: "creating pod " + pod.Name, Err: err}
+	return nil, &StartError{Reason: "creating pod " + pod.Name, Err: err}
 }
 
-// deletePod deletes a pod with grace zero, which ends its containers at once. A pod already gone is not an error.
-func (e *Executor) deletePod(ctx context.Context, name string) error {
-	err := e.client.CoreV1().Pods(e.cfg.Namespace).Delete(ctx, name, metav1.DeleteOptions{GracePeriodSeconds: ptr(int64(0))})
+// deletePod deletes a pod with grace zero, which ends its containers at once. The delete carries the UID of the pod the caller listed or
+// made, so a pod that has been replaced under the same name is not deleted: the API server refuses it with a conflict. A pod already gone,
+// or replaced, is not an error.
+func (e *Executor) deletePod(ctx context.Context, name string, uid types.UID) error {
+	err := e.client.CoreV1().Pods(e.cfg.Namespace).Delete(ctx, name, metav1.DeleteOptions{
+		GracePeriodSeconds: ptr(int64(0)),
+		Preconditions:      &metav1.Preconditions{UID: &uid},
+	})
 	if err != nil && !isGone(err) {
 		return fmt.Errorf("kubernetes: deleting pod %s: %w", name, err)
 	}

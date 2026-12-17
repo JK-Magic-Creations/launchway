@@ -18,8 +18,11 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -264,12 +267,28 @@ func runningStatus(pod *corev1.Pod) corev1.PodStatus {
 	return corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: cs}
 }
 
-// fakeCluster is a clientset in which every pod made starts with the status the test gives.
+// fakeCluster is a clientset in which every pod made starts with the status the test gives, and gets a UID of its own. A delete that
+// names a UID the pod does not have is refused with a conflict, as the API server refuses a delete whose precondition fails.
 func fakeCluster(status func(*corev1.Pod) corev1.PodStatus, objects ...runtime.Object) *fake.Clientset {
 	c := fake.NewClientset(objects...)
 	c.PrependReactor("create", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		pod := createdPod(a)
 		pod.Status = status(pod)
+		pod.UID = types.UID("uid-" + pod.Name)
+		return false, nil, nil
+	})
+	c.PrependReactor("delete", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		da, ok := a.(k8stesting.DeleteAction)
+		if !ok || da.GetDeleteOptions().Preconditions == nil || da.GetDeleteOptions().Preconditions.UID == nil {
+			return false, nil, nil
+		}
+		obj, err := c.Tracker().Get(corev1.SchemeGroupVersion.WithResource("pods"), a.GetNamespace(), da.GetName())
+		if err != nil {
+			return false, nil, nil
+		}
+		if obj.(*corev1.Pod).UID != *da.GetDeleteOptions().Preconditions.UID {
+			return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "pods"}, da.GetName(), nil)
+		}
 		return false, nil, nil
 	})
 	return c

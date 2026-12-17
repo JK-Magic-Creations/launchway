@@ -17,9 +17,7 @@ import (
 // since it finished. A pod older than MaxPodAge goes whatever its phase, so that the pods of a Station that crashed do not hold quota for
 // ever. A pod with a step of this process running in it is never removed.
 func (e *Executor) Reap(ctx context.Context) error {
-	list, err := e.client.CoreV1().Pods(e.cfg.Namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: labelManaged + "=" + managedBy + "," + labelStation + "=" + e.cfg.Station,
-	})
+	list, err := e.client.CoreV1().Pods(e.cfg.Namespace).List(ctx, metav1.ListOptions{LabelSelector: e.stationSelector()})
 	if err != nil {
 		return fmt.Errorf("kubernetes: listing the pods to reap: %w", err)
 	}
@@ -28,7 +26,7 @@ func (e *Executor) Reap(ctx context.Context) error {
 		if e.active(p.Name) || !e.reapable(&p) {
 			continue
 		}
-		if err := e.deletePod(ctx, p.Name); err != nil {
+		if err := e.deletePod(ctx, p.Name, p.UID); err != nil {
 			errs = append(errs, err)
 		}
 	}
