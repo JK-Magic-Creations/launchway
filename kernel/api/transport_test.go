@@ -93,6 +93,7 @@ func TestTheTransportDoorEndsTheDecideUnitBeforeStreamingAndRecordsInAnotherUnit
 		out.WriteHeader(http.StatusOK)
 	})
 	cfg := w.config(backend)
+	cfg.PushEnabled = true
 	cfg.Authenticator = transportAuthnFunc(func(_ context.Context, header string) (api.Principal, error) {
 		headerOK = header == "test-only-not-a-secret"
 		return principal, nil

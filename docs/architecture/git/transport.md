@@ -11,7 +11,7 @@ question: "How does a Git server keep repository data and serve clone, fetch and
 **Question.** How does a Git server keep repository data and serve clone, fetch and push over smart HTTP, and what must hold before and while it runs Git?
 
 ::: warning In development
-The transport is built in `modules/git/role` and served by the server on its own listener, `-git-listen`, which is off unless an address is given. The kernel's transport door resolves names, reads visibility and checks permissions in a short database unit before any repository data streams. Only anonymous clone and fetch of a public repository work end to end: every push is refused until the personal token that carries a push permission exists. The door's write path records an accepted push in the ledger and is tested with a principal, but no production credential reaches it yet.
+The transport is built in `modules/git/role` and served by the server on its own listener, `-git-listen`, which is off unless an address is given. The kernel's transport door resolves names, reads visibility and checks permissions in a short database unit before any repository data streams. Only anonymous clone and fetch of a public repository work end to end: every push is refused until the push switch `TransportConfig.PushEnabled` is enabled and the personal token that carries a push permission exists. The door's write path records an accepted push in the ledger and is tested with a principal, but no production credential reaches it yet.
 :::
 
 **Up:** [Git hosting](index.md#git-servers) · [Server roles and placement](../index.md)  
@@ -228,3 +228,10 @@ The door tests use the real module, a test Organization database and a fake runn
 **Known limit, force push.** The default branch's non-fast-forward refusal also refuses every other non-fast-forward update in the same push (see [Running Git](#running-git)).
 
 The transport does not yet make a push durable before it is acknowledged, judge a push's objects, serve SSH, serve the `Archiver` services, spread work over several Git servers or keep a repository's data in object storage; each is on [Git hosting](index.md#push-path) or [Git access](access.md#clone-protocols). A repository's directory is not repacked, and loose objects pile up until housekeeping exists. Inspection refuses a repository above the documented 1,048,576-entry walk bound. A push needs disk for each push in flight, with the staging quota or reservation described above. The tests prove the checks against Git 2.56; the next Git release is adopted only after its release notes, configuration keys and hook events are compared with the last and the safety tests pass on it. The list of hook events is checked by a test, and a configuration key a release adds is refused by the server's own configuration until someone has reviewed it. TLS and the trust in a forwarding proxy are the wiring's; the package-main `Runner` and name resolution are wired, while a credential that grants `git.push` remains future work.
+
+## Before push is enabled
+
+The receive route refuses every request, for every caller, until the typed config switch `TransportConfig.PushEnabled` is set; the production wiring in `cmd/server` never sets it. Turning it on is not enough on its own: two further limits must be closed first.
+
+- **The ledger writes a ref name as text.** A ref name that Git accepts can fail the ledger's validation, a 256-byte split can cut a UTF-8 sequence, and one entry the ledger refuses rolls back the whole audit batch (`modules/git/transport.go`).
+- **Audit recording shares capacity and shutdown.** A saturated shared callback can stop the recording from starting, and shutdown can cancel the recording of an acknowledged receive before there is time to join it (`modules/git/role/transfer.go`, `cmd/server/git.go`).

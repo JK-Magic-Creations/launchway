@@ -76,6 +76,7 @@ type TransportConfig struct {
 	Path          string
 	Routes        []string
 	ValidateName  func(string) error
+	PushEnabled   bool // off by default: every receive is refused for every principal until the wiring enables push
 	Decide        TransportDecide
 	Record        TransportRecord
 	Backend       TransportBackend
@@ -185,6 +186,11 @@ func (d *transportDoor) resolve(ctx context.Context, r *http.Request, a transpor
 	}
 	if !who.IsZero() {
 		call.Caller = who.ID.String()
+	}
+	// A receive is refused for every principal, including one holding git.push, until the wiring enables push. The refusal is
+	// the missing-repository answer, so a disabled receive does not say that the repository exists.
+	if a.operation == TransportReceive && !d.cfg.PushEnabled {
+		return call
 	}
 	org, err := d.cfg.Organizations.Organization(ctx, a.org)
 	if errors.Is(err, tenancy.ErrGone) || errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrNotHere) {

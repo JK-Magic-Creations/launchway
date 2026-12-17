@@ -355,11 +355,13 @@ type allowTransportPermissions struct{}
 
 func (allowTransportPermissions) Authorize(context.Context, api.AuthzRequest) error { return nil }
 
+func allowPush(cfg *api.TransportConfig) { cfg.PushEnabled = true }
+
 func TestAnonymousReceiveIsRefusedBeforeGitRuns(t *testing.T) {
 	w := newGitDoorWorld(t)
 	w.create(t, "open", gitmodule.Public)
 	// Even a permission hook that allows everything cannot turn the zero principal into a pusher.
-	h := w.server(t, nil, allowTransportPermissions{}, nil)
+	h := w.server(t, nil, allowTransportPermissions{}, allowPush)
 	status, body := transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", "0000",
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request"})
 	if status != http.StatusUnauthorized || !strings.Contains(body, "Authentication is required") || w.runner.runs.Load() != 0 {
@@ -438,6 +440,7 @@ func TestASuspendedOrganizationCannotStartAReceive(t *testing.T) {
 	}
 	decisions := 0
 	tune := func(cfg *api.TransportConfig) {
+		cfg.PushEnabled = true
 		decide := cfg.Decide
 		cfg.Decide = func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
 			decisions++
@@ -469,11 +472,27 @@ func (readPermission) Authorize(_ context.Context, req api.AuthzRequest) error {
 func TestAReaderWithoutPushPermissionIsToldTheyMayReadButNotWrite(t *testing.T) {
 	w := newGitDoorWorld(t)
 	w.create(t, "private", gitmodule.Private)
-	h := w.server(t, gitDoorAuthn{}, readPermission{}, nil)
+	h := w.server(t, gitDoorAuthn{}, readPermission{}, allowPush)
 	status, body := transportRequest(t, h, http.MethodPost, host+"/git/acme/private/git-receive-pack", pushBody("refs/heads/main"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if status != http.StatusOK || !strings.Contains(body, "may read this repository but not push") || w.runner.runs.Load() != 0 {
 		t.Fatalf("a reader's push answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+func TestAReceiveIsRefusedByDefaultEvenForAPrincipalWhoMayPush(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
+	header := map[string]string{"Authorization": "test-only-not-a-secret"}
+	status, body := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-receive-pack", "", header)
+	if status != http.StatusNotFound || !strings.Contains(body, "Repository not found") || w.runner.runs.Load() != 0 {
+		t.Fatalf("a default-refused receive advertisement answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+	header["Content-Type"] = "application/x-git-receive-pack-request"
+	status, body = transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
+	if status != http.StatusOK || !strings.Contains(body, "ERR Repository not found") || w.runner.runs.Load() != 0 {
+		t.Fatalf("a default-refused receive answered %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
 }
 
@@ -493,7 +512,7 @@ func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) 
 		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
 		return err
 	})
-	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
 	status, body := transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if status != http.StatusOK {
@@ -516,7 +535,7 @@ func TestAnAbnormalEndAfterAnAcknowledgmentStillRecordsTheRef(t *testing.T) {
 		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n"))
 		return errors.Join(err, errors.New("the fake process ended before its terminal report"))
 	})
-	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
 	_, _ = transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	entries := pushEntries(w.rec.Entries())
