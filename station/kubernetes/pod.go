@@ -52,9 +52,10 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 		ReadOnlyRootFilesystem:   ptr(true),
 	}
 	shared := []corev1.VolumeMount{{Name: "workspace", MountPath: workspaceDir}, {Name: "launchway", MountPath: "/launchway"}}
-	stepMounts := append(append([]corev1.VolumeMount{}, shared...),
-		corev1.VolumeMount{Name: "home", MountPath: homeVolume},
-		corev1.VolumeMount{Name: "tmp", MountPath: "/tmp"})
+	// The helper writes the step's home directory during the copy in, so the home volume is mounted in both containers, at one path.
+	home := corev1.VolumeMount{Name: "home", MountPath: homeVolume}
+	stepMounts := append(append([]corev1.VolumeMount{}, shared...), home, corev1.VolumeMount{Name: "tmp", MountPath: "/tmp"})
+	helperMounts := append(append([]corev1.VolumeMount{}, shared...), home)
 
 	step := corev1.Container{
 		Name: stepContainer, Image: s.Image, ImagePullPolicy: corev1.PullIfNotPresent,
@@ -64,7 +65,7 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 	helper := corev1.Container{
 		Name: helperContainer, Image: e.cfg.HelperImage, ImagePullPolicy: corev1.PullIfNotPresent,
 		Command: keepAlive(), WorkingDir: workspaceDir,
-		Resources: e.resources(), SecurityContext: sandbox, VolumeMounts: shared,
+		Resources: e.resources(), SecurityContext: sandbox, VolumeMounts: helperMounts,
 	}
 	memory := func(size string) *resource.Quantity { q := resource.MustParse(size); return &q }
 	pod := &corev1.Pod{

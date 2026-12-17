@@ -18,6 +18,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
@@ -30,13 +31,15 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
 
-// fakeHost is the exec of a fake cluster's containers. The helper's tar commands run against directories under root: /workspace,
-// /launchway and /home/launchway of a pod are the directories of root with those names. The step's script is what the test gives, and
-// a signal the executor sends is delivered to it on signals.
+// fakeHost is the exec of a fake cluster's containers. A path a container writes must lie under a volume that the pod's spec mounts in
+// that container, as it does in the cluster: the root filesystem is read-only. Each volume is a directory of root: the workspace, the
+// launchway volume, the home and the tmp. The step's script is what the test gives, and a signal the executor sends is delivered to it
+// on signals. pod gives a pod of the fake cluster by name.
 type fakeHost struct {
 	root    string
 	signals chan string
 	script  func(ctx context.Context, stdout, stderr io.Writer) (int, error)
+	pod     func(name string) (*corev1.Pod, error)
 
 	mu    sync.Mutex
 	cmds  [][]string
@@ -48,7 +51,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 	t.Helper()
 	h := &fakeHost{root: t.TempDir(), signals: make(chan string, 8)}
 	h.script = func(context.Context, io.Writer, io.Writer) (int, error) { return 0, nil }
-	for _, d := range []string{"ws", "lw", "home"} {
+	for _, d := range []string{"ws", "lw", "home", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(h.root, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -68,16 +71,55 @@ func (h *fakeHost) mapped(p string) string {
 	}
 }
 
+// dirOf is the directory of root that a path of a container of the pod is. The path must lie under a volume the container mounts; any
+// other path is the root filesystem, which the sandbox makes read-only, so writing there is an error as it is in the cluster.
+func (h *fakeHost) dirOf(pod, container, p string) (string, error) {
+	obj, err := h.pod(pod)
+	if err != nil {
+		return "", err
+	}
+	var c *corev1.Container
+	for i := range obj.Spec.Containers {
+		if obj.Spec.Containers[i].Name == container {
+			c = &obj.Spec.Containers[i]
+		}
+	}
+	if c == nil {
+		return "", fmt.Errorf("fake: no container %s in pod %s", container, pod)
+	}
+	best, vol := "", ""
+	for _, m := range c.VolumeMounts {
+		if (p == m.MountPath || strings.HasPrefix(p, m.MountPath+"/")) && len(m.MountPath) > len(best) {
+			best, vol = m.MountPath, m.Name
+		}
+	}
+	if vol == "" {
+		return "", fmt.Errorf("fake: read-only file system: %s is not a volume of container %s", p, container)
+	}
+	return filepath.Join(h.root, volumeDirs[vol]) + p[len(best):], nil
+}
+
+// volumeDirs are the directories of root that the volumes of a pod are.
+var volumeDirs = map[string]string{"workspace": "ws", "launchway": "lw", "home": "home", "tmp": "tmp"}
+
 // exec is the execFunc of the fake cluster.
-func (h *fakeHost) exec(ctx context.Context, _ string, container string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) error {
+func (h *fakeHost) exec(ctx context.Context, pod string, container string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	h.mu.Lock()
 	h.cmds = append(h.cmds, append([]string{container}, cmd...))
 	h.mu.Unlock()
 	switch {
 	case len(cmd) >= 2 && cmd[0] == "tar" && cmd[1] == "xf":
-		return h.extract(stdin, h.mapped(cmd[len(cmd)-1]))
+		dir, err := h.dirOf(pod, container, cmd[len(cmd)-1])
+		if err != nil {
+			return err
+		}
+		return h.extract(stdin, dir)
 	case len(cmd) >= 2 && cmd[0] == "tar" && cmd[1] == "cf":
-		return archive(h.mapped("/workspace"), stdout)
+		dir, err := h.dirOf(pod, container, workspaceDir)
+		if err != nil {
+			return err
+		}
+		return archive(dir, stdout)
 	case len(cmd) == 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "exec sh -e"):
 		return h.runScript(ctx, stdout, stderr)
 	case len(cmd) == 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "kill -"):
@@ -259,6 +301,9 @@ func testExecutor(t *testing.T, client kubernetes.Interface, host *fakeHost, mod
 		t.Fatal(err)
 	}
 	e.stopGrace = 50 * time.Millisecond
+	host.pod = func(name string) (*corev1.Pod, error) {
+		return client.CoreV1().Pods(cfg.Namespace).Get(context.Background(), name, metav1.GetOptions{})
+	}
 	return e, clk, pacer
 }
 

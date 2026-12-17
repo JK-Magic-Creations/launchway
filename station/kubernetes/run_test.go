@@ -336,3 +336,36 @@ func TestTheLogOfAKubernetesStepHidesItsSecrets(t *testing.T) {
 		t.Errorf("log %q: want the secret masked on both streams", logged)
 	}
 }
+
+// TestTheFakeClusterWritesOnlyWhereAContainerMounts checks the fake that the run tests use: a container writes into the volumes its pod
+// spec mounts, and nowhere else, as the sandbox's read-only root requires.
+func TestTheFakeClusterWritesOnlyWhereAContainerMounts(t *testing.T) {
+	host := newFakeHost(t)
+	client := fakeCluster(runningStatus)
+	e, _, _ := testExecutor(t, client, host, nil)
+	pod := e.podFor(stepOf(t, "true"), "launchway-fake")
+	if _, err := client.CoreV1().Pods("launch").Create(context.Background(), pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var empty bytes.Buffer
+	if err := writeEntries(&empty, nil); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		container, dir string
+		ok             bool
+	}{
+		{stepContainer, "/workspace", true},
+		{stepContainer, homeVolume, true},
+		{helperContainer, homeVolume, true},
+		{helperContainer, "/tmp", false},
+		{helperContainer, "/etc", false},
+		{stepContainer, "/usr/local", false},
+	}
+	for _, c := range cases {
+		err := host.exec(context.Background(), "launchway-fake", c.container, []string{"tar", "xf", "-", "-C", c.dir}, bytes.NewReader(empty.Bytes()), io.Discard, io.Discard)
+		if (err == nil) != c.ok {
+			t.Errorf("%s writes %s: err %v, want ok=%v", c.container, c.dir, err, c.ok)
+		}
+	}
+}

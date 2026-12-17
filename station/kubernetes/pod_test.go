@@ -139,7 +139,7 @@ func TestTheVolumesAreEmptyDirsWithTmpfsWhereTheOldExecutorHadThem(t *testing.T)
 	}
 }
 
-func TestTheStepHasItsHomeAndTmpAndTheHelperDoesNot(t *testing.T) {
+func TestTheStepHasItsHomeAndTmpAndTheHelperHasTheHome(t *testing.T) {
 	pod := podUnderTest(t, nil)
 	step := pod.Spec.Containers[0]
 	have := map[string]string{}
@@ -149,10 +149,15 @@ func TestTheStepHasItsHomeAndTmpAndTheHelperDoesNot(t *testing.T) {
 	if have["/tmp"] != "tmp" || have[homeVolume] != "home" {
 		t.Errorf("step mounts %v: want /tmp and %s", have, homeVolume)
 	}
+	helper := map[string]string{}
 	for _, m := range pod.Spec.Containers[1].VolumeMounts {
-		if m.Name == "home" || m.Name == "tmp" {
-			t.Errorf("helper mounts %s", m.Name)
-		}
+		helper[m.MountPath] = m.Name
+	}
+	if helper[homeVolume] != "home" {
+		t.Errorf("helper mounts %v: want the home volume at %s, where the step sees it", helper, homeVolume)
+	}
+	if _, ok := helper["/tmp"]; ok {
+		t.Errorf("helper mounts /tmp: want none")
 	}
 	env := map[string]string{}
 	for _, e := range step.Env {
