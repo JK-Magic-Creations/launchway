@@ -13,8 +13,10 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
 // A pipeline is made with its address, its reference and the defaults of its branch and file; its record and its entry commit
@@ -388,5 +390,36 @@ func TestEveryRouteToAMissingPipelineSaysNotFound(t *testing.T) {
 		return err
 	}); !errors.Is(err, pipelines.ErrNotFound) {
 		t.Errorf("a name that cannot be a pipeline's: %v", err)
+	}
+}
+
+// The table refuses a value the module refuses, for a write that goes around the module's checks: an address that holds a query, a
+// fragment or a password, and settings that are not the empty object. The module makes a good row first, so the rule is shown to
+// refuse only the bad ones.
+func TestTheTableRefusesWhatTheModuleRefuses(t *testing.T) {
+	w := newWorld(t)
+	insert := func(name, addr string, settings []byte) error {
+		return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			_, err := pipelinesdb.New(u.Tx()).CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
+				OrgID: u.Organization(), ID: uuid.New(), Name: name, NameKey: []byte(name), RepositoryUrl: addr,
+				DefaultBranch: "main", DefinitionPath: ".launchway/pipeline.yaml", Settings: settings,
+			})
+			return err
+		})
+	}
+	w.mustCreate(t, w.a, pipe("good"))
+	for i, addr := range []string{
+		"https://git.example.com/acme/payments.git?private_token=test-only-not-a-secret",
+		"https://git.example.com/acme/payments.git#test-only-not-a-secret",
+		"https://token@git.example.com/acme/payments.git",
+		"ssh://git:test-only-not-a-secret@git.example.com/acme/payments.git",
+		"git@git.example.com:acme/payments.git?private_token=test-only-not-a-secret",
+	} {
+		if err := insert(fmt.Sprintf("bad-%d", i), addr, []byte("{}")); !tenancy.IsViolation(err) {
+			t.Errorf("a row with %s: %v", addr, err)
+		}
+	}
+	if err := insert("settings", "https://git.example.com/acme/other.git", []byte(`{"a":1}`)); !tenancy.IsViolation(err) {
+		t.Errorf("a row with settings: %v", err)
 	}
 }
