@@ -21,6 +21,13 @@ func TestTheVersionIsPrinted(t *testing.T) {
 	}
 }
 
+func TestAnUnknownFlagIsAUsageError(t *testing.T) {
+	var out, errs bytes.Buffer
+	if code := run([]string{"version", "--no-such-flag"}, nil, &out, &errs, fakeClock()); code != exitUsage {
+		t.Fatalf("an unknown flag: exit %d, errors %q; want a usage error", code, errs.String())
+	}
+}
+
 func TestAnUnknownCommandIsAUsageError(t *testing.T) {
 	for _, args := range [][]string{nil, {"execute"}, {"version", "extra"}} {
 		var out, errs bytes.Buffer

@@ -129,6 +129,16 @@ func TestAStationJoinsOnlyOnce(t *testing.T) {
 	}
 }
 
+// TestACommandsFlagsAndArgumentsAreChecked: a command with an unknown flag, or with an argument it does not take, is a usage error, before
+// it touches the state directory.
+func TestACommandsFlagsAndArgumentsAreChecked(t *testing.T) {
+	for _, args := range [][]string{{"run", "--no-such-flag"}, {"run", "extra"}, {"rotate-key", "--no-such-flag"}, {"rotate-key", "extra"}} {
+		if code, errs := runWith(t, args...); code != exitUsage {
+			t.Fatalf("%v: exit %d, %q; want a usage error", args, code, errs)
+		}
+	}
+}
+
 func TestRunWithoutAnIdentityIsAFailure(t *testing.T) {
 	code, errs := runWith(t, "run", "--state-dir", filepath.Join(t.TempDir(), "state"))
 	if code != exitFailed || !strings.Contains(errs, "not joined") {
