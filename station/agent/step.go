@@ -100,6 +100,8 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 // resultOf maps a step's outcome to the outcome and result code the server takes.
 func resultOf(o Outcome) (string, string) {
 	switch {
+	case o.Canceled:
+		return "failed", "cancelled"
 	case o.Exit == 0 && !o.TimedOut && !o.OOM:
 		return "succeeded", "exit_0"
 	case o.TimedOut:

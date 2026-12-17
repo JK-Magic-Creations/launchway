@@ -411,3 +411,59 @@ func TestAWorkspaceOverACopyBackLimitFailsTheStep(t *testing.T) {
 		})
 	}
 }
+
+// TestACancelledStepThatExitsZeroIsNotASuccess checks that a step stopped by a Cancel is cancelled, though its script traps TERM and exits
+// with zero.
+func TestACancelledStepThatExitsZeroIsNotASuccess(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	started := make(chan struct{})
+	host.script = func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
+		close(started)
+		select {
+		case <-host.signals:
+			return 0, nil
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		}
+	}
+	type result struct {
+		out agent.Outcome
+		err error
+	}
+	done := make(chan result, 1)
+	task := spawnRun(e, stepOf(t, "trap '' TERM; sleep 100"), func(out agent.Outcome, err error) { done <- result{out, err} })
+	<-started
+	e.Cancel("the Station is stopping")
+	r := <-done
+	if err := task.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if !r.out.Canceled || r.out.TimedOut {
+		t.Errorf("outcome %+v: want canceled, and not timed out", r.out)
+	}
+}
+
+// TestAStepWhoseDeadlinePassesBeforeItsPodIsMadeMakesNoPod checks that the step's deadline covers the pod's creation: a step that is
+// already past its deadline when Run starts is timed out, and no pod is created for it.
+func TestAStepWhoseDeadlinePassesBeforeItsPodIsMadeMakesNoPod(t *testing.T) {
+	client := fakeCluster(runningStatus)
+	e, _, _ := testExecutor(t, ctxClient{client}, newFakeHost(t), nil)
+	s := stepOf(t, "true")
+	s.Timeout = time.Nanosecond
+	out, err := e.Run(context.Background(), io.Discard, io.Discard, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.TimedOut {
+		t.Errorf("outcome %+v: want timed out", out)
+	}
+	for _, a := range client.Actions() {
+		if a.GetVerb() == "create" {
+			t.Errorf("a pod was created after the step's deadline had passed")
+		}
+	}
+}

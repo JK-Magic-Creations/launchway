@@ -187,6 +187,7 @@ func TestTheResultCodesOfAStep(t *testing.T) {
 		"exit 7":    {Outcome{Exit: 7}, "failed", "exit_7"},
 		"timed out": {Outcome{Exit: 137, TimedOut: true}, "failed", "timed_out"},
 		"memory":    {Outcome{Exit: 137, OOM: true}, "failed", "out_of_memory"},
+		"cancelled": {Outcome{Exit: 0, Canceled: true}, "failed", "cancelled"},
 	}
 	for name, c := range cases {
 		ex := newFakeExecutor()

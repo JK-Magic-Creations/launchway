@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	k8stesting "k8s.io/client-go/testing"
 	utilexec "k8s.io/client-go/util/exec"
 
@@ -431,3 +432,26 @@ func createdPod(a k8stesting.Action) *corev1.Pod {
 
 // roomy is a set of copy-back limits no test workspace reaches.
 var roomy = copyLimits{archive: 1 << 30, extracted: 1 << 30, entries: 1000}
+
+// ctxClient is a clientset whose pod calls fail once their context has ended, as the API server's calls do. The fake clientset ignores
+// contexts, so a test of a deadline wraps it in this.
+type ctxClient struct{ kubernetes.Interface }
+
+func (c ctxClient) CoreV1() corev1client.CoreV1Interface {
+	return ctxCore{c.Interface.CoreV1()}
+}
+
+type ctxCore struct{ corev1client.CoreV1Interface }
+
+func (c ctxCore) Pods(ns string) corev1client.PodInterface {
+	return ctxPods{c.CoreV1Interface.Pods(ns)}
+}
+
+type ctxPods struct{ corev1client.PodInterface }
+
+func (p ctxPods) Create(ctx context.Context, pod *corev1.Pod, opts metav1.CreateOptions) (*corev1.Pod, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return p.PodInterface.Create(ctx, pod, opts)
+}

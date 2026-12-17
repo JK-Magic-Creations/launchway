@@ -21,11 +21,13 @@ type Step struct {
 }
 
 // Outcome is how a step's container ended. Exit is its exit status; OOM is true when the runtime killed it for memory, and TimedOut
-// when the executor killed it at the step's timeout or at its own cap.
+// when the executor killed it at the step's timeout or at its own cap. Canceled is true when the executor was told to stop the step
+// with Cancel: the step did not succeed, whatever its exit status.
 type Outcome struct {
 	Exit     int
 	OOM      bool
 	TimedOut bool
+	Canceled bool
 }
 
 // Executor runs steps. The agent calls it and does not know what runs the work. Pull pulls an image from its registry and returns its

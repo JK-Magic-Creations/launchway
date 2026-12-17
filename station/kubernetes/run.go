@@ -49,13 +49,14 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if reason := e.cancelled(st); reason != "" {
 		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
+	// The limits and the pod are checked and made under the step's context, so a step whose deadline or Cancel comes first makes no pod.
 	pod := e.podFor(s, name)
-	if lerr := e.checkLimits(ctx, pod); lerr != nil {
-		return out, lerr
+	if lerr := e.checkLimits(rctx, pod); lerr != nil {
+		return e.stoppedBeforeStart(ctx, rctx, st, out, lerr)
 	}
-	made, cerr := e.create(ctx, pod)
+	made, cerr := e.create(rctx, pod)
 	if cerr != nil {
-		return out, cerr
+		return e.stoppedBeforeStart(ctx, rctx, st, out, cerr)
 	}
 	defer func() { err = errors.Join(err, e.deletePod(ctx, name, made.UID)) }()
 
@@ -70,12 +71,14 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if err != nil {
 		return out, err
 	}
-	out.Exit = code
-	out.TimedOut = stopped && e.cancelled(st) == ""
+	// What the step was told decides its outcome: a Cancel, or the step's end. A step that was stopped is never a success, whatever its
+	// exit status says.
+	canceled := e.cancelled(st) != ""
+	out.Exit, out.Canceled, out.TimedOut = code, canceled, stopped && !canceled
 	if err := e.handBack(ctx, name, s, stderr, code, out.TimedOut, stopped); err != nil {
 		return out, err
 	}
-	out.OOM = code == oomStatus && !out.TimedOut && e.cancelled(st) == ""
+	out.OOM = code == oomStatus && !out.TimedOut && !canceled
 	return out, nil
 }
 
@@ -136,8 +139,9 @@ func (e *Executor) execute(ctx, rctx context.Context, pod string, stdout, stderr
 		return e.exec(c, pod, stepContainer, cmd, nil, lo, le)
 	})
 	if ended, werr := endedBefore(rctx, stream); ended {
+		// A script that ends after the step's context has ended ran past its deadline, or was stopped, whatever its exit status.
 		code, err = exitStatus(werr)
-		return code, false, err
+		return code, rctx.Err() != nil, err
 	}
 	e.signal(ctx, pod, "TERM")
 	if code, ok, err := awaitEnd(ctx, stream, e.stopGrace); ok {
