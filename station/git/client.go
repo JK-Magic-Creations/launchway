@@ -52,7 +52,9 @@ const MaxFile = 64 << 10
 const (
 	// maxOutput is the most standard output one command may write into memory.
 	maxOutput = 16 << 20
-	// maxMessage is how much standard error an error message keeps.
+	// maxStderr is how much standard error of a failed command is read. The error message keeps maxMessage of it, after the credential is
+	// hidden and every URL redacted.
+	maxStderr  = 64 << 10
 	maxMessage = 2 << 10
 	// networkTimeout bounds a command that talks to the origin, localTimeout one that reads or writes the local repository.
 	networkTimeout = 30 * time.Minute

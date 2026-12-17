@@ -301,6 +301,37 @@ func TestASubmoduleKeepsTheSourcesRules(t *testing.T) {
 	}
 }
 
+// TestAUrlCutByTheMessageCapIsRedacted: a URL with a credential that the message's size cap would cut is redacted in full first, so no
+// part of its credential reaches the error. A URL that ends the captured standard error is dropped rather than shown part-hidden.
+func TestAUrlCutByTheMessageCapIsRedacted(t *testing.T) {
+	cases := map[string]string{
+		"cut by the message cap": strings.Repeat("x", maxMessage-20) + " https://bot:s3cret-part@git.example.invalid/a.git\n",
+		"cut by the capture cap": strings.Repeat("x", maxStderr-20) + " https://bot:s3cret-part@git.example.invalid/a.git\n",
+	}
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := &recorder{next: scripted(func(c Command) error {
+				if subcommand(c) == "ls-remote" {
+					_, err := c.Stdout.Write([]byte(listing))
+					return err
+				}
+				if _, err := c.Stderr.Write([]byte(text)); err != nil {
+					return err
+				}
+				return errors.New("exit status 128")
+			})}
+			c := newClient(t, r, nil)
+			_, err := c.Clone(context.Background(), Source{URL: "https://git.example.invalid/a.git", Ref: "main"}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+			if err == nil {
+				t.Fatal("the clone fails")
+			}
+			if out := commandOutput(t, err); strings.Contains(out, "bot:") || strings.Contains(out, "s3cret") {
+				t.Fatalf("no part of the credential is shown: %q", out)
+			}
+		})
+	}
+}
+
 func TestRefsAreResolved(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	gitIn(t, origin, "tag", "v1")

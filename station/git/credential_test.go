@@ -130,8 +130,16 @@ func TestTheValueIsMaskedInWhatGitWrites(t *testing.T) {
 	}
 }
 
+// TestAFourCharacterCredentialIsAccepted: the shortest value that can be hidden in git's output is four characters.
+func TestAFourCharacterCredentialIsAccepted(t *testing.T) {
+	c := newClient(t, credentialRunner(t), map[string]Resolver{"inline": InlineStore{Values: map[string]string{"four": "abcd"}}})
+	if v, err := c.resolve(context.Background(), "inline:four"); err != nil || v != "abcd" {
+		t.Fatalf("a four-character credential resolves: %q, %v", v, err)
+	}
+}
+
 func TestAClearCredentialRefusalRunsNoCommand(t *testing.T) {
-	inline := map[string]Resolver{"inline": InlineStore{Values: map[string]string{"deploy": testSecret, "two": "a\nb", "empty": ""}}}
+	inline := map[string]Resolver{"inline": InlineStore{Values: map[string]string{"deploy": testSecret, "two": "a\nb", "empty": "", "short": "abc"}}}
 	cases := []struct {
 		name      string
 		url       string
@@ -150,6 +158,7 @@ func TestAClearCredentialRefusalRunsNoCommand(t *testing.T) {
 		{"two lines", "https://git.example.invalid/a.git", "inline:two", inline, ErrNoCredential},
 		{"empty value", "https://git.example.invalid/a.git", "inline:empty", inline, ErrNoCredential},
 		{"missing value", "https://git.example.invalid/a.git", "inline:none", inline, ErrNoCredential},
+		{"value shorter than the mask", "https://git.example.invalid/a.git", "inline:short", inline, ErrShortCredential},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

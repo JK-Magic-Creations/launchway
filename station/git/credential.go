@@ -12,6 +12,8 @@ import (
 var (
 	// ErrNoCredential is returned for a reference whose value is missing, empty or not one line of text.
 	ErrNoCredential = errors.New("git: the credential is missing, empty or not one line of text")
+	// ErrShortCredential is returned for a value shorter than the masker's minimum: a shorter value cannot be hidden in git's output.
+	ErrShortCredential = errors.New("git: the credential is shorter than four characters, so it cannot be hidden in git's output")
 	// ErrUnknownStore is returned for a reference whose scheme has no resolver in this Station's configuration.
 	ErrUnknownStore = errors.New("git: the credential's store is not set up on this Station")
 )

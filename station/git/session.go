@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // session is one source's settings for the git commands that read it: the environment and the -c settings of every child, and the
@@ -237,6 +238,9 @@ func (c *Client) resolve(ctx context.Context, ref string) (string, error) {
 	if v == "" || strings.ContainsAny(v, "\r\n\x00") {
 		return "", fmt.Errorf("%w: %q", ErrNoCredential, ref)
 	}
+	if utf8.RuneCountInString(v) < minMask {
+		return "", fmt.Errorf("%w: %q", ErrShortCredential, ref)
+	}
 	return v, nil
 }
 
@@ -301,7 +305,7 @@ func (c *Client) env(allow string, cfg []string) []string {
 // for an error message. Every error it returns is masked and redacted.
 func (s *session) git(ctx context.Context, dir string, timeout time.Duration, args ...string) ([]byte, error) {
 	out := &capture{limit: maxOutput, fail: true}
-	errOut := &capture{limit: maxMessage}
+	errOut := &capture{limit: maxStderr}
 	stdout := s.masker.writer(out)
 	stderr := s.masker.writer(errOut)
 	err := s.c.cfg.Runner.Run(ctx, Command{
@@ -321,11 +325,14 @@ func (s *session) git(ctx context.Context, dir string, timeout time.Duration, ar
 }
 
 // CommandError is a git command that failed. Output is what git wrote to its standard error, with the credential's value masked and
-// every URL redacted; it is empty when git wrote nothing. Cause is the runner's own error, which Unwrap returns.
+// every URL redacted, and cut to the message's size; it is empty when git wrote nothing. Cause is the runner's own error, which Unwrap
+// returns.
 type CommandError struct {
 	Op     string
 	Output string
 	Cause  error
+	// said is all of Output before its cut. refused reads it, so a refusal near the end of git's message is still seen.
+	said string
 }
 
 // Error is the message of the failure: the command and what git said.
@@ -344,7 +351,31 @@ func (s *session) failure(ctx context.Context, op string, err error, stderr []by
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return fmt.Errorf("git %s: %w", op, ctxErr)
 	}
-	return &CommandError{Op: op, Output: s.clean(strings.TrimSpace(string(stderr))), Cause: err}
+	said := s.diagnostic(stderr)
+	return &CommandError{Op: op, Output: cutMessage(said), Cause: err, said: said}
+}
+
+// diagnostic is what git wrote to its standard error, with the credential's value and every URL's credential hidden. It is done
+// before the message is cut, so a cut cannot leave part of a credential. Text that filled the capture may end inside a URL, so its last
+// word is dropped.
+func (s *session) diagnostic(stderr []byte) string {
+	text := strings.TrimSpace(string(stderr))
+	if len(stderr) >= maxStderr {
+		text = text[:max(strings.LastIndexAny(text, " \t\r\n"), 0)]
+	}
+	return s.clean(text)
+}
+
+// cutMessage keeps the first maxMessage bytes of text, and no part of a character.
+func cutMessage(text string) string {
+	if len(text) <= maxMessage {
+		return text
+	}
+	n := maxMessage
+	for !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return text[:n]
 }
 
 // clean hides the credential's value and any credential in a URL.
@@ -473,7 +504,7 @@ func (s *session) commitExists(ctx context.Context, dir, sha string) error {
 // refused reports whether err is a command's failure whose standard error names word.
 func refused(err error, word string) bool {
 	var ce *CommandError
-	return errors.As(err, &ce) && strings.Contains(strings.ToLower(ce.Output), word)
+	return errors.As(err, &ce) && strings.Contains(strings.ToLower(ce.said), word)
 }
 
 // largeFiles fetches the Git LFS objects of a checkout whose root .gitattributes names filter=lfs. Only the root file is read.
