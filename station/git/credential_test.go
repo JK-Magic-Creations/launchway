@@ -76,8 +76,8 @@ func TestTheValueReachesGitOnlyAsItsChildsEnvironment(t *testing.T) {
 		!slicesContain(cmds[0].Env, "GIT_CONFIG_KEY_0=http.https://git.example.invalid/.extraHeader") {
 		t.Fatal("the header is scoped to the origin of the URL")
 	}
-	if !slicesContain(cmds[0].Env, "GIT_ALLOW_PROTOCOL=http:https") {
-		t.Fatal("a credentialed source takes only http and https")
+	if !slicesContain(cmds[0].Env, "GIT_ALLOW_PROTOCOL=https") {
+		t.Fatal("a credentialed source takes only https")
 	}
 }
 
@@ -141,7 +141,9 @@ func TestAClearCredentialRefusalRunsNoCommand(t *testing.T) {
 	}{
 		{"user name in the address", "https://u:p@git.example.invalid/a.git", "", nil, ErrURL},
 		{"token in the address", "https://git.example.invalid/a.git?token=abc", "", nil, ErrURL},
-		{"credential on a local path", "/srv/a.git", "inline:deploy", inline, ErrURL},
+		{"credential on a local path", "/srv/a.git", "inline:deploy", inline, ErrCredentialScheme},
+		{"credential over plain http", "http://git.example.invalid/a.git", "inline:deploy", inline, ErrCredentialScheme},
+		{"credential over ssh", "ssh://git.example.invalid/a.git", "inline:deploy", inline, ErrCredentialScheme},
 		{"unknown store", "https://git.example.invalid/a.git", "vault:deploy", inline, ErrUnknownStore},
 		{"no scheme", "https://git.example.invalid/a.git", "deploy", inline, ErrNoCredential},
 		{"no name", "https://git.example.invalid/a.git", "inline:", inline, ErrNoCredential},
@@ -171,7 +173,7 @@ func TestAnonymousSourcesHaveNoCredentialSettings(t *testing.T) {
 		t.Fatal("the clone is refused")
 	}
 	cmds := r.calls()
-	if slicesContain(cmds[0].Env, "GIT_ALLOW_PROTOCOL=http:https") || allArgsHas(cmds, "extraHeader") || allArgsHas(cmds, "followRedirects") {
+	if slicesContain(cmds[0].Env, "GIT_ALLOW_PROTOCOL=https") || allArgsHas(cmds, "extraHeader") || allArgsHas(cmds, "followRedirects") {
 		t.Fatal("an anonymous source sends no header and follows redirects as git does")
 	}
 	if !allArgsHas(cmds, "protocol.allow=never") || !allArgsHas(cmds, "protocol.https.allow=always") {

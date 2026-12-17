@@ -37,14 +37,17 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 		return nil, ErrURL
 	}
 	s := &session{c: c, url: src.URL, argv: c.argv()}
-	// Anonymously, the protocols are the -c settings of argv. With a credential, only http and https are allowed in the environment,
-	// which is the old product's outside clone. The environment list also overrides protocol.file.allow, so it is not used for the
-	// anonymous case: a submodule over the file transport would be allowed by it.
+	// Anonymously, the protocols are the -c settings of argv. With a credential, only https is allowed in the environment. The
+	// environment list also overrides protocol.file.allow, so it is not used for the anonymous case: a submodule over the file
+	// transport would be allowed by it.
 	var allow string
 	var cfg []string
 	var secrets []string
 	if src.Auth.Credential != "" {
-		if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		if u.Scheme != "https" {
+			return nil, ErrCredentialScheme
+		}
+		if u.Host == "" {
 			return nil, ErrURL
 		}
 		value, err := c.resolve(ctx, src.Auth.Credential)
@@ -58,9 +61,9 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 			header = "Authorization: Basic " + basic
 			secrets = append(secrets, basic)
 		}
-		allow = "http:https"
+		allow = "https"
 		// A redirect could carry the header to another host, so git follows none.
-		cfg = append(cfg, "http.followRedirects", "false", "http."+u.Scheme+"://"+u.Host+"/.extraHeader", header)
+		cfg = append(cfg, "http.followRedirects", "false", "http.https://"+u.Host+"/.extraHeader", header)
 	}
 	for _, p := range src.Pin {
 		if p == "" || strings.ContainsAny(p, " \t\r\n\x00") {

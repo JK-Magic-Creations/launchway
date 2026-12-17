@@ -16,9 +16,11 @@ import (
 var (
 	// ErrCheckout is returned for a Checkout whose history is not one of the three, or whose sparse paths are not relative.
 	ErrCheckout = errors.New("git: the checkout options are not usable")
-	// ErrURL is returned for a clone address that carries a user name or a token, or for a credential given to an address that is not
-	// http or https. A credential is a reference, given in Source.Auth, never part of the address.
-	ErrURL = errors.New("git: the clone address is not usable: it may not carry a user name or token, and a credential needs an http or https address")
+	// ErrURL is returned for a clone address that carries a user name or a token, or for a credential given to an address with no host.
+	// A credential is a reference, given in Source.Auth, never part of the address.
+	ErrURL = errors.New("git: the clone address is not usable: it may not carry a user name or token")
+	// ErrCredentialScheme is returned for a credential given to an address that is not https: the value is never sent in the clear.
+	ErrCredentialScheme = errors.New("git: a credential is sent only to an https address")
 	// ErrNoRef is returned when the ref is not a branch, tag or commit of the repository.
 	ErrNoRef = errors.New("git: the ref is not a branch, tag or commit of the repository")
 	// ErrNoCommit is returned when the origin does not hold the commit the ref names.
