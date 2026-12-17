@@ -3,8 +3,8 @@ package plan_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +34,19 @@ func manual(t *testing.T, d *definition.Definition) plan.Plan {
 	return p
 }
 
+func sameJSON(t *testing.T, got, want any) bool {
+	t.Helper()
+	encode := func(value any) []byte {
+		t.Helper()
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	return bytes.Equal(encode(got), encode(want))
+}
+
 func graph(t *testing.T, p plan.Plan, names []string, edges []plan.Edge, roots []string) {
 	t.Helper()
 	var got []string
@@ -55,10 +68,10 @@ func TestManualLinear(t *testing.T) {
 	graph(t, p, []string{"checkout", "build", "test", "package"}, []plan.Edge{
 		{From: "checkout", To: "build"}, {From: "build", To: "test"}, {From: "test", To: "package"},
 	}, []string{"checkout"})
-	if p.Nodes[0].Step != nil || !reflect.DeepEqual(p.Nodes[0].Checkout, &d.Checkout) {
+	if p.Nodes[0].Step != nil || !sameJSON(t, p.Nodes[0].Checkout, &d.Checkout) {
 		t.Fatalf("want the default checkout options, got %+v", p.Nodes[0])
 	}
-	if !reflect.DeepEqual(p.Nodes[1].Step, &d.Steps[0]) {
+	if !sameJSON(t, p.Nodes[1].Step, &d.Steps[0]) {
 		t.Fatal("checkout changed an authored step")
 	}
 }
@@ -78,13 +91,13 @@ func TestManualFanIn(t *testing.T) {
 	graph(t, on, []string{"checkout", "join", "right", "left"}, append(edges,
 		plan.Edge{From: "checkout", To: "right"}, plan.Edge{From: "checkout", To: "left"},
 	), []string{"checkout"})
-	if !reflect.DeepEqual(on.Nodes[1:], off.Nodes) {
+	if !sameJSON(t, on.Nodes[1:], off.Nodes) {
 		t.Fatal("removing checkout changed the authored nodes")
 	}
 	want := &definition.Checkout{
 		Enabled: true, Depth: 0, Sparse: []string{"src/"}, Submodules: definition.SubmodulesRecursive, LargeFiles: true,
 	}
-	if on.Nodes[0].Step != nil || !reflect.DeepEqual(on.Nodes[0].Checkout, want) {
+	if on.Nodes[0].Step != nil || !sameJSON(t, on.Nodes[0].Checkout, want) {
 		t.Fatalf("want the configured checkout options, got %+v", on.Nodes[0].Checkout)
 	}
 }
@@ -123,7 +136,7 @@ func TestManualStableDefinitionDigestAndOrdering(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, input := range []*definition.Definition{d, equivalent, decoded} {
-		if got := manual(t, input); !reflect.DeepEqual(got, p) {
+		if got := manual(t, input); !sameJSON(t, got, p) {
 			t.Fatal("the same normalized definition gave a different plan")
 		}
 	}
@@ -139,13 +152,13 @@ func TestManualInvalidInput(t *testing.T) {
 		t.Fatal("invalid graph unexpectedly produced a definition")
 	}
 	for _, input := range []*definition.Definition{nil, r.Definition, {}, {Schema: definition.SchemaVersion}} {
-		if got, err := plan.Manual(input); !errors.Is(err, plan.ErrInvalidDefinition) || !reflect.DeepEqual(got, plan.Plan{}) {
+		if got, err := plan.Manual(input); !errors.Is(err, plan.ErrInvalidDefinition) || !sameJSON(t, got, plan.Plan{}) {
 			t.Fatalf("want no plan and ErrInvalidDefinition, got %+v, %v", got, err)
 		}
 	}
 	d := parse(t, fanIn)
 	d.Schema++
-	if got, err := plan.Manual(d); !errors.Is(err, definition.ErrNewerSchema) || !reflect.DeepEqual(got, plan.Plan{}) {
+	if got, err := plan.Manual(d); !errors.Is(err, definition.ErrNewerSchema) || !sameJSON(t, got, plan.Plan{}) {
 		t.Fatalf("want no plan and ErrNewerSchema, got %+v, %v", got, err)
 	}
 }
@@ -169,7 +182,7 @@ steps:
 	p := manual(t, d)
 	graph(t, p, []string{"build", "publish"}, []plan.Edge{{From: "build", To: "publish"}}, []string{"build"})
 	for i, n := range p.Nodes {
-		if !reflect.DeepEqual(n.Step, &d.Steps[i]) {
+		if !sameJSON(t, n.Step, &d.Steps[i]) {
 			t.Fatalf("step %q did not keep the normalized step", n.Name)
 		}
 	}
