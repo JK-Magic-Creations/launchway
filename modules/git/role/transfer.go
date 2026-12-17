@@ -382,13 +382,17 @@ func prepareAnswer(w http.ResponseWriter, out *streamWriter, req request, protoc
 // the commands it acknowledged, the ones it refused, and the ones it said nothing of if it stopped. A push with no acknowledgment
 // and nothing unknown is not told.
 func (s *Server) notifyPush(life context.Context, c *call, res PushResult) {
-	if s.notify == nil || (len(res.Updates) == 0 && res.State != PushUnknown) {
+	notify := c.notify
+	if notify == nil {
+		notify = s.notify
+	}
+	if notify == nil || (len(res.Updates) == 0 && res.State != PushUnknown) {
 		return
 	}
 	res.Push = Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: res.Updates}
 	ctx, cancel := context.WithTimeout(life, notifyTimeout)
 	defer cancel()
-	if err := s.bounded(ctx, "git notify", func(ctx context.Context) error { return s.notify.PushReceived(ctx, res) }); err != nil {
+	if err := s.bounded(ctx, "git notify", func(ctx context.Context) error { return notify.PushReceived(ctx, res) }); err != nil {
 		s.log.Error("telling that a push was received", "organization", c.req.org, "repository", c.req.repo, "error", err)
 	}
 }

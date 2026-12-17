@@ -68,6 +68,9 @@ type Decision struct {
 	// empty string means no one has signed in: an anonymous caller, who is answered with a request to sign in when the verdict is
 	// Deny or NotFound, and is never told which.
 	Caller string
+	// Notify, when set, is this request's push destination. It lets the transport door keep the write unit and caller of this
+	// request apart from every other request using the same Server. Nil uses Config.Notifier.
+	Notify Notifier
 }
 
 // An Authorizer decides whether a request may go on. It is the only place a permission is read: this package has none of its

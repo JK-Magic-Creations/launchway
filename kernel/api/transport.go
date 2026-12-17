@@ -1,0 +1,343 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// The operations a module's raw transport decides. They are strings so a module's Kit declaration does not expose another
+// kernel type on its surface.
+const (
+	TransportFetch   = "fetch"
+	TransportReceive = "receive"
+)
+
+// TransportDecide resolves one repository name and decides one operation. authorize asks whether the authenticated caller
+// holds a permission in the resolved Organization. The returned id and true allow the request. A zero id and false answer a
+// repository the caller may not know; a real id and false on receive distinguish a reader who may not push. The unit is read-only.
+type TransportDecide func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, bool, error)
+
+// TransportRecord records the refs a receive acknowledged, keyed by full ref name with old and new object ids. It runs in a
+// short write unit after streaming, in the name of the principal the transport authenticated.
+type TransportRecord func(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string][2]string) error
+
+// TransportAuthenticator is the one credential seam of a raw transport. It receives only the Authorization header, never a
+// cookie or the request body. A zero Principal and nil error mean anonymous. The implementation defines the credential format;
+// the transport door does not.
+type TransportAuthenticator interface {
+	AuthenticateTransport(ctx context.Context, authorization string) (Principal, error)
+}
+
+// TransportCall is the completed access decision given to a raw transport backend. Organization and Repository are the ids to
+// use internally, never the names from the address. Record is set for an allowed receive and runs its own short write unit.
+type TransportCall struct {
+	Organization, Repository uuid.UUID
+	Operation                string
+	Tail                     string
+	Allowed                  bool
+	// Denied says a receive's caller may read but may not push, rather than not being allowed to know the repository exists.
+	Denied bool
+	Caller string
+	Err    error
+	Record func(ctx context.Context, updates map[string][2]string) error
+}
+
+// TransportBackend serves the raw protocol after the door has finished its decide unit. A denied call is still given to the
+// backend so its protocol-aware refusal is identical for private, unknown and nonexistent repositories.
+type TransportBackend interface {
+	ServeTransport(w http.ResponseWriter, r *http.Request, call TransportCall)
+}
+
+// TransportConfig wires a module's raw transport declaration to the API's unit door. DecideTimeout and RecordTimeout default
+// to five seconds and bound only their own units, never the stream between them.
+type TransportConfig struct {
+	Module        string
+	Path          string
+	Routes        []string
+	Decide        TransportDecide
+	Record        TransportRecord
+	Backend       TransportBackend
+	Organizations Organizations
+	Authenticator TransportAuthenticator
+	Authorizer    Authorizer
+	Recorder      entry.Recorder
+	Logger        *slog.Logger
+	Units         *work.Checker
+	Clock         clock.Clock
+	DecideTimeout time.Duration
+	RecordTimeout time.Duration
+}
+
+type transportDoor struct {
+	cfg    TransportConfig
+	prefix string
+	routes []string
+}
+
+const transportUnitTimeout = 5 * time.Second
+
+// NewTransport makes the raw-transport door. Authentication uses Authorization alone; a request carrying any Cookie header is
+// refused rather than letting a browser session become ambient authority on a protocol with no same-origin proof.
+func NewTransport(cfg TransportConfig) (http.Handler, error) {
+	prefix, err := transportPrefix(cfg.Path)
+	if err != nil {
+		return nil, err
+	}
+	if transportCoreMissing(cfg) {
+		return nil, errors.New("api: a transport needs its module, decide, backend, Organizations, recorder, units and clock")
+	}
+	if err = checkTransportRoutes(cfg.Routes); err != nil {
+		return nil, err
+	}
+	if cfg.Authorizer == nil {
+		cfg.Authorizer = DenyAll()
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	if cfg.DecideTimeout <= 0 {
+		cfg.DecideTimeout = transportUnitTimeout
+	}
+	if cfg.RecordTimeout <= 0 {
+		cfg.RecordTimeout = transportUnitTimeout
+	}
+	return &transportDoor{cfg: cfg, prefix: prefix, routes: slices.Clone(cfg.Routes)}, nil
+}
+
+func transportPrefix(path string) (string, error) {
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) != 3 || parts[0] == "" || parts[1] != "{org}" || parts[2] != "{name}" {
+		return "", fmt.Errorf("api: a transport path must be /<prefix>/{org}/{name}, not %q", path)
+	}
+	return "/" + parts[0], nil
+}
+
+func transportCoreMissing(cfg TransportConfig) bool {
+	return cfg.Module == "" || cfg.Decide == nil || cfg.Backend == nil || cfg.Organizations == nil || cfg.Recorder == nil || cfg.Units == nil || cfg.Clock == nil
+}
+
+func checkTransportRoutes(routes []string) error {
+	if len(routes) == 0 {
+		return errors.New("api: a transport needs its routes")
+	}
+	for _, route := range routes {
+		if route == "" || strings.Trim(route, "/") != route || strings.Contains(route, "//") {
+			return fmt.Errorf("api: transport route %q is not a clean relative path", route)
+		}
+	}
+	return nil
+}
+
+// transportAddress is the name-based part of a raw request.
+type transportAddress struct {
+	org, name, tail, operation string
+}
+
+func (d *transportDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a, ok := d.address(w, r)
+	if !ok {
+		return
+	}
+	if len(r.Header.Values("Cookie")) != 0 {
+		d.refuse(w, "Cookies are not accepted on this transport. Use an Authorization header without a session cookie.", http.StatusForbidden)
+		return
+	}
+	who, authErr := d.authenticate(r)
+	call := TransportCall{Operation: a.operation, Tail: a.tail, Organization: uuid.NameSpaceOID, Repository: uuid.NameSpaceOID}
+	if !who.IsZero() {
+		call.Caller = who.ID.String()
+	}
+	if authErr != nil {
+		call.Err = authErr
+		d.cfg.Backend.ServeTransport(w, r, call)
+		return
+	}
+	org, err := d.cfg.Organizations.Organization(r.Context(), a.org)
+	if err != nil && !errors.Is(err, tenancy.ErrNotFound) && !errors.Is(err, tenancy.ErrNotHere) {
+		call.Err = err
+		d.cfg.Backend.ServeTransport(w, r, call)
+		return
+	}
+	if err == nil {
+		call.Organization = org.ID()
+		if who.boundElsewhere(org) {
+			d.cfg.Backend.ServeTransport(w, r, call)
+			return
+		}
+		d.decide(r, &call, org, a, who)
+	}
+	d.cfg.Backend.ServeTransport(w, r, call)
+}
+
+// refuse answers before the role owns the request. Closing HTTP/1 and expiring its read deadline keep an unread or slow body
+// from holding the connection in net/http's final drain.
+func (d *transportDoor) refuse(w http.ResponseWriter, message string, status int) {
+	w.Header().Set("Connection", "close")
+	if err := http.NewResponseController(w).SetReadDeadline(d.cfg.Clock.Now()); err != nil {
+		d.cfg.Logger.Debug("could not end the transport's final body-drain read", "error", err)
+	}
+	http.Error(w, message, status)
+}
+
+// address checks the canonical name-based spelling and the declared route before any Organization or repository lookup. The
+// backend checks the protocol headers again after the ids have replaced the names.
+func (d *transportDoor) address(w http.ResponseWriter, r *http.Request) (transportAddress, bool) {
+	if raw := r.URL.EscapedPath(); strings.ContainsAny(raw, "%\\") || strings.Contains(r.URL.Path, "\\") {
+		d.refuse(w, "The transport address is not canonical; no character needs escaping.", http.StatusBadRequest)
+		return transportAddress{}, false
+	}
+	a, ok := d.namedAddress(r.URL.Path)
+	if !ok {
+		status := http.StatusNotFound
+		message := "Not found."
+		if strings.HasPrefix(r.URL.Path, d.prefix+"/") && r.Method == http.MethodGet {
+			status, message = http.StatusForbidden, "This transport speaks the smart protocol only."
+		}
+		d.refuse(w, message, status)
+		return transportAddress{}, false
+	}
+	status, message := checkTransportAddress(&a, r.Method, r.URL.RawQuery)
+	if status != 0 {
+		d.refuse(w, message, status)
+		return transportAddress{}, false
+	}
+	return a, true
+}
+
+func (d *transportDoor) namedAddress(path string) (transportAddress, bool) {
+	rest, ok := strings.CutPrefix(path, d.prefix+"/")
+	parts := strings.SplitN(rest, "/", 3)
+	if !ok || len(parts) != 3 || parts[0] == "" || parts[1] == "" || !slices.Contains(d.routes, parts[2]) {
+		return transportAddress{}, false
+	}
+	a := transportAddress{org: parts[0], name: strings.TrimSuffix(parts[1], ".git"), tail: parts[2], operation: TransportFetch}
+	return a, a.name != ""
+}
+
+// checkTransportAddress preserves the role's early protocol answers: a bad method or ref service is judged before repository lookup.
+func checkTransportAddress(a *transportAddress, method, rawQuery string) (int, string) {
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil || len(query["service"]) > 1 || transportCredential(query) {
+		return http.StatusBadRequest, "The transport address or query is not accepted; send credentials only in the Authorization header."
+	}
+	if a.tail == "info/refs" {
+		if method != http.MethodGet {
+			return http.StatusMethodNotAllowed, "This transport route answers only its declared method."
+		}
+		service := query.Get("service")
+		if service != "git-upload-pack" && service != "git-receive-pack" {
+			return http.StatusForbidden, "This transport speaks the smart protocol only."
+		}
+		if service == "git-receive-pack" {
+			a.operation = TransportReceive
+		}
+		return 0, ""
+	}
+	if method != http.MethodPost {
+		return http.StatusMethodNotAllowed, "This transport route answers only its declared method."
+	}
+	if a.tail == "git-receive-pack" {
+		a.operation = TransportReceive
+	}
+	return 0, ""
+}
+
+func transportCredential(query url.Values) bool {
+	for key := range query {
+		switch strings.ToLower(key) {
+		case "token", "access_token", "private_token", "password", "api_key":
+			return true
+		}
+	}
+	return false
+}
+
+func (d *transportDoor) authenticate(r *http.Request) (Principal, error) {
+	if d.cfg.Authenticator == nil {
+		return Principal{}, nil
+	}
+	who, err := d.cfg.Authenticator.AuthenticateTransport(r.Context(), r.Header.Get("Authorization"))
+	if errors.Is(err, ErrUnauthenticated) {
+		return Principal{}, nil
+	}
+	if err != nil {
+		return Principal{}, err
+	}
+	if !who.IsZero() && !who.valid() {
+		return Principal{}, errors.New("api: the transport authenticator returned an invalid principal")
+	}
+	return who, nil
+}
+
+// decide runs the whole module decision in a read-only unit and returns only after that unit and its transaction have ended.
+// The stream therefore holds no database transaction or unit.
+func (d *transportDoor) decide(r *http.Request, call *TransportCall, org tenancy.Organization, a transportAddress, who Principal) {
+	caller := transportCaller(who, a.operation, r.Method)
+	ctx, cancel := context.WithTimeout(r.Context(), d.cfg.DecideTimeout)
+	err := door.Org(ctx, d.cfg.Organizations.Scope(org), true, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, caller,
+		func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+			authorize := func(ctx context.Context, permission string) error {
+				// Public fetch is the only anonymous operation. This does not depend on an Authorizer rejecting the zero principal.
+				if who.IsZero() {
+					return ErrDenied
+				}
+				return d.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: r.Method, Permission: permission, Organization: org})
+			}
+			repository, allowed, err := d.cfg.Decide(ctx, u, a.name, a.operation, authorize)
+			if err == nil && allowed && repository == uuid.Nil {
+				err = errors.New("api: the transport decide allowed the zero repository id")
+			}
+			if err == nil {
+				call.Allowed = allowed
+				call.Denied = a.operation == TransportReceive && !allowed && repository != uuid.Nil
+				if repository != uuid.Nil {
+					call.Repository = repository
+				}
+			}
+			return false, err
+		})
+	cancel()
+	if err != nil {
+		call.Allowed = false
+		call.Err = err
+		return
+	}
+	if call.Allowed && a.operation == TransportReceive && d.cfg.Record != nil && !who.IsZero() {
+		call.Record = d.recordFunc(org, call.Repository, *caller)
+	}
+}
+
+// recordFunc closes over values, never the decide unit. The role calls it under its server-life context after the request may
+// have ended; this function adds its own short deadline and synchronously commits before returning.
+func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller) func(context.Context, map[string][2]string) error {
+	return func(ctx context.Context, updates map[string][2]string) error {
+		ctx, cancel := context.WithTimeout(ctx, d.cfg.RecordTimeout)
+		defer cancel()
+		return door.Org(ctx, d.cfg.Organizations.Scope(org), false, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, &caller,
+			func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+				return false, d.cfg.Record(ctx, u, repository, updates)
+			})
+	}
+}
+
+func transportCaller(who Principal, operation, method string) *door.Caller {
+	if who.IsZero() {
+		return nil
+	}
+	return &door.Caller{Actor: who.actor(), Call: entry.Call{Operation: "gitTransport/" + operation, Method: method, Request: uuid.NewString()}}
+}

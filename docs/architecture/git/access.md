@@ -1,7 +1,8 @@
 ---
 title: "Git access and integration"
 level: architecture
-status: next
+status: in-development
+branch: gitserver1
 question: "How do people, machines and outside hosts reach repositories, and how are files browsed, searched, mirrored and imported?"
 ---
 
@@ -9,7 +10,7 @@ question: "How do people, machines and outside hosts reach repositories, and how
 
 **Question.** How do people, machines and outside hosts reach repositories, and how are files browsed, searched, mirrored and imported?
 
-Nothing on this page is built. It is the specification that the transport, credential, webhook, mirror, connection and browsing parts are written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository.
+The smart HTTP transport door is built for anonymous clone and fetch of a public repository. Private fetch and push wait for the personal or API token credential; the other credential, webhook, mirror, connection and browsing parts on this page are planned. Every invariant below is planned, and a name in a code span for those parts is a planned spelling, not an identifier that exists in the repository.
 
 **Up:** [Git hosting](index.md)  
 **Down:** [Pull requests and review](review.md) · [Identity and access](../../concepts/next/identity-and-access.md)
@@ -43,7 +44,7 @@ In scope: clone protocols, keys and tokens, service accounts and agents, webhook
 
 | Component | Planned path | Responsibility |
 |---|---|---|
-| Transport | `modules/git/transport` | HTTPS and SSH, protocol version 2, partial clone, shallow fetch, archive. |
+| Transport | `modules/git/role`, `kernel/api/transport.go` | Built for smart HTTP anonymous public clone and fetch. SSH, authenticated fetch and archive are planned. |
 | Credentials | `kernel/access` | Keys, tokens, certificates, service accounts, agents. |
 | Webhooks | `modules/git/hooks` | Repository and owner hooks, delivery, redelivery. |
 | Mirrors | `modules/git/mirror` | Pull and push mirrors. |
@@ -72,7 +73,9 @@ sequenceDiagram
 
 ### Clone protocols
 
-Smart HTTP and SSH. Protocol version 2, partial clone, shallow fetch, deepen and unshallow, archive download (tar and zip, size bounded, recorded). The SSH server runs only the Git services, with no shell, terminal, agent or forwarding, modern algorithms only, connection and failure limits and a ban after repeated failures. The SSH host keys and their fingerprints are shown on a page. The clone address is an [open decision](../../open-decisions.md); old addresses keep working after a rename (GIT-11).
+Smart HTTP is built for anonymous public clone and fetch at `/git/{organization}/{name}`, with an optional `.git` suffix. The door authenticates only from the Authorization header and refuses every Cookie header, so a browser session never authorizes a transport request. Anonymous receive is refused; private fetch and push need the planned personal or API token credential, whose format is not chosen here. The transport's database unit ends before repository data streams, and a receive's acknowledged refs are recorded in a later short write unit.
+
+Protocol version 2, partial clone, shallow fetch, deepen and unshallow, archive download (tar and zip, size bounded, recorded) and SSH remain planned. The SSH server runs only the Git services, with no shell, terminal, agent or forwarding, modern algorithms only, connection and failure limits and a ban after repeated failures. The SSH host keys and their fingerprints are shown on a page. The SSH clone address is an [open decision](../../open-decisions.md); old HTTP names keep working after a rename (GIT-11).
 
 ### Keys and tokens
 
@@ -177,7 +180,7 @@ erDiagram
 
 ## Verification
 
-Not built. Planned tests per invariant, a search permission test across two people, and a webhook signature test against a receiver that verifies.
+Built-door tests cover anonymous public clone and fetch, the end of the decide unit before streaming, private-versus-missing parity, cookie refusal, anonymous receive refusal, ledger recording by a test principal holding `git.push`, abnormal stream end and the decide deadline. Planned tests per invariant include a search permission test across two people and a webhook signature test against a receiver that verifies.
 
 ## Known limits
 

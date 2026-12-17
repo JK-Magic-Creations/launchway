@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
@@ -44,19 +44,10 @@ func privateRoot(t *testing.T) string {
 // testClock is the clock of these tests: a fake, so nothing waits on the machine's time.
 func gitTestClock() clock.Clock { return clock.NewFake(time.Unix(1_700_000_000, 0)) }
 
-// transport is the handler the server mounts, as startGit makes it, with the role's server under it.
+// transport is the door-wrapped handler the server mounts, with the real module and a fake Git runner under it.
 func transport(t *testing.T) http.Handler {
 	t.Helper()
-	storage, err := role.NewStorage(t.Context(), privateRoot(t), "/usr/bin/git", versionRunner{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: role.PublicOnly(storage), Gate: role.NewNameGate(storage),
-		Context: t.Context(), Clock: gitTestClock(), Logger: slog.New(slog.DiscardHandler)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return gitRoutes(srv)
+	return newGitDoorWorld(t).handler(t)
 }
 
 // do sends one request to the handler and returns the status, the Location header (a redirect) and the body. The request is made
@@ -75,7 +66,7 @@ func do(t *testing.T, h http.Handler, method, url string, header map[string]stri
 const host = "http://transport.test"
 
 func TestTheGitTransportIsOffUnlessItsListenAddressIsGiven(t *testing.T) {
-	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), gitTestClock(), gitArgs{}, versionRunner{})
+	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), gitTestClock(), gitArgs{}, versionRunner{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +82,9 @@ func TestTheGitTransportIsOffUnlessItsListenAddressIsGiven(t *testing.T) {
 }
 
 func TestTheGitTransportStartsAndStopsOnItsListener(t *testing.T) {
+	world := newGitDoorWorld(t)
 	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), gitTestClock(),
-		gitArgs{listen: "127.0.0.1:0", root: privateRoot(t), binary: "/usr/bin/git"}, versionRunner{})
+		gitArgs{listen: "127.0.0.1:0", root: privateRoot(t), binary: "/usr/bin/git"}, versionRunner{}, world.wrap(t, nil, api.DenyAll()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,9 +97,9 @@ func TestTheGitTransportStartsAndStopsOnItsListener(t *testing.T) {
 // the server writes is not sent somewhere else.
 func TestTheTransportRefusesWhatItDoesNotServeWithoutARedirect(t *testing.T) {
 	h := transport(t)
-	org, repo := uuid.NewString(), uuid.NewString()
+	org, repo := "acme", "missing"
 	base := host + "/git/" + org + "/" + repo + ".git"
-	upper := host + "/git/" + strings.ToUpper(org) + "/" + repo + ".git"
+	encoded := host + "/git/" + org + "/%6dissing.git"
 	cases := []struct {
 		name, method, url string
 		header            map[string]string
@@ -116,7 +108,9 @@ func TestTheTransportRefusesWhatItDoesNotServeWithoutARedirect(t *testing.T) {
 		{"a missing repository asks for a sign-in", "GET", base + "/info/refs?service=git-upload-pack", nil, http.StatusUnauthorized},
 		{"a write asks for a sign-in", "POST", base + "/git-receive-pack", map[string]string{"Content-Type": "application/x-git-receive-pack-request"}, http.StatusUnauthorized},
 		{"the dumb protocol is refused", "GET", base + "/HEAD", nil, http.StatusForbidden},
-		{"an uppercase id is refused, not redirected", "GET", upper + "/info/refs?service=git-upload-pack", nil, http.StatusNotFound},
+		{"an unknown ref service is refused before lookup", "GET", base + "/info/refs?service=other", nil, http.StatusForbidden},
+		{"a ref advertisement with the wrong method is refused", "POST", base + "/info/refs?service=git-upload-pack", nil, http.StatusMethodNotAllowed},
+		{"an escaped name is refused, not redirected", "GET", encoded + "/info/refs?service=git-upload-pack", nil, http.StatusBadRequest},
 		{"Basic credentials are refused over plain HTTP", "GET", base + "/info/refs?service=git-upload-pack", map[string]string{"Authorization": "Basic dXNlcjpwYXNz"}, http.StatusBadRequest},
 		{"a credential in the address is refused", "GET", base + "/info/refs?service=git-upload-pack&token=x", nil, http.StatusBadRequest},
 		{"a path outside the prefix is not the transport's", "GET", host + "/gitx/" + org + "/" + repo + ".git/info/refs", nil, http.StatusNotFound},
@@ -135,9 +129,11 @@ func TestTheTransportRefusesWhatItDoesNotServeWithoutARedirect(t *testing.T) {
 
 // A private repository and a missing one are answered with the same status and the same words to a caller who has not signed in.
 func TestAPrivateAndAMissingRepositoryAreAnsweredAlikeByTheTransport(t *testing.T) {
-	h := transport(t)
-	a := host + "/git/" + uuid.NewString() + "/" + uuid.NewString() + ".git/info/refs?service=git-upload-pack"
-	b := host + "/git/" + uuid.NewString() + "/" + uuid.NewString() + ".git/info/refs?service=git-upload-pack"
+	world := newGitDoorWorld(t)
+	world.create(t, "private", gitmodule.Private)
+	h := world.handler(t)
+	a := host + "/git/acme/private/info/refs?service=git-upload-pack"
+	b := host + "/git/acme/missing.git/info/refs?service=git-upload-pack"
 	sa, _, ba := do(t, h, "GET", a, nil)
 	sb, _, bb := do(t, h, "GET", b, nil)
 	if sa != sb || ba != bb || !strings.Contains(ba, "Authentication is required") {

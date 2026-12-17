@@ -3,8 +3,6 @@ package role
 import (
 	"strings"
 	"testing"
-
-	"github.com/google/uuid"
 )
 
 // refused says the push's report refused the ref by name.
@@ -15,17 +13,6 @@ func refused(p PushResult, ref string) bool {
 		}
 	}
 	return false
-}
-
-// seed puts the work's first commit on the repository's disk, as a push of the person who runs the server would. The transport
-// refuses every write to a public repository without a sign-in, so the tests that read anonymously seed through the path.
-func seed(t *testing.T, h *harness, org, repo uuid.UUID, c *client, work string) {
-	t.Helper()
-	bare, err := h.storage.path(org, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.must(work, "push", "--quiet", bare, "main")
 }
 
 // lastObservation is the observation of the last request the harness saw.
@@ -132,102 +119,5 @@ func TestTheDefaultBranchCannotBeDeletedByAPushAndOtherBranchesCan(t *testing.T)
 	alice.must(work, "push", "--quiet", "origin", ":side")
 	if refs := alice.must(work, "ls-remote", "origin", "refs/heads/side"); refs != "" {
 		t.Fatalf("a branch that is not the default was not deleted: %s", refs)
-	}
-}
-
-func TestAnonymousCloneOfAPublicRepositoryIsServedAndAPrivateAndAMissingOneAreAnsweredAlike(t *testing.T) {
-	h := newHarness(t, func(c *Config) { c.Authorizer = PublicOnly(c.Storage) })
-	org, repo, private, missing := newID(t), newID(t), newID(t), newID(t)
-	h.repository(org, repo, "main", policy{writers: people("alice")})
-	h.repository(org, private, "main", policy{writers: people("alice")})
-	alice := h.client("alice")
-	work := alice.workdir(h.url(org, repo))
-	alice.commit(work, "README", "hello\n", "first")
-	seed(t, h, org, repo, alice, work)
-	if err := h.storage.SetPublic(org, repo, true); err != nil {
-		t.Fatal(err)
-	}
-
-	anon := h.client("")
-	anon.must(t.TempDir(), "clone", "--quiet", h.url(org, repo), "copy")
-
-	probe := func(r uuid.UUID) (int, string) {
-		status, _, body := h.raw(t, "GET", h.url(org, r)+"/info/refs?service=git-upload-pack", nil, nil)
-		return status, body
-	}
-	privStatus, privBody := probe(private)
-	missStatus, missBody := probe(missing)
-	if privStatus != 401 || privStatus != missStatus || privBody != missBody {
-		t.Fatalf("a private repository answers %d %q and a missing one %d %q", privStatus, privBody, missStatus, missBody)
-	}
-	if _, err := anon.run(t.TempDir(), "clone", "--quiet", h.url(org, private), "x"); err == nil {
-		t.Fatal("an anonymous clone of a private repository succeeded")
-	}
-}
-
-func TestAnonymousPushIsRefusedWhateverTheRepositoryAndAsksForASignIn(t *testing.T) {
-	h := newHarness(t, func(c *Config) { c.Authorizer = PublicOnly(c.Storage) })
-	org, repo := newID(t), newID(t)
-	h.repository(org, repo, "main", policy{writers: people("alice")})
-	if err := h.storage.SetPublic(org, repo, true); err != nil {
-		t.Fatal(err)
-	}
-	alice := h.client("alice")
-	work := alice.workdir(h.url(org, repo))
-	alice.commit(work, "README", "hello\n", "first")
-	if _, err := alice.run(work, "push", "--quiet", "origin", "main"); err == nil {
-		t.Fatal("a push to a public repository without a sign-in was accepted")
-	}
-	status, _, body := h.raw(t, "POST", h.url(org, repo)+"/git-receive-pack", map[string]string{"Content-Type": "application/x-git-receive-pack-request"}, []byte("0000"))
-	if status != 401 || !strings.Contains(body, "Authentication is required") {
-		t.Fatalf("a write without a sign-in answered %d %q", status, body)
-	}
-	if len(h.rec.received()) != 0 {
-		t.Fatal("a refused push was reported as received")
-	}
-}
-
-func TestAPublicRepositoryTurnedPrivateIsRefusedAgainAndADeletedOneLosesItsProjection(t *testing.T) {
-	h := newHarness(t, func(c *Config) { c.Authorizer = PublicOnly(c.Storage) })
-	org, repo := newID(t), newID(t)
-	h.repository(org, repo, "main", policy{writers: people("alice")})
-	alice := h.client("alice")
-	work := alice.workdir(h.url(org, repo))
-	alice.commit(work, "README", "hello\n", "first")
-	seed(t, h, org, repo, alice, work)
-	if err := h.storage.SetPublic(org, repo, true); err != nil {
-		t.Fatal(err)
-	}
-	anon := h.client("")
-	anon.must(t.TempDir(), "clone", "--quiet", h.url(org, repo), "one")
-	if err := h.storage.SetPublic(org, repo, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := anon.run(t.TempDir(), "clone", "--quiet", h.url(org, repo), "two"); err == nil {
-		t.Fatal("the clone of a repository that is no longer public succeeded")
-	}
-	if err := h.storage.SetPublic(org, repo, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.storage.Delete(t.Context(), org, repo); err != nil {
-		t.Fatal(err)
-	}
-	if public, err := h.storage.Public(org, repo); err != nil || public {
-		t.Fatalf("a deleted repository is still public: %v %v", public, err)
-	}
-}
-
-func TestAProjectionThatHoldsMoreThanThePublicMarkIsNotPublic(t *testing.T) {
-	h := newHarness(t)
-	org, repo := newID(t), newID(t)
-	h.repository(org, repo, "main", policy{})
-	if err := h.storage.SetPublic(org, repo, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.storage.dirs.WriteFile(visibilityPath(org, repo), []byte("public\nand more\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if public, err := h.storage.Public(org, repo); err != nil || public {
-		t.Fatalf("a projection with more than the mark is public: %v %v", public, err)
 	}
 }

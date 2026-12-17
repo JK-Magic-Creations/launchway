@@ -42,6 +42,7 @@ const (
 	KindOldNameReleased      entry.Kind = "git.repository_old_name_released"
 	KindOldNameExpired       entry.Kind = "git.repository_old_name_expired"
 	KindServerRegistered     entry.Kind = "git.server_registered"
+	KindPushRefUpdated       entry.Kind = "git.push_ref_updated"
 )
 
 func kinds() []entry.Spec {
@@ -70,6 +71,11 @@ func kinds() []entry.Spec {
 			Fields: []entry.Field{name}},
 		{Kind: KindServerRegistered, Explain: "A Git server was registered to hold repositories of the Organization.", Fields: []entry.Field{
 			name, {Name: "run_by", Type: entry.FieldString}, {Name: "state", Type: entry.FieldString}, {Name: "default", Type: entry.FieldBool},
+		}},
+		{Kind: KindPushRefUpdated, Explain: "A push acknowledged a ref update; ref_1 through ref_4 hold the full ref name in order.", Fields: []entry.Field{
+			{Name: "ref_1", Type: entry.FieldString, Max: 256}, {Name: "ref_2", Type: entry.FieldString, Max: 256},
+			{Name: "ref_3", Type: entry.FieldString, Max: 256}, {Name: "ref_4", Type: entry.FieldString, Max: 256},
+			{Name: "old", Type: entry.FieldString, Max: 64}, {Name: "new", Type: entry.FieldString, Max: 64},
 		}},
 	}
 }
@@ -112,6 +118,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "gitReleaseOldName", h.releaseOldName),
 		api.HandleOrg(r, "gitListServers", h.listServers),
 		api.HandleOrg(r, "gitRegisterServer", h.registerServer),
+		kit.Transport("/git/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.decideTransport, h.recordTransport),
 	)
 }
 

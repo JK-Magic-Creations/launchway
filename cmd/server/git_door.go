@@ -1,0 +1,115 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
+)
+
+// gitDoorFactory joins the started module's declaration to the role's raw handler. Production has no transport credential yet:
+// nil authentication is the anonymous principal, while Authorizer remains ready for the header-only credential seam.
+func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.Logger) func(*role.Server) (http.Handler, error) {
+	parts := gitDoorParts{started: p.started, cell: p.cell, rec: p.rec, units: p.units, log: log}
+	return func(srv *role.Server) (http.Handler, error) {
+		return makeGitDoor(parts, nil, authz, clk, srv)
+	}
+}
+
+type gitDoorParts struct {
+	started *module.Started
+	cell    *admin.Cell
+	rec     entry.Recorder
+	units   *work.Checker
+	log     *slog.Logger
+}
+
+func makeGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Authorizer, clk clock.Clock, srv *role.Server) (http.Handler, error) {
+	return tuneGitDoor(p, authn, authz, clk, srv, nil)
+}
+
+func tuneGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Authorizer, clk clock.Clock, srv *role.Server,
+	tune func(*api.TransportConfig),
+) (http.Handler, error) {
+	path, routes, decide, record, ok := p.started.Transport(gitmodule.Name)
+	if !ok {
+		return nil, errors.New("server: the Git module declared no transport")
+	}
+	cfg := api.TransportConfig{
+		Module: gitmodule.Name, Path: path, Routes: routes, Decide: decide, Record: record, Backend: roleTransport{srv: srv},
+		Organizations: api.CellOrganizations(p.cell), Authenticator: authn, Authorizer: authz, Recorder: p.rec, Logger: p.log, Units: p.units, Clock: clk,
+	}
+	if tune != nil {
+		tune(&cfg)
+	}
+	return api.NewTransport(cfg)
+}
+
+type roleTransport struct{ srv *role.Server }
+
+type transportCallKey struct{}
+
+// ServeTransport replaces the public names with the decided ids only after the door's unit has committed. The original escaped
+// path was checked by both wrappers before this rewrite; RawPath is cleared so it cannot carry the old spelling downstream.
+func (t roleTransport) ServeTransport(w http.ResponseWriter, r *http.Request, call api.TransportCall) {
+	inner := r.Clone(context.WithValue(r.Context(), transportCallKey{}, call))
+	inner.URL.Path = "/" + call.Organization.String() + "/" + call.Repository.String() + ".git/" + call.Tail
+	inner.URL.RawPath = ""
+	t.srv.ServeHTTP(w, inner)
+}
+
+// gitAuthorizer reads only the door's completed decision. It never reads a repository mark, a session cookie or a permission.
+type gitAuthorizer struct{}
+
+func (gitAuthorizer) Authorize(ctx context.Context, a role.Access) (role.Decision, error) {
+	call, ok := ctx.Value(transportCallKey{}).(api.TransportCall)
+	if !ok {
+		return role.Decision{}, errors.New("server: the transport request has no door decision")
+	}
+	operation := api.TransportFetch
+	if a.Operation == role.Write {
+		operation = api.TransportReceive
+	}
+	if operation != call.Operation || a.Organization != call.Organization || a.Repository != call.Repository {
+		return role.Decision{}, errors.New("server: the transport route and door decision disagree")
+	}
+	if call.Err != nil {
+		return role.Decision{}, call.Err
+	}
+	if !call.Allowed {
+		if call.Denied {
+			return role.Decision{Verdict: role.Deny, Caller: call.Caller}, nil
+		}
+		return role.Decision{Verdict: role.NotFound, Caller: call.Caller}, nil
+	}
+	decision := role.Decision{Verdict: role.Allow, Caller: call.Caller}
+	if call.Operation == api.TransportReceive {
+		decision.Notify = transportNotifier{call: call}
+	}
+	return decision, nil
+}
+
+type transportNotifier struct{ call api.TransportCall }
+
+func (n transportNotifier) PushReceived(ctx context.Context, result role.PushResult) error {
+	if len(result.Updates) == 0 {
+		return nil
+	}
+	if n.call.Record == nil {
+		return errors.New("server: an allowed receive has no push recorder")
+	}
+	updates := make(map[string][2]string, len(result.Updates))
+	for _, update := range result.Updates {
+		updates[update.Ref] = [2]string{update.Old, update.New}
+	}
+	return n.call.Record(ctx, updates)
+}

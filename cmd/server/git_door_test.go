@@ -1,0 +1,591 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
+)
+
+// gitDoorRunner uses the real program only while a test makes its fixture. Once serving begins every pack process is fake.
+type gitDoorClock struct{}
+
+func (gitDoorClock) Now() time.Time                  { return time.Now() }
+func (gitDoorClock) Since(t time.Time) time.Duration { return time.Since(t) }
+func (gitDoorClock) Until(t time.Time) time.Duration { return time.Until(t) }
+
+type gitDoorRunner struct {
+	mu     sync.Mutex
+	setup  bool
+	stream func(context.Context, role.Process) error
+	runs   atomic.Int64
+}
+
+func (r *gitDoorRunner) Run(ctx context.Context, p role.Process) error {
+	r.mu.Lock()
+	setup, stream := r.setup, r.stream
+	r.mu.Unlock()
+	if len(p.Args) > 0 && p.Args[len(p.Args)-1] == "version" {
+		_, err := io.WriteString(p.Stdout, "git version 2.56.1\n")
+		return err
+	}
+	if setup {
+		if _, ok := ctx.Deadline(); !ok {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+		}
+		return (gitRunner{clk: gitDoorClock{}}).Run(ctx, p)
+	}
+	r.runs.Add(1)
+	if stream == nil {
+		return errors.New("the fake transport runner was not given a stream")
+	}
+	return stream(ctx, p)
+}
+
+func (r *gitDoorRunner) set(setup bool, stream func(context.Context, role.Process) error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.setup, r.stream = setup, stream
+}
+
+type gitDoorWorld struct {
+	started moduletest.Started
+	cell    *admin.Cell
+	scope   tenancy.Scope
+	rec     *recordtest.MemoryRecorder
+	units   *work.Checker
+	parts   gitDoorParts
+	storage *role.Storage
+	runner  *gitDoorRunner
+	root    string
+	binary  string
+	url     string
+	hosting *gitmodule.Hosting
+}
+
+func newGitDoorWorld(t *testing.T) *gitDoorWorld {
+	t.Helper()
+	started := moduletest.Start(t, gitmodule.Module{})
+	man := gitmodule.Module{}.Manifest()
+	cell, url := wall.NewCellAt(t, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	scope := wall.NewOrganization(t, cell, "acme")
+	rec := recordtest.Memory()
+	if err := errors.Join(api.DeclareKinds(rec.Registry()), started.Set.DeclareKinds(rec.Registry())); err != nil {
+		t.Fatal(err)
+	}
+	units := wall.Checker(t, cell)
+	root := privateRoot(t)
+	runner := &gitDoorRunner{setup: true}
+	binary := testlib.NeedTool(t, "git")
+	storage, err := role.NewStorage(t.Context(), root, binary, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosting, err := gitmodule.New(gitmodule.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := gitDoorParts{started: started.Started, cell: cell, rec: rec, units: units}
+	return &gitDoorWorld{started: started, cell: cell, scope: scope, rec: rec, units: units, parts: parts, storage: storage,
+		runner: runner, root: root, binary: binary, url: url, hosting: hosting}
+}
+
+// create makes both halves of the fixture: the module's database row and the role's repository on disk.
+func (w *gitDoorWorld) create(t *testing.T, name string, visibility gitmodule.Visibility) gitmodule.Repository {
+	t.Helper()
+	var made gitmodule.Repository
+	units := worktest.Units{Module: gitmodule.Name, Recorder: w.rec, Checker: w.units}
+	ctx := actortest.User(t.Context(), uuid.New(), uuid.New())
+	if err := units.Do(ctx, w.scope, false, func(ctx context.Context, u *work.Unit) error {
+		var err error
+		made, err = w.hosting.Create(ctx, u, gitmodule.NewRepository{Name: name, Visibility: visibility})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.runner.set(true, nil)
+	if err := w.storage.Create(t.Context(), w.scope.Organization().ID(), made.ID, made.DefaultBranch); err != nil {
+		t.Fatal(err)
+	}
+	w.runner.set(false, nil)
+	return made
+}
+
+func (w *gitDoorWorld) wrap(t *testing.T, authn api.TransportAuthenticator, authz api.Authorizer) func(*role.Server) (http.Handler, error) {
+	t.Helper()
+	return w.wrapTune(t, authn, authz, nil)
+}
+
+func (w *gitDoorWorld) wrapTune(t *testing.T, authn api.TransportAuthenticator, authz api.Authorizer,
+	tune func(*api.TransportConfig),
+) func(*role.Server) (http.Handler, error) {
+	t.Helper()
+	return func(srv *role.Server) (http.Handler, error) {
+		return tuneGitDoor(w.parts, authn, authz, gitTestClock(), srv, tune)
+	}
+}
+
+func (w *gitDoorWorld) server(t *testing.T, authn api.TransportAuthenticator, authz api.Authorizer,
+	tune func(*api.TransportConfig),
+) http.Handler {
+	t.Helper()
+	life, cancel := context.WithCancel(t.Context())
+	srv, err := role.NewServer(role.Config{Storage: w.storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(w.storage),
+		Context: life, Clock: gitTestClock(), Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		ctx, done := context.WithTimeout(t.Context(), 5*time.Second)
+		defer done()
+		if waitErr := srv.Wait(ctx); waitErr != nil && !errors.Is(waitErr, context.Canceled) {
+			t.Errorf("waiting for the role server: %v", waitErr)
+		}
+	})
+	door, err := w.wrapTune(t, authn, authz, tune)(srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gitRoutes(door, gitTestClock(), slog.New(slog.DiscardHandler))
+}
+
+func (w *gitDoorWorld) handler(t *testing.T) http.Handler {
+	return w.server(t, nil, api.DenyAll(), nil)
+}
+
+func transportRequest(t *testing.T, h http.Handler, method, target, body string, header map[string]string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, req)
+	return res.Code, res.Body.String()
+}
+
+func TestAnonymousPublicFetchEndsItsUnitBeforeTheFakeRunnerStreams(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	watch := testlib.Watch(t, w.url)
+	w.runner.set(false, func(ctx context.Context, p role.Process) error {
+		if watch.IdleInTransaction(ctx) {
+			return errors.New("a database transaction is still held while Git streams")
+		}
+		_, err := io.WriteString(p.Stdout, "0000")
+		return err
+	})
+	h := w.handler(t)
+	status, body := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
+	if status != http.StatusOK || !strings.Contains(body, "# service=git-upload-pack") {
+		t.Fatalf("the public advertisement answered %d %q", status, body)
+	}
+	status, body = transportRequest(t, h, http.MethodPost, host+"/git/acme/open.git/git-upload-pack", "0000",
+		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
+	if status != http.StatusOK || w.runner.runs.Load() != 2 {
+		t.Fatalf("the public fetch answered %d %q after %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+func TestAnOldPublicMarkOnDiskDoesNotGrantAPrivateRepository(t *testing.T) {
+	w := newGitDoorWorld(t)
+	made := w.create(t, "private", gitmodule.Private)
+	dir := filepath.Join(w.root, "visibility", w.scope.Organization().ID().String())
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, made.ID.String()), []byte("public\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/git/acme/private/info/refs?service=git-upload-pack", "", nil)
+	if status != http.StatusUnauthorized || !strings.Contains(body, "Authentication is required") || w.runner.runs.Load() != 0 {
+		t.Fatalf("the old public mark granted a read: %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+func TestACookieIsRefusedOnTheTransportEvenForAPublicRepository(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "",
+		map[string]string{"Cookie": "launchway_person=test-only-not-a-secret"})
+	if status != http.StatusForbidden || !strings.Contains(body, "Cookies are not accepted") || w.runner.runs.Load() != 0 {
+		t.Fatalf("a cookie-bearing request answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+type allowTransportPermissions struct{}
+
+func (allowTransportPermissions) Authorize(context.Context, api.AuthzRequest) error { return nil }
+
+func TestAnonymousReceiveIsRefusedBeforeGitRuns(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	// Even a permission hook that allows everything cannot turn the zero principal into a pusher.
+	h := w.server(t, nil, allowTransportPermissions{}, nil)
+	status, body := transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", "0000",
+		map[string]string{"Content-Type": "application/x-git-receive-pack-request"})
+	if status != http.StatusUnauthorized || !strings.Contains(body, "Authentication is required") || w.runner.runs.Load() != 0 {
+		t.Fatalf("anonymous receive answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+var gitDoorPrincipal = api.Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), Kind: entry.ActorPerson, Via: entry.ViaToken}
+
+type gitDoorAuthn struct{}
+
+func (gitDoorAuthn) AuthenticateTransport(_ context.Context, authorization string) (api.Principal, error) {
+	if authorization == "test-only-not-a-secret" {
+		return gitDoorPrincipal, nil
+	}
+	return api.Principal{}, api.ErrUnauthenticated
+}
+
+type pushPermission struct{}
+
+func (pushPermission) Authorize(_ context.Context, req api.AuthzRequest) error {
+	if req.Principal == gitDoorPrincipal && req.Permission == "git.push" {
+		return nil
+	}
+	return api.ErrDenied
+}
+
+type readPermission struct{}
+
+func (readPermission) Authorize(_ context.Context, req api.AuthzRequest) error {
+	if req.Principal == gitDoorPrincipal && req.Permission == "git.read" {
+		return nil
+	}
+	return api.ErrDenied
+}
+
+func TestAReaderWithoutPushPermissionIsToldTheyMayReadButNotWrite(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "private", gitmodule.Private)
+	h := w.server(t, gitDoorAuthn{}, readPermission{}, nil)
+	status, body := transportRequest(t, h, http.MethodPost, host+"/git/acme/private/git-receive-pack", pushBody("refs/heads/main"),
+		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
+	if status != http.StatusOK || !strings.Contains(body, "may read this repository but not push") || w.runner.runs.Load() != 0 {
+		t.Fatalf("a reader's push answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+func pushBody(ref string) string {
+	old := strings.Repeat("0", 40)
+	next := strings.Repeat("1", 40)
+	line := old + " " + next + " " + ref + "\x00report-status\n"
+	return fmt.Sprintf("%04x%s0000", len(line)+4, line)
+}
+
+func packet(text string) string { return fmt.Sprintf("%04x%s", len(text)+4, text) }
+
+func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) {
+	w := newGitDoorWorld(t)
+	made := w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+		return err
+	})
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
+	status, body := transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"),
+		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
+	if status != http.StatusOK {
+		t.Fatalf("receive answered %d %q", status, body)
+	}
+	entries := pushEntries(w.rec.Entries())
+	if len(entries) != 1 || entries[0].OrgID != w.scope.Organization().ID() || entries[0].Target.ID != made.ID || entries[0].Actor.Ref != gitDoorPrincipal.ID {
+		t.Fatalf("the push entries are %+v", entries)
+	}
+	facts := entryFacts(t, entries[0])
+	if facts["ref_1"] != "refs/heads/main" || facts["old"] != strings.Repeat("0", 40) || facts["new"] != strings.Repeat("1", 40) {
+		t.Fatalf("the recorded update is %+v", facts)
+	}
+}
+
+func TestAnAbnormalEndAfterAnAcknowledgmentStillRecordsTheRef(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n"))
+		return errors.Join(err, errors.New("the fake process ended before its terminal report"))
+	})
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
+	_, _ = transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"),
+		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
+	entries := pushEntries(w.rec.Entries())
+	if len(entries) != 1 || entryFacts(t, entries[0])["ref_1"] != "refs/heads/main" {
+		t.Fatalf("an abnormal end lost the acknowledged ref: %+v", entries)
+	}
+}
+
+func entryFacts(t *testing.T, row entry.Row) map[string]any {
+	t.Helper()
+	var facts map[string]any
+	if err := json.Unmarshal(row.Facts, &facts); err != nil {
+		t.Fatal(err)
+	}
+	return facts
+}
+
+func pushEntries(rows []entry.Row) []entry.Row {
+	var out []entry.Row
+	for _, row := range rows {
+		if row.Kind == gitmodule.KindPushRefUpdated {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func TestTheDecideUnitHasItsOwnDeadline(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	tune := func(cfg *api.TransportConfig) {
+		cfg.DecideTimeout = 20 * time.Millisecond
+		cfg.Decide = func(ctx context.Context, _ *work.Unit, _, _ string, _ func(context.Context, string) error) (uuid.UUID, bool, error) {
+			<-ctx.Done()
+			return uuid.Nil, false, ctx.Err()
+		}
+	}
+	h := w.server(t, nil, api.DenyAll(), tune)
+	status, body := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
+	if status != http.StatusServiceUnavailable || w.runner.runs.Load() != 0 {
+		t.Fatalf("a decide past its deadline answered %d %q and ran %d processes", status, body, w.runner.runs.Load())
+	}
+}
+
+func TestAnAuthenticatedPrivateAndMissingRepositoryAreBothNotFound(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "private", gitmodule.Private)
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
+	header := map[string]string{"Authorization": "test-only-not-a-secret"}
+	a, ba := transportRequest(t, h, http.MethodGet, host+"/git/acme/private/info/refs?service=git-upload-pack", "", header)
+	b, bb := transportRequest(t, h, http.MethodGet, host+"/git/acme/missing/info/refs?service=git-upload-pack", "", header)
+	if a != http.StatusNotFound || a != b || ba != bb {
+		t.Fatalf("private answered %d %q and missing %d %q", a, ba, b, bb)
+	}
+}
+
+func TestTheOuterWrapperChecksTheEscapedPathBeforeItsDecodedPrefix(t *testing.T) {
+	called := false
+	h := gitRoutes(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}), gitDoorClock{}, slog.New(slog.DiscardHandler))
+	for _, target := range []string{host + "/%2Fgit/acme/open/info/refs", host + "/%2e%2e/git/acme/open/info/refs", host + "/git/%252e%252e/open/info/refs"} {
+		status, _ := transportRequest(t, h, http.MethodGet, target, "", nil)
+		if status != http.StatusBadRequest {
+			t.Errorf("%s answered %d", target, status)
+		}
+	}
+	if called {
+		t.Fatal("an escaped path reached the inner handler")
+	}
+}
+
+func TestTheWrapperRefusesEscapedMountAndPathFormsBeforeRewriting(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	h := w.handler(t)
+	for _, target := range []string{
+		host + "/%2Fgit/acme/open/info/refs?service=git-upload-pack",
+		host + "/git/acme/%2e%2e/info/refs?service=git-upload-pack",
+		host + "/git/acme/%252e%252e/info/refs?service=git-upload-pack",
+	} {
+		status, body := transportRequest(t, h, http.MethodGet, target, "", nil)
+		if status != http.StatusBadRequest || w.runner.runs.Load() != 0 {
+			t.Errorf("%s answered %d %q", target, status, body)
+		}
+	}
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+var listenerAddress = regexp.MustCompile(`address=(?:"([^"]+)"|([^\s]+))`)
+
+func startTestListener(t *testing.T, w *gitDoorWorld, root string, runner role.Runner) string {
+	t.Helper()
+	var log lockedBuffer
+	stop, err := startGit(t.Context(), slog.New(slog.NewTextHandler(&log, nil)), gitDoorClock{},
+		gitArgs{listen: "127.0.0.1:0", root: root, binary: w.binary}, runner, w.wrap(t, nil, api.DenyAll()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := stop(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			t.Errorf("stopping the test listener: %v", err)
+		}
+		if t.Failed() {
+			t.Logf("listener log: %s", log.String())
+		}
+	})
+	match := listenerAddress.FindStringSubmatch(log.String())
+	if match == nil {
+		t.Fatalf("the listener log has no address: %q", log.String())
+	}
+	if match[1] != "" {
+		return match[1]
+	}
+	return match[2]
+}
+
+func socketResponse(t *testing.T, conn net.Conn, method, target string) *http.Response {
+	t.Helper()
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: transport.test\r\n\r\n", method, target); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, "http://transport.test"+target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.ReadResponse(bufio.NewReader(conn), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestAnAnonymousGitCloneOfAPublicRepositoryWorksThroughTheRealListener(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	w.runner.set(true, nil)
+	address := startTestListener(t, w, w.root, w.runner)
+	destination := filepath.Join(t.TempDir(), "copy")
+	_, err := proc.Run(t.Context(), proc.Command{Program: w.binary, Args: []string{"clone", "--quiet", "http://" + address + "/git/acme/open.git", destination},
+		Env: []string{"PATH=" + filepath.Dir(w.binary), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}, Timeout: 20 * time.Second})
+	if err != nil {
+		t.Fatalf("anonymous clone through the door: %v", err)
+	}
+	if info, err := os.Stat(destination); err != nil || !info.IsDir() {
+		t.Fatalf("the clone left no working directory: %v", err)
+	}
+}
+
+func TestARealListenerServesPublicFetchThroughTheDoorAndFakeRunner(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, err := io.WriteString(p.Stdout, "0000")
+		return err
+	})
+	address := startTestListener(t, w, w.root, w.runner)
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := conn.Close(); closeErr != nil {
+			t.Errorf("closing the test connection: %v", closeErr)
+		}
+	}()
+	res := socketResponse(t, conn, http.MethodGet, "/git/acme/open/info/refs?service=git-upload-pack")
+	defer func() {
+		if closeErr := res.Body.Close(); closeErr != nil {
+			t.Errorf("closing the response body: %v", closeErr)
+		}
+	}()
+	if res.StatusCode != http.StatusOK || w.runner.runs.Load() != 1 {
+		body, readErr := io.ReadAll(res.Body)
+		if readErr != nil {
+			t.Error(readErr)
+		}
+		t.Fatalf("the real listener answered %d %q after %d runs", res.StatusCode, body, w.runner.runs.Load())
+	}
+}
+
+func TestAnEarlyRefusalOverARealSocketDoesNotDrainASlowBody(t *testing.T) {
+	w := newGitDoorWorld(t)
+	address := startTestListener(t, w, privateRoot(t), versionRunner{})
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := conn.Close(); closeErr != nil {
+			t.Errorf("closing the test connection: %v", closeErr)
+		}
+	}()
+	if err = conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	_, err = fmt.Fprintf(conn, "POST /gitx/acme/open/git-receive-pack HTTP/1.1\r\nHost: transport.test\r\nContent-Length: 1024\r\n\r\npartial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://transport.test/gitx/acme/open/git-receive-pack", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(conn)
+	res, err := http.ReadResponse(reader, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = io.ReadAll(res.Body); err != nil {
+		t.Fatal(err)
+	}
+	if err = res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusNotFound || !res.Close {
+		t.Fatalf("the early refusal was %d, close %v", res.StatusCode, res.Close)
+	}
+	var one [1]byte
+	if n, err := reader.Read(one[:]); n != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("the server kept draining the slow body: read %d, %v", n, err)
+	}
+}

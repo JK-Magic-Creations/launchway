@@ -676,18 +676,30 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return reportCheck(ctx, out, a, w, state, p, ready)
 	}
 	warnLeftoverSettings(ctx, log, p.cell, w.leftoverBudgetOr())
-	stopGit, err := startGit(base, log, clk, a.more.git, w.gitRunner)
+	stopAuxiliary, err := startAuxiliary(ctx, base, log, clk, a, p, authz, ready, schema, watch, w)
 	if err != nil {
 		return err
-	}
-	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
-	if err != nil {
-		return errors.Join(err, stopGit(base))
 	}
 	err = serveUntilStopped(ctx, base, log, srv, p, a, w, stop, watch)
 	grace, cancel := context.WithTimeout(base, shutdownGrace)
 	defer cancel()
-	return errors.Join(err, stopProbe(grace), stopGit(grace))
+	return errors.Join(err, stopAuxiliary(grace))
+}
+
+// startAuxiliary starts the long-lived Git transport and the probe listener. The Git handler is wrapped in the module's transport
+// door here, where the Organization resolver, permission hook, recorder and unit checker are all available.
+func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, p *parts, authz api.Authorizer,
+	ready []api.ReadyCheck, schema *schemaWatch, watch *records.SearchWatch, w wiring,
+) (func(context.Context) error, error) {
+	stopGit, err := startGit(base, log, clk, a.more.git, w.gitRunner, gitDoorFactory(p, authz, clk, log))
+	if err != nil {
+		return nil, err
+	}
+	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
+	if err != nil {
+		return nil, errors.Join(err, stopGit(base))
+	}
+	return func(ctx context.Context) error { return errors.Join(stopProbe(ctx), stopGit(ctx)) }, nil
 }
 
 // reportCheck answers -check: it reports what the server would need to start, the listen addresses included, and opens nothing.

@@ -29,7 +29,7 @@ var surfaceFixture = overlay(tenancyFixture, map[string]string{
 		"func RefScope(r Ref) tenancy.Scope { return r.scope }\n\n" +
 		"func OrganizationSetting(ctx context.Context, u *Unit, name string) (string, bool, error) { return \"\", false, nil }\n",
 	"kernel/module/m.go": "package module\n\nimport (\n\t\"context\"\n\n\t\"example.test/fx/kernel/work\"\n)\n\n" +
-		"type Kit struct{}\n\ntype Settings struct{}\n\nfunc (*Kit) Settings() *Settings { return nil }\n\n" +
+		"type Kit struct{}\n\ntype Settings struct{}\n\nfunc (*Kit) Settings() *Settings { return nil }\n\nfunc (*Kit) Transport() {}\n\n" +
 		"func (*Settings) Int(ctx context.Context, u *work.Unit, name string) (int64, error) { return 0, nil }\n\n" +
 		"type Set struct{}\n\nfunc (*Set) Settings(module string) *Settings { return nil }\n\n" +
 		"func (*Set) Configure(values map[string]string) error { return nil }\n",
@@ -117,6 +117,8 @@ var surfaceFixtures = []dataFixture{
 		settingsUse("func f(s *module.Set) { _ = s.Configure(nil) }"), "module-surface", surfaceFixture),
 	tf("a module reads its settings through its kit and its unit", "modules/m/a.go",
 		settingsUse("func f(ctx context.Context, k *module.Kit, u *work.Unit) { _, _ = k.Settings().Int(ctx, u, \"max\") }"), "", surfaceFixture),
+	tf("a module declares a raw transport through its kit", "modules/m/a.go",
+		settingsUse("func f(k *module.Kit) { k.Transport() }"), "", surfaceFixture),
 	tf("the example module opens the recorder's door", "internal/testlib/examplemodule/a.go", moduleUses("func f() { _ = entry.Memory() }"), "module-surface", surfaceFixture),
 	tf("the example module's notes read the Scope of a job's reference", "internal/testlib/wall/example/a.go", moduleUses("func f(r work.Ref) { _ = r.Scope() }"), "scope-type", surfaceFixture),
 	tf("a module registers a function to run after its commit", "modules/m/a.go", moduleUses("func f(u *work.Unit) { _ = work.AfterCommit(u, func() {}) }"), "module-surface", surfaceFixture),

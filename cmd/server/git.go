@@ -42,9 +42,10 @@ func (g gitArgs) validate() error {
 }
 
 // startGit serves the Git transport on the listener named by g, until the stop it returns is called. Off, it does nothing and
-// returns a stop that does nothing. The transport is the role's: it is given the one Authorizer and the one Gate this branch has,
-// and no Notifier, so a push that is accepted is not yet recorded (see the transport's known limits).
-func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs, runner role.Runner) (func(context.Context) error, error) {
+// returns a stop that does nothing. wrap puts the role behind the kernel's transport door before the listener serves anything.
+func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs, runner role.Runner,
+	wrap func(*role.Server) (http.Handler, error),
+) (func(context.Context) error, error) {
 	if g.listen == "" {
 		return func(context.Context) error { return nil }, nil
 	}
@@ -55,13 +56,18 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", err)
 	}
-	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: role.PublicOnly(storage), Gate: role.NewNameGate(storage),
+	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(storage),
 		Context: life, Clock: clk, Logger: log})
 	if err != nil {
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", err)
 	}
-	hs := &http.Server{Handler: gitRoutes(srv), ReadHeaderTimeout: gitHeaderTimeout}
+	handler, err := wrap(srv)
+	if err != nil {
+		endLife()
+		return nil, fmt.Errorf("the Git transport door: %w", err)
+	}
+	hs := &http.Server{Handler: gitRoutes(handler, clk, log), ReadHeaderTimeout: gitHeaderTimeout}
 	srv.ConfigureHTTP(hs)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(life, "tcp", g.listen)
@@ -90,25 +96,33 @@ const gitHeaderTimeout = 20 * time.Second
 // gitPrefix is the path the transport is mounted at; the role's own addresses follow it.
 const gitPrefix = "/git"
 
-// gitRoutes mounts the role's server at gitPrefix. A request for anything else is refused here, and no path is redirected: an
-// address that is not the one the server writes is answered as it is, never sent somewhere else. Basic credentials are refused when
-// the request did not come over TLS, because the transport's server does not terminate TLS itself.
-func gitRoutes(srv *role.Server) http.Handler {
+// gitRoutes mounts the door-wrapped transport at gitPrefix. A request for anything else is refused here, and no path is redirected:
+// an address that is not the one the server writes is answered as it is, never sent somewhere else. Basic credentials are refused
+// when the request did not come over TLS, because the transport's server does not terminate TLS itself.
+func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		refuse := func(status int, message string) {
+			w.Header().Set("Connection", "close")
+			if err := http.NewResponseController(w).SetReadDeadline(clk.Now()); err != nil {
+				log.Debug("could not end the Git wrapper's final body-drain read", "error", err)
+			}
+			http.Error(w, message, status)
+		}
+		// Validate the escaped path before the decoded prefix is read or anything is rewritten. In particular, an escaped slash
+		// cannot turn another mount into this one, and double encoding is never cleaned into an address the role would serve.
+		if raw := r.URL.EscapedPath(); strings.ContainsAny(raw, "%\\") || strings.Contains(r.URL.Path, "\\") {
+			refuse(http.StatusBadRequest, "The Git transport address is not canonical; no character needs escaping.")
+			return
+		}
 		if r.URL.Path != gitPrefix && !strings.HasPrefix(r.URL.Path, gitPrefix+"/") {
-			http.Error(w, "Not found.", http.StatusNotFound)
+			refuse(http.StatusNotFound, "Not found.")
 			return
 		}
 		if r.TLS == nil && hasBasic(r.Header.Get("Authorization")) {
-			http.Error(w, "Basic credentials are refused over plain HTTP. Send the request over HTTPS.", http.StatusBadRequest)
+			refuse(http.StatusBadRequest, "Basic credentials are refused over plain HTTP. Send the request over HTTPS.")
 			return
 		}
-		inner := r.Clone(r.Context())
-		inner.URL.Path = strings.TrimPrefix(r.URL.Path, gitPrefix)
-		if inner.URL.RawPath != "" {
-			inner.URL.RawPath = strings.TrimPrefix(inner.URL.RawPath, gitPrefix)
-		}
-		srv.ServeHTTP(w, inner)
+		transport.ServeHTTP(w, r)
 	})
 }
 

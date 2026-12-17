@@ -156,6 +156,7 @@ type call struct {
 	outcome Outcome
 	caller  string
 	verdict Verdict
+	notify  Notifier
 	// push is what is known of a push's refs, from Git's report.
 	push PushState
 	// client is the address the request came from, as the server believes it (see TrustedProxies).
@@ -540,7 +541,7 @@ func (s *Server) authorize(w *respWriter, r *http.Request, c *call) bool {
 		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "Access to this repository could not be checked just now. Try again in a minute.")
 		return false
 	}
-	c.caller, c.verdict = decision.Caller, decision.Verdict
+	c.caller, c.verdict, c.notify = decision.Caller, decision.Verdict, decision.Notify
 	switch decision.Verdict {
 	case Allow:
 		return true
