@@ -188,6 +188,43 @@ func TestASubmoduleOverTheFileTransportIsRefused(t *testing.T) {
 	}
 }
 
+// TestALocalOriginIsRefusedUnlessAllowed: a local repository, as a plain path or a file:// address, is refused before git runs unless the
+// client is configured with AllowLocal. Production never sets it.
+func TestALocalOriginIsRefusedUnlessAllowed(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	for _, addr := range []string{fileURL(origin), origin} {
+		r := &recorder{next: execRunner{}}
+		c, err := New(Config{Runner: r, Program: "git", Scratch: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Clone(context.Background(), Source{URL: addr, Ref: "main"}, filepath.Join(t.TempDir(), "ws"), Checkout{}); !errors.Is(err, ErrLocal) {
+			t.Fatalf("a local origin %s is refused: %v", addr, err)
+		}
+		if _, err := c.FetchFile(context.Background(), Source{URL: addr, Ref: "main"}, "a.txt", &bytes.Buffer{}); !errors.Is(err, ErrLocal) {
+			t.Fatalf("FetchFile refuses a local origin %s: %v", addr, err)
+		}
+		if n := len(r.calls()); n != 0 {
+			t.Fatalf("no git command ran for a local origin %s: %d did", addr, n)
+		}
+	}
+}
+
+// TestALocalOriginIsCheckedOutWhenAllowed: with AllowLocal, both forms of a local address are cloned.
+func TestALocalOriginIsCheckedOutWhenAllowed(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	c := newClient(t, execRunner{}, nil)
+	for _, addr := range []string{fileURL(origin), origin} {
+		dir := filepath.Join(t.TempDir(), "ws")
+		if _, err := c.Clone(context.Background(), Source{URL: addr, Ref: "main"}, dir, Checkout{}); err != nil {
+			t.Fatalf("a local origin %s is cloned when allowed: %v", addr, err)
+		}
+		if got := mustRead(t, filepath.Join(dir, "a.txt")); got != "one\n" {
+			t.Fatalf("the file of %s is checked out: %q", addr, got)
+		}
+	}
+}
+
 func TestRefsAreResolved(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	gitIn(t, origin, "tag", "v1")

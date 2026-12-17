@@ -21,6 +21,9 @@ var (
 	ErrURL = errors.New("git: the clone address is not usable: it may not carry a user name or token")
 	// ErrCredentialScheme is returned for a credential given to an address that is not https: the value is never sent in the clear.
 	ErrCredentialScheme = errors.New("git: a credential is sent only to an https address")
+	// ErrLocal is returned for an origin that is a local repository, as a plain path or a file:// address, when the Station does not allow
+	// local repositories.
+	ErrLocal = errors.New("git: the origin is a local repository, and this Station does not allow local repositories")
 	// ErrNoRef is returned when the ref is not a branch, tag or commit of the repository.
 	ErrNoRef = errors.New("git: the ref is not a branch, tag or commit of the repository")
 	// ErrNoCommit is returned when the origin does not hold the commit the ref names.
@@ -68,6 +71,9 @@ type Config struct {
 	// Resolvers returns the value of a credential reference, by scheme: "file" and "inline" now, "vault" in a later build. A
 	// reference whose scheme has no resolver is refused.
 	Resolvers map[string]Resolver
+	// AllowLocal lets an origin be a local repository, as a plain path or a file:// address. Off, such an origin is refused before git
+	// runs. Production leaves it off.
+	AllowLocal bool
 }
 
 // Client materializes repositories and reads files from them. It is safe for concurrent use.

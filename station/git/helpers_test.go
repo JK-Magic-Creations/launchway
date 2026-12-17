@@ -112,10 +112,11 @@ func newOrigin(t *testing.T, files map[string]string) string {
 	return bare
 }
 
-// newClient returns a client whose runner is run and whose scratch directory is the test's own.
+// newClient returns a client whose runner is run and whose scratch directory is the test's own. Tests read local origins, so it is
+// allowed them; the refusal is tested with a client made without AllowLocal.
 func newClient(t *testing.T, r Runner, resolvers map[string]Resolver) *Client {
 	t.Helper()
-	c, err := New(Config{Runner: r, Program: "git", Scratch: t.TempDir(), Resolvers: resolvers})
+	c, err := New(Config{Runner: r, Program: "git", Scratch: t.TempDir(), Resolvers: resolvers, AllowLocal: true})
 	if err != nil {
 		t.Fatal(err)
 	}

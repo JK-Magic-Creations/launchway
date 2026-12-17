@@ -21,6 +21,8 @@ type session struct {
 	argv   []string
 	env    []string
 	masker *masker
+	// auth says the source carries a credential.
+	auth bool
 }
 
 // target is the commit a ref names, and the branch or tag a shallow clone must fetch to reach it ("" for the remote's HEAD).
@@ -36,7 +38,10 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	if err != nil || u.User != nil || hasSecretQuery(u) {
 		return nil, ErrURL
 	}
-	s := &session{c: c, url: src.URL, argv: c.argv()}
+	s := &session{c: c, url: src.URL, argv: c.argv(), auth: src.Auth.Credential != ""}
+	if err := s.checkAddress(u, c.cfg.AllowLocal); err != nil {
+		return nil, err
+	}
 	// Anonymously, the protocols are the -c settings of argv. With a credential, only https is allowed in the environment. The
 	// environment list also overrides protocol.file.allow, so it is not used for the anonymous case: a submodule over the file
 	// transport would be allowed by it.
@@ -44,9 +49,6 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	var cfg []string
 	var secrets []string
 	if src.Auth.Credential != "" {
-		if u.Scheme != "https" {
-			return nil, ErrCredentialScheme
-		}
 		if u.Host == "" {
 			return nil, ErrURL
 		}
@@ -74,6 +76,23 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	s.masker = newMasker(secrets...)
 	s.env = c.env(allow, cfg)
 	return s, nil
+}
+
+// checkAddress applies the scheme rules to a clone address: a credential goes only to https, and a local repository is refused unless
+// local is set.
+func (s *session) checkAddress(u *url.URL, local bool) error {
+	if s.auth && u.Scheme != "https" {
+		return ErrCredentialScheme
+	}
+	if isLocal(u) && !local {
+		return ErrLocal
+	}
+	return nil
+}
+
+// isLocal reports whether a clone address names a local repository: a plain path, or a file:// address.
+func isLocal(u *url.URL) bool {
+	return u.Scheme == "" || u.Scheme == "file"
 }
 
 // resolve returns the value of a credential reference, "scheme:name". The value must be one line of text.
@@ -107,8 +126,8 @@ func (c *Client) argv() []string {
 		"-c", "credential.helper=",
 		"-c", "core.protectNTFS=true",
 		"-c", "core.protectHFS=true",
-		// Only https and http are allowed by default; a local path is allowed only when the user runs git (the file transport of a
-		// submodule is refused), and the other transports are refused.
+		// Only https and http are allowed by default. A local path is allowed for the origin when the client allows local repositories,
+		// and the file transport of a submodule is refused: git allows the file transport only for a command the user runs.
 		"-c", "protocol.allow=never",
 		"-c", "protocol.https.allow=always",
 		"-c", "protocol.http.allow=always",
