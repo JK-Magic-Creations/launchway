@@ -10,9 +10,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
@@ -30,18 +33,40 @@ type server struct {
 	ts *httptest.Server
 }
 
-type anyone struct{}
+// maintainer is the caller that holds the permissions of the maintainer role: all of them but pipelines.purge, which the contract gives
+// to the owner alone. The bearer token "maintainer" makes that caller; any other token is the owner.
+var maintainer = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")
 
-func (anyone) Authenticate(_ context.Context, r *http.Request) (api.Principal, error) {
-	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-		return api.Principal{ID: person, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
+type callers struct{}
+
+func (callers) Authenticate(_ context.Context, r *http.Request) (api.Principal, error) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return api.Principal{}, api.ErrUnauthenticated
 	}
-	return api.Principal{}, api.ErrUnauthenticated
+	id := person
+	if token == "maintainer" {
+		id = maintainer
+	}
+	return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
 }
 
-type everything struct{}
+// roles holds the permissions each caller has in the Organization, as the contract's roles give them.
+type roles struct {
+	byCaller map[uuid.UUID][]string
+}
 
-func (everything) Authorize(context.Context, api.AuthzRequest) error { return nil }
+func (h roles) Authorize(_ context.Context, req api.AuthzRequest) error {
+	if slices.Contains(h.byCaller[req.Principal.ID], req.Permission) {
+		return nil
+	}
+	return api.ErrDenied
+}
+
+var contractRoles = roles{byCaller: map[uuid.UUID][]string{
+	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge"},
+	maintainer: {"pipelines.read", "pipelines.create", "pipelines.admin"},
+}}
 
 func newServer(t *testing.T) *server {
 	t.Helper()
@@ -58,8 +83,8 @@ func newServer(t *testing.T) *server {
 		t.Fatal(err)
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
-		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: anyone{},
-		Authorizer: everything{}, Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{},
+		Authorizer: contractRoles, Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Recorder: rec, Crypt: keys, Ready: started.Ready(),
 	})
@@ -77,8 +102,14 @@ type answer struct {
 	body   map[string]any
 }
 
-// call sends a request to the Organization's pipeline routes and reads the answer.
+// call sends a request as the owner to the Organization's pipeline routes and reads the answer.
 func (s *server) call(t *testing.T, method, path, body string, header ...string) answer {
+	t.Helper()
+	return s.callAs(t, "owner", method, path, body, header...)
+}
+
+// callAs sends a request as the caller whose bearer token is given (see callers).
+func (s *server) callAs(t *testing.T, token, method, path, body string, header ...string) answer {
 	t.Helper()
 	var rd io.Reader
 	if body != "" {
@@ -88,7 +119,7 @@ func (s *server) call(t *testing.T, method, path, body string, header ...string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer x")
+	req.Header.Set("Authorization", "Bearer "+token)
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -282,5 +313,58 @@ func TestThePurgeRoutesAnswer(t *testing.T) {
 	}
 	if page := s.call(t, "GET", "/trash", ""); len(items(page.body)) != 0 {
 		t.Errorf("the trash after the purge: %v", page.body)
+	}
+}
+
+// An address that holds a credential is refused on a creation and on a change, in each form it can take: a query, a fragment, a
+// user name or a password in the address, and a user other than git in the form user@host:path. A refusal leaves the pipeline as it was.
+func TestAnAddressThatHoldsACredentialIsRefusedOnCreateAndChange(t *testing.T) {
+	s := newServer(t)
+	created := s.call(t, "POST", "", payments)
+	for _, addr := range []string{
+		"https://git.example.com/acme/payments.git?private_token=test-only-not-a-secret",
+		"https://git.example.com/acme/payments.git#test-only-not-a-secret",
+		"https://token@git.example.com/acme/payments.git",
+		"http://git.example.com/acme/payments.git?private_token=test-only-not-a-secret",
+		"ssh://git@git.example.com/acme/payments.git?private_token=test-only-not-a-secret",
+		"ssh://git@git.example.com/acme/payments.git#test-only-not-a-secret",
+		"ssh://git:test-only-not-a-secret@git.example.com/acme/payments.git",
+		"git@git.example.com:acme/payments.git?private_token=test-only-not-a-secret",
+		"git@git.example.com:acme/payments.git#test-only-not-a-secret",
+		"bob@git.example.com:acme/payments.git",
+	} {
+		body := fmt.Sprintf(`{"name":"payments-two","repository_url":%q}`, addr)
+		if got := s.call(t, "POST", "", body); got.status != 422 {
+			t.Errorf("a creation with %s: %d %v", addr, got.status, got.body)
+		}
+		change := fmt.Sprintf(`{"repository_url":%q}`, addr)
+		if got := s.call(t, "PATCH", "/payments", change, "If-Match", created.etag); got.status != 422 {
+			t.Errorf("a change to %s: %d %v", addr, got.status, got.body)
+		}
+	}
+	read := s.call(t, "GET", "/payments", "")
+	if read.status != 200 || read.etag != created.etag || field(read.body, "repository_url") != "https://git.example.com/acme/payments.git" {
+		t.Errorf("the pipeline after the refusals: %d etag %q %v", read.status, read.etag, read.body)
+	}
+}
+
+// Only the owner purges a pipeline of the trash: the maintainer is refused and the pipeline stays in the trash, and the owner's purge
+// then removes it.
+func TestOnlyTheOwnerPurgesATrashedPipeline(t *testing.T) {
+	s := newServer(t)
+	created := s.call(t, "POST", "", payments)
+	trashed := s.call(t, "DELETE", "/payments", "", "If-Match", created.etag)
+	id, etag := field(trashed.body, "id"), field(trashed.body, "etag")
+	if got := s.callAs(t, "maintainer", "POST", "/trash/"+id+"/purge", `{"confirm":"payments"}`, "If-Match", etag); got.status != 404 {
+		t.Errorf("a purge by the maintainer: %d %v", got.status, got.body)
+	}
+	if page := s.call(t, "GET", "/trash", ""); len(items(page.body)) != 1 {
+		t.Errorf("the trash after the maintainer's refusal: %v", page.body)
+	}
+	if got := s.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"payments"}`, "If-Match", etag); got.status != 204 {
+		t.Errorf("a purge by the owner: %d %v", got.status, got.body)
+	}
+	if page := s.call(t, "GET", "/trash", ""); len(items(page.body)) != 0 {
+		t.Errorf("the trash after the owner's purge: %v", page.body)
 	}
 }

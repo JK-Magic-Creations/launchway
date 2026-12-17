@@ -91,8 +91,9 @@ func validName(s string) error {
 	return nil
 }
 
-// validURL accepts an https address or an ssh address, in the form it is written in, and refuses one that holds a credential:
-// a password, or any user name in an https address, which is where a token is often written. The value is stored as given.
+// validURL accepts an https address or an ssh address, in the form it is written in, and refuses one that holds a credential: a
+// password, any user name in an https address, which is where a token is often written, and a query or a fragment, which may hold
+// a token too. The form user@host:path takes the conventional user git and no other. The value is stored as given.
 func validURL(s string) error {
 	switch {
 	case s == "":
@@ -101,9 +102,19 @@ func validURL(s string) error {
 		return refuse(ErrInvalid, fmt.Sprintf("the repository address is at most %d characters", urlBound))
 	case strings.IndexFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
 		return refuse(ErrInvalid, "the repository address has a space or a control character")
+	case strings.ContainsAny(s, "?#"):
+		return refuse(ErrInvalid, "the repository address holds a query or a fragment; give the credential as a reference instead")
 	case scpPattern.MatchString(s) && !strings.Contains(s, "://"):
+		if !strings.HasPrefix(s, "git@") {
+			return refuse(ErrInvalid, "the repository address in the form user@host:path takes the user git and no other")
+		}
 		return nil
 	}
+	return validParsedURL(s)
+}
+
+// validParsedURL checks an address in the URL form: an https address with no user name, or an ssh address with no password.
+func validParsedURL(s string) error {
 	u, err := url.Parse(s)
 	if err != nil {
 		return refuse(ErrInvalid, "the repository address is not a valid address")
@@ -117,15 +128,21 @@ func validURL(s string) error {
 			return refuse(ErrInvalid, "the repository address holds a user name; give the credential as a reference instead")
 		}
 	case "ssh":
-		if u.User != nil {
-			if _, hasPassword := u.User.Password(); hasPassword {
-				return refuse(ErrInvalid, "the repository address holds a password; give the credential as a reference instead")
-			}
+		if _, hasPassword := passwordOf(u); hasPassword {
+			return refuse(ErrInvalid, "the repository address holds a password; give the credential as a reference instead")
 		}
 	default:
 		return refuse(ErrInvalid, "the repository address is an https or an ssh address")
 	}
 	return nil
+}
+
+// passwordOf is the password of an address's user, and whether it has one.
+func passwordOf(u *url.URL) (string, bool) {
+	if u.User == nil {
+		return "", false
+	}
+	return u.User.Password()
 }
 
 // validCredential accepts no reference, or a store and a key with an optional field. It checks the shape of the reference only:
@@ -153,22 +170,37 @@ func validBranch(s string) error {
 		return refuse(ErrInvalid, "the default branch cannot be empty")
 	case len(s) > branchBound:
 		return refuse(ErrInvalid, fmt.Sprintf("the default branch is at most %d characters", branchBound))
-	case !branchPattern.MatchString(s), strings.Contains(s, ".."), strings.Contains(s, "//"),
-		strings.HasSuffix(s, "/"), strings.HasSuffix(s, ".lock"):
-		return refuse(ErrInvalid, "the default branch is a branch name without refs/heads/")
+	case !branchPattern.MatchString(s), !validRefName(s):
+		return refuse(ErrInvalid, "the default branch is a branch name without refs/heads/, as git accepts it")
 	}
 	return nil
 }
 
-// validPath accepts a relative path of files and folders, in plain characters, that names no folder above the repository.
+// validRefName is git's check-ref-format for a name made of the characters the branch pattern allows: no ".." and no "@{", no
+// trailing slash or dot, and each part between slashes is not empty, does not start with a dot or a dash, and does not end in .lock.
+func validRefName(s string) bool {
+	if s == "@" || strings.Contains(s, "..") || strings.Contains(s, "@{") || strings.HasSuffix(s, ".") {
+		return false
+	}
+	for _, part := range strings.Split(s, "/") {
+		if part == "" || part[0] == '.' || part[0] == '-' || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
+}
+
+// validPath accepts a relative path to a file, in plain characters, that names no folder above the repository. A path that is a
+// folder, such as "." or one ending in a slash, is refused.
 func validPath(s string) error {
 	switch {
 	case s == "":
 		return refuse(ErrInvalid, "the definition path cannot be empty")
 	case len(s) > pathBound:
 		return refuse(ErrInvalid, fmt.Sprintf("the definition path is at most %d characters", pathBound))
-	case !pathPattern.MatchString(s), strings.HasPrefix(s, "/"), path.Clean(s) != s, slices.Contains(strings.Split(s, "/"), ".."):
-		return refuse(ErrInvalid, "the definition path is a relative path inside the repository, in letters, digits, dot, dash, underscore and slash")
+	case s == ".", !pathPattern.MatchString(s), strings.HasPrefix(s, "/"), strings.HasSuffix(s, "/"), path.Clean(s) != s,
+		slices.Contains(strings.Split(s, "/"), ".."):
+		return refuse(ErrInvalid, "the definition path is a relative path to a file inside the repository, in letters, digits, dot, dash, underscore and slash")
 	}
 	return nil
 }

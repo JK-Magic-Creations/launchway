@@ -25,13 +25,19 @@ func TestTheValuesOfAPipelineAreChecked(t *testing.T) {
 		{"repository address", validURL,
 			[]string{"https://git.example.com/acme/payments.git", "ssh://git@git.example.com/acme/payments.git", "git@git.example.com:acme/payments.git"},
 			[]string{"", "http://git.example.com/a", "file:///tmp/a", "https://token@git.example.com/a", "https://user:pw@git.example.com/a",
-				"ssh://git:pw@git.example.com/a", "https://", "https://git.example.com/a b", "https://git.example.com/a\n"}},
+				"ssh://git:pw@git.example.com/a", "https://", "https://git.example.com/a b", "https://git.example.com/a\n",
+				"https://git.example.com/a?private_token=x", "https://git.example.com/a#token", "http://git.example.com/a?x=1",
+				"ssh://git@git.example.com/a.git?private_token=x", "ssh://git@git.example.com/a.git#token",
+				"git@git.example.com:acme/payments.git?private_token=x", "git@git.example.com:acme/payments.git#token",
+				"bob@git.example.com:acme/payments.git", "git:pw@git.example.com:acme/payments.git"}},
 		{"branch", validBranch,
-			[]string{"main", "release/1.2", "feature-x"},
-			[]string{"", "a..b", "a//b", "release/", "x.lock", "-x", "has space"}},
+			[]string{"main", "release/1.2", "feature-x", "feature/x.y"},
+			[]string{"", "a..b", "a//b", "release/", "x.lock", "-x", "has space", "a/.b", "a/-b", "a/b.lock", "a.", "a/.",
+				"a@{b", "@", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b"}},
 		{"definition path", validPath,
 			[]string{".launchway/pipeline.yaml", ".launchway/pipelines/build.yaml"},
-			[]string{"", "/etc/pipeline.yaml", "../pipeline.yaml", ".launchway/../x.yaml", "a//b", "./pipeline.yaml", "has space.yaml"}},
+			[]string{"", "/etc/pipeline.yaml", "../pipeline.yaml", ".launchway/../x.yaml", "a//b", "./pipeline.yaml", "has space.yaml",
+				".", "./", "a/", ".launchway/", "a/."}},
 	}
 	for _, c := range cases {
 		for _, v := range c.good {
