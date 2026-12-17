@@ -467,7 +467,8 @@ func (s *session) cloneCommit(ctx context.Context, dir, sha string, co Checkout)
 
 // fetchCommit fetches the commit at depth one from the origin. A partial checkout also filters blobs, and an origin that refuses the
 // filter is asked without it. When the origin refuses the commit alone, the whole history is fetched instead, and fellBack reports it.
-// A commit the origin does not hold is not an error here: commitExists names it.
+// Any other failure, of the address, the authentication or the network, is returned as it is. A commit the origin does not hold is not
+// an error here: commitExists names it.
 func (s *session) fetchCommit(ctx context.Context, dir, sha string, filter bool) (bool, error) {
 	var first error
 	if filter {
@@ -480,6 +481,9 @@ func (s *session) fetchCommit(ctx context.Context, dir, sha string, filter bool)
 	}
 	if first == nil {
 		return false, nil
+	}
+	if !refusedCommit(first) {
+		return false, first
 	}
 	if _, err := s.git(ctx, dir, networkTimeout, "fetch", "--quiet", "--tags", "origin"); err != nil {
 		return false, err
@@ -499,6 +503,13 @@ func (s *session) commitExists(ctx context.Context, dir, sha string) error {
 		return fmt.Errorf("%w: %s", ErrNoCommit, sha)
 	}
 	return nil
+}
+
+// refusedCommit reports whether an origin refused a commit the fetch asked for. Git says "unadvertised object" under protocol version 0,
+// and "not our ref" under version 2, which refuses a commit the origin does not hold. Git's own refusal settings, uploadpack.allowAnySHA1InWant
+// and the others, are not named in these messages, so the messages are what is matched.
+func refusedCommit(err error) bool {
+	return refused(err, "unadvertised object") || refused(err, "not our ref")
 }
 
 // refused reports whether err is a command's failure whose standard error names word.

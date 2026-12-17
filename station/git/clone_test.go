@@ -432,6 +432,68 @@ func TestAShallowCheckoutFallsBackWhenTheOriginRefusesTheCommit(t *testing.T) {
 	}
 }
 
+// TestAnAbsentCommitIsRefusedUnderProtocolTwoAndTheHistoryIsTried: under protocol version 2 the origin serves any commit it holds, so
+// its "not our ref" refusal means the commit is absent. The refusal is still recognized: the whole history is tried, and the commit
+// is then named as missing.
+func TestAnAbsentCommitIsRefusedUnderProtocolTwoAndTheHistoryIsTried(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	r := &recorder{next: execRunner{}}
+	c := newClient(t, r, nil)
+	_, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: strings.Repeat("1", 40)}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+	if !errors.Is(err, ErrNoCommit) {
+		t.Fatalf("an absent commit is named: %v", err)
+	}
+	for _, cmd := range r.calls() {
+		if subcommand(cmd) == "fetch" && hasArg(cmd, "--tags") {
+			return
+		}
+	}
+	t.Fatal("the refusal led to a fetch of the whole history")
+}
+
+// failFetches fails every fetch with the message, as git's standard error, and runs every other command for real.
+type failFetches struct {
+	msg  string
+	next Runner
+}
+
+func (f failFetches) Run(ctx context.Context, c Command) error {
+	if subcommand(c) == "fetch" {
+		if _, err := c.Stderr.Write([]byte(f.msg)); err != nil {
+			return err
+		}
+		return errors.New("exit status 128")
+	}
+	return f.next.Run(ctx, c)
+}
+
+// TestAFailedFetchIsNotAFallback: an origin that cannot be reached, or refuses the caller, fails the checkout with its own error. The
+// whole history is not fetched in its place, since that would ask the same origin again for more.
+func TestAFailedFetchIsNotAFallback(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	first := strings.TrimSpace(gitIn(t, origin, "rev-parse", "main"))
+	cases := []struct{ name, msg, said string }{
+		{"authentication", "fatal: Authentication failed for 'https://git.example.invalid/acme/app.git/'\n", "Authentication failed"},
+		{"network", "fatal: unable to access 'https://git.example.invalid/acme/app.git/': Could not resolve host: git.example.invalid\n", "Could not resolve host"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &recorder{next: failFetches{msg: tc.msg, next: execRunner{}}}
+			c := newClient(t, r, nil)
+			_, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: first}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+			var ce *CommandError
+			if !errors.As(err, &ce) || !strings.Contains(ce.Output, tc.said) {
+				t.Fatalf("the failure is the fetch's own error: %v", err)
+			}
+			for _, cmd := range r.calls() {
+				if subcommand(cmd) == "fetch" && hasArg(cmd, "--tags") {
+					t.Fatal("the whole history is not fetched after a failure that is not a refusal")
+				}
+			}
+		})
+	}
+}
+
 func TestACommitTheOriginLacksIsNamed(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	missing := strings.Repeat("1", 40)
