@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -454,4 +455,25 @@ func (p ctxPods) Create(ctx context.Context, pod *corev1.Pod, opts metav1.Create
 		return nil, err
 	}
 	return p.PodInterface.Create(ctx, pod, opts)
+}
+
+// recordOOMKill makes the step's container of every pod read back as killed for memory, once oom is set: the state the kubelet records for
+// a container the kernel killed.
+func recordOOMKill(client *fake.Clientset, oom *atomic.Bool) {
+	client.PrependReactor("get", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if !oom.Load() {
+			return false, nil, nil
+		}
+		obj, err := client.Tracker().Get(corev1.SchemeGroupVersion.WithResource("pods"), a.GetNamespace(), a.(k8stesting.GetAction).GetName())
+		if err != nil {
+			return false, nil, nil
+		}
+		pod := obj.(*corev1.Pod).DeepCopy()
+		for i := range pod.Status.ContainerStatuses {
+			if pod.Status.ContainerStatuses[i].Name == stepContainer {
+				pod.Status.ContainerStatuses[i].State = corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}
+			}
+		}
+		return true, pod, nil
+	})
 }

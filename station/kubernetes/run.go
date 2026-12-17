@@ -69,23 +69,31 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return e.stoppedBeforeStart(ctx, rctx, st, out, cerr)
 	}
 	code, stopped, err := e.execute(ctx, rctx, name, stdout, stderr)
-	if err != nil {
-		return out, err
-	}
 	// What the step was told decides its outcome: a Cancel, or the step's end. A step that was stopped is never a success, whatever its
 	// exit status says.
 	canceled := e.cancelled(st) != ""
-	out.Exit, out.Canceled, out.TimedOut = code, canceled, stopped && !canceled
-	if err := e.handBack(ctx, name, s, stderr, code, out.TimedOut, stopped); err != nil {
+	timedOut := stopped && !canceled
+	// The container's recorded state is read on both paths: a stream that broke after the kernel killed the step is still a kill for memory.
+	oom, note := e.killedForMemory(ctx, name)
+	oom = oom && !timedOut && !canceled
+	if err != nil {
+		if !oom {
+			return out, err
+		}
+		code, err = oomStatus, nil
+	}
+	out.Exit, out.Canceled, out.TimedOut, out.OOM = code, canceled, timedOut, oom
+	if err := e.handBack(ctx, name, s, stderr, code, timedOut, stopped); err != nil {
 		return out, err
 	}
-	out.OOM = code == oomStatus && !out.TimedOut && !canceled
+	if oom {
+		e.say(stderr, note)
+	}
 	return out, nil
 }
 
-// handBack copies the workspace the step left back to the Station, and writes what the step's exit says about its files: a note when they
-// cannot be copied for a step that failed or was stopped, and the error otherwise. A kill for memory is explained from the pod, which is still
-// there, before it is removed.
+// handBack copies the workspace the step left back to the Station, and writes a note when the files cannot be copied for a step that failed
+// or was stopped. The error of a copy back is the step's own error when the step succeeded.
 func (e *Executor) handBack(ctx context.Context, name string, s agent.Step, stderr io.Writer, code int, timedOut, stopped bool) error {
 	backWithin := copyBack
 	if stopped {
@@ -99,16 +107,7 @@ func (e *Executor) handBack(ctx context.Context, name string, s agent.Step, stde
 		}
 		// The step failed or was stopped already: the files that could not be copied back are a note, and the cause is logged.
 		e.log.Warn("copying the workspace back from a step's pod", "pod", name, "error", cerr)
-		if _, err := fmt.Fprintln(stderr, "the workspace could not be copied back from the pod; files this step left may be missing"); err != nil {
-			e.log.Warn("writing a step's note", "error", err)
-		}
-	}
-	if code == oomStatus && !timedOut {
-		if note := e.explainKill(back, name, code); note != "" {
-			if _, err := fmt.Fprintln(stderr, note); err != nil {
-				e.log.Warn("writing a step's note", "error", err)
-			}
-		}
+		e.say(stderr, "the workspace could not be copied back from the pod; files this step left may be missing")
 	}
 	return nil
 }

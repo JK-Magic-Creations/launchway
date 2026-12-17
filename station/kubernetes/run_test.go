@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -137,8 +138,14 @@ func TestTheExitStatusIsTheOutcome(t *testing.T) {
 
 func TestAKillForMemoryIsOutOfMemoryWithANote(t *testing.T) {
 	host := newFakeHost(t)
-	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
-	host.script = func(context.Context, io.Writer, io.Writer) (int, error) { return 137, nil }
+	client := fakeCluster(runningStatus)
+	oom := &atomic.Bool{}
+	recordOOMKill(client, oom)
+	e, _, _ := testExecutor(t, client, host, nil)
+	host.script = func(context.Context, io.Writer, io.Writer) (int, error) {
+		oom.Store(true)
+		return 137, nil
+	}
 	var stderr syncBuf
 	out, err := e.Run(context.Background(), io.Discard, &stderr, stepOf(t, "true"))
 	if err != nil {
@@ -149,6 +156,50 @@ func TestAKillForMemoryIsOutOfMemoryWithANote(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "memory") {
 		t.Errorf("the reason is not in the step's output: %q", stderr.String())
+	}
+}
+
+// TestAnUnrecordedExit137IsAKilledStepNotOutOfMemory checks that exit status 137 alone is not out of memory: the container records no
+// OOM kill, so the step is a killed step, with no note about memory.
+func TestAnUnrecordedExit137IsAKilledStepNotOutOfMemory(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	host.script = func(context.Context, io.Writer, io.Writer) (int, error) { return 137, nil }
+	var stderr syncBuf
+	out, err := e.Run(context.Background(), io.Discard, &stderr, stepOf(t, "true"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.OOM || out.TimedOut || out.Exit != 137 {
+		t.Errorf("outcome %+v: want exit 137, neither out of memory nor timed out", out)
+	}
+	if strings.Contains(stderr.String(), "memory") {
+		t.Errorf("a note about memory for an unrecorded kill: %q", stderr.String())
+	}
+}
+
+// TestAStreamThatBreaksAfterAnOOMKillIsOutOfMemory checks that when the exec stream breaks and the container records an OOM kill, the step
+// is out of memory and the run is not an error; and that a broken stream with no recorded kill is an error.
+func TestAStreamThatBreaksAfterAnOOMKillIsOutOfMemory(t *testing.T) {
+	for _, killed := range []bool{true, false} {
+		host := newFakeHost(t)
+		client := fakeCluster(runningStatus)
+		oom := &atomic.Bool{}
+		recordOOMKill(client, oom)
+		e, _, _ := testExecutor(t, client, host, nil)
+		host.script = func(context.Context, io.Writer, io.Writer) (int, error) {
+			if killed {
+				oom.Store(true)
+			}
+			return 0, errors.New("the stream broke")
+		}
+		out, err := e.Run(context.Background(), io.Discard, io.Discard, stepOf(t, "true"))
+		if killed && (err != nil || !out.OOM || out.Exit != 137) {
+			t.Errorf("a stream that broke after an OOM kill: outcome %+v, err %v: want out of memory at 137, no error", out, err)
+		}
+		if !killed && err == nil {
+			t.Errorf("a stream that broke with no recorded kill reported no error (%+v)", out)
+		}
 	}
 }
 

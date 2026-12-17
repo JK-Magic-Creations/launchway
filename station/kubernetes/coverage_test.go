@@ -121,29 +121,38 @@ func TestRealExecSendsTheExecRequestToTheCluster(t *testing.T) {
 	}
 }
 
-func TestMemoryKillNotesSayWhatTheContainerRecorded(t *testing.T) {
-	limited := &corev1.Container{Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("64Mi")}}}
-	unlimited := &corev1.Container{}
-	oomNow := &corev1.ContainerStatus{State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled"}}}
-	oomBefore := &corev1.ContainerStatus{LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled"}}}
+func TestOnlyTheRecordedOOMReasonIsOutOfMemory(t *testing.T) {
+	recorded := func(state corev1.ContainerState) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "launch"},
+			Spec:   corev1.PodSpec{Containers: []corev1.Container{{Name: stepContainer}}},
+			Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: stepContainer, State: state}}}}
+	}
 	cases := []struct {
-		name string
-		st   *corev1.ContainerStatus
-		spec *corev1.Container
-		code int
-		want bool
+		name  string
+		state corev1.ContainerState
+		want  bool
 	}{
-		{"recorded with a limit", oomNow, limited, 137, true},
-		{"recorded in the last run, no limit", oomBefore, unlimited, 137, true},
-		{"recorded, no limit set", oomNow, nil, 1, true},
-		{"exit 137 with a limit", nil, limited, 137, true},
-		{"exit 137 with no limit", nil, unlimited, 137, false},
-		{"any other exit", nil, limited, 1, false},
+		{"recorded as OOMKilled", corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}, true},
+		{"exit 137 with another reason", corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", ExitCode: 137}}, false},
+		{"OOMKilled only in the last run", corev1.ContainerState{}, false},
+		{"still running", corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}, false},
 	}
 	for _, c := range cases {
-		if got := memoryKillNote(c.st, c.spec, c.code) != ""; got != c.want {
-			t.Errorf("%s: note %v, want %v", c.name, got, c.want)
+		e, _, _ := testExecutor(t, fakeCluster(nil, recorded(c.state)), newFakeHost(t), nil)
+		got, _ := e.killedForMemory(context.Background(), "p")
+		if got != c.want {
+			t.Errorf("%s: out of memory %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestTheMemoryNoteNamesTheLimitWhenThereIsOne(t *testing.T) {
+	limited := &corev1.Container{Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("64Mi")}}}
+	if note := memoryNote(limited); !strings.Contains(note, "64Mi") {
+		t.Errorf("note %q: want the limit", note)
+	}
+	if note := memoryNote(nil); note == "" {
+		t.Error("a container with no spec still has a note")
 	}
 }
 
