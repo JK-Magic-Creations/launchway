@@ -86,6 +86,7 @@ type Server struct {
 	slots     *limiter
 	requests  activity
 	callbacks activity
+	audits    activity
 }
 
 // NewServer makes a Server.
@@ -132,7 +133,7 @@ func (s *Server) Wait(ctx context.Context) error {
 	for _, w := range s.workers {
 		errs = append(errs, w.Wait(ctx))
 	}
-	errs = append(errs, s.requests.wait(ctx), s.callbacks.wait(ctx))
+	errs = append(errs, s.requests.wait(ctx), s.callbacks.wait(ctx), s.audits.wait(ctx))
 	return errors.Join(errs...)
 }
 
@@ -669,17 +670,7 @@ func (s *Server) bounded(ctx context.Context, name string, fn func(context.Conte
 	if !s.callbacks.begin(s.stopped, s.limits.MaxPending) {
 		return errCallbacksFull
 	}
-	task := spawn.Go(ctx, name, func(c context.Context) error {
-		defer s.callbacks.done()
-		return fn(c)
-	})
-	if err := task.Wait(ctx); err != nil {
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
-		}
-		return err
-	}
-	return nil
+	return s.callbacks.runReserved(ctx, name, fn)
 }
 
 // endedEarly answers a request whose time is over, or whose client has gone, and says whether it did.

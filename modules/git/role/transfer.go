@@ -138,11 +138,24 @@ func (s *Server) push(parent context.Context, w *respWriter, r *http.Request, c 
 		}
 	}()
 	job := &pushJob{w: w, r: r, c: c, l: l, protocol: protocol, limit: limit, held: held, done: make(chan struct{})}
+	// Refresh at Git start may install a notifier even if there isn't one now.
+	if !s.audits.begin(s.stopped, s.limits.MaxConcurrent) {
+		if isStopped(s.stopped) {
+			s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "This Git server is stopping. Try again in a minute.")
+			return
+		}
+		s.readyToAnswer(w, c)
+		w.Header().Set("Retry-After", "30")
+		s.refuseTransfer(w, c, OutcomeBusy, "This Git server is still reporting earlier pushes. Nothing was changed. Try again in a minute.")
+		return
+	}
+	job.audit = &s.audits
 	// A worker is waiting for every request that holds a slot, so this does not wait; it does not give up when the client leaves,
 	// which is the case it is here for.
 	select {
 	case s.pushes <- job:
 	case <-s.stopped:
+		job.audit.done()
 		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "This Git server is stopping. Try again in a minute.")
 		return
 	}
@@ -158,6 +171,7 @@ type pushJob struct {
 	protocol string
 	limit    int64
 	held     *heldPush
+	audit    *activity // one reserved count, nil once handed to the notifier task
 	done     chan struct{}
 }
 
@@ -179,6 +193,11 @@ func (s *Server) worker(ctx context.Context) error {
 // the handler waiting or to turn an uncertain push into a success.
 func (s *Server) runJob(life context.Context, job *pushJob) {
 	defer close(job.done)
+	defer func() {
+		if job.audit != nil {
+			job.audit.done()
+		}
+	}()
 	finished := make(chan struct{})
 	returned := false
 	task := spawn.Go(life, "git push job", func(ctx context.Context) error {
@@ -194,7 +213,9 @@ func (s *Server) runJob(life context.Context, job *pushJob) {
 		w, c := job.w, job.c
 		s.log.Error("a push job ended badly", "organization", c.req.org, "repository", c.req.repo, "error", err)
 		c.push, c.outcome = PushUnknown, OutcomeUnknown
-		s.notifyPush(life, c, PushResult{State: PushUnknown, Unknown: append([]RefUpdate(nil), job.held.req.updates...)})
+		if job.audit != nil { // a panic after dispatch must not notify twice
+			s.notifyPush(life, job, PushResult{State: PushUnknown, Unknown: append([]RefUpdate(nil), job.held.req.updates...)})
+		}
 		if w.status != 0 {
 			c.abort = true
 			return
@@ -308,7 +329,7 @@ func (s *Server) runPush(life context.Context, j *pushJob) {
 	}
 	res := rep.result(j.held.req.updates)
 	c.push = res.State
-	s.notifyPush(life, c, res)
+	s.notifyPush(life, j, res)
 	if runErr != nil {
 		s.failed(ctx, w, r, c, nil, errors.Join(runErr, out.err), stderr, j.limit)
 		if res.State == PushUnknown && (c.outcome == OutcomeBadRequest || c.outcome == OutcomeError) {
@@ -410,7 +431,8 @@ func prepareAnswer(w http.ResponseWriter, out *streamWriter, req request, protoc
 // notifyPush tells the Notifier, within the server's own life and not the request's, which may be over, what Git reported of a push:
 // the commands it acknowledged, the ones it refused, and the ones it said nothing of if it stopped. A push with no acknowledgment
 // and nothing unknown is not told.
-func (s *Server) notifyPush(life context.Context, c *call, res PushResult) {
+func (s *Server) notifyPush(life context.Context, j *pushJob, res PushResult) {
+	c := j.c
 	notify := c.notify
 	if notify == nil {
 		notify = s.notify
@@ -421,7 +443,13 @@ func (s *Server) notifyPush(life context.Context, c *call, res PushResult) {
 	res.Push = Push{Organization: c.req.org, Repository: c.req.repo, RepositoryVersion: c.version, Caller: c.caller, Updates: res.Updates}
 	ctx, cancel := context.WithTimeout(life, notifyTimeout)
 	defer cancel()
-	if err := s.bounded(ctx, "git notify", func(ctx context.Context) error { return notify.PushReceived(ctx, res) }); err != nil {
+	if isStopped(s.stopped) {
+		s.log.Error("telling that a push was received", "organization", c.req.org, "repository", c.req.repo, "error", errServerStopped)
+		return
+	}
+	audit := j.audit
+	j.audit = nil
+	if err := audit.runReserved(ctx, "git notify", func(ctx context.Context) error { return notify.PushReceived(ctx, res) }); err != nil {
 		s.log.Error("telling that a push was received", "organization", c.req.org, "repository", c.req.repo, "error", err)
 	}
 }

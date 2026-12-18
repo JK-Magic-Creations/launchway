@@ -3,6 +3,8 @@ package role
 import (
 	"context"
 	"sync"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 )
 
 // activity counts work that must actually exit before a server can finish stopping. A full activity refuses more work; zero means
@@ -40,6 +42,21 @@ func (a *activity) done() {
 	if a.n == 0 {
 		close(a.idle)
 	}
+}
+
+// runReserved hands an existing activity count to the task, which keeps it even if Wait returns early.
+func (a *activity) runReserved(ctx context.Context, name string, fn func(context.Context) error) error {
+	task := spawn.Go(ctx, name, func(c context.Context) error {
+		defer a.done()
+		return fn(c)
+	})
+	if err := task.Wait(ctx); err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return err
+	}
+	return nil
 }
 
 // wait returns when all work has actually exited, not merely when its context was canceled.
