@@ -72,9 +72,11 @@ func kinds() []entry.Spec {
 		{Kind: KindServerRegistered, Explain: "A Git server was registered to hold repositories of the Organization.", Fields: []entry.Field{
 			name, {Name: "run_by", Type: entry.FieldString}, {Name: "state", Type: entry.FieldString}, {Name: "default", Type: entry.FieldBool},
 		}},
-		{Kind: KindPushRefUpdated, Explain: "A push acknowledged a ref update; ref_1 through ref_4 hold the full ref name in order.", Fields: []entry.Field{
-			{Name: "ref_1", Type: entry.FieldString, Max: 256}, {Name: "ref_2", Type: entry.FieldString, Max: 256},
-			{Name: "ref_3", Type: entry.FieldString, Max: 256}, {Name: "ref_4", Type: entry.FieldString, Max: 256},
+		{Kind: KindPushRefUpdated, Explain: "A push acknowledged a ref update; ref_1 through ref_6 hold the unpadded base64url ref name in order.", Fields: []entry.Field{
+			{Name: "ref_encoding", Type: entry.FieldString, Max: len(transportRefEncoding)},
+			{Name: "ref_1", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_2", Type: entry.FieldString, Max: transportRefPartBytes},
+			{Name: "ref_3", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_4", Type: entry.FieldString, Max: transportRefPartBytes},
+			{Name: "ref_5", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_6", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "old", Type: entry.FieldString, Max: 64}, {Name: "new", Type: entry.FieldString, Max: 64},
 		}},
 	}

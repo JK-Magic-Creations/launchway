@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -585,7 +586,7 @@ func TestARefreshedPushDecisionRecordsThePushUnderItsFreshVersion(t *testing.T) 
 		t.Fatalf("the re-decided push saw versions %v over %d decisions, want a changed version", versions, decisions)
 	}
 	entries := pushEntries(w.rec.Entries())
-	if len(entries) != 1 || entryFacts(t, entries[0])["ref_1"] != "refs/heads/main" {
+	if len(entries) != 1 || decodePushRef(t, entryFacts(t, entries[0])) != "refs/heads/main" {
 		t.Fatalf("the refreshed push recorded %+v", entries)
 	}
 }
@@ -861,7 +862,7 @@ func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) 
 		t.Fatalf("the push entries are %+v", entries)
 	}
 	facts := entryFacts(t, entries[0])
-	if facts["ref_1"] != "refs/heads/main" || facts["old"] != strings.Repeat("0", 40) || facts["new"] != strings.Repeat("1", 40) {
+	if decodePushRef(t, facts) != "refs/heads/main" || facts["old"] != strings.Repeat("0", 40) || facts["new"] != strings.Repeat("1", 40) {
 		t.Fatalf("the recorded update is %+v", facts)
 	}
 }
@@ -877,7 +878,7 @@ func TestAnAbnormalEndAfterAnAcknowledgmentStillRecordsTheRef(t *testing.T) {
 	_, _ = transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	entries := pushEntries(w.rec.Entries())
-	if len(entries) != 1 || entryFacts(t, entries[0])["ref_1"] != "refs/heads/main" {
+	if len(entries) != 1 || decodePushRef(t, entryFacts(t, entries[0])) != "refs/heads/main" {
 		t.Fatalf("an abnormal end lost the acknowledged ref: %+v", entries)
 	}
 }
@@ -889,6 +890,27 @@ func entryFacts(t *testing.T, row entry.Row) map[string]any {
 		t.Fatal(err)
 	}
 	return facts
+}
+
+func decodePushRef(t *testing.T, facts map[string]any) string {
+	t.Helper()
+	if facts["ref_encoding"] != "base64url" {
+		t.Fatalf("the ref encoding is %v, want base64url", facts["ref_encoding"])
+	}
+	var encoded strings.Builder
+	for i := range 6 {
+		key := fmt.Sprintf("ref_%d", i+1)
+		part, ok := facts[key].(string)
+		if !ok {
+			t.Fatalf("the ref part %s is not a string", key)
+		}
+		encoded.WriteString(part)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(encoded.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func pushEntries(rows []entry.Row) []entry.Row {

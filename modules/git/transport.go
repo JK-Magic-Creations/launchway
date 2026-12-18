@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
@@ -55,25 +56,35 @@ func (h *Hosting) decideTransport(ctx context.Context, u *work.Unit, name, opera
 	return r.ID, r.Version, true, nil
 }
 
-// recordTransport writes one entry for each ref Git acknowledged. The role bounds a ref to 1,024 bytes; four bounded fields keep
-// the whole name without truncating it. Sorting makes the entries deterministic even though the door passes a map.
+const (
+	transportRefNameBytes = 1024 // the role's receive bound
+	transportRefPartBytes = 256
+	transportRefParts     = 6
+	transportRefEncoding  = "base64url"
+)
+
+// recordTransport writes one entry for each ref Git acknowledged, in raw name order. Encode before splitting: a Git ref
+// need not be UTF-8, and even a valid UTF-8 name could be split inside a character.
 func (*Hosting) recordTransport(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string][2]string) error {
 	names := make([]string, 0, len(updates))
 	for name, ids := range updates {
-		if len(name) > 1024 || len(ids[0]) > 64 || len(ids[1]) > 64 {
-			return fmt.Errorf("git: an acknowledged ref update is too large to record")
+		if len(name) == 0 || len(name) > transportRefNameBytes {
+			return errors.New("git: an acknowledged ref name is outside the recording length bound")
+		}
+		if !validTransportObjectIDs(ids) {
+			return errors.New("git: an acknowledged ref update has invalid object ids")
 		}
 		names = append(names, name)
 	}
 	slices.Sort(names)
 	for _, name := range names {
 		ids := updates[name]
-		facts := map[string]any{"old": ids[0], "new": ids[1]}
-		for i := range 4 {
-			part := ""
-			if i*256 < len(name) {
-				part = name[i*256 : min((i+1)*256, len(name))]
-			}
+		facts := map[string]any{"old": ids[0], "new": ids[1], "ref_encoding": transportRefEncoding}
+		encoded := base64.RawURLEncoding.EncodeToString([]byte(name))
+		for i := range transportRefParts {
+			n := min(transportRefPartBytes, len(encoded))
+			part := encoded[:n]
+			encoded = encoded[n:]
 			facts[fmt.Sprintf("ref_%d", i+1)] = part
 		}
 		if err := u.Record(ctx, entry.Entry{Kind: KindPushRefUpdated, Target: target(repository), Facts: facts}); err != nil {
@@ -81,4 +92,19 @@ func (*Hosting) recordTransport(ctx context.Context, u *work.Unit, repository uu
 		}
 	}
 	return nil
+}
+
+func validTransportObjectIDs(ids [2]string) bool {
+	n := len(ids[0])
+	if (n != 40 && n != 64) || len(ids[1]) != n {
+		return false
+	}
+	for _, id := range ids {
+		for i := range len(id) {
+			if c := id[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+				return false
+			}
+		}
+	}
+	return true
 }
