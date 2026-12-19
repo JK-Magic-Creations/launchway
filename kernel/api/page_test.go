@@ -85,19 +85,19 @@ func TestACursorIsBoundToThePathItWasMadeFor(t *testing.T) {
 	if r.status != 200 || p.NextCursor == nil {
 		t.Fatalf("first page: %d %s", r.status, r.body)
 	}
-	if _, r := w.page(other + "?limit=2&cursor=" + *p.NextCursor); r.status != 400 || r.code(t) != "invalid_cursor" {
-		t.Errorf("a cursor on another path of the same operation: %d %s", r.status, r.body)
+	if _, bad := w.page(other + "?limit=2&cursor=" + *p.NextCursor); bad.status != 400 || bad.code(t) != "invalid_cursor" {
+		t.Errorf("a cursor on another path of the same operation: %d %s", bad.status, bad.body)
 	}
-	if _, r := w.page(thingsPath + "?limit=2&cursor=" + *p.NextCursor); r.code(t) != "invalid_cursor" {
-		t.Errorf("a cursor on another operation: %d %s", r.status, r.body)
+	if _, bad := w.page(thingsPath + "?limit=2&cursor=" + *p.NextCursor); bad.code(t) != "invalid_cursor" {
+		t.Errorf("a cursor on another operation: %d %s", bad.status, bad.body)
 	}
 	q, r := w.page(one + "?limit=2&cursor=" + *p.NextCursor)
 	if r.status != 200 || names(q) != "charlie,delta" {
 		t.Errorf("the cursor on its own path: %d %s", r.status, r.body)
 	}
 	payload, sig, _ := strings.Cut(*p.NextCursor, ".")
-	if _, r := w.page(one + "?limit=2&cursor=" + payload + "x." + sig); r.code(t) != "invalid_cursor" {
-		t.Errorf("a tampered cursor: %d %s", r.status, r.body)
+	if _, bad := w.page(one + "?limit=2&cursor=" + payload + "x." + sig); bad.code(t) != "invalid_cursor" {
+		t.Errorf("a tampered cursor: %d %s", bad.status, bad.body)
 	}
 }
 
