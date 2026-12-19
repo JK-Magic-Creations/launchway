@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -27,6 +28,9 @@ type fakeVault struct {
 	headers http.Header
 	loginIn map[string]string
 }
+
+// sameCause says the error is exactly the cause: nothing is wrapped around it, so no text of the store's answer is in it.
+func sameCause(err, cause error) bool { return errors.Is(err, cause) && errors.Unwrap(err) == nil }
 
 const vaultMarker = "test-only-vault-text-that-must-not-leak"
 
@@ -152,7 +156,7 @@ func TestATokenEnvIsReadFromTheStationsOwnEnvironment(t *testing.T) {
 		c.Login = VaultLogin{TokenEnv: "VAULT_TOKEN"}
 		c.Lookup = func(string) (string, bool) { return " ", true }
 	})
-	if _, err := empty.Read(t.Context(), "apps/harbor", "password"); err != ErrReaderUnavailable {
+	if _, err := empty.Read(t.Context(), "apps/harbor", "password"); !sameCause(err, ErrReaderUnavailable) {
 		t.Fatalf("an empty token variable: %v", err)
 	}
 }
@@ -210,7 +214,7 @@ func TestA403ForgetsTheLoginAndRetriesOnce(t *testing.T) {
 	f.mu.Lock()
 	f.valid = "never"
 	f.mu.Unlock()
-	if _, err := r.Read(t.Context(), "apps/harbor", "password"); err != ErrReaderNotFound {
+	if _, err := r.Read(t.Context(), "apps/harbor", "password"); !sameCause(err, ErrReaderNotFound) {
 		t.Fatalf("a token that is refused twice: %v", err)
 	}
 	if f.logins != 3 {
@@ -225,7 +229,7 @@ func TestASealedVaultIsUnavailableNotNotFoundAndNothingItSaysIsKept(t *testing.T
 	} {
 		r, _ := vaultReader(t, &fakeVault{status: status}, nil)
 		_, err := r.Read(t.Context(), "apps/harbor", "password")
-		if err != want {
+		if !sameCause(err, want) {
 			t.Errorf("status %d: %v, want exactly %v (no text of the store's answer)", status, err, want)
 		}
 	}
@@ -238,17 +242,24 @@ func TestAnAnswerThatIsNotJSONIsUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.Read(t.Context(), "apps/harbor", "password"); err != ErrReaderUnavailable {
+	if _, err = r.Read(t.Context(), "apps/harbor", "password"); !sameCause(err, ErrReaderUnavailable) {
 		t.Fatalf("a body that is not JSON: %v", err)
 	}
 }
 
 func TestAMissingFieldAKeyThatClimbsAndNoFieldAreNotFound(t *testing.T) {
-	r, _ := vaultReader(t, &fakeVault{}, nil)
-	for _, c := range [][2]string{{"apps/harbor", "nothing"}, {"apps/harbor", ""}, {"../x", "password"}, {"apps//harbor", "password"}, {"", "password"}} {
-		if _, err := r.Read(t.Context(), c[0], c[1]); err != ErrReaderNotFound {
+	f := &fakeVault{}
+	r, _ := vaultReader(t, f, nil)
+	for _, c := range [][2]string{{"apps/harbor", ""}, {"../x", "password"}, {"apps//harbor", "password"}, {"", "password"}} {
+		if _, err := r.Read(t.Context(), c[0], c[1]); !sameCause(err, ErrReaderNotFound) {
 			t.Errorf("%v: %v", c, err)
 		}
+	}
+	if f.reads != 0 || f.logins != 0 {
+		t.Errorf("a key or field that cannot be right reached the store: %d reads, %d logins", f.reads, f.logins)
+	}
+	if _, err := r.Read(t.Context(), "apps/harbor", "nothing"); !sameCause(err, ErrReaderNotFound) {
+		t.Errorf("a field that is not there: %v", err)
 	}
 }
 
@@ -270,7 +281,7 @@ func TestAVaultOnAPrivateAddressNeedsTheAllowListOfItsStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = closed["vault"].Read(t.Context(), "apps/harbor", "password"); err != ErrReaderUnavailable {
+	if _, err = closed["vault"].Read(t.Context(), "apps/harbor", "password"); !sameCause(err, ErrReaderUnavailable) {
 		t.Fatalf("a loopback address with no allow list: %v", err)
 	}
 	open, err := LoadStores(write(`,"allow_networks":["127.0.0.0/8"]`), opts)
@@ -306,7 +317,7 @@ func TestAVaultStoreWithTheWrongSettingsIsRefused(t *testing.T) {
 
 func TestAFileThatCannotBeReadIsAnUnavailableStore(t *testing.T) {
 	r, _ := vaultReader(t, &fakeVault{}, func(c *VaultConfig) { c.Login = VaultLogin{TokenFile: filepath.Join(t.TempDir(), "missing")} })
-	if _, err := r.Read(t.Context(), "apps/harbor", "password"); err != ErrReaderUnavailable {
+	if _, err := r.Read(t.Context(), "apps/harbor", "password"); !sameCause(err, ErrReaderUnavailable) {
 		t.Fatalf("a missing token file: %v", err)
 	}
 }

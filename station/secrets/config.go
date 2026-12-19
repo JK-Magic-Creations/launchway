@@ -143,7 +143,7 @@ func loadStores(path string, uid int, opts StoreOptions) (map[string]Reader, err
 		}
 		r, err := openStore(s, opts)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s: store %q: %s", ErrConfig, path, s.Name, err)
+			return nil, fmt.Errorf("%w: %s: store %q: %w", ErrConfig, path, s.Name, err)
 		}
 		stores[s.Name] = r
 	}

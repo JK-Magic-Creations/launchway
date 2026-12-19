@@ -72,34 +72,42 @@ type Ceiling struct {
 // destinations, each "*" or an entry that parses.
 func NewCeiling(rules []Rule) (Ceiling, error) {
 	for _, r := range rules {
-		if len(r.Stores) == 0 || len(r.Keys) == 0 || len(r.Uses) == 0 {
+		if !ruleHolds(r) {
 			return Ceiling{}, ErrBadRule
-		}
-		for _, g := range slices.Concat(r.Stores, r.Keys) {
-			if _, err := path.Match(g, ""); err != nil {
-				return Ceiling{}, ErrBadRule
-			}
-		}
-		sent := false
-		for _, u := range r.Uses {
-			if !u.valid() {
-				return Ceiling{}, ErrBadRule
-			}
-			sent = sent || u.sent()
-		}
-		if sent && len(r.Hosts) == 0 {
-			return Ceiling{}, ErrBadRule
-		}
-		for _, h := range r.Hosts {
-			if _, ok := ParseEntry(h); h != "*" && !ok {
-				return Ceiling{}, ErrBadRule
-			}
 		}
 		if !limitsHold(r) {
 			return Ceiling{}, ErrBadLimit
 		}
 	}
 	return Ceiling{rules: slices.Clone(rules)}, nil
+}
+
+// ruleHolds checks the stores, keys, uses and destinations of a rule.
+func ruleHolds(r Rule) bool {
+	if len(r.Stores) == 0 || len(r.Keys) == 0 || len(r.Uses) == 0 {
+		return false
+	}
+	for _, g := range slices.Concat(r.Stores, r.Keys) {
+		if _, err := path.Match(g, ""); err != nil {
+			return false
+		}
+	}
+	sent := false
+	for _, u := range r.Uses {
+		if !u.valid() {
+			return false
+		}
+		sent = sent || u.sent()
+	}
+	if sent && len(r.Hosts) == 0 {
+		return false
+	}
+	for _, h := range r.Hosts {
+		if _, ok := ParseEntry(h); h != "*" && !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // limitsHold checks the limits of a rule by Repository, branch and event.
