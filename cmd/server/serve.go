@@ -49,6 +49,10 @@ const (
 	// jobsGrace is how long the running jobs then have to finish before they are cancelled and their leases handed back. The two,
 	// and the closing of the pools, fit in the time an orchestrator gives a stopping process (60 seconds in deploy/kubernetes).
 	jobsGrace = 25 * time.Second
+	// auditGrace is the window the Git transport's audit has to finish its writes once the grace for requests and pushes in flight is
+	// over: a record of a push Git acknowledged is not cut off at that instant. It is no longer than the role's own bound on one
+	// notice (30 seconds), and the largest the pod's grace allows: stopBudget plus the wait before the signal (5) is 74 of 75.
+	auditGrace = 4 * time.Second
 	// identityGrace bounds the stop of the identity part's loop, after the jobs.
 	identityGrace = 5 * time.Second
 	// readyCacheFor is how long the server keeps an answer of its readiness check (api.Config.ReadyCacheFor).
@@ -676,37 +680,53 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return reportCheck(ctx, out, a, w, state, p, ready)
 	}
 	warnLeftoverSettings(ctx, log, p.cell, w.leftoverBudgetOr())
-	stopAuxiliary, err := startAuxiliary(ctx, base, log, clk, a, p, authz, ready, schema, watch, w)
+	aux, err := startAuxiliary(ctx, base, log, clk, a, p, authz, ready, schema, watch, w)
 	if err != nil {
 		return err
 	}
-	return serveUntilStopped(ctx, base, log, srv, p, a, w, stop, watch, stopAuxiliary)
+	err = serveUntilStopped(ctx, base, log, srv, p, a, w, stop, watch, aux)
+	// The probe port is the last listener to close: it answers until the API, the Git listener, the jobs and the identity part have
+	// all stopped.
+	grace, cancel := context.WithTimeout(base, shutdownGrace)
+	defer cancel()
+	return errors.Join(err, aux.stopProbe(grace))
+}
+
+// auxiliary is the Git transport and the probe listener, which stop apart from the API.
+type auxiliary struct {
+	// begin starts the Git listener's stop (once); the API's own stop calls it when it begins.
+	begin func()
+	// gitStopped begins the Git stop if it has not begun and returns when it is done.
+	gitStopped func() error
+	// stopProbe stops the probe listener, which the caller does last.
+	stopProbe func(context.Context) error
 }
 
 // startAuxiliary starts the long-lived Git transport and the probe listener. The Git handler is wrapped in the module's transport
 // door here, where the Organization resolver, permission hook, recorder and unit checker are all available.
 func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, p *parts, authz api.Authorizer,
 	ready []api.ReadyCheck, schema *schemaWatch, watch *records.SearchWatch, w wiring,
-) (func() error, error) {
+) (auxiliary, error) {
 	stopGit, err := startGit(base, log, clk, a.more.git, w.gitRunner, gitDoorFactory(p, authz, clk, log))
 	if err != nil {
-		return nil, err
+		return auxiliary{}, err
 	}
 	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
 	if err != nil {
 		grace, cancel := context.WithTimeout(base, shutdownGrace)
 		defer cancel()
-		return nil, errors.Join(err, stopGit(grace))
+		return auxiliary{}, errors.Join(err, stopGit(grace))
 	}
-	return auxiliaryDrain(ctx, base, stopGit, stopProbe), nil
+	begin, stopped := gitDrain(base, stopGit)
+	return auxiliary{begin: begin, gitStopped: stopped, stopProbe: stopProbe}, nil
 }
 
-// auxiliaryDrain stops the Git listener on the signal, alongside the API's drain, and the probe listener only after the API and the
-// Git listener have drained, as the probe always stayed up until then. The function it returns is called once the API has drained;
-// on an early return it is called without a signal and starts the Git stop itself. Each listener has one grace, taken once.
-func auxiliaryDrain(ctx, base context.Context, stopGit, stopProbe func(context.Context) error) func() error {
-	trigger, stop := context.WithCancel(ctx)
-	gitStop := spawn.Go(base, "git listener shutdown", func(parent context.Context) error {
+// gitDrain stops the Git listener when begin is called, which is when the API's own stop begins, after its drain: Git keeps serving
+// through the drain, as the load balancer is still settling. The API's grace and the Git grace then run side by side. The function
+// it returns begins the stop if it has not begun (an early return) and waits for it. The grace is taken once, by the one task.
+func gitDrain(base context.Context, stopGit func(context.Context) error) (begin func(), stopped func() error) {
+	trigger, begin := context.WithCancel(base)
+	task := spawn.Go(base, "git listener shutdown", func(parent context.Context) error {
 		select {
 		case <-trigger.Done():
 		case <-parent.Done():
@@ -715,12 +735,9 @@ func auxiliaryDrain(ctx, base context.Context, stopGit, stopProbe func(context.C
 		defer cancel()
 		return errors.Join(stopGit(grace), grace.Err())
 	})
-	return func() error {
-		stop()
-		err := gitStop.Wait(base)
-		grace, cancel := context.WithTimeout(base, shutdownGrace)
-		defer cancel()
-		return errors.Join(err, stopProbe(grace))
+	return begin, func() error {
+		begin()
+		return task.Wait(base)
 	}
 }
 
@@ -738,19 +755,19 @@ func reportCheck(ctx context.Context, out io.Writer, a serveArgs, w wiring, stat
 // and lets the running ones finish (jobsGrace), cancelling and handing back the leases of those still running at the deadline, then
 // stops the identity part's loop (identityGrace). The job queue lives on base, not ctx, so the signal that ends ctx does not cancel
 // its runs; the pools close last, when serve returns.
-func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Server, p *parts, a serveArgs, w wiring, stop *stopping, watch *records.SearchWatch, stopAuxiliary func() error) error {
+func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Server, p *parts, a serveArgs, w wiring, stop *stopping, watch *records.SearchWatch, aux auxiliary) error {
 	life, endLife := context.WithCancel(base)
 	defer endLife()
 	jobsRun, err := p.queue.Start(life)
 	if err != nil {
-		return errors.Join(fmt.Errorf("start the job queue: %w", err), stopAuxiliary())
+		return errors.Join(fmt.Errorf("start the job queue: %w", err), aux.gitStopped())
 	}
 	stopIdentity := runIdentity(life, p.access)
 	stopStations := p.stations.run(life, w.pacerOr())
 	watching := spawn.Go(life, "trail-indexes", func(ctx context.Context) error {
 		return watch.Run(ctx, w.pacerOr(), func(before, after records.Searches, err error) { searchesSeen(ctx, log, before, after, err) })
 	})
-	serveErr := errors.Join(listenAndServe(ctx, base, log, srv, a, w, stop), stopAuxiliary())
+	serveErr := errors.Join(listenAndServe(ctx, base, log, srv, a, w, stop, aux.begin), aux.gitStopped())
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the requests are done; the running jobs have their grace")
 	w.step("jobs")
 	grace := jobsGrace
@@ -840,7 +857,7 @@ func checkHorizon(ctx context.Context, log *slog.Logger, rec *records.Recorder) 
 
 // stopBudget is the longest the stop takes, every step at its bound; the pod's grace in deploy/kubernetes covers it.
 func stopBudget() time.Duration {
-	return drainDefault + shutdownGrace + jobsGrace + handBackGrace + identityGrace
+	return drainDefault + shutdownGrace + auditGrace + jobsGrace + handBackGrace + identityGrace
 }
 
 // stopping is set when the server is told to stop: from then on its readiness check fails, while it still serves.
@@ -856,7 +873,7 @@ func (s *stopping) check(context.Context) error {
 	return nil
 }
 
-func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server, a serveArgs, w wiring, stop *stopping) error {
+func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server, a serveArgs, w wiring, stop *stopping, shuttingDown func()) error {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", a.listen)
 	if err != nil {
@@ -882,6 +899,7 @@ func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server
 	w.step("requests")
 	grace, cancel := context.WithTimeout(base, shutdownGrace)
 	defer cancel()
+	shuttingDown() // the Git listener's stop begins with the API's, after the drain
 	if err = srv.Shutdown(grace); err != nil {
 		return err
 	}

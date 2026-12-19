@@ -9,13 +9,16 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"runtime"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
@@ -132,13 +135,24 @@ func stopBegun(t *testing.T, address string, stop func(context.Context) error) <
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
 	go func() { done <- stop(ctx) }()
+	waitRefused(t, address)
+	return done
+}
+
+// waitRefused returns once the listener at address refuses a connection, which is the first thing a stop does. Any other failure to
+// connect is a failure of the test.
+func waitRefused(t *testing.T, address string) {
+	t.Helper()
 	refused := false
 	probe, endProbe := context.WithTimeout(t.Context(), 10*time.Second)
 	defer endProbe()
 	err := wait.Every(probe, time.Millisecond, func(ctx context.Context) {
 		conn, dialErr := (&net.Dialer{}).DialContext(ctx, "tcp", address)
 		if dialErr != nil {
-			refused = true
+			if !errors.Is(dialErr, syscall.ECONNREFUSED) {
+				t.Errorf("dialing the listener failed otherwise than by a refusal: %v", dialErr)
+			}
+			refused = errors.Is(dialErr, syscall.ECONNREFUSED)
 			endProbe()
 			return
 		}
@@ -149,7 +163,6 @@ func stopBegun(t *testing.T, address string, stop func(context.Context) error) <
 	if !refused {
 		t.Fatalf("the stop never closed the listener: %v", err)
 	}
-	return done
 }
 
 func notDone(t *testing.T, done <-chan error, what string) {
@@ -239,40 +252,138 @@ func TestAFetchAndAPushInFlightWhenTheStopBeginsBothCompleteWithinTheGrace(t *te
 	}
 }
 
-// The Git listener stops on the signal, with the API's drain; the probe listener only once the API has drained and the Git listener
-// has stopped.
-func TestTheProbeListenerStopsOnlyAfterTheAPIAndTheGitListenerHaveDrained(t *testing.T) {
-	ctx, signal := context.WithCancel(t.Context())
-	gitIn, gitRelease := make(chan struct{}), make(chan struct{})
-	var gitDone, apiDrained, probeEarly atomic.Bool
-	git := func(context.Context) error {
-		close(gitIn)
-		<-gitRelease
-		gitDone.Store(true)
+// The Git listener's stop begins when the API's own stop does, not before, and not on the signal.
+func TestTheGitStopBeginsOnlyWhenTheAPIsStopBegins(t *testing.T) {
+	entered := make(chan struct{})
+	var stops atomic.Int64
+	begin, stopped := gitDrain(t.Context(), func(context.Context) error {
+		stops.Add(1)
+		close(entered)
 		return nil
+	})
+	if stops.Load() != 0 {
+		t.Fatal("the Git stop began before it was asked to")
 	}
-	probe := func(context.Context) error {
-		if !gitDone.Load() || !apiDrained.Load() {
-			probeEarly.Store(true)
-		}
-		return nil
+	begin()
+	<-entered
+	if err := stopped(); err != nil || stops.Load() != 1 {
+		t.Fatalf("the Git stop returned %v after %d stops, want nil after 1", err, stops.Load())
 	}
-	drained := auxiliaryDrain(ctx, t.Context(), git, probe)
-	signal()
-	<-gitIn // the Git stop began on the signal, while the API is still draining
-	// Give the probe every chance to run early: the scheduler runs everything runnable before this returns.
-	for range 100 {
-		runtime.Gosched()
-	}
-	if probeEarly.Load() {
-		t.Fatal("the probe listener was stopped before the API and the Git listener had drained")
-	}
-	close(gitRelease)
-	apiDrained.Store(true)
-	if err := drained(); err != nil {
+}
+
+// Told to stop, the server keeps serving Git through the drain, as it keeps serving the API, while routing settles.
+func TestTheGitListenerStillServesWhileTheAPIDrains(t *testing.T) {
+	var lc net.ListenConfig
+	hold, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if probeEarly.Load() {
-		t.Fatal("the probe listener was stopped before the API and the Git listener had drained")
+	address := hold.Addr().String()
+	if err = hold.Close(); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	pause := func(ctx context.Context, _ time.Duration) error {
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	w := newGitDoorWorld(t)
+	_, steps := signalled(t, wiring{pause: pause, gitRunner: versionRunner{}}, "-drain", "5s",
+		"-git-listen", address, "-git-root", privateRoot(t), "-git-binary", w.binary)
+	terminate(t)
+	if step := <-steps; step != "drain" {
+		t.Fatalf("the first step of the stop is %q", step)
+	}
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address)
+	if err != nil {
+		t.Fatalf("the Git listener refused a connection during the drain: %v", err)
+	}
+	// The listener answers an address it does not serve with its own 404, which shows it is accepting and answering.
+	res := socketResponse(t, conn, http.MethodGet, "/gitx/acme/open/info/refs?service=git-upload-pack")
+	if closeErr := errors.Join(res.Body.Close(), conn.Close()); closeErr != nil {
+		t.Error(closeErr)
+	}
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("the Git listener answered %d during the drain, want its 404", res.StatusCode)
+	}
+	close(release)
+}
+
+// The expiry of the grace, with a push acknowledged and its record still being written, does not end the record: the audit has a
+// window of its own, and the record is written in it.
+func TestAPushWhoseRecordIsStillBeingWrittenWhenTheGraceExpiresIsRecordedInTheAuditWindow(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	gate := &gatedRecorder{MemoryRecorder: w.rec, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	parts := w.parts
+	parts.rec = gate
+	w.runner.set(false, func(_ context.Context, p role.Process) error { return acknowledgment(p) })
+	address, stop := shutdownListener(t, w, parts, w.runner)
+	push := send(t, address, http.MethodPost, "/git/acme/open/git-receive-pack", pushBody("refs/heads/main"))
+	<-gate.entered
+	grace, expire := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- stop(grace) }()
+	expire() // the grace is over while the record is still being written
+	waitRefused(t, address)
+	close(gate.release)
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the stop returned %v; it ran past its grace and must say so", err)
+	}
+	<-push.answer
+	if entries := pushEntries(w.rec.Entries()); len(entries) != 1 {
+		t.Fatalf("the acknowledged push has %d records after the grace expired, want 1 written in the audit window", len(entries))
+	}
+}
+
+// The longest ref name a push may record, with bytes that are not UTF-8, goes through the door the server uses into the real ledger:
+// the database takes the entry whole, within its limit on the size of an entry's facts, and it reads back as it was sent.
+func TestTheLongestAcknowledgedRefNameIsRecordedInTheRealLedger(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	reg := entry.NewRegistry()
+	if err := errors.Join(api.DeclareKinds(reg), w.started.Set.DeclareKinds(reg)); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := records.New(t.Context(), reg, wall.Housekeep(w.cell), entry.WithClock(gitDoorClock{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := w.parts
+	parts.rec = ledger
+	const prefix = "refs/heads/"
+	ref := prefix + "z\xff\xc3\x80\xfe" + strings.Repeat("m", 1024-len(prefix)-5)
+	if len(ref) != 1024 {
+		t.Fatalf("the test ref is %d bytes, want 1024", len(ref))
+	}
+	w.runner.set(false, func(_ context.Context, p role.Process) error {
+		_, writeErr := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok "+ref+"\n")+"0000")
+		return writeErr
+	})
+	address, stop := shutdownListener(t, w, parts, w.runner)
+	x := send(t, address, http.MethodPost, "/git/acme/open/git-receive-pack", pushBody(ref))
+	x.must(t, "the push")
+	stopCtx, endStop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer endStop()
+	if stopErr := stop(stopCtx); stopErr != nil {
+		t.Fatal(stopErr)
+	}
+	var rows []entry.Row
+	if err = wall.InOrg(t.Context(), w.scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		page, readErr := records.Read(ctx, tx, w.scope, records.Query{Kind: gitmodule.KindPushRefUpdated, From: time.Now().Add(-time.Hour), Until: time.Now().Add(time.Hour)})
+		rows = page.Rows
+		return readErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || decodePushRef(t, entryFacts(t, rows[0])) != ref {
+		t.Fatalf("the ledger holds %d push entries; the ref did not come back as it was sent", len(rows))
+	}
+	if len(rows[0].Facts) > entry.MaxFactsBytes {
+		t.Errorf("the stored facts take %d bytes", len(rows[0].Facts))
 	}
 }

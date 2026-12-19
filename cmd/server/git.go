@@ -93,13 +93,21 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		// The order is the point. The listener first stops taking connections and lets the requests in flight finish, until ctx ends;
 		// what is left is then cut. Only after that does the transport's life end, so no fetch or push is canceled inside its grace.
 		// Wait then drains the pushes Git acknowledged, and the audit life, which outlives the transport's, ends last, so the record
-		// of an acknowledged push is not canceled by the same shutdown that ended its request.
+		// of an acknowledged push is not canceled by the same shutdown that ended its request. If the grace ran out first, the audit has a
+		// window of its own (auditGrace) before it ends.
 		shut := hs.Shutdown(ctx)
 		if shut != nil {
 			shut = errors.Join(shut, hs.Close())
 		}
 		endLife()
 		waited := srv.Wait(ctx)
+		if waited != nil {
+			// The grace is over with a push or its notice still running. The audit has a window of its own, from the server's life
+			// and not from the expired grace, to finish what Git acknowledged; what is left after it is canceled.
+			window, endWindow := context.WithTimeout(base, auditGrace)
+			waited = errors.Join(waited, srv.Wait(window))
+			endWindow()
+		}
 		endAudit()
 		return errors.Join(shut, waited, task.Wait(ctx))
 	}, nil

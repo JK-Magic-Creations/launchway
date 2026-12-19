@@ -234,3 +234,33 @@ func TestTheProbePortStillAnswersWhileTheAPIDrains(t *testing.T) {
 		t.Errorf("the server stopped with %d", code)
 	}
 }
+
+// The probe port is the last thing to close: it still answers while the running jobs have their grace, after the API has stopped.
+func TestTheProbePortStillAnswersWhileTheRunningJobsHaveTheirGrace(t *testing.T) {
+	job := newSlowJob()
+	addr := make(chan string, 1)
+	r, steps := signalled(t, wiring{jobs: job.register, probe: func(a string) { addr <- a }}, "-probe-listen", "127.0.0.1:0", "-drain", "0s")
+	probe := "http://" + <-addr
+	<-job.started
+	terminate(t)
+	for step := range steps {
+		if step == "jobs" {
+			break
+		}
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, probe+"/ready", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.client.Do(t.Context(), req)
+	if err != nil {
+		t.Fatalf("the probe port did not answer while the jobs had their grace: %v", err)
+	}
+	if err = res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	close(job.release)
+	if code := <-r.done; code != 0 {
+		t.Errorf("the server stopped with %d", code)
+	}
+}
