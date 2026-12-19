@@ -20,7 +20,7 @@ question: "How does a transaction get bound to one Organization?"
 | `Scope`, `OrgScope`, `Organization` | `kernel/tenancy/internal/core` | A `Scope` holds a cell and an Organization id; only `admin.OrgScope` makes one |
 | `markInside`, `inside`, `withOrganization` | `internal/core/context.go` | Nesting guard and the id carried for logs |
 | `BindOrganization`, `BindOrganizationForWrite`, `LockOrganizationForChange` | `kernel/tenancy/queries/organizations.sql` | The statements that bind and lock |
-| `kernel.bind_for_write` | `kernel/data/migrations/0004_sweep_batch.sql` | Takes the shared lock, reads the state, sets the binding |
+| `kernel.bind_for_write` | `kernel/data/migrations/0043_contract_bind_for_write_lock.sql` (first `0004_sweep_batch.sql`) | Takes the shared lock, reads the state, sets the binding |
 | `data.BoundOrganization`, `data.OrgSetting` | `kernel/data/pool.go` | Read the setting; its name |
 | `Cell.poolFor` | `internal/core/cell.go` | Chooses the read pool for read-only work when the cell has one |
 
@@ -39,9 +39,10 @@ question: "How does a transaction get bound to one Organization?"
 
 `kernel.bind_for_write(setting, org)`:
 
-1. At `read committed`, take `pg_advisory_xact_lock_shared(hashtextextended('launchway.organization:' || org, 0))`, then read the state.
-2. At `repeatable read` and `serializable`, read the state with `SELECT ... FOR SHARE` on the row. The advisory lock would not help there: the transaction's snapshot may predate a state change that committed while it waited.
-3. If the row exists, `set_config(setting, org, true)`. Return the state.
+1. At every isolation level, take `pg_advisory_xact_lock_shared(hashtextextended('launchway.organization:' || org, 0))`. A state change takes the same key exclusively, and a request for it is queued ahead of any later shared request, so a steady stream of writers cannot keep it waiting. The function is the one `0043_contract_bind_for_write_lock.sql` defines; `0004_sweep_batch.sql` first took the lock at `read committed` only, and a row lock alone does not queue new share lockers behind a waiting update.
+2. At `read committed`, read the state. Each statement sees what is committed when it starts, so the state is read after the lock is held.
+3. At `repeatable read` and `serializable`, read the state with `SELECT ... FOR SHARE` on the row. The transaction's snapshot may predate a state change that committed while it waited for the lock, and a row changed since the snapshot ends the transaction with a serialization failure; a writer that may run again sees the new state on its next run. A writer that waits longer than the lock timeout for the lock is refused with `ErrLockTimeout` (busy) and commits nothing: `InTx` does not run it again.
+4. If the row exists, `set_config(setting, org, true)`. Return the state.
 
 The function is `SECURITY INVOKER` with `search_path = pg_catalog`.
 
@@ -69,8 +70,8 @@ The data layer proves the unbound start (`ErrStaleBinding`) and the door proves 
 | Caller | Lock on the Organization | Held until | Waits for |
 |---|---|---|---|
 | Read-only call | None | | Nothing |
-| Writer at `read committed` | Shared advisory lock | End of transaction | A state change in progress |
-| Writer at `repeatable read` or `serializable` | `FOR SHARE` on the row | End of transaction | A state change that has updated the row |
+| Writer at any level | Shared advisory lock | End of transaction | A state change in progress |
+| Writer at `repeatable read` or `serializable` | Also `FOR SHARE` on the row | End of transaction | Nothing more; a row changed since the snapshot is a serialization failure |
 | State change (`stepWith`) | Exclusive advisory lock, then a row update | End of transaction | Every writer holding the shared lock |
 | `kernel.sweep_batch` | Exclusive advisory lock | End of batch | Writers (none are admitted for a deleting Organization) |
 
@@ -79,7 +80,7 @@ A wait beyond `lock_timeout` (5 s) returns `ErrLockTimeout`. A writer at a highe
 ## Concurrent cases
 
 ```mermaid
-%% alt: A writer holds the shared lock; a suspension waits for it. At read committed a writer that begins after the suspension reads the new state. At repeatable read the writer's snapshot predates the step, so FOR SHARE ends the transaction with a serialization failure.
+%% alt: A writer holds the shared lock; a suspension waits for it. At read committed a writer that begins after the suspension reads the new state. At repeatable read the writer's snapshot predates the step, so the row read ends the transaction with a serialization failure.
 sequenceDiagram
   participant W1 as writer, read committed
   participant S as Suspend
@@ -92,7 +93,7 @@ sequenceDiagram
   W1->>DB: next write: lock, read state suspended
   DB-->>W1: ErrSuspended
   Note over W2: snapshot taken before the step
-  W2->>DB: bind_for_write: SELECT ... FOR SHARE on the row
+  W2->>DB: bind_for_write: shared lock, then SELECT ... FOR SHARE on the row
   DB-->>W2: serialization failure (40001), ErrConflict or a rerun
 ```
 

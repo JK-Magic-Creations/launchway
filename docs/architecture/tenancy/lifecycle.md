@@ -55,7 +55,7 @@ Out of scope: who may ask for a step. The request path that will carry that deci
 |---|---|---|
 | `Cell` | `kernel/tenancy/internal/core/cell.go` | `Create`, `GetByID`, `GetBySlug`, `List`, `Suspend`, `Resume`, `BeginDeletion`, `Sweep`, `SetLimit`, `Pending`, `Trim` |
 | `organizations_guard` | `0002_organizations.sql` | Row trigger that makes LIFE-1 to LIFE-4 and LIFE-8 hold whoever writes |
-| `kernel.bind_for_write`, `kernel.sweep_batch` | `0004_sweep_batch.sql` | The ordering lock, and the batch delete |
+| `kernel.bind_for_write`, `kernel.sweep_batch` | `0004_sweep_batch.sql`, `0043_contract_bind_for_write_lock.sql` | The ordering lock, and the batch delete |
 | `Limit` | `internal/core/limits.go` | Reads one limit inside `InOrg` |
 
 ## Mechanism
@@ -111,7 +111,7 @@ sequenceDiagram
 3. `TransitionOrganization` updates the state; the trigger sets `previous_state`. The step to `deleting` also writes `erasers`, the names of the cell's participants in order; the trigger refuses them with any other change and any change to them afterwards (`organizations_erasers_fixed`).
 4. `BeginDeletion` then asks each participant of the cell, in order, whether the Organization may go (`Participant.Refuse`). The step is made and not committed, and the lock is held, so a participant reads, through the door and read-only, an Organization no writer can change. Those reads run on the write pool even when the cell has a read pool, so a read login on a copy that lags cannot hide a row. A refusal (an error made by `Refused`) rolls the step back: the call returns `ErrDeletionRefused` with the participant's reason. Any other error rolls it back too and is returned named, not as a refusal. The participants share one deadline, two thirds of the pool's idle-in-transaction timeout; one that answers later gets an error that says it took too long, wrapping `context.DeadlineExceeded`. A panic in a participant rolls the step back and goes on. An Organization already `deleting` is not asked again. In one process one start of a deletion at a time asks its participants; another waits for it, or for its own context.
 5. `BeginDeletion` also deletes the Organization's create keys in that transaction.
-6. At `RepeatableRead` and `Serializable`, a writer's snapshot may predate the step. The writer takes `FOR SHARE` on the Organization row, so the step's update conflicts with it and the writer fails with a serialization failure (`ErrConflict`, or a rerun when `RerunUpTo` is set).
+6. At `RepeatableRead` and `Serializable`, a writer's snapshot may predate the step. The writer takes the shared lock first, as at every level, so a step waits only for the writers already running, then reads the Organization row with `FOR SHARE`; a row the step changed since the snapshot makes the writer fail with a serialization failure (`ErrConflict`, or a rerun when `RerunUpTo` is set).
 
 ### Create
 

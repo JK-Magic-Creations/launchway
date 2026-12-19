@@ -74,7 +74,7 @@ erDiagram
 |---|---|---|
 | `kernel.wall(target text)` | `0001` | Enables and forces row-level security and creates the policy `org_wall` |
 | `kernel.organizations_guard()` | `0002` | Trigger function of `organizations_guard` |
-| `kernel.bind_for_write(setting text, org uuid)` | `0004_sweep_batch.sql` | Binds and holds the state still for a writer |
+| `kernel.bind_for_write(setting text, org uuid)` | `0004_sweep_batch.sql`, `0043_contract_bind_for_write_lock.sql` | Binds and holds the state still for a writer |
 | `kernel.sweep_batch(target_schema text, target_table text, batch_size integer)` | `0004` | Deletes one batch of an Organization's rows |
 
 All four functions are `SECURITY INVOKER` with `search_path = pg_catalog`. The trigger `organizations_guard` fires BEFORE ROW on `INSERT`, `UPDATE` and `DELETE` of `kernel.organizations`.

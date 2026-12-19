@@ -43,7 +43,7 @@ Out of scope: what a person may do inside an Organization (not built), and limit
 | `kernel.wall(target)` | `kernel/data/migrations/0001_ledger_and_wall.sql`, redefined in `0032_unit_written.sql` | Enables and forces row-level security, creates `org_wall` on a table, and gives it the four statement triggers that mark a transaction that wrote it (see [The unit of work](../../internals/modules/unit-of-work.md#algorithm)) |
 | `tenancy.InOrg`, `Scope` | `kernel/tenancy`, `internal/core/door.go` | The only way for a module to get a bound handle |
 | `Cell` | `internal/core/cell.go` | One cell's pools and clock; checks that an Organization's `home_cell` is this cell |
-| `kernel.bind_for_write` | `0004_sweep_batch.sql` | Takes the lock that orders writers against state changes and sets the binding |
+| `kernel.bind_for_write` | `0004_sweep_batch.sql`, `0043_contract_bind_for_write_lock.sql` | Takes the lock that orders writers against state changes and sets the binding |
 | `BindOrganization`, `BindOrganizationForWrite` (queries), `data.BoundOrganization` | `kernel/tenancy/queries/organizations.sql`, `kernel/data/pool.go` | Set and read the setting `launchway.org` |
 | `admin` | `kernel/tenancy/admin` | Makes a `Scope` (`OrgScope`), runs global work, steps the lifecycle |
 | Wall suite | `internal/testlib/wall` | Attacks a module's generated queries with two Organizations |
@@ -104,7 +104,7 @@ sequenceDiagram
 1. `InOrg` refuses a zero scope (`ErrNoScope`); `inOrg` then refuses a call made inside another `InOrg` or global work (`ErrNested`).
 2. It picks the read pool when the options say read-only and the cell has one, else the main pool.
 3. It calls `InTx` with a `Check` that reads `BoundOrganization` and compares it to the id, returning `ErrWrongOrganization`.
-4. Inside the transaction a read-only call runs `set_config('launchway.org', id, true)` without a lock. A write call runs `kernel.bind_for_write`, which takes a shared advisory lock on the Organization (read committed) or `SELECT ... FOR SHARE` on its row (higher levels), reads the state, and sets the binding only when the row exists.
+4. Inside the transaction a read-only call runs `set_config('launchway.org', id, true)` without a lock. A write call runs `kernel.bind_for_write`, which takes a shared advisory lock on the Organization at every isolation level and, above read committed, reads the row with `SELECT ... FOR SHARE`, reads the state, and sets the binding only when the row exists.
 5. No row gives `ErrNotFound`. A `home_cell` that is not this cell gives `NotHereError` (`ErrNotHere`). Then `admit` decides on the state.
 6. The function runs with a context that carries the Organization's id for logs and audit only (`TestTheContextOfTheFunctionCarriesTheOrganizationIDForLogsOnly`).
 7. `Check` runs, then the commit.
