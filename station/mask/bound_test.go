@@ -72,3 +72,20 @@ func TestTheTextAStreamHoldsIsBoundedOn100MiBOfAdversarialInput(t *testing.T) {
 		})
 	}
 }
+
+// TestOneHugeWriteIsReleasedAsItGoes: a single write of many megabytes, which the caller holds, does not make the stream hold it too.
+func TestOneHugeWriteIsReleasedAsItGoes(t *testing.T) {
+	m := must(t, strings.Repeat("a", MaxValueBytes-1)+"b")
+	sink := &countWriter{}
+	w := m.Writer(sink)
+	text := []byte(strings.Repeat("a", 12<<20))
+	if _, err := w.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	if w.peak > holdBound(m.a.longest) {
+		t.Fatalf("held %d bytes while taking one write, over the bound of %d", w.peak, holdBound(m.a.longest))
+	}
+	if err := w.Flush(); err != nil || sink.n != int64(len(text)) {
+		t.Fatalf("all of it is written: %d of %d bytes, %v", sink.n, len(text), err)
+	}
+}

@@ -97,6 +97,9 @@ func TestAValueIsHiddenWhateverTheWriteBoundaries(t *testing.T) {
 		{"a value that starts inside another and ends first", []string{"bcde", "abcdef"}, "abcdef", "***"},
 		{"two values that overlap each other", []string{"abcdef", "defghi"}, "abcdefghi", "***"},
 		{"a value inside another", []string{"cdef", "abcdefgh"}, "abcdefgh", "***"},
+		{"a value that starts inside another, in text no encoding reads", []string{"!bcd!", "a!bcd!ef"}, "a!bcd!ef", "***"},
+		{"two values that overlap, in text no encoding reads", []string{"!bcd!e", "d!ef.!g"}, "a!bcd!ef.!g", "a***"},
+		{"a value with something that looks like an escape, written as it is", []string{"x%41yzw+q"}, "x%41yzw+q", "***"},
 		{"a chain of overlapping matches", []string{"aaaa"}, "aaaaaaaaaaaa", "***"},
 		{"two matches that touch", []string{"abcd"}, "abcdabcd", "******"},
 		{"a value broken by one byte is not one", []string{"abcdef"}, "abcdXef abcde", "abcdXef abcde"},
@@ -138,6 +141,13 @@ func forms(v string) (text string, banned []string) {
 			}
 		}
 	}
+	// A text that is encoded with a few characters before it, in the same run, is read from some other character than the first.
+	for lead := 1; lead < 4; lead++ {
+		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
+			b.WriteString("run " + "Zq9X"[:lead] + enc.EncodeToString([]byte(v)) + " ")
+		}
+		b.WriteString("hexrun " + "fe0"[:min(lead, 3)] + hex.EncodeToString([]byte(v)) + " ")
+	}
 	banned = append(banned, b64Oracle(v)...)
 	for _, h := range []string{hex.EncodeToString([]byte(v)), strings.ToUpper(hex.EncodeToString([]byte(v)))} {
 		b.WriteString("hex " + h + " ")
@@ -152,7 +162,7 @@ func forms(v string) (text string, banned []string) {
 }
 
 func TestAValueIsHiddenInEveryFormItCanBeWritten(t *testing.T) {
-	for _, v := range []string{testSecret, "p@ss w/rd+x%y=z", "ab\ncd-line-two\nef-line-three!"} {
+	for _, v := range []string{testSecret, "p@ss w/rd+x%y=z", "ab\ncd-line-two\nef-line-three!", "?>?>?>~~xyzz ü", "ab-_cd?>?>?>?>"} {
 		m := must(t, v)
 		text, banned := forms(v)
 		want := through(t, m, text)
@@ -401,6 +411,17 @@ func TestAFailureOfTheUnderlyingWriterIsReturned(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("the failure of the writer under the masker is reported")
+	}
+}
+
+func TestMaskableIsWhatItSays(t *testing.T) {
+	for v, want := range map[string]bool{
+		"abc": false, "abcd": true, "界界界界": true, "界界界": false, "a\nbcdef": true, "ab\x00cdef": false,
+		strings.Repeat("x", MaxValueBytes): true, strings.Repeat("x", MaxValueBytes+1): false,
+	} {
+		if Maskable(v) != want {
+			t.Errorf("%.12q: Maskable is %v, want %v", v, !want, want)
+		}
 	}
 }
 
