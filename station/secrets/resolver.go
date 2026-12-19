@@ -52,14 +52,14 @@ var (
 	// ErrUnmaskableValue means the value cannot be hidden by the Station's masker.
 	ErrUnmaskableValue error = &cause{"secrets: the secret cannot be masked", ErrRefused}
 
-	// NotFound is what a reader wraps to say the store has no such secret. Resolve turns it into ErrNotFound.
-	NotFound = errors.New("secrets: not found")
-	// Unavailable is what a reader wraps to say the store could not be reached. Resolve turns it into ErrUnavailable.
-	Unavailable = errors.New("secrets: unavailable")
+	// ErrReaderNotFound is what a reader wraps to say the store has no such secret. Resolve turns it into ErrNotFound.
+	ErrReaderNotFound = errors.New("secrets: not found")
+	// ErrReaderUnavailable is what a reader wraps to say the store could not be reached. Resolve turns it into ErrUnavailable.
+	ErrReaderUnavailable = errors.New("secrets: unavailable")
 )
 
-// Reader reads one value from a store. It honors ctx and receives the key and optional field unchanged. It wraps NotFound or
-// Unavailable in the error it returns when it knows which of the two happened.
+// Reader reads one value from a store. It honors ctx and receives the key and optional field unchanged. It wraps ErrReaderNotFound or
+// ErrReaderUnavailable in the error it returns when it knows which of the two happened.
 type Reader interface {
 	Read(ctx context.Context, key, field string) (string, error)
 }
@@ -96,9 +96,9 @@ func (r *Resolver) Resolve(ctx context.Context, ref Ref) (string, error) {
 	}
 	if err != nil {
 		switch {
-		case errors.Is(err, NotFound):
+		case errors.Is(err, ErrReaderNotFound):
 			return "", ErrNotFound
-		case errors.Is(err, Unavailable), readCtx.Err() != nil:
+		case errors.Is(err, ErrReaderUnavailable), readCtx.Err() != nil:
 			return "", ErrUnavailable
 		}
 		return "", ErrRead

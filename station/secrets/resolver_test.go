@@ -57,7 +57,7 @@ func TestResolveRefusesInvalidAndUnknownReferences(t *testing.T) {
 		{Ref{Store: "Local", Key: "name"}, ErrUnknownStore},
 		{Ref{Store: " local ", Key: "name"}, ErrUnknownStore},
 	} {
-		if got, err := r.Resolve(t.Context(), tc.ref); got != "" || err != tc.want {
+		if got, err := r.Resolve(t.Context(), tc.ref); got != "" || !errors.Is(err, tc.want) {
 			t.Errorf("expected no value and %v, got error %v", tc.want, err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestResolveRefusesEmptyAndUnmaskableValues(t *testing.T) {
 			r := New(map[string]Reader{"local": fakeReader(func(context.Context, string, string) (string, error) {
 				return tc.value, nil
 			})})
-			if got, err := r.Resolve(t.Context(), ref); got != "" || err != tc.want {
+			if got, err := r.Resolve(t.Context(), ref); got != "" || !errors.Is(err, tc.want) {
 				t.Fatalf("expected no value and %v, got error %v", tc.want, err)
 			}
 		})
@@ -93,7 +93,7 @@ func TestResolveDiscardsProviderErrorAndValue(t *testing.T) {
 	})})
 	ref := Ref{Store: "local", Key: sensitive, Field: sensitive}
 	got, err := r.Resolve(t.Context(), ref)
-	if got != "" || err != ErrRead {
+	if got != "" || !errors.Is(err, ErrRead) {
 		t.Fatal("read failure did not return only the sanitized category")
 	}
 }
@@ -113,7 +113,7 @@ func TestResolveHonorsCancellation(t *testing.T) {
 		}
 		got, err := r.Resolve(ctx, Ref{Store: "local", Key: "name"})
 		cancel()
-		if got != "" || err != context.Canceled {
+		if got != "" || !errors.Is(err, context.Canceled) {
 			t.Fatalf("expected cancellation without a value, got error %v", err)
 		}
 	}
@@ -150,8 +150,8 @@ func TestANotFoundAndAnUnavailableStoreAreTwoCauses(t *testing.T) {
 		want error
 		not  error
 	}{
-		{"not found", fmt.Errorf("x: %w", NotFound), ErrNotFound, ErrUnavailable},
-		{"unavailable", fmt.Errorf("x: %w", Unavailable), ErrUnavailable, ErrNotFound},
+		{"not found", fmt.Errorf("x: %w", ErrReaderNotFound), ErrNotFound, ErrUnavailable},
+		{"unavailable", fmt.Errorf("x: %w", ErrReaderUnavailable), ErrUnavailable, ErrNotFound},
 		{"unclassified", errors.New("boom"), ErrRead, ErrNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -169,7 +169,7 @@ func TestANotFoundAndAnUnavailableStoreAreTwoCauses(t *testing.T) {
 
 func TestAReaderErrorsTextNeverReachesTheCaller(t *testing.T) {
 	const sensitive = "test-only-not-a-secret"
-	for _, base := range []error{NotFound, Unavailable, errors.New("plain")} {
+	for _, base := range []error{ErrReaderNotFound, ErrReaderUnavailable, errors.New("plain")} {
 		_, err := New(readerOf("", fmt.Errorf("%s %w", sensitive, base))).Resolve(t.Context(), Ref{Store: "local", Key: "k"})
 		if err == nil || strings.Contains(err.Error(), sensitive) || errors.Is(err, base) {
 			t.Fatalf("the reader's text or error reached the caller: %v", err)
