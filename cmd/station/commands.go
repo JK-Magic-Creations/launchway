@@ -283,8 +283,10 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	var maxItems int
 	var grace time.Duration
 	var storesFile, ceilingFile string
+	var ff flightFlags
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	addCommon(fs, &c)
+	addFlightFlags(fs, &ff)
 	fs.IntVar(&maxItems, "max-items", 1, "how many items run at once, from 1 to 32")
 	fs.DurationVar(&grace, "grace", 30*time.Second, "how long running handlers may go on after the program is asked to stop")
 	fs.StringVar(&storesFile, "secret-stores", "", "a JSON file that names the stores this Station reads secrets from, readable only by its owner")
@@ -293,6 +295,9 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 		return code
 	}
 	if fault := runFlagFault(maxItems, storesFile, ceilingFile); fault != "" {
+		return say(stderr, exitUsage, "station run: %s\n", fault)
+	}
+	if fault := ff.fault(); fault != "" {
 		return say(stderr, exitUsage, "station run: %s\n", fault)
 	}
 	if code := c.needState(stderr); code != exitOK {
@@ -328,7 +333,12 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	log.Info("running", "station", id.Station.String(), "max_items", maxItems)
+	root, cancelRoot := context.WithCancel(context.Background())
+	defer cancelRoot()
+	if err = registerFlight(root, a, ff, id.Station.String(), log, clk, layer); err != nil {
+		return failed(stderr, err)
+	}
+	log.Info("running", "station", id.Station.String(), "max_items", maxItems, "executor", ff.executor)
 	if err := runUntilStopped(a, log); err != nil {
 		if errors.Is(err, client.ErrRefused) {
 			return refused(stderr)
