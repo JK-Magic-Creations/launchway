@@ -174,9 +174,11 @@ type Service struct {
 	joinTries     *addressTries
 	roleJoinTries *addressTries
 	replays       *replays
-	queue         *stations.Queue
-	waiters       *stations.Waiters
-	jobs          SweepSubscriber
+	// roleSeen remembers when this server stored the time each replica was seen.
+	roleSeen roleSeen
+	queue    *stations.Queue
+	waiters  *stations.Waiters
+	jobs     SweepSubscriber
 	// beforeAdmission is a test's: told, with the stage, after an assertion was verified ("verified") and again just before its
 	// record is made in the database ("recording"): the gaps in which time passes.
 	beforeAdmission func(stage string)

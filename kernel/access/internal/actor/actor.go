@@ -49,3 +49,9 @@ func Token(ctx context.Context, kind entry.ActorKind, holder, token uuid.UUID) c
 func Host(ctx context.Context) context.Context {
 	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaCell})
 }
+
+// Role is the context of what the identity part records in the name of a role server's replica, which acts with the key it enrolled:
+// the ledger names the replica by its id and the key version it signed with by a reference, never the key.
+func Role(ctx context.Context, replica, keyRef uuid.UUID) context.Context {
+	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorRole, Ref: replica, Via: entry.ViaRole, TokenRef: keyRef})
+}

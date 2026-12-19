@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -162,6 +163,9 @@ func roleUnprocessable(err error) error {
 func (s *Service) registerRoles(r *api.Registry) error {
 	return errors.Join(
 		api.Handle(r, "joinRole", s.joinRoleCall),
+		// The replica's own, with its signed call.
+		api.Handle(r, "getRoleSelf", s.getRoleSelfCall),
+		api.Handle(r, "rotateRoleKey", s.rotateRoleKeyCall),
 		// Inside an Organization.
 		api.HandlePart(r, "createRoleServer", orgRole(s, createRoleServerCall)),
 		api.HandlePart(r, "listRoleServers", orgRole(s, listRoleServersCall)),
@@ -392,4 +396,26 @@ func rejectPendingRoleReplicasCall(ctx context.Context, o roleOps, call *api.Cal
 	}
 	n, err := o.rejectPending(ctx, id)
 	return RoleReplicasRejected{Rejected: n}, err
+}
+
+func (s *Service) getRoleSelfCall(ctx context.Context, call *api.Call, _ api.None) (RoleSelf, error) {
+	self, err := s.SelfRole(ctx, call.Principal)
+	if err != nil {
+		return RoleSelf{}, roleAnswer(err)
+	}
+	return self, nil
+}
+
+func (s *Service) rotateRoleKeyCall(ctx context.Context, call *api.Call, _ Empty) (RoleKeyVersion, error) {
+	header, _ := call.Header("Authorization")
+	proof, _ := call.Header("Role-Key-Proof")
+	assertion, ok := strings.CutPrefix(header, roleScheme)
+	if !ok {
+		return RoleKeyVersion{}, api.ErrUnauthenticated
+	}
+	version, err := s.RotateRoleKey(ctx, call.Principal, assertion, proof)
+	if err != nil {
+		return RoleKeyVersion{}, roleAnswer(err)
+	}
+	return RoleKeyVersion{KeyVersion: version}, nil
 }

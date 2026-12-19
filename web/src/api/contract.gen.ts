@@ -24,7 +24,7 @@ export interface Schemas {
   /** Who acted, by opaque ids, never by name. A person's id stays the same after the person is erased, and names no one. */
   readonly AuditActor: {
     /** What kind of party acted. */
-    readonly kind: "person" | "service" | "station" | "agent" | "system" | "operator" | "vendor";
+    readonly kind: "person" | "service" | "station" | "agent" | "system" | "operator" | "vendor" | "role";
     /** The person an agent or a service acted for, when there was one. */
     readonly on_behalf_of?: string;
     /** The id of the principal; left out for the system. */
@@ -1269,6 +1269,11 @@ export interface Schemas {
     /** Pending: a person confirms the fingerprint before it is served. */
     readonly state: "pending";
   };
+  /** The version of the key a replica moved to. */
+  readonly RoleKeyVersion: {
+    /** The new version of the key. */
+    readonly key_version: number;
+  };
   /** A replica of a role server: never its key, only the fingerprint of it. */
   readonly RoleReplica: {
     /** When it was confirmed; left out while it is not. */
@@ -1318,6 +1323,27 @@ export interface Schemas {
   readonly RoleReplicasRejected: {
     /** The number refused. */
     readonly rejected: number;
+  };
+  /** A replica as it reads itself. */
+  readonly RoleSelf: {
+    /** When the key's life ends. */
+    readonly key_expires_at: string;
+    /** The version of the replica's key. */
+    readonly key_version: number;
+    /** The replica's id. */
+    readonly replica: string;
+    /** The role the server runs. */
+    readonly role: string;
+    /** The last instant the replica may still rotate its key: fourteen days after the end of its life. */
+    readonly rotate_until: string;
+    /** The id of the replica's server. */
+    readonly server: string;
+    /** The server's state. */
+    readonly server_state: "pending" | "ready" | "revoked";
+    /** The replica's state: pending until a person confirms its key. */
+    readonly state: "pending" | "active" | "revoked";
+    /** The protocol versions the replica advertised when it joined. */
+    readonly versions: readonly string[];
   };
   /** A role server as the control plane records it. */
   readonly RoleServer: {
@@ -4144,6 +4170,30 @@ export interface Operations {
     readonly body: Schemas["RoleJoin"];
     readonly result: Schemas["RoleJoined"];
   };
+  /** Move the calling replica to a new key */
+  readonly rotateRoleKey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request, for a minute. */
+      readonly Authorization: string;
+      /** The new key's signature, in base64url without padding, over the token of the Authorization header. */
+      readonly "Role-Key-Proof": string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleKeyVersion"];
+  };
+  /** Read the calling replica */
+  readonly getRoleSelf: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request, for a minute. */
+      readonly Authorization: string;
+    };
+    readonly body: undefined;
+    readonly result: Schemas["RoleSelf"];
+  };
   /** Join a pool of Stations with a join code */
   readonly joinStation: {
     readonly path: Record<string, never>;
@@ -5981,6 +6031,28 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 10000,
+  },
+  rotateRoleKey: {
+    method: "PUT",
+    path: "/v1/role/key",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["Authorization", "Role-Key-Proof"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getRoleSelf: {
+    method: "GET",
+    path: "/v1/role/self",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["Authorization"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
   },
   joinStation: {
     method: "POST",

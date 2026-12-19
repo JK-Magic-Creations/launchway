@@ -33,6 +33,9 @@ x-launchway-permissions:
     description: "Lets a member make and disable service accounts and agents, and make and revoke their tokens."
     held: organization
     roles: [owner]
+  roles.replica:
+    description: "Lets a replica of a role server read its own state and rotate its own key, with the signed call it enrolled the key for: held by replicas of role servers only, and no role holds it."
+    held: role
   installation.read:
     description: "Lets an operator read the state of the installation: its cell and how many operators it has."
     held: installation
@@ -3205,6 +3208,100 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/role/self:
+    get:
+      operationId: getRoleSelf
+      summary: Read the calling replica
+      description: "Tells the calling replica its own state, its server's role and state, the version of its key, when the key ends and the last instant it may still be rotated. It works while the replica is pending and while its key is past its end within the rotation grace of fourteen days; a replica that is revoked is refused, like any call with a credential that is not accepted, as is a call signed with a key the replica has left (the first such use after a rotation is recorded). It holds nothing of any other replica."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: role
+      x-launchway-permission: roles.replica
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request, for a minute."
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        "200":
+          description: "The replica as it is now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleSelf"
+              example:
+                replica: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                role: devices
+                state: active
+                server_state: ready
+                key_version: 1
+                key_expires_at: "2026-04-02T03:04:05Z"
+                rotate_until: "2026-04-16T03:04:05Z"
+                versions: [core 1.0, devices 1.0]
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/role/key:
+    put:
+      operationId: rotateRoleKey
+      summary: Move the calling replica to a new key
+      description: "Moves the calling replica to a new public key. The request is signed by the current key and its token names the new key; the Role-Key-Proof header carries the new key's signature over that token, so each key vouches for the other. The key version grows by one, the key's life starts again, and a call signed under the old key is refused from the moment this commits, on every server; the first use of the old key after is recorded. Only an active replica may rotate, while its key is current or within fourteen days after its end; after that it joins again with a new code. A pending replica is refused as not in a state that allows it. The token binds the request's body, which is empty, so the proof cannot be in it. A token that names no new key, or a proof that does not fit, is refused as a credential that is not accepted."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: role
+      x-launchway-permission: roles.replica
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [conflict]
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request, for a minute."
+          schema:
+            type: string
+            maxLength: 2048
+        - name: Role-Key-Proof
+          in: header
+          required: true
+          description: "The new key's signature, in base64url without padding, over the token of the Authorization header."
+          schema:
+            type: string
+            maxLength: 256
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "200":
+          description: "The replica is on the new key."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleKeyVersion"
+              example:
+                key_version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /v1/role-servers/join:
     post:
       operationId: joinRole
@@ -4547,3 +4644,25 @@ components:
           type: string
           description: "The cursor of the next page; left out on the last."
           maxLength: 1024
+    RoleSelf:
+      type: object
+      description: "A replica as it reads itself."
+      additionalProperties: false
+      required: [replica, server, role, state, server_state, key_version, key_expires_at, rotate_until, versions]
+      properties:
+        replica: {type: string, format: uuid, description: "The replica's id."}
+        server: {type: string, format: uuid, description: "The id of the replica's server."}
+        role: {type: string, description: "The role the server runs."}
+        state: {type: string, enum: [pending, active, revoked], description: "The replica's state: pending until a person confirms its key."}
+        server_state: {type: string, enum: [pending, ready, revoked], description: "The server's state."}
+        key_version: {type: integer, description: "The version of the replica's key.", minimum: 1}
+        key_expires_at: {type: string, format: date-time, description: "When the key's life ends."}
+        rotate_until: {type: string, format: date-time, description: "The last instant the replica may still rotate its key: fourteen days after the end of its life."}
+        versions: {type: array, description: "The protocol versions the replica advertised when it joined.", maxItems: 8, items: {type: string, maxLength: 60}}
+    RoleKeyVersion:
+      type: object
+      description: "The version of the key a replica moved to."
+      additionalProperties: false
+      required: [key_version]
+      properties:
+        key_version: {type: integer, description: "The new version of the key.", minimum: 2}

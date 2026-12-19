@@ -629,6 +629,14 @@ func (s *Service) RecheckStationStream(ctx context.Context, r *http.Request, who
 // assertion that was admitted stays spent if the request fails after: a retry signs a new assertion. Whatever is wrong, the same
 // api.ErrUnauthenticated.
 func (s *Service) CheckStationBody(ctx context.Context, r *http.Request, who api.Principal, body []byte) error {
+	if who.Kind == entry.ActorRole && who.Via == entry.ViaRole {
+		return s.checkRoleBody(r, who, body)
+	}
+	return s.checkStationBody(ctx, r, who, body)
+}
+
+// checkStationBody is CheckStationBody for a Station.
+func (s *Service) checkStationBody(ctx context.Context, r *http.Request, who api.Principal, body []byte) error {
 	token, ok := stationAssertion(r)
 	if !ok || who.Kind != entry.ActorStation || who.Via != entry.ViaStation {
 		return api.ErrUnauthenticated

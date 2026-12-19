@@ -26,8 +26,8 @@ var ErrBusy = errors.New("access: the session could not be checked now")
 // the reason and whichever cookies were sent. A request with an Authorization header (not a Station's, which signs its own) is a
 // program's: it is served only on a route that accepts a bearer token, and only with that header alone (authenticateBearer).
 func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
-	if api.Credential(ctx) == api.CredentialStation {
-		return s.authenticateStation(ctx, r)
+	if who, signed, err := s.authenticateSigned(ctx, r); signed {
+		return who, err
 	}
 	if len(r.Header.Values("Authorization")) != 0 {
 		return s.authenticateBearer(ctx, r)
