@@ -2,6 +2,7 @@ package role
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -257,5 +258,24 @@ func TestAClockSteppedForwardAgainAndAgainDoesNotCarryTheMark(t *testing.T) {
 	}
 	if _, err := s.SweepRemoved(10); !errors.Is(err, ErrClock) || len(removedEntries(t, s)) != 1 {
 		t.Fatalf("a sweep after three steps of 20 hours: %v, %v", err, removedEntries(t, s))
+	}
+}
+
+// With the mark missing, anything under .removed makes the clock untrusted, not only a name that parses as a day: more than the scan
+// bound of other entries cannot hide the days behind them.
+func TestAMissingMarkIsNotTrustedWhenManyEntriesHideTheDays(t *testing.T) {
+	clk := clock.NewFake(time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC))
+	s := newStorageWith(t, WithRetention(clk, DefaultRetention))
+	for i := range removedScan + 1 {
+		if err := os.Mkdir(filepath.Join(s.root, ".removed", fmt.Sprintf("a-%05d", i)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(s.root, highWaterFile)); err != nil {
+		t.Fatal(err)
+	}
+	s = reopen(t, s, WithRetention(clk, DefaultRetention))
+	if _, err := s.SweepRemoved(10); !errors.Is(err, ErrClock) {
+		t.Fatalf("a sweep with the mark lost and entries under .removed: %v, want ErrClock", err)
 	}
 }

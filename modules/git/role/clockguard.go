@@ -110,18 +110,20 @@ func (s *Storage) openAt(mark time.Time) error {
 	return nil
 }
 
-// newestDay is the end of the newest day directory under .removed, among the first removedScan names.
+// newestDay is the end of the newest day directory under .removed among the first removedScan names, and whether .removed holds
+// anything at all: one name of any kind is enough, so many entries that are no day cannot hide the days behind them.
 func (s *Storage) newestDay() (end time.Time, found bool, err error) {
 	names, err := s.readDir(".removed", removedScan)
 	if err != nil && !isNotExist(err) {
 		return time.Time{}, false, err
 	}
+	end = time.Unix(0, 0)
 	for _, n := range names {
-		if d, perr := time.Parse(removedDay, n); perr == nil && (!found || d.After(end)) {
-			end, found = d, true
+		if d, perr := time.Parse(removedDay, n); perr == nil && d.AddDate(0, 0, 1).After(end) {
+			end = d.AddDate(0, 0, 1)
 		}
 	}
-	return end.AddDate(0, 0, 1), found, nil
+	return end, len(names) > 0, nil
 }
 
 // readMark reads the mark: its time, whether the file was there, and an error when it is not a time.
