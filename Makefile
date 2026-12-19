@@ -203,11 +203,11 @@ real-store:
 judge-go-e2e: tools
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 ./tools/judge/e2e
 
-# The Station's Vault reader against a real OpenBao server (a throwaway container, by digest; internal/openbaotest, build tag openbao).
+# The Station's Vault reader against a real OpenBao server (a throwaway container, by digest; cmd/server/openbao_test.go, build tag runtime).
 # Needs Podman or Docker. Not part of `test`: it is run on purpose, here and where a container can run.
 openbao-test:
 	@mkdir -p bin
-	LAUNCHWAY_TEST_OPENBAO="$$(sh scripts/ci/test-openbao.sh ensure)" go test -tags openbao -timeout $(GO_TEST_TIMEOUT) -count=1 -race ./internal/openbaotest; status=$$?; sh scripts/ci/test-openbao.sh down; exit $$status
+	LAUNCHWAY_TEST_OPENBAO="$$(sh scripts/ci/test-openbao.sh ensure)" go test -tags runtime -run RealOpenBao -timeout $(GO_TEST_TIMEOUT) -count=1 -race ./cmd/server; status=$$?; sh scripts/ci/test-openbao.sh down; exit $$status
 
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.

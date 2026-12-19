@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -37,20 +38,16 @@ func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/namespaces/"+path[:strings.Index(path, "/")]+"/secrets/"+path[strings.Index(path, "/")+1:] {
 			continue
 		}
-		enc := map[string]string{}
+		enc := make(map[string]string, len(data))
 		for k, v := range data {
 			enc[k] = base64.StdEncoding.EncodeToString([]byte(v))
 		}
-		body := `{"data":{`
-		first := true
-		for k, v := range enc {
-			if !first {
-				body += ","
-			}
-			first = false
-			body += `"` + k + `":"` + v + `"`
+		body, err := json.Marshal(map[string]any{"data": enc})
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
 		}
-		serve(w, http.StatusOK, body+`}}`)
+		serve(w, http.StatusOK, string(body))
 		return
 	}
 	serve(w, http.StatusNotFound, `{"kind":"Status","message":"`+vaultMarker+`"}`)
@@ -208,16 +205,16 @@ func TestAKubernetesStoreEntryIsOpenedByItsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, err := open["kube"].Read(t.Context(), "ci/harbor", "password"); err != nil || v != "test-only-not-a-secret" {
-		t.Fatalf("with its network listed: %q, %v", v, err)
+	if v, rerr := open["kube"].Read(t.Context(), "ci/harbor", "password"); rerr != nil || v != "test-only-not-a-secret" {
+		t.Fatalf("with its network listed: %q, %v", v, rerr)
 	}
 	// With no address and no ca_file the store is the in-cluster one, trusted by the Pod's own authority file.
-	inCluster := `{"stores":[{"name":"k","kind":"kubernetes","token_file":"` + tok + `","secrets":["ci/harbor"]}]}`
-	if _, err = LoadStores(writeConfig(t, 0o600, inCluster), StoreOptions{Clock: opts.Clock, kubeCA: filepath.Join(t.TempDir(), "no-such-ca.pem")}); !errors.Is(err, ErrConfig) {
+	podStore := `{"stores":[{"name":"k","kind":"kubernetes","token_file":"` + tok + `","secrets":["ci/harbor"]}]}`
+	if _, err = LoadStores(writeConfig(t, 0o600, podStore), StoreOptions{Clock: opts.Clock, kubeCA: filepath.Join(t.TempDir(), "no-such-ca.pem")}); !errors.Is(err, ErrConfig) {
 		t.Fatalf("the Pod's authority file is missing: %v", err)
 	}
 	opts.kubeCA = ca
-	if _, err = LoadStores(writeConfig(t, 0o600, inCluster), opts); err != nil {
+	if _, err = LoadStores(writeConfig(t, 0o600, podStore), opts); err != nil {
 		t.Fatalf("the in-cluster store: %v", err)
 	}
 	for name, body := range map[string]string{
