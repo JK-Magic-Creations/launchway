@@ -727,9 +727,9 @@ type auxiliary struct {
 func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, p *parts, authz api.Authorizer,
 	ready []api.ReadyCheck, schema *schemaWatch, watch *records.SearchWatch, w wiring,
 ) (auxiliary, error) {
-	git := a.more.git
-	git.trusted = a.trusted
-	stopGit, err := startGit(base, log, clk, git, w.gitRunner, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted))
+	gitLaunch := a.more.git
+	gitLaunch.trusted = a.trusted
+	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted))
 	if err != nil {
 		return auxiliary{}, err
 	}
