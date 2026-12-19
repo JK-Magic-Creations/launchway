@@ -314,7 +314,7 @@ func secretFiles(t *testing.T, storeMode os.FileMode) (stores, ceiling string) {
 
 func TestRunRefusesAStoreFileOthersCanReadBeforeItReadsTheIdentity(t *testing.T) {
 	stores, ceiling := secretFiles(t, 0o644)
-	code, errs := runWith(t, append([]string{"run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--secret-stores", stores, "--ceiling", ceiling}, flightArgs(t)...)...)
+	code, errs := runWith(t, append([]string{"run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--secret-stores", stores, "--ceiling", ceiling}, executorArgs(t)...)...)
 	if code != exitFailed || strings.Contains(errs, "not joined") || strings.Contains(errs, "test-only-not-a-secret") {
 		t.Fatalf("a readable store file stops the start, and its content is not shown: exit %d, %q", code, errs)
 	}
@@ -322,7 +322,7 @@ func TestRunRefusesAStoreFileOthersCanReadBeforeItReadsTheIdentity(t *testing.T)
 
 func TestRunReadsAPrivateStoreFileAndCeilingThenNeedsTheIdentity(t *testing.T) {
 	stores, ceiling := secretFiles(t, 0o600)
-	code, errs := runWith(t, append([]string{"run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--secret-stores", stores, "--ceiling", ceiling}, flightArgs(t)...)...)
+	code, errs := runWith(t, append([]string{"run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--secret-stores", stores, "--ceiling", ceiling}, executorArgs(t)...)...)
 	if code != exitFailed || !strings.Contains(errs, "not joined") {
 		t.Fatalf("both files are accepted and the run goes on to the identity: exit %d, %q", code, errs)
 	}
@@ -331,10 +331,10 @@ func TestRunReadsAPrivateStoreFileAndCeilingThenNeedsTheIdentity(t *testing.T) {
 func TestStoresWithNoCeilingAreAUsageError(t *testing.T) {
 	stores, ceiling := secretFiles(t, 0o600)
 	stateDir := filepath.Join(t.TempDir(), "state")
-	if code, errs := runWith(t, append([]string{"run", "--state-dir", stateDir, "--secret-stores", stores}, flightArgs(t)...)...); code != exitUsage || !strings.Contains(errs, "--ceiling") {
+	if code, errs := runWith(t, append([]string{"run", "--state-dir", stateDir, "--secret-stores", stores}, executorArgs(t)...)...); code != exitUsage || !strings.Contains(errs, "--ceiling") {
 		t.Fatalf("stores without a ceiling do not start: exit %d, %q", code, errs)
 	}
-	if code, errs := runWith(t, append([]string{"run", "--state-dir", stateDir, "--ceiling", ceiling}, flightArgs(t)...)...); code != exitUsage {
+	if code, errs := runWith(t, append([]string{"run", "--state-dir", stateDir, "--ceiling", ceiling}, executorArgs(t)...)...); code != exitUsage {
 		t.Fatalf("a ceiling alone is a usage error: exit %d, %q", code, errs)
 	}
 }
@@ -421,6 +421,12 @@ func TestRunWaitsForAJoinInProgress(t *testing.T) {
 // never reached, and the git program of the machine.
 func flightArgs(t *testing.T) []string {
 	t.Helper()
+	return append(executorArgs(t), "--no-secrets")
+}
+
+// executorArgs are the flags of an executor and a Git, with nothing said about secrets.
+func executorArgs(t *testing.T) []string {
+	t.Helper()
 	return []string{"--executor", "container", "--runtime", "podman", "--socket", filepath.Join(t.TempDir(), "podman.sock"), "--work-dir", t.TempDir(), "--git", testGit}
 }
 
@@ -440,6 +446,21 @@ func TestRunNeedsItsExecutorAndWhatItNeeds(t *testing.T) {
 	} {
 		if code, errs := runWith(t, append([]string{"run", "--state-dir", dir}, args...)...); code != exitUsage {
 			t.Errorf("%s: exit %d, %q; want a usage error", name, code, errs)
+		}
+	}
+}
+
+func TestAStationThatRunsStepsNeedsItsSecretFilesOrSaysItReadsNone(t *testing.T) {
+	stores, ceiling := secretFiles(t, 0o600)
+	base := []string{"run", "--state-dir", filepath.Join(t.TempDir(), "state")}
+	for name, extra := range map[string][]string{
+		"neither":                   nil,
+		"no secrets with a ceiling": {"--no-secrets", "--ceiling", ceiling},
+		"no secrets with stores":    {"--no-secrets", "--secret-stores", stores},
+	} {
+		code, errs := runWith(t, append(append(base, extra...), executorArgs(t)...)...)
+		if code != exitUsage || !strings.Contains(errs, "secrets") {
+			t.Errorf("%s: exit %d, errors %q; want a usage error about secrets", name, code, errs)
 		}
 	}
 }

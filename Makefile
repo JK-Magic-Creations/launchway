@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -337,6 +337,10 @@ fuzz-crypt: tools
 
 # The long runs of the fuzz targets of the passkey readers (canonical CBOR and authenticator data). Not a gate, like fuzz-crypt: the
 # test gate runs their checks on their seeds and on a fixed set of mutations.
+# test-runtime runs the tests that need a container runtime (tag runtime): they fail, never skip, when no runtime socket answers.
+test-runtime: tools
+	$(PG) go test -tags runtime -timeout $(GO_TEST_TIMEOUT) -count=1 -race ./station/container ./cmd/server -run '^TestReal|^TestAStationRuns'
+
 fuzz-webauthn: tools
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzCBOR$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzAuthData$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn
