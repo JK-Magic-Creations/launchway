@@ -100,6 +100,9 @@ type Config struct {
 	// a member's sign-in. Without them nobody can be a member, and an Organization's routes refuse everyone.
 	Recorder      Recorder
 	Organizations Organizations
+	// OrganizationByID finds an Organization by its id, for its state: a role server of a suspended Organization enrolls no replica.
+	// Without it no replica joins a server of an Organization.
+	OrganizationByID func(ctx context.Context, id uuid.UUID) (tenancy.Organization, error)
 	// Permissions is the contract's catalogue: the roles that hold each permission.
 	Permissions []contract.Permission
 	// Stations are the settings of the Stations' identity; Queue, when set, is the queue of station items: its items a revoked
@@ -160,6 +163,7 @@ type Service struct {
 	signInTries *addressTries
 	rec         Recorder
 	orgs        Organizations
+	orgByID     func(ctx context.Context, id uuid.UUID) (tenancy.Organization, error)
 	// holds says, for each role, the permissions it holds in an Organization.
 	holds map[string]map[string]bool
 	// noticeKinds are the kinds of the notices this part delivers.
@@ -222,7 +226,7 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
 		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), tokenFallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
-		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations,
+		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations, orgByID: cfg.OrganizationByID,
 		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	s.stationLimits = cfg.Stations.withDefaults()

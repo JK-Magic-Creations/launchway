@@ -348,7 +348,7 @@ func TestJoinRoleAnswersEveryFailureAlike(t *testing.T) {
 	}
 }
 
-// An Organization that is suspended, or being deleted, answers a join as a code that is not there: byte for byte the answer of a
+// An Organization that is suspended, or being deleted, answers a join as a code that is not there (enrollment grants access, and suspension stops new grants): byte for byte the answer of a
 // wrong proof, so nobody who knows a code's id and its server's learns the state of the Organization.
 func TestAJoinToASuspendedOrDeletedOrganizationAnswersAsAnyOther(t *testing.T) {
 	f := newRoleAPI(t)
@@ -364,8 +364,15 @@ func TestAJoinToASuspendedOrDeletedOrganizationAnswersAsAnyOther(t *testing.T) {
 	if _, err := f.w.cell.Suspend(t.Context(), org); err != nil {
 		t.Fatal(err)
 	}
+	if r := f.join(suspended.Code, newStationKey(t), "devices"); r.status != 401 || problemOf(t, r) != want {
+		t.Errorf("a suspended Organization's server: %d %s, want the answer %s", r.status, r.body, want)
+	}
+	// The refusal took no use of the code: once the Organization is active again the same code joins.
+	if _, err := f.w.cell.Resume(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
 	if r := f.join(suspended.Code, newStationKey(t), "devices"); r.status != 200 {
-		t.Errorf("a suspended Organization's server: %d %s, want a join like any other", r.status, r.body)
+		t.Errorf("the same code after the Organization is active again: %d %s", r.status, r.body)
 	}
 	f.w.deleteOrganization(org)
 	if r := f.join(deleted.Code, newStationKey(t), "devices"); r.status != 401 || problemOf(t, r) != want {
@@ -487,5 +494,34 @@ func TestEveryPendingReplicaIsRefusedThroughTheAPI(t *testing.T) {
 		if kept.State != access.RoleReplicaActive {
 			t.Errorf("org=%v: the confirmed replica is %s", org, kept.State)
 		}
+	}
+}
+
+// While the Organization is suspended its Owner can read the role servers and cannot confirm a replica: the granting operation is
+// refused with organization_suspended, and the replica stays pending.
+func TestAnOwnerCannotConfirmAReplicaWhileTheOrganizationIsSuspended(t *testing.T) {
+	f := newRoleAPI(t)
+	srv := f.server(true, "east")
+	_, code := f.issue(true, srv.ID, 1)
+	j := f.joined(code.Code)
+	org := f.scope.Organization().ID()
+	if _, err := f.w.cell.Suspend(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	path := f.orgPath("/role-replicas/" + j.Replica.String() + "/confirm")
+	if r := f.s.do(f.owner, "POST", path, map[string]string{"fingerprint": j.Fingerprint}); r.code(t) != "organization_suspended" {
+		t.Errorf("a confirmation while suspended: %d %s", r.status, r.body)
+	}
+	var got access.RoleReplicaView
+	f.decode(f.s.do(f.owner, "GET", f.orgPath("/role-replicas/"+j.Replica.String()), nil), 200, &got)
+	if got.State != access.RoleReplicaPending {
+		t.Errorf("the replica after the refusal: %+v", got)
+	}
+	if _, err := f.w.cell.Resume(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	f.decode(f.s.do(f.owner, "POST", path, map[string]string{"fingerprint": j.Fingerprint}), 200, &got)
+	if got.State != access.RoleReplicaActive {
+		t.Errorf("the replica once the Organization is active again: %+v", got)
 	}
 }

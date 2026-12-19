@@ -520,6 +520,9 @@ func (s *Service) JoinRole(ctx context.Context, address, code, publicKey, proof,
 		return RoleJoined{}, errRefused
 	}
 	owner, err := s.roleCodeOwner(ctx, parsed)
+	if err == nil && owner != uuid.Nil {
+		err = s.ownerActive(ctx, owner)
+	}
 	if err == nil {
 		var out RoleJoined
 		out, err = s.joinRole(actor.Enrollment(ctx), owner, parsed, key, role, versions)
@@ -542,6 +545,23 @@ func (s *Service) JoinRole(ctx context.Context, address, code, publicKey, proof,
 func isTenancyState(err error) bool {
 	return errors.Is(err, tenancy.ErrSuspended) || errors.Is(err, tenancy.ErrInvalidState) || errors.Is(err, tenancy.ErrNotHere) ||
 		errors.Is(err, tenancy.ErrWrongOrganization) || errors.Is(err, tenancy.ErrGone) || errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrNoScope)
+}
+
+// ownerActive says, with nil, that the Organization that owns a server is active. A join grants access, and a suspension stops new
+// grants, so an Organization that is suspended (or ending) is refused like any other failure; so is one the service cannot look up,
+// for a service without the means to look it up grants nothing.
+func (s *Service) ownerActive(ctx context.Context, owner uuid.UUID) error {
+	if s.orgByID == nil {
+		return errRefused
+	}
+	org, err := s.orgByID(ctx, owner)
+	if err != nil {
+		return gone(err)
+	}
+	if org.State() != tenancy.Active {
+		return errRefused
+	}
+	return nil
 }
 
 // roleCodeOwner finds who owns the server a code names, which says in which transaction the code is tried. A code that is not there,
