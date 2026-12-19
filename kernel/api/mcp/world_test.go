@@ -23,7 +23,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 const origin = "https://launchway.example"
@@ -109,11 +108,7 @@ func newWorld(t *testing.T, opts mcp.Options) *world {
 	cell, _ := wall.NewCellAt(t, fixture.Source())
 	keys := crypttest.New(t)
 	for _, slug := range []string{"acme", "globex"} {
-		org, err := cell.Create(t.Context(), admin.CreateParams{Slug: slug})
-		if err != nil {
-			t.Fatal(err)
-		}
-		crypttest.Provision(t, keys, admin.OrgScope(org))
+		crypttest.Provision(t, keys, wall.NewOrganization(t, cell, slug))
 	}
 	rec := recordtest.Memory()
 	if err := api.DeclareKinds(rec.Registry()); err != nil {
