@@ -131,7 +131,7 @@ func (v versioned) Run(ctx context.Context, c Command) error {
 // allowed them; the refusal is tested with a client made without AllowLocal.
 func newClient(t *testing.T, r Runner, resolvers map[string]Resolver) *Client {
 	t.Helper()
-	c, err := New(Config{Runner: versioned{next: r}, Program: "git", Scratch: t.TempDir(), Resolvers: resolvers, AllowLocal: true})
+	c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: "git", Scratch: t.TempDir(), Resolvers: resolvers, AllowLocal: true})
 	if err != nil {
 		t.Fatal(err)
 	}

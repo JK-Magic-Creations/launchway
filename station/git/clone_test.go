@@ -194,7 +194,7 @@ func TestALocalOriginIsRefusedUnlessAllowed(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	for _, addr := range []string{fileURL(origin), origin} {
 		r := &recorder{next: execRunner{}}
-		c, err := New(Config{Runner: versioned{next: r}, Program: "git", Scratch: t.TempDir()})
+		c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: "git", Scratch: t.TempDir()})
 		if err != nil {
 			t.Fatal(err)
 		}

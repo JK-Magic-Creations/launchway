@@ -103,8 +103,8 @@ type Client struct {
 	fileSubmodules bool
 }
 
-// New returns a client for the configuration.
-func New(cfg Config) (*Client, error) {
+// New returns a client for the configuration. It runs `git version` under ctx and refuses a git older than MinVersion.
+func New(ctx context.Context, cfg Config) (*Client, error) {
 	if cfg.Runner == nil || cfg.Program == "" || cfg.Scratch == "" {
 		return nil, errors.New("git: a client needs a runner, the git program and a scratch directory")
 	}
@@ -113,21 +113,21 @@ func New(cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("git: making the HOME of git: %w", err)
 	}
 	c := &Client{cfg: cfg, home: home}
-	if err := c.checkVersion(); err != nil {
+	if err := c.checkVersion(ctx); err != nil {
 		return nil, err
 	}
 	return c, nil
 }
 
-// MinVersion is the oldest git this package runs against: the Station's git update policy. Every per-source setting rides on
+// MinVersion returns the oldest git this package runs against: the Station's git update policy. Every per-source setting rides on
 // GIT_CONFIG_COUNT and the pins on http.curloptResolve, and older git ignores both without a word.
-var MinVersion = [3]int{2, 55, 1}
+func MinVersion() [3]int { return [3]int{2, 55, 1} }
 
 // checkVersion runs `git version` and refuses a git older than MinVersion.
-func (c *Client) checkVersion() error {
+func (c *Client) checkVersion(ctx context.Context) error {
 	var out, errOut capture
 	out.limit, errOut.limit = maxStderr, maxStderr
-	err := c.cfg.Runner.Run(context.Background(), Command{
+	err := c.cfg.Runner.Run(ctx, Command{
 		Program: c.cfg.Program, Args: []string{"version"}, Env: c.env("", nil), Dir: c.home,
 		Stdout: &out, Stderr: &errOut, Timeout: localTimeout,
 	})
@@ -138,8 +138,8 @@ func (c *Client) checkVersion() error {
 	if !ok {
 		return fmt.Errorf("%w: cannot read a version from %q", ErrGitVersion, strings.TrimSpace(out.buf.String()))
 	}
-	if slices.Compare(got[:], MinVersion[:]) < 0 {
-		return fmt.Errorf("%w: found %d.%d.%d, need %d.%d.%d", ErrGitVersion, got[0], got[1], got[2], MinVersion[0], MinVersion[1], MinVersion[2])
+	if least := MinVersion(); slices.Compare(got[:], least[:]) < 0 {
+		return fmt.Errorf("%w: found %d.%d.%d, need %d.%d.%d", ErrGitVersion, got[0], got[1], got[2], least[0], least[1], least[2])
 	}
 	return nil
 }

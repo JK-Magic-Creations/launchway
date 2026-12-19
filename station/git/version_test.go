@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"testing"
 )
@@ -39,7 +40,7 @@ func TestTheClientRefusesAGitOlderThanTheMinimum(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := New(Config{Runner: versionRunner(tc.out, tc.fail), Program: "git", Scratch: t.TempDir()})
+			_, err := New(context.Background(), Config{Runner: versionRunner(tc.out, tc.fail), Program: "git", Scratch: t.TempDir()})
 			if tc.ok && err != nil {
 				t.Fatalf("a git of this version is accepted: %v", err)
 			}
@@ -57,7 +58,7 @@ func TestTheVersionIsCheckedWithGitsOwnEnvironment(t *testing.T) {
 		_, err := c.Stdout.Write([]byte(fakeVersion))
 		return err
 	})
-	if _, err := New(Config{Runner: r, Program: "git", Scratch: t.TempDir()}); err != nil {
+	if _, err := New(context.Background(), Config{Runner: r, Program: "git", Scratch: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.Args) != 1 || got.Args[0] != "version" || got.Program != "git" {
@@ -72,7 +73,7 @@ func TestTheVersionIsCheckedWithGitsOwnEnvironment(t *testing.T) {
 }
 
 func TestTheRealGitMeetsTheMinimum(t *testing.T) {
-	if _, err := New(Config{Runner: execRunner{}, Program: "git", Scratch: t.TempDir()}); err != nil {
+	if _, err := New(context.Background(), Config{Runner: execRunner{}, Program: "git", Scratch: t.TempDir()}); err != nil {
 		t.Fatalf("the git on this machine is accepted: %v", err)
 	}
 }

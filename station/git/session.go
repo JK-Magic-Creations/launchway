@@ -68,40 +68,20 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 		return nil, ErrOriginNotPinned
 	}
 	if !isLocal(u) {
-		origin, _ := hostPort(u)
-		s.submoduleHosts = []pin{origin}
-		for _, h := range src.SubmoduleHosts {
-			p, ok := parseHost(h, "443")
-			if !ok {
-				return nil, fmt.Errorf("%w: %q", ErrSubmoduleHostList, h)
-			}
-			s.submoduleHosts = append(s.submoduleHosts, p)
+		if s.submoduleHosts, err = submoduleHostList(u, src.SubmoduleHosts); err != nil {
+			return nil, err
 		}
 	}
-	// Anonymously, the protocols are the -c settings of argv. With a credential, only https is allowed in the environment. The
-	// environment list also overrides protocol.file.allow, so it is not used for the anonymous case: a submodule over the file
-	// transport would be allowed by it.
-	var allow string
 	// A redirect could carry the header to another host, or leave a pinned address for one that was never checked, or lead from https
 	// to http or to a private address, so git follows none.
 	cfg := []string{"http.followRedirects", "false"}
-	var secrets []string
+	allow, secrets := "", []string(nil)
 	if src.Auth.Credential != "" {
-		if u.Host == "" {
-			return nil, ErrURL
-		}
-		// The hosts are checked before the value is read: a host that is not on the credential's list never causes the value to be
-		// resolved.
-		if err = c.checkCredentialHost(src.Auth.Credential, u); err != nil {
+		var credCfg []string
+		if allow, credCfg, secrets, err = c.credentialSettings(ctx, src.Auth, u); err != nil {
 			return nil, err
 		}
-		var header string
-		header, secrets, err = c.credential(ctx, src.Auth)
-		if err != nil {
-			return nil, err
-		}
-		allow = "https"
-		cfg = append(cfg, "http.https://"+u.Host+"/.extraHeader", header)
+		cfg = append(cfg, credCfg...)
 	}
 	for _, p := range src.Pin {
 		cfg = append(cfg, "http.curloptResolve", p)
@@ -109,6 +89,39 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	s.masker = mask.New(secrets...)
 	s.env = c.env(allow, cfg)
 	return s, nil
+}
+
+// submoduleHostList is the hosts a submodule may be on: the origin's host and port, then each entry of the source's list.
+func submoduleHostList(u *url.URL, extra []string) ([]pin, error) {
+	origin, _ := hostPort(u)
+	hosts := []pin{origin}
+	for _, h := range extra {
+		p, ok := parseHost(h, "443")
+		if !ok {
+			return nil, fmt.Errorf("%w: %q", ErrSubmoduleHostList, h)
+		}
+		hosts = append(hosts, p)
+	}
+	return hosts, nil
+}
+
+// credentialSettings checks that the credential may go to the address, resolves it, and returns the protocols git is allowed (only
+// https, set in the environment: the environment list also overrides protocol.file.allow, so anonymous sources do not use it), the
+// config entries that carry the header, and the values to mask.
+func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) (allow string, cfg, secrets []string, err error) {
+	if u.Host == "" {
+		return "", nil, nil, ErrURL
+	}
+	// The hosts are checked before the value is read: a host that is not on the credential's list never causes the value to be
+	// resolved.
+	if err = c.checkCredentialHost(auth.Credential, u); err != nil {
+		return "", nil, nil, err
+	}
+	header, secrets, err := c.credential(ctx, auth)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return "https", []string{"http.https://" + u.Host + "/.extraHeader", header}, secrets, nil
 }
 
 // lookup returns the resolver of a credential reference, "scheme:name", and the name.
