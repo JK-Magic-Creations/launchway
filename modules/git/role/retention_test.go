@@ -1,6 +1,7 @@
 package role
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -221,9 +222,10 @@ func TestMakingAndRemovingARepositoryFlushesEveryNameItMakes(t *testing.T) {
 	}
 }
 
-// Junk where a repository or a shard should be does not stall the erasure of an Organization: a repository in the wrong shard, a
-// plain file where a shard directory should be and a link are moved under .removed, bounded by the call's limit, and kept there.
-func TestJunkInAnOrganizationDoesNotStallItsErasure(t *testing.T) {
+// Junk where a repository or a shard should be does not stall the erasure of an Organization: a repository in the wrong shard, a plain
+// file where a shard directory should be and a link are erased (the link, not what it leads to), bounded by the call's limit. An
+// Organization that is being deleted keeps nothing, so nothing of it waits under .removed.
+func TestJunkInAnOrganizationDoesNotStallItsErasureAndNothingOfItIsKept(t *testing.T) {
 	clk := clock.NewFake(time.Now())
 	s := newStorageWith(t, WithRetention(clk, DefaultRetention))
 	org := newID(t)
@@ -237,15 +239,20 @@ func TestJunkInAnOrganizationDoesNotStallItsErasure(t *testing.T) {
 	if strings.HasSuffix(stray.String(), "00") {
 		wrong = "01"
 	}
-	for _, p := range []string{filepath.Join(base, wrong, stray.String()+".git")} {
-		if err := os.MkdirAll(p, 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(filepath.Join(base, wrong, stray.String()+".git"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(base, "zz"), []byte("not a shard"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(s.root, filepath.Join(base, "yy")); err != nil {
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.Mkdir(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "kept"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(base, "yy")); err != nil {
 		t.Fatal(err)
 	}
 	done := false
@@ -264,17 +271,35 @@ func TestJunkInAnOrganizationDoesNotStallItsErasure(t *testing.T) {
 	if _, err := os.Stat(base); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the Organization's directory is still there: %v", err)
 	}
-	junk := 0
-	for _, n := range removedEntries(t, s) {
-		if strings.HasPrefix(n, "junk-") {
-			junk++
+	if got := removedEntries(t, s); len(got) != 0 {
+		t.Errorf("the erasure of an Organization left %v under .removed", got)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "kept")); err != nil {
+		t.Errorf("the link led the erasure out of the Organization: %v", err)
+	}
+}
+
+// An erasure whose context has ended says not done and no error, and does no more: the sweep calls again.
+func TestAnErasureWhoseContextEndedDoesNoMoreAndSaysNotDone(t *testing.T) {
+	s := newStorage(t)
+	org := newID(t)
+	for range 3 {
+		if err := s.Create(t.Context(), org, newID(t), "main"); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if junk != 3 || len(removedEntries(t, s)) != 4 {
-		t.Errorf(".removed holds %v, want the repository and three pieces of junk, all kept", removedEntries(t, s))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 3 {
+		if done, err := s.RemoveOrganization(ctx, org, 100); done || err != nil {
+			t.Fatalf("with an ended context: done %v, %v", done, err)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(s.root, "repositories")); err != nil {
-		t.Errorf("the link led the erasure out of the Organization: %v", err)
+	if n := repositoriesOf(t, s, org); n != 3 {
+		t.Errorf("%d repositories left, want 3: an ended context erases nothing", n)
+	}
+	if done, err := s.RemoveOrganization(t.Context(), org, 100); !done || err != nil {
+		t.Fatalf("the next call: done %v, %v", done, err)
 	}
 }
 

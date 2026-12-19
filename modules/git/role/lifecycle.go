@@ -81,10 +81,12 @@ func (s *Storage) RemoveOrganization(ctx context.Context, org uuid.UUID, limit i
 	}
 	budget := limit
 	for _, shard := range shards {
-		if budget == 0 {
+		// A call is bounded by its limit and by its context: the sweep that asks gives the call a deadline, and a call that runs out
+		// of it says not done and is made again, never an error.
+		if budget == 0 || ctx.Err() != nil {
 			return false, nil
 		}
-		if moved, merr := s.setAsideNonShard(filepath.Join(orgDir, shard), shard); merr != nil {
+		if moved, merr := s.eraseNonShard(filepath.Join(orgDir, shard), shard); merr != nil {
 			return false, merr
 		} else if moved {
 			budget--
@@ -102,10 +104,10 @@ func (s *Storage) RemoveOrganization(ctx context.Context, org uuid.UUID, limit i
 	return s.finishOrganization(orgDir)
 }
 
-// setAsideNonShard moves what stands where a shard directory should be but is not one (a plain file, a link) under .removed, where it
-// is kept for the retention and never read, and says whether it did. A shard directory is the two characters the repositories
-// below it end in, so a directory of any other name is not one either.
-func (s *Storage) setAsideNonShard(rel, name string) (bool, error) {
+// eraseNonShard erases what stands where a shard directory should be but is not one (a plain file, a link: the link itself, never
+// what it leads to), and says whether it did. A shard directory is the two characters the repositories below it end in, so a
+// directory of any other name is not one either.
+func (s *Storage) eraseNonShard(rel, name string) (bool, error) {
 	info, err := s.dirs.Lstat(rel)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -115,7 +117,7 @@ func (s *Storage) setAsideNonShard(rel, name string) (bool, error) {
 	case info.IsDir() && info.Mode()&fs.ModeSymlink == 0 && len(name) == 2:
 		return false, nil
 	}
-	return true, s.moveAside(rel, name)
+	return true, s.dirs.RemoveAll(rel)
 }
 
 // finishOrganization removes the Organization's directory when it holds nothing; a repository made meanwhile leaves it, and the
@@ -172,17 +174,23 @@ func (s *Storage) removeShard(ctx context.Context, org uuid.UUID, shard string, 
 	return removed, false, fmt.Errorf("role: remove a directory of the Organization: %w", err)
 }
 
-// removeEntry removes one entry of a shard: a repository through Delete, which ends the requests that hold it, and anything else
-// (a file or directory the server did not make) by a move under .removed, where it is kept for the retention and never read.
+// removeEntry erases one entry of a shard: a repository through erase, which ends the requests that hold it, and anything else (a
+// file or directory the server did not make) by removal below the storage root, where no link can lead out of it. Only an entry in
+// the shard its id names is a repository of this layout: one anywhere else would be answered as absent and never leave, so it is
+// erased like anything else the server did not make.
 func (s *Storage) removeEntry(ctx context.Context, org uuid.UUID, shard, name string) error {
 	if id, ok := strings.CutSuffix(name, ".git"); ok {
-		// Only an entry in the shard its id names is a repository of this layout: one anywhere else would be answered as absent by
-		// Remove and never leave, so it is set aside like anything else the server did not make.
 		if repo, perr := uuid.Parse(id); perr == nil && repo.String() == id && filepath.Base(shard) == id[len(id)-2:] {
-			return s.Remove(ctx, org, repo)
+			if err := s.erase(ctx, org, repo); err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			return nil
 		}
 	}
-	return s.moveAside(filepath.Join(shard, name), name)
+	if err := s.dirs.RemoveAll(filepath.Join(shard, name)); err != nil {
+		return fmt.Errorf("role: remove what the server did not make: %w", err)
+	}
+	return nil
 }
 
 // readDir lists the names in a directory below the storage root, at most n of them (all for n below 1).

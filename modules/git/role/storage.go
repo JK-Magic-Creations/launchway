@@ -414,6 +414,22 @@ var errDeleted = errors.New("role: the repository was deleted")
 // have actually drained. A repository made again with the same ids is another generation: no request that began before the Delete
 // can open it, including one already between its final verification and process start.
 func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
+	return s.remove(ctx, org, repo, false)
+}
+
+// eraseDrain is how long the erasure of an Organization waits for the requests that held one repository to end before it erases the
+// files. It is short because an Organization's erasure shares a deadline with the other parts of its deletion, and the sweep calls
+// again; the requests were ended when the repository was moved.
+const eraseDrain = 2 * time.Second
+
+// erase is Delete for an Organization that is being deleted: the repository is moved out of its address, and then its files are
+// erased at once, not kept, since a deleted Organization holds nothing. It reports an erasure that could not finish as an error, so
+// the sweep calls again.
+func (s *Storage) erase(ctx context.Context, org, repo uuid.UUID) error {
+	return s.remove(ctx, org, repo, true)
+}
+
+func (s *Storage) remove(ctx context.Context, org, repo uuid.UUID, erase bool) error {
 	final, err := s.path(org, repo)
 	if err != nil {
 		return err
@@ -422,16 +438,31 @@ func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
 		return err
 	}
 	goneRel := s.removedName(repo.String())
-	if _, err = s.move(repoKey{org, repo}, final, goneRel); err != nil {
+	group, err := s.move(repoKey{org, repo}, final, goneRel)
+	if err != nil {
 		return err
 	}
-	// The directory is intact under .removed: nothing is erased here. Requests that still hold it keep their open files, and the
-	// key stays reserved until they end. SweepRemoved erases it when the retention has passed.
 	finalRel, err := s.relative(final)
 	if err != nil {
 		return err
 	}
-	return errors.Join(s.syncPath(".removed"), s.syncPath(filepath.Dir(finalRel)))
+	if err = errors.Join(s.syncPath(".removed"), s.syncPath(filepath.Dir(finalRel))); err != nil || !erase {
+		// Nothing is erased: the directory is intact under .removed, requests that still hold it keep their open files, and the key
+		// stays reserved until they end. SweepRemoved erases it when the retention has passed.
+		return err
+	}
+	if group != nil {
+		waitCtx, cancel := context.WithTimeout(ctx, eraseDrain)
+		select {
+		case <-group.drained:
+		case <-waitCtx.Done():
+		}
+		cancel()
+	}
+	if err = s.dirs.RemoveAll(goneRel); err != nil {
+		return fmt.Errorf("role: erase the files of a repository of a deleted Organization: %w", err)
+	}
+	return nil
 }
 
 // move renames a repository out of its address and retires the leases on it, in one step with respect to acquire and publish: a

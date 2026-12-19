@@ -105,30 +105,6 @@ func removedAt(name string, info fs.FileInfo) time.Time {
 	return info.ModTime()
 }
 
-// junkLabel is the part of a name that is safe to keep in what is moved aside.
-func junkLabel(name string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(name) {
-		if b.Len() == 40 {
-			break
-		}
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '_' {
-			b.WriteRune(r)
-		}
-	}
-	return "junk-" + b.String()
-}
-
-// moveAside moves what is at rel, which the server did not make, under .removed, to be kept for the retention and erased with the
-// rest. Nothing it holds is read.
-func (s *Storage) moveAside(rel, name string) error {
-	to := s.removedName(junkLabel(name))
-	if err := s.dirs.Rename(rel, to); err != nil {
-		return fmt.Errorf("role: move aside what the server did not make: %w", err)
-	}
-	return errors.Join(s.syncPath(".removed"), s.syncPath(filepath.Dir(rel)))
-}
-
 // SweepRemoved erases the entries of .removed that have been there for the retention, at most limit of them, and says whether
 // expired entries may remain. Without a clock it erases nothing. An entry that is not yet old is never touched, so a repository
 // deleted by mistake is whole under .removed for the whole period.
