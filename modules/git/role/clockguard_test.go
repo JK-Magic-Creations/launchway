@@ -146,6 +146,11 @@ func TestTheMarkIsFlushedAndKeptAcrossARestart(t *testing.T) {
 	if _, err := s.SweepRemoved(10); !errors.Is(err, ErrClock) {
 		t.Fatalf("a restart with the clock behind the mark kept in the root: %v, want ErrClock", err)
 	}
+	// The mark that was kept is what the clock is measured against: a little past it is trusted, which a mark lost would not allow.
+	clk.Set(clk.Now().Add(4 * time.Hour))
+	if _, err := s.SweepRemoved(10); err != nil {
+		t.Fatalf("a clock an hour past the mark kept in the root: %v", err)
+	}
 }
 
 // A mark that is not a time is not guessed at: the storage says the clock cannot be trusted.

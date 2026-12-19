@@ -695,15 +695,34 @@ func TestAJobThatFailsEveryAttemptGivesUpInTheLedger(t *testing.T) {
 	w := newDiskWorld(t, diskOptions{})
 	w.disk.failBefore["ensure"] = 1000
 	w.create(t, "acme", "stuck")
-	if ok, failed := w.finished(t, 10); ok != 1 || failed != 9 {
-		t.Fatalf("the ten attempts: %d succeeded, %d failed, want 9 failed and the last one a recorded give-up", ok, failed)
+	w.create(t, "acme", "stuck-too")
+	if ok, failed := w.finished(t, 20); ok != 2 || failed != 18 {
+		t.Fatalf("the twenty attempts: %d succeeded, %d failed, want 18 failed and the last of each a recorded give-up", ok, failed)
 	}
-	if n := len(w.entriesOf(t, gitmodule.KindDiskGaveUp)); n != 1 {
-		t.Fatalf("%d give-up entries, want 1", n)
+	if n := len(w.entriesOf(t, gitmodule.KindDiskGaveUp)); n != 2 {
+		t.Fatalf("%d give-up entries, want 2", n)
+	}
+	// Both are looked for again later by the reconciler, which is one job for the Organization however many gave up.
+	if n := w.scheduled(t); n != 1 {
+		t.Fatalf("%d jobs wait to run later, want the one reconcile", n)
 	}
 	if n := w.onDisk(t, w.a); n != 0 {
 		t.Fatalf("%d repositories on disk, want none", n)
 	}
+}
+
+// scheduled is how many jobs of the Organization acme wait to run later.
+func (w *diskWorld) scheduled(t *testing.T) int64 {
+	t.Helper()
+	var stats operate.Stats
+	err := wall.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		stats, err = w.queue.Stats(ctx, tx, w.a)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stats.Scheduled
 }
 
 // The reconciler, a page of two records at a time, makes the repositories that have a record and no directory, reports a directory
@@ -773,6 +792,9 @@ func TestARemovalThatFailsEveryAttemptGivesUpAndLeavesTheRepository(t *testing.T
 	if n := len(w.entriesOf(t, gitmodule.KindDiskGaveUp)); n != 1 {
 		t.Errorf("%d give-up entries, want 1", n)
 	}
+	if n := w.scheduled(t); n != 0 {
+		t.Errorf("%d jobs wait to run later after a removal gave up, want none: a removal is not looked for again", n)
+	}
 	if n := w.onDisk(t, w.a); n != 1 {
 		t.Errorf("%d repositories on disk, want the one the removal could not take", n)
 	}
@@ -817,6 +839,38 @@ func TestASecondGitTransportOnOneStorageRootIsRefused(t *testing.T) {
 	}
 	if err = stop(grace); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A storage whose clock cannot be trusted to age the removed repositories keeps them and says so, and the server still starts; the
+// operator's flag says the clock is right, and then it erases by it.
+func TestAClockThatCannotBeTrustedKeepsTheRemovedAndNotTheServerFromStarting(t *testing.T) {
+	root := privateRoot(t)
+	if err := os.WriteFile(filepath.Join(root, ".highwater"), []byte("1577836800\n"), 0o600); err != nil { // 2020
+		t.Fatal(err)
+	}
+	clk := gitTestClock()
+	// In this order: trusting the clock moves the mark to it, for good.
+	for _, c := range []struct {
+		name string
+		g    gitArgs
+	}{{"the clock is not trusted", gitArgs{}}, {"the operator trusts it", gitArgs{trustClock: true}}} {
+		name, g := c.name, c.g
+		storage, err := role.NewStorage(t.Context(), root, "/usr/bin/git", versionRunner{}, g.storageOptions(clk)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var log bytes.Buffer
+		if err = bindDisk(slog.New(slog.NewTextHandler(&log, nil)), storage, gitmodule.NewDiskLink()); err != nil {
+			t.Fatalf("%s: the server did not start: %v", name, err)
+		}
+		warned := strings.Contains(log.String(), "cannot be trusted")
+		if warned == g.trustClock {
+			t.Errorf("%s: warned %v, log %q", name, warned, log.String())
+		}
+		if err = storage.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

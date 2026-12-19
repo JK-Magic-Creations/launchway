@@ -154,7 +154,7 @@ type diskTask struct {
 
 // wantDisk enqueues, in the unit's transaction, the job that makes the repository of the record on disk (wantPresent) or removes
 // it (wantAbsent). It does nothing when the repository's Git server is one the customer runs; a repository on the platform's server
-// with no disk to keep it is refused before a record is made (checkDisk), so a record of the platform's server always has a
+// with no disk to keep it is refused (the unit that made the record is ended with it), so a record of the platform's server always has a
 // directory or a job that makes it.
 func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, repo uuid.UUID, wanted, branch string) error {
 	if server.RunBy != RunByPlatform {
@@ -175,14 +175,6 @@ func (h *Hosting) enqueueDisk(ctx context.Context, u *work.Unit, t diskTask) err
 // Git servers the customer runs.
 func (*Hosting) noDisk() error {
 	return refuse(ErrNotAvailable, "this server keeps no repositories on disk, so it cannot make a repository on the platform's Git server; a Git server the customer runs can hold it")
-}
-
-// checkDisk refuses a repository on the platform's Git server when the module has no disk to keep it.
-func (h *Hosting) checkDisk(server Server) error {
-	if server.RunBy == RunByPlatform && h.disk == nil {
-		return h.noDisk()
-	}
-	return nil
 }
 
 // reconcileRetry is how long after a creation gave up the reconciler looks again for what is missing on disk, and reconcileRetryKey

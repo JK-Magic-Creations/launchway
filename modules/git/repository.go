@@ -152,9 +152,6 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 	if err != nil {
 		return Repository{}, err
 	}
-	if err = h.checkDisk(server); err != nil {
-		return Repository{}, err
-	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return Repository{}, err

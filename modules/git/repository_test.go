@@ -635,3 +635,57 @@ func TestARestoreOrPurgeFromAStaleReadIsRefused(t *testing.T) {
 		t.Errorf("a purge at the version read: %v", err)
 	}
 }
+
+// A repository on the platform's own Git server is refused by a module that keeps no disk: records only are for the Git servers the
+// customer runs. Nothing is left behind by the refusal.
+func TestARepositoryOnThePlatformGitServerIsRefusedWhenTheModuleKeepsNoDisk(t *testing.T) {
+	w := newWorld(t)
+	h, err := git.New(git.Config{}) // no disk
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.h = h
+	if _, err = w.create(t, w.a, git.NewRepository{Name: "shop"}); !errors.Is(err, git.ErrNotAvailable) || !refusedFor(err, "keeps no repositories on disk") {
+		t.Fatalf("a repository on the platform's Git server with no disk: %v", err)
+	}
+	if _, _, err = w.find(t, w.a, "shop"); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("a refused creation left a repository: %v", err)
+	}
+}
+
+// A repository made on the platform's Git server always leaves its job: the unit that made the record is the unit that queued the
+// making of the directory, so the record is never left with neither.
+func TestACreatedRepositoryLeavesTheJobThatMakesItsDirectory(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate(t, w.a, "shop")
+	if got := w.queue.kinds(); fmt.Sprint(got) != fmt.Sprint([]string{git.KindDiskSync}) {
+		t.Fatalf("a creation queued %v, want one disk job", got)
+	}
+}
+
+// A job that gives up on making a repository is surfaced in the ledger and queues the reconciler to look again; one that gives up on
+// a removal is surfaced and queues nothing, since a removal is never looked for again.
+func TestAGivenUpCreationIsSurfacedAndLooksAgainAndAGivenUpRemovalOnlySurfaces(t *testing.T) {
+	w := newWorld(t)
+	repo := w.mustCreate(t, w.a, "shop")
+	before := len(w.queue.kinds())
+	for _, wanted := range []string{git.WantAbsent, git.WantPresent} {
+		if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			return w.h.GiveUp(ctx, u, repo.ID, wanted, errors.New("the disk is full"))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := w.queue.kinds()[before:]; fmt.Sprint(got) != fmt.Sprint([]string{git.KindReconcile}) {
+		t.Errorf("the give-ups queued %v, want one reconcile, for the creation only", got)
+	}
+	gaveUp := 0
+	for _, k := range w.kinds() {
+		if k == git.KindDiskGaveUp {
+			gaveUp++
+		}
+	}
+	if gaveUp != 2 {
+		t.Errorf("%d give-up entries, want 2: %v", gaveUp, w.kinds())
+	}
+}
