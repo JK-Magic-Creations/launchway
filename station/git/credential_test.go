@@ -14,6 +14,18 @@ import (
 // testSecret is an obviously fake value; the tests look for it everywhere git could show it.
 const testSecret = "test-only-not-a-secret"
 
+// testHost is the host every test credential may be sent to.
+const testHost = "git.example.invalid"
+
+// inlineFor is an inline store that holds the values and lets each be sent to testHost only.
+func inlineFor(values map[string]string) InlineStore {
+	allowed := map[string][]string{}
+	for name := range values {
+		allowed[name] = []string{testHost}
+	}
+	return InlineStore{Values: values, Allowed: allowed}
+}
+
 // listing is what the origin answers to ls-remote in the tests: one branch named main at sha.
 const listing = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432\trefs/heads/main\n"
 
@@ -48,7 +60,7 @@ func allArgs(cmds []Command) string {
 
 func TestTheValueReachesGitOnlyAsItsChildsEnvironment(t *testing.T) {
 	r := credentialRunner(t)
-	c := newClient(t, r, map[string]Resolver{"inline": InlineStore{Values: map[string]string{"deploy": testSecret}}})
+	c := newClient(t, r, map[string]Resolver{"inline": inlineFor(map[string]string{"deploy": testSecret})})
 	src := Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: Auth{Credential: "inline:deploy"}}
 	_, err := c.Clone(context.Background(), src, filepath.Join(t.TempDir(), "ws"), Checkout{})
 	if err == nil {
@@ -87,7 +99,7 @@ func slicesContain(list []string, s string) bool {
 
 func TestBasicAuthSendsTheEncodedValueOnlyInTheEnvironment(t *testing.T) {
 	r := credentialRunner(t)
-	c := newClient(t, r, map[string]Resolver{"inline": InlineStore{Values: map[string]string{"deploy": testSecret}}})
+	c := newClient(t, r, map[string]Resolver{"inline": inlineFor(map[string]string{"deploy": testSecret})})
 	src := Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: Auth{Credential: "inline:deploy", User: "bot"}}
 	if _, err := c.Clone(context.Background(), src, filepath.Join(t.TempDir(), "ws"), Checkout{}); err == nil {
 		t.Fatal("the clone is refused")
@@ -116,7 +128,7 @@ func TestTheValueIsMaskedInWhatGitWrites(t *testing.T) {
 		}
 		return errors.New("exit status 128")
 	})}
-	c := newClient(t, r, map[string]Resolver{"inline": InlineStore{Values: map[string]string{"deploy": testSecret}}})
+	c := newClient(t, r, map[string]Resolver{"inline": inlineFor(map[string]string{"deploy": testSecret})})
 	src := Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: Auth{Credential: "inline:deploy"}}
 	_, err := c.Clone(context.Background(), src, filepath.Join(t.TempDir(), "ws"), Checkout{})
 	if err == nil {
@@ -132,14 +144,14 @@ func TestTheValueIsMaskedInWhatGitWrites(t *testing.T) {
 
 // TestAFourCharacterCredentialIsAccepted: the shortest value that can be hidden in git's output is four characters.
 func TestAFourCharacterCredentialIsAccepted(t *testing.T) {
-	c := newClient(t, credentialRunner(t), map[string]Resolver{"inline": InlineStore{Values: map[string]string{"four": "abcd"}}})
+	c := newClient(t, credentialRunner(t), map[string]Resolver{"inline": inlineFor(map[string]string{"four": "abcd"})})
 	if v, err := c.resolve(context.Background(), "inline:four"); err != nil || v != "abcd" {
 		t.Fatalf("a four-character credential resolves: %q, %v", v, err)
 	}
 }
 
 func TestAClearCredentialRefusalRunsNoCommand(t *testing.T) {
-	inline := map[string]Resolver{"inline": InlineStore{Values: map[string]string{"deploy": testSecret, "two": "a\nb", "empty": "", "short": "abc"}}}
+	inline := map[string]Resolver{"inline": inlineFor(map[string]string{"deploy": testSecret, "two": "a\nb", "empty": "", "short": "abc"})}
 	cases := []struct {
 		name      string
 		url       string
@@ -182,8 +194,8 @@ func TestAnonymousSourcesHaveNoCredentialSettings(t *testing.T) {
 		t.Fatal("the clone is refused")
 	}
 	cmds := r.calls()
-	if slicesContain(cmds[0].Env, "GIT_ALLOW_PROTOCOL=https") || allArgsHas(cmds, "extraHeader") || allArgsHas(cmds, "followRedirects") {
-		t.Fatal("an anonymous source sends no header and follows redirects as git does")
+	if slicesContain(cmds[0].Env, "GIT_ALLOW_PROTOCOL=https") || allArgsHas(cmds, "extraHeader") {
+		t.Fatal("an anonymous source sends no header")
 	}
 	if !allArgsHas(cmds, "protocol.allow=never") || !allArgsHas(cmds, "protocol.https.allow=always") {
 		t.Fatal("protocols are an allow-list")
@@ -215,7 +227,8 @@ func configValue(env []string, key string) (string, bool) {
 }
 
 // TestPinnedSourcesDoNotFollowRedirects: a pinned source follows no redirect, anonymous or not, since a redirect could leave the
-// pinned address for one that was never checked. An unpinned anonymous source is not changed.
+// pinned address for one that was never checked. An unpinned anonymous source follows none either: git's default would allow https to
+// http and a redirect to a private address.
 func TestPinnedSourcesDoNotFollowRedirects(t *testing.T) {
 	r := credentialRunner(t)
 	c := newClient(t, r, nil)
@@ -230,8 +243,8 @@ func TestPinnedSourcesDoNotFollowRedirects(t *testing.T) {
 	if _, err := newClient(t, plain, nil).Clone(context.Background(), Source{URL: "https://git.example.invalid/a.git", Ref: "main"}, filepath.Join(t.TempDir(), "ws"), Checkout{}); err == nil {
 		t.Fatal("the clone is refused")
 	}
-	if _, ok := configValue(plain.calls()[0].Env, "http.followRedirects"); ok {
-		t.Fatal("an unpinned anonymous source is not changed")
+	if v, ok := configValue(plain.calls()[0].Env, "http.followRedirects"); !ok || v != "false" {
+		t.Fatalf("an unpinned anonymous source follows no redirect either: %q, set %v", v, ok)
 	}
 }
 
@@ -281,7 +294,7 @@ func TestFileStoreReadsOneLineAndNothingOutside(t *testing.T) {
 }
 
 func TestInlineStoreGivesOnlyWhatItHolds(t *testing.T) {
-	store := InlineStore{Values: map[string]string{"deploy": testSecret}}
+	store := inlineFor(map[string]string{"deploy": testSecret})
 	if v, err := store.Resolve(context.Background(), "deploy"); err != nil || v != testSecret {
 		t.Fatalf("the value given is returned: %q, %v", v, err)
 	}
@@ -333,4 +346,122 @@ func commandOutput(t *testing.T, err error) string {
 		t.Fatalf("a git command failed: %v", err)
 	}
 	return ce.Output
+}
+
+// countingStore is a resolver that counts the reads of a value.
+type countingStore struct {
+	inner Resolver
+	reads int
+}
+
+func (s *countingStore) Resolve(ctx context.Context, name string) (string, error) {
+	s.reads++
+	return s.inner.Resolve(ctx, name)
+}
+
+func (s *countingStore) Hosts(name string) ([]string, error) { return s.inner.Hosts(name) }
+
+// TestACredentialIsRefusedForAHostItIsNotBoundTo: a credential for host A, offered for host B, is refused before its value is read
+// and before any command runs. A credential with no host listed goes nowhere, and a port that is not listed is another host.
+func TestACredentialIsRefusedForAHostItIsNotBoundTo(t *testing.T) {
+	values := map[string]string{"deploy": testSecret, "unbound": testSecret}
+	store := &countingStore{inner: InlineStore{
+		Values: values,
+		Allowed: map[string][]string{
+			"deploy": {testHost, "other.example.invalid:8443"},
+		},
+	}}
+	cases := []struct {
+		name string
+		url  string
+		cred string
+		want error
+	}{
+		{"another host", "https://attacker.example.invalid/x.git", "inline:deploy", ErrCredentialHost},
+		{"a subdomain of the host", "https://evil." + testHost + "/x.git", "inline:deploy", ErrCredentialHost},
+		{"the host on another port", "https://" + testHost + ":8443/x.git", "inline:deploy", ErrCredentialHost},
+		{"a credential with no hosts", "https://" + testHost + "/x.git", "inline:unbound", ErrCredentialHost},
+		{"the listed host", "https://" + testHost + "/x.git", "inline:deploy", nil},
+		{"the listed host in capitals", "https://GIT.Example.Invalid:443/x.git", "inline:deploy", nil},
+		{"the listed host and port", "https://other.example.invalid:8443/x.git", "inline:deploy", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := credentialRunner(t)
+			store.reads = 0
+			c := newClient(t, r, map[string]Resolver{"inline": store})
+			_, err := c.Clone(context.Background(), Source{URL: tc.url, Ref: "main", Auth: Auth{Credential: tc.cred}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+			if tc.want == nil {
+				if errors.Is(err, ErrCredentialHost) {
+					t.Fatalf("a bound host is accepted: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("refused with %v, want %v", err, tc.want)
+			}
+			if store.reads != 0 || len(r.calls()) != 0 {
+				t.Fatalf("the value was read %d times and %d commands ran", store.reads, len(r.calls()))
+			}
+		})
+	}
+}
+
+func TestStoresListTheHostsOfACredential(t *testing.T) {
+	file := FileStore{Dir: t.TempDir(), Allowed: map[string][]string{"deploy": {testHost}}}
+	if h, err := file.Hosts("deploy"); err != nil || len(h) != 1 || h[0] != testHost {
+		t.Fatalf("the file store lists what it was given: %v, %v", h, err)
+	}
+	if h, err := file.Hosts("other"); err != nil || len(h) != 0 {
+		t.Fatalf("a file credential with no entry has no host: %v, %v", h, err)
+	}
+	inline := InlineStore{Values: map[string]string{"deploy": testSecret}}
+	if _, err := inline.Hosts("none"); !errors.Is(err, ErrNoCredential) {
+		t.Fatalf("an inline credential that is not held is refused: %v", err)
+	}
+}
+
+// TestAnAddressPolicyApplies covers the scheme and the plain http rules of the origin.
+func TestAnAddressPolicyApplies(t *testing.T) {
+	cases := []struct {
+		name string
+		src  Source
+		want error
+	}{
+		{"plain http without the opt-in", Source{URL: "http://git.example.invalid/a.git", Ref: "main"}, ErrPlainHTTP},
+		{"a Windows drive path", Source{URL: "C:/x/a.git", Ref: "main"}, ErrScheme},
+		{"a Windows drive path with a backslash", Source{URL: `C:\x\a.git`, Ref: "main"}, ErrScheme},
+		{"ssh", Source{URL: "ssh://git.example.invalid/a.git", Ref: "main"}, ErrScheme},
+		{"git protocol", Source{URL: "git://git.example.invalid/a.git", Ref: "main"}, ErrScheme},
+		{"ext", Source{URL: "ext::sh -c id", Ref: "main"}, ErrScheme},
+		{"a pin for another host", Source{URL: "https://git.example.invalid/a.git", Ref: "main", Pin: []string{"other.example.invalid:443:192.0.2.10"}}, ErrOriginNotPinned},
+		{"a pin for another port", Source{URL: "https://git.example.invalid/a.git", Ref: "main", Pin: []string{"git.example.invalid:8443:192.0.2.10"}}, ErrOriginNotPinned},
+		{"a bad submodule host", Source{URL: "https://git.example.invalid/a.git", Ref: "main", SubmoduleHosts: []string{"a b"}}, ErrSubmoduleHostList},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := credentialRunner(t)
+			c := newClient(t, r, nil)
+			_, err := c.Clone(context.Background(), tc.src, filepath.Join(t.TempDir(), "ws"), Checkout{})
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("refused with %v, want %v", err, tc.want)
+			}
+			if len(r.calls()) != 0 {
+				t.Fatalf("no git command ran: %d did", len(r.calls()))
+			}
+		})
+	}
+	// With the opt-in, plain http reaches git.
+	r := credentialRunner(t)
+	c := newClient(t, r, nil)
+	if _, err := c.Clone(context.Background(), Source{URL: "http://git.example.invalid/a.git", Ref: "main", AllowHTTP: true}, filepath.Join(t.TempDir(), "ws"), Checkout{}); errors.Is(err, ErrPlainHTTP) || len(r.calls()) == 0 {
+		t.Fatalf("a source that opts in reaches git over http: %v", err)
+	}
+	// A pinned source that pins its own origin is accepted.
+	r = credentialRunner(t)
+	c = newClient(t, r, nil)
+	pinned := Source{URL: "https://git.example.invalid/a.git", Ref: "main", Pin: []string{"git.example.invalid:443:192.0.2.10"}}
+	if _, err := c.Clone(context.Background(), pinned, filepath.Join(t.TempDir(), "ws"), Checkout{}); errors.Is(err, ErrOriginNotPinned) || len(r.calls()) == 0 {
+		t.Fatalf("a source that pins its origin is accepted: %v", err)
+	}
 }

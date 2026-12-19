@@ -16,17 +16,31 @@ var (
 	ErrShortCredential = errors.New("git: the credential is shorter than four characters, so it cannot be hidden in git's output")
 	// ErrUnknownStore is returned for a reference whose scheme has no resolver in this Station's configuration.
 	ErrUnknownStore = errors.New("git: the credential's store is not set up on this Station")
+	// ErrCredentialHost is returned for a credential offered to a host and port that are not on the list the credential may be sent to.
+	// It is returned before the credential is read.
+	ErrCredentialHost = errors.New("git: the credential may not be sent to that host and port")
 )
 
 // Resolver returns the value of a credential given the name that follows its scheme. An error never contains the value.
+//
+// Hosts returns the hosts the credential may be sent to, each "host" (port 443) or "host:port". A credential with no host listed is
+// sent nowhere. The Station checks the list before it calls Resolve, so a value is never read for a host that is not on it.
 type Resolver interface {
 	Resolve(ctx context.Context, name string) (string, error)
+	Hosts(name string) ([]string, error)
 }
 
 // FileStore reads credentials from files in Dir: the name is a file name relative to Dir, and one trailing line break is removed.
 // os.Root refuses any path that leads outside Dir, a symbolic link included.
+// Allowed maps a name to the hosts it may be sent to (see Resolver.Hosts).
 type FileStore struct {
-	Dir string
+	Dir     string
+	Allowed map[string][]string
+}
+
+// Hosts returns the hosts the named credential may be sent to.
+func (f FileStore) Hosts(name string) ([]string, error) {
+	return f.Allowed[name], nil
 }
 
 // Resolve returns the contents of the named file. A root that cannot be closed is an error: it holds no write, but a failed close is
@@ -47,9 +61,19 @@ func (f FileStore) Resolve(_ context.Context, name string) (value string, err er
 	return strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r"), nil
 }
 
-// InlineStore holds credentials that the Station's typed settings gave it: the value is in the Station's own configuration.
+// InlineStore holds credentials that the Station's typed settings gave it: the value is in the Station's own configuration. Allowed
+// maps a name to the hosts it may be sent to (see Resolver.Hosts).
 type InlineStore struct {
-	Values map[string]string
+	Values  map[string]string
+	Allowed map[string][]string
+}
+
+// Hosts returns the hosts the named credential may be sent to. A name the store does not hold is an error.
+func (s InlineStore) Hosts(name string) ([]string, error) {
+	if _, ok := s.Values[name]; !ok {
+		return nil, fmt.Errorf("%w: no inline credential %q", ErrNoCredential, name)
+	}
+	return s.Allowed[name], nil
 }
 
 // Resolve returns the value given for the name.

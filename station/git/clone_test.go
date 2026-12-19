@@ -194,7 +194,7 @@ func TestALocalOriginIsRefusedUnlessAllowed(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	for _, addr := range []string{fileURL(origin), origin} {
 		r := &recorder{next: execRunner{}}
-		c, err := New(Config{Runner: r, Program: "git", Scratch: t.TempDir()})
+		c, err := New(Config{Runner: versioned{next: r}, Program: "git", Scratch: t.TempDir()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -279,6 +279,8 @@ func TestASubmoduleOnAnotherHostIsRefusedBeforeItsUpdate(t *testing.T) {
 // is https, a local submodule is refused, and under a pinned source the host and port must be pinned.
 func TestASubmoduleKeepsTheSourcesRules(t *testing.T) {
 	c := newClient(t, execRunner{}, nil)
+	origin := []pin{{host: "git.example.invalid", port: "443"}}
+	listed := []pin{{host: "git.example.invalid", port: "443"}, {host: "libs.example.invalid", port: "8443"}}
 	cases := []struct {
 		name string
 		s    *session
@@ -286,13 +288,20 @@ func TestASubmoduleKeepsTheSourcesRules(t *testing.T) {
 		want error
 	}{
 		{"credentialed, plain http", &session{c: c, auth: true}, "http://git.example.invalid/sub.git", ErrCredentialScheme},
-		{"credentialed, https", &session{c: c, auth: true}, "https://git.example.invalid/sub.git", nil},
+		{"credentialed, https", &session{c: c, auth: true, submoduleHosts: origin}, "https://git.example.invalid/sub.git", nil},
 		{"local path", &session{c: c}, "/srv/sub.git", ErrLocal},
 		{"user name in the address", &session{c: c}, "https://u:p@git.example.invalid/sub.git", ErrURL},
-		{"pinned host and port", &session{c: c, pins: []pin{{host: "git.example.invalid", port: "443"}}}, "https://GIT.example.invalid/sub.git", nil},
-		{"pinned host, other port", &session{c: c, pins: []pin{{host: "git.example.invalid", port: "443"}}}, "https://git.example.invalid:8443/sub.git", ErrSubmoduleHost},
-		{"pinned host, port 80 of http", &session{c: c, pins: []pin{{host: "git.example.invalid", port: "443"}}}, "http://git.example.invalid/sub.git", ErrSubmoduleHost},
-		{"pinned, other host", &session{c: c, pins: []pin{{host: "git.example.invalid", port: "443"}}}, "https://other.example.invalid/sub.git", ErrSubmoduleHost},
+		{"pinned host and port", &session{c: c, pins: origin, submoduleHosts: origin}, "https://GIT.example.invalid/sub.git", nil},
+		{"pinned host, other port", &session{c: c, pins: origin, submoduleHosts: origin}, "https://git.example.invalid:8443/sub.git", ErrSubmoduleHost},
+		{"pinned host, port 80 of http", &session{c: c, allowHTTP: true, pins: origin, submoduleHosts: origin}, "http://git.example.invalid/sub.git", ErrSubmoduleHost},
+		{"pinned, other host", &session{c: c, pins: origin, submoduleHosts: origin}, "https://other.example.invalid/sub.git", ErrSubmoduleHost},
+		{"unpinned, a host the origin and the list lack", &session{c: c, submoduleHosts: listed}, "https://169.254.169.254/sub.git", ErrSubmoduleHost},
+		{"unpinned, the metadata address over http", &session{c: c, allowHTTP: true, submoduleHosts: listed}, "http://169.254.169.254/", ErrSubmoduleHost},
+		{"unpinned, a listed host and port", &session{c: c, submoduleHosts: listed}, "https://libs.example.invalid:8443/sub.git", nil},
+		{"unpinned, a listed host on another port", &session{c: c, submoduleHosts: listed}, "https://libs.example.invalid/sub.git", ErrSubmoduleHost},
+		{"plain http on the origin's host without the opt-in", &session{c: c, submoduleHosts: []pin{{host: "git.example.invalid", port: "80"}}}, "http://git.example.invalid/sub.git", ErrPlainHTTP},
+		{"plain http with the opt-in", &session{c: c, allowHTTP: true, submoduleHosts: []pin{{host: "git.example.invalid", port: "80"}}}, "http://git.example.invalid/sub.git", nil},
+		{"ssh", &session{c: c, submoduleHosts: origin}, "ssh://git.example.invalid/sub.git", ErrScheme},
 	}
 	for _, tc := range cases {
 		if err := tc.s.checkSubmoduleURL(tc.url); !errors.Is(err, tc.want) {

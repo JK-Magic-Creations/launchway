@@ -112,11 +112,26 @@ func newOrigin(t *testing.T, files map[string]string) string {
 	return bare
 }
 
+// fakeVersion is what a fake git answers to `git version`.
+const fakeVersion = "git version 2.56.1\n"
+
+// versioned answers `git version` itself and passes every other command to next, so a fake runner need not know about the check New
+// makes. A recorder behind it sees only the commands after New.
+type versioned struct{ next Runner }
+
+func (v versioned) Run(ctx context.Context, c Command) error {
+	if subcommand(c) == "version" {
+		_, err := c.Stdout.Write([]byte(fakeVersion))
+		return err
+	}
+	return v.next.Run(ctx, c)
+}
+
 // newClient returns a client whose runner is run and whose scratch directory is the test's own. Tests read local origins, so it is
 // allowed them; the refusal is tested with a client made without AllowLocal.
 func newClient(t *testing.T, r Runner, resolvers map[string]Resolver) *Client {
 	t.Helper()
-	c, err := New(Config{Runner: r, Program: "git", Scratch: t.TempDir(), Resolvers: resolvers, AllowLocal: true})
+	c, err := New(Config{Runner: versioned{next: r}, Program: "git", Scratch: t.TempDir(), Resolvers: resolvers, AllowLocal: true})
 	if err != nil {
 		t.Fatal(err)
 	}

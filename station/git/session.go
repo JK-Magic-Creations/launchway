@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -30,6 +31,11 @@ type session struct {
 	auth bool
 	// pins are the host pins of the source; a submodule of a pinned source must be on one of them.
 	pins []pin
+	// allowHTTP says the source opted in to plain http, for the origin and for its submodules.
+	allowHTTP bool
+	// submoduleHosts are the hosts a submodule may be on: the origin's host and port, and the source's allow-list. A source made for a
+	// local origin has none, and a submodule that is local is not held to them.
+	submoduleHosts []pin
 }
 
 // pin is one host pin of a source: the host and the port the origin was checked at.
@@ -50,19 +56,44 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	if err != nil || u.User != nil || hasSecretQuery(u) {
 		return nil, ErrURL
 	}
-	s := &session{c: c, url: src.URL, argv: c.argv(), auth: src.Auth.Credential != ""}
+	s := &session{c: c, url: src.URL, argv: c.argv(), auth: src.Auth.Credential != "", allowHTTP: src.AllowHTTP}
 	if err = s.checkAddress(u, c.cfg.AllowLocal); err != nil {
 		return nil, err
+	}
+	if s.pins, err = parsePins(src.Pin); err != nil {
+		return nil, err
+	}
+	// A pinned source pins its own origin too: a pin for some other host leaves the origin to be resolved by git.
+	if len(s.pins) > 0 && !isLocal(u) && !s.pinned(u) {
+		return nil, ErrOriginNotPinned
+	}
+	if !isLocal(u) {
+		origin, _ := hostPort(u)
+		s.submoduleHosts = []pin{origin}
+		for _, h := range src.SubmoduleHosts {
+			p, ok := parseHost(h, "443")
+			if !ok {
+				return nil, fmt.Errorf("%w: %q", ErrSubmoduleHostList, h)
+			}
+			s.submoduleHosts = append(s.submoduleHosts, p)
+		}
 	}
 	// Anonymously, the protocols are the -c settings of argv. With a credential, only https is allowed in the environment. The
 	// environment list also overrides protocol.file.allow, so it is not used for the anonymous case: a submodule over the file
 	// transport would be allowed by it.
 	var allow string
-	var cfg []string
+	// A redirect could carry the header to another host, or leave a pinned address for one that was never checked, or lead from https
+	// to http or to a private address, so git follows none.
+	cfg := []string{"http.followRedirects", "false"}
 	var secrets []string
 	if src.Auth.Credential != "" {
 		if u.Host == "" {
 			return nil, ErrURL
+		}
+		// The hosts are checked before the value is read: a host that is not on the credential's list never causes the value to be
+		// resolved.
+		if err = c.checkCredentialHost(src.Auth.Credential, u); err != nil {
+			return nil, err
 		}
 		var header string
 		header, secrets, err = c.credential(ctx, src.Auth)
@@ -72,19 +103,71 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 		allow = "https"
 		cfg = append(cfg, "http.https://"+u.Host+"/.extraHeader", header)
 	}
-	// A redirect could carry the header to another host, or leave a pinned address for one that was never checked, so git follows none.
-	if s.auth || len(src.Pin) > 0 {
-		cfg = append(cfg, "http.followRedirects", "false")
-	}
-	if s.pins, err = parsePins(src.Pin); err != nil {
-		return nil, err
-	}
 	for _, p := range src.Pin {
 		cfg = append(cfg, "http.curloptResolve", p)
 	}
 	s.masker = mask.New(secrets...)
 	s.env = c.env(allow, cfg)
 	return s, nil
+}
+
+// lookup returns the resolver of a credential reference, "scheme:name", and the name.
+func (c *Client) lookup(ref string) (Resolver, string, error) {
+	scheme, name, ok := strings.Cut(ref, ":")
+	if !ok || name == "" {
+		return nil, "", fmt.Errorf("%w: %q is not a scheme:name reference", ErrNoCredential, ref)
+	}
+	r, ok := c.cfg.Resolvers[scheme]
+	if !ok {
+		return nil, "", fmt.Errorf("%w: %q", ErrUnknownStore, scheme)
+	}
+	return r, name, nil
+}
+
+// checkCredentialHost refuses a credential whose list of hosts does not hold the host and port of the address. It never reads the value.
+func (c *Client) checkCredentialHost(ref string, u *url.URL) error {
+	r, name, err := c.lookup(ref)
+	if err != nil {
+		return err
+	}
+	hosts, err := r.Hosts(name)
+	if err != nil {
+		return err
+	}
+	want, _ := hostPort(u)
+	for _, h := range hosts {
+		if p, ok := parseHost(h, "443"); ok && p == want {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %q is not on the list of %q", ErrCredentialHost, net.JoinHostPort(want.host, want.port), ref)
+}
+
+// hostPort returns the lower-case host and the port of an address, with the port of its scheme when it names none.
+func hostPort(u *url.URL) (pin, bool) {
+	port := u.Port()
+	if port == "" {
+		switch u.Scheme {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
+	}
+	return pin{host: strings.ToLower(u.Hostname()), port: port}, u.Hostname() != ""
+}
+
+// parseHost reads a list entry, "host" or "host:port", with defaultPort for a host alone.
+func parseHost(entry, defaultPort string) (pin, bool) {
+	entry = strings.ToLower(strings.TrimSpace(entry))
+	host, port, err := net.SplitHostPort(entry)
+	if err != nil {
+		host, port = strings.Trim(entry, "[]"), defaultPort
+	}
+	if host == "" || port == "" || strings.ContainsAny(entry, " \t\r\n\x00/@") {
+		return pin{}, false
+	}
+	return pin{host: host, port: port}, true
 }
 
 // credential resolves the credential of auth into the Authorization header git sends, and returns the values to mask: the secret, and
@@ -120,8 +203,18 @@ func (s *session) checkAddress(u *url.URL, local bool) error {
 	if s.auth && u.Scheme != "https" {
 		return ErrCredentialScheme
 	}
+	// Every scheme but http and https is refused, and so is a Windows drive path, which parses as a scheme of one letter. An empty
+	// scheme is a plain path and file is a local address; both are refused again below unless local repositories are allowed.
+	switch u.Scheme {
+	case "http", "https", "", "file":
+	default:
+		return fmt.Errorf("%w: %q", ErrScheme, u.Scheme)
+	}
 	if isLocal(u) && !local {
 		return ErrLocal
+	}
+	if u.Scheme == "http" && !s.allowHTTP {
+		return ErrPlainHTTP
 	}
 	return nil
 }
@@ -220,22 +313,23 @@ func (s *session) checkSubmoduleURL(raw string) error {
 	if len(s.pins) > 0 && !s.pinned(u) {
 		return ErrSubmoduleHost
 	}
+	if !isLocal(u) && !s.submoduleAllowed(u) {
+		return ErrSubmoduleHost
+	}
 	return nil
+}
+
+// submoduleAllowed reports whether a submodule's host and port are the origin's or are on the source's allow-list.
+func (s *session) submoduleAllowed(u *url.URL) bool {
+	want, _ := hostPort(u)
+	return slices.Contains(s.submoduleHosts, want)
 }
 
 // pinned reports whether the host and port of the address are pinned by the source.
 func (s *session) pinned(u *url.URL) bool {
-	port := u.Port()
-	if port == "" {
-		switch u.Scheme {
-		case "https":
-			port = "443"
-		case "http":
-			port = "80"
-		}
-	}
+	want, _ := hostPort(u)
 	for _, p := range s.pins {
-		if strings.EqualFold(p.host, u.Hostname()) && p.port == port {
+		if strings.EqualFold(p.host, want.host) && p.port == want.port {
 			return true
 		}
 	}
@@ -244,13 +338,9 @@ func (s *session) pinned(u *url.URL) bool {
 
 // resolve returns the value of a credential reference, "scheme:name". The value must be one line of text.
 func (c *Client) resolve(ctx context.Context, ref string) (string, error) {
-	scheme, name, ok := strings.Cut(ref, ":")
-	if !ok || name == "" {
-		return "", fmt.Errorf("%w: %q is not a scheme:name reference", ErrNoCredential, ref)
-	}
-	r, ok := c.cfg.Resolvers[scheme]
-	if !ok {
-		return "", fmt.Errorf("%w: %q", ErrUnknownStore, scheme)
+	r, name, err := c.lookup(ref)
+	if err != nil {
+		return "", err
 	}
 	v, err := r.Resolve(ctx, name)
 	if err != nil {

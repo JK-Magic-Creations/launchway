@@ -9,6 +9,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -44,6 +46,18 @@ var (
 	ErrPin = errors.New("git: a host pin is not usable")
 	// ErrSubmoduleHost is returned for a submodule of a pinned source whose host and port are not pinned.
 	ErrSubmoduleHost = errors.New("git: a submodule of a pinned source must be on a pinned host and port")
+	// ErrScheme is returned for a clone address whose scheme is not http or https (a local path and a file:// address have their own
+	// error). A Windows drive path such as C:/x parses as a scheme of one letter and is refused here.
+	ErrScheme = errors.New("git: the clone address must be an https or http address")
+	// ErrPlainHTTP is returned for an http address when the source did not opt in to plain http.
+	ErrPlainHTTP = errors.New("git: the address is plain http, and the source did not allow plain http")
+	// ErrOriginNotPinned is returned for a pinned source whose own host and port are not among its pins.
+	ErrOriginNotPinned = errors.New("git: a pinned source must pin the host and port of its own address")
+	// ErrSubmoduleHostList is returned for an entry of a source's submodule host list that is not a host or host:port.
+	ErrSubmoduleHostList = errors.New("git: a submodule host is not a host or host:port")
+	// ErrGitVersion is returned by New when git is older than the minimum, or its version cannot be read. Older git ignores the
+	// per-source settings this package depends on, so its protections would silently be absent.
+	ErrGitVersion = errors.New("git: the git program is older than the minimum this Station requires")
 )
 
 // MaxFile is the largest file FetchFile returns.
@@ -98,7 +112,64 @@ func New(cfg Config) (*Client, error) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, fmt.Errorf("git: making the HOME of git: %w", err)
 	}
-	return &Client{cfg: cfg, home: home}, nil
+	c := &Client{cfg: cfg, home: home}
+	if err := c.checkVersion(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// MinVersion is the oldest git this package runs against: the Station's git update policy. Every per-source setting rides on
+// GIT_CONFIG_COUNT and the pins on http.curloptResolve, and older git ignores both without a word.
+var MinVersion = [3]int{2, 55, 1}
+
+// checkVersion runs `git version` and refuses a git older than MinVersion.
+func (c *Client) checkVersion() error {
+	var out, errOut capture
+	out.limit, errOut.limit = maxStderr, maxStderr
+	err := c.cfg.Runner.Run(context.Background(), Command{
+		Program: c.cfg.Program, Args: []string{"version"}, Env: c.env("", nil), Dir: c.home,
+		Stdout: &out, Stderr: &errOut, Timeout: localTimeout,
+	})
+	if err != nil {
+		return fmt.Errorf("%w: git version failed: %w", ErrGitVersion, err)
+	}
+	got, ok := parseVersion(out.buf.String())
+	if !ok {
+		return fmt.Errorf("%w: cannot read a version from %q", ErrGitVersion, strings.TrimSpace(out.buf.String()))
+	}
+	if slices.Compare(got[:], MinVersion[:]) < 0 {
+		return fmt.Errorf("%w: found %d.%d.%d, need %d.%d.%d", ErrGitVersion, got[0], got[1], got[2], MinVersion[0], MinVersion[1], MinVersion[2])
+	}
+	return nil
+}
+
+// parseVersion reads "git version 2.55.1" and the forms with a suffix ("2.39.5 (Apple Git-154)", "2.55.1.windows.1"): the first
+// three numbers. A missing third number is 0.
+func parseVersion(text string) ([3]int, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(text), "git version ")
+	if !ok {
+		return [3]int{}, false
+	}
+	var v [3]int
+	parts := strings.Split(strings.Fields(rest + " ")[0], ".")
+	for i := range v {
+		if i >= len(parts) {
+			if i < 2 {
+				return [3]int{}, false
+			}
+			break
+		}
+		n, err := strconv.Atoi(parts[i])
+		if err != nil || n < 0 {
+			if i < 2 {
+				return [3]int{}, false
+			}
+			break
+		}
+		v[i] = n
+	}
+	return v, true
 }
 
 // Source is the repository to read, and how to reach it.
@@ -112,6 +183,12 @@ type Source struct {
 	// Pin lists the addresses the origin's host was checked at, as git's http.curloptResolve entries (HOST:PORT:ADDRESS[,ADDRESS]),
 	// so that git connects to them and does not resolve the host again.
 	Pin []string
+	// AllowHTTP lets the origin, and the submodules of the checkout, be reached over plain http. Off, an http address is refused. A
+	// credential is never sent over http, whatever this says.
+	AllowHTTP bool
+	// SubmoduleHosts are the hosts a submodule may be on besides the origin's own, each "host" (port 443) or "host:port". The server
+	// sets them; a repository cannot add to them.
+	SubmoduleHosts []string
 }
 
 // Auth is a credential for an origin. Credential is a reference, "scheme:name": the value is sent as a bearer token, or with User as
