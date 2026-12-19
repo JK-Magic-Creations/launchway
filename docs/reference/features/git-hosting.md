@@ -17,18 +17,18 @@ question: "Which capabilities does the platform specify in git hosting, and wher
 |---|---|---|---|
 | Git hosting that matches major hosts for repositories, pull requests and CI | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | A repository records visibility, archived flag, default branch, clone addresses, whether forks are allowed, template flag, mirror flag, home, and fork or template lineage with fork point, who forked and when | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
-| Create a repository with owner, name, visibility and default branch | Any permitted person creates; template and README start offered in the dialog | [Git hosting: Repositories](../../architecture/git/index.md#repositories) || Built |
-| Read one repository or list every repository a person may read | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) || Built |
+| Create a repository with owner, name, visibility and default branch | Any permitted person creates; template and README start offered in the dialog | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
+| Read one repository or list every repository a person may read | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Built |
 | Rich repository list with last Flight, open pull requests, last change, status and Project column | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Repository frame with name, Project tag, hosted-on line, mirror and archived marks, and a tab bar with counts | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Frame actions: star, run a pipeline, clone dialog with HTTPS and SSH tabs and copy, cut a release | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Repository description, topics, avatar and website shown in the header | Added description, topics, avatar and website | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
-| Rename a repository with old-address redirects for Git, web and API until another repository takes the path | An old address is reserved until it is released or its days set end, so it cannot be taken over, and a change sent to it is refused with the current name | [Git hosting: Repositories](../../architecture/git/index.md#repositories) || Built |
+| Rename a repository with old-address redirects for Git, web and API until another repository takes the path | An old address is reserved until it is released or its days set end, so it cannot be taken over, and a change sent to it is refused with the current name | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
 | Old-address notice printed to a Git client that clones a renamed repository | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Visibility private, internal or public, with anonymous read of public repositories | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Change the default branch by choosing from existing branches | The default branch can never be deleted by a push | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 | Archive and unarchive a repository so it is read-only and refuses pushes | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
-| Delete a repository to a trash with a purge time | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) || Built |
+| Delete a repository to a trash with a purge time | - | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
 | Trash page to restore under a new name or purge for good after typing the path | Restore and purge cannot race each other, and each refuses a stale read; the rights at the destination are checked once repositories sit in Project folders | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Building |
 | Trash retention period, with purge that can restart at any point | Retention is a visible setting | [Git hosting: Repositories](../../architecture/git/index.md#repositories) | Planned |
 
@@ -47,10 +47,10 @@ question: "Which capabilities does the platform specify in git hosting, and wher
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Smart push over HTTPS and SSH that connects, authenticates, authorizes and admits a push | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Planned |
-| Same answer for a missing and a private repository, so existence does not leak | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) || Built |
+| Same answer for a missing and a private repository, so existence does not leak | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Built |
 | Pushes refused for archived repositories, mirrors, read-only keys and Flight credentials | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Planned |
-| Concurrency slots with a fair share per caller, a wait limit and a retry hint | Limits are visible settings | [Git hosting: Push path](../../architecture/git/index.md#push-path) || Built |
-| Timeouts and size limits on advertisement, idle time, total time, push size and fetch body | Every limit is a visible setting | [Git hosting: Push path](../../architecture/git/index.md#push-path) || Built |
+| Concurrency slots with a fair share per caller, a wait limit and a retry hint | Limits are visible settings | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Built |
+| Timeouts and size limits on advertisement, idle time, total time, push size and fetch body | Every limit is a visible setting | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Built |
 | Per-push pack size and repository size caps checked before the pack is stored | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Planned |
 | One policy decision per push covering every ref update, reading changed files from the quarantine | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Planned |
 | A push is refused when the policy or its rules cannot be read | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Planned |
@@ -66,7 +66,7 @@ question: "Which capabilities does the platform specify in git hosting, and wher
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Force push to a branch | Refused by default, allowed only by an explicit rule | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
-| Delete the default branch by pushing | Refused always, whatever rules exist | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) || Built |
+| Delete the default branch by pushing | Refused always, whatever rules exist | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Building |
 | Moving or deleting a tag | Tags are immutable by default | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
 | Reserved refs for pull requests and imports that only the server writes | - | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
 | Repository head always follows the repository's chosen default branch | The stored head matches the default branch | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |

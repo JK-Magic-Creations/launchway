@@ -19,7 +19,7 @@ question: "Which capabilities does the platform specify in device management, an
 | Enrollment life cycle from invited to enrolled, unenrolled, lost, erased or retired, with every change in the device's history | - | [Device management: Enrollment](../../architecture/devices/index.md#enrollment) | Built |
 | Laptops and desktops enroll with one command and a single-use code; the device agent creates its own key | - | [Device management: Enrollment](../../architecture/devices/index.md#enrollment) | Planned |
 | Several identifiers per device, unique per Organization and scheme, so a re-enrolled device is one asset | - | [Device management: Invariants](../../architecture/devices/index.md#invariants) | Built |
-| Every device fact carries its source and the time it was seen, and every view says "as of" | - | [Device management: Invariants](../../architecture/devices/index.md#invariants) | Built |
+| Every device fact carries its source and the time it was seen, and every view says "as of" | - | [Device management: Invariants](../../architecture/devices/index.md#invariants) | Building |
 
 ### Reaching devices
 

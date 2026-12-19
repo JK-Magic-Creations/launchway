@@ -33,13 +33,13 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Join code names a pool, labels, uses, lifetime, ephemeral flag and description; stored only as a hash and shown once | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
-| List unexpired join codes without values, create one with labels, limited uses, bounded lifetime and an ephemeral option, and revoke one | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
+| Join code names a pool, labels, uses, lifetime, ephemeral flag and description; stored only as a hash and shown once | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Building |
+| List unexpired join codes without values, create one with labels, limited uses, bounded lifetime and an ephemeral option, and revoke one | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Building |
 | Join codes shown with copy commands for each platform | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Planned |
 | Join proof signed over the join code and public key, with a per-address failure limit on joining | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
-| Outbound-only Station enrollment with a join code and key proof, no inbound port, returning identity, pool, kind and labels | Station keys and signed requests; no shared tokens | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
-| Requests signed with a short validity and a server nonce so no signed assertion is accepted twice by any server | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
-| Station identity record keeps public key, key age, who enrolled it, the code used, revoke reason and rotation request; revoked rather than deleted | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
+| Outbound-only Station enrollment with a join code and key proof, no inbound port, returning identity, pool, kind and labels | Station keys and signed requests; no shared tokens | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Building |
+| Requests signed with a short validity and a server nonce so no signed assertion is accepted twice by any server | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Building |
+| Station identity record keeps public key, key age, who enrolled it, the code used, revoke reason and rotation request; revoked rather than deleted | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Building |
 | Revocation checked on every request by any server; revoke takes the Station's leases and queues its held steps again | Immediate across the cell | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
 | Server-set fields never taken from the Station: Organization, pool, kind, authentication and identity | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
 | Enrolled Station is the only caller who may act on its lease or claim its id | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
@@ -52,10 +52,10 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Hand back a leased step that has not started so another Station can take it, also when a Station disconnects, same attempt | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Built |
+| Hand back a leased step that has not started so another Station can take it, also when a Station disconnects, same attempt | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Building |
 | Long-poll lease request: first poll immediate, then long waits up to a cap, waiters grouped by pool, labels, features and accept rules | One signed stream on which the server offers work | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Planned |
-| Fair wake: one waiter per queued step, longest-waiting first, matching Stations only, idle Stations found among busy ones, fruitless wakes passed on | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Built |
-| Leases with time-to-live, heartbeat renewal and a fencing token | Fenced, time from the database clock | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Built |
+| Fair wake: one waiter per queued step, longest-waiting first, matching Stations only, idle Stations found among busy ones, fruitless wakes passed on | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Building |
+| Leases with time-to-live, heartbeat renewal and a fencing token | Fenced, time from the database clock | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Building |
 | Lease grant carries lease id, Station, inputs and, for deploy kinds, a deadline | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Planned |
 | Heartbeat and log appends both renew the lease and mark the Station seen | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Planned |
 | Lost lease, unrequested cancel, lost outcome, retry, memory retry and capacity wait return the step to the queue with a not-before time | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Planned |
@@ -81,7 +81,7 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Shallow checkout of the exact commit by default for Flights | Shallow by default | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Built |
+| Shallow checkout of the exact commit by default for Flights | Shallow by default | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Building |
 | Detached checkout with tags available for describe | - | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Planned |
 | Read-only per-Flight credential for clones of hosted repositories | Judged by the same rules as people, resolved on the Station from a reference | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Planned |
 | Clone credential for an outside host scoped to its origin, with resolved addresses pinned, never sent to other hosts | Resolved on the Station from a reference; ambient server credentials never used | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Built |

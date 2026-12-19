@@ -96,7 +96,7 @@ question: "Which capabilities does the platform specify in kernel parts, and whe
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Records of role servers, replicas and join codes, with the enrollment transitions issue, join, confirm and revoke (slice R0) | A join code joins at most its number of replicas and only with proof of the private key it registers | [Server roles and placement: Build order](../../architecture/server-roles.md#build-order) | Planned |
+| Records of role servers, replicas and join codes, with the enrollment transitions issue, join, confirm and revoke (slice R0) | A join code joins at most its number of replicas and only with proof of the private key it registers | [Server roles and placement: Build order](../../architecture/server-roles.md#build-order) | Built |
 | Placements, signed role calls and an item queue that gives each Organization with work a turn (slice R1) | The control plane never opens a connection to a role server | [Server roles and placement: Build order](../../architecture/server-roles.md#build-order) | Planned |
 | Reports with numbered events, an outbox that survives a broken link, the manifest and self-check, and agreed protocol versions (slice R2) | A write from a role is applied once, however often it is sent | [Server roles and placement: Build order](../../architecture/server-roles.md#build-order) | Planned |
 | The role host for one role: declaration in a module manifest, start setting, in-process transport, credential separation and the role's own wall (slice R3), with the device server skeleton as its integration deliverable | Roles never share credentials | [Server roles and placement: Build order](../../architecture/server-roles.md#build-order) | Planned |
