@@ -106,15 +106,39 @@ func refused(stderr io.Writer) int {
 	return say(stderr, exitRefused, "station: the server no longer accepts this Station: it was revoked or its key was moved. Join again with a new join code.\n")
 }
 
-// join makes the Station's key, joins a pool with a join code and keeps the identity the server gave.
+// lockWait is how long a command waits for another that holds the state directory: a join or a key rotation in progress.
+const lockWait = 30 * time.Second
+
+// lockState takes the lock of the state directory, waiting up to lockWait for another command to let it go, and says in one line what
+// it was waiting for when it gives up. exclusive is for the commands that write the identity; run takes it shared, only while it
+// reads the identity, so it waits for a join in progress and does not start on a half-made identity.
+func lockState(dir *state.Dir, exclusive bool) (unlock func() error, err error) {
+	ctx, stop := signalled()
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, lockWait)
+	defer cancel()
+	unlock, err = dir.Lock(ctx, !exclusive)
+	if err != nil {
+		return nil, errors.New("another station command (a join or a key rotation) holds the state directory: try again when it ends")
+	}
+	return unlock, nil
+}
+
+// join makes the Station's key, joins a pool with a join code and keeps the identity the server gave. It is safe to run again: a
+// Station that has already joined this server and Organization does nothing and succeeds, without reading the join code or reaching
+// the server, so a start script or an init container may run it at every start, on every replica (each with a state directory of its
+// own). A Station that joined another server or Organization refuses, and --rejoin joins again with a new join code and a new key: the
+// way back for a Station the server revoked.
 func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int {
 	var c common
 	var server, organization, codeFile string
+	var rejoin bool
 	fs := flag.NewFlagSet("join", flag.ContinueOnError)
 	addCommon(fs, &c)
 	fs.StringVar(&server, "server", "", "the server's address, https (or http for a loopback host)")
 	fs.StringVar(&organization, "organization", "", "the slug of the Organization to join")
 	fs.StringVar(&codeFile, "join-code-file", "", "a file that holds the join code, readable only by its owner; - reads it from standard input")
+	fs.BoolVar(&rejoin, "rejoin", false, "join again with a new join code and a new key, though the Station has joined: for a Station the server revoked")
 	if code := parse("join", fs, args, stderr); code != exitOK {
 		return code
 	}
@@ -132,10 +156,17 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 	if err != nil {
 		return failed(stderr, err)
 	}
-	if _, _, lerr := dir.Load(); lerr == nil {
-		return failed(stderr, errors.New("the Station has already joined: its identity is in the state directory"))
-	} else if !errors.Is(lerr, state.ErrNotJoined) {
-		return failed(stderr, lerr)
+	unlock, err := lockState(dir, true)
+	if err != nil {
+		return failed(stderr, err)
+	}
+	defer func() {
+		if uerr := unlock(); uerr != nil {
+			log.Warn("the state directory's lock was not released cleanly", "error", uerr)
+		}
+	}()
+	if done, code := alreadyJoined(dir, log, stderr, server, organization, rejoin); done {
+		return code
 	}
 	code, err := readJoinCode(codeFile, stdin)
 	if err != nil {
@@ -158,6 +189,25 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 	}
 	log.Info("joined", "station", j.Station.String(), "pool", j.Pool.String(), "organization", organization)
 	return say(stderr, exitOK, "station: joined %s, in pool %s\n", organization, j.Pool)
+}
+
+// alreadyJoined decides a join of a state directory that may hold an identity. It says done, with the exit code, when there is nothing
+// more to do: the identity is this server's and Organization's (success), it is another's (refused), or the directory cannot be read.
+// With --rejoin, or with no identity, it says not done: the join goes on.
+func alreadyJoined(dir *state.Dir, log *slog.Logger, stderr io.Writer, server, organization string, rejoin bool) (done bool, code int) {
+	had, _, err := dir.Load()
+	switch {
+	case errors.Is(err, state.ErrNotJoined):
+		return false, exitOK
+	case err != nil:
+		return true, failed(stderr, err)
+	case rejoin:
+		return false, exitOK
+	case strings.TrimRight(had.Server, "/") == strings.TrimRight(server, "/") && had.Organization == organization:
+		log.Info("already joined", "station", had.Station.String(), "pool", had.Pool.String(), "organization", organization)
+		return true, say(stderr, exitOK, "station: already joined %s, in pool %s; nothing to do\n", organization, had.Pool)
+	}
+	return true, failed(stderr, errors.New("the Station has already joined another server or Organization: its identity is in the state directory (--rejoin joins again with a new join code)"))
 }
 
 // joinPool makes the Station's key and joins the pool with the code. The key is returned for the caller to keep when the join is answered.
@@ -252,7 +302,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	layer, err := openSecrets(storesFile, ceilingFile, log)
+	layer, err := openSecrets(storesFile, ceilingFile, log, clk)
 	if err != nil {
 		return failed(stderr, err)
 	}
@@ -260,7 +310,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	id, key, err := dir.Load()
+	id, key, err := loadIdentity(dir)
 	if err != nil {
 		return failed(stderr, err)
 	}
@@ -306,11 +356,11 @@ func runFlagFault(maxItems int, storesFile, ceilingFile string) string {
 // again: a change needs a restart. With no store file there is no layer. A store file needs a ceiling file: the ceiling is the
 // Station's own limit, so a server that is wrong or hostile cannot widen what the Station reads or where a credential goes. The log
 // names how many stores were read, never a name of a key or a value.
-func openSecrets(storesFile, ceilingFile string, log *slog.Logger) (*secrets.Layer, error) {
+func openSecrets(storesFile, ceilingFile string, log *slog.Logger, clk clock.Clock) (*secrets.Layer, error) {
 	if storesFile == "" {
 		return nil, nil
 	}
-	stores, err := secrets.LoadStores(storesFile)
+	stores, err := secrets.LoadStores(storesFile, secrets.StoreOptions{Lookup: lookupEnv, Clock: clk})
 	if err != nil {
 		return nil, err
 	}
@@ -344,6 +394,17 @@ func runUntilStopped(a *agent.Agent, log *slog.Logger) error {
 	return task.Wait(root)
 }
 
+// loadIdentity reads the identity under the shared lock of the state directory, so it waits for a join in progress (up to lockWait) and
+// never reads a half-made identity. The lock is let go as soon as the identity is read: a Station that runs does not hold it.
+func loadIdentity(dir *state.Dir) (state.Identity, ed25519.PrivateKey, error) {
+	unlock, err := lockState(dir, false)
+	if err != nil {
+		return state.Identity{}, nil, err
+	}
+	id, key, lerr := dir.Load()
+	return id, key, errors.Join(lerr, unlock())
+}
+
 // rotateKey moves the Station to a new key, and keeps the new key and the version the server answered.
 func rotateKey(args []string, stderr io.Writer, clk clock.Clock) int {
 	var c common
@@ -359,6 +420,15 @@ func rotateKey(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
+	unlock, err := lockState(dir, true)
+	if err != nil {
+		return failed(stderr, err)
+	}
+	defer func() {
+		if uerr := unlock(); uerr != nil {
+			slog.New(observe.Scrub(slog.NewTextHandler(stderr, nil))).Warn("the state directory's lock was not released cleanly", "error", uerr)
+		}
+	}()
 	id, key, err := dir.Load()
 	if err != nil {
 		return failed(stderr, err)

@@ -7,6 +7,7 @@
 package state
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 
 	"github.com/google/uuid"
 )
@@ -52,6 +56,64 @@ type Dir struct {
 	path string
 	// beforeRename is run after a new file is written and synced, before it replaces the old one. A test sets it to interrupt a write.
 	beforeRename func() error
+}
+
+// ErrLocked means another process holds the lock of the state directory.
+var ErrLocked = errors.New("state: another process holds the state directory")
+
+// TryLock takes the lock of the state directory: exclusive for a command that writes the identity (join, rotate-key), shared for one that
+// only reads it (run). It does not wait: ErrLocked says another process holds it in a way that conflicts. The lock is on the directory
+// itself, so it lasts as long as unlock is not called or the process lives, and a file that is replaced does not move it.
+func (d *Dir) TryLock(shared bool) (unlock func() error, err error) {
+	f, err := os.Open(d.path)
+	if err != nil {
+		return nil, fmt.Errorf("state: open the directory to lock it: %w", err)
+	}
+	how := syscall.LOCK_EX
+	if shared {
+		how = syscall.LOCK_SH
+	}
+	if err = syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB); err != nil {
+		return nil, errors.Join(ErrLocked, f.Close())
+	}
+	return f.Close, nil
+}
+
+// Lock is TryLock that waits for the lock until ctx ends. The wait is the kernel's own (a blocking flock in a goroutine, not a loop that
+// tries again); when ctx ends first the goroutine lets go of the lock the moment it is given, so a command that gave up does not keep it.
+func (d *Dir) Lock(ctx context.Context, shared bool) (unlock func() error, err error) {
+	f, err := os.Open(d.path)
+	if err != nil {
+		return nil, fmt.Errorf("state: open the directory to lock it: %w", err)
+	}
+	how := syscall.LOCK_EX
+	if shared {
+		how = syscall.LOCK_SH
+	}
+	got := make(chan error)
+	abandoned := make(chan struct{})
+	task := spawn.Go(ctx, "lock the state directory", func(context.Context) error {
+		ferr := syscall.Flock(int(f.Fd()), how)
+		select {
+		case got <- ferr:
+		case <-abandoned:
+			return f.Close() // nobody is waiting any more: let go of the lock at once
+		}
+		return nil
+	})
+	select {
+	case ferr := <-got:
+		if werr := task.Wait(ctx); werr != nil {
+			return nil, errors.Join(ErrLocked, werr, f.Close())
+		}
+		if ferr != nil {
+			return nil, errors.Join(ErrLocked, f.Close())
+		}
+		return f.Close, nil
+	case <-ctx.Done():
+		close(abandoned) // the task ends by itself, as soon as the lock is given to it, and closes its file
+		return nil, errors.Join(ErrLocked, ctx.Err())
+	}
 }
 
 // Open returns the state directory at path. It creates the directory 0700 when it does not exist and refuses an existing one that
