@@ -705,11 +705,11 @@ func TestARemovalJobForARecordThatExistsRemovesNothing(t *testing.T) {
 }
 
 // A job that fails every attempt gives up in the open on its last: a ledger entry, no error left for nobody to see, and the disk as it
-// was. The reconciler then makes what is missing, and removes nothing.
-func TestAJobThatFailsEveryAttemptGivesUpInTheLedgerAndTheReconcilerMakesWhatIsMissing(t *testing.T) {
-	w := newDiskWorld(t, diskOptions{page: 2})
+// was.
+func TestAJobThatFailsEveryAttemptGivesUpInTheLedger(t *testing.T) {
+	w := newDiskWorld(t, diskOptions{})
 	w.disk.failBefore["ensure"] = 1000
-	id := w.create(t, "acme", "stuck")
+	w.create(t, "acme", "stuck")
 	if ok, failed := w.finished(t, 10); ok != 1 || failed != 9 {
 		t.Fatalf("the ten attempts: %d succeeded, %d failed, want 9 failed and the last one a recorded give-up", ok, failed)
 	}
@@ -719,41 +719,43 @@ func TestAJobThatFailsEveryAttemptGivesUpInTheLedgerAndTheReconcilerMakesWhatIsM
 	if n := w.onDisk(t, w.a); n != 0 {
 		t.Fatalf("%d repositories on disk, want none", n)
 	}
-	// The disk is well again. Four more repositories are made, two of them lost from disk by hand, and one directory with no record is
-	// put there: the reconciler, a page of two at a time, makes the three missing ones and touches nothing else.
-	w.disk.mu.Lock()
-	w.disk.failBefore["ensure"] = 0
-	w.disk.mu.Unlock()
-	for i := range 4 {
-		w.create(t, "acme", fmt.Sprintf("more-%d", i))
+}
+
+// The reconciler, a page of two records at a time, makes the repositories that have a record and no directory, reports a directory
+// with no record, and removes nothing.
+func TestTheReconcilerMakesWhatIsMissingReportsWhatHasNoRecordAndRemovesNothing(t *testing.T) {
+	w := newDiskWorld(t, diskOptions{page: 2})
+	org := w.a.Organization().ID()
+	for i := range 5 {
+		w.create(t, "acme", fmt.Sprintf("repo-%d", i))
 	}
-	w.finished(t, 4)
-	listed, err := w.storage.List(w.a.Organization().ID(), 100)
-	if err != nil || len(listed) != 4 {
+	w.finished(t, 5)
+	listed, err := w.storage.List(org, 100)
+	if err != nil || len(listed) != 5 {
 		t.Fatalf("listing: %v, %v", listed, err)
 	}
-	for _, repo := range listed[:2] {
-		if err = w.storage.Remove(t.Context(), w.a.Organization().ID(), repo); err != nil {
+	for _, repo := range listed[:3] {
+		if err = w.storage.Remove(t.Context(), org, repo); err != nil {
 			t.Fatal(err)
 		}
 	}
 	orphan := uuid.New()
-	if err = w.storage.Ensure(t.Context(), w.a.Organization().ID(), orphan, "main"); err != nil {
+	if err = w.storage.Ensure(t.Context(), org, orphan, "main"); err != nil {
 		t.Fatal(err)
 	}
-	removes := w.disk.callsOf("remove") // the two the test removed itself went through the storage, not the module's disk
+	removes := w.disk.callsOf("remove") // the three the test removed itself went through the storage, not the module's disk
 	if a := w.call(t, "acme", "POST", "/disk/reconcile", "{}"); a.status != 202 {
 		t.Fatalf("reconcile: %+v", a)
 	}
-	// Five records (the stuck one and four more) in pages of two: three reconcile jobs, and the three missing repositories are made.
+	// Five records in pages of two: three reconcile jobs, and the three missing repositories are made.
 	if ok, failed := w.finished(t, 3+3); ok != 6 || failed != 0 {
 		t.Fatalf("the runs: %d succeeded, %d failed", ok, failed)
 	}
 	if n := w.onDisk(t, w.a); n != 5+1 {
 		t.Errorf("%d directories on disk, want 5 records and the orphan", n)
 	}
-	if ok, _ := w.storage.Exists(w.a.Organization().ID(), orphan); !ok {
-		t.Error("the reconciler removed a directory that has no record")
+	if ok, eerr := w.storage.Exists(org, orphan); eerr != nil || !ok {
+		t.Errorf("the reconciler removed a directory that has no record: %v, %v", ok, eerr)
 	}
 	if n := w.disk.callsOf("remove") - removes; n != 0 {
 		t.Errorf("the reconciler asked for %d removals", n)
@@ -762,7 +764,6 @@ func TestAJobThatFailsEveryAttemptGivesUpInTheLedgerAndTheReconcilerMakesWhatIsM
 	if len(reports) == 0 || !strings.Contains(fmt.Sprint(reports[0].Facts), orphan.String()) {
 		t.Errorf("the report of directories with no record is %v, want it to name %s", reports, orphan)
 	}
-	_ = id
 }
 
 // A removal that fails every attempt gives up in the open too, and leaves the repository where it was.

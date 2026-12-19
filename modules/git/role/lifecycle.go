@@ -83,7 +83,7 @@ func (s *Storage) RemoveOrganization(ctx context.Context, org uuid.UUID, limit i
 	for _, shard := range shards {
 		// A call is bounded by its limit and by its context: the sweep that asks gives the call a deadline, and a call that runs out
 		// of it says not done and is made again, never an error.
-		if budget == 0 || ctx.Err() != nil {
+		if budget == 0 || ended(ctx) {
 			return false, nil
 		}
 		if moved, merr := s.eraseNonShard(filepath.Join(orgDir, shard), shard); merr != nil {
@@ -212,4 +212,14 @@ func (s *Storage) readDir(rel string, n int) ([]string, error) {
 		names[i] = e.Name()
 	}
 	return names, nil
+}
+
+// ended says a context is over, without taking its error: an erasure that runs out of time says "not done", not an error.
+func ended(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return true
+	default:
+		return false
+	}
 }

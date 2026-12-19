@@ -72,6 +72,7 @@ type Storage struct {
 	// lock is the exclusive hold on the storage root; clk and retention date and keep what Delete moves aside; syncer, when set,
 	// replaces the flushing of files and directories (a seam for tests that count the flushes).
 	lock      *os.File
+	closed    bool
 	clk       clock.Clock
 	retention time.Duration
 	syncer    func(rel string) error
@@ -107,16 +108,7 @@ func NewStorage(ctx context.Context, root, binary string, runner Runner, opts ..
 		}
 	}()
 	s := &Storage{root: root, dirs: dirs, leases: map[repoKey]*leaseGroup{}}
-	for _, o := range opts {
-		o(s)
-	}
-	if err = s.checkRetention(); err != nil {
-		return nil, err
-	}
-	if err = s.checkRoot(); err != nil {
-		return nil, err
-	}
-	if err = s.lockRoot(); err != nil {
+	if err = s.configure(opts); err != nil {
 		return nil, err
 	}
 	defer func() {

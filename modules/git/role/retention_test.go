@@ -62,7 +62,27 @@ func TestARemovedRepositoryIsKeptWholeForTheRetentionThroughARestartAndErasedAft
 	if got := removedEntries(t, s); !slices.Equal(got, kept) {
 		t.Fatalf("a sweep inside the retention left %v, want %v", got, kept)
 	}
-	// The operator's way back: move the directory to its address.
+	moveBack(t, s, kept[0], org, repo)
+	if err := s.Remove(t.Context(), org, repo); err != nil {
+		t.Fatal(err)
+	}
+	// Removed again, it is kept again from now, and erased after the period.
+	clk.Advance(DefaultRetention - time.Hour)
+	if err := s.Sweep(); err != nil || len(removedEntries(t, s)) != 1 {
+		t.Fatalf("a sweep inside the new period: %v, %v", err, removedEntries(t, s))
+	}
+	clk.Advance(2 * time.Hour)
+	if err := s.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if got := removedEntries(t, s); len(got) != 0 {
+		t.Fatalf("a sweep after the retention left %v", got)
+	}
+}
+
+// moveBack is the operator's way back: the removed directory is moved to its address and the repository is served again.
+func moveBack(t *testing.T, s *Storage, name string, org, repo uuid.UUID) {
+	t.Helper()
 	path, err := s.path(org, repo)
 	if err != nil {
 		t.Fatal(err)
@@ -70,26 +90,11 @@ func TestARemovedRepositoryIsKeptWholeForTheRetentionThroughARestartAndErasedAft
 	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.Rename(filepath.Join(root, ".removed", kept[0]), path); err != nil {
+	if err = os.Rename(filepath.Join(s.root, ".removed", name), path); err != nil {
 		t.Fatal(err)
 	}
 	if ok, eerr := s.Exists(org, repo); eerr != nil || !ok {
 		t.Fatalf("the repository moved back is not served: %v, %v", ok, eerr)
-	}
-	if err = s.Remove(t.Context(), org, repo); err != nil {
-		t.Fatal(err)
-	}
-	// Removed again, it is kept again from now, and erased after the period.
-	clk.Advance(DefaultRetention - time.Hour)
-	if err = s.Sweep(); err != nil || len(removedEntries(t, s)) != 1 {
-		t.Fatalf("a sweep inside the new period: %v, %v", err, removedEntries(t, s))
-	}
-	clk.Advance(2 * time.Hour)
-	if err = s.Sweep(); err != nil {
-		t.Fatal(err)
-	}
-	if got := removedEntries(t, s); len(got) != 0 {
-		t.Fatalf("a sweep after the retention left %v", got)
 	}
 }
 

@@ -32,7 +32,11 @@ func openStorage(t *testing.T, root string, opts ...StorageOption) *Storage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() {
+		if cerr := s.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
 	return s
 }
 
@@ -93,9 +97,7 @@ func TestCreateExistsAndDeleteAnswerForEachRepositoryAlone(t *testing.T) {
 	if err := s.Delete(t.Context(), org, a); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a second Delete gave %v, want ErrNotFound", err)
 	}
-	if entries, err := os.ReadDir(filepath.Join(s.root, ".removed")); err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), a.String()+"-") {
-		t.Fatalf("a delete left %d entries under .removed (%v), want the one directory of the deleted repository, kept", len(entries), err)
-	}
+	keptOnly(t, s, a)
 	if err := s.Create(t.Context(), org, a, "main"); err != nil {
 		t.Fatalf("a deleted repository's id cannot be used again: %v", err)
 	}
@@ -498,3 +500,12 @@ func symlink(t *testing.T, target, link string) {
 
 // defaultFormat is the format of a repository made without asking for one.
 var defaultFormat = repoFormat{object: formatSHA1, refs: refsFiles}
+
+// keptOnly says the one entry under .removed is the directory of the repository, kept.
+func keptOnly(t *testing.T, s *Storage, repo uuid.UUID) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(s.root, ".removed"))
+	if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), repo.String()+"-") {
+		t.Fatalf("a delete left %d entries under .removed (%v), want the one directory of the deleted repository, kept", len(entries), err)
+	}
+}

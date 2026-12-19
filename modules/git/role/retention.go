@@ -45,6 +45,20 @@ func WithRetention(clk clock.Clock, retention time.Duration) StorageOption {
 	return func(s *Storage) { s.clk, s.retention = clk, retention }
 }
 
+// configure applies the options, checks them and the root, and takes the root's lock.
+func (s *Storage) configure(opts []StorageOption) error {
+	for _, o := range opts {
+		o(s)
+	}
+	if err := s.checkRetention(); err != nil {
+		return err
+	}
+	if err := s.checkRoot(); err != nil {
+		return err
+	}
+	return s.lockRoot()
+}
+
 func (s *Storage) checkRetention() error {
 	if s.clk == nil && s.retention == 0 {
 		return nil
@@ -70,6 +84,10 @@ func (s *Storage) lockRoot() error {
 
 // Close gives up the storage root: the lock is released and the root handle closed. Requests in flight must have ended.
 func (s *Storage) Close() error {
+	if s.closed {
+		return nil
+	}
+	s.closed = true
 	var errs []error
 	if s.lock != nil {
 		errs = append(errs, s.lock.Close())
@@ -204,23 +222,37 @@ func (s *Storage) List(org uuid.UUID, limit int) ([]uuid.UUID, error) {
 	slices.Sort(shards)
 	var out []uuid.UUID
 	for _, shard := range shards {
-		names, rerr := s.readDir(filepath.Join(orgDir, shard), limit-len(out)+1)
+		found, rerr := s.listShard(filepath.Join(orgDir, shard), shard, limit-len(out))
 		if rerr != nil {
-			if errors.Is(rerr, fs.ErrNotExist) || errors.Is(rerr, syscall.ENOTDIR) {
-				continue
-			}
 			return nil, rerr
 		}
-		slices.Sort(names)
-		for _, name := range names {
-			id, ok := strings.CutSuffix(name, ".git")
-			repo, perr := uuid.Parse(id)
-			if !ok || perr != nil || repo.String() != id || id[len(id)-2:] != shard {
-				continue
-			}
-			if out = append(out, repo); len(out) == limit {
-				return out, nil
-			}
+		if out = append(out, found...); len(out) == limit {
+			return out, nil
+		}
+	}
+	return out, nil
+}
+
+// listShard names at most limit repositories of one shard directory: the entries that are a repository's id and .git, in the shard
+// the id ends in. A shard that is not a directory has none.
+func (s *Storage) listShard(rel, shard string, limit int) ([]uuid.UUID, error) {
+	names, err := s.readDir(rel, limit+1)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(names)
+	var out []uuid.UUID
+	for _, name := range names {
+		id, ok := strings.CutSuffix(name, ".git")
+		repo, perr := uuid.Parse(id)
+		if !ok || perr != nil || repo.String() != id || id[len(id)-2:] != shard {
+			continue
+		}
+		if out = append(out, repo); len(out) == limit {
+			break
 		}
 	}
 	return out, nil
