@@ -176,6 +176,8 @@ type call struct {
 	push PushState
 	// client is the address the request came from, as the server believes it (see TrustedProxies).
 	client netip.Addr
+	// secure says the request came over TLS, itself or through a trusted proxy that ended it (see SecureRequest).
+	secure bool
 	// gzip says the request's body is gzip, which changes what a failure to read it means.
 	gzip bool
 	// sideband says a push asked for side-band-64k, which changes how an error is sent to it.
@@ -329,7 +331,8 @@ func (s *Server) refuse(w http.ResponseWriter, c *call, outcome Outcome, status 
 	h.Set("Content-Type", "text/plain; charset=utf-8")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "no-store")
-	if status == http.StatusUnauthorized {
+	if status == http.StatusUnauthorized && c.secure {
+		// Basic is asked for only on a secure request: a client that answers a challenge on a plain one sends its password in the clear.
 		h.Set("WWW-Authenticate", `Basic realm="`+s.realm+`", charset="UTF-8"`)
 	}
 	w.WriteHeader(status)
@@ -373,6 +376,7 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 	total := s.totalTime(c)
 	s.bindRequest(r, c, total)
 	c.client = clientAddress(r, s.trusted)
+	c.secure = SecureRequest(r, s.trusted)
 	if !s.rateAllowed(w, c, "address "+addressKey(c.client)) {
 		return
 	}
@@ -613,7 +617,7 @@ func (s *Server) screen(w *respWriter, r *http.Request, c *call) (protocol strin
 // authorize puts the request to the Authorizer, within the request's time, and answers when it does not allow it.
 func (s *Server) authorize(w *respWriter, r *http.Request, c *call) bool {
 	req := c.req
-	access := Access{Organization: req.org, Repository: req.repo, Operation: req.op(), Header: r.Header, RemoteAddr: r.RemoteAddr, Secure: r.TLS != nil}
+	access := Access{Organization: req.org, Repository: req.repo, Operation: req.op(), Header: r.Header, RemoteAddr: r.RemoteAddr, Secure: c.secure}
 	if c.client.IsValid() {
 		access.ClientAddr = c.client.String()
 	}

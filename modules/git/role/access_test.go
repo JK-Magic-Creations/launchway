@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,9 @@ func (h *harness) answerTo(t *testing.T, user, url string) answer {
 	if user != "" {
 		header["Authorization"] = "Basic " + basic(user)
 	}
+	if _, set := header["X-Forwarded-Proto"]; !set {
+		header["X-Forwarded-Proto"] = "https" // a request through the ingress, which ends TLS
+	}
 	status, h2, body := h.raw(t, "GET", url, header, nil)
 	return answer{status, h2.Get("WWW-Authenticate"), body}
 }
@@ -33,7 +37,7 @@ func basic(user string) string {
 }
 
 func TestAnAnonymousCallerIsAnsweredAlikeForAPrivateRepositoryAndAMissingOne(t *testing.T) {
-	h := newHarness(t)
+	h := newHarness(t, trustLoopback)
 	org, private, missing := newID(t), newID(t), newID(t)
 	h.repository(org, private, "main", policy{readers: people("bob")})
 	for _, service := range []string{"git-upload-pack", "git-receive-pack"} {
@@ -182,5 +186,47 @@ func TestTheAuthorizerIsAskedWhatTheRequestDoesAndNotMoreThanOnce(t *testing.T) 
 	}
 	if a := h.auth.asked[1]; a.Operation != Write {
 		t.Fatalf("a push's advertisement was put as %v, want write", a.Operation)
+	}
+}
+
+// trustLoopback trusts the proxy the test's own connection comes from.
+func trustLoopback(c *Config) {
+	c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}
+}
+
+// Basic is asked for on a secure request and never on a plain one: TLS ended by a trusted proxy counts as secure when the proxy says
+// so, a client that writes the header itself does not, and the Authorizer is told which it was.
+func TestBasicIsAskedForOnlyOnASecureRequest(t *testing.T) {
+	org, repo := newID(t), newID(t)
+	for name, tc := range map[string]struct {
+		tune   func(*Config)
+		proto  string
+		secure bool
+	}{
+		"a trusted proxy that ended TLS":      {trustLoopback, "https", true},
+		"a trusted proxy that did not":        {trustLoopback, "http", false},
+		"a trusted proxy that said nothing":   {trustLoopback, "-", false},
+		"a client that wrote the header":      {func(*Config) {}, "https", false},
+		"the nearest proxy says http":         {trustLoopback, "https, http", false},
+		"the nearest proxy says https":        {trustLoopback, "http, https", true},
+		"the value in other case and spacing": {trustLoopback, " HTTPS ", true},
+	} {
+		h := newHarness(t, tc.tune)
+		h.repository(org, repo, "main", policy{readers: people("bob")})
+		header := map[string]string{"X-Forwarded-Proto": tc.proto}
+		if tc.proto == "-" {
+			delete(header, "X-Forwarded-Proto")
+		}
+		status, h2, _ := h.raw(t, "GET", h.url(org, repo)+"/info/refs?service=git-upload-pack", header, nil)
+		challenge := h2.Get("WWW-Authenticate") != ""
+		if status != http.StatusUnauthorized || challenge != tc.secure {
+			t.Errorf("%s: %d, challenge %v, want 401 and challenge %v", name, status, challenge, tc.secure)
+		}
+		h.auth.mu.Lock()
+		asked := h.auth.asked
+		h.auth.mu.Unlock()
+		if len(asked) == 0 || asked[len(asked)-1].Secure != tc.secure {
+			t.Errorf("%s: the Authorizer was told %+v, want secure %v", name, asked, tc.secure)
+		}
 	}
 }

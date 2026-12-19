@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -211,7 +212,7 @@ func (w *gitDoorWorld) serverWith(t *testing.T, wrap func(*role.Server) (http.Ha
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gitRoutes(door, w.clk, slog.New(slog.DiscardHandler))
+	return gitRoutes(door, w.clk, slog.New(slog.DiscardHandler), nil)
 }
 
 func (w *gitDoorWorld) handler(t *testing.T) http.Handler {
@@ -989,7 +990,7 @@ func TestTheOuterWrapperChecksTheEscapedPathBeforeItsDecodedPrefix(t *testing.T)
 	h := gitRoutes(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusOK)
-	}), gitDoorClock{}, slog.New(slog.DiscardHandler))
+	}), gitDoorClock{}, slog.New(slog.DiscardHandler), nil)
 	for _, target := range []string{host + "/%2F/acme/open/info/refs", host + "/%2e%2e/acme/open/info/refs", host + "/%252e%252e/open/info/refs"} {
 		status, _ := transportRequest(t, h, http.MethodGet, target, "", nil)
 		if status != http.StatusBadRequest {
@@ -1195,4 +1196,32 @@ type doorQueue struct{}
 
 func (doorQueue) EnqueueFor(context.Context, *work.Unit, string, any, ...jobs.Option) (jobs.JobID, error) {
 	return jobs.JobID{}, nil
+}
+
+// Basic credentials are refused on a request that is not secure, and a request a trusted proxy carried over TLS is secure: the
+// ingress ends TLS, so the proxy's word counts only from the networks the operator listed.
+func TestBasicCredentialsPassWhenATrustedProxyEndedTLSAndOnlyThen(t *testing.T) {
+	reached := 0
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached++; w.WriteHeader(http.StatusOK) })
+	trusted := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")} // the address httptest gives a request
+	stranger := []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}
+	basic := map[string]string{"Authorization": "Basic dXNlcjpwYXNz", "X-Forwarded-Proto": "https"}
+	target := host + "/acme/open.git/info/refs?service=git-upload-pack"
+	for name, tc := range map[string]struct {
+		trusted []netip.Prefix
+		header  map[string]string
+		status  int
+	}{
+		"a trusted proxy says https":         {trusted, basic, http.StatusOK},
+		"the same word from a stranger":      {stranger, basic, http.StatusBadRequest},
+		"no proxy is trusted":                {nil, basic, http.StatusBadRequest},
+		"a trusted proxy says http":          {trusted, map[string]string{"Authorization": "Basic dXNlcjpwYXNz", "X-Forwarded-Proto": "http"}, http.StatusBadRequest},
+		"a trusted proxy and no credentials": {trusted, map[string]string{"X-Forwarded-Proto": "http"}, http.StatusOK},
+	} {
+		before := reached
+		status, _ := transportRequest(t, gitRoutes(inner, gitDoorClock{}, slog.New(slog.DiscardHandler), tc.trusted), http.MethodGet, target, "", tc.header)
+		if status != tc.status || (status == http.StatusOK) != (reached == before+1) {
+			t.Errorf("%s: answered %d (reached %d), want %d", name, status, reached-before, tc.status)
+		}
+	}
 }

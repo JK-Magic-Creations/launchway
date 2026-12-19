@@ -43,6 +43,21 @@ func clientAddress(r *http.Request, trusted []netip.Prefix) netip.Addr {
 	return peer
 }
 
+// SecureRequest says the request came over TLS: the connection is TLS, or it was made by one of the trusted proxies, which end TLS
+// and say so in X-Forwarded-Proto. Only the nearest proxy's word is believed, as the last value of the header, and only from a peer
+// that is trusted: a client cannot make a plain request secure by writing the header, and a proxy that is not listed is a client.
+func SecureRequest(r *http.Request, trusted []netip.Prefix) bool {
+	if r.TLS != nil {
+		return true
+	}
+	peer := peerAddress(r)
+	if !peer.IsValid() || !isTrusted(peer, trusted) {
+		return false
+	}
+	values := strings.Split(strings.Join(r.Header.Values("X-Forwarded-Proto"), ","), ",")
+	return strings.EqualFold(strings.TrimSpace(values[len(values)-1]), "https")
+}
+
 func isTrusted(a netip.Addr, trusted []netip.Prefix) bool {
 	for _, p := range trusted {
 		if p.Contains(a) {

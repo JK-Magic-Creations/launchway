@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -36,6 +37,9 @@ type gitArgs struct {
 	trustClock string
 	// prefixes are the extra address prefixes of the transport, as given to -git-address-prefix, each one word after a slash.
 	prefixes prefixList
+	// trusted are the proxies in front of the transport, the ones whose X-Forwarded-For and X-Forwarded-Proto are believed; serve sets it
+	// from -trusted-proxies, so a request that a trusted proxy carried over TLS counts as secure and is not refused for its Basic credential.
+	trusted []netip.Prefix
 }
 
 // prefixList is a flag that may be given many times, once for each address prefix the transport answers at besides the bare form.
@@ -145,7 +149,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	audit, endAudit := context.WithCancel(base)
 	// The storage root is held by this process until the transport has stopped; a second process on the volume is refused at open.
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(storage),
-		Context: life, AuditContext: audit, Clock: clk, Logger: log})
+		Context: life, AuditContext: audit, Clock: clk, Logger: log, TrustedProxies: g.trusted, Observer: gitObserver{log: log}})
 	if err != nil {
 		endLife()
 		endAudit()
@@ -162,7 +166,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	if err != nil {
 		return nil, rollback(fmt.Errorf("the Git transport door: %w", err))
 	}
-	hs := &http.Server{Handler: gitRoutes(handler, clk, log), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
+	hs := &http.Server{Handler: gitRoutes(handler, clk, log, g.trusted), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
 	srv.ConfigureHTTP(hs)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(life, "tcp", g.listen)
@@ -206,8 +210,9 @@ const gitHeaderTimeout = 20 * time.Second
 // gitRoutes serves the door-wrapped transport at the bare address /{organization}/{repository}.git, as the whole of the Git host: the
 // door answers a path that is not an address, and no path is redirected, so an address that is not the one the server writes is
 // answered as it is, never sent somewhere else. Basic credentials are refused
-// when the request did not come over TLS, because the transport's server does not terminate TLS itself.
-func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger) http.Handler {
+// when the request did not come over TLS, itself or through a trusted proxy that ended it (role.SecureRequest), because the
+// transport's server does not terminate TLS itself.
+func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger, trusted []netip.Prefix) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		refuse := func(status int, message string) {
 			w.Header().Set("Connection", "close")
@@ -222,7 +227,7 @@ func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger) http.H
 			refuse(http.StatusBadRequest, "The Git transport address is not canonical; no character needs escaping.")
 			return
 		}
-		if r.TLS == nil && slices.ContainsFunc(r.Header.Values("Authorization"), hasBasic) {
+		if !role.SecureRequest(r, trusted) && slices.ContainsFunc(r.Header.Values("Authorization"), hasBasic) {
 			refuse(http.StatusBadRequest, "Basic credentials are refused over plain HTTP. Send the request over HTTPS.")
 			return
 		}
@@ -234,4 +239,18 @@ func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger) http.H
 func hasBasic(header string) bool {
 	scheme, _, _ := strings.Cut(header, " ")
 	return strings.EqualFold(scheme, "Basic")
+}
+
+// gitObserver reports each request the transport answered to the log: a push and every refusal at Info, the reads that went well at
+// Debug, so a busy host is not drowned in them. The kernel has no metrics facility yet; the same Observation is what one would count.
+type gitObserver struct{ log *slog.Logger }
+
+func (o gitObserver) Observe(ob role.Observation) {
+	say := o.log.Debug
+	if ob.Service == "receive-pack" || ob.Status >= http.StatusBadRequest {
+		say = o.log.Info
+	}
+	say("git request", "transport", ob.Transport, "service", ob.Service, "advertise", ob.Advertise,
+		"outcome", string(ob.Outcome), "status", ob.Status, "duration", ob.Duration, "bytes_in", ob.BytesIn, "bytes_out", ob.BytesOut,
+		"organization", ob.Organization, "repository", ob.Repository, "verdict", int(ob.Verdict))
 }
