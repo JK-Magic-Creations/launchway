@@ -38,7 +38,7 @@ UPDATE kernel.service_accounts SET state = 'disabled', disabled_at = @now::times
 WHERE org_id = @org_id AND id = @id AND state = 'active'
 RETURNING id;
 
--- name: UpsertTokenUse :exec
+-- name: UpsertAuthUse :exec
 -- What a server noted of the use of a token since it last wrote: when it was last used, from where, and how many requests were
 -- made in the hour the count is for (added to what another server wrote for the same hour, replacing the count of an earlier
 -- hour).
@@ -53,7 +53,7 @@ ON CONFLICT (org_id, id) DO UPDATE SET
     hour_at = GREATEST(kernel.token_use.hour_at, excluded.hour_at),
     last_addr_sealed = excluded.last_addr_sealed;
 
--- name: GetTokenUse :one
+-- name: GetAuthUse :one
 -- When a token was last used, and how often in its current hour.
 SELECT used_at, uses_hour, hour_at FROM kernel.token_use WHERE org_id = @org_id AND id = @id;
 

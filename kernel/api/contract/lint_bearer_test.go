@@ -69,6 +69,24 @@ func TestTheLintAcceptsABearerOnlyWhereItMayBe(t *testing.T) {
 	}
 }
 
+// shutToABearer are the ids of the operations that may never accept a bearer token, each seen not to.
+func shutToABearer(t *testing.T, doc *contract.Document) []string {
+	t.Helper()
+	var shut []string
+	for _, op := range doc.Operations() {
+		mints := op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
+		personStepUp := op.StepUp != 0 && op.Credential == contract.CredentialPerson
+		identity := strings.HasPrefix(op.Path, "/v1/access/") || op.Path == "/v1/me" || strings.HasPrefix(op.Path, "/v1/me/")
+		if mints || personStepUp || identity {
+			shut = append(shut, op.ID)
+			if op.Bearer {
+				t.Errorf("%s accepts a bearer token: it makes a credential, asks for a recent passkey or is the identity part's", op.ID)
+			}
+		}
+	}
+	return shut
+}
+
 // No operation that makes a token accepts one, so a program never makes another's way in: over the contract the server serves, no
 // route that asks for a recent passkey as a person's, and none whose path is the identity part's or the caller's own account, accepts
 // a bearer token, and none that makes a token does. And the lint holds each of them to it: with the key put on every one of those
@@ -82,18 +100,7 @@ func TestNoOperationThatMintsAcceptsABearer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var shut []string
-	for _, op := range doc.Operations() {
-		mints := op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
-		personStepUp := op.StepUp != 0 && op.Credential == contract.CredentialPerson
-		identity := strings.HasPrefix(op.Path, "/v1/access/") || op.Path == "/v1/me" || strings.HasPrefix(op.Path, "/v1/me/")
-		if mints || personStepUp || identity {
-			shut = append(shut, op.ID)
-			if op.Bearer {
-				t.Errorf("%s accepts a bearer token: it makes a credential, asks for a recent passkey or is the identity part's", op.ID)
-			}
-		}
-	}
+	shut := shutToABearer(t, doc)
 	if len(shut) == 0 {
 		t.Fatal("no operation of the contract asks for a recent passkey: the test would see nothing")
 	}

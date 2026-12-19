@@ -58,8 +58,10 @@ func withBearer(ctx context.Context, accepts bool) context.Context {
 // (x-launchway-bearer). An Authenticator reads an Authorization header only when it is true, and refuses the request when it is
 // not: a route that does not say it accepts a bearer token accepts none.
 func Bearer(ctx context.Context) bool {
-	accepts, _ := ctx.Value(bearerKey{}).(bool)
-	return accepts
+	if accepts, ok := ctx.Value(bearerKey{}).(bool); ok {
+		return accepts
+	}
+	return false
 }
 
 type addressKey struct{}
@@ -73,6 +75,8 @@ func withAddress(ctx context.Context, address string) context.Context {
 // check of a credential again for a stream that is already open, which is no new use of it). An Authenticator uses it to note where a
 // credential was used from; it never lets a request through by it.
 func RequestAddress(ctx context.Context) string {
-	address, _ := ctx.Value(addressKey{}).(string)
-	return address
+	if address, ok := ctx.Value(addressKey{}).(string); ok {
+		return address
+	}
+	return ""
 }

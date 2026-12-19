@@ -12,9 +12,9 @@ import (
 // Redacted is what a secret is replaced with in a log line.
 const Redacted = "[redacted]"
 
-// secretPattern is the shape of the text of a credential the platform makes: "lw", a letter for its kind, an underscore and what
+// hiddenShape is the shape of the text of a credential the platform makes: "lw", a letter for its kind, an underscore and what
 // follows (an API token, a person's recovery code, an invitation). Anything that has it is a secret, wherever it was written.
-const secretPattern = `lw[a-z]_[A-Za-z0-9_-]{8,}`
+const hiddenShape = `lw[a-z]_[A-Za-z0-9_-]{8,}`
 
 // secretName says whether an attribute of the name given carries a credential whatever its value: it is one of the names of the headers that hold one.
 func secretName(name string) bool {
@@ -36,7 +36,7 @@ type scrubber struct {
 // platform's credentials, inside groups as well. It is the last step before a line leaves the process, so a place that logs a request's
 // header or an error that quotes a token cannot show it.
 func Scrub(h slog.Handler) slog.Handler {
-	return &scrubber{next: h, re: regexp.MustCompile(secretPattern)}
+	return &scrubber{next: h, re: regexp.MustCompile(hiddenShape)}
 }
 
 func (s *scrubber) Enabled(ctx context.Context, l slog.Level) bool { return s.next.Enabled(ctx, l) }

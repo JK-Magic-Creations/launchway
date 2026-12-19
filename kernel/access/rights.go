@@ -227,15 +227,25 @@ func readServiceRole(ctx context.Context, tx tenancy.Tx, org, account uuid.UUID)
 //     can answer, the request is refused as unavailable, never allowed.
 func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	p := req.Principal
-	if p.Kind == entry.ActorStation && p.Via == entry.ViaStation && p.TokenRef != uuid.Nil {
-		return authorizeStation(p, req)
-	}
-	if p.Via == entry.ViaToken && p.TokenRef != uuid.Nil {
-		return s.authorizeToken(ctx, p, req)
-	}
-	if p.Via != entry.ViaSession || p.TokenRef == uuid.Nil {
+	if p.TokenRef == uuid.Nil {
 		return api.ErrDenied
 	}
+	switch p.Via {
+	case entry.ViaStation:
+		if p.Kind != entry.ActorStation {
+			return api.ErrDenied
+		}
+		return authorizeStation(p, req)
+	case entry.ViaToken:
+		return s.authorizeToken(ctx, p, req)
+	case entry.ViaSession:
+		return s.authorizeSession(ctx, p, req)
+	}
+	return api.ErrDenied
+}
+
+// authorizeSession decides for a caller that came in with a session.
+func (s *Service) authorizeSession(ctx context.Context, p api.Principal, req api.AuthzRequest) error {
 	switch {
 	case p.Operator():
 		if !req.Organization.IsZero() || p.Organization != "" || req.Permission == "" {

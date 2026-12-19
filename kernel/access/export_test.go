@@ -577,7 +577,7 @@ type TokenUse struct {
 
 // TokenUseForTest reads what the database holds of the use of a token, from a transaction of the Organization.
 func TokenUseForTest(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) (TokenUse, error) {
-	r, err := tokendb.New(tx).GetTokenUse(ctx, tokendb.GetTokenUseParams{OrgID: org, ID: id})
+	r, err := tokendb.New(tx).GetAuthUse(ctx, tokendb.GetAuthUseParams{OrgID: org, ID: id})
 	return TokenUse{UsedAt: r.UsedAt, UsesHour: r.UsesHour, HourAt: r.HourAt}, err
 }
 

@@ -41,31 +41,9 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Princi
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
-	e, err := s.session(ctx, id, person)
-	switch {
-	case errors.Is(err, errSessionGone):
-		// The same comparison as for a session that exists, against a verifier no session has.
-		sameVerifier(verifier(purposeSession, secret), s.dummyVerifier)
-		return api.Principal{}, api.ErrUnauthenticated
-	case err != nil:
+	e, now, err := s.liveSession(ctx, id, secret, person)
+	if err != nil {
 		return api.Principal{}, err
-	}
-	if !sameVerifier(verifier(purposeSession, secret), e.verifier) {
-		return api.Principal{}, api.ErrUnauthenticated
-	}
-	now := s.clock.Now()
-	if !now.Before(e.expiresAt) {
-		return api.Principal{}, api.ErrUnauthenticated
-	}
-	if now.Sub(e.lastSeen) >= SessionIdle {
-		// The memory may be behind another server: the database's last request decides.
-		s.cache.dropSessionQuiet(id)
-		if e, err = s.session(ctx, id, person); err != nil || now.Sub(e.lastSeen) >= SessionIdle {
-			if err != nil && !errors.Is(err, errSessionGone) {
-				return api.Principal{}, err
-			}
-			return api.Principal{}, api.ErrUnauthenticated
-		}
 	}
 	if s.cache.seen(id, now) {
 		s.storeSeen(ctx, id, now, person)
@@ -75,6 +53,38 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Princi
 		return api.Principal{ID: e.member, Kind: entry.ActorPerson, Via: entry.ViaSession, TokenRef: id, Organization: e.org.String(), AuthTime: e.authAt}, nil
 	}
 	return api.Principal{ID: e.operator, Kind: entry.ActorOperator, Via: entry.ViaSession, TokenRef: id, AuthTime: e.authAt}, nil
+}
+
+// liveSession finds the session the cookie names, compares the secret as it does for a session that is not there, and refuses one
+// that has ended or sat idle too long (the memory may be behind another server: the database's last request decides). It returns
+// the time it was judged at.
+func (s *Service) liveSession(ctx context.Context, id uuid.UUID, secret []byte, person bool) (cached, time.Time, error) {
+	e, err := s.session(ctx, id, person)
+	switch {
+	case errors.Is(err, errSessionGone):
+		// The same comparison as for a session that exists, against a verifier no session has.
+		sameVerifier(verifier(purposeSession, secret), s.dummyVerifier)
+		return cached{}, time.Time{}, api.ErrUnauthenticated
+	case err != nil:
+		return cached{}, time.Time{}, err
+	}
+	if !sameVerifier(verifier(purposeSession, secret), e.verifier) {
+		return cached{}, time.Time{}, api.ErrUnauthenticated
+	}
+	now := s.clock.Now()
+	if !now.Before(e.expiresAt) {
+		return cached{}, time.Time{}, api.ErrUnauthenticated
+	}
+	if now.Sub(e.lastSeen) >= SessionIdle {
+		s.cache.dropSessionQuiet(id)
+		if e, err = s.session(ctx, id, person); err != nil || now.Sub(e.lastSeen) >= SessionIdle {
+			if err != nil && !errors.Is(err, errSessionGone) {
+				return cached{}, time.Time{}, err
+			}
+			return cached{}, time.Time{}, api.ErrUnauthenticated
+		}
+	}
+	return e, now, nil
 }
 
 // credential reads the session token of a route that accepts the kind of credential given, from its one cookie: a route that

@@ -162,7 +162,7 @@ func (l *linter) bearer(id string, op Operation) {
 		return
 	}
 	switch {
-	case v != true:
+	case !isTrue(v):
 		l.add(id, "bearer", "%s is the value true, or is left out", bearerKey)
 	case op.Auth != "required" || op.Ceremony != "" || op.Class == CeremonyClass:
 		l.add(id, "bearer", "only a route that needs authentication and is no step of a ceremony accepts a bearer token")
@@ -209,4 +209,10 @@ func (l *linter) held(id string, op Operation) {
 	case p.Held != want:
 		l.add(id, "permission", "permission %s is held in the %s; this route needs one held in the %s", op.Permission, p.Held, want)
 	}
+}
+
+// isTrue says whether a value of the document is the boolean true.
+func isTrue(v any) bool {
+	on, ok := v.(bool)
+	return ok && on
 }

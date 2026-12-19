@@ -123,6 +123,29 @@ func (q *Queries) GetAuth(ctx context.Context, arg GetAuthParams) (GetAuthRow, e
 	return i, err
 }
 
+const getAuthUse = `-- name: GetAuthUse :one
+SELECT used_at, uses_hour, hour_at FROM kernel.token_use WHERE org_id = $1 AND id = $2
+`
+
+type GetAuthUseParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GetAuthUseRow struct {
+	UsedAt   time.Time
+	UsesHour int64
+	HourAt   time.Time
+}
+
+// When a token was last used, and how often in its current hour.
+func (q *Queries) GetAuthUse(ctx context.Context, arg GetAuthUseParams) (GetAuthUseRow, error) {
+	row := q.db.QueryRow(ctx, getAuthUse, arg.OrgID, arg.ID)
+	var i GetAuthUseRow
+	err := row.Scan(&i.UsedAt, &i.UsesHour, &i.HourAt)
+	return i, err
+}
+
 const getServiceAccount = `-- name: GetServiceAccount :one
 SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_accounts WHERE org_id = $1 AND id = $2
 `
@@ -155,29 +178,6 @@ func (q *Queries) GetServiceAccount(ctx context.Context, arg GetServiceAccountPa
 		&i.CreatedAt,
 		&i.DisabledAt,
 	)
-	return i, err
-}
-
-const getTokenUse = `-- name: GetTokenUse :one
-SELECT used_at, uses_hour, hour_at FROM kernel.token_use WHERE org_id = $1 AND id = $2
-`
-
-type GetTokenUseParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-}
-
-type GetTokenUseRow struct {
-	UsedAt   time.Time
-	UsesHour int64
-	HourAt   time.Time
-}
-
-// When a token was last used, and how often in its current hour.
-func (q *Queries) GetTokenUse(ctx context.Context, arg GetTokenUseParams) (GetTokenUseRow, error) {
-	row := q.db.QueryRow(ctx, getTokenUse, arg.OrgID, arg.ID)
-	var i GetTokenUseRow
-	err := row.Scan(&i.UsedAt, &i.UsesHour, &i.HourAt)
 	return i, err
 }
 
@@ -279,7 +279,7 @@ func (q *Queries) RevokeAuth(ctx context.Context, arg RevokeAuthParams) (RevokeA
 	return i, err
 }
 
-const upsertTokenUse = `-- name: UpsertTokenUse :exec
+const upsertAuthUse = `-- name: UpsertAuthUse :exec
 INSERT INTO kernel.token_use (org_id, id, used_at, uses_hour, hour_at, last_addr_sealed)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (org_id, id) DO UPDATE SET
@@ -292,7 +292,7 @@ ON CONFLICT (org_id, id) DO UPDATE SET
     last_addr_sealed = excluded.last_addr_sealed
 `
 
-type UpsertTokenUseParams struct {
+type UpsertAuthUseParams struct {
 	OrgID          uuid.UUID
 	ID             uuid.UUID
 	UsedAt         time.Time
@@ -304,8 +304,8 @@ type UpsertTokenUseParams struct {
 // What a server noted of the use of a token since it last wrote: when it was last used, from where, and how many requests were
 // made in the hour the count is for (added to what another server wrote for the same hour, replacing the count of an earlier
 // hour).
-func (q *Queries) UpsertTokenUse(ctx context.Context, arg UpsertTokenUseParams) error {
-	_, err := q.db.Exec(ctx, upsertTokenUse,
+func (q *Queries) UpsertAuthUse(ctx context.Context, arg UpsertAuthUseParams) error {
+	_, err := q.db.Exec(ctx, upsertAuthUse,
 		arg.OrgID,
 		arg.ID,
 		arg.UsedAt,

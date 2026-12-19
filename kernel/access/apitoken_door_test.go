@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,9 +66,9 @@ func TestABearerIsRefusedOnARouteThatDoesNotSayItAccepts(t *testing.T) {
 }
 
 func equal(a, b map[string]any) bool {
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return string(x) == string(y)
+	x, errA := json.Marshal(a)
+	y, errB := json.Marshal(b)
+	return errA == nil && errB == nil && string(x) == string(y)
 }
 
 // A request with a bearer token and a cookie of the route's kind, or the other kind, is refused whichever the cookie holds: a program
@@ -131,35 +132,31 @@ func TestABearerNeedsNoOriginOrCSRFHeader(t *testing.T) {
 	}
 }
 
-// What a token may do is its grant within its holder's rights, as both are now: for every role a token was made with, every role
-// its holder holds and every permission of the catalogue, it is allowed exactly what both roles hold, never what the grant alone holds.
-func TestATokensRightsAreItsGrantWithinItsHoldersRights(t *testing.T) {
-	tw := newTokenWorld(t, "acme")
-	catalogue := permissions(t)
-	holds := func(role, perm string) bool {
-		for _, p := range catalogue {
-			if p.Name == perm {
-				for _, r := range p.Roles {
-					if r == role {
-						return true
-					}
-				}
-			}
+func catalogueHolds(catalogue []contract.Permission, role, perm string) bool {
+	for _, p := range catalogue {
+		if p.Name == perm && slices.Contains(p.Roles, role) {
+			return true
 		}
-		return false
 	}
-	org := tw.scope.Organization()
-	type holder struct {
-		who  access.TokenHolder
-		kind entry.ActorKind
-		role string
-	}
-	holders := []holder{{tw.member, entry.ActorPerson, "owner"}}
+	return false
+}
+
+// rightsHolder is a holder of tokens and the role it holds now.
+type rightsHolder struct {
+	who  access.TokenHolder
+	kind entry.ActorKind
+	role string
+}
+
+// rightsHolders are the Owner, a viewer and a service account of each role the Organization may give one.
+func rightsHolders(t *testing.T, tw *tokenWorld) []rightsHolder {
+	t.Helper()
+	holders := []rightsHolder{{tw.member, entry.ActorPerson, "owner"}}
 	viewer, err := tw.a.svc.AddBareMemberForTest(asOperator(t), tw.org, "viewer")
 	if err != nil {
 		t.Fatal(err)
 	}
-	holders = append(holders, holder{access.TokenHolder{Kind: access.HolderMember, ID: viewer}, entry.ActorPerson, "viewer"})
+	holders = append(holders, rightsHolder{access.TokenHolder{Kind: access.HolderMember, ID: viewer}, entry.ActorPerson, "viewer"})
 	for _, role := range []string{"viewer", "reporter", "developer", "maintainer", "billing", "auditor"} {
 		var id uuid.UUID
 		write(t, tw.scope, func(ctx context.Context, tx tenancy.Tx) error {
@@ -167,8 +164,19 @@ func TestATokensRightsAreItsGrantWithinItsHoldersRights(t *testing.T) {
 			id, err = tw.a.svc.AddServiceAccountForTest(ctx, tx, tw.scope, "service", "svc-"+role, role)
 			return err
 		})
-		holders = append(holders, holder{access.TokenHolder{Kind: access.HolderService, ID: id}, entry.ActorService, role})
+		holders = append(holders, rightsHolder{access.TokenHolder{Kind: access.HolderService, ID: id}, entry.ActorService, role})
 	}
+	return holders
+}
+
+// What a token may do is its grant within its holder's rights, as both are now: for every role a token was made with, every role
+// its holder holds and every permission of the catalogue, it is allowed exactly what both roles hold, never what the grant alone holds.
+func TestATokensRightsAreItsGrantWithinItsHoldersRights(t *testing.T) {
+	tw := newTokenWorld(t, "acme")
+	catalogue := permissions(t)
+	holds := func(role, perm string) bool { return catalogueHolds(catalogue, role, perm) }
+	org := tw.scope.Organization()
+	holders := rightsHolders(t, tw)
 	checked := 0
 	for _, h := range holders {
 		for _, grant := range contract.BuiltInRoles() {
@@ -325,50 +333,17 @@ func (tw *tokenWorld) useOf(t *testing.T, id uuid.UUID) (use access.TokenUse, ok
 	return use, true
 }
 
-// A token's use is bookkeeping: each server counts it in memory and writes it once a minute (when it was last used, how many requests
-// in the hour), with no entry for any request; when the hour has closed, one entry says how many requests and from how many networks,
-// as counts, and the same hour is never recorded twice. An IPv6 address counts as its /64.
-func TestATokensUseIsFlushedAndRecordedOncePerHour(t *testing.T) {
-	tw := newTokenWorld(t, "acme")
-	m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
-	hour := time.Date(2026, 5, 6, 7, 0, 0, 0, time.UTC)
-	use := func(address string, n int) {
-		for range n {
-			if r := tw.a.do(newBrowser(address), "GET", membersPath, nil, as(m)...); r.status != 200 {
-				t.Fatalf("%s: %d %s", address, r.status, r.body)
-			}
-		}
-	}
-	use("192.0.2.50", 3)
-	use("192.0.2.51", 2)
-	use("[2001:db8:0:1::5]", 1)
-	use("[2001:db8:0:1::9]", 1)
-	if _, ok := tw.useOf(t, m.ID); ok {
-		t.Fatal("a use is in the database before the server wrote it")
-	}
+// flush has the server write what it noted of the use of tokens.
+func (tw *tokenWorld) flush(t *testing.T) {
+	t.Helper()
 	if err := tw.a.svc.FlushTokenUse(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	got, ok := tw.useOf(t, m.ID)
-	if !ok || got.UsesHour != 7 || !got.HourAt.Equal(hour) || !got.UsedAt.Equal(tw.w.clk.Now()) {
-		t.Fatalf("after the first write: %+v %v", got, ok)
-	}
-	use("192.0.2.50", 2)
-	if err := tw.a.svc.FlushTokenUse(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ = tw.useOf(t, m.ID); got.UsesHour != 9 {
-		t.Errorf("the second write of the same hour: %+v", got)
-	}
-	if n := tw.w.ledgerKinds(tw.scope)[access.KindTokenUsed]; n != 0 {
-		t.Fatalf("%d entries before the hour closed: one for a request, or one for a write", n)
-	}
-	tw.w.clk.Advance(time.Hour)
-	for range 2 {
-		if err := tw.a.svc.FlushTokenUse(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
+}
+
+// checkUsedEntry sees that the ledger holds one entry of the use of the token, in the holder's name, with counts and no address.
+func (tw *tokenWorld) checkUsedEntry(t *testing.T, m access.Minted) {
+	t.Helper()
 	var used []entry.Row
 	for _, e := range tw.w.ledger(tw.scope) {
 		if e.Kind == access.KindTokenUsed {
@@ -392,11 +367,52 @@ func TestATokensUseIsFlushedAndRecordedOncePerHour(t *testing.T) {
 	if strings.Contains(string(used[0].Facts), "192.0.2") || strings.Contains(string(used[0].Facts), "2001") {
 		t.Errorf("an address reached the ledger: %s", used[0].Facts)
 	}
+}
+
+// A token's use is bookkeeping: each server counts it in memory and writes it once a minute (when it was last used, how many requests
+// in the hour), with no entry for any request; when the hour has closed, one entry says how many requests and from how many networks,
+// as counts, and the same hour is never recorded twice. An IPv6 address counts as its /64.
+func TestATokensUseIsFlushedAndRecordedOncePerHour(t *testing.T) {
+	tw := newTokenWorld(t, "acme")
+	m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
+	hour := time.Date(2026, 5, 6, 7, 0, 0, 0, time.UTC)
+	use := func(address string, n int) {
+		for range n {
+			if r := tw.a.do(newBrowser(address), "GET", membersPath, nil, as(m)...); r.status != 200 {
+				t.Fatalf("%s: %d %s", address, r.status, r.body)
+			}
+		}
+	}
+	use("192.0.2.50", 3)
+	use("192.0.2.51", 2)
+	use("[2001:db8:0:1::5]", 1)
+	use("[2001:db8:0:1::9]", 1)
+	if _, ok := tw.useOf(t, m.ID); ok {
+		t.Fatal("a use is in the database before the server wrote it")
+	}
+	tw.flush(t)
+	got, ok := tw.useOf(t, m.ID)
+	if !ok || got.UsesHour != 7 || !got.HourAt.Equal(hour) || !got.UsedAt.Equal(tw.w.clk.Now()) {
+		t.Fatalf("after the first write: %+v %v", got, ok)
+	}
+	use("192.0.2.50", 2)
+	tw.flush(t)
+	if got, _ = tw.useOf(t, m.ID); got.UsesHour != 9 {
+		t.Errorf("the second write of the same hour: %+v", got)
+	}
+	if n := tw.w.ledgerKinds(tw.scope)[access.KindTokenUsed]; n != 0 {
+		t.Fatalf("%d entries before the hour closed: one for a request, or one for a write", n)
+	}
+	tw.w.clk.Advance(time.Hour)
+	for range 2 {
+		if err := tw.a.svc.FlushTokenUse(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tw.checkUsedEntry(t, m)
 	// An hour in which the token was not used is no entry.
 	tw.w.clk.Advance(time.Hour)
-	if err := tw.a.svc.FlushTokenUse(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	tw.flush(t)
 	if n := tw.w.ledgerKinds(tw.scope)[access.KindTokenUsed]; n != 1 {
 		t.Errorf("%d entries after an hour of no use", n)
 	}
