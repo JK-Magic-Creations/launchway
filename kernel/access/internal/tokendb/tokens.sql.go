@@ -14,6 +14,27 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const disableServiceAccount = `-- name: DisableServiceAccount :one
+UPDATE kernel.service_accounts SET state = 'disabled', disabled_at = $1::timestamptz
+WHERE org_id = $2 AND id = $3 AND state = 'active'
+RETURNING id
+`
+
+type DisableServiceAccountParams struct {
+	Now   time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Disables an active service account of the Organization, and says it did; no row when it is disabled already or not there. The
+// account's tokens end with it (EndHolderAuths), in the same transaction.
+func (q *Queries) DisableServiceAccount(ctx context.Context, arg DisableServiceAccountParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, disableServiceAccount, arg.Now, arg.OrgID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const endHolderAuths = `-- name: EndHolderAuths :many
 UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = $2::text
 WHERE org_id = $3 AND holder_kind = $4 AND holder_id = $5 AND revoked_at IS NULL

@@ -50,3 +50,10 @@ ON CONFLICT (org_id, id) DO UPDATE SET
 -- name: GetTokenUse :one
 -- When a token was last used, and how often in its current hour.
 SELECT used_at, uses_hour, hour_at FROM kernel.token_use WHERE org_id = @org_id AND id = @id;
+
+-- name: DisableServiceAccount :one
+-- Disables an active service account of the Organization, and says it did; no row when it is disabled already or not there. The
+-- account's tokens end with it (EndHolderAuths), in the same transaction.
+UPDATE kernel.service_accounts SET state = 'disabled', disabled_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id AND state = 'active'
+RETURNING id;
