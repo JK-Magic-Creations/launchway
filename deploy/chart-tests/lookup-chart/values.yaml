@@ -6,6 +6,7 @@ station:
   networkPolicy: {serverPeers: [{namespace: ingress-nginx}]}
 cases:
   - {name: cluster not asked, ns: steps, want: ""}
+  - {name: cluster asked and the namespace is not there, ns: steps, asked: true, want: "does not exist"}
   - name: prepared namespace
     ns: steps
     object: {metadata: {labels: {pod-security.kubernetes.io/enforce: restricted, launchway/steps: "true"}}}

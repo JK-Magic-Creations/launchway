@@ -70,7 +70,7 @@ station:
       stepNetwork:
         enabled: true
         egress:
-          - peers: [{cidr: 0.0.0.0/0, except: [198.51.100.0/24, 203.0.113.0/24]}, {cidr: "::/0", except: ["2001:db8::/32"]}]
+          - peers: [{cidr: 0.0.0.0/0, except: [198.51.100.0/24, 203.0.113.0/24]}, {cidr: "::/0", except: ["2001:db8::/32"]}, {cidr: "fd00::/16"}, {cidr: "fd00::/8", except: ["fd01::/16"]}, {cidr: 168.0.0.0/8, except: [168.1.0.0/16]}]
             ports: [{port: 443, protocol: TCP}]
   ca:
     configMap: {name: private-ca, key: ca.pem}

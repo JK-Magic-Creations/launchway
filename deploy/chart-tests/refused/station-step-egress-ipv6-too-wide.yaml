@@ -1,5 +1,5 @@
-# schema: -
-# template: too wide
+# schema: except
+# template: is too wide
 station:
   enabled: true
   helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555
@@ -13,4 +13,4 @@ station:
     kubernetes:
       enabled: true
       namespace: launchway-steps
-      stepNetwork: {egress: [{peers: [{cidr: "2000::/4", except: ["2000:1::/32"]}], ports: [{port: 443}]}]}
+      stepNetwork: {egress: [{peers: [{cidr: "2000::/4"}], ports: [{port: 443}]}]}

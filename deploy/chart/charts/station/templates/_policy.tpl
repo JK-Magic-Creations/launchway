@@ -70,13 +70,49 @@
 {{- dict "peers" (list (dict "namespace" $g.dns.namespace "podLabels" $g.dns.podLabels)) "ports" (list (dict "port" 53 "protocol" "UDP") (dict "port" 53 "protocol" "TCP")) | toJson -}}
 {{- end -}}
 
-{{/* The egress rules of the step namespace as the operator wrote them, made safe, as JSON: every network that could reach the cloud's
-     metadata service or a node's link-local address has those addresses taken out. A rule is refused (fail) when it names a network of
-     a step's own link-local range (169.254.0.0/16, fe80::/10, fd00:ec2::254), when an IPv4 prefix shorter than /8 or an IPv6 prefix
-     shorter than /16 has no except, or when an IPv6 prefix is neither ::/0 nor /16 or longer. A network that contains the link-local
-     addresses gets them in its except, whatever the operator wrote: 169.254.0.0/16, and for ::/0 also fd00:ec2::254/128 and fe80::/10.
-     What the operator's except must still hold (the nodes, the API server, the pods, the services, the database) the chart cannot know. */}}
+{{/* The first n bits of two lists of numbers (each item of width w bits) are equal: "1", or "" when they differ. */}}
+{{- define "station.sameBits" -}}
+{{- $same := true -}}
+{{- range $i, $x := .a -}}
+{{- $bits := sub (int $.n) (mul $i (int $.w)) -}}
+{{- if gt $bits (int $.w) -}}{{- $bits = int $.w -}}{{- end -}}
+{{- if gt $bits 0 -}}
+{{- $block := int64 1 -}}
+{{- range until (int (sub $.w $bits)) -}}{{- $block = mul $block 2 -}}{{- end -}}
+{{- if ne (div $x $block) (div (index $.b $i) $block) -}}{{- $same = false -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $same -}}1{{- end -}}
+{{- end -}}
+
+{{/* An address as its numbers: four octets for IPv4, eight hextets for IPv6 (the "::" filled in). */}}
+{{- define "station.addressNumbers" -}}
+{{- $a := . -}}
+{{- if contains ":" $a -}}
+{{- $halves := splitList "::" $a -}}
+{{- $left := list -}}{{- $right := list -}}
+{{- range (splitList ":" (index $halves 0)) -}}{{- if . -}}{{- $left = append $left (int64 (printf "0x%s" .)) -}}{{- end -}}{{- end -}}
+{{- if gt (len $halves) 1 -}}
+{{- range (splitList ":" (index $halves 1)) -}}{{- if . -}}{{- $right = append $right (int64 (printf "0x%s" .)) -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- $out := $left -}}
+{{- range until (int (sub 8 (add (len $left) (len $right)))) -}}{{- $out = append $out (int64 0) -}}{{- end -}}
+{{- toJson (concat $out $right) -}}
+{{- else -}}
+{{- $out := list -}}
+{{- range (splitList "." $a) -}}{{- $out = append $out (int64 .) -}}{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The egress rules of the step namespace as the operator wrote them, made safe, as JSON. The addresses a step must never reach are the
+     cloud metadata services and the link-local ranges: 169.254.0.0/16 (the common metadata address 169.254.169.254), 168.63.129.16 and
+     100.100.100.200 (two other clouds'), fd00:ec2::254 and fe80::/10. For each of them, a network of the operator's that contains it has
+     it put in its except, whatever the operator wrote, and a network inside it is refused. A prefix shorter than /8 (IPv6: /16) is refused
+     unless the rule carries an except. What the operator's except must still hold (the nodes, the API server, the pods, the services,
+     the database) the chart cannot know. */}}
 {{- define "station.stepEgress" -}}
+{{- $metadata := list (dict "address" "169.254.0.0" "bits" 16) (dict "address" "168.63.129.16" "bits" 32) (dict "address" "100.100.100.200" "bits" 32) (dict "address" "fd00:ec2::254" "bits" 128) (dict "address" "fe80::" "bits" 10) -}}
 {{- $out := list -}}
 {{- range $rule := .Values.executor.kubernetes.stepNetwork.egress -}}
 {{- $peers := list -}}
@@ -88,31 +124,23 @@
 {{- $v6 := contains ":" $cidr -}}
 {{- $p := int (regexFind "[0-9]+$" $cidr) -}}
 {{- $except := $peer.except | default list -}}
-{{- if $v6 -}}
-{{- $low := lower $cidr -}}
-{{- if or (hasPrefix "fe8" $low) (hasPrefix "fe9" $low) (hasPrefix "fea" $low) (hasPrefix "feb" $low) (hasPrefix "fd00:ec2:" $low) -}}
-{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is a link-local or metadata address; a step may not reach it" $cidr) -}}
+{{- if and (not $except) (or (and $v6 (lt $p 16)) (and (not $v6) (lt $p 8))) -}}
+{{- fail (printf "executor.kubernetes.stepNetwork.egress: the peer %s is too wide (shorter than /8, IPv6 /16); give the networks of the cluster in except, or name the place" $cidr) -}}
 {{- end -}}
-{{- if and (gt $p 0) (lt $p 16) -}}
-{{- fail (printf "executor.kubernetes.stepNetwork.egress: the IPv6 network %s is too wide: use ::/0 with an except, or a prefix of /16 or longer" $cidr) -}}
-{{- end -}}
-{{- if and (eq $p 0) (not $except) -}}
-{{- fail (printf "executor.kubernetes.stepNetwork.egress: the peer %s is every address; give the networks of the cluster in except, or name the place" $cidr) -}}
-{{- end -}}
-{{- if eq $p 0 -}}{{- $except = concat $except (list "fd00:ec2::254/128" "fe80::/10") -}}{{- end -}}
+{{- $net := include "station.addressNumbers" (regexReplaceAll "/.*$" $cidr "") | fromJsonArray -}}
+{{- $w := ternary 16 8 $v6 -}}
+{{- range $m := $metadata -}}
+{{- if eq (contains ":" $m.address) $v6 -}}
+{{- $target := include "station.addressNumbers" $m.address | fromJsonArray -}}
+{{- $n := $m.bits -}}
+{{- if lt $p $n -}}{{- $n = $p -}}{{- end -}}
+{{- if include "station.sameBits" (dict "a" $net "b" $target "n" $n "w" $w) -}}
+{{- if le $p $m.bits -}}
+{{- $except = append $except (printf "%s/%d" $m.address (int $m.bits)) -}}
 {{- else -}}
-{{- $octets := splitList "." (regexReplaceAll "/.*$" $cidr "") -}}
-{{- $ip := int64 0 -}}
-{{- range $o := $octets -}}{{- $ip = add (mul $ip 256) (int64 $o) -}}{{- end -}}
-{{- if lt $p 8 -}}
-{{- if not $except -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: the peer %s is shorter than /8; give the networks of the cluster in except, or name the place" $cidr) -}}{{- end -}}
+{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is inside %s/%d, where the cloud's metadata service or a link-local address is; a step may not reach it" $cidr $m.address (int $m.bits)) -}}
 {{- end -}}
-{{- if ge $p 16 -}}
-{{- if eq (div $ip 65536) 43518 -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is in 169.254.0.0/16, the link-local range where the cloud's metadata service is; a step may not reach it" $cidr) -}}{{- end -}}
-{{- else -}}
-{{- $block := int64 1 -}}
-{{- range until (int (sub 32 $p)) -}}{{- $block = mul $block 2 -}}{{- end -}}
-{{- if eq (div $ip $block) (div 2851995648 $block) -}}{{- $except = append $except "169.254.0.0/16" -}}{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $peers = append $peers (dict "cidr" $cidr "except" ($except | uniq)) -}}

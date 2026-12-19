@@ -1276,36 +1276,35 @@ func metadataProblems(p chartObject) []string {
 	return out
 }
 
-// linkLocalProblems check one network of a rule against the link-local addresses.
-func linkLocalProblems(label, cidr string, except any) []string {
-	has := func(want string) bool {
-		list, isList := except.([]any)
-		return isList && slices.Contains(list, any(want))
-	}
-	_, prefix, _ := strings.Cut(cidr, "/")
-	bits, err := strconv.Atoi(prefix)
-	if err != nil {
-		return []string{label + " has a network with no prefix"}
-	}
-	switch {
-	case strings.Contains(cidr, ":") && bits == 0:
-		if !has("fd00:ec2::254/128") || !has("fe80::/10") {
-			return []string{label + " lets a step reach the IPv6 metadata and link-local addresses: " + cidr}
-		}
-	case !strings.Contains(cidr, ":") && bits <= 16:
-		if !has("169.254.0.0/16") && link16(cidr, bits) {
-			return []string{label + " lets a step reach the metadata service at 169.254.169.254: " + cidr}
-		}
-	case strings.HasPrefix(cidr, "169.254.") || strings.HasPrefix(strings.ToLower(cidr), "fe8"):
-		return []string{label + " names a link-local network: " + cidr}
-	}
-	return nil
+// metadataRanges are the addresses a step must never reach: the cloud metadata services and the link-local ranges.
+var metadataRanges = []netip.Prefix{
+	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("168.63.129.16/32"), netip.MustParsePrefix("100.100.100.200/32"),
+	netip.MustParsePrefix("fd00:ec2::254/128"), netip.MustParsePrefix("fe80::/10"),
 }
 
-// link16 says an IPv4 network of at most 16 bits contains 169.254.0.0/16.
-func link16(cidr string, bits int) bool {
-	addr, err := netip.ParsePrefix(cidr)
-	return err == nil && addr.Bits() == bits && addr.Contains(netip.MustParseAddr("169.254.169.254"))
+// linkLocalProblems check one network of a rule against every metadata range: a network that contains one has it in its except, and no
+// network is inside one.
+func linkLocalProblems(label, cidr string, except any) []string {
+	list, isList := except.([]any)
+	net, err := netip.ParsePrefix(cidr)
+	if err != nil {
+		return []string{label + " has a network that is not one: " + cidr}
+	}
+	var out []string
+	for _, m := range metadataRanges {
+		if net.Addr().Is4() != m.Addr().Is4() {
+			continue
+		}
+		switch {
+		case net.Bits() <= m.Bits() && net.Contains(m.Addr()):
+			if !isList || !slices.Contains(list, any(m.String())) {
+				out = append(out, label+" lets a step reach "+m.String()+" through "+cidr)
+			}
+		case net.Bits() > m.Bits() && m.Contains(net.Addr()):
+			out = append(out, label+" names a network inside "+m.String()+": "+cidr)
+		}
+	}
+	return out
 }
 
 // stepObjectProblems check what a render puts in a namespace other than the release's: only the Station's Role and binding and the
