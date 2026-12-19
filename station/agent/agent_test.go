@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
@@ -520,4 +521,130 @@ func TestAHandlerThatEndedBeforeTheProgramStoppedIsFinishedWithItsResult(t *test
 			}
 		})
 	}
+}
+
+// gatedServer holds back its claim number gateAt until gate is closed, so a test claims an item again only after it chose to.
+type gatedServer struct {
+	*fakeServer
+	gateAt int
+	gate   chan struct{}
+}
+
+func (g *gatedServer) Claim(ctx context.Context, n, waitMs int) ([]client.Item, error) {
+	g.mu.Lock()
+	next := g.claims + 1
+	g.mu.Unlock()
+	if next == g.gateAt {
+		select {
+		case <-g.gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return g.fakeServer.Claim(ctx, n, waitMs)
+}
+
+func closed(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
+func TestAClaimOfAnItemWhoseEarlierAttemptIsRunningIsHandedBackAndNotStarted(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	first := item(clk, "test.step")
+	again := first
+	again.Fence = 8
+	again.Attempt = 2
+	base := &fakeServer{script: [][]client.Item{{first}, {again}, {again}}}
+	srv := &gatedServer{fakeServer: base, gateAt: 3, gate: make(chan struct{})}
+	w := &waits{}
+	a := newAgent(t, base, clk, Config{Slots: 2, Wait: w.wait})
+	a.cfg.Server = srv
+	var mu sync.Mutex
+	starts := 0
+	running := make(chan struct{})
+	end := make(chan struct{})
+	a.Register("test.step", handle(func(_ context.Context, _ Work) (Result, error) {
+		mu.Lock()
+		starts++
+		n := starts
+		mu.Unlock()
+		if n == 1 {
+			close(running)
+			<-end
+		}
+		return Result{}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	until(t, "the second claim to be handed back", func() bool { _, _, rel := base.counts(); return rel == 1 })
+	until(t, "the first attempt to start", func() bool { return closed(running) })
+	mu.Lock()
+	got := starts
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("the handler started %d times while the first attempt ran; want 1", got)
+	}
+	until(t, "the loop to wait before it claims the busy item again", func() bool { return len(w.list()) > 0 })
+	// The first attempt ends; the item can then be claimed and run again.
+	close(end)
+	until(t, "the first attempt to finish", func() bool { _, f, _ := base.counts(); return f == 1 })
+	close(srv.gate)
+	until(t, "the item to run again", func() bool { _, f, _ := base.counts(); return f == 2 })
+	mu.Lock()
+	got = starts
+	mu.Unlock()
+	if got != 2 {
+		t.Fatalf("the handler started %d times; want 2", got)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheTaskOfARunningAttemptIsNotOverwrittenByAClaimOfTheSameItem(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	it := item(clk, "test.step")
+	srv := &fakeServer{}
+	a := newAgent(t, srv, clk, Config{Slots: 2})
+	end := make(chan struct{})
+	running := make(chan struct{})
+	a.Register("test.step", handle(func(_ context.Context, _ Work) (Result, error) {
+		close(running)
+		<-end
+		return Result{}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	hard, hardCancel := context.WithCancel(ctx)
+	defer hardCancel()
+	r := &run{a: a, root: ctx, hard: hard, hardCancel: hardCancel, stopCtx: ctx, stopCancel: cancel,
+		sem: make(chan struct{}, 2), freed: make(chan struct{}, 1), tasks: map[uuid.UUID]*spawn.Task{}}
+	if !r.start(it, clk.Now()) {
+		t.Fatal("the first start was refused")
+	}
+	<-running
+	r.mu.Lock()
+	before := r.tasks[it.Item]
+	r.mu.Unlock()
+	if r.start(it, clk.Now()) {
+		t.Fatal("a second start of a running item was accepted")
+	}
+	r.mu.Lock()
+	after, n := r.tasks[it.Item], len(r.tasks)
+	r.mu.Unlock()
+	if before == nil || after != before || n != 1 {
+		t.Fatalf("the entry of the running attempt changed: before %p after %p, %d entries", before, after, n)
+	}
+	if len(r.sem) != 1 {
+		t.Fatalf("%d slots are taken; want 1, the refused claim must free its slot", len(r.sem))
+	}
+	close(end)
+	until(t, "the entry to be removed", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.tasks) == 0 })
 }

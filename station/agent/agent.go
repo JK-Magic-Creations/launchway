@@ -225,8 +225,11 @@ func (r *run) claims() error {
 			continue
 		}
 		attempt = 0
-		r.begin(claimed, r.a.cfg.Clock.Now())
+		busy := r.begin(claimed, r.a.cfg.Clock.Now())
 		if r.stopCtx.Err() == nil && len(claimed) > 0 && r.unknownKinds(claimed) && !r.pause("a kind of work this Station does not run", unknownPause) {
+			return nil
+		}
+		if r.stopCtx.Err() == nil && busy && !r.pause("an item's running attempt to end", unknownPause) {
 			return nil
 		}
 	}
@@ -256,16 +259,22 @@ func ended(ctx context.Context) bool {
 	}
 }
 
-// begin takes the items a claim gave: each is handed back when the loop is stopping, and otherwise started in its own task.
-func (r *run) begin(claimed []client.Item, claimedAt time.Time) {
+// begin takes the items a claim gave: each is handed back when the loop is stopping, and otherwise started in its own task. It
+// reports whether an item was handed back because its earlier attempt is still running here, so the loop waits before it claims
+// the same item again.
+func (r *run) begin(claimed []client.Item, claimedAt time.Time) bool {
+	busy := false
 	for _, it := range claimed {
 		if r.stopCtx.Err() != nil {
 			// Stopping: an item claimed as the Station stops is handed back, not started.
 			r.handBack(it)
 			continue
 		}
-		r.start(it, claimedAt)
+		if !r.start(it, claimedAt) {
+			busy = true
+		}
 	}
+	return busy
 }
 
 // unknownKinds says whether a claim gave an item of a kind with no handler, which is handed back: the loop waits before it claims
@@ -289,23 +298,34 @@ func (r *run) backoff(n int) time.Duration {
 	return r.a.cfg.Jitter(wait.Backoff(n, backoffFirst, backoffLimit))
 }
 
-// start takes a slot and runs the item in its own task.
-func (r *run) start(it client.Item, claimedAt time.Time) {
+// start takes a slot and runs the item in its own task. An item that still has a task on this Station is never started a second
+// time: both attempts would use the same workspace. Such a claim is handed back, so the server offers the item again later; a hand
+// back does not count the claim, so the attempt is not lost. It reports false only when the item was handed back for that reason.
+func (r *run) start(it client.Item, claimedAt time.Time) bool {
 	select {
 	case r.sem <- struct{}{}:
 	case <-r.stopCtx.Done():
 		r.handBack(it)
-		return
+		return true
 	}
 	name := fmt.Sprintf("item %s", it.Item)
-	task := spawn.Go(r.hard, name, func(c context.Context) error {
+	// The check and the entry are one step under the lock, and the task is entered before it can end: done takes the same lock, so
+	// it cannot remove an entry that is not yet there.
+	r.mu.Lock()
+	if _, live := r.tasks[it.Item]; live {
+		r.mu.Unlock()
+		<-r.sem
+		r.a.cfg.Log.Warn("the item still has a running attempt on this Station; handing the claim back", "item", it.Item.String(), "fence", it.Fence)
+		r.handBack(it)
+		return false
+	}
+	r.tasks[it.Item] = spawn.Go(r.hard, name, func(c context.Context) error {
 		defer r.done(it.Item)
 		r.item(c, r.root, it, claimedAt)
 		return nil
 	})
-	r.mu.Lock()
-	r.tasks[it.Item] = task
 	r.mu.Unlock()
+	return true
 }
 
 // done frees the slot of an item and removes its task.
