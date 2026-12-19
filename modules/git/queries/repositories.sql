@@ -121,3 +121,13 @@ LIMIT @page_size;
 -- name: RepositoryStatesOf :many
 -- The state (live or trashed) of each of the given repositories of an Organization; an id that is gone has no row.
 SELECT id, state FROM git.repositories WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: PlatformRepositoriesBefore :many
+-- A page of the repositories of the Organization, live or in the trash, that live on the platform's Git server and were made before
+-- a time, after an id, in id order: what the start's check looks for on disk. A repository made after the check began is not its
+-- business: its directory is made by its own job.
+SELECT r.id
+FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.git_server_id
+WHERE r.org_id = @org_id AND s.run_by = 'platform' AND r.created_at < @before AND r.id > @after
+ORDER BY r.id
+LIMIT @page_size;

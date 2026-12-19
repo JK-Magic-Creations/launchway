@@ -155,10 +155,8 @@ func (s *StorageRoots) Verify(ctx context.Context, root StorageRoot, kind, holde
 // first is the start of a holder that has no record: the claim of a root with no marker, or the record of a marker that was made
 // without one (a crash between the two). Both need no other holder's row and every listed repository on the root.
 func (s *StorageRoots) first(ctx context.Context, root StorageRoot, st survey, kind, holder string, now time.Time, presence StoragePresence) error {
-	if !st.hasMarker {
-		if err := s.refuseSecondHolder(ctx, kind, holder); err != nil {
-			return err
-		}
+	if err := s.refuseSecondHolder(ctx, kind, holder); err != nil {
+		return err
 	}
 	if err := checkPresence(ctx, presence); err != nil {
 		return err
@@ -183,8 +181,8 @@ func checkPresence(ctx context.Context, presence StoragePresence) error {
 	switch {
 	case r.Missing > 0:
 		return fmt.Errorf("%w: %d of the %d checked are missing", ErrRepositoriesMissing, r.Missing, r.Listed)
-	case r.Truncated && r.Listed > 0:
-		return fmt.Errorf("%w: %d are listed and more than the start checks, so the root cannot be proved the right one; adopt it with storage-adopt", ErrRepositoriesMissing, r.Listed)
+	case r.Truncated:
+		return fmt.Errorf("%w: the check was cut after %d, so the root cannot be proved the right one; raise the bound, or adopt the root with storage-adopt", ErrRepositoriesMissing, r.Listed)
 	}
 	return nil
 }
@@ -434,11 +432,39 @@ func (s *StorageRoots) adopted(ctx context.Context, id uuid.UUID, inUse bool, ki
 
 // VerifyStorageRoot is the start check of a holder: in a transaction of its own, bound to no Organization (the roots belong to the
 // installation), it makes the claim of a first start or refuses a root that is not the one recorded. See StorageRoots.Verify.
+//
+// A claim needs the presence check, which walks the records and takes as long as the installation is large, so it is made before the
+// transaction that makes the claim and not inside it: a transaction held open for minutes would hold back the cleanup of the whole
+// database. The short transaction reads the state again, and the claim stands only if nothing changed in between (Verify's rules
+// run against what it reads then).
 func VerifyStorageRoot(ctx context.Context, pool *Pool, root StorageRoot, kind, holder string, now time.Time, presence StoragePresence) error {
+	if presence != nil {
+		var known bool
+		if err := pool.InTx(ctx, TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx DBTX) (err error) {
+			_, known, err = NewStorageRoots(tx).Find(ctx, kind, holder)
+			return err
+		}); err != nil {
+			return err
+		}
+		if known {
+			presence = nil // a holder that has its record is not claimed: the check of an ordinary start is the server's, after this
+		} else {
+			report, err := presence.Check(ctx)
+			if err != nil {
+				return err
+			}
+			presence = reported{report}
+		}
+	}
 	return pool.InTx(ctx, TxOptions{Unbound: true}, func(ctx context.Context, tx DBTX) error {
 		return NewStorageRoots(tx).Verify(ctx, root, kind, holder, now, presence)
 	})
 }
+
+// reported is a presence check that has been made: it answers with what it saw.
+type reported struct{ r PresenceReport }
+
+func (p reported) Check(context.Context) (PresenceReport, error) { return p.r, nil }
 
 // MarkStorageRootInUse records that data was put on the root of a holder. See StorageRoots.MarkInUse.
 func MarkStorageRootInUse(ctx context.Context, pool *Pool, kind, holder string) error {

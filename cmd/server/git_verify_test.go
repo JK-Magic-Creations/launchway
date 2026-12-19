@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
@@ -44,7 +45,8 @@ func TestThePresenceWalkLooksForEveryRepositoryOfEveryOrganization(t *testing.T)
 	one, two := w.create(t, "one", gitmodule.Private), w.create(t, "two", gitmodule.Private)
 	far := w.secondOrganization(t)
 	var logged bytes.Buffer
-	census := &gitCensus{cell: w.cell, clock: w.clk, log: slog.New(slog.NewTextHandler(&logged, nil))}
+	later := clock.NewFake(time.Now().Add(2 * time.Hour)) // after the records were made, and their grace
+	census := &gitCensus{cell: w.cell, clock: later, log: slog.New(slog.NewTextHandler(&logged, nil))}
 	looked := map[uuid.UUID]int{}
 	walk := census.presence(func(_, repo uuid.UUID) (bool, error) {
 		looked[repo]++
@@ -67,9 +69,10 @@ func TestThePresenceWalkStopsAtItsBudgetAndSaysSo(t *testing.T) {
 	w := newGitDoorWorld(t)
 	w.create(t, "one", gitmodule.Private)
 	w.secondOrganization(t)
-	census := &gitCensus{cell: w.cell, clock: w.clk, log: slog.New(slog.DiscardHandler), budget: time.Second}
+	later := clock.NewFake(time.Now().Add(2 * time.Hour))
+	census := &gitCensus{cell: w.cell, clock: later, log: slog.New(slog.DiscardHandler), budget: time.Second}
 	got, err := census.presence(func(uuid.UUID, uuid.UUID) (bool, error) {
-		w.clk.Advance(2 * time.Second) // each lookup takes longer than the whole budget
+		later.Advance(2 * time.Second) // each lookup takes longer than the whole budget
 		return true, nil
 	}).Check(t.Context())
 	if err != nil || !got.Truncated || got.Listed != 1 {
@@ -119,7 +122,7 @@ func TestAStorageThatFailsItsCheckIsNotBoundToTheModule(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 	link := gitmodule.NewDiskLink()
-	g := gitArgs{pool: pool, disk: link, census: &gitCensus{cell: w.cell, clock: w.clk, log: slog.New(slog.DiscardHandler)}}
+	g := gitArgs{pool: pool, disk: link, census: &gitCensus{cell: w.cell, clock: clock.NewFake(time.Now().Add(2 * time.Hour)), log: slog.New(slog.DiscardHandler)}}
 	empty := privateRoot(t)
 	w.handOver(t)
 	if err = completeStorage(t.Context(), slog.New(slog.DiscardHandler), g, newStorageOf(t, empty, w.binary, w.runner)); !errors.Is(err, data.ErrRepositoriesMissing) {
@@ -157,9 +160,10 @@ func TestThePresenceWalkStopsBetweenThePagesOfOneOrganization(t *testing.T) {
 	for _, n := range []string{"one", "two", "three"} {
 		w.create(t, n, gitmodule.Private)
 	}
-	census := &gitCensus{cell: w.cell, clock: w.clk, log: slog.New(slog.DiscardHandler), budget: time.Second, repoPage: 1}
+	later := clock.NewFake(time.Now().Add(2 * time.Hour))
+	census := &gitCensus{cell: w.cell, clock: later, log: slog.New(slog.DiscardHandler), budget: time.Second, repoPage: 1}
 	got, err := census.presence(func(uuid.UUID, uuid.UUID) (bool, error) {
-		w.clk.Advance(2 * time.Second)
+		later.Advance(2 * time.Second)
 		return true, nil
 	}).Check(t.Context())
 	if err != nil || !got.Truncated && got.Listed != 1 || got.Listed != 1 {
@@ -169,5 +173,30 @@ func TestThePresenceWalkStopsBetweenThePagesOfOneOrganization(t *testing.T) {
 	got, err = census.presence(func(uuid.UUID, uuid.UUID) (bool, error) { return true, nil }).Check(t.Context())
 	if err != nil || got.Listed != 3 || got.Truncated {
 		t.Errorf("the same walk with no budget, a page of one: %+v, %v", got, err)
+	}
+}
+
+// A repository made after the walk began, or in the grace before it, is not looked for: its directory comes from its own job. A
+// repository made earlier is.
+func TestThePresenceWalkLeavesOutWhatWasMadeAfterItsCutoff(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "young", gitmodule.Private)
+	w.secondOrganization(t)
+	look := func(at time.Time) data.PresenceReport {
+		census := &gitCensus{cell: w.cell, clock: clock.NewFake(at), log: slog.New(slog.DiscardHandler)}
+		got, err := census.presence(func(uuid.UUID, uuid.UUID) (bool, error) { return false, nil }).Check(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := look(time.Now().Add(-time.Minute)); got.Listed != 0 || got.Missing != 0 {
+		t.Errorf("a walk that began before the records were made: %+v, want nothing looked for", got)
+	}
+	if got := look(time.Now().Add(30 * time.Minute)); got.Listed != 0 {
+		t.Errorf("a walk that began within the grace of the records: %+v, want nothing looked for", got)
+	}
+	if got := look(time.Now().Add(2 * time.Hour)); got.Listed != 2 || got.Missing != 2 {
+		t.Errorf("a walk that began after the grace: %+v, want both looked for", got)
 	}
 }

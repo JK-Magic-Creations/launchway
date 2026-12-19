@@ -400,6 +400,49 @@ func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (GitRe
 	return i, err
 }
 
+const platformRepositoriesBefore = `-- name: PlatformRepositoriesBefore :many
+SELECT r.id
+FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.git_server_id
+WHERE r.org_id = $1 AND s.run_by = 'platform' AND r.created_at < $2 AND r.id > $3
+ORDER BY r.id
+LIMIT $4
+`
+
+type PlatformRepositoriesBeforeParams struct {
+	OrgID    uuid.UUID
+	Before   time.Time
+	After    uuid.UUID
+	PageSize int32
+}
+
+// A page of the repositories of the Organization, live or in the trash, that live on the platform's Git server and were made before
+// a time, after an id, in id order: what the start's check looks for on disk. A repository made after the check began is not its
+// business: its directory is made by its own job.
+func (q *Queries) PlatformRepositoriesBefore(ctx context.Context, arg PlatformRepositoriesBeforeParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, platformRepositoriesBefore,
+		arg.OrgID,
+		arg.Before,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const purgeRepository = `-- name: PurgeRepository :execrows
 DELETE FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed'
 `

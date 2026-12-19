@@ -35,6 +35,10 @@ const (
 	censusProgress = 10 * time.Second
 	// censusNamed is how many missing repositories the log names; the count is complete.
 	censusNamed = 5
+	// censusGrace is how long a repository's record must have stood before its directory is looked for: a record made just before the
+	// server stopped may still wait for the job that makes its directory, and that job runs only after the check. A repository made
+	// after the walk began is never looked for; one made in the hour before is left to its job.
+	censusGrace = time.Hour
 	// defaultVerifyBudget is how long the check may run before the transport gives up on it.
 	defaultVerifyBudget = 30 * time.Minute
 )
@@ -45,6 +49,8 @@ type gitCensus struct {
 	budget time.Duration
 	clock  clock.Clock
 	log    *slog.Logger
+	// grace is how long a record must have stood before the check looks for its directory; zero is censusGrace.
+	grace time.Duration
 	// repoPage is how many repositories one transaction reads; zero is censusRepoPage (the tests make it small).
 	repoPage int32
 }
@@ -59,10 +65,10 @@ type presenceWalk struct {
 	gitCensus
 	exists func(org, repo uuid.UUID) (bool, error)
 	// the progress of the run
-	started, reported time.Time
-	orgs              int64
-	report            data.PresenceReport
-	named             []string
+	started, reported, cutoff time.Time
+	orgs                      int64
+	report                    data.PresenceReport
+	named                     []string
 }
 
 // Check walks every Organization and reports how many repositories it looked for and how many were missing. It stops at the budget
@@ -70,6 +76,11 @@ type presenceWalk struct {
 func (p *presenceWalk) Check(ctx context.Context) (data.PresenceReport, error) {
 	p.started = p.clock.Now()
 	p.reported = p.started
+	grace := p.grace
+	if grace == 0 {
+		grace = censusGrace
+	}
+	p.cutoff = p.started.Add(-grace)
 	for after := uuid.Nil; ; {
 		page, err := p.cell.Walk(ctx, after, censusOrgPage)
 		if err != nil {
@@ -78,6 +89,9 @@ func (p *presenceWalk) Check(ctx context.Context) (data.PresenceReport, error) {
 		for _, o := range page.Items {
 			if p.over() {
 				return p.finish(ctx, true), nil
+			}
+			if !o.CreatedAt().Before(p.cutoff) {
+				continue // made after the cutoff: it has no repository the check may look for
 			}
 			if err = p.organization(ctx, o); err != nil {
 				return p.report, err
@@ -108,7 +122,7 @@ func (p *presenceWalk) organization(ctx context.Context, o tenancy.Organization)
 	for after := uuid.Nil; ; {
 		var ids []uuid.UUID
 		err := admin.Operate(ctx, admin.OrgScope(o), tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-			ids, err = gitmodule.PlatformRepositories(ctx, tx, o.ID(), after, p.page())
+			ids, err = gitmodule.PlatformRepositories(ctx, tx, o.ID(), after, p.cutoff, p.page())
 			return err
 		})
 		if errors.Is(err, tenancy.ErrGone) {

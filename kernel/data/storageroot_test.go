@@ -436,7 +436,7 @@ func TestEveryStartChecksThatTheListedRepositoriesAreOnTheRoot(t *testing.T) {
 		"every one is on the root":      {fakePresence{data.PresenceReport{Listed: 9}}, nil},
 		"one is missing":                {fakePresence{data.PresenceReport{Listed: 9, Missing: 1}}, data.ErrRepositoriesMissing},
 		"the list was cut at the bound": {fakePresence{data.PresenceReport{Listed: 9000, Truncated: true}}, data.ErrRepositoriesMissing},
-		"the list is empty and was cut": {fakePresence{data.PresenceReport{Truncated: true}}, nil},
+		"the list is empty and was cut": {fakePresence{data.PresenceReport{Truncated: true}}, data.ErrRepositoriesMissing},
 		"no check was given":            {nil, nil},
 	} {
 		if err := data.CheckStoragePresence(t.Context(), c.check); !errors.Is(err, c.want) {
@@ -489,5 +489,58 @@ func TestAnAdoptThatCouldLoseDataNeedsAReason(t *testing.T) {
 	}
 	if _, err = s.Adopt(t.Context(), fresh, "git", "replica", data.TrustStorageRoot, "", false, now); !errors.Is(err, data.ErrStorageAdopt) {
 		t.Errorf("trusting an empty root over a record in use, no reason: %v, want ErrAdopt", err)
+	}
+}
+
+// A marker with no row is refused when another holder of the kind has a row, as a claim is: a new holder goes only through the adopt.
+func TestAMarkerWithNoRecordIsRefusedWhileAnotherHolderHasARoot(t *testing.T) {
+	s := newStore(t)
+	if err := s.Verify(t.Context(), &fakeRoot{}, "git", "platform", now, nil); err != nil {
+		t.Fatal(err)
+	}
+	marked := &fakeRoot{}
+	if err := newStore(t).Verify(t.Context(), marked, "git", "second", now, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Verify(t.Context(), marked, "git", "second", now, nil); !errors.Is(err, data.ErrForeignRoot) {
+		t.Errorf("a marker with no row while another holder has one: %v, want ErrForeignRoot", err)
+	}
+}
+
+// busyPresence asks the database, from the pool the claim runs in, whether a transaction stands open while the check runs.
+type busyPresence struct {
+	pool *data.Pool
+	open int64
+}
+
+func (b *busyPresence) Check(ctx context.Context) (data.PresenceReport, error) {
+	err := b.pool.InTx(ctx, data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+		return tx.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'").Scan(&b.open)
+	})
+	return data.PresenceReport{}, err
+}
+
+// The presence check of a claim runs before the claim's transaction, not inside it: a walk of minutes inside a transaction would hold
+// the cleanup of the whole database back.
+func TestTheClaimWalksBeforeItsTransactionAndNotInsideIt(t *testing.T) {
+	pool, err := data.Open(t.Context(), data.Config{URL: testlib.DatabaseURL(t), Name: "launchway-roots-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	b := &busyPresence{pool: pool, open: -1}
+	if err = data.VerifyStorageRoot(t.Context(), pool, &fakeRoot{}, "git", "platform", now, b); err != nil {
+		t.Fatal(err)
+	}
+	if b.open != 0 {
+		t.Errorf("%d transactions stood open while the check ran", b.open)
+	}
+	if _, ok, ferr := data.FindStorageRoot(t.Context(), pool, "git", "platform"); ferr != nil || !ok {
+		t.Errorf("the claim was not made: %v %v", ok, ferr)
+	}
+	// A holder that has its record is not walked at all by this check.
+	again := &busyPresence{pool: pool, open: -1}
+	if err = data.VerifyStorageRoot(t.Context(), pool, &fakeRoot{marker: nil}, "git", "platform", now, again); err == nil || again.open != -1 {
+		t.Errorf("a holder with a record: err %v, walked %d", err, again.open)
 	}
 }
