@@ -218,10 +218,10 @@ func TestAKubernetesStoreEntryIsOpenedByItsFile(t *testing.T) {
 		t.Fatalf("the in-cluster store: %v", err)
 	}
 	for name, body := range map[string]string{
-		"no list of Secrets":           `{"stores":[{"name":"k","kind":"kubernetes"}]}`,
-		"a vault field":                `{"stores":[{"name":"k","kind":"kubernetes","secrets":["ci/harbor"],"role":"ci"}]}`,
-		"a list of Secrets on a vault": `{"stores":[{"name":"k","kind":"vault","address":"https://v","role":"ci","secrets":["ci/harbor"]}]}`,
-		"a Secret that is bad":         `{"stores":[{"name":"k","kind":"kubernetes","secrets":["nonsense"]}]}`,
+		"no list":           `{"stores":[{"name":"k","kind":"kubernetes"}]}`,
+		"a vault field":     `{"stores":[{"name":"k","kind":"kubernetes","secrets":["ci/harbor"],"role":"ci"}]}`,
+		"a list on a vault": `{"stores":[{"name":"k","kind":"vault","address":"https://v","role":"ci","secrets":["ci/harbor"]}]}`,
+		"a bad entry":       `{"stores":[{"name":"k","kind":"kubernetes","secrets":["nonsense"]}]}`,
 	} {
 		if _, err := LoadStores(writeConfig(t, 0o600, body), opts); !errors.Is(err, ErrConfig) {
 			t.Errorf("%s: %v", name, err)
