@@ -3275,6 +3275,20 @@ type KernelRoleReplica struct {
 	RevokedAt *time.Time
 	// class=operational
 	RevokeReason pgtype.Text
+	// class=operational; note=the public key before the last rotation, so a use of it is seen: it proves a signature and lets nobody in
+	PreviousPublicKey []byte
+	// class=operational
+	PreviousKeyVersion pgtype.Int4
+	// class=operational; note=when a use of the previous key was first seen and recorded, once for each rotation
+	PreviousKeyUsedAt *time.Time
+}
+
+// class=operational; about=when each replica of a role server was last seen
+type KernelRoleSeen struct {
+	// class=operational
+	ReplicaID uuid.UUID
+	// class=operational
+	SeenAt time.Time
 }
 
 // class=operational; about=the role servers registered with this control plane, for the installation or for one Organization

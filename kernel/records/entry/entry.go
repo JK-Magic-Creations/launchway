@@ -59,6 +59,8 @@ const (
 	ActorSystem   ActorKind = "system"
 	ActorOperator ActorKind = "operator"
 	ActorVendor   ActorKind = "vendor"
+	// ActorRole is a replica of a role server, acting with the key it enrolled.
+	ActorRole ActorKind = "role"
 )
 
 // The ways an actor reached the platform (Actor.Via).
@@ -71,16 +73,18 @@ const (
 	ViaConsole = "console"
 	ViaJob     = "job"
 	ViaCell    = "cell"
+	// ViaRole is a replica's signed call.
+	ViaRole = "role"
 )
 
 // Actors lists the kinds of actor, and Vias the ways they come in.
 func Actors() []ActorKind {
-	return []ActorKind{ActorPerson, ActorService, ActorStation, ActorAgent, ActorSystem, ActorOperator, ActorVendor}
+	return []ActorKind{ActorPerson, ActorService, ActorStation, ActorAgent, ActorSystem, ActorOperator, ActorVendor, ActorRole}
 }
 
 // Vias lists the ways an actor reaches the platform.
 func Vias() []string {
-	return []string{ViaSession, ViaToken, ViaOAuth, ViaMCP, ViaStation, ViaConsole, ViaJob, ViaCell}
+	return []string{ViaSession, ViaToken, ViaOAuth, ViaMCP, ViaStation, ViaConsole, ViaJob, ViaCell, ViaRole}
 }
 
 // Actor is who did it, as the authenticator knows them. Ref is an opaque principal id, never a name; it is zero only for the

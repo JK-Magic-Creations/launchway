@@ -104,20 +104,20 @@ VALUES (@id, @server_id, @public_key, @key_expires_at, @versions::text[], @now::
 -- name: GetRoleReplica :one
 -- A replica by its id.
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at
 FROM kernel.role_replicas WHERE id = @id;
 
 -- name: LockRoleReplica :one
 -- A replica by its id, locked for the rest of the transaction: no other statement of the transaction locks a row of its server
 -- after it, so the order of the locks of a replica and its server is the same everywhere.
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at
 FROM kernel.role_replicas WHERE id = @id FOR UPDATE;
 
 -- name: ListRoleReplicas :many
 -- The replicas of a server after a replica id, at most the limit, in id order.
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at
 FROM kernel.role_replicas WHERE server_id = @server_id AND id > @after ORDER BY id LIMIT @row_limit::int4;
 
 -- name: ConfirmRoleReplica :execrows

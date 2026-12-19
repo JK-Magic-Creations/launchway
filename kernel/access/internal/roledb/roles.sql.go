@@ -217,7 +217,7 @@ func (q *Queries) GetRoleJoinTarget(ctx context.Context, id uuid.UUID) (GetRoleJ
 
 const getRoleReplica = `-- name: GetRoleReplica :one
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at
 FROM kernel.role_replicas WHERE id = $1
 `
 
@@ -241,6 +241,9 @@ func (q *Queries) GetRoleReplica(ctx context.Context, id uuid.UUID) (KernelRoleR
 		&i.ConfirmedBy,
 		&i.RevokedAt,
 		&i.RevokeReason,
+		&i.PreviousPublicKey,
+		&i.PreviousKeyVersion,
+		&i.PreviousKeyUsedAt,
 	)
 	return i, err
 }
@@ -447,7 +450,7 @@ func (q *Queries) ListPlatformRoleServers(ctx context.Context, arg ListPlatformR
 
 const listRoleReplicas = `-- name: ListRoleReplicas :many
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at
 FROM kernel.role_replicas WHERE server_id = $1 AND id > $2 ORDER BY id LIMIT $3::int4
 `
 
@@ -483,6 +486,9 @@ func (q *Queries) ListRoleReplicas(ctx context.Context, arg ListRoleReplicasPara
 			&i.ConfirmedBy,
 			&i.RevokedAt,
 			&i.RevokeReason,
+			&i.PreviousPublicKey,
+			&i.PreviousKeyVersion,
+			&i.PreviousKeyUsedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -496,7 +502,7 @@ func (q *Queries) ListRoleReplicas(ctx context.Context, arg ListRoleReplicasPara
 
 const lockRoleReplica = `-- name: LockRoleReplica :one
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at
 FROM kernel.role_replicas WHERE id = $1 FOR UPDATE
 `
 
@@ -521,6 +527,9 @@ func (q *Queries) LockRoleReplica(ctx context.Context, id uuid.UUID) (KernelRole
 		&i.ConfirmedBy,
 		&i.RevokedAt,
 		&i.RevokeReason,
+		&i.PreviousPublicKey,
+		&i.PreviousKeyVersion,
+		&i.PreviousKeyUsedAt,
 	)
 	return i, err
 }
