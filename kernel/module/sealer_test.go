@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
@@ -35,7 +35,7 @@ func TestLoadRefusesASealedColumnItCannotHold(t *testing.T) {
 
 // The forms are given to the module that declared a column, and to no other; the kernel must have a key service to give them.
 func TestAModuleThatDeclaredASealedColumnIsGivenTheFormsAndOthersAreNot(t *testing.T) {
-	var given, notGiven *crypt.Units
+	var given, notGiven *sealer.Units
 	declares := plain{man: sealing(module.SealedColumn{Table: "notes.hooks", Column: "key_sealed"}).man, start: func(_ context.Context, k *module.Kit) error {
 		given = k.Sealer()
 		return nil

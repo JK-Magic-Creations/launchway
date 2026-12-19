@@ -1,0 +1,77 @@
+package migcheck
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/modules/devices"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+)
+
+// servedModules are the modules the server serves (cmd/server modules()). The next test holds this list to the modules the
+// repository has migrations for, so a module that is left out fails the gate.
+func servedModules() []module.Module {
+	return []module.Module{devices.Module{}, git.Module{}, ping.Module{}, pipelines.Module{}}
+}
+
+func TestEveryModuleWithMigrationsIsInTheListOfServedModules(t *testing.T) {
+	sources, err := Discover(testlib.Root(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := module.Load(servedModules()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk, served []string
+	for _, s := range sources {
+		if s.Name != "kernel" {
+			onDisk = append(onDisk, s.Name)
+		}
+	}
+	for _, m := range set.Manifests() {
+		if m.Migrations != nil {
+			served = append(served, m.Name)
+		}
+	}
+	slices.Sort(onDisk)
+	slices.Sort(served)
+	if !slices.Equal(onDisk, served) {
+		t.Fatalf("modules with migrations on disk %v, in the served list %v", onDisk, served)
+	}
+}
+
+// TestEverySealedColumnAServedModuleDeclaresIsASealedSecretInItsMigrations: a module that declares a sealed column in its manifest has
+// it in its migrations as class secret with enc=sealed, or the gate fails.
+func TestEverySealedColumnAServedModuleDeclaresIsASealedSecretInItsMigrations(t *testing.T) {
+	set, err := module.Load(servedModules()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, err := Discover(testlib.Root(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := data.Load(sources...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var declared []SealedDeclared
+	for _, m := range set.Manifests() {
+		for _, s := range m.Sealed {
+			declared = append(declared, SealedDeclared{Module: m.Name, Table: s.Table, Column: s.Column})
+		}
+	}
+	for _, f := range CheckSealedDeclarations(files, declared) {
+		t.Errorf("%s: %s: %s", f.Rule, f.Where, f.Message)
+	}
+	// The same check on the real migrations refuses a column no migration declares as sealed.
+	if got := CheckSealedDeclarations(files, []SealedDeclared{{Module: "ping", Table: "ping.echoes", Column: "secret_sealed"}}); len(got) != 1 {
+		t.Fatalf("a column no migration declares passed: %v", got)
+	}
+}

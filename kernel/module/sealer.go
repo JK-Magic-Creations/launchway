@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 )
 
 // SealedColumn is a column of the module's own schema that holds sealed values: it is declared in the manifest, so the kernel gives the
@@ -19,10 +20,10 @@ type SealedColumn struct {
 
 // Sealer is the module's way to seal the values it must use again (a webhook's signing key) into the columns it declared, and to open
 // them, in its units of work. It is nil when the module declared no sealed column. See crypt.Units for what it guarantees of plaintext.
-func (k *Kit) Sealer() *crypt.Units { return k.sealer }
+func (k *Kit) Sealer() *sealer.Units { return k.sealer }
 
 // sealerFor makes the module's forms, or refuses a module that declared sealed columns when the kernel gave no key service.
-func sealerFor(svc *crypt.Service, m Manifest) (*crypt.Units, error) {
+func sealerFor(svc *crypt.Service, m Manifest) (*sealer.Units, error) {
 	if len(m.Sealed) == 0 {
 		return nil, nil
 	}
@@ -37,7 +38,7 @@ func sealerFor(svc *crypt.Service, m Manifest) (*crypt.Units, error) {
 		}
 		cols = append(cols, c)
 	}
-	return svc.UnitsFor(cols...), nil
+	return sealer.For(svc, cols...), nil
 }
 
 // checkSealed holds the declared sealed columns to the module's own schema, once each, with the names the key service takes.

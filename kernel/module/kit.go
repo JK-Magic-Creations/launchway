@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -44,7 +45,7 @@ type Kit struct {
 	health    map[string]func(ctx context.Context) error
 	settings  *Settings
 	stations  *stations.Units
-	sealer    *crypt.Units
+	sealer    *sealer.Units
 	transport *transportBinding
 	closed    bool
 }
@@ -246,14 +247,14 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 		if len(man.Resources) > 0 {
 			places = d.Projects
 		}
-		sealer, err := sealerFor(d.Crypt, man)
+		forms, err := sealerFor(d.Crypt, man)
 		if err != nil {
 			return nil, err
 		}
 		k := &Kit{
 			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), clock: d.Clock, places: places,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
-			settings: s.Settings(man.Name), stations: d.Stations, sealer: sealer,
+			settings: s.Settings(man.Name), stations: d.Stations, sealer: forms,
 		}
 		sctx, cancel := context.WithTimeout(ctx, budget)
 		err = m.Start(sctx, k)

@@ -1,0 +1,118 @@
+// Package sealer is the key service as a module uses it: the forms that seal into, and open from, the sealed columns a module declared in
+// its manifest, in the module's unit of work. It is apart from kernel/crypt so that the migration check, which reads the key service's
+// column names, does not depend on the unit of work.
+package sealer
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// Err is an error of this package, a constant a module compares with errors.Is.
+type Err string
+
+// Error is the error text.
+func (e Err) Error() string { return string(e) }
+
+const (
+	// ErrNotDeclared means a module asked to seal into, or open from, a column its manifest does not declare as sealed (or one of another
+	// module's schema). A module keeps values sealed only in the columns it declared, which the migration check holds to the classification.
+	ErrNotDeclared Err = "sealer: the column is not one the module declared as sealed"
+	// ErrCannotOpen means a stored value that does not open: it was changed, it is not a sealed value, or it belongs to another
+	// Organization, table, column or row. It says no more than that.
+	ErrCannotOpen Err = "sealer: the stored value does not open for this Organization, table, column and row"
+)
+
+// Units is the key service as a module uses it: the forms that take the module's unit of work, for the sealed columns the module
+// declared in its manifest (module.Manifest.Sealed), and nothing else. A module is handed Units, never the Service, whose forms take a
+// Scope and a transaction and are the kernel's. It seals for the Organization of the unit and for the row and column named, so a value
+// copied to another row, column or Organization does not open.
+//
+// What is guaranteed about plaintext, and what is not. Go lets a program clear a []byte it owns, and nothing more: OpenWith clears
+// the plaintext it hands out when its function returns, and the caller clears what SealIn was given and what OpenIn returns (clear(b)).
+// Not guaranteed: a copy made on the way (a string made from the bytes, an append that moved the array, a value passed to fmt or to a
+// JSON encoder, a buffer of the database driver or of the HTTP server), nor a page the operating system swapped out. A module that
+// keeps a secret as a string has not protected it by sealing the string's bytes.
+type Units struct {
+	svc  *crypt.Service
+	cols map[crypt.Column]bool
+}
+
+// For makes the forms for a module that declared these columns, which are made with crypt.SealedColumn.
+func For(svc *crypt.Service, cols ...crypt.Column) *Units {
+	u := &Units{svc: svc, cols: make(map[crypt.Column]bool, len(cols))}
+	for _, c := range cols {
+		u.cols[c] = true
+	}
+	return u
+}
+
+// column finds the declared column named, for the unit's module.
+func (u *Units) column(wu *work.Unit, table, name string) (crypt.Column, error) {
+	col, err := crypt.SealedColumn(table, name)
+	if err != nil || !u.cols[col] || !inSchemaOf(table, wu.Module()) {
+		return crypt.Column{}, ErrNotDeclared
+	}
+	return col, nil
+}
+
+// inSchemaOf says the table is in the schema of the module: the schema has the module's name.
+func inSchemaOf(table, module string) bool {
+	return len(table) > len(module) && table[:len(module)] == module && table[len(module)] == '.'
+}
+
+// SealIn seals plaintext for one column of the row (the id of the row it will be stored in) and returns the bytes to store in the column, in the unit's transaction and for the
+// unit's Organization. It does not change or keep plaintext: the caller owns it, and clears it when it is done with it.
+func (u *Units) SealIn(ctx context.Context, wu *work.Unit, table, column string, row uuid.UUID, plaintext []byte) ([]byte, error) {
+	col, err := u.column(wu, table, column)
+	if err != nil {
+		return nil, err
+	}
+	ctx, k, err := work.KernelOf(ctx, wu)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := u.svc.Seal(ctx, k.Tx, k.Scope, col, row, plaintext)
+	if err != nil {
+		return nil, err
+	}
+	return sealed.Bytes(), nil
+}
+
+// OpenIn returns the plaintext of a value sealed for this Organization, column and row. The caller owns the bytes and clears them
+// when it is done (OpenWith does that for it).
+func (u *Units) OpenIn(ctx context.Context, wu *work.Unit, table, column string, row uuid.UUID, stored []byte) ([]byte, error) {
+	col, err := u.column(wu, table, column)
+	if err != nil {
+		return nil, err
+	}
+	ctx, k, err := work.KernelOf(ctx, wu)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := crypt.ParseSealed(stored)
+	if err != nil {
+		return nil, ErrCannotOpen
+	}
+	plain, err := u.svc.Open(ctx, k.Tx, k.Scope, col, row, sealed)
+	if errors.Is(err, crypt.ErrCannotOpen) {
+		return nil, ErrCannotOpen
+	}
+	return plain, err
+}
+
+// OpenWith opens the value and gives its plaintext to fn, then clears the plaintext whatever fn returns (or panics with): the bytes are
+// valid only while fn runs, and fn must not keep them or make a string of them that outlives it.
+func (u *Units) OpenWith(ctx context.Context, wu *work.Unit, table, column string, row uuid.UUID, stored []byte, fn func(plaintext []byte) error) error {
+	plain, err := u.OpenIn(ctx, wu, table, column, row, stored)
+	if err != nil {
+		return err
+	}
+	defer clear(plain)
+	return fn(plain)
+}
