@@ -61,7 +61,7 @@ VALUES (@org_id, @id, @holder_kind, @holder_id, @scheme, @name, @role, @verifier
 -- name: GetAuth :one
 -- A token of the Organization by the id its text carries: the holder, grant and sealed verifier every request that carries it is
 -- judged on, and, for a service account's token, the kind of the account (service or agent), which names the caller in the ledger.
-SELECT t.id, t.holder_kind, t.holder_id, t.scheme, t.role, t.verifier_sealed, t.expires_at, t.revoked_at,
+SELECT t.id, t.holder_kind, t.holder_id, t.scheme, t.role, t.verifier_sealed, t.expires_at, t.revoked_at, t.name, t.created_by_kind,
        COALESCE((SELECT a.kind FROM kernel.service_accounts a WHERE a.org_id = t.org_id AND a.id = t.holder_id), '')::text AS account_kind
 FROM kernel.tokens t WHERE t.org_id = @org_id AND t.id = @id;
 
@@ -110,3 +110,11 @@ WHERE org_id = @org_id AND id = @id AND used_at = @used_at;
 -- When a token was last used, how often in its current hour, and the address it was last used from, sealed.
 SELECT used_at, uses_hour, hour_at, last_addr_sealed FROM kernel.token_use WHERE org_id = @org_id AND id = @id;
 
+-- name: CountLiveHolderAuthsOfRole :one
+-- How many live tokens (neither revoked nor expired) of the grant given a holder has, counted to row_limit and no further. Read by
+-- the index on the holder.
+SELECT count(*)::int8 FROM (
+    SELECT 1 FROM kernel.tokens
+    WHERE org_id = @org_id AND holder_kind = @holder_kind AND holder_id = @holder_id AND role = @role AND revoked_at IS NULL AND expires_at > @now::timestamptz
+    LIMIT @row_limit::int8
+) live;

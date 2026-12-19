@@ -43,3 +43,9 @@ func Enrollment(ctx context.Context) context.Context {
 func Token(ctx context.Context, kind entry.ActorKind, holder, token uuid.UUID) context.Context {
 	return entry.WithActor(ctx, entry.Actor{Kind: kind, Ref: holder, Via: entry.ViaToken, TokenRef: token})
 }
+
+// Host is the context of what the host's own command does, with no request and no person: the system acts, and the entry names the
+// token the command made.
+func Host(ctx context.Context) context.Context {
+	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaCell})
+}

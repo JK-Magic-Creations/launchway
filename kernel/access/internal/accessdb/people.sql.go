@@ -14,6 +14,28 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const countMemberKeys = `-- name: CountMemberKeys :one
+SELECT count(*)::int8 FROM (
+    SELECT 1 FROM kernel.memberships m JOIN kernel.person_passkeys p ON p.person_id = m.person_id
+    WHERE m.organization_id = $1 AND m.member_id = $2
+    LIMIT $3::int8
+) found
+`
+
+type CountMemberKeysParams struct {
+	OrganizationID uuid.UUID
+	MemberID       uuid.UUID
+	RowLimit       int64
+}
+
+// How many passkeys the person of a member has, counted to at most row_limit: whether the member can sign in with one.
+func (q *Queries) CountMemberKeys(ctx context.Context, arg CountMemberKeysParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countMemberKeys, arg.OrganizationID, arg.MemberID, arg.RowLimit)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countOrgNotices = `-- name: CountOrgNotices :one
 SELECT count(*) FILTER (WHERE parked_at IS NULL) AS waiting,
     coalesce(min(created_at) FILTER (WHERE parked_at IS NULL), $1::timestamptz)::timestamptz AS oldest,

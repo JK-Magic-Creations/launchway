@@ -244,6 +244,30 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 	return i, err
 }
 
+const lockMemberExclusive = `-- name: LockMemberExclusive :one
+SELECT id, role, state FROM kernel.members WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockMemberExclusiveParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type LockMemberExclusiveRow struct {
+	ID    uuid.UUID
+	Role  string
+	State string
+}
+
+// A member of the Organization, locked against any other lock on the row until the end of the transaction (FOR UPDATE): two commands
+// of the host that look at the member's tokens and then make one run one after the other.
+func (q *Queries) LockMemberExclusive(ctx context.Context, arg LockMemberExclusiveParams) (LockMemberExclusiveRow, error) {
+	row := q.db.QueryRow(ctx, lockMemberExclusive, arg.OrgID, arg.ID)
+	var i LockMemberExclusiveRow
+	err := row.Scan(&i.ID, &i.Role, &i.State)
+	return i, err
+}
+
 const lockOwners = `-- name: LockOwners :many
 SELECT id FROM kernel.members WHERE org_id = $1 AND role = 'owner' ORDER BY id FOR UPDATE
 `

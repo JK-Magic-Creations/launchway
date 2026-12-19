@@ -846,8 +846,8 @@ export interface Schemas {
     readonly id: string;
     /** When it became a member. */
     readonly joined_at: string;
-    /** How it became a member. */
-    readonly origin: "first_owner";
+    /** How it became a member: by the invitation of its Organization's first Owner, or made by the host's command. */
+    readonly origin: "first_owner" | "host";
     /** Its role. */
     readonly role: "owner" | "viewer";
     /** Its state. */

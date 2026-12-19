@@ -141,9 +141,10 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 				return err
 			}
 			tokens[org] = uuid.New()
+			maker := uuid.New()
 			if err := q.InsertAuth(ctx, tokendb.InsertAuthParams{
 				OrgID: org, ID: tokens[org], HolderKind: "member", HolderID: uuid.New(), Scheme: "lwp", Name: "token-" + tag, Role: "viewer",
-				VerifierSealed: crypttest.Envelope(), Now: wallStart, ExpiresAt: wallStart.Add(time.Hour), CreatedByKind: "host",
+				VerifierSealed: crypttest.Envelope(), Now: wallStart, ExpiresAt: wallStart.Add(time.Hour), CreatedByKind: "member", CreatedBy: &maker,
 			}); err != nil {
 				return err
 			}
@@ -153,10 +154,13 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 		},
 		Tune: func(_ string, params any) {
 			switch p := params.(type) {
+			case *tokendb.CountLiveHolderAuthsOfRoleParams:
+				p.Now = wallStart
 			case *tokendb.InsertServiceAccountParams:
 				p.Kind, p.Name, p.Role = "service", "probe", "developer"
 			case *tokendb.InsertAuthParams:
-				p.HolderKind, p.Scheme, p.Name, p.Role, p.CreatedByKind, p.CreatedBy = "member", "lwp", "probe", "viewer", "host", nil
+				maker := uuid.New()
+				p.HolderKind, p.Scheme, p.Name, p.Role, p.CreatedByKind, p.CreatedBy = "member", "lwp", "probe", "viewer", "member", &maker
 				p.VerifierSealed, p.Now, p.ExpiresAt = crypttest.Envelope(), wallStart, wallStart.Add(time.Hour)
 			case *tokendb.RevokeAuthParams:
 				p.Reason, p.Now = "revoked", wallStart

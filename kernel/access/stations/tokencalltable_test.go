@@ -17,10 +17,11 @@ import (
 // tokenCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb.
 func tokenCalls() call.Table[tokendb.Queries] {
 	return call.Table[tokendb.Queries]{
-		Names: []string{"CountActiveServiceAccounts", "CountLiveHolderAuths", "DisableServiceAccount", "EndHolderAuths", "GetHolderAuth", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertServiceAccountOnce", "InsertAuth", "ListHolderAuths", "ListServiceAccounts", "LockServiceAccount", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
+		Names: []string{"CountActiveServiceAccounts", "CountLiveHolderAuths", "CountLiveHolderAuthsOfRole", "DisableServiceAccount", "EndHolderAuths", "GetHolderAuth", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertServiceAccountOnce", "InsertAuth", "ListHolderAuths", "ListServiceAccounts", "LockServiceAccount", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
 		Calls: []call.Call[tokendb.Queries]{
 			{Name: "CountActiveServiceAccounts", Run: runCountActiveServiceAccounts},
 			{Name: "CountLiveHolderAuths", Run: runCountLiveHolderAuths},
+			{Name: "CountLiveHolderAuthsOfRole", Run: runCountLiveHolderAuthsOfRole},
 			{Name: "DisableServiceAccount", Run: runDisableServiceAccount},
 			{Name: "EndHolderAuths", Run: runEndHolderTokens},
 			{Name: "GetAuth", Run: runGetToken},
@@ -360,6 +361,20 @@ func runCountLiveHolderAuths(ctx context.Context, qr *tokendb.Queries, v call.Va
 	call.Text(&out.Given, a1.HolderKind)
 	call.ID(&out.Given, a1.HolderID)
 	r0, err := qr.CountLiveHolderAuths(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runCountLiveHolderAuthsOfRole(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.CountLiveHolderAuthsOfRoleParams{OrgID: v.OrgID(), HolderKind: v.Text(), HolderID: v.ID(), Role: v.Text(), RowLimit: 100}
+	call.Tune(tune, "CountLiveHolderAuthsOfRole", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.Text(&out.Given, a1.HolderKind)
+	call.ID(&out.Given, a1.HolderID)
+	call.Text(&out.Given, a1.Role)
+	r0, err := qr.CountLiveHolderAuthsOfRole(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out

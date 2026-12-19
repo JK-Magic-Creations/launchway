@@ -73,8 +73,10 @@ func TestADatabaseWithEveryMigrationIsHeldToEveryTriggerOfTheKernel(t *testing.T
 func TestADatabaseThatHoldsARemovingMigrationBackMayLackWhatItAddsAndNothingElse(t *testing.T) {
 	all := data.KernelTriggers()
 	for held, adds := range map[string][]string{
-		"contract_module_settings_recorded": {"module_settings_recorded"},
-		"contract_people_recorded":          {"people_recorded", "person_passkeys_recorded", "memberships_recorded"},
+		"contract_module_settings_recorded":      {"module_settings_recorded"},
+		"contract_people_recorded":               {"people_recorded", "person_passkeys_recorded", "memberships_recorded"},
+		"contract_host_tokens_owner_only":        {"tokens_host_owner_only"},
+		"contract_host_owner_members_owner_only": {"members_host_owner_only", "memberships_host_owner_only"},
 	} {
 		schema, err := schemaWithout(t, held)
 		if err != nil {

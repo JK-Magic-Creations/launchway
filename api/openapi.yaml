@@ -11963,10 +11963,11 @@ components:
           type: string
           format: date-time
         origin:
-          description: How it became a member.
+          description: 'How it became a member: by the invitation of its Organization''s first Owner, or made by the host''s command.'
           type: string
           enum:
             - first_owner
+            - host
         role:
           description: Its role.
           type: string

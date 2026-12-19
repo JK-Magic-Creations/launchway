@@ -4133,7 +4133,7 @@ components:
         id: {type: string, format: uuid, description: "The member."}
         role: {type: string, description: "Its role.", enum: [owner, viewer]}
         state: {type: string, description: "Its state.", enum: [active]}
-        origin: {type: string, description: "How it became a member.", enum: [first_owner]}
+        origin: {type: string, description: "How it became a member: by the invitation of its Organization's first Owner, or made by the host's command.", enum: [first_owner, host]}
         joined_at: {type: string, format: date-time, description: "When it became a member."}
     MemberPage:
       type: object

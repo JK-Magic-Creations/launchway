@@ -65,6 +65,39 @@ func (q *Queries) CountLiveHolderAuths(ctx context.Context, arg CountLiveHolderA
 	return column_1, err
 }
 
+const countLiveHolderAuthsOfRole = `-- name: CountLiveHolderAuthsOfRole :one
+SELECT count(*)::int8 FROM (
+    SELECT 1 FROM kernel.tokens
+    WHERE org_id = $1 AND holder_kind = $2 AND holder_id = $3 AND role = $4 AND revoked_at IS NULL AND expires_at > $5::timestamptz
+    LIMIT $6::int8
+) live
+`
+
+type CountLiveHolderAuthsOfRoleParams struct {
+	OrgID      uuid.UUID
+	HolderKind string
+	HolderID   uuid.UUID
+	Role       string
+	Now        time.Time
+	RowLimit   int64
+}
+
+// How many live tokens (neither revoked nor expired) of the grant given a holder has, counted to row_limit and no further. Read by
+// the index on the holder.
+func (q *Queries) CountLiveHolderAuthsOfRole(ctx context.Context, arg CountLiveHolderAuthsOfRoleParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveHolderAuthsOfRole,
+		arg.OrgID,
+		arg.HolderKind,
+		arg.HolderID,
+		arg.Role,
+		arg.Now,
+		arg.RowLimit,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const disableServiceAccount = `-- name: DisableServiceAccount :one
 UPDATE kernel.service_accounts SET state = 'disabled', disabled_at = $1::timestamptz
 WHERE org_id = $2 AND id = $3 AND state = 'active'
@@ -134,7 +167,7 @@ func (q *Queries) EndHolderAuths(ctx context.Context, arg EndHolderAuthsParams) 
 }
 
 const getAuth = `-- name: GetAuth :one
-SELECT t.id, t.holder_kind, t.holder_id, t.scheme, t.role, t.verifier_sealed, t.expires_at, t.revoked_at,
+SELECT t.id, t.holder_kind, t.holder_id, t.scheme, t.role, t.verifier_sealed, t.expires_at, t.revoked_at, t.name, t.created_by_kind,
        COALESCE((SELECT a.kind FROM kernel.service_accounts a WHERE a.org_id = t.org_id AND a.id = t.holder_id), '')::text AS account_kind
 FROM kernel.tokens t WHERE t.org_id = $1 AND t.id = $2
 `
@@ -153,6 +186,8 @@ type GetAuthRow struct {
 	VerifierSealed crypt.Sealed
 	ExpiresAt      time.Time
 	RevokedAt      *time.Time
+	Name           string
+	CreatedByKind  string
 	AccountKind    string
 }
 
@@ -170,6 +205,8 @@ func (q *Queries) GetAuth(ctx context.Context, arg GetAuthParams) (GetAuthRow, e
 		&i.VerifierSealed,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.Name,
+		&i.CreatedByKind,
 		&i.AccountKind,
 	)
 	return i, err

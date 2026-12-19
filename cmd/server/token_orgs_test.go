@@ -64,7 +64,7 @@ func TestATokenOfAnotherOrganizationAnswersNotFoundOnTheRealServer(t *testing.T)
 		}
 		minted, err = svc.MintToken(ctx, tx, acme, access.NewToken{
 			Holder: access.TokenHolder{Kind: access.HolderService, ID: account.ID}, Name: "ci", Role: "maintainer", Life: access.ServiceLife,
-			CreatedByKind: access.MadeByHost,
+			CreatedByKind: access.MadeByMember, CreatedBy: uuid.New(),
 		})
 		return err
 	}); err != nil {

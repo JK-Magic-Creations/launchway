@@ -523,8 +523,8 @@ func TestAnExpiredTokenAndTheWrongPrefixAreRefused(t *testing.T) {
 	if err := wall.InOrg(asMemberOf(t), tw.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		_, merr := tw.a.svc.MintToken(ctx, tx, tw.scope, host)
 		return merr
-	}); err != nil {
-		t.Errorf("a token the host makes names no member: %v", err)
+	}); err == nil || errors.Is(err, access.ErrTokenRequest) || !tenancy.IsViolation(err) {
+		t.Errorf("a token the host makes, on the application's login: %v", err)
 	}
 	host.CreatedBy = tw.member.ID
 	if err := wall.InOrg(asMemberOf(t), tw.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {

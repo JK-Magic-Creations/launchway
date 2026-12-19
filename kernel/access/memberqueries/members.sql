@@ -60,3 +60,8 @@ UPDATE kernel.members SET role = @role WHERE org_id = @org_id AND id = @id AND r
 -- name: ListOwners :many
 -- The member ids of the Owners of the Organization, and nothing else about its members.
 SELECT id FROM kernel.members WHERE org_id = @org_id AND role = 'owner' ORDER BY id LIMIT 1000;
+
+-- name: LockMemberExclusive :one
+-- A member of the Organization, locked against any other lock on the row until the end of the transaction (FOR UPDATE): two commands
+-- of the host that look at the member's tokens and then make one run one after the other.
+SELECT id, role, state FROM kernel.members WHERE org_id = @org_id AND id = @id FOR UPDATE;

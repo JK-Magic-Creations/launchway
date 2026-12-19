@@ -1,6 +1,7 @@
 package access
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -426,6 +427,8 @@ type TokenRow struct {
 	Sealed    []byte
 	ExpiresAt time.Time
 	RevokedAt *time.Time
+	// Name and MadeBy are the name the token carries and who made it, member or host.
+	Name, MadeBy string
 }
 
 // TokenRowForTest reads the row of a token from a transaction of the Organization.
@@ -434,7 +437,7 @@ func TokenRowForTest(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) (Tok
 	if err != nil {
 		return TokenRow{}, err
 	}
-	return TokenRow{Holder: TokenHolder{Kind: r.HolderKind, ID: r.HolderID}, Scheme: r.Scheme, Role: r.Role, Sealed: r.VerifierSealed.Bytes(), ExpiresAt: r.ExpiresAt, RevokedAt: r.RevokedAt}, nil
+	return TokenRow{Holder: TokenHolder{Kind: r.HolderKind, ID: r.HolderID}, Scheme: r.Scheme, Role: r.Role, Sealed: r.VerifierSealed.Bytes(), ExpiresAt: r.ExpiresAt, RevokedAt: r.RevokedAt, Name: r.Name, MadeBy: r.CreatedByKind}, nil
 }
 
 // RevokeTokenUnfedForTest revokes a token and writes no row of the feed, as a writer that bypassed the identity part would.
@@ -470,8 +473,34 @@ func (s *Service) AddServiceAccountForTest(ctx context.Context, tx tenancy.Tx, s
 func InsertTokenRawForTest(ctx context.Context, tx tenancy.Tx, org uuid.UUID, scheme, holderKind string, holder uuid.UUID, role string, life time.Duration, now time.Time) error {
 	return tokendb.New(tx).InsertAuth(ctx, tokendb.InsertAuthParams{
 		OrgID: org, ID: uuid.New(), HolderKind: holderKind, HolderID: holder, Scheme: scheme, Name: "raw", Role: role,
-		VerifierSealed: crypttest.Envelope(), Now: now, ExpiresAt: now.Add(life), CreatedByKind: MadeByHost,
+		VerifierSealed: crypttest.Envelope(), Now: now, ExpiresAt: now.Add(life), CreatedByKind: MadeByMember, CreatedBy: &holder,
 	})
+}
+
+// AddOwnerWithPasskeyForTest makes an Owner of the Organization whose person has one passkey, recorded: an Owner who can sign in.
+func (s *Service) AddOwnerWithPasskeyForTest(ctx context.Context, org uuid.UUID) (uuid.UUID, error) {
+	person, member := uuid.New(), uuid.New()
+	err := s.inOrg(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		handle, err := s.seal(ctx, tx, s.cols.personHandle, person, make([]byte, handleBytes))
+		if err != nil {
+			return ctx, nil, err
+		}
+		q := accessdb.New(tx)
+		if err = q.InsertPerson(ctx, accessdb.InsertPersonParams{ID: person, HandleSealed: handle}); err != nil {
+			return ctx, nil, err
+		}
+		if err = memberdb.New(tx).InsertMember(ctx, memberdb.InsertMemberParams{OrgID: org, ID: member, Role: RoleOwner, Origin: purposeFirstOwner}); err != nil {
+			return ctx, nil, err
+		}
+		if err = q.InsertMembership(ctx, accessdb.InsertMembershipParams{PersonID: person, OrganizationID: org, MemberID: member}); err != nil {
+			return ctx, nil, err
+		}
+		err = q.InsertPersonKey(ctx, accessdb.InsertPersonKeyParams{
+			ID: uuid.New(), PersonID: person, Credential: bytes.Repeat([]byte{7}, 32), PublicKey: bytes.Repeat([]byte{8}, 65), Algorithm: -7, Aaguid: uuid.New(),
+		})
+		return asMember(ctx, member, uuid.Nil), []entry.Entry{{Kind: KindMemberCreated, Target: memberRef(member), Facts: map[string]any{"role": RoleOwner, "origin": purposeFirstOwner}}}, err
+	})
+	return member, err
 }
 
 // MarkRoleServerReady makes a pending role server ready, the move the self-check of its first replica will make, for the tests of what a
@@ -678,3 +707,18 @@ func OnlyBySessionForTest(p api.Principal) error { return onlyBySession(p) }
 // GrantAnyRoleForTest makes MintToken skip the check of the grant against the holder's role: the Authorizer's clamp of a grant to the
 // holder's role is tested with tokens the check would refuse.
 func (s *Service) GrantAnyRoleForTest() { s.grantAnyRole = true }
+
+// LockOwnerForTest takes the exclusive lock the host's owner-token command takes on a member's row, in the transaction given, and
+// holds it until the transaction ends.
+func LockOwnerForTest(ctx context.Context, tx tenancy.Tx, org, member uuid.UUID) error {
+	_, err := memberdb.New(tx).LockMemberExclusive(ctx, memberdb.LockMemberExclusiveParams{OrgID: org, ID: member})
+	return err
+}
+
+// LiveOwnerTokensForTest counts the live tokens of the Owner's grant that the member holds, from a transaction of the Organization.
+func LiveOwnerTokensForTest(ctx context.Context, tx tenancy.Tx, org, member uuid.UUID, now time.Time) (int, error) {
+	n, err := tokendb.New(tx).CountLiveHolderAuthsOfRole(ctx, tokendb.CountLiveHolderAuthsOfRoleParams{
+		OrgID: org, HolderKind: HolderMember, HolderID: member, Role: RoleOwner, Now: now, RowLimit: 100,
+	})
+	return int(n), err
+}
