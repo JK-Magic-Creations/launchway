@@ -94,7 +94,7 @@ CREATE TABLE kernel.token_use (
     id uuid NOT NULL,
     used_at timestamptz NOT NULL,
     uses_hour int8 NOT NULL DEFAULT 0,
-    hour_start timestamptz NOT NULL,
+    hour_at timestamptz NOT NULL,
     last_addr_sealed bytea NOT NULL,
     CONSTRAINT token_use_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT token_use_id_fkey FOREIGN KEY (org_id, id) REFERENCES kernel.tokens (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -109,7 +109,7 @@ COMMENT ON COLUMN kernel.token_use.org_id IS 'class=operational';
 COMMENT ON COLUMN kernel.token_use.id IS 'class=operational; note=the id of the token';
 COMMENT ON COLUMN kernel.token_use.used_at IS 'class=operational';
 COMMENT ON COLUMN kernel.token_use.uses_hour IS 'class=operational';
-COMMENT ON COLUMN kernel.token_use.hour_start IS 'class=operational';
+COMMENT ON COLUMN kernel.token_use.hour_at IS 'class=operational';
 COMMENT ON COLUMN kernel.token_use.last_addr_sealed IS 'class=personal; enc=sealed; purpose=showing where a token was last used; retention=row-lifetime; note=the network address the last request came from, sealed under the Organization key with the row id as the row';
 
 -- What every server of the cell reads once a second, in the same snapshot as kernel.access_feed and kernel.person_feed: a token that

@@ -20,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -127,9 +128,41 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 	})
 }
 
+// The API tokens' tables are behind the wall alike.
+func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
+	wall.Run(t, wall.Module[tokendb.Queries]{
+		Name:   "kernel",
+		Tables: []string{"service_accounts", "tokens"},
+		New:    func(tx tenancy.Tx) *tokendb.Queries { return tokendb.New(tx) },
+		Calls:  tokenCalls(),
+		Seed: func(ctx context.Context, q *tokendb.Queries, org uuid.UUID, tag string) error {
+			if err := q.InsertServiceAccount(ctx, tokendb.InsertServiceAccountParams{OrgID: org, ID: uuid.New(), Kind: "service", Name: "account-" + tag, Role: "developer", Now: wallStart}); err != nil {
+				return err
+			}
+			return q.InsertToken(ctx, tokendb.InsertTokenParams{
+				OrgID: org, ID: uuid.New(), HolderKind: "member", HolderID: uuid.New(), Scheme: "lwp", Name: "token-" + tag, Role: "viewer",
+				VerifierSealed: crypttest.Envelope(), Now: wallStart, ExpiresAt: wallStart.Add(time.Hour), CreatedByKind: "host",
+			})
+		},
+		Tune: func(_ string, params any) {
+			switch p := params.(type) {
+			case *tokendb.InsertServiceAccountParams:
+				p.Kind, p.Name, p.Role = "service", "probe", "developer"
+			case *tokendb.InsertTokenParams:
+				p.HolderKind, p.Scheme, p.Name, p.Role, p.CreatedByKind, p.CreatedBy = "member", "lwp", "probe", "viewer", "host", nil
+				p.VerifierSealed, p.Now, p.ExpiresAt = crypttest.Envelope(), wallStart, wallStart.Add(time.Hour)
+			case *tokendb.RevokeTokenParams:
+				p.Reason, p.Now = "revoked", wallStart
+			case *tokendb.EndHolderTokensParams:
+				p.Reason, p.HolderKind, p.Now = "revoked", "member", wallStart
+			}
+		},
+	})
+}
+
 // The call tables are kept by hand in a test file; this test fails when a query is added to a package and left out of its table.
 func TestTheCallTableNamesEveryQuery(t *testing.T) {
-	for dir, table := range map[string][]string{"internal/itemdb": names(itemCalls().Calls), "../internal/stationdb": names(stationCalls().Calls)} {
+	for dir, table := range map[string][]string{"internal/itemdb": names(itemCalls().Calls), "../internal/stationdb": names(stationCalls().Calls), "../internal/tokendb": names(tokenCalls().Calls)} {
 		files, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatal(err)

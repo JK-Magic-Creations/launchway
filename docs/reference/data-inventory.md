@@ -831,7 +831,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.token_use` | `id` | operational | clear | - | - | the id of the token |
 | `kernel.token_use` | `used_at` | operational | clear | - | - | - |
 | `kernel.token_use` | `uses_hour` | operational | clear | - | - | - |
-| `kernel.token_use` | `hour_start` | operational | clear | - | - | - |
+| `kernel.token_use` | `hour_at` | operational | clear | - | - | - |
 | `kernel.token_use` | `last_addr_sealed` | personal | sealed | showing where a token was last used | `row-lifetime` | the network address the last request came from, sealed under the Organization key with the row id as the row |
 | `kernel.tokens` | `org_id` | operational | clear | - | - | - |
 | `kernel.tokens` | `id` | operational | clear | - | - | the id the token text carries: a token is found by it, never by its secret |

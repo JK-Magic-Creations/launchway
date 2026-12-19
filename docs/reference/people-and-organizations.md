@@ -107,7 +107,7 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 
 | Command | Flags | Prints | Source |
 |---|---|---|---|
-| `recovery-code` | `-organization SLUG`, then `-member ID` or `-owner` (only when the Organization has exactly one Owner), `-reason REASON` and optionally `-note TEXT`, with the flags of `setup-code` | One line starting with `lwp_`, a person recovery code for 10 minutes | `cmd/server/host.go` |
+| `recovery-code` | `-organization SLUG`, then `-member ID` or `-owner` (only when the Organization has exactly one Owner), `-reason REASON` and optionally `-note TEXT`, with the flags of `setup-code` | One line starting with `lwc_`, a person recovery code for 10 minutes | `cmd/server/host.go` |
 
 ## Recovery reasons
 

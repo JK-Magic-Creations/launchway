@@ -11,7 +11,7 @@ question: "How does an operator of the installation prove who they are, and how 
 **Question.** How does an operator of the installation prove who they are, and how is that proof held, renewed and taken back?
 
 **Up:** [Operator access](../../concepts/operator-access.md)  
-**Down:** [Operator access reference](../../reference/operator-access.md) · [First run of an installation](../../development/first-run.md) · [People and Organization operations](people.md) · [Stations: identity and claims](stations.md)
+**Down:** [Operator access reference](../../reference/operator-access.md) · [First run of an installation](../../development/first-run.md) · [People and Organization operations](people.md) · [Stations: identity and claims](stations.md) · [API tokens](tokens.md)
 
 ## Problem and scope
 

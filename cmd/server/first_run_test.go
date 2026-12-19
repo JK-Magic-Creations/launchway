@@ -230,7 +230,7 @@ func ownerCodes(t *testing.T, r *running, cookies map[string]string, recovery fu
 		t.Fatalf("the Owner's recovery code: exit %d, printed %d lines", code, len(lines))
 	}
 	if body, first := strings.ReplaceAll(strings.TrimPrefix(lines[0], "lwc_"), "-", ""), strings.ReplaceAll(strings.TrimPrefix(setupCode, "lwc_"), "-", ""); len(body) != 2*len(first) {
-		t.Errorf("a person's recovery code has %d characters after its prefix and a first-operator code %d", len(body), len(setup))
+		t.Errorf("a person's recovery code has %d characters after its prefix and a first-operator code %d", len(body), len(first))
 	}
 }
 

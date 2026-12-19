@@ -229,9 +229,9 @@ func (c *cache) apply(rows []feedRow, xmin int64, dbNow, startedAt time.Time, ov
 
 // feedRow is a row of either feed: the operators' (kernel.access_feed), the people's (kernel.person_feed) or the tokens' (kernel.token_feed).
 type feedRow struct {
-	id                           uuid.UUID
-	txid                         int64
-	kind                         string
+	id                                  uuid.UUID
+	txid                                int64
+	kind                                string
 	session, holder, org, member, token *uuid.UUID
 }
 
