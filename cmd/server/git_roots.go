@@ -78,20 +78,20 @@ func (d *markedDisk) Ensure(ctx context.Context, org, repo uuid.UUID, defaultBra
 }
 
 // errAdoptUsage: the command line of storage-adopt.
-var errAdoptUsage = errors.New("usage: server storage-adopt -owner-database-url-file file -git-root dir [-git-binary path] [-git-holder name] " +
+var errAdoptUsage = errors.New("usage: server storage-adopt -database-url-file file -git-root dir [-git-binary path] [-git-holder name] " +
 	"(-trust-root | -trust-database) [-root-is-empty] [-i-have-verified reason]")
 
 // storageAdopt is the host's command that makes the database and a Git root agree after a restore or a swap: -trust-root writes the
 // root's id into the database, -trust-database writes the database's id into the root's marker; never guessed, never both. It runs
-// as the database's owner login, because it changes what the installation believes about its disks, and it holds the root's lock,
-// so no server runs on the root while it does. When both sides hold data that disagree, it refuses unless -i-have-verified gives a
+// as the application login (the kernel has no way to open a pool as the owner login, which the data layer refuses by design), and it
+// holds the root's lock, so no server runs on the root while it does. When both sides hold data that disagree, it refuses unless -i-have-verified gives a
 // reason. -root-is-empty says the operator checked that the root holds nothing on purpose. The ids before and after are printed.
 func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w wiring) int {
 	fs := flag.NewFlagSet("storage-adopt", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var urlFile, root, binary, holder, verified string
 	var trustRoot, trustDatabase, empty bool
-	fs.StringVar(&urlFile, "owner-database-url-file", "", "a file that holds the database address as the owner login")
+	fs.StringVar(&urlFile, "database-url-file", "", "a file that holds the database address as the application login, the one the server runs as")
 	fs.StringVar(&root, "git-root", "", "the absolute directory of the Git repositories")
 	fs.StringVar(&binary, "git-binary", "/usr/bin/git", "the absolute path of the git program")
 	fs.StringVar(&holder, "git-holder", defaultGitHolder, "the holder of the root")

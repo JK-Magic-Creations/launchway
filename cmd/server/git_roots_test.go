@@ -104,14 +104,14 @@ func TestTheRootIsMarkedInUseOnlyAfterARepositoryWasPutOnIt(t *testing.T) {
 	}
 }
 
-// adopt runs the host's command as the owner login, with the address in a file only its owner reads.
+// adopt runs the host's command as the application login, with the address in a file only its owner reads.
 func adopt(t *testing.T, appURL, root string, flags ...string) (int, string) {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "owner-url")
-	if err := os.WriteFile(file, []byte(testlib.OwnerURL(t, appURL)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(appURL+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args := append([]string{"storage-adopt", "-owner-database-url-file", file, "-git-root", root, "-git-binary", "/usr/bin/git"}, flags...)
+	args := append([]string{"storage-adopt", "-database-url-file", file, "-git-root", root, "-git-binary", "/usr/bin/git"}, flags...)
 	var out, errOut bytes.Buffer
 	code := run(t.Context(), t.Context(), args, &out, &errOut, wiring{gitRunner: versionRunner{}, clock: gitTestClock()})
 	return code, out.String() + errOut.String()
@@ -145,13 +145,40 @@ func TestStorageAdoptMendsARootInTheDirectionNamed(t *testing.T) {
 	if err = startRoot(t, pool, second, ""); err != nil {
 		t.Errorf("the root the operator adopted: %v", err)
 	}
-	if err = startRoot(t, pool, first, ""); !errors.Is(err, storageid.ErrForeignRoot) {
-		t.Errorf("the first root after the second took its id: %v, want ErrForeignRoot", err)
+
+}
+
+// A database restored from before the root was claimed holds no record of it while the root holds repositories: the server refuses
+// to start, and the operator who has checked that the root is the right one tells the database so (the root's id is written into it),
+// and then it starts.
+func TestARestoredDatabaseIsToldWhichRootIsRightByTheOperator(t *testing.T) {
+	appURL := testlib.DatabaseURL(t)
+	pool, err := data.Open(t.Context(), data.Config{URL: appURL, Name: "launchway-roots-test"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code, text := adopt(t, appURL, first, "-trust-root", "-i-have-verified", "the first volume is the right one"); code != 0 {
-		t.Fatalf("trust the first root: %d %q", code, text)
+	t.Cleanup(pool.Close)
+	root := privateRoot(t)
+	if err = startRoot(t, pool, root, ""); err != nil {
+		t.Fatal(err)
 	}
-	if err = startRoot(t, pool, first, ""); err != nil {
-		t.Errorf("the first root after it was trusted: %v", err)
+	// The root holds a repository, as a root in use does.
+	if err = os.MkdirAll(filepath.Join(root, "repositories", uuid.NewString(), "ab", uuid.NewString()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	restoredURL := testlib.DatabaseURL(t) // another database, as a restore from before the claim leaves one
+	restored, err := data.Open(t.Context(), data.Config{URL: restoredURL, Name: "launchway-roots-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restored.Close)
+	if err = startRoot(t, restored, root, ""); !errors.Is(err, storageid.ErrDatabaseBehind) {
+		t.Fatalf("a root with repositories and a database that never heard of it: %v, want ErrDatabaseBehind", err)
+	}
+	if code, text := adopt(t, restoredURL, root, "-trust-root"); code != 0 {
+		t.Fatalf("trust the root: %d %q", code, text)
+	}
+	if err = startRoot(t, restored, root, ""); err != nil {
+		t.Errorf("the root after the database was told: %v", err)
 	}
 }

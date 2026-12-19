@@ -246,3 +246,26 @@ func TestAFailedMarkerWriteLeavesNoRecord(t *testing.T) {
 		t.Error("a record was made for a root with no marker")
 	}
 }
+
+// A marker with the recorded id but another kind or holder is not the recorded root's: the id alone does not make it so.
+func TestAMarkerWithTheRecordedIdButAnotherHolderIsRefused(t *testing.T) {
+	s, root := newStore(t), &fakeRoot{}
+	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+		t.Fatal(err)
+	}
+	m, err := storageid.Decode(root.marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*storageid.Marker){"holder": func(m *storageid.Marker) { m.Holder = "other" }, "kind": func(m *storageid.Marker) { m.Kind = "blob" }} {
+		edited := m
+		edit(&edited)
+		b, err := edited.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Verify(t.Context(), &fakeRoot{marker: b, has: true}, "git", "platform", now); !errors.Is(err, storageid.ErrForeignRoot) {
+			t.Errorf("a marker with another %s: %v, want ErrForeignRoot", name, err)
+		}
+	}
+}
