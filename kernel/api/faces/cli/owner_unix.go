@@ -5,6 +5,7 @@ package cli
 import (
 	"io/fs"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -16,4 +17,9 @@ func ownedByUser(info fs.FileInfo, orRoot bool) bool {
 	}
 	owner := int64(st.Uid)
 	return owner == int64(os.Geteuid()) || (orRoot && owner == 0)
+}
+
+// openNoFollow opens a file for reading and refuses a symbolic link at its last step.
+func openNoFollow(path string) (*os.File, error) {
+	return os.OpenFile(filepath.Clean(path), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 }

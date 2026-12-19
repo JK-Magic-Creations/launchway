@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -80,8 +81,60 @@ func checkParent(dir string) error {
 	return nil
 }
 
+// maxStore is the most the program reads of the credentials file; a file larger than this is refused, not read.
+const maxStore = 1 << 20
+
+// errTooLarge means a file held more than the program reads of it.
+var errTooLarge = errors.New("cli: the file is larger than the program reads")
+
+// readChecked opens the file once and judges the open descriptor, not the path: what is checked is what is read, so a swap of the path
+// between the check and the read changes nothing. The open refuses a symbolic link (the caller resolved a link it accepts before this
+// call). A plain file must be a regular file of the user and private; a linked one (linked) a regular file of the user or of root that
+// the group and others cannot write. between is a test seam, called after the path was looked at and before it is opened.
+func readChecked(path string, linked bool, limit int64, between func()) ([]byte, error) {
+	if between != nil {
+		between()
+	}
+	f, err := openNoFollow(filepath.Clean(path))
+	if err != nil {
+		return nil, fmt.Errorf("cli: %w", err)
+	}
+	data, err := readOpen(f, filepath.Base(path), linked, limit)
+	if cerr := f.Close(); err == nil && cerr != nil {
+		err = fmt.Errorf("cli: %w", cerr)
+	}
+	return data, err
+}
+
+func readOpen(f *os.File, name string, linked bool, limit int64) ([]byte, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("cli: %w", err)
+	}
+	switch {
+	case !info.Mode().IsRegular():
+		return nil, fmt.Errorf("%w: %s is not a plain file", ErrNotPrivate, name)
+	case linked && (!ownedByUser(info, true) || info.Mode().Perm()&0o022 != 0):
+		return nil, fmt.Errorf("%w: the file the link leads to is not a plain file of the user or of root that others cannot write", ErrNotPrivate)
+	case !linked && !ownedByUser(info, false):
+		return nil, fmt.Errorf("%w: %s does not belong to the user running the command", ErrNotPrivate, name)
+	case !linked && !private(info.Mode()):
+		return nil, fmt.Errorf("%w: %s has mode %o, and must be 0600: run chmod", ErrNotPrivate, name, info.Mode().Perm())
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("cli: %w", err)
+	}
+	if int64(len(data)) > limit {
+		return nil, errTooLarge
+	}
+	return data, nil
+}
+
 // load reads the credentials; a missing file is an empty store.
-func load(configDir string) (store, error) {
+func load(configDir string) (store, error) { return loadWith(configDir, nil) }
+
+func loadWith(configDir string, between func()) (store, error) {
 	path, err := storePath(configDir)
 	if err != nil {
 		return store{}, err
@@ -102,9 +155,9 @@ func load(configDir string) (store, error) {
 	if err = checkPrivate(path, false); err != nil {
 		return store{}, err
 	}
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := readChecked(path, false, maxStore, between)
 	if err != nil {
-		return store{}, fmt.Errorf("cli: %w", err)
+		return store{}, err
 	}
 	var s store
 	if err = json.Unmarshal(data, &s); err != nil {
@@ -166,35 +219,28 @@ func save(configDir string, s store) error {
 // folder the kubelet swaps), and the file it leads to must be a plain file that belongs to the user or to root and that the group and
 // others cannot write; it may be readable by them, because a Secret volume is mounted with mode 0644 unless defaultMode says otherwise
 // (set defaultMode: 0400 so that only the pod's user reads it). A file anyone but its owner can write is always refused.
-func readTokenFile(path string) (string, error) {
+func readTokenFile(path string) (string, error) { return readTokenFileWith(path, nil) }
+
+func readTokenFileWith(path string, between func()) (string, error) {
 	path = filepath.Clean(path)
 	info, err := os.Lstat(path)
 	if err != nil {
 		return "", fmt.Errorf("cli: %w", err)
 	}
-	if info.Mode()&fs.ModeSymlink == 0 {
+	linked := info.Mode()&fs.ModeSymlink != 0
+	if !linked {
 		if err = checkPrivate(path, false); err != nil {
 			return "", err
 		}
-	} else {
-		resolved, rerr := filepath.EvalSymlinks(path)
-		if rerr != nil {
-			return "", fmt.Errorf("cli: the link of the token file leads nowhere: %w", rerr)
-		}
-		path = resolved
-		if info, err = os.Stat(path); err != nil {
-			return "", fmt.Errorf("cli: %w", err)
-		}
-		if !info.Mode().IsRegular() || !ownedByUser(info, true) || info.Mode().Perm()&0o022 != 0 {
-			return "", fmt.Errorf("%w: the file the link leads to is not a plain file of the user or of root that others cannot write", ErrNotPrivate)
-		}
+	} else if path, err = filepath.EvalSymlinks(path); err != nil {
+		return "", fmt.Errorf("cli: the link of the token file leads nowhere: %w", err)
 	}
-	if info.Size() > maxToken+2 {
+	data, err := readChecked(path, linked, maxToken+2, between)
+	if errors.Is(err, errTooLarge) {
 		return "", ErrBadToken
 	}
-	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("cli: %w", err)
+		return "", err
 	}
 	return cleanToken(string(data))
 }

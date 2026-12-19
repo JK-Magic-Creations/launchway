@@ -278,10 +278,10 @@ func Ineligible(op contract.Operation) string {
 }
 
 // plainPath says whether a path template is one the program may put after the server's address: it starts with /v1/ and holds none of
-// the characters that change what an address means (@ for a user, a backslash, ? and # for a query and a fragment), no empty segment and
+// the characters that change what an address means (@ for a user, a backslash, ? and # for a query and a fragment, % for an escape), no empty segment and
 // no ".." segment.
 func plainPath(path string) bool {
-	return strings.HasPrefix(path, "/v1/") && !strings.ContainsAny(path, "@\\?#") && !strings.Contains(path, "//") && !strings.Contains(path, "..")
+	return strings.HasPrefix(path, "/v1/") && !strings.ContainsAny(path, "@\\?#%") && !strings.Contains(path, "//") && !strings.Contains(path, "..")
 }
 
 func successIsEvents(op contract.Operation) bool {

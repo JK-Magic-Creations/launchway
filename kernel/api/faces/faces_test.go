@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
 )
 
@@ -387,5 +388,23 @@ func TestYAMLWritesAnAnswer(t *testing.T) {
 	}
 	if _, err = faces.YAML([]byte("{")); err == nil {
 		t.Error("an answer that is not JSON was written")
+	}
+}
+
+// A path with a percent sign is not eligible: an escape such as %2e%2e or %2f can be read as a dot segment or a slash by a proxy or the
+// server and so change what the path means.
+func TestAPathWithAnEscapeHasNoCommand(t *testing.T) {
+	cat := catalog(t)
+	var op contract.Operation
+	for _, c := range cat.Commands {
+		op = c.Operation
+		break
+	}
+	if reason := faces.Ineligible(op); reason != "" {
+		t.Fatalf("the sample operation is not eligible: %s", reason)
+	}
+	op.Path = strings.Replace(op.Path, "/v1/", "/v1/%2e%2e/", 1)
+	if faces.Ineligible(op) == "" {
+		t.Errorf("%s has a command", op.Path)
 	}
 }
