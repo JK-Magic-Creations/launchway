@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -275,8 +274,5 @@ func (r *runner) print(cmd faces.Command, res answer, format, columns string) in
 	if !strings.HasSuffix(out, "\n") {
 		out += "\n"
 	}
-	if _, err := fmt.Fprint(r.env.Stdout, scrubbed(out)); err != nil {
-		return exitFailure
-	}
-	return exitOK
+	return r.say(out)
 }

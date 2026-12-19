@@ -222,16 +222,17 @@ func TestARequestRefusesWhatDoesNotFit(t *testing.T) {
 		cmd faces.Command
 		in  faces.Input
 	}{
-		"a missing argument":        {update, faces.Input{Organization: "acme", Flags: map[string]string{"if-match": "*"}}},
-		"a slash in an argument":    {update, faces.Input{Organization: "acme", Args: []string{"a/b"}, Flags: map[string]string{"if-match": "*"}}},
-		"a required header":         {update, faces.Input{Organization: "acme", Args: []string{"x"}, Flags: map[string]string{"archived": "true"}}},
-		"no Organization":           {list, faces.Input{}},
-		"a whole number that isn't": {list, faces.Input{Organization: "acme", Flags: map[string]string{"limit": "five"}}},
-		"a value outside the enum":  {create, faces.Input{Organization: "acme", Flags: map[string]string{"name": "x", "visibility": "secret"}}},
-		"a required body flag":      {create, faces.Input{Organization: "acme", Flags: map[string]string{"visibility": "private"}}},
-		"no body at all":            {create, faces.Input{Organization: "acme"}},
-		"a body that is not JSON":   {create, faces.Input{Organization: "acme", Body: []byte("{")}},
-		"a body on a read":          {list, faces.Input{Organization: "acme", Body: []byte("{}")}},
+		"a missing argument":         {update, faces.Input{Organization: "acme", Flags: map[string]string{"if-match": "*"}}},
+		"a slash in an argument":     {update, faces.Input{Organization: "acme", Args: []string{"a/b"}, Flags: map[string]string{"if-match": "*", "archived": "true"}}},
+		"a backslash in an argument": {update, faces.Input{Organization: "acme", Args: []string{"a\\b"}, Flags: map[string]string{"if-match": "*", "archived": "true"}}},
+		"a required header":          {update, faces.Input{Organization: "acme", Args: []string{"x"}, Flags: map[string]string{"archived": "true"}}},
+		"no Organization":            {list, faces.Input{}},
+		"a whole number that isn't":  {list, faces.Input{Organization: "acme", Flags: map[string]string{"limit": "five"}}},
+		"a value outside the enum":   {create, faces.Input{Organization: "acme", Flags: map[string]string{"name": "x", "visibility": "secret"}}},
+		"a required body flag":       {create, faces.Input{Organization: "acme", Flags: map[string]string{"visibility": "private"}}},
+		"no body at all":             {create, faces.Input{Organization: "acme"}},
+		"a body that is not JSON":    {create, faces.Input{Organization: "acme", Body: []byte("{")}},
+		"a body on a read":           {list, faces.Input{Organization: "acme", Body: []byte("{}")}},
 	} {
 		_, err := c.cmd.Request(c.in)
 		var u *faces.UsageError
@@ -304,6 +305,27 @@ func TestEveryCommandHasHelpFromTheContract(t *testing.T) {
 				t.Errorf("help of %s lacks --%s", c.Name(), f.Name)
 			}
 		}
+	}
+}
+
+// A flag that would take the name of a global flag, or of another flag, is renamed by where it goes.
+func TestAFlagThatWouldTakeAGlobalNameIsRenamed(t *testing.T) {
+	text := strings.Replace(string(contractText(t)), "          name: prefix\n          in: query", "          name: output\n          in: query", 1)
+	if !strings.Contains(text, "name: output\n") {
+		t.Fatal("the contract has no parameter prefix to rename")
+	}
+	cat, err := faces.Build([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	area, verb := areaOf(cat, "gitListRepositories")
+	c, _ := cat.Lookup(area, verb)
+	var names []string
+	for _, f := range c.Flags {
+		names = append(names, f.Name)
+	}
+	if slices.Contains(names, "output") || !slices.Contains(names, "query-output") {
+		t.Errorf("the flags are %v", names)
 	}
 }
 
