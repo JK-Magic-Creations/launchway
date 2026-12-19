@@ -89,7 +89,7 @@ type StorageRecord struct {
 // StorageRoots reads and writes the records of the roots, through any handle of the database.
 type StorageRoots struct{ q *dbq.Queries }
 
-// New makes a store over a transaction or a pool's connection.
+// NewStorageRoots makes a store over a transaction or a pool's connection.
 func NewStorageRoots(db DBTX) *StorageRoots { return &StorageRoots{q: dbq.New(db)} }
 
 // Find returns the record of a holder, and false when it has none.
