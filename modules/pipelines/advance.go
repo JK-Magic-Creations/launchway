@@ -2,9 +2,9 @@ package pipelines
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -72,8 +72,9 @@ func holds(ctx context.Context, step definition.Step, facts map[string]string) (
 	return b, nil
 }
 
-// advanceFlight is advance for a Flight that was planned some time ago: its definition and pool are read again.
-func (f *Flights) advanceFlight(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
+// advanceFlight is advance for a Flight that was planned some time ago: its definition and pool are read again. from is the step
+// that just ended ("" when none did).
+func (f *Flights) advanceFlight(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, from string) error {
 	if fl.DefinitionID == nil {
 		return nil
 	}
@@ -90,66 +91,100 @@ func (f *Flights) advanceFlight(ctx context.Context, u *work.Unit, fl pipelinesd
 	if err != nil {
 		return fmt.Errorf("the pipeline of a Flight: %w", err)
 	}
-	return f.advance(ctx, u, fl, pr.PoolID, def)
+	return f.advance(ctx, u, fl, pr.PoolID, def, from)
 }
 
-// advance decides every pending step of a Flight, again and again until none changes (a skipped step may settle the ones that need it),
-// then ends the Flight if every step has ended. The attempts are read once and the passes run over them in memory, so the cost is the
-// steps' own writes. A Flight that has ended is left alone. The Flight's row is locked by the caller.
-func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pool *uuid.UUID, def *definition.Definition) error {
+// advance decides the pending steps a change can have settled, then ends the Flight if every step has ended. from is the step that
+// just ended: only the steps that need it are looked at, and a step that is skipped or failed in turn passes the look on to the steps
+// that need it, so each step is decided once for each of its needs and the cost is the graph's own size. With from empty (the Flight
+// was just planned) the steps that need nothing are looked at. The attempts are read once. A Flight that has ended is left alone. The
+// Flight's row is locked by the caller.
+func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pool *uuid.UUID, def *definition.Definition, from string) error {
 	if flight.Status(fl.Status).Final() {
 		return nil
 	}
-	byName := make(map[string]definition.Step, len(def.Steps))
-	for _, s := range def.Steps {
-		byName[s.Name] = s
-	}
-	facts := flightFacts(fl.Ref, deref(fl.RefKind), deref(fl.Revision))
 	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
 	if err != nil {
 		return err
 	}
-	status := make(map[string]flight.StepStatus, len(rows))
-	for _, r := range rows {
-		status[r.Step] = flight.StepStatus(r.Status)
-	}
-	for range len(rows) + 1 { // each pass settles at least one more step, or it is the last
-		changed := false
-		for _, r := range rows {
-			if status[r.Step] != flight.StepPending {
-				continue
-			}
-			to, err := f.decide(ctx, u, fl, r, byName[r.Step], status, facts, pool)
-			if err != nil {
-				return err
-			}
-			if to != "" {
-				status[r.Step], changed = to, true
-			}
+	g := newGraph(def, rows)
+	todo := g.start(from)
+	facts := flightFacts(fl.Ref, deref(fl.RefKind), deref(fl.Revision))
+	for len(todo) > 0 {
+		name := todo[0]
+		todo = todo[1:]
+		if g.status[name] != flight.StepPending {
+			continue
 		}
-		if !changed {
-			break
+		to, err := f.decide(ctx, u, fl, g.row[name], g.step[name], g.statusesOf(name), facts, pool)
+		if err != nil {
+			return err
+		}
+		if to == "" {
+			continue
+		}
+		g.status[name] = to
+		if to != flight.StepQueued {
+			todo = append(todo, g.dependents[name]...)
 		}
 	}
-	return finishWhenDone(ctx, u, fl, rows, status)
+	return finishWhenDone(ctx, u, fl, rows, g.status)
 }
 
-// decide settles one pending step if its needs and its condition allow, and says the status it moved to ("" when it did not move).
-func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, step definition.Step, status map[string]flight.StepStatus, facts map[string]string, pool *uuid.UUID) (flight.StepStatus, error) {
-	var needs []string
-	if err := json.Unmarshal(r.Needs, &needs); err != nil {
-		return "", fmt.Errorf("the needs of a step attempt: %w", err)
+// graph is the steps of a Flight as advance reads them: the definition's steps with the latest attempt of each, and for each step the
+// steps that need it.
+type graph struct {
+	step       map[string]definition.Step
+	row        map[string]pipelinesdb.PipelinesStepAttempt
+	status     map[string]flight.StepStatus
+	dependents map[string][]string
+	roots      []string
+}
+
+func newGraph(def *definition.Definition, rows []pipelinesdb.PipelinesStepAttempt) *graph {
+	g := &graph{step: make(map[string]definition.Step, len(def.Steps)), row: make(map[string]pipelinesdb.PipelinesStepAttempt, len(rows)),
+		status: make(map[string]flight.StepStatus, len(rows)), dependents: map[string][]string{}}
+	for _, s := range def.Steps {
+		g.step[s.Name] = s
+		if len(s.Needs) == 0 {
+			g.roots = append(g.roots, s.Name)
+		}
+		for _, n := range s.Needs {
+			g.dependents[n] = append(g.dependents[n], s.Name)
+		}
 	}
-	ns := make([]flight.StepStatus, len(needs))
+	for _, r := range rows {
+		g.row[r.Step], g.status[r.Step] = r, flight.StepStatus(r.Status)
+	}
+	return g
+}
+
+// start is where the look begins: the steps that need nothing, or the steps that need the one that ended.
+func (g *graph) start(from string) []string {
+	if from == "" {
+		return slices.Clone(g.roots)
+	}
+	return slices.Clone(g.dependents[from])
+}
+
+func (g *graph) statusesOf(name string) []flight.StepStatus {
+	needs := g.step[name].Needs
+	out := make([]flight.StepStatus, len(needs))
 	for i, n := range needs {
-		ns[i] = status[n]
+		out[i] = g.status[n]
 	}
+	return out
+}
+
+// decide settles one pending step if its needs (their statuses are ns) and its condition allow, and says the status it moved to
+// ("" when it did not move). Skipping, failing and queueing each leave an entry.
+func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, step definition.Step, ns []flight.StepStatus, facts map[string]string, pool *uuid.UUID) (flight.StepStatus, error) {
 	db := pipelinesdb.New(u.Tx())
 	switch flight.GateOf(ns) {
 	case flight.GateWait:
 		return "", nil
 	case flight.GateBlocked:
-		return flight.StepSkipped, skip(ctx, db, u, r, skipUpstream)
+		return flight.StepSkipped, skip(ctx, db, u, fl, r, skipUpstream)
 	}
 	ok, err := holds(ctx, step, facts)
 	switch {
@@ -158,11 +193,9 @@ func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipel
 		if _, err = db.FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: r.ID, Cause: &cause}); err != nil {
 			return "", err
 		}
-		return flight.StepFailed, u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(fl.ID), Facts: map[string]any{
-			"flight": fl.ID, "step": r.Step, "attempt": int64(r.Attempt), "status": string(flight.StepFailed), "cause": cause, "image_digest": "",
-		}})
+		return flight.StepFailed, recordStep(ctx, u, fl, r, flight.StepFailed, cause)
 	case !ok:
-		return flight.StepSkipped, skip(ctx, db, u, r, skipCondition)
+		return flight.StepSkipped, skip(ctx, db, u, fl, r, skipCondition)
 	}
 	if pool == nil || f.units == nil {
 		return "", ErrNoPool
@@ -171,13 +204,27 @@ func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipel
 	if err != nil {
 		return "", err
 	}
-	_, err = db.QueueStepAttempt(ctx, pipelinesdb.QueueStepAttemptParams{OrgID: u.Organization(), ID: r.ID, ItemID: &item})
-	return flight.StepQueued, err
+	if _, err = db.QueueStepAttempt(ctx, pipelinesdb.QueueStepAttemptParams{OrgID: u.Organization(), ID: r.ID, ItemID: &item}); err != nil {
+		return "", err
+	}
+	return flight.StepQueued, u.Record(ctx, entry.Entry{Kind: KindStepQueued, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"flight": fl.ID, "step": r.Step, "attempt": int64(r.Attempt),
+	}})
 }
 
-func skip(ctx context.Context, db *pipelinesdb.Queries, u *work.Unit, r pipelinesdb.PipelinesStepAttempt, kind string) error {
-	_, err := db.SkipStepAttempt(ctx, pipelinesdb.SkipStepAttemptParams{OrgID: u.Organization(), ID: r.ID, SkipKind: &kind})
-	return err
+// recordStep is the entry of a step attempt that ended without a Station's report: failed on its condition, or skipped for the reason
+// given (the cause field says why).
+func recordStep(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, status flight.StepStatus, cause string) error {
+	return u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"flight": fl.ID, "step": r.Step, "attempt": int64(r.Attempt), "status": string(status), "cause": cause, "image_digest": "",
+	}})
+}
+
+func skip(ctx context.Context, db *pipelinesdb.Queries, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, kind string) error {
+	if _, err := db.SkipStepAttempt(ctx, pipelinesdb.SkipStepAttemptParams{OrgID: u.Organization(), ID: r.ID, SkipKind: &kind}); err != nil {
+		return err
+	}
+	return recordStep(ctx, u, fl, r, flight.StepSkipped, kind)
 }
 
 // finishWhenDone ends the Flight when every step has ended: failed if one failed, else canceled if one was, else succeeded.

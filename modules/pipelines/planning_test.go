@@ -552,7 +552,7 @@ func TestAConditionThatCannotBeDecidedFailsTheStepAndIsRecorded(t *testing.T) {
 	if steps["a"].Status != flight.StepFailed || steps["a"].Cause != pipelines.CauseConditionError || steps["b"].SkipKind != "upstream" {
 		t.Fatalf("the steps: %+v", steps)
 	}
-	if got := w.entriesOf(pipelines.KindStepFinished); len(got) != 1 || !strings.Contains(string(got[0].Facts), "condition_error") {
+	if got := w.entriesOf(pipelines.KindStepFinished); len(got) != 2 || !strings.Contains(string(got[0].Facts), "condition_error") || !strings.Contains(string(got[1].Facts), "upstream") {
 		t.Errorf("the entries of the end of a step: %+v", got)
 	}
 	if got := w.flightOf(t, f.ID); got.Status != flight.Failed {

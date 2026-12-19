@@ -245,7 +245,7 @@ const finishStepAttempt = `-- name: FinishStepAttempt :one
 UPDATE pipelines.step_attempts
 SET status = $1, exit_code = $2::int, image_reference = $3, cause = $4,
     finished_at = now()
-WHERE org_id = $5 AND id = $6 AND status IN ('queued', 'claimed', 'running')
+WHERE org_id = $5 AND id = $6 AND (status = 'running' OR ($1::text <> 'succeeded' AND status IN ('queued', 'claimed')))
 RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at
 `
 
@@ -259,7 +259,7 @@ type FinishStepAttemptParams struct {
 }
 
 // An attempt that has not ended, ended in the status given with the exit code, the image digest and the cause a Station reported. No
-// row when it had ended (a cancel reached it first).
+// row when it had ended (a cancel reached it first), or when success is reported for an attempt that never started.
 func (q *Queries) FinishStepAttempt(ctx context.Context, arg FinishStepAttemptParams) (PipelinesStepAttempt, error) {
 	row := q.db.QueryRow(ctx, finishStepAttempt,
 		arg.Status,

@@ -20,6 +20,9 @@ import (
 // Step work: a Station that holds a step item reads exactly what to run, and reports how it ended. The server records the attempt and
 // goes on with the graph in the same unit of work, under the row lock of the Flight, so two results at once advance the Flight once.
 
+// KindStepQueued is the entry of a step attempt queued for a Station.
+const KindStepQueued entry.Kind = "pipelines.step_queued"
+
 // KindStepStarted is the entry of a step attempt a Station took to run, once.
 const KindStepStarted entry.Kind = "pipelines.step_started"
 
@@ -95,6 +98,15 @@ type stepOf struct {
 	pipe    pipelinesdb.PipelinesPipeline
 }
 
+// heldBy says whether the attempt is the one this item stands for and no other Station took it to run: an item that was released
+// and claimed again by another Station does not run twice, whatever the queue says.
+func (s stepOf) heldBy(item, station uuid.UUID) bool {
+	if s.attempt.ItemID == nil || *s.attempt.ItemID != item {
+		return false
+	}
+	return s.attempt.StationID == nil || *s.attempt.StationID == station
+}
+
 func loadStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, error) {
 	db := pipelinesdb.New(u.Tx())
 	var s stepOf
@@ -136,7 +148,7 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return StepWork{}, err
 	}
-	if flight.StepStatus(s.attempt.Status).Final() || flight.Status(s.flight.Status).Final() {
+	if flight.StepStatus(s.attempt.Status).Final() || flight.Status(s.flight.Status).Final() || !s.heldBy(item, u.Actor().Ref) {
 		return StepWork{}, ErrNotHeld
 	}
 	db := pipelinesdb.New(u.Tx())
@@ -198,7 +210,28 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err != nil {
 		return false, err
 	}
-	params := pipelinesdb.FinishStepAttemptParams{OrgID: u.Organization(), ID: s.attempt.ID, Status: string(flight.StepSucceeded)}
+	if !s.heldBy(item, u.Actor().Ref) {
+		return false, ErrNotHeld
+	}
+	params := finishParams(u.Organization(), s.attempt.ID, in)
+	if _, err = pipelinesdb.New(u.Tx()).FinishStepAttempt(ctx, params); err != nil {
+		if tenancy.IsNoRows(err) && flight.StepStatus(s.attempt.Status).Final() {
+			return false, nil // it had ended: a cancel reached it first
+		}
+		if tenancy.IsNoRows(err) {
+			return false, refuse(ErrNotHeld, "a step that was never read cannot have succeeded")
+		}
+		return false, err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: stepFinishedFacts(s, in, params.Status)}); err != nil {
+		return false, err
+	}
+	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
+}
+
+// finishParams is how a Station's report ends the attempt: the status the outcome gives, the cause when it failed, the digest and the exit code.
+func finishParams(org, attempt uuid.UUID, in StepResult) pipelinesdb.FinishStepAttemptParams {
+	params := pipelinesdb.FinishStepAttemptParams{OrgID: org, ID: attempt, Status: string(flight.StepSucceeded)}
 	if in.Outcome == stations.OutcomeFailed {
 		params.Status = string(flight.StepFailed)
 		params.Cause = &in.Code
@@ -207,19 +240,9 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		params.ImageReference = &in.ImageDigest
 	}
 	if in.ExitCode != nil {
-		code := clampInt32(int64(*in.ExitCode))
-		params.ExitCode.Int32, params.ExitCode.Valid = code, true
+		params.ExitCode.Int32, params.ExitCode.Valid = clampInt32(int64(*in.ExitCode)), true
 	}
-	if _, err = pipelinesdb.New(u.Tx()).FinishStepAttempt(ctx, params); err != nil {
-		if tenancy.IsNoRows(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: stepFinishedFacts(s, in, params.Status)}); err != nil {
-		return false, err
-	}
-	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def)
+	return params
 }
 
 func stepFinishedFacts(s stepOf, in StepResult, status string) map[string]any {
