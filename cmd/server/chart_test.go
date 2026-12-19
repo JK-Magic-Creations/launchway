@@ -962,7 +962,8 @@ func TestChartTheGitRoleAnswersAtThePathItsRouteSends(t *testing.T) {
 		}
 		a, err := configure(o.pod.Containers[0].Args)
 		if err != nil {
-			return []string{o.label() + ": " + err.Error()}
+			t.Error(err)
+			return []string{o.label() + ": its arguments are not accepted by the server"}
 		}
 		got := a.more.git.addressPrefixes()
 		if o.component() != "git" {

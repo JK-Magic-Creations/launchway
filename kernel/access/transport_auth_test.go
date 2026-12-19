@@ -79,6 +79,7 @@ func TestTheUseOfATokenAtTheTransportIsNotedFromTheCallersAddress(t *testing.T) 
 	m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
 	cfg := api.TransportConfig{
 		Module: "example", Path: "/git/{org}/{name}", Routes: []string{"info/refs"}, ValidateName: func(string) error { return nil },
+		Reserved:      func(word string) bool { return word == "git" },
 		Organizations: tw.w.orgs, Authenticator: tw.a.svc, Authorizer: api.DenyAll(), Recorder: tw.w.rec, Units: wall.Checker(t, tw.w.cell),
 		Clock: tw.w.clk, Permissions: map[string][]string{api.TransportFetch: {"git.read"}},
 		Backend: transportBackend(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {

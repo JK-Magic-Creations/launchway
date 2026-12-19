@@ -338,4 +338,4 @@ func (c *cache) dropMember(k memberKey) {
 
 // DecidesPerOperation says that the server's own Authorizer reads the operation's id: a replica of limited standing is limited by an
 // allow-list of operations, so the list of tools is asked about each tool, not about each group of permission and safety.
-func (s *Service) DecidesPerOperation() bool { return true }
+func (*Service) DecidesPerOperation() bool { return true }

@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,7 +93,6 @@ func TestTheServersOwnAuthorizerReadsNothingThatTheListGroupsAway(t *testing.T) 
 		t.Fatalf("no files of the access part: %v", err)
 	}
 	var parsed []*ast.File
-	perOperation := false
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
@@ -102,17 +102,12 @@ func TestTheServersOwnAuthorizerReadsNothingThatTheListGroupsAway(t *testing.T) 
 			t.Fatal(err)
 		}
 		parsed = append(parsed, f)
-		for _, d := range f.Decls {
-			if fn, isFunc := d.(*ast.FuncDecl); isFunc && fn.Recv != nil && fn.Name.Name == "DecidesPerOperation" {
-				perOperation = true
-			}
-		}
 	}
-	if perOperation {
+	if slices.ContainsFunc(parsed, declaresPerOperation) {
 		return
 	}
-	for i := range parsed {
-		ast.Inspect(parsed[i], func(n ast.Node) bool {
+	for _, f := range parsed {
+		ast.Inspect(f, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok || (sel.Sel.Name != "OperationID" && sel.Sel.Name != "Method") {
 				return true
@@ -123,4 +118,12 @@ func TestTheServersOwnAuthorizerReadsNothingThatTheListGroupsAway(t *testing.T) 
 			return true
 		})
 	}
+}
+
+// declaresPerOperation says whether a file declares a method DecidesPerOperation.
+func declaresPerOperation(f *ast.File) bool {
+	return slices.ContainsFunc(f.Decls, func(d ast.Decl) bool {
+		fn, isFunc := d.(*ast.FuncDecl)
+		return isFunc && fn.Recv != nil && fn.Name.Name == "DecidesPerOperation"
+	})
 }
