@@ -238,6 +238,10 @@
   "changes": [
     {
       "date": "2026-12-19",
+      "text": "A request that carries an API token is served on the routes whose contract says they accept one; the kernel makes, checks and revokes tokens. No operation makes a token yet."
+    },
+    {
+      "date": "2026-12-19",
       "text": "Role servers, replicas and join codes exist as records with a service in the kernel; no route serves them yet."
     },
     {

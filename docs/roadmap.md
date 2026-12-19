@@ -25,6 +25,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 <!-- status:changes -->
 | Date | What changed |
 |---|---|
+| 2026-12-19 | A request that carries an API token is served on the routes whose contract says they accept one; the kernel makes, checks and revokes tokens. No operation makes a token yet. |
 | 2026-12-19 | Role servers, replicas and join codes exist as records with a service in the kernel; no route serves them yet. |
 | 2026-12-19 | The Station resolves secret references at the moment of use, with typed failure causes that carry no text from the store. |
 | 2026-12-19 | The Station's Git client binds a credential to one host and path prefix, applies an address policy and checks the Git minimum version. |
