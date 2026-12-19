@@ -77,7 +77,9 @@ for (const p of parts) {
   if (fm.status !== FRONT[p.status]) bad(`${p.page}: front matter status "${fm.status}" disagrees with status.json (${p.status}); the page must say "${FRONT[p.status]}"`)
 }
 for (const f of src.fourWeeks ?? []) checkLinks(f.state, 'roadmap.md', `status.json: fourWeeks "${f.area}"`)
-{
+// The README sits above docs/. A copy of docs/ alone (the pre-merge site check) has none, and then its blocks and links are not checked.
+const hasReadme = existsSync(join(docs, '../README.md'))
+if (hasReadme) {
   const readme = readFileSync(join(docs, '../README.md'), 'utf8')
   for (const m of readme.matchAll(/\]\(([^)\s]+)\)|src="([^"]+)"/g)) {
     const t = (m[1] ?? m[2]).split('#')[0]
@@ -147,6 +149,7 @@ const patch = (file, text, name, body) => {
 const changed = []
 const write = (file, next, prev) => { if (next !== prev) { changed.push(file); if (!check) writeFileSync(join(docs, file), next) } }
 for (const [file, bl] of Object.entries(blocks)) {
+  if (file === '../README.md' && !hasReadme) continue
   const prev = readFileSync(join(docs, file), 'utf8')
   let next = prev
   for (const [name, fn] of Object.entries(bl)) next = patch(file, next, name, fn())
