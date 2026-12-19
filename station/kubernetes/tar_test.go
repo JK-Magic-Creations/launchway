@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -39,7 +40,7 @@ func TestAWriteThroughALinkIsRefused(t *testing.T) {
 		&tar.Header{Name: "escape", Typeflag: tar.TypeSymlink, Linkname: ".."},
 		&tar.Header{Name: "escape/victim", Typeflag: tar.TypeReg, Size: 4, Mode: 0o600},
 	)
-	if err := extractTar(root, stream, roomy); err == nil {
+	if err := extractTar(t.Context(), root, stream, roomy); err == nil {
 		t.Fatal("a file written through a link was accepted")
 	}
 	if _, err := os.Lstat(filepath.Join(root, "..", "victim")); err == nil {
@@ -49,7 +50,7 @@ func TestAWriteThroughALinkIsRefused(t *testing.T) {
 
 func TestAnAbsoluteLinkIsRefusedAndAnEscapingOneCannotBeWrittenThrough(t *testing.T) {
 	stream := tarOf(t, &tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})
-	if err := extractTar(t.TempDir(), stream, roomy); err == nil {
+	if err := extractTar(t.Context(), t.TempDir(), stream, roomy); err == nil {
 		t.Error("an absolute link was accepted")
 	}
 	// A relative link that climbs out of the workspace is refused as a link, so nothing can be read or written through it.
@@ -58,7 +59,7 @@ func TestAnAbsoluteLinkIsRefusedAndAnEscapingOneCannotBeWrittenThrough(t *testin
 		&tar.Header{Name: "up", Typeflag: tar.TypeSymlink, Linkname: "../../outside"},
 		&tar.Header{Name: "up/file", Typeflag: tar.TypeReg, Size: 4, Mode: 0o600},
 	)
-	if err := extractTar(dir, stream, roomy); err == nil {
+	if err := extractTar(t.Context(), dir, stream, roomy); err == nil {
 		t.Error("a link that leaves the workspace was accepted")
 	}
 }
@@ -67,16 +68,293 @@ func TestAnAbsoluteLinkIsRefusedAndAnEscapingOneCannotBeWrittenThrough(t *testin
 // workspace from a subdirectory is refused, and one that stays inside is kept.
 func TestALinkThatLeavesTheWorkspaceIsRefusedWhateverItsPath(t *testing.T) {
 	out := tarOf(t, &tar.Header{Name: "a/b/up", Typeflag: tar.TypeSymlink, Linkname: "../../../x"})
-	if err := extractTar(t.TempDir(), out, roomy); err == nil {
+	if err := extractTar(t.Context(), t.TempDir(), out, roomy); err == nil {
 		t.Error("a link in a subdirectory that climbs out of the workspace was accepted")
 	}
-	in := tarOf(t, &tar.Header{Name: "a/b/in", Typeflag: tar.TypeSymlink, Linkname: "../c"})
+	in := tarOf(t, &tar.Header{Name: "a/b/in", Typeflag: tar.TypeSymlink, Linkname: "c/d"})
 	dir := t.TempDir()
-	if err := extractTar(dir, in, roomy); err != nil {
+	if err := extractTar(t.Context(), dir, in, roomy); err != nil {
 		t.Fatalf("a link that stays inside the workspace was refused: %v", err)
 	}
-	if target, err := os.Readlink(filepath.Join(dir, "a", "b", "in")); err != nil || target != "../c" {
+	if target, err := os.Readlink(filepath.Join(dir, "a", "b", "in")); err != nil || target != "c/d" {
 		t.Errorf("the link is %q (%v): want it kept as it was", target, err)
+	}
+}
+
+// TestALinkThatClimbsIsRefusedHoweverItIsWritten checks that a link target with a ".." element is refused wherever the element stands, and
+// that a name that only contains two dots is not one.
+func TestALinkThatClimbsIsRefusedHoweverItIsWritten(t *testing.T) {
+	for _, target := range []string{"..", "../c", "a/../c", "a/..", "./..", "a/b/../../.."} {
+		stream := tarOf(t, &tar.Header{Name: "a/b/in", Typeflag: tar.TypeSymlink, Linkname: target})
+		if err := extractTar(t.Context(), t.TempDir(), stream, roomy); err == nil {
+			t.Errorf("the target %q was accepted", target)
+		}
+	}
+	for _, target := range []string{"..x", "x..", "a..b", ".hidden"} {
+		stream := tarOf(t, &tar.Header{Name: "in", Typeflag: tar.TypeSymlink, Linkname: target})
+		if err := extractTar(t.Context(), t.TempDir(), stream, roomy); err != nil {
+			t.Errorf("the target %q was refused: %v", target, err)
+		}
+	}
+}
+
+func link(name, target string) *tar.Header {
+	return &tar.Header{Name: name, Typeflag: tar.TypeSymlink, Linkname: target}
+}
+
+// TestALinkChainThatLeavesTheWorkspaceIsRefused is the chain that text alone passes: x points at the workspace itself, and y at the
+// parent of x, which is the parent of the workspace. A longer chain, and one through a subdirectory, are refused too, and nothing is
+// published.
+func TestALinkChainThatLeavesTheWorkspaceIsRefused(t *testing.T) {
+	chains := map[string][]*tar.Header{
+		"the pair":        {link("x", "."), link("y", "x/..")},
+		"a long chain":    {link("a", "."), link("b", "a/.."), link("c", "b/.."), link("d", "c/.."), link("e", "d/..")},
+		"in a directory":  {{Name: "d/", Typeflag: tar.TypeDir, Mode: 0o700}, link("d/x", ".."), link("y", "d/x")},
+		"the other order": {link("y", "x/.."), link("x", ".")},
+	}
+	for name, entries := range chains {
+		t.Run(name, func(t *testing.T) {
+			ws := filepath.Join(t.TempDir(), "ws")
+			if err := os.Mkdir(ws, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(ws, "keep"), []byte("kept"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := copyBackOf(ws, tarOf(t, entries...), roomy); err == nil {
+				t.Fatal("a chain of links that leaves the workspace was accepted")
+			}
+			if got, err := readUnder(ws, "keep"); err != nil || string(got) != "kept" {
+				t.Errorf("the workspace changed after a refused copy back: %q (%v)", got, err)
+			}
+		})
+	}
+}
+
+// TestCheckLinksRefusesAnyLinkThatLeavesTheTree checks the walk of the finished tree on its own, with links the extraction would not have
+// let through: a chain whose last link climbs, an absolute link, and a loop. A link to nothing inside the tree is kept.
+func TestCheckLinksRefusesAnyLinkThatLeavesTheTree(t *testing.T) {
+	bad := map[string][][2]string{
+		"the pair":  {{"x", "."}, {"y", "x/.."}},
+		"absolute":  {{"abs", "/etc/passwd"}},
+		"a loop":    {{"p", "q"}, {"q", "p"}},
+		"up":        {{"up", ".."}},
+		"through a": {{"d", "."}, {"e", "d/d/d/.."}},
+	}
+	for name, links := range bad {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, l := range links {
+				if err := os.Symlink(l[1], filepath.Join(dir, l[0])); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := checkLinks(dir); err == nil {
+				t.Error("a tree with a link that leaves it was accepted")
+			}
+		})
+	}
+	dir := t.TempDir()
+	for _, l := range [][2]string{{"dangling", "nothing/here"}, {"self", "."}, {"file", "target"}} {
+		if err := os.Symlink(l[1], filepath.Join(dir, l[0])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "target"), []byte("t"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkLinks(dir); err != nil {
+		t.Errorf("links that stay inside the tree were refused: %v", err)
+	}
+}
+
+// TestAnEntryNamedLikeALinkOrADirectoryIsNotReplaced checks that a directory entry later replaced by a link, and a link later replaced by a
+// directory or a file, are refused: nothing that is in the tree is changed by a later entry of another kind.
+func TestAnEntryNamedLikeALinkOrADirectoryIsNotReplaced(t *testing.T) {
+	dirEntry := func(n string) *tar.Header { return &tar.Header{Name: n, Typeflag: tar.TypeDir, Mode: 0o700} }
+	file := func(n string) *tar.Header { return &tar.Header{Name: n, Typeflag: tar.TypeReg, Size: 4, Mode: 0o600} }
+	cases := map[string][]*tar.Header{
+		"a directory then a link":       {dirEntry("d/"), link("d", "elsewhere")},
+		"a link then a directory":       {link("l", "sub"), dirEntry("l/")},
+		"a link then a file":            {link("l", "sub"), file("l")},
+		"a link then a file under it":   {dirEntry("sub/"), link("l", "sub"), file("l/f")},
+		"a directory then a hard link":  {dirEntry("d/"), {Name: "h", Typeflag: tar.TypeLink, Linkname: "d"}},
+		"a hard link to a path outside": {{Name: "h", Typeflag: tar.TypeLink, Linkname: "../../etc/passwd"}},
+	}
+	for name, entries := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := extractTar(t.Context(), t.TempDir(), tarOf(t, entries...), roomy); err == nil {
+				t.Error("the later entry was accepted")
+			}
+		})
+	}
+}
+
+// dirName is a name of the given number of elements of the given width, each followed by a slash.
+func dirName(elements, width int) string {
+	return strings.Repeat(strings.Repeat("d", width-1)+"/", elements)
+}
+
+// TestANameOrATargetOverTheLimitsIsRefused checks the bounds of one entry: 4096 bytes of name, 256 levels of depth, 4096 bytes of link
+// target. One at a limit is taken, one over it is refused.
+func TestANameOrATargetOverTheLimitsIsRefused(t *testing.T) {
+	dirHeader := func(name string) *tar.Header { return &tar.Header{Name: name, Typeflag: tar.TypeDir, Mode: 0o700} }
+	cases := map[string]struct {
+		h    *tar.Header
+		fail bool
+	}{
+		"name at the byte limit":   {dirHeader(dirName(256, 16)), false},
+		"name over the byte limit": {dirHeader(dirName(256, 17)), true},
+		"depth at the limit":       {dirHeader(dirName(256, 2)), false},
+		"depth over the limit":     {dirHeader(dirName(257, 2)), true},
+		"a very deep name":         {dirHeader(dirName(50000, 2)), true},
+		"a very long name":         {dirHeader(strings.Repeat("d", 100000)), true},
+		"link at the limit":        {link("l", strings.Repeat("a", 4096)), false},
+		"link over the limit":      {link("l", strings.Repeat("a", 4097)), true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := checkName(c.h)
+			if (err != nil) != c.fail {
+				t.Fatalf("checkName: err %v, want a refusal=%v", err, c.fail)
+			}
+			if !c.fail {
+				return
+			}
+			// Through the extraction the entry is refused, and quickly: before any directory is made for it.
+			dir := t.TempDir()
+			if xerr := extractTar(t.Context(), dir, tarOf(t, c.h), roomy); xerr == nil {
+				t.Fatal("extractTar accepted it")
+			}
+			if list, _ := os.ReadDir(dir); len(list) != 0 {
+				t.Errorf("a refused name left %d entries in the workspace", len(list))
+			}
+		})
+	}
+}
+
+// TestAWholeTreeAtTheNameLimitsIsExtracted checks that a name at both the byte and the depth limit is extracted, not only passed by
+// checkName.
+func TestAWholeTreeAtTheNameLimitsIsExtracted(t *testing.T) {
+	dir := t.TempDir()
+	name := dirName(256, 16)
+	if err := extractTar(t.Context(), dir, tarOf(t, &tar.Header{Name: name, Typeflag: tar.TypeDir, Mode: 0o700}), roomy); err != nil {
+		t.Fatalf("a name at the limits was refused: %v", err)
+	}
+}
+
+// TestAnExtractionThatIsCanceledStopsAtOnce checks that the context is read: a canceled one ends the extraction before it makes anything.
+func TestAnExtractionThatIsCanceledStopsAtOnce(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	dir := t.TempDir()
+	stream := tarOf(t, &tar.Header{Name: "a/b/c/", Typeflag: tar.TypeDir, Mode: 0o700})
+	if err := extractTar(ctx, dir, stream, roomy); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v: want the context's end", err)
+	}
+	if list, _ := os.ReadDir(dir); len(list) != 0 {
+		t.Errorf("a canceled extraction made %d entries", len(list))
+	}
+	// A context that ends between the directories of one name stops the making of the rest.
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := makeDirs(ctx, root, "a/b/c"); !errors.Is(err, context.Canceled) {
+		t.Errorf("makeDirs with a canceled context: %v", err)
+	}
+	if _, err := root.Lstat("a"); err == nil {
+		t.Error("makeDirs made a directory after its context ended")
+	}
+}
+
+// TestAPublishThatCannotMoveTheNewTreeKeepsTheOldOne checks that the workspace's old tree is not removed before the new one is in place.
+func TestAPublishThatCannotMoveTheNewTreeKeepsTheOldOne(t *testing.T) {
+	parent := t.TempDir()
+	ws := filepath.Join(parent, "ws")
+	if err := os.Mkdir(ws, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "keep"), []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishTree(filepath.Join(parent, "missing"), ws); err == nil {
+		t.Fatal("a publish of a tree that is not there reported no error")
+	}
+	if got, err := readUnder(ws, "keep"); err != nil || string(got) != "kept" {
+		t.Errorf("the workspace was lost: %q (%v)", got, err)
+	}
+	if list, _ := os.ReadDir(parent); len(list) != 1 {
+		t.Errorf("a failed publish left %d entries beside the workspace, want only the workspace", len(list))
+	}
+}
+
+// TestAPublishLeavesNothingBesideTheWorkspace checks the happy path: the new tree is in, and the old tree and the staging directory are gone.
+func TestAPublishLeavesNothingBesideTheWorkspace(t *testing.T) {
+	parent := t.TempDir()
+	ws := filepath.Join(parent, "ws")
+	if err := os.Mkdir(ws, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "old"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyBackOf(ws, tarOf(t, &tar.Header{Name: "new", Typeflag: tar.TypeReg, Size: 4, Mode: 0o600}), roomy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "old")); err == nil {
+		t.Error("the old tree is still the workspace")
+	}
+	if list, _ := os.ReadDir(parent); len(list) != 1 {
+		t.Errorf("%d entries beside the workspace, want only the workspace", len(list))
+	}
+}
+
+// TestStageTreeSweepsWhatAnEarlierCopyBackLeft checks that staging and set-aside directories of earlier copy backs are removed, that a
+// workspace that is missing is restored from a set-aside tree, and that a sibling of another name is not touched.
+func TestStageTreeSweepsWhatAnEarlierCopyBackLeft(t *testing.T) {
+	parent := t.TempDir()
+	ws := filepath.Join(parent, "ws")
+	for _, d := range []string{"ws.out-111", "ws.old-222", "ws2.out-333", "other"} {
+		if err := os.Mkdir(filepath.Join(parent, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(parent, "ws.old-222", "last"), []byte("last"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The workspace is missing, as a publish that stopped between its renames leaves it: the set-aside tree is put back.
+	staged, err := stageTree(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, rerr := readUnder(ws, "last"); rerr != nil || string(got) != "last" {
+		t.Errorf("the workspace was not restored: %q (%v)", got, rerr)
+	}
+	list, _ := os.ReadDir(parent)
+	var names []string
+	for _, d := range list {
+		names = append(names, d.Name())
+	}
+	want := map[string]bool{"ws": true, "ws2.out-333": true, "other": true, filepath.Base(staged): true}
+	if len(names) != len(want) {
+		t.Fatalf("beside the workspace: %v", names)
+	}
+	for _, n := range names {
+		if !want[n] {
+			t.Errorf("%q is left beside the workspace", n)
+		}
+	}
+	// With the workspace present, a set-aside tree is only removed.
+	if err := os.Mkdir(filepath.Join(parent, "ws.old-444"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stageTree(ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(parent, "ws.old-444")); err == nil {
+		t.Error("a set-aside tree was left beside a workspace that is there")
 	}
 }
 
@@ -87,7 +365,7 @@ func copyBackOf(workspace string, r io.Reader, lim copyLimits) error {
 	if err != nil {
 		return err
 	}
-	if err := extractTar(staged, r, lim); err != nil {
+	if err := extractTar(context.Background(), staged, r, lim); err != nil {
 		return errors.Join(err, os.RemoveAll(staged))
 	}
 	return publishTree(staged, workspace)
@@ -96,7 +374,7 @@ func copyBackOf(workspace string, r io.Reader, lim copyLimits) error {
 func TestANameOutsideTheWorkspaceIsRefused(t *testing.T) {
 	for _, name := range []string{"../x", "/abs/x"} {
 		stream := tarOf(t, &tar.Header{Name: name, Typeflag: tar.TypeReg, Size: 4, Mode: 0o600})
-		if err := extractTar(t.TempDir(), stream, roomy); err == nil {
+		if err := extractTar(t.Context(), t.TempDir(), stream, roomy); err == nil {
 			t.Errorf("the name %q was accepted", name)
 		}
 	}
@@ -167,7 +445,7 @@ func TestACopyBackOverEachLimitIsWorkspaceTooLarge(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := extractTar(t.TempDir(), archive(c.bodies...), c.lim)
+			err := extractTar(t.Context(), t.TempDir(), archive(c.bodies...), c.lim)
 			if c.fail != errors.Is(err, ErrWorkspaceTooLarge) {
 				t.Fatalf("err %v: want ErrWorkspaceTooLarge=%v", err, c.fail)
 			}

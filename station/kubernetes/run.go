@@ -280,8 +280,10 @@ func (e *Executor) receiveWorkspace(ctx context.Context, pod, workspace string) 
 	}
 	lim := copyLimits{archive: e.cfg.MaxArchiveBytes, extracted: e.cfg.MaxExtractedBytes, entries: e.cfg.MaxEntries}
 	pr, pw := io.Pipe()
-	reader := spawn.Go(ctx, "receive the workspace", func(context.Context) error {
-		if xerr := extractTar(staged, pr, lim); xerr != nil {
+	extracted := make(chan struct{})
+	reader := spawn.Go(ctx, "receive the workspace", func(tctx context.Context) error {
+		defer close(extracted)
+		if xerr := extractTar(tctx, staged, pr, lim); xerr != nil {
 			_ = pr.CloseWithError(xerr)
 			return xerr
 		}
@@ -292,6 +294,9 @@ func (e *Executor) receiveWorkspace(ctx context.Context, pod, workspace string) 
 	var stderr bytes.Buffer
 	err = e.exec(ctx, pod, helperContainer, []string{"tar", "cf", "-", "-C", workspaceDir, "."}, nil, pw, &stderr)
 	_ = pw.CloseWithError(err)
+	// The extractor is waited for before anything is removed, whatever ended the wait of the task: it is writing into the staging directory
+	// until it ends. It ends at once, as the pipe is closed and it checks its context at each entry.
+	<-extracted
 	rerr := reader.Wait(ctx)
 	// A copy that stopped at a limit fails the exec as well, as its reader closed the pipe: the limit is the cause, and is reported.
 	switch {

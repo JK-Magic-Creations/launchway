@@ -282,7 +282,7 @@ func TestAnEntryOfAnUnsupportedTypeOrThroughAFileIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	closeTar(t, tw)
-	if err := extractTar(t.TempDir(), &hard, roomy); err == nil {
+	if err := extractTar(t.Context(), t.TempDir(), &hard, roomy); err == nil {
 		t.Error("a hard link was accepted")
 	}
 	var through bytes.Buffer
@@ -296,7 +296,7 @@ func TestAnEntryOfAnUnsupportedTypeOrThroughAFileIsRefused(t *testing.T) {
 	}
 	writeBody(t, tw, "y")
 	closeTar(t, tw)
-	if err := extractTar(t.TempDir(), &through, roomy); err == nil {
+	if err := extractTar(t.Context(), t.TempDir(), &through, roomy); err == nil {
 		t.Error("a file written beneath a file was accepted")
 	}
 }
