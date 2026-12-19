@@ -74,7 +74,7 @@ func shutToABearer(t *testing.T, doc *contract.Document) []string {
 	t.Helper()
 	var shut []string
 	for _, op := range doc.Operations() {
-		mints := op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
+		mints := op.ID == "issueStationJoinCode" || op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
 		personStepUp := op.StepUp != 0 && op.Credential == contract.CredentialPerson
 		identity := strings.HasPrefix(op.Path, "/v1/access/") || op.Path == "/v1/me" || strings.HasPrefix(op.Path, "/v1/me/")
 		if mints || personStepUp || identity {

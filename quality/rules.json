@@ -221,8 +221,9 @@
         "kind": "directory",
         "reason": "the identity part keeps the service accounts and API tokens of an Organization in walled tables of the kernel's own schema; every statement names the Organization and runs in a transaction bound to it",
         "tables": [
-          {"table": "kernel.service_accounts", "ops": ["select", "insert"], "reason": "made by an Owner and read for every token made for the account; removed only by the erasure of the Organization"},
-          {"table": "kernel.tokens", "ops": ["select", "insert", "update"], "reason": "made by a member, a service account's Owner or the host, read for every request that carries one and revoked; removed only by the erasure of the Organization"}
+          {"table": "kernel.service_accounts", "ops": ["select", "insert", "update"], "reason": "made by an Owner and read for every token made for the account; disabled by an Owner or the host, and its tokens end with it; removed only by the erasure of the Organization"},
+          {"table": "kernel.tokens", "ops": ["select", "insert", "update"], "reason": "made by a member, a service account's Owner or the host, read for every request that carries one and revoked; removed only by the erasure of the Organization"},
+          {"table": "kernel.token_use", "ops": ["select", "insert", "update"], "reason": "when a token was last used, its requests in the hour and its sealed last address; written by each server once a minute, read by the tests; removed only by the erasure of the Organization"}
         ]
       },
       {

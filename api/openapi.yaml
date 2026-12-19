@@ -6442,7 +6442,6 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
-      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:

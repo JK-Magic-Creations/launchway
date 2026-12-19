@@ -168,6 +168,8 @@ func (l *linter) bearer(id string, op Operation) {
 		l.add(id, "bearer", "only a route that needs authentication and is no step of a ceremony accepts a bearer token")
 	case op.Scope == "organization" && op.Credential == CredentialPerson && op.StepUp != 0:
 		l.add(id, "bearer", "a person's route that asks for a recent passkey accepts no bearer token: a token carries no passkey")
+	case mintsACredential(op):
+		l.add(id, "bearer", "an operation that makes a credential accepts no bearer token: a token never makes one")
 	case op.Scope == "organization" && op.Credential == CredentialPerson, op.Scope == "global" && op.Credential == CredentialOperator:
 		if strings.HasPrefix(op.Path, "/v1/access/") || op.Path == "/v1/me" || strings.HasPrefix(op.Path, "/v1/me/") {
 			l.add(id, "bearer", "a route of the identity part or of the caller's own account accepts no bearer token")
@@ -215,4 +217,14 @@ func (l *linter) held(id string, op Operation) {
 func isTrue(v any) bool {
 	on, ok := v.(bool)
 	return ok && on
+}
+
+// credentialMakers are the operations that hand out a credential and are not step-up operations, so the contract does not mark them
+// as one: the contract has no mark for an operation that makes a credential, so they are named here. Making an API token is a
+// step-up operation and is refused as one.
+var credentialMakers = []string{"issueStationJoinCode"}
+
+// mintsACredential says whether the operation makes a credential: a join code, or an API token.
+func mintsACredential(op Operation) bool {
+	return slices.Contains(credentialMakers, op.ID) || op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
 }
