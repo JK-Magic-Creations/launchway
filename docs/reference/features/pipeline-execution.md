@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 
 # Feature ledger: Pipeline execution
 
-**In short.** 80 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 81 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -81,13 +81,13 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Shallow checkout of the exact commit by default for Flights | Shallow by default | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Planned |
+| Shallow checkout of the exact commit by default for Flights | Shallow by default | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Built |
 | Detached checkout with tags available for describe | - | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Planned |
 | Read-only per-Flight credential for clones of hosted repositories | Judged by the same rules as people, resolved on the Station from a reference | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Planned |
-| Clone credential for an outside host scoped to its origin, with resolved addresses pinned, never sent to other hosts | Resolved on the Station from a reference; ambient server credentials never used | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Planned |
-| Clone credential set for one process only and never written to the workspace | Resolved on the Station from a reference | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Planned |
-| Git hardening on the Station: argument lists never shell, environment allow-list, no system or user config, no prompts, dangerous settings overridden | - | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Planned |
-| Git hardening on the Station: safe transports only, process group killed on timeout, output and memory ceilings, credentials redacted | - | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Planned |
+| Clone credential for an outside host scoped to its origin, with resolved addresses pinned, never sent to other hosts | Resolved on the Station from a reference; ambient server credentials never used | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Built |
+| Clone credential set for one process only and never written to the workspace | Resolved on the Station from a reference | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Built |
+| Git hardening on the Station: argument lists never shell, environment allow-list, no system or user config, no prompts, dangerous settings overridden | - | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Built |
+| Git hardening on the Station: safe transports only, process group killed on timeout, output and memory ceilings, credentials redacted | - | [Pipeline execution: Checkout](../../architecture/pipelines/execution.md#checkout) | Built |
 
 ### Workspace
 
@@ -140,3 +140,4 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Stored secrets sealed in columns by a keyring | - | [Pipeline execution: Secrets](../../architecture/pipelines/execution.md#secrets) | Built |
+| A Station resolves a secret reference at the moment of use, with a size bound and a time limit, failing with one of a few typed causes that carry no text from the store, and hides the value from everything it writes | Resolved on the Station; the value never reaches the platform | [Pipeline execution: Secrets](../../architecture/pipelines/execution.md#secrets) | Built |

@@ -9,8 +9,8 @@ question: "What will the built-in Git host and the connections to outside Git ho
 
 **In short.** Launchway will host Git repositories and pull requests itself, or connect to an outside Git host that stays the source of truth. A push will be judged against every rule in one call and acknowledged only after its refs and its ledger entry commit together. Safe defaults will hold with no setup: the default branch refuses force pushes and deletion, and tags never move.
 
-::: warning Planned
-Nothing on this page is built. It states the design that the code is written against; the guarantees are planned.
+::: warning Partly built
+The repository record and its operations, and the smart HTTP transport for clone, fetch and push with its limits, are built. The rest of this page, including the one-call judgment of a push, pull requests and most ref rules, states the design that the code is written against; those guarantees are planned.
 :::
 
 **Up:** [Product model](../product-model.md)  

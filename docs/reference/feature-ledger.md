@@ -25,12 +25,12 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Delivery](features/delivery.md) | 1 | 1 | 0 | 0 |
 | [Device management](features/devices.md) | 9 | 3 | 0 | 6 |
 | [Git access and integration](features/git-access-and-integration.md) | 20 | 3 | 2 | 15 |
-| [Git hosting](features/git-hosting.md) | 41 | 1 | 12 | 28 |
-| [Kernel parts](features/kernel-parts.md) | 45 | 21 | 20 | 4 |
+| [Git hosting](features/git-hosting.md) | 41 | 9 | 8 | 24 |
+| [Kernel parts](features/kernel-parts.md) | 45 | 25 | 16 | 4 |
 | [Pipeline definition](features/pipeline-definition.md) | 36 | 31 | 3 | 2 |
-| [Pipeline execution](features/pipeline-execution.md) | 80 | 14 | 1 | 65 |
+| [Pipeline execution](features/pipeline-execution.md) | 81 | 20 | 1 | 60 |
 | [Pipelines](features/pipelines.md) | 21 | 1 | 1 | 19 |
-| **All areas** | **253** | **75** | **39** | **139** |
+| **All areas** | **254** | **93** | **31** | **130** |
 <!-- /status:areas -->
 
 There are no rows yet for the shared library, extensions, pull requests and review, or machines and images: nothing in them is built or scheduled in the next four weeks. Their design is on the [Architecture](../architecture/index.md) pages.

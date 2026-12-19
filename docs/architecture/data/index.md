@@ -47,7 +47,7 @@ The packages allowed to import `kernel/data` are `kernel/tenancy`, `cmd/server`,
 
 | Component | Path | Responsibility |
 |---|---|---|
-| `Pool`, `Open`, `OpenErase`, `Config` | `kernel/data/pool.go` | Owns the connections, applies the timeouts, runs the login check at open |
+| `Pool`, `Open`, `OpenErase`, `Config` | `kernel/data/pool.go` | Owns the connections, applies the timeouts, runs the login check at open on a connection of its own with its own statement budget |
 | `AppendOnly` | `kernel/data/setup/appendonly.go` | The pinned list of the tables that only grow, and which of them a deletion erases |
 | `Pool.InTx`, `TxOptions` | `kernel/data/tx.go` | Runs a function in one transaction, classifies the end, optionally reruns |
 | handle | `kernel/data/tx.go` | The three methods and the rows type that gives no connection |
@@ -129,6 +129,7 @@ The data layer owns one table, `kernel.schema_migrations`, which is global. [Mig
 |---|---|---|---|
 | Context canceled or past its deadline | The transaction ends | `ErrCanceled`, `ErrDeadline` | `TestCancellationAndDeadlineHaveTheirOwnErrors` |
 | Statement longer than the statement timeout | Server cancels it | `ErrStatementTimeout` | `TestStatementTimeoutEndsALongStatement` |
+| The application's statement timeout is shorter than the start-up checks need | The checks run on one connection of their own, opened with a statement timeout of 30 seconds or the configured one, whichever is longer, so a short timeout meant for application statements cannot stop the server from starting. The pool's connections never carry the larger budget, and the connection is closed afterward; a failure to close it is reported. | The pool opens, and keeps the configured timeout | `TestAPoolWithAShortStatementTimeoutStartsAndKeepsTheTimeout` |
 | Wait for a lock longer than the lock timeout | Server cancels the wait | `ErrLockTimeout` | `TestLockTimeoutEndsAWaitForALock` |
 | Transaction idle past its limit | Server ends it | `ErrIdleInTransaction` | `TestIdleInTransactionTimeoutEndsAForgottenTransaction` |
 | Serialization failure or deadlock, no rerun allowed | Function ran once | `ErrConflict` | `TestNoRerunWithoutTheCallersWord` |

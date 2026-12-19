@@ -63,10 +63,10 @@ question: "Which capabilities does the platform specify in kernel parts, and whe
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Stored bytes live in S3-compatible object storage, with keys following one convention and no byte chunks kept in database rows | Bytes are never proxied or stored through the database | [Blob storage](../../concepts/blob.md) | Building |
-| Per-Organization encrypted objects in blob storage, with blob identity, holds and byte usage | - | [Blob storage](../../concepts/blob.md) | Building |
-| Unreferenced stored objects and abandoned uploads are swept automatically | - | [Blob storage](../../concepts/blob.md) | Building |
-| Stored bytes deleted after their row is gone are retried, with a sweep for strays | No permanent orphans | [Blob storage](../../concepts/blob.md) | Building |
+| Stored bytes live in S3-compatible object storage, with keys following one convention and no byte chunks kept in database rows | Bytes are never proxied or stored through the database | [Blob storage](../../concepts/blob.md) | Built |
+| Per-Organization encrypted objects in blob storage, with blob identity, holds and byte usage | - | [Blob storage](../../concepts/blob.md) | Built |
+| Unreferenced stored objects and abandoned uploads are swept automatically | - | [Blob storage](../../concepts/blob.md) | Built |
+| Stored bytes deleted after their row is gone are retried, with a sweep for strays | No permanent orphans | [Blob storage](../../concepts/blob.md) | Built |
 | Blob copy moves every kind of stored bytes, not only artifacts | All kinds moved | [Blob storage](../../concepts/blob.md) | Building |
 
 ### Expression language
