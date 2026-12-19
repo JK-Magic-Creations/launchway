@@ -214,7 +214,7 @@ func startVerification(life context.Context, log *slog.Logger, g gitArgs, storag
 	}
 	return spawn.Go(life, "git storage verification", func(ctx context.Context) error {
 		if err := completeStorage(ctx, log, g, storage); err != nil {
-			gate.fail(err)
+			gate.fail()
 			log.LogAttrs(ctx, slog.LevelError, "the Git storage failed its check and the transport serves nothing", slog.Any("error", err))
 			return nil
 		}

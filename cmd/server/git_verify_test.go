@@ -98,7 +98,7 @@ func TestTheGateAnswersStorageNotVerifiedUntilTheCheckPasses(t *testing.T) {
 	if rec := ask(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "Storage not verified") || rec.Header().Get("Retry-After") == "" || reached != 0 {
 		t.Fatalf("while it checks: %d %q, reached %d", rec.Code, rec.Body.String(), reached)
 	}
-	gate.fail(errors.New("missing"))
+	gate.fail()
 	if rec := ask(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "failed its check") || reached != 0 {
 		t.Fatalf("after it failed: %d %q, reached %d", rec.Code, rec.Body.String(), reached)
 	}

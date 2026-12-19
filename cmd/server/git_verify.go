@@ -170,8 +170,7 @@ func (p *presenceWalk) finish(ctx context.Context, truncated bool) data.Presence
 // verifyGate holds back the transport until the storage is verified: until then, and for good if the check fails, every request is
 // answered 503 with the reason and nothing is read from the root. The gate is open at once when there is no check to wait for.
 type verifyGate struct {
-	state  atomic.Int32
-	reason atomic.Pointer[string]
+	state atomic.Int32
 }
 
 const (
@@ -192,11 +191,8 @@ func (g *verifyGate) open() { g.state.Store(gateOpen) }
 
 func (g *verifyGate) isOpen() bool { return g.state.Load() == gateOpen }
 
-func (g *verifyGate) fail(err error) {
-	msg := err.Error()
-	g.reason.Store(&msg)
-	g.state.Store(gateFailed)
-}
+// fail closes the gate for good. The reason is the log's (the check logs its error), and what a client is told does not carry it.
+func (g *verifyGate) fail() { g.state.Store(gateFailed) }
 
 // wrap puts the gate before a handler.
 func (g *verifyGate) wrap(next http.Handler) http.Handler {
