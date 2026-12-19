@@ -106,15 +106,21 @@ func refused(stderr io.Writer) int {
 	return say(stderr, exitRefused, "station: the server no longer accepts this Station: it was revoked or its key was moved. Join again with a new join code.\n")
 }
 
-// join makes the Station's key, joins a pool with a join code and keeps the identity the server gave.
+// join makes the Station's key, joins a pool with a join code and keeps the identity the server gave. It is safe to run again: a
+// Station that has already joined this server and Organization does nothing and succeeds, without reading the join code or reaching
+// the server, so a start script or an init container may run it at every start, on every replica (each with a state directory of its
+// own). A Station that joined another server or Organization refuses, and --rejoin joins again with a new join code and a new key: the
+// way back for a Station the server revoked.
 func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int {
 	var c common
 	var server, organization, codeFile string
+	var rejoin bool
 	fs := flag.NewFlagSet("join", flag.ContinueOnError)
 	addCommon(fs, &c)
 	fs.StringVar(&server, "server", "", "the server's address, https (or http for a loopback host)")
 	fs.StringVar(&organization, "organization", "", "the slug of the Organization to join")
 	fs.StringVar(&codeFile, "join-code-file", "", "a file that holds the join code, readable only by its owner; - reads it from standard input")
+	fs.BoolVar(&rejoin, "rejoin", false, "join again with a new join code and a new key, though the Station has joined: for a Station the server revoked")
 	if code := parse("join", fs, args, stderr); code != exitOK {
 		return code
 	}
@@ -132,9 +138,13 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 	if err != nil {
 		return failed(stderr, err)
 	}
-	if _, _, lerr := dir.Load(); lerr == nil {
-		return failed(stderr, errors.New("the Station has already joined: its identity is in the state directory"))
-	} else if !errors.Is(lerr, state.ErrNotJoined) {
+	switch had, _, lerr := dir.Load(); {
+	case lerr == nil && !rejoin && had.Server == server && had.Organization == organization:
+		log.Info("already joined", "station", had.Station.String(), "pool", had.Pool.String(), "organization", organization)
+		return say(stderr, exitOK, "station: already joined %s, in pool %s; nothing to do\n", organization, had.Pool)
+	case lerr == nil && !rejoin:
+		return failed(stderr, errors.New("the Station has already joined another server or Organization: its identity is in the state directory (--rejoin joins again with a new join code)"))
+	case lerr != nil && !errors.Is(lerr, state.ErrNotJoined):
 		return failed(stderr, lerr)
 	}
 	code, err := readJoinCode(codeFile, stdin)

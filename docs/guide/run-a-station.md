@@ -45,7 +45,7 @@ The program makes a new key on your machine, sends its public key and a proof th
 station: joined acme, in pool 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
 ```
 
-The join code works once for each use the pool gave it. Once every use is taken, or the code expires or is voided, the same command is refused and says the code is wrong, used up, voided or expired. A Station that has joined does not join again: `join` refuses a state directory that already holds an identity.
+The join code works once for each use the pool gave it. Once every use is taken, or the code expires or is voided, the same command is refused and says the code is wrong, used up, voided or expired. `join` is safe to run at every start. A state directory that already holds the identity of this server and Organization is left as it is: `join` says so and succeeds, without reading the join code or reaching the server, so a start script or an init container may run it each time, on every replica (each replica keeps a state directory of its own). A state directory that holds the identity of another server or Organization is refused. A Station the server revoked joins again with `--rejoin` and a new join code: it makes a new key and takes the new identity.
 
 ## 3. Run the Station
 
@@ -182,6 +182,6 @@ The program reads no environment variables and takes no setting from a file besi
 
 - **The program says a join code file is readable by others.** Run `chmod 600` on it.
 - **The join is refused.** Check the code, the Organization slug and that the pool still has uses left and has not expired.
-- **`run` exits with code 3.** A member revoked the Station, or the key was rotated on another machine. The Station cannot recover its identity; join again.
+- **`run` exits with code 3.** A member revoked the Station, or the key was rotated on another machine. The Station cannot recover its identity; join again with `station join --rejoin` and a new join code.
 - **The server cannot be reached.** The program waits and tries again, with a wait that grows from one second to thirty.
 - **A certificate is refused.** Pass the private authority's PEM with `--ca-file`. The program still checks the certificate; it never skips the check.
