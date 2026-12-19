@@ -1,0 +1,36 @@
+# Checks the documentation site on every pull request that touches it: the same steps as the publish workflow
+# (docs-pages.yml) and no deploy. The site loads nothing from another site (npm run check:offline).
+name: Docs check
+on:
+  pull_request:
+    paths: ["docs/**", "README.md", ".github/workflows/docs*.yml"]
+
+permissions: {}
+
+concurrency:
+  group: docs-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - name: Install the pinned tools
+        working-directory: docs
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build and check the site
+        working-directory: docs
+        env:
+          DOCS_BASE: /launchway/
+        run: npm run check

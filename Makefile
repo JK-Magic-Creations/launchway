@@ -241,10 +241,13 @@ lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(GOTOOLCHAIN) $(GATE_STA
 lint-shell: $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
 	sh scripts/quality/lint-shell.sh
 
-# Relative links and anchors in the Markdown, and spelling.
+# Relative links and anchors in the Markdown, spelling, and the whole documentation site: its status file, build, links,
+# outside loads and spelling (npm run check in docs/). The packages are the ones pinned in docs/package-lock.json, installed
+# without running their install scripts, from the registry the lock file names (the one the publish workflow uses).
 docs: $(STAMPS)/misspell-$(MISSPELL_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	$(TOOLBIN)/doccheck .
 	sh scripts/quality/spell.sh
+	cd docs && npm ci --ignore-scripts --no-audit --no-fund && npm run check
 
 vulncheck: $(STAMPS)/govulncheck-$(GOVULNCHECK_VERSION)-$(GOTOOLCHAIN)
 	sh scripts/security/vulncheck.sh

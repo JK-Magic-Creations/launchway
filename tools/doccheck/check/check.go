@@ -24,10 +24,11 @@ func headingPattern() *regexp.Regexp { return regexp.MustCompile(`^#{1,6}\s+(.*?
 func slugDrop() *regexp.Regexp { return regexp.MustCompile(`[^\p{L}\p{N}\s_-]`) }
 
 // skippedDir says whether a directory of the repository root is not part of the documentation: Git's, the caches,
-// other worktrees, the build output. Only these, only at the root: no directory is skipped by its name elsewhere.
+// other worktrees, the build output, and the installed packages of the documentation site and the web application.
+// Only these, only at their place: no directory is skipped by its name elsewhere.
 func skippedDir(rel string) bool {
 	switch rel {
-	case ".git", ".cache", ".worktrees", "bin":
+	case ".git", ".cache", ".worktrees", "bin", "docs/node_modules", "web/node_modules":
 		return true
 	}
 	return false
