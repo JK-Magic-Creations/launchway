@@ -121,7 +121,7 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 
 ## Add the Git role
 
-Set `git.enabled: true`, name the Git image in `images.git`, and make the blob store shared. The Git role is a StatefulSet of exactly one pod: its repositories are on a volume one process owns, and the storage root and every directory below it must be mode 0700 and owned by the server's user, which `modules/git/role/storage.go` checks. The pod mounts a volume of its own at `/var/lib/launchway/git` and the program makes `root` below it, so the ownership step of the kubelet (`fsGroupChangePolicy: OnRootMismatch`) never rewrites the modes of a directory the program made.
+Set `git.enabled: true`, name the Git image in `images.git`, and make the blob store shared. The Git role is a StatefulSet of exactly one pod: its repositories are on a volume one process owns, and the storage root and every directory below it must be mode 0700 and owned by the server's user, which `modules/git/role/storage.go` checks. The pod mounts a volume of its own at `/var/lib/launchway/git` and the program makes `root` below it, so the ownership step Kubernetes runs at mount (`fsGroupChangePolicy: OnRootMismatch`) never rewrites the modes of a directory the program made.
 
 - `git.replicas` accepts only 1. The schema refuses 2.
 - An upgrade or a restart replaces the pod, so Git stops for up to the stop time (75 seconds) while the API pods go on serving. No second pod ever mounts the volume.
