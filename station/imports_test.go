@@ -24,6 +24,7 @@ var allowed = []string{
 	module + "/kernel/access/stationkey",
 	module + "/kernel/clock",
 	module + "/kernel/httpclient",
+	module + "/kernel/observe", // a standard-library-only leaf, used so that one scrubber protects both programs' logs
 	module + "/kernel/invariant",
 	module + "/kernel/proc",
 	module + "/kernel/spawn",
