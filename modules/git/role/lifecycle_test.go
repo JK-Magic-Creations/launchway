@@ -73,8 +73,8 @@ func TestRemoveDeletesARepositoryAndRepeatingIsQuiet(t *testing.T) {
 	if n := repositoriesOf(t, s, org); n != 0 {
 		t.Errorf("%d repositories left on disk", n)
 	}
-	if entries, err := os.ReadDir(filepath.Join(s.root, ".removed")); err != nil || len(entries) != 1 {
-		t.Errorf(".removed holds %d entries (%v), want the one repository, kept once however often it is removed", len(entries), err)
+	if entries := removedEntries(t, s); len(entries) != 1 {
+		t.Errorf(".removed holds %v, want the one repository, kept once however often it is removed", entries)
 	}
 }
 

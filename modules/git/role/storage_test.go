@@ -177,7 +177,7 @@ func TestARepositoryThatIsALinkIsNotServed(t *testing.T) {
 func TestSweepErasesWhatACrashLeftBehindButKeepsWhatWasRemovedForTheRetention(t *testing.T) {
 	clk := clock.NewFake(time.Now())
 	s := newStorageWith(t, WithRetention(clk, DefaultRetention))
-	for _, d := range []string{".removed/x", ".tmp/new-1", ".staging/push-1"} {
+	for _, d := range []string{".removed/x", ".removed/erasing-y-1", ".tmp/new-1", ".staging/push-1"} {
 		if err := os.MkdirAll(filepath.Join(s.root, d, "sub"), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -504,8 +504,8 @@ var defaultFormat = repoFormat{object: formatSHA1, refs: refsFiles}
 // keptOnly says the one entry under .removed is the directory of the repository, kept.
 func keptOnly(t *testing.T, s *Storage, repo uuid.UUID) {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(s.root, ".removed"))
-	if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), repo.String()+"-") {
-		t.Fatalf("a delete left %d entries under .removed (%v), want the one directory of the deleted repository, kept", len(entries), err)
+	kept := removedEntries(t, s)
+	if len(kept) != 1 || !strings.HasPrefix(filepath.Base(kept[0]), repo.String()+"-") {
+		t.Fatalf("a delete left %v under .removed, want the one directory of the deleted repository, kept", kept)
 	}
 }

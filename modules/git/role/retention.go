@@ -4,11 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -56,7 +53,10 @@ func (s *Storage) configure(opts []StorageOption) error {
 	if err := s.checkRoot(); err != nil {
 		return err
 	}
-	return s.lockRoot()
+	if err := s.lockRoot(); err != nil {
+		return err
+	}
+	return s.loadMark()
 }
 
 func (s *Storage) checkRetention() error {
@@ -66,19 +66,6 @@ func (s *Storage) checkRetention() error {
 	if s.clk == nil || s.retention < MinRetention {
 		return ErrRetention
 	}
-	return nil
-}
-
-// lockRoot takes the exclusive lock on the storage root, which lasts until Close or the end of the process.
-func (s *Storage) lockRoot() error {
-	f, err := s.dirs.OpenFile(".lock", os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return fmt.Errorf("role: open the storage lock: %w", err)
-	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.Join(fmt.Errorf("%w: %s", ErrRootLocked, s.root), f.Close())
-	}
-	s.lock = f
 	return nil
 }
 
@@ -96,36 +83,33 @@ func (s *Storage) Close() error {
 	return errors.Join(append(errs, s.dirs.Close())...)
 }
 
-// now is the storage's time for naming what it moves aside; the zero time without a clock.
-func (s *Storage) now() time.Time {
-	if s.clk == nil {
-		return time.Time{}
-	}
-	return s.clk.Now()
+// removedDay is the layout of the name of a day's directory under .removed (the day in UTC).
+const removedDay = "2006-01-02"
+
+// removedName is the name under .removed of a repository moved aside to be kept: a directory for the day it was moved, and in it the
+// label (the repository's id) and a random part so two moves never meet. Days keep the listing of the sweep short: it reads the few
+// day directories, and only the ones whose whole day is past the retention.
+func removedName(label string, at time.Time) string {
+	return filepath.Join(".removed", at.UTC().Format(removedDay), label+"-"+uuid.NewString())
 }
 
-// removedName is the name under .removed of something moved aside: the label (the repository's id, or "junk-" and what was found),
-// the time in Unix seconds, and a random part so two moves never meet.
-func (s *Storage) removedName(label string) string {
-	return filepath.Join(".removed", label+"-"+strconv.FormatInt(s.now().Unix(), 10)+"-"+uuid.NewString())
+// erasingName is where a repository of an Organization that is being erased waits for its files to be erased at once: not a day
+// directory, so a crash that leaves one is erased by the next Sweep whatever the clock says.
+func erasingName(label string) string {
+	return filepath.Join(".removed", "erasing-"+label+"-"+uuid.NewString())
 }
 
-var removedPattern = regexp.MustCompile(`^.+-([0-9]+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
-// removedAt is when an entry of .removed was moved there: from its name, or from its modification time when the name is not one the
-// storage made.
-func removedAt(name string, info fs.FileInfo) time.Time {
-	if m := removedPattern.FindStringSubmatch(name); m != nil {
-		if secs, err := strconv.ParseInt(m[1], 10, 64); err == nil && secs > 0 {
-			return time.Unix(secs, 0)
-		}
-	}
-	return info.ModTime()
-}
+// removedScan is the most names the sweep reads from a directory in one call, so a sweep of a large .removed is bounded in time and
+// memory: the day directories (a few, one per day of the retention) and, in one day, only as many entries as the sweep may erase.
+const removedScan = 1024
 
 // SweepRemoved erases the entries of .removed that have been there for the retention, at most limit of them, and says whether
 // expired entries may remain. Without a clock it erases nothing. An entry that is not yet old is never touched, so a repository
 // deleted by mistake is whole under .removed for the whole period.
+//
+// A day's directory is erased only when the whole day, plus the retention, plus ClockGap is past by the clock, so an entry is kept
+// at least the retention and at most a few days longer. The clock is checked first (see checkClock); a clock that cannot be trusted
+// makes the sweep do nothing and return ErrClock.
 func (s *Storage) SweepRemoved(limit int) (more bool, err error) {
 	if limit < 1 {
 		return false, fmt.Errorf("role: the limit of a sweep of .removed is at least 1, not %d", limit)
@@ -136,34 +120,56 @@ func (s *Storage) SweepRemoved(limit int) (more bool, err error) {
 	if err = s.checkRoots(); err != nil {
 		return false, err
 	}
-	names, err := s.readDir(".removed", -1)
+	names, err := s.readDir(".removed", removedScan)
 	if err != nil {
 		return false, err
 	}
-	slices.Sort(names)
+	days := slices.DeleteFunc(names, func(n string) bool { _, perr := time.Parse(removedDay, n); return perr != nil })
+	slices.Sort(days)
 	now := s.clk.Now()
-	erased := 0
-	for _, name := range names {
-		info, lerr := s.dirs.Lstat(filepath.Join(".removed", name))
-		if lerr != nil {
-			if errors.Is(lerr, fs.ErrNotExist) {
-				continue
-			}
-			return false, lerr
+	if err = s.checkClock(now, days); err != nil {
+		return false, err
+	}
+	left := limit
+	for _, day := range days {
+		t, _ := time.Parse(removedDay, day)
+		if now.Sub(t.AddDate(0, 0, 1)) < s.retention+ClockGap {
+			break // the days are sorted: the rest are newer
 		}
-		if now.Sub(removedAt(name, info)) < s.retention {
-			continue
+		done, derr := s.eraseDay(filepath.Join(".removed", day), &left)
+		if derr != nil || !done {
+			return !done && derr == nil, derr
 		}
-		if erased == limit {
-			return true, nil
-		}
-		// Removal is relative to the verified root, so a path swap cannot turn it into deletion outside the storage tree.
-		if err = s.dirs.RemoveAll(filepath.Join(".removed", name)); err != nil {
-			return false, fmt.Errorf("role: erase an expired removed repository: %w", err)
-		}
-		erased++
 	}
 	return false, nil
+}
+
+// eraseDay erases the entries of one day directory that has expired, as many as *left allows, and then the directory when it is
+// empty. It says whether the day is done.
+func (s *Storage) eraseDay(rel string, left *int) (done bool, err error) {
+	n := min(*left, removedScan)
+	entries, err := s.readDir(rel, n+1)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return true, nil
+		}
+		return false, err
+	}
+	for _, e := range entries[:min(len(entries), n)] {
+		// Removal is relative to the verified root, so a path swap cannot turn it into deletion outside the storage tree.
+		if err = s.dirs.RemoveAll(filepath.Join(rel, e)); err != nil {
+			return false, fmt.Errorf("role: erase an expired removed repository: %w", err)
+		}
+		*left--
+	}
+	if len(entries) > n {
+		return false, nil // the day holds more than this call may erase
+	}
+	// An empty directory goes; one that still holds something (made since) stays.
+	if rerr := s.dirs.Remove(rel); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) && !errors.Is(rerr, syscall.ENOTEMPTY) {
+		return false, rerr
+	}
+	return true, nil
 }
 
 // syncPath flushes one file or directory below the root to disk.

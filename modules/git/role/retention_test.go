@@ -17,17 +17,38 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
+// removedEntries are the entries kept under .removed, as day/name, oldest day first.
 func removedEntries(t *testing.T, s *Storage) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(s.root, ".removed"))
+	days, err := os.ReadDir(filepath.Join(s.root, ".removed"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := make([]string, len(entries))
-	for i, e := range entries {
-		names[i] = e.Name()
+	var names []string
+	for _, d := range days {
+		entries, rerr := os.ReadDir(filepath.Join(s.root, ".removed", d.Name()))
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		for _, e := range entries {
+			names = append(names, filepath.Join(d.Name(), e.Name()))
+		}
 	}
 	return names
+}
+
+// elapse lets time pass while the server runs: the clock moves in steps and the storage sees each, as it does with the work that
+// makes it look at the clock (every removal and every sweep).
+func elapse(t *testing.T, s *Storage, clk *clock.Fake, d time.Duration) {
+	t.Helper()
+	for d > 0 {
+		step := min(d, ClockGap/2)
+		clk.Advance(step)
+		if _, err := s.stamp(); err != nil {
+			t.Fatal(err)
+		}
+		d -= step
+	}
 }
 
 // A removed repository is whole under .removed for the retention, through a restart, and is erased only after it. An operator can
@@ -55,7 +76,7 @@ func TestARemovedRepositoryIsKeptWholeForTheRetentionThroughARestartAndErasedAft
 		t.Fatal(err)
 	}
 	clk.Advance(DefaultRetention - time.Hour)
-	s = openStorage(t, root, WithRetention(clk, DefaultRetention))
+	s = openStorage(t, root, WithRetention(clk, DefaultRetention), WithTrustedClock())
 	if err := s.Sweep(); err != nil {
 		t.Fatal(err)
 	}
@@ -67,11 +88,11 @@ func TestARemovedRepositoryIsKeptWholeForTheRetentionThroughARestartAndErasedAft
 		t.Fatal(err)
 	}
 	// Removed again, it is kept again from now, and erased after the period.
-	clk.Advance(DefaultRetention - time.Hour)
+	elapse(t, s, clk, DefaultRetention-time.Hour)
 	if err := s.Sweep(); err != nil || len(removedEntries(t, s)) != 1 {
 		t.Fatalf("a sweep inside the new period: %v, %v", err, removedEntries(t, s))
 	}
-	clk.Advance(2 * time.Hour)
+	elapse(t, s, clk, ClockGap+3*24*time.Hour)
 	if err := s.Sweep(); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +133,7 @@ func TestSweepRemovedErasesABoundedNumberOfExpiredEntries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	clk.Advance(DefaultRetention + time.Minute)
+	elapse(t, s, clk, DefaultRetention+ClockGap+48*time.Hour)
 	for step, want := range []struct {
 		more bool
 		left int

@@ -31,6 +31,8 @@ type gitArgs struct {
 	disk *gitmodule.DiskLink
 	// retention is how long a removed repository is kept whole under .removed before it is erased; zero is role.DefaultRetention.
 	retention time.Duration
+	// trustClock says the operator has checked the clock, so a long gap since the storage last trusted it is accepted once.
+	trustClock bool
 }
 
 // newDisk is the link to the disk of the transport: none when the transport is off, so the module keeps records only.
@@ -44,11 +46,17 @@ func (g gitArgs) newDisk() *gitmodule.DiskLink {
 // bindDisk gives the Git module the transport's storage. It first erases what a crash left behind in it (the repositories waiting
 // to be erased, the unfinished ones and the held pushes), which is safe because nothing has used the storage yet: the module's jobs
 // get the disk only after this, and the listener serves after both.
-func bindDisk(storage *role.Storage, disk *gitmodule.DiskLink) error {
+func bindDisk(log *slog.Logger, storage *role.Storage, disk *gitmodule.DiskLink) error {
 	if disk == nil {
 		return nil
 	}
-	if err := storage.Sweep(); err != nil {
+	err := storage.Sweep()
+	if errors.Is(err, role.ErrClock) {
+		// A clock that cannot be trusted keeps the removed repositories; it does not keep the server from starting.
+		log.Warn("the removed repositories are not erased: the clock cannot be trusted to age them", "error", err)
+		err = nil
+	}
+	if err != nil {
 		return fmt.Errorf("erase what a crash left in the storage: %w", err)
 	}
 	return disk.Set(storage)
@@ -58,6 +66,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.listen, "git-listen", "", "the address of the Git transport (clone and fetch of public repositories); empty leaves it off")
 	fs.StringVar(&g.root, "git-root", "", "the absolute directory the Git repositories are kept in; required with -git-listen")
 	fs.StringVar(&g.binary, "git-binary", "/usr/bin/git", "the absolute path of the git program; it must be 2.55.1 or newer")
+	fs.BoolVar(&g.trustClock, "git-removed-trust-clock", false, "the clock is right: erase removed repositories by it even when it is more than a day ahead of the last time the storage trusted it (a server that was off for days)")
 	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
 }
 
@@ -70,6 +79,15 @@ func (g gitArgs) validate() error {
 		return fmt.Errorf("server: -git-removed-retention is at least %s, not %s", role.MinRetention, g.retention)
 	}
 	return nil
+}
+
+// storageOptions are the options the storage of the transport is opened with.
+func (g gitArgs) storageOptions(clk clock.Clock) []role.StorageOption {
+	opts := []role.StorageOption{role.WithRetention(clk, g.retentionOrDefault())}
+	if g.trustClock {
+		opts = append(opts, role.WithTrustedClock())
+	}
+	return opts
 }
 
 // retentionOrDefault is the retention of removed repositories the storage is opened with.
@@ -90,12 +108,12 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	}
 	// The transport's own life ends when it is stopped: the role's Wait returns once that context ends and its work has exited.
 	life, endLife := context.WithCancel(base)
-	storage, err := role.NewStorage(life, g.root, g.binary, runner, role.WithRetention(clk, g.retentionOrDefault()))
+	storage, err := role.NewStorage(life, g.root, g.binary, runner, g.storageOptions(clk)...)
 	if err != nil {
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", err)
 	}
-	if err = bindDisk(storage, g.disk); err != nil {
+	if err = bindDisk(log, storage, g.disk); err != nil {
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", errors.Join(err, storage.Close()))
 	}

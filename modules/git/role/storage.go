@@ -76,6 +76,10 @@ type Storage struct {
 	clk       clock.Clock
 	retention time.Duration
 	syncer    func(rel string) error
+	statfs    func(fd int) (int64, error)
+	trust     bool
+	mark      time.Time // the latest time the clock was trusted (clockguard.go), and marked the latest written
+	marked    time.Time
 
 	mu     sync.Mutex
 	leases map[repoKey]*leaseGroup
@@ -437,7 +441,10 @@ func (s *Storage) remove(ctx context.Context, org, repo uuid.UUID, erase bool) e
 	if err = s.checkAncestors(final); err != nil {
 		return err
 	}
-	goneRel := s.removedName(repo.String())
+	goneRel, err := s.goneName(repo.String(), erase)
+	if err != nil {
+		return err
+	}
 	group, err := s.move(repoKey{org, repo}, final, goneRel)
 	if err != nil {
 		return err
@@ -446,7 +453,7 @@ func (s *Storage) remove(ctx context.Context, org, repo uuid.UUID, erase bool) e
 	if err != nil {
 		return err
 	}
-	if err = errors.Join(s.syncPath(".removed"), s.syncPath(filepath.Dir(finalRel))); err != nil || !erase {
+	if err = errors.Join(s.syncPath(filepath.Dir(goneRel)), s.syncPath(".removed"), s.syncPath(filepath.Dir(finalRel))); err != nil || !erase {
 		// Nothing is erased: the directory is intact under .removed, requests that still hold it keep their open files, and the key
 		// stays reserved until they end. SweepRemoved erases it when the retention has passed.
 		return err
@@ -463,6 +470,26 @@ func (s *Storage) remove(ctx context.Context, org, repo uuid.UUID, erase bool) e
 		return fmt.Errorf("role: erase the files of a repository of a deleted Organization: %w", err)
 	}
 	return nil
+}
+
+// goneName is where a repository removed from its address is moved: under the directory of today's date, dated by the stamp (see
+// clockguard.go), or under a name of its own when it is to be erased at once. The directory it goes to is made.
+func (s *Storage) goneName(label string, erase bool) (string, error) {
+	rel := erasingName(label)
+	if !erase {
+		var at time.Time
+		if s.clk != nil {
+			var err error
+			if at, err = s.stamp(); err != nil {
+				return "", err
+			}
+		}
+		rel = removedName(label, at)
+	}
+	if err := s.dirs.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
+		return "", fmt.Errorf("role: make the directory for a removed repository: %w", err)
+	}
+	return rel, nil
 }
 
 // move renames a repository out of its address and retires the leases on it, in one step with respect to acquire and publish: a
@@ -650,8 +677,25 @@ func (s *Storage) Sweep() error {
 			errs = append(errs, s.dirs.RemoveAll(filepath.Join(d, e.Name())))
 		}
 	}
+	errs = append(errs, s.sweepErasing())
 	_, err := s.SweepRemoved(sweepStartLimit)
 	return errors.Join(append(errs, err)...)
+}
+
+// sweepErasing erases what an erasure of an Organization left when it was cut short: the entries of .removed made to be erased at
+// once, whatever the clock says. At most removedScan are read.
+func (s *Storage) sweepErasing() error {
+	names, err := s.readDir(".removed", removedScan)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, n := range names {
+		if strings.HasPrefix(n, "erasing-") {
+			errs = append(errs, s.dirs.RemoveAll(filepath.Join(".removed", n)))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // sweepStartLimit is how many expired entries of .removed Sweep erases when the server starts; the rest wait for SweepRemoved.

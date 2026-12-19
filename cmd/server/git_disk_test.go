@@ -613,7 +613,7 @@ func TestTheTransportErasesWhatACrashLeftBeforeItGivesTheModuleItsStorage(t *tes
 	if err = link.Ensure(t.Context(), org, repo, "main"); !errors.Is(err, gitmodule.ErrDiskNotReady) {
 		t.Fatalf("the disk before it was given: %v", err)
 	}
-	if err = bindDisk(storage, link); err != nil {
+	if err = bindDisk(slog.New(slog.NewTextHandler(io.Discard, nil)), storage, link); err != nil {
 		t.Fatal(err)
 	}
 	// What was removed is kept for its retention (this one is young), and what a crash left half-built is erased.
@@ -625,13 +625,13 @@ func TestTheTransportErasesWhatACrashLeftBeforeItGivesTheModuleItsStorage(t *tes
 	if err = link.Ensure(t.Context(), org, repo, "main"); err != nil {
 		t.Errorf("the disk after it was given: %v", err)
 	}
-	if err = bindDisk(storage, link); !errors.Is(err, gitmodule.ErrDiskSet) {
+	if err = bindDisk(slog.New(slog.NewTextHandler(io.Discard, nil)), storage, link); !errors.Is(err, gitmodule.ErrDiskSet) {
 		t.Errorf("a second disk: %v", err)
 	}
 	if (gitArgs{}).newDisk() != nil || (gitArgs{listen: "127.0.0.1:0"}).newDisk() == nil {
 		t.Error("the link is made when, and only when, the transport is on")
 	}
-	if err = bindDisk(storage, nil); err != nil {
+	if err = bindDisk(slog.New(slog.NewTextHandler(io.Discard, nil)), storage, nil); err != nil {
 		t.Errorf("no link: %v", err)
 	}
 }
