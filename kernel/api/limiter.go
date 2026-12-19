@@ -20,6 +20,8 @@ type Bucket struct {
 type BucketConfig struct {
 	// Caller limits one caller; Organization limits all the callers of one Organization together.
 	Caller, Organization Bucket
+	// Token limits the requests made with one API token, apart from the limit of its holder (Caller).
+	Token Bucket
 	// Address limits the requests of one network address that are not from a known caller: a request to a route that needs no
 	// credential, one with no credential or one whose credential was refused. A request with a credential that was accepted is
 	// never counted against its address: the callers of one customer often share one.
@@ -32,7 +34,7 @@ type BucketConfig struct {
 	// StreamsPerCaller and StreamsPerOrganization cap the streams open at once for a caller and for all the callers of an
 	// Organization; zero is no cap.
 	StreamsPerCaller, StreamsPerOrganization int
-	// MaxKeys bounds the memory: each kind of key (address, refused credential, refused address, caller, Organization) has its
+	// MaxKeys bounds the memory: each kind of key (address, refused credential, refused address, caller, Organization, token) has its
 	// own table of at most MaxKeys keys, so one kind can never take room or time from another. Only a key that owes nothing
 	// (one a request of which would be treated as the first) is ever forgotten; when a table is full of keys that still owe
 	// time, a key it does not know yet is refused for as long as it takes one of them to be free, never longer than its own
@@ -44,6 +46,7 @@ type BucketConfig struct {
 func DefaultBuckets() BucketConfig {
 	return BucketConfig{
 		Caller: Bucket{PerSecond: 50, Burst: 100}, Organization: Bucket{PerSecond: 200, Burst: 400},
+		Token:       Bucket{PerSecond: 2, Burst: 120},
 		Address:     Bucket{PerSecond: 100, Burst: 200},
 		AuthFailure: Bucket{PerSecond: 0.5, Burst: 10}, AuthFailureAddress: Bucket{PerSecond: 20, Burst: 500},
 		MaxKeys: 100000, StreamsPerCaller: 8, StreamsPerOrganization: 64,
@@ -68,6 +71,7 @@ const (
 	kindRefusedAddress
 	kindCaller
 	kindOrganization
+	kindToken
 	kinds
 )
 
@@ -148,7 +152,7 @@ type tokenBucket struct {
 // NewTokenBucket makes the default RateLimiter: a limit for each caller, each Organization and each network address, kept in
 // the memory of this server (GCRA, the same limit as a token bucket in one number per key). It is per server: behind a load
 // balancer a caller may make as many requests as the limit times the number of servers. A clock is passed in so a test can move
-// time without waiting. The memory is bounded: each of the five kinds of key has a table of at most MaxKeys keys (rounded up
+// time without waiting. The memory is bounded: each of the six kinds of key has a table of at most MaxKeys keys (rounded up
 // to the 64 shards), and only a key that owes nothing is forgotten, in constant time, so forgetting never gives a burst back.
 func NewTokenBucket(clk clock.Clock, cfg BucketConfig) RateLimiter {
 	if cfg.MaxKeys <= 0 {
@@ -184,6 +188,8 @@ func (b *tokenBucket) bucketOf(key RateKey) (kind, string, Bucket) {
 		return kindRefusedAddress, key.Address, b.cfg.AuthFailureAddress
 	case key.Address != "":
 		return kindAddress, key.Address, b.cfg.Address
+	case key.Token != "":
+		return kindToken, key.Token, b.cfg.Token
 	case key.Organization != "":
 		return kindOrganization, key.Organization, b.cfg.Organization
 	}

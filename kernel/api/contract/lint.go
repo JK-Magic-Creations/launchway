@@ -117,6 +117,7 @@ func (l *linter) operation(op Operation, ids map[string]bool) {
 	l.access(id, op)
 	l.permission(id, op)
 	l.credential(id, op)
+	l.bearer(id, op)
 	l.recordedRead(id, op)
 }
 

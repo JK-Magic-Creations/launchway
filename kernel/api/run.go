@@ -12,7 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -79,7 +82,7 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 			return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 		}
 	}
-	who, err := p.s.cfg.Authenticator.Authenticate(withOperation(withCredential(ctx, p.rt.op.Credential), p.rt.op.ID), p.r)
+	who, err := p.s.cfg.Authenticator.Authenticate(withAddress(withOperation(withBearer(withCredential(ctx, p.rt.op.Credential), p.rt.op.Bearer), p.rt.op.ID), p.rq.addr), p.r)
 	switch {
 	case errors.Is(err, ErrUnauthenticated) || err == nil && who.IsZero():
 		if e := p.recordRefusal(ctx, pair, whole); e != nil {
@@ -156,7 +159,15 @@ func (p *pipe) limitCaller(ctx context.Context) *Error {
 	if p.principal.IsZero() {
 		return nil
 	}
-	return p.limit(ctx, RateKey{Caller: p.principal.ID.String()})
+	if e := p.limit(ctx, RateKey{Caller: p.principal.ID.String()}); e != nil {
+		return e
+	}
+	if p.principal.Via != entry.ViaToken || p.principal.TokenRef == uuid.Nil {
+		return nil
+	}
+	// A token has a limit of its own, so that one program that loops does not use up what the same person's other tokens or their
+	// browser may do.
+	return p.limit(ctx, RateKey{Token: p.principal.TokenRef.String()})
 }
 
 func (p *pipe) limitOrganization(ctx context.Context) *Error {

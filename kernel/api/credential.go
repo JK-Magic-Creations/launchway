@@ -46,3 +46,33 @@ func Credential(ctx context.Context) string {
 	}
 	return ""
 }
+
+type bearerKey struct{}
+
+// withBearer tells the Authenticator whether the route accepts a bearer token (x-launchway-bearer).
+func withBearer(ctx context.Context, accepts bool) context.Context {
+	return context.WithValue(ctx, bearerKey{}, accepts)
+}
+
+// Bearer says the route being served accepts a bearer token of the kind of credential it accepts, as the contract declares
+// (x-launchway-bearer). An Authenticator reads an Authorization header only when it is true, and refuses the request when it is
+// not: a route that does not say it accepts a bearer token accepts none.
+func Bearer(ctx context.Context) bool {
+	accepts, _ := ctx.Value(bearerKey{}).(bool)
+	return accepts
+}
+
+type addressKey struct{}
+
+// withAddress tells the Authenticator the network address the request is counted against (see Server.clientAddress).
+func withAddress(ctx context.Context, address string) context.Context {
+	return context.WithValue(ctx, addressKey{}, address)
+}
+
+// RequestAddress is the network address the request being authenticated is counted against, or "" when the server did not say (the
+// check of a credential again for a stream that is already open, which is no new use of it). An Authenticator uses it to note where a
+// credential was used from; it never lets a request through by it.
+func RequestAddress(ctx context.Context) string {
+	address, _ := ctx.Value(addressKey{}).(string)
+	return address
+}

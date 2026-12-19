@@ -96,7 +96,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rq *reqState, p 
 	defer cancel(nil)
 	spec := p.rt.stream
 	run := &streamRun{
-		s: s, p: p, w: w, rc: rc, ctx: ctx, authCtx: withCredential(ctx, p.rt.op.Credential), st: newStream(ctx, cancel, spec, s.cfg.Clock), opened: s.cfg.Clock.Now(),
+		s: s, p: p, w: w, rc: rc, ctx: ctx, authCtx: withBearer(withCredential(ctx, p.rt.op.Credential), p.rt.op.Bearer), st: newStream(ctx, cancel, spec, s.cfg.Clock), opened: s.cfg.Clock.Now(),
 		finished: make(chan error, 1), handlerDone: make(chan struct{}), ticks: make(chan struct{}),
 	}
 	run.lastSent, run.lastTest, run.verified = run.opened, run.opened, run.opened

@@ -58,6 +58,9 @@ type Operation struct {
 	// x-launchway-credential (operator or person); on a route inside an Organization, a person's unless it says station. Empty for a
 	// route open to all.
 	Credential string
+	// Bearer (x-launchway-bearer) says the route also accepts the bearer token of the credential's kind: an API token on a route of an
+	// Organization, a host-issued credential on an operator's route outside any Organization. The session cookie is accepted as before.
+	Bearer bool
 }
 
 // The ways a read is recorded (x-launchway-recorded-read).
@@ -229,6 +232,7 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 	}
 	op.SetsCookies = getStrings(raw, setsCookiesKey)
 	op.Credential = getString(raw, acceptsKey)
+	op.Bearer = getBool(raw, bearerKey)
 	if op.Scope == "organization" && op.Auth == "required" && op.Credential == "" {
 		op.Credential = CredentialPerson
 	}

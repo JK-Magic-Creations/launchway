@@ -10,6 +10,7 @@ const (
 	permissionsKey = "x-launchway-permissions"
 	permissionKey  = "x-launchway-permission"
 	acceptsKey     = "x-launchway-credential"
+	bearerKey      = "x-launchway-bearer"
 )
 
 // The kinds of credential a route accepts: an operator's session, a person's, or a Station's signed request. A route accepts one
@@ -147,6 +148,33 @@ func (l *linter) credential(id string, op Operation) {
 		l.add(id, "credential", "a route outside any Organization that needs authentication says %s: %s or %s", acceptsKey, CredentialOperator, CredentialPerson)
 	}
 	l.held(id, op)
+}
+
+// bearer holds x-launchway-bearer to where a bearer token may be used: it is the value true, on a route that needs authentication
+// and is no step of a ceremony, either a person's route inside an Organization (an API token) or an operator's route outside every
+// Organization (a host-issued credential). A person's route that asks for a step-up never accepts one, since a token carries no
+// passkey assertion, so no operation that makes a token accepts a token (it is a step-up operation); and the routes of the person's
+// own account and of the identity part's sign-in and recovery never do either.
+func (l *linter) bearer(id string, op Operation) {
+	raw := l.doc.rawOperation(op)
+	v, declared := raw[bearerKey]
+	if !declared {
+		return
+	}
+	switch {
+	case v != true:
+		l.add(id, "bearer", "%s is the value true, or is left out", bearerKey)
+	case op.Auth != "required" || op.Ceremony != "" || op.Class == CeremonyClass:
+		l.add(id, "bearer", "only a route that needs authentication and is no step of a ceremony accepts a bearer token")
+	case op.Scope == "organization" && op.Credential == CredentialPerson && op.StepUp != 0:
+		l.add(id, "bearer", "a person's route that asks for a recent passkey accepts no bearer token: a token carries no passkey")
+	case op.Scope == "organization" && op.Credential == CredentialPerson, op.Scope == "global" && op.Credential == CredentialOperator:
+		if strings.HasPrefix(op.Path, "/v1/access/") || op.Path == "/v1/me" || strings.HasPrefix(op.Path, "/v1/me/") {
+			l.add(id, "bearer", "a route of the identity part or of the caller's own account accepts no bearer token")
+		}
+	default:
+		l.add(id, "bearer", "a bearer token is accepted on a person's route inside an Organization or an operator's route outside every Organization, not here")
+	}
 }
 
 // held requires the permission an authenticated route needs and holds it to where it is held: a route inside an Organization names

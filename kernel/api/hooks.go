@@ -140,6 +140,8 @@ type RateKey struct {
 	Address    string
 	Failed     bool
 	Credential string
+	// Token is the id of an API token: with it the key counts the requests made with that one token, apart from its holder's.
+	Token string
 	// Peek asks without spending: the answer is what a request would get, and nothing is counted.
 	Peek bool
 }

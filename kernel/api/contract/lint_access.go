@@ -90,8 +90,8 @@ const CSRFHeader = "X-Launchway-CSRF"
 // identity part's routes require it. A route that accepts a Station's credential is outside the rule: a Station sends no cookie,
 // every request it makes is signed for its own method and path, so there is no session for another site to ride on. The contract does not yet say which credentials a route accepts, so outside any
 // Organization the rule accepts both, and a route there that accepts only the session cookie can declare the header optional
-// unrefused. This gap closes when routes declare the credentials they accept: the rule will then require the header exactly
-// where the session cookie is the only one.
+// unrefused. A route outside any Organization that accepts a bearer token (x-launchway-bearer) declares it optional too: only a
+// session cookie needs the header, and a bearer token is sent by no browser of another site on its own.
 func (l *linter) csrf(id string, op Operation) {
 	if op.Auth != "required" || op.Safe() || op.Credential == CredentialStation {
 		return
@@ -100,8 +100,8 @@ func (l *linter) csrf(id string, op Operation) {
 	values := getList(p.Schema, "enum")
 	if !ok || getString(p.Schema, "type") != "string" || len(values) != 1 || values[0] != "1" {
 		l.add(id, "csrf", "a route that needs authentication and changes something declares the header %s with the one value 1", CSRFHeader)
-	} else if p.Required && op.Scope != "global" {
-		l.add(id, "csrf", "a route of an Organization declares %s optional, so that a credential other than the session need not send it", CSRFHeader)
+	} else if p.Required && (op.Scope != "global" || op.Bearer) {
+		l.add(id, "csrf", "a route of an Organization, or one that accepts a bearer token, declares %s optional, so that a credential other than the session need not send it", CSRFHeader)
 	}
 }
 
