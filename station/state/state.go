@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/google/uuid"
 )
@@ -52,6 +53,27 @@ type Dir struct {
 	path string
 	// beforeRename is run after a new file is written and synced, before it replaces the old one. A test sets it to interrupt a write.
 	beforeRename func() error
+}
+
+// ErrLocked means another process holds the lock of the state directory.
+var ErrLocked = errors.New("state: another process holds the state directory")
+
+// TryLock takes the lock of the state directory: exclusive for a command that writes the identity (join, rotate-key), shared for one that
+// only reads it (run). It does not wait: ErrLocked says another process holds it in a way that conflicts. The lock is on the directory
+// itself, so it lasts as long as unlock is not called or the process lives, and a file that is replaced does not move it.
+func (d *Dir) TryLock(shared bool) (unlock func() error, err error) {
+	f, err := os.Open(d.path)
+	if err != nil {
+		return nil, fmt.Errorf("state: open the directory to lock it: %w", err)
+	}
+	how := syscall.LOCK_EX
+	if shared {
+		how = syscall.LOCK_SH
+	}
+	if err = syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB); err != nil {
+		return nil, errors.Join(ErrLocked, f.Close())
+	}
+	return f.Close, nil
 }
 
 // Open returns the state directory at path. It creates the directory 0700 when it does not exist and refuses an existing one that

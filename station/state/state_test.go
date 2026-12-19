@@ -197,3 +197,42 @@ func TestSaveRefusesANonKeyAndAWriteToAVanishedDirectory(t *testing.T) {
 		t.Error("a write into a directory that is gone reported no error")
 	}
 }
+
+// The lock of the state directory: one writer, or many readers; a second writer or a reader beside a writer is refused, and the lock is
+// free again once let go.
+func TestTheStateDirectoryLockIsExclusiveForAWriterAndSharedForReaders(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlockA, err := d.TryLock(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlockB, err := d.TryLock(true)
+	if err != nil {
+		t.Fatalf("two readers: %v", err)
+	}
+	if _, err = d.TryLock(false); !errors.Is(err, ErrLocked) {
+		t.Fatalf("a writer beside readers: %v", err)
+	}
+	if err = errors.Join(unlockA(), unlockB()); err != nil {
+		t.Fatal(err)
+	}
+	unlockW, err := d.TryLock(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.TryLock(false); !errors.Is(err, ErrLocked) {
+		t.Fatalf("a second writer: %v", err)
+	}
+	if _, err = d.TryLock(true); !errors.Is(err, ErrLocked) {
+		t.Fatalf("a reader beside a writer: %v", err)
+	}
+	if err = unlockW(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.TryLock(false); err != nil {
+		t.Fatalf("after the writer let go: %v", err)
+	}
+}

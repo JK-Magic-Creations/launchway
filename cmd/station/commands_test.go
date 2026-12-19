@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -25,6 +27,9 @@ type fakeServer struct {
 	refuseJoin         bool
 	// revoked is shared, so a test can revoke the Station after it joined.
 	revoked *atomic.Bool
+	// gate, if set, holds each join: it tells entered a join arrived, and answers when gate is closed or sent to. joins counts them.
+	gate, entered chan struct{}
+	joins         *atomic.Int64
 }
 
 // reply writes the text of an answer. A write the client no longer reads has nothing to report to the program.
@@ -41,6 +46,13 @@ func (f fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			reply(w, `{"title":"t","code":"unauthenticated"}`)
 			return
+		}
+		if f.joins != nil {
+			f.joins.Add(1)
+		}
+		if f.gate != nil {
+			f.entered <- struct{}{}
+			<-f.gate
 		}
 		reply(w, `{"station":"`+f.station.String()+`","organization":"`+f.org.String()+`","pool":"`+f.pool.String()+`","key_version":1,"labels":["linux"]}`)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/station-claims"):
@@ -319,5 +331,80 @@ func TestStoresWithNoCeilingAreAUsageError(t *testing.T) {
 	}
 	if code, errs := runWith(t, "run", "--state-dir", stateDir, "--ceiling", ceiling); code != exitUsage {
 		t.Fatalf("a ceiling alone is a usage error: exit %d, %q", code, errs)
+	}
+}
+
+// TestTwoJoinsOnOneStateDirectoryNeverRace: the second join waits for the first, then finds the identity and succeeds without reaching
+// the server: the server saw one join, and the identity is whole.
+func TestTwoJoinsOnOneStateDirectoryNeverRace(t *testing.T) {
+	var joins atomic.Int64
+	f := fakeServer{org: uuid.New(), station: uuid.New(), pool: uuid.New(), gate: make(chan struct{}), entered: make(chan struct{}, 4), joins: &joins}
+	server := serverAt(t, f)
+	dir := filepath.Join(t.TempDir(), "state")
+	args := []string{"join", "--state-dir", dir, "--server", server, "--organization", "acme", "--join-code-file", joinCodeFile(t)}
+	type result struct {
+		code int
+		errs string
+	}
+	first := make(chan result, 1)
+	go func() { c, e := runWith(t, args...); first <- result{c, e} }()
+	<-f.entered
+	second := make(chan result, 1)
+	go func() { c, e := runWith(t, args...); second <- result{c, e} }()
+	quiet, stopQuiet := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stopQuiet()
+	select {
+	case r := <-second:
+		t.Fatalf("the second join did not wait: exit %d, %q", r.code, r.errs)
+	case <-quiet.Done():
+	}
+	close(f.gate)
+	r1, r2 := <-first, <-second
+	if r1.code != exitOK || !strings.Contains(r1.errs, "joined acme") {
+		t.Errorf("the first join: exit %d, %q", r1.code, r1.errs)
+	}
+	if r2.code != exitOK || !strings.Contains(r2.errs, "already joined") {
+		t.Errorf("the second join: exit %d, %q", r2.code, r2.errs)
+	}
+	if joins.Load() != 1 {
+		t.Errorf("the server saw %d joins, want 1", joins.Load())
+	}
+	d, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, _, err := d.Load(); err != nil || id.Station != f.station {
+		t.Fatalf("the identity: %+v, %v", id, err)
+	}
+}
+
+// TestRunWaitsForAJoinInProgress: run does not read the identity while a join holds the directory; it waits, then runs on the whole one.
+func TestRunWaitsForAJoinInProgress(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	d, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := d.TryLock(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.TryLock(true); !errors.Is(err, state.ErrLocked) {
+		t.Fatalf("a shared lock beside an exclusive one: %v", err)
+	}
+	done := make(chan int, 1)
+	go func() { c, _ := runWith(t, "run", "--state-dir", dir); done <- c }()
+	quiet, stopQuiet := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stopQuiet()
+	select {
+	case c := <-done:
+		t.Fatalf("run did not wait for the join: exit %d", c)
+	case <-quiet.Done():
+	}
+	if err = unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if c := <-done; c != exitFailed { // the identity is not there: run fails after the lock, not before
+		t.Fatalf("run after the join ended: exit %d", c)
 	}
 }
