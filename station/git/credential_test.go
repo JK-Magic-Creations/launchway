@@ -304,13 +304,13 @@ func TestInlineStoreGivesOnlyWhatItHolds(t *testing.T) {
 }
 
 func TestTheClientNeedsItsRunnerProgramAndScratch(t *testing.T) {
-	if _, err := New(context.Background(), Config{Program: "git", Scratch: t.TempDir()}); err == nil {
+	if _, err := New(context.Background(), Config{Program: testGit, Scratch: t.TempDir()}); err == nil {
 		t.Fatal("no runner is refused")
 	}
 	if _, err := New(context.Background(), Config{Runner: execRunner{}, Scratch: t.TempDir()}); err == nil {
 		t.Fatal("no program is refused")
 	}
-	if _, err := New(context.Background(), Config{Runner: execRunner{}, Program: "git"}); err == nil {
+	if _, err := New(context.Background(), Config{Runner: execRunner{}, Program: testGit}); err == nil {
 		t.Fatal("no scratch directory is refused")
 	}
 }
@@ -359,7 +359,9 @@ func (s *countingStore) Resolve(ctx context.Context, name string) (string, error
 	return s.inner.Resolve(ctx, name)
 }
 
-func (s *countingStore) Hosts(name string) ([]string, error) { return s.inner.Hosts(name) }
+func (s *countingStore) Hosts(ctx context.Context, name string) ([]string, error) {
+	return s.inner.Hosts(ctx, name)
+}
 
 // TestACredentialIsRefusedForAHostItIsNotBoundTo: a credential for host A, offered for host B, is refused before its value is read
 // and before any command runs. A credential with no host listed goes nowhere, and a port that is not listed is another host.
@@ -409,14 +411,14 @@ func TestACredentialIsRefusedForAHostItIsNotBoundTo(t *testing.T) {
 
 func TestStoresListTheHostsOfACredential(t *testing.T) {
 	file := FileStore{Dir: t.TempDir(), Allowed: map[string][]string{"deploy": {testHost}}}
-	if h, err := file.Hosts("deploy"); err != nil || len(h) != 1 || h[0] != testHost {
+	if h, err := file.Hosts(context.Background(), "deploy"); err != nil || len(h) != 1 || h[0] != testHost {
 		t.Fatalf("the file store lists what it was given: %v, %v", h, err)
 	}
-	if h, err := file.Hosts("other"); err != nil || len(h) != 0 {
+	if h, err := file.Hosts(context.Background(), "other"); err != nil || len(h) != 0 {
 		t.Fatalf("a file credential with no entry has no host: %v, %v", h, err)
 	}
 	inline := InlineStore{Values: map[string]string{"deploy": testSecret}}
-	if _, err := inline.Hosts("none"); !errors.Is(err, ErrNoCredential) {
+	if _, err := inline.Hosts(context.Background(), "none"); !errors.Is(err, ErrNoCredential) {
 		t.Fatalf("an inline credential that is not held is refused: %v", err)
 	}
 }
@@ -463,5 +465,229 @@ func TestAnAddressPolicyApplies(t *testing.T) {
 	pinned := Source{URL: "https://git.example.invalid/a.git", Ref: "main", Pin: []string{"git.example.invalid:443:192.0.2.10"}}
 	if _, err := c.Clone(context.Background(), pinned, filepath.Join(t.TempDir(), "ws"), Checkout{}); errors.Is(err, ErrOriginNotPinned) || len(r.calls()) == 0 {
 		t.Fatalf("a source that pins its origin is accepted: %v", err)
+	}
+}
+
+// cloneWith runs a clone of the address with the credential, against a store that counts reads, and returns the error, the commands
+// that ran and the reads.
+func cloneWith(t *testing.T, store *countingStore, addr string) ([]Command, int, error) {
+	t.Helper()
+	r := credentialRunner(t)
+	c := newClient(t, r, map[string]Resolver{"inline": store})
+	_, err := c.Clone(context.Background(), Source{URL: addr, Ref: "main", Auth: Auth{Credential: "inline:deploy"}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+	return r.calls(), store.reads, err
+}
+
+func storeFor(entries ...string) *countingStore {
+	return &countingStore{inner: InlineStore{
+		Values:  map[string]string{"deploy": testSecret},
+		Allowed: map[string][]string{"deploy": entries},
+	}}
+}
+
+// TestACredentialIsBoundToAPathPrefix: an entry with a prefix covers the prefix and what is under it at a segment boundary, and an
+// address whose path can be read two ways is refused and not normalized. Every refusal comes before the value is read.
+func TestACredentialIsBoundToAPathPrefix(t *testing.T) {
+	const base = "https://" + testHost + ":8443"
+	entry := testHost + ":8443/team/app"
+	cases := []struct {
+		name string
+		url  string
+		want error
+	}{
+		{"under the prefix", base + "/team/app/x.git", nil},
+		{"the prefix itself", base + "/team/app", nil},
+		{"deeper under the prefix", base + "/team/app/a/b.git", nil},
+		{"a sibling with the same string prefix", base + "/team/app-evil/x.git", ErrCredentialHost},
+		{"a longer name", base + "/team/application", ErrCredentialHost},
+		{"the same name with a suffix", base + "/team/app.git", ErrCredentialHost},
+		{"another repository of the host", base + "/team/other.git", ErrCredentialHost},
+		{"the parent", base + "/team", ErrCredentialHost},
+		{"no path", base, ErrCredentialHost},
+		{"another case in the path", base + "/TEAM/app/x.git", ErrCredentialHost},
+		{"a dot-dot segment", base + "/team/app/../other/x.git", ErrCredentialPath},
+		{"a dot segment", base + "/team/app/./x.git", ErrCredentialPath},
+		{"an encoded dot-dot", base + "/team/app/%2e%2e/other/x.git", ErrCredentialPath},
+		{"an encoded slash", base + "/team/app%2fx.git", ErrCredentialPath},
+		{"an encoded slash in capitals", base + "/team%2Fapp/x.git", ErrCredentialPath},
+		{"an encoded backslash", base + "/team/app%5cx.git", ErrCredentialPath},
+		{"a backslash", base + `/team/app\x.git`, ErrCredentialPath},
+		{"a double slash", base + "//team/app/x.git", ErrCredentialPath},
+		{"a double slash inside", base + "/team//app/x.git", ErrCredentialPath},
+		{"a trailing slash", base + "/team/app/", ErrCredentialPath},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := storeFor(entry)
+			cmds, reads, err := cloneWith(t, store, tc.url)
+			if tc.want == nil {
+				if errors.Is(err, ErrCredentialHost) || errors.Is(err, ErrCredentialPath) {
+					t.Fatalf("an address under the prefix is accepted: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("refused with %v, want %v", err, tc.want)
+			}
+			if reads != 0 || len(cmds) != 0 {
+				t.Fatalf("the value was read %d times and %d commands ran", reads, len(cmds))
+			}
+		})
+	}
+}
+
+// TestTheHeaderIsScopedToTheEntrysPrefix: git itself sends the header only under the prefix, so a submodule on the same host outside the
+// prefix gets none. The test reads the config the child is given.
+func TestTheHeaderIsScopedToTheEntrysPrefix(t *testing.T) {
+	cmds, _, err := cloneWith(t, storeFor(testHost+":8443/team/app", testHost+"/wide"), "https://"+testHost+":8443/team/app/x.git")
+	if err == nil || len(cmds) == 0 {
+		t.Fatalf("the scripted origin refuses the clone after the check: %v", err)
+	}
+	if _, ok := configValue(cmds[0].Env, "http.https://"+testHost+":8443/team/app/.extraHeader"); !ok {
+		t.Fatalf("the header is scoped to the entry's address with its prefix: %v", cmds[0].Env)
+	}
+	for _, kv := range cmds[0].Env {
+		if strings.Contains(kv, ".extraHeader") && !strings.Contains(kv, "/team/app/.extraHeader") {
+			t.Fatalf("no header is scoped wider than the prefix: %s", kv)
+		}
+	}
+	cmds, _, err = cloneWith(t, storeFor(testHost), "https://"+testHost+"/any/x.git")
+	if err == nil || len(cmds) == 0 {
+		t.Fatalf("the scripted origin refuses the clone after the check: %v", err)
+	}
+	if _, ok := configValue(cmds[0].Env, "http.https://"+testHost+"/.extraHeader"); !ok {
+		t.Fatal("an entry without a prefix is the whole host, as before")
+	}
+}
+
+func TestTheMostSpecificMatchingEntryScopesTheHeader(t *testing.T) {
+	cmds, _, err := cloneWith(t, storeFor(testHost, testHost+"/team"), "https://"+testHost+"/team/x.git")
+	if err == nil || len(cmds) == 0 {
+		t.Fatalf("the scripted origin refuses the clone after the check: %v", err)
+	}
+	if _, ok := configValue(cmds[0].Env, "http.https://"+testHost+"/team/.extraHeader"); !ok {
+		t.Fatalf("the narrower entry scopes the header: %v", cmds[0].Env)
+	}
+}
+
+func TestIPv6LiteralsAreBoundLikeHosts(t *testing.T) {
+	cases := []struct {
+		name  string
+		entry string
+		url   string
+		want  error
+	}{
+		{"with a port", "[2001:db8::1]:8443", "https://[2001:db8::1]:8443/x.git", nil},
+		{"without a port", "[2001:db8::1]", "https://[2001:db8::1]/x.git", nil},
+		{"with a prefix", "[2001:db8::1]:8443/team", "https://[2001:db8::1]:8443/team/x.git", nil},
+		{"another port", "[2001:db8::1]:8443", "https://[2001:db8::1]/x.git", ErrCredentialHost},
+		{"another address", "[2001:db8::1]", "https://[2001:db8::2]/x.git", ErrCredentialHost},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := storeFor(tc.entry)
+			cmds, reads, err := cloneWith(t, store, tc.url)
+			if tc.want == nil {
+				if err == nil || len(cmds) == 0 {
+					t.Fatalf("the literal is accepted and reaches git: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) || reads != 0 || len(cmds) != 0 {
+				t.Fatalf("refused with %v before any read, got reads %d, commands %d", err, reads, len(cmds))
+			}
+		})
+	}
+}
+
+func TestATrailingDotHostIsRefused(t *testing.T) {
+	cmds, reads, err := cloneWith(t, storeFor(testHost), "https://"+testHost+"./x.git")
+	if !errors.Is(err, ErrCredentialHost) || reads != 0 || len(cmds) != 0 {
+		t.Fatalf("a host with a trailing dot is another host: %v (reads %d)", err, reads)
+	}
+}
+
+func TestAnAddressWithAUserNameAndACredentialIsRefusedBeforeTheRead(t *testing.T) {
+	cmds, reads, err := cloneWith(t, storeFor(testHost, "evil.example.invalid"), "https://"+testHost+"@evil.example.invalid/x.git")
+	if !errors.Is(err, ErrURL) || reads != 0 || len(cmds) != 0 {
+		t.Fatalf("user information is refused before the value is read: %v (reads %d)", err, reads)
+	}
+}
+
+func TestAFileStoreCredentialIsBoundEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "deploy"), []byte(testSecret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := FileStore{Dir: dir, Allowed: map[string][]string{"deploy": {testHost + "/acme"}}}
+	for _, addr := range []string{"https://attacker.example.invalid/acme/x.git", "https://" + testHost + "/other/x.git"} {
+		r := credentialRunner(t)
+		c := newClient(t, r, map[string]Resolver{"file": store})
+		_, err := c.Clone(context.Background(), Source{URL: addr, Ref: "main", Auth: Auth{Credential: "file:deploy"}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+		if !errors.Is(err, ErrCredentialHost) || len(r.calls()) != 0 {
+			t.Fatalf("%s is refused before any command: %v", addr, err)
+		}
+	}
+	r := credentialRunner(t)
+	c := newClient(t, r, map[string]Resolver{"file": store})
+	_, err := c.Clone(context.Background(), Source{URL: "https://" + testHost + "/acme/x.git", Ref: "main", Auth: Auth{Credential: "file:deploy"}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+	if err == nil || len(r.calls()) == 0 || !slicesContain(r.calls()[0].Env, "GIT_CONFIG_VALUE_1=Authorization: Bearer "+testSecret) {
+		t.Fatalf("the bound address reaches git with the header: %v", err)
+	}
+}
+
+func TestPlainHTTPIsAllowedToGitOnlyWhenTheSourceOptsIn(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		r := credentialRunner(t)
+		c := newClient(t, r, nil)
+		if _, err := c.Clone(context.Background(), Source{URL: "https://" + testHost + "/a.git", Ref: "main", AllowHTTP: allow}, filepath.Join(t.TempDir(), "ws"), Checkout{}); err == nil {
+			t.Fatal("the clone is refused")
+		}
+		want, other := "protocol.http.allow=never", "protocol.http.allow=always"
+		if allow {
+			want, other = other, want
+		}
+		if !allArgsHas(r.calls(), want) || allArgsHas(r.calls(), other) {
+			t.Fatalf("with AllowHTTP %v git is given %s: %s", allow, want, allArgs(r.calls()))
+		}
+	}
+}
+
+func TestTheOriginAddressComesAfterADoubleDashInRemoteAdd(t *testing.T) {
+	const sha = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
+	r := &recorder{next: scripted(func(c Command) error {
+		if subcommand(c) == "ls-remote" {
+			_, err := c.Stdout.Write([]byte(sha + "\trefs/heads/main\n"))
+			return err
+		}
+		if subcommand(c) == "init" {
+			return nil
+		}
+		return errors.New("exit status 1")
+	})}
+	c := newClient(t, r, nil)
+	if _, err := c.Clone(context.Background(), Source{URL: "-oops", Ref: sha}, filepath.Join(t.TempDir(), "ws"), Checkout{}); err == nil {
+		t.Fatal("the scripted git stops after remote add")
+	}
+	for _, cmd := range r.calls() {
+		if subcommand(cmd) == "remote" {
+			n := len(cmd.Args)
+			if n < 3 || cmd.Args[n-3] != "--" || cmd.Args[n-2] != "origin" || cmd.Args[n-1] != "-oops" {
+				t.Fatalf("remote add puts -- before the name and the address: %v", cmd.Args)
+			}
+			return
+		}
+	}
+	t.Fatalf("remote add did not run: %s", allArgs(r.calls()))
+}
+
+func TestTheGitProgramMustBeAnAbsolutePath(t *testing.T) {
+	_, err := New(context.Background(), Config{Runner: execRunner{}, Program: "git", Scratch: t.TempDir()})
+	if !errors.Is(err, ErrProgram) {
+		t.Fatalf("a relative program is refused: %v", err)
+	}
+	_, err = New(context.Background(), Config{Runner: execRunner{}, Program: "./bin/git", Scratch: t.TempDir()})
+	if !errors.Is(err, ErrProgram) {
+		t.Fatalf("a program under the working directory is refused: %v", err)
 	}
 }

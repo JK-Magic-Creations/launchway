@@ -46,6 +46,11 @@ var (
 	ErrPin = errors.New("git: a host pin is not usable")
 	// ErrSubmoduleHost is returned for a submodule of a pinned source whose host and port are not pinned.
 	ErrSubmoduleHost = errors.New("git: a submodule of a pinned source must be on a pinned host and port")
+	// ErrCredentialPath is returned for an address with a credential whose path is not plain: it holds a "." or ".." segment, an empty
+	// segment, a backslash, or a percent-encoded slash, backslash or dot.
+	ErrCredentialPath = errors.New("git: the address of a credentialed source must have a plain path")
+	// ErrProgram is returned by New for a git program that is not an absolute path.
+	ErrProgram = errors.New("git: the git program must be an absolute path")
 	// ErrScheme is returned for a clone address whose scheme is not http or https (a local path and a file:// address have their own
 	// error). A Windows drive path such as C:/x parses as a scheme of one letter and is refused here.
 	ErrScheme = errors.New("git: the clone address must be an https or http address")
@@ -107,6 +112,9 @@ type Client struct {
 func New(ctx context.Context, cfg Config) (*Client, error) {
 	if cfg.Runner == nil || cfg.Program == "" || cfg.Scratch == "" {
 		return nil, errors.New("git: a client needs a runner, the git program and a scratch directory")
+	}
+	if !filepath.IsAbs(cfg.Program) {
+		return nil, fmt.Errorf("%w: %q", ErrProgram, cfg.Program)
 	}
 	home := filepath.Join(cfg.Scratch, "home")
 	if err := os.MkdirAll(home, 0o700); err != nil {

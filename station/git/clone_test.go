@@ -194,7 +194,7 @@ func TestALocalOriginIsRefusedUnlessAllowed(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	for _, addr := range []string{fileURL(origin), origin} {
 		r := &recorder{next: execRunner{}}
-		c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: "git", Scratch: t.TempDir()})
+		c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: testGit, Scratch: t.TempDir()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -622,7 +622,7 @@ func TestLargeFilesPullWhenGitLFSIsInstalled(t *testing.T) {
 	// Whether git-lfs is installed is detected with the runner, not a PATH lookup: the subcommand answers only when the tool works. The
 	// origin is made afterwards, so the upload itself uses git-lfs only where it is there.
 	installed := execRunner{}.Run(context.Background(), Command{
-		Program: "git", Args: []string{"lfs", "version"}, Env: testEnv(t), Dir: t.TempDir(), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
+		Program: testGit, Args: []string{"lfs", "version"}, Env: testEnv(t), Dir: t.TempDir(), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
 		Timeout: localTimeout,
 	}) == nil
 	origin := lfsOrigin(t, installed)

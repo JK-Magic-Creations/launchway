@@ -12,19 +12,22 @@ import (
 	"testing"
 )
 
+// testGit is the git program of the tests: an absolute path, as the client requires.
+const testGit = "/usr/bin/git"
+
 // execRunner is the test runner: it runs git with os/exec. Only test files start a process in this package; the Station's streamed
 // runner is made in cmd/station, and product code here never imports os/exec. The tests run git only, so the program is named as a
 // constant and the arguments are set on the command, which keeps every process start in a test to a fixed program.
 type execRunner struct{}
 
 func (execRunner) Run(ctx context.Context, c Command) error {
-	if c.Program != "git" {
+	if c.Program != testGit {
 		return fmt.Errorf("the test runner runs git, not %q", c.Program)
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git")
-	cmd.Args = append([]string{"git"}, c.Args...)
+	cmd := exec.CommandContext(ctx, testGit)
+	cmd.Args = append([]string{testGit}, c.Args...)
 	cmd.Env = c.Env
 	cmd.Dir = c.Dir
 	cmd.Stdout = c.Stdout
@@ -68,7 +71,7 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 	var out, errOut capture
 	out.limit, errOut.limit = maxOutput, maxOutput
 	err := execRunner{}.Run(context.Background(), Command{
-		Program: "git", Args: append([]string{"-c", "init.defaultBranch=main"}, args...), Env: testEnv(t), Dir: dir,
+		Program: testGit, Args: append([]string{"-c", "init.defaultBranch=main"}, args...), Env: testEnv(t), Dir: dir,
 		Stdout: &out, Stderr: &errOut, Timeout: localTimeout,
 	})
 	if err != nil {
@@ -131,7 +134,7 @@ func (v versioned) Run(ctx context.Context, c Command) error {
 // allowed them; the refusal is tested with a client made without AllowLocal.
 func newClient(t *testing.T, r Runner, resolvers map[string]Resolver) *Client {
 	t.Helper()
-	c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: "git", Scratch: t.TempDir(), Resolvers: resolvers, AllowLocal: true})
+	c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: testGit, Scratch: t.TempDir(), Resolvers: resolvers, AllowLocal: true})
 	if err != nil {
 		t.Fatal(err)
 	}

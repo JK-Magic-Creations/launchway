@@ -23,11 +23,13 @@ var (
 
 // Resolver returns the value of a credential given the name that follows its scheme. An error never contains the value.
 //
-// Hosts returns the hosts the credential may be sent to, each "host" (port 443) or "host:port". A credential with no host listed is
-// sent nowhere. The Station checks the list before it calls Resolve, so a value is never read for a host that is not on it.
+// Hosts returns where the credential may be sent, each entry "host" (port 443), "host:port", or either followed by a path prefix of
+// one or more segments ("github.com/acme", "git.example.com:8443/team/app"). A prefix limits the credential to addresses whose path
+// is the prefix or is under it at a segment boundary. A credential with no entry is sent nowhere. The Station checks the list before
+// it calls Resolve, so a value is never read for an address that is not on it.
 type Resolver interface {
 	Resolve(ctx context.Context, name string) (string, error)
-	Hosts(name string) ([]string, error)
+	Hosts(ctx context.Context, name string) ([]string, error)
 }
 
 // FileStore reads credentials from files in Dir: the name is a file name relative to Dir, and one trailing line break is removed.
@@ -39,7 +41,7 @@ type FileStore struct {
 }
 
 // Hosts returns the hosts the named credential may be sent to.
-func (f FileStore) Hosts(name string) ([]string, error) {
+func (f FileStore) Hosts(_ context.Context, name string) ([]string, error) {
 	return f.Allowed[name], nil
 }
 
@@ -69,7 +71,7 @@ type InlineStore struct {
 }
 
 // Hosts returns the hosts the named credential may be sent to. A name the store does not hold is an error.
-func (s InlineStore) Hosts(name string) ([]string, error) {
+func (s InlineStore) Hosts(_ context.Context, name string) ([]string, error) {
 	if _, ok := s.Values[name]; !ok {
 		return nil, fmt.Errorf("%w: no inline credential %q", ErrNoCredential, name)
 	}

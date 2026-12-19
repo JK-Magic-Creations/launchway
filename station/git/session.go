@@ -56,7 +56,7 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	if err != nil || u.User != nil || hasSecretQuery(u) {
 		return nil, ErrURL
 	}
-	s := &session{c: c, url: src.URL, argv: c.argv(), auth: src.Auth.Credential != "", allowHTTP: src.AllowHTTP}
+	s := &session{c: c, url: src.URL, argv: c.argv(src.AllowHTTP), auth: src.Auth.Credential != "", allowHTTP: src.AllowHTTP}
 	if err = s.checkAddress(u, c.cfg.AllowLocal); err != nil {
 		return nil, err
 	}
@@ -114,14 +114,17 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 	}
 	// The hosts are checked before the value is read: a host that is not on the credential's list never causes the value to be
 	// resolved.
-	if err = c.checkCredentialHost(auth.Credential, u); err != nil {
+	scope, err := c.checkCredentialHost(ctx, auth.Credential, u)
+	if err != nil {
 		return "", nil, nil, err
 	}
 	header, secrets, err := c.credential(ctx, auth)
 	if err != nil {
 		return "", nil, nil, err
 	}
-	return "https", []string{"http.https://" + u.Host + "/.extraHeader", header}, secrets, nil
+	// The header is scoped to the entry's address, prefix included, so git itself sends it only under that prefix: a submodule on the
+	// same host outside the prefix gets none.
+	return "https", []string{"http.https://" + u.Host + scope + "/.extraHeader", header}, secrets, nil
 }
 
 // lookup returns the resolver of a credential reference, "scheme:name", and the name.
@@ -137,23 +140,81 @@ func (c *Client) lookup(ref string) (Resolver, string, error) {
 	return r, name, nil
 }
 
-// checkCredentialHost refuses a credential whose list of hosts does not hold the host and port of the address. It never reads the value.
-func (c *Client) checkCredentialHost(ref string, u *url.URL) error {
+// checkCredentialHost refuses a credential whose list does not hold the host, port and path of the address, and returns the path
+// prefix of the entry that matched ("" for a whole host). It never reads the value. An address whose path could be read two ways is
+// refused outright.
+func (c *Client) checkCredentialHost(ctx context.Context, ref string, u *url.URL) (string, error) {
+	path, err := plainPath(u)
+	if err != nil {
+		return "", err
+	}
 	r, name, err := c.lookup(ref)
 	if err != nil {
-		return err
+		return "", err
 	}
-	hosts, err := r.Hosts(name)
+	entries, err := r.Hosts(ctx, name)
 	if err != nil {
-		return err
+		return "", err
 	}
 	want, _ := hostPort(u)
-	for _, h := range hosts {
-		if p, ok := parseHost(h, "443"); ok && p == want {
-			return nil
+	best, found := "", false
+	for _, e := range entries {
+		h, prefix, ok := parseEntry(e)
+		if !ok || h != want || (prefix != "" && path != prefix && !strings.HasPrefix(path, prefix+"/")) {
+			continue
+		}
+		if !found || len(prefix) > len(best) {
+			best, found = prefix, true
 		}
 	}
-	return fmt.Errorf("%w: %q is not on the list of %q", ErrCredentialHost, net.JoinHostPort(want.host, want.port), ref)
+	if !found {
+		return "", fmt.Errorf("%w: %q is not on the list of %q", ErrCredentialHost, net.JoinHostPort(want.host, want.port)+path, ref)
+	}
+	return best, nil
+}
+
+// plainPath returns the path of an address that a credential is to be sent to, as "/a/b" or "" for none. An address with a ".." or "."
+// segment, an empty segment (a double or trailing slash), a backslash, a NUL, or a percent-encoded slash, backslash or dot is refused
+// and not normalized: two readers could take its path differently.
+func plainPath(u *url.URL) (string, error) {
+	lower := strings.ToLower(u.EscapedPath())
+	if strings.ContainsAny(u.Path, "\\\x00") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") || strings.Contains(lower, "%2e") {
+		return "", ErrCredentialPath
+	}
+	if u.Path == "" || u.Path == "/" {
+		return "", nil
+	}
+	if !plainSegments(strings.TrimPrefix(u.Path, "/")) || !strings.HasPrefix(u.Path, "/") {
+		return "", ErrCredentialPath
+	}
+	return u.Path, nil
+}
+
+// plainSegments reports whether every "/"-separated segment is not empty, ".", ".." and has no percent sign.
+func plainSegments(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, "%") {
+			return false
+		}
+	}
+	return true
+}
+
+// parseEntry reads an entry of a credential's list: host[:port] or host[:port]/prefix. The host is compared without regard to case,
+// the prefix exactly. A prefix is one or more plain segments. The prefix is returned as "/a/b".
+func parseEntry(entry string) (pin, string, bool) {
+	hostPart, rest, hasPath := strings.Cut(strings.TrimSpace(entry), "/")
+	h, ok := parseHost(hostPart, "443")
+	if !ok {
+		return pin{}, "", false
+	}
+	if !hasPath {
+		return h, "", true
+	}
+	if !plainSegments(rest) || strings.ContainsAny(rest, "\\ \t\r\n\x00") {
+		return pin{}, "", false
+	}
+	return h, "/" + rest, true
 }
 
 // hostPort returns the lower-case host and the port of an address, with the port of its scheme when it names none.
@@ -368,10 +429,18 @@ func (c *Client) resolve(ctx context.Context, ref string) (string, error) {
 	return v, nil
 }
 
+// httpAllow is git's setting for the http protocol: plain http only for a source that opted in.
+func httpAllow(allowHTTP bool) string {
+	if allowHTTP {
+		return "always"
+	}
+	return "never"
+}
+
 // argv is the -c settings every git command takes before its subcommand. They carry no credential. Each one turns off a setting that
 // can run a program or change what the workspace gets: a hook, the fsmonitor, a credential helper, an ssh command, a repository's
 // own protocol choices. A submodule's file transport is refused unless the client was made for tests.
-func (c *Client) argv() []string {
+func (c *Client) argv(allowHTTP bool) []string {
 	args := []string{
 		"-c", "core.hooksPath=" + os.DevNull,
 		"-c", "core.fsmonitor=false",
@@ -383,7 +452,7 @@ func (c *Client) argv() []string {
 		// and the file transport of a submodule is refused: git allows the file transport only for a command the user runs.
 		"-c", "protocol.allow=never",
 		"-c", "protocol.https.allow=always",
-		"-c", "protocol.http.allow=always",
+		"-c", "protocol.http.allow=" + httpAllow(allowHTTP),
 		"-c", "protocol.file.allow=user",
 		"-c", "protocol.ext.allow=never",
 		"-c", "gc.auto=0",
@@ -563,7 +632,7 @@ func (s *session) initRepo(ctx context.Context, dir string) error {
 	if _, err := s.git(ctx, s.c.home, localTimeout, "init", "--quiet", dir); err != nil {
 		return err
 	}
-	_, err := s.git(ctx, dir, localTimeout, "remote", "add", "origin", s.url)
+	_, err := s.git(ctx, dir, localTimeout, "remote", "add", "--", "origin", s.url)
 	return err
 }
 
