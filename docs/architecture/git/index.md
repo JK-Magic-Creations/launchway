@@ -161,6 +161,14 @@ An import into a repository that already holds exactly the refs given only prove
 
 Built: the disk operation, the module's three steps, and the proof record. Not built: the reader that takes packs and refs from the earlier system and drives these steps, a ledger of refs against which a later start compares the disk, and an import onto a Git server the customer runs.
 
+### Push mirrors
+
+A push mirror copies a repository to a place outside the platform, as the production system copies its repositories to another Git host. A mirror holds the address to push to (https or ssh, never a password or token), a reference to the credential (a store, a key and a field), the pool of Stations that pushes, and the ref prefixes to copy (branches, tags and notes unless the person gives others). A repository has at most 16 mirrors unless the installation sets less or more.
+
+The server never holds the credential's value. The push is work for a Station: the server queues an item of kind `git.mirror_push` for the mirror's pool, a Station claims it, asks the server what to push (the repository's name, the address, the credential reference and the refs), reads the repository from the server, resolves the credential in its own stores, pushes with force and prune, and reports an outcome and a short result code. The server keeps the state, the schedule and the record: a mirror is `idle` (the target has what the repository has), `due` (it has not, and the push waits) or `queued` (a Station has the item). Every push the Git door records marks the repository's enabled mirrors out of date in the same transaction, and queues each one that may be pushed now, so a recorded push is a push every mirror hears of. A change that arrives while an item is out is not lost: the mirror is due again as soon as that item ends. A failed push, or an item the queue lost, keeps its result code and waits out a backoff that starts at 30 seconds, doubles with each failure in a row and stops at an hour; a job queues the next try when the time comes. A person may push now, which ignores the wait, or disable or remove the mirror, which takes back the item that is out. Each change is an entry in the ledger; none holds the credential reference's key.
+
+Built: the records and the API, command line and MCP operations to make, list, read, change, push now and remove a mirror, the trigger on a recorded push, the state machine with its retry and backoff, the Station routes that give a Station its work and take its result, and the entries. Not built: the Station's side. It needs a handler for `git.mirror_push` on the Station and a short-lived credential for the Station to read the repository from this server that is bound to that one repository and that one item; neither exists yet, so a queued push waits for a Station and, after its attempts, is recorded as lost and retried with the backoff. Pull mirrors, an interval between pushes, and publishing releases to a mirror's host are also not built.
+
 ### Push path
 
 1. **Connect.** Smart HTTP or SSH. The plain-HTTP "dumb" protocol is refused. A token in a URL is refused. Basic authentication over plain HTTP is refused except on loopback.
@@ -214,6 +222,7 @@ erDiagram
 | `git.packs` | `org_id`, `repository_id`, `object_id`, `state` (`pending`, `live`, `retired`, `orphan`) |
 | `git.aliases` | Built: an old name of a repository, unique in the Organization. |
 | `git.servers` | Built: `org_id`, `id`, `name`, `name_key`, `run_by` (`platform`, `customer`), `state` (`pending`, `ready`), `is_default` (one per Organization). |
+| `git.push_mirrors` | Built: `org_id`, `id`, `repository_id`, `target_url`, the credential reference (`credential_store`, `credential_key`, `credential_field`), `pool_id`, `refs_filter`, `enabled`, `state` (`idle`, `due`, `queued`), `due_gen` and `queued_gen`, `item_id`, `attempts`, `next_due_at`, `last_attempt_at`, `last_success_at`, `last_result`. At most 16 rows for a repository by default. |
 | `git.branch_rules`, `git.tag_rules`, `git.org_rules`, `git.signing_keys` | |
 
 ## Failure modes

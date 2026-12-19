@@ -109,7 +109,8 @@ func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository 
 			return err
 		}
 	}
-	return nil
+	// The repository changed, so its push mirrors are out of date, in this same unit: a push that is recorded is heard by every mirror.
+	return h.markMirrorsDue(ctx, u, repository)
 }
 
 // SignalRefUpdated is the signal of a ref a push moved: a module that acts on pushes subscribes to it (RefUpdatedSignal is its payload).

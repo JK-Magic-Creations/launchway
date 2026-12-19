@@ -50,3 +50,13 @@ func onDisk(t *testing.T, cfg git.Config) (*git.Hosting, *fakeQueue) {
 	}
 	return h, q
 }
+
+// has says whether a job of the kind was queued.
+func (q *fakeQueue) has(kind string) bool {
+	for _, k := range q.kinds() {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}

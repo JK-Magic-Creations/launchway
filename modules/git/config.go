@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
@@ -35,11 +37,17 @@ type Config struct {
 	// OldNameDays is how many days an old name of a renamed repository keeps leading to it and stays reserved; zero keeps it
 	// until it is released.
 	OldNameDays int
+	// MaxMirrors is the most push mirrors one repository has.
+	MaxMirrors int
+	// MirrorBackoff is how long a push mirror waits after its first failed push; each failure in a row doubles it, up to
+	// MirrorBackoffMax.
+	MirrorBackoff, MirrorBackoffMax time.Duration
 }
 
 // DefaultConfig is the Config of a module made with none.
 func DefaultConfig() Config {
-	return Config{MaxNameLength: nameBound, MaxBranchLength: branchBound, EraseBatch: 500, EraseDiskBatch: 64, ReconcilePage: 200, OldNameDays: 0}
+	return Config{MaxNameLength: nameBound, MaxBranchLength: branchBound, EraseBatch: 500, EraseDiskBatch: 64, ReconcilePage: 200, OldNameDays: 0,
+		MaxMirrors: 16, MirrorBackoff: 30 * time.Second, MirrorBackoffMax: time.Hour}
 }
 
 // withDefaults is the Config with the default of every limit left at zero; OldNameDays has zero as its default.
@@ -59,6 +67,15 @@ func (c Config) withDefaults() Config {
 	}
 	if c.EraseDiskBatch == 0 {
 		c.EraseDiskBatch = d.EraseDiskBatch
+	}
+	if c.MaxMirrors == 0 {
+		c.MaxMirrors = d.MaxMirrors
+	}
+	if c.MirrorBackoff == 0 {
+		c.MirrorBackoff = d.MirrorBackoff
+	}
+	if c.MirrorBackoffMax == 0 {
+		c.MirrorBackoffMax = d.MirrorBackoffMax
 	}
 	return c
 }
@@ -83,6 +100,12 @@ func (c Config) check() error {
 	if c.OldNameDays < 0 {
 		errs = append(errs, fmt.Errorf("git: OldNameDays is zero (never) or more, not %d", c.OldNameDays))
 	}
+	if c.MaxMirrors < 1 || c.MaxMirrors > 64 {
+		errs = append(errs, fmt.Errorf("git: MaxMirrors is from 1 to 64, not %d", c.MaxMirrors))
+	}
+	if c.MirrorBackoff < time.Second || c.MirrorBackoffMax < c.MirrorBackoff {
+		errs = append(errs, fmt.Errorf("git: MirrorBackoff is at least a second and no more than MirrorBackoffMax, not %v of %v", c.MirrorBackoff, c.MirrorBackoffMax))
+	}
 	return errors.Join(errs...)
 }
 
@@ -97,6 +120,8 @@ type Hosting struct {
 	log         *slog.Logger
 	// signals sends the signals the module declares (SignalRefUpdated); nil when the server gave the module no queue.
 	signals *module.Signals
+	// stations queues the Station items of push mirrors; nil for a Hosting that keeps records only, whose mirrors stay due.
+	stations *stations.Units
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

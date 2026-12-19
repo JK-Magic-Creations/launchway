@@ -56,6 +56,9 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				if err = seedMirror(ctx, q, org, r.ID, strings.HasSuffix(name, "-one")); err != nil {
+					return err
+				}
 				old := []byte(name + "-old")
 				if err = q.AddAlias(ctx, gitdb.AddAliasParams{OrgID: org, ID: uuid.New(), RepositoryID: r.ID, NameKey: old}); err != nil {
 					return err
@@ -78,6 +81,12 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				p.Name, p.NameKey = "tuned", []byte("tuned")
 			case *gitdb.AddAliasParams:
 				p.NameKey = []byte("tuned")
+			case *gitdb.CreateMirrorParams:
+				p.TargetUrl, p.CredentialStore, p.CredentialKey, p.RefsFilter = "https://example.org/a.git", "vault", "k", []string{"refs/heads/"}
+			case *gitdb.CreateMirrorStateParams:
+				p.ID = stateless(p.OrgID)
+			case *gitdb.UpdateMirrorParams:
+				p.TargetUrl, p.CredentialStore, p.CredentialKey, p.RefsFilter = "https://example.org/a.git", "vault", "k", []string{"refs/heads/"}
 			}
 		},
 	})
@@ -121,11 +130,13 @@ func newServerWorld(t *testing.T) *serverWorld {
 		t.Fatal(err)
 	}
 	units := wall.Checker(t, cell)
-	srv, err := api.NewServer(t.Context(), api.Config{
+	cfg := api.Config{
 		Modules: started.API(), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: anyone{}, Authorizer: everything{},
 		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: rec, Crypt: keys, Ready: started.Ready(),
-	})
+	}
+	withStationPermission(&cfg)
+	srv, err := api.NewServer(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,3 +423,38 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 		t.Errorf("another Organization's repository: %v", err)
 	}
 }
+
+// withStationPermission gives the server the one thing of the identity part the module's Station routes need to be a valid contract:
+// the permission Stations hold, which the identity part declares in the server.
+func withStationPermission(cfg *api.Config) {
+	core := api.CoreContract()
+	core.Data = bytes.Replace(core.Data, []byte("x-launchway-permissions:\n"), []byte("x-launchway-permissions:\n  stations.work:\n    description: \"Lets a Station work its pool.\"\n    held: station\n"), 1)
+	cfg.Core = &core
+}
+
+// seedMirror gives a repository a push mirror, as the wall suite needs a row in every table. With pending it also makes a mirror that
+// has no state yet.
+func seedMirror(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, pending bool) error {
+	id := uuid.New()
+	if _, err := q.CreateMirror(ctx, gitdb.CreateMirrorParams{
+		OrgID: org, ID: id, RepositoryID: repo, TargetUrl: "https://example.org/a.git", CredentialStore: "vault", CredentialKey: "k",
+		PoolID: uuid.New(), RefsFilter: []string{"refs/heads/"}, IsEnabled: true, Now: time.Now(),
+	}); err != nil {
+		return err
+	}
+	if _, err := q.CreateMirrorState(ctx, gitdb.CreateMirrorStateParams{OrgID: org, ID: id, Now: time.Now()}); err != nil {
+		return err
+	}
+	if !pending {
+		return nil
+	}
+	// A second mirror with no state yet, whose id is known, so the suite's call that makes a state has a mirror to make it for.
+	_, err := q.CreateMirror(ctx, gitdb.CreateMirrorParams{
+		OrgID: org, ID: stateless(org), RepositoryID: repo, TargetUrl: "https://example.org/b.git", CredentialStore: "vault", CredentialKey: "k",
+		PoolID: uuid.New(), RefsFilter: []string{"refs/heads/"}, IsEnabled: true, Now: time.Now(),
+	})
+	return err
+}
+
+// stateless is the id of the mirror of an Organization that the wall suite's seed leaves without a state.
+func stateless(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("stateless")) }

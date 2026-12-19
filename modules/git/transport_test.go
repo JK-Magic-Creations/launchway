@@ -116,13 +116,14 @@ func TestRecordTransportRejectsInvalidBatchesBeforeWriting(t *testing.T) {
 
 func newTransportLedger(t *testing.T) (worktest.Units, *recordtest.MemoryRecorder, tenancy.Scope) {
 	t.Helper()
-	cell := wall.NewCell(t)
+	man := Module{}.Manifest()
+	cell, _ := wall.NewCellAt(t, wall.SourceOf(Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	scope := wall.NewOrganization(t, cell, "ref-audit")
 	rec := recordtest.Memory()
-	if err := rec.Registry().Declare(Name, Module{}.Manifest().Records...); err != nil {
+	if err := rec.Registry().Declare(Name, man.Records...); err != nil {
 		t.Fatal(err)
 	}
-	return worktest.Units{Module: Name, Recorder: rec, Checker: wall.Checker(t, cell)}, rec, scope
+	return worktest.Units{Module: Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)}, rec, scope
 }
 
 // transportLedgerEntries are the push entries the committed units recorded, in the order they were recorded.

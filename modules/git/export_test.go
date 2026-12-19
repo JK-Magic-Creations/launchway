@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -40,3 +41,38 @@ func (m recordsOnlyModule) Start(_ context.Context, kit *module.Kit) error { ret
 // RecordsOnly is the module started so a repository of the platform's Git server is made with no disk: for the tests of the module's
 // API, which look at the records and not at the directories.
 func RecordsOnly(m Module) module.Module { return recordsOnlyModule{m} }
+
+// SetStations gives the module the queue of Station items, as the server's start does.
+func (h *Hosting) SetStations(u *stations.Units) { h.stations = u }
+
+// Held and Finished are a Station's two routes for a mirror push, for the tests that act as the Station.
+func (h *Hosting) Held(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) (MirrorPushHeld, error) {
+	return h.held(ctx, u, item, fence)
+}
+
+func (h *Hosting) Finished(ctx context.Context, u *work.Unit, item uuid.UUID, in MirrorPushResult) (MirrorPushFinished, error) {
+	return h.finished(ctx, u, item, in)
+}
+
+// MarkMirrorsDue is what a recorded push does, RetryMirror and LostMirror the two jobs of the mirrors.
+func (h *Hosting) MarkMirrorsDue(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
+	return h.markMirrorsDue(ctx, u, repo)
+}
+
+func (h *Hosting) RetryMirror(ctx context.Context, u *work.Unit, raw []byte) error {
+	return h.retryMirror(ctx, u, raw)
+}
+
+func (h *Hosting) LostMirror(ctx context.Context, u *work.Unit, raw []byte) error {
+	return h.lostMirror(ctx, u, raw)
+}
+
+// RecordTransport is what the Git transport does for the refs a push acknowledged.
+func (h *Hosting) RecordTransport(ctx context.Context, u *work.Unit, repo uuid.UUID, updates map[string][2]string) error {
+	return h.recordTransport(ctx, u, repo, updates)
+}
+
+// FinishMirror is the module's end of a push for the item given, whichever item the mirror holds.
+func (h *Hosting) FinishMirror(ctx context.Context, u *work.Unit, mirror, item uuid.UUID, outcome, code string) error {
+	return h.finishMirror(ctx, u, mirror, item, outcome, code)
+}
