@@ -1,7 +1,11 @@
 package mcp_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"io"
 	"net/http"
 	"slices"
@@ -368,25 +372,27 @@ func TestARevokedTokenIsRefusedAtTheCallAtOnce(t *testing.T) {
 	}
 }
 
-// What an answer holds is data others wrote: the text part is cleaned of what moves a terminal, the structured content is the data as it
-// was, and no description of a tool is made of it.
+// What an answer holds is data others wrote. A client that has no structured content gets one text part, cleaned of what moves a
+// terminal; one that has gets the data as it was in the structured content, once, and its text part holds none of it. No description of
+// a tool is made of it.
 func TestAnAnswerIsDataAndNeverBecomesADescriptionOrAnError(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
-	r := w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{}}`)
-	res := result(t, r)
-	content := arr(res["content"])
-	text := str(obj(content[0])["text"])
+	old := result(t, w.call("alice", v0326, "tools/call", `{"name":"list_items","arguments":{}}`))
+	text := str(obj(arr(old["content"])[0])["text"])
 	for _, c := range text {
 		if faces.UnsafeRune(c) {
 			t.Errorf("the text holds the character %U", c)
 		}
 	}
-	if !strings.Contains(text, `\u001b[31mred-marker\u009b`) {
-		t.Errorf("the text does not say what the answer held: %s", text)
+	if !strings.Contains(text, `\u001b[31mred-marker\u009b`) || old["structuredContent"] != nil {
+		t.Errorf("a client with no structured content: %v", old)
 	}
-	items := arr(obj(res["structuredContent"])["items"])
-	if got := obj(items[1])["name"]; got != "\x1b[31mred-marker\u009b" {
+	res := result(t, w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{}}`))
+	if got := obj(arr(obj(res["structuredContent"])["items"])[1])["name"]; got != "\x1b[31mred-marker\u009b" {
 		t.Errorf("the structured content: %q", got)
+	}
+	if once := str(obj(arr(res["content"])[0])["text"]); strings.Contains(once, "marker") || len(arr(res["content"])) != 1 {
+		t.Errorf("the data is in the text too: %q", once)
 	}
 	if listing := string(w.call("alice", v0618, "tools/list", `{}`).body); strings.Contains(listing, "marker") {
 		t.Error("an answer is in a description")
@@ -419,11 +425,59 @@ func TestACallThatPassesTheCapsIsRefusedWithRetryAfter(t *testing.T) {
 	}
 }
 
-func TestAnAnswerLargerThanTheEndpointReturnsIsRefused(t *testing.T) {
+// An answer larger than the endpoint keeps is not returned: the caller is told so in the words of the tool, and which of its inputs page
+// the answer.
+func TestAnAnswerLargerThanTheEndpointKeepsIsRefusedNamingThePagingInputs(t *testing.T) {
+	w := newWorld(t, mcp.Options{MaxAnswer: 100})
+	res := result(t, w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{}}`))
+	text := str(obj(arr(res["content"])[0])["text"])
+	if !is(res["isError"], true) || !strings.Contains(text, "larger than 100 bytes") || !strings.Contains(text, "input limit") || strings.Contains(text, "--") {
+		t.Errorf("a long answer: %v", res)
+	}
+	if res["structuredContent"] != nil || strings.Contains(string(w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{}}`).body), "first") {
+		t.Error("a part of the answer was returned")
+	}
+}
+
+// The answers in flight are bounded: each call reserves the most an answer may be, and one that would take the reserved bytes over the
+// budget is refused at once, however few calls there are.
+func TestTheBytesOfAnswersInFlightAreBounded(t *testing.T) {
+	w := newWorld(t, mcp.Options{PerToken: 8, Ceiling: 8, MaxAnswer: 1000, AnswerBudget: 2000})
+	hold := `{"name":"create_item","arguments":{"idempotency_key":"key-hold-000%d","body":{"name":"hold"}}}`
+	done := make(chan reply, 4)
+	for i := 1; i <= 2; i++ {
+		go func() { done <- w.call("alice", v0618, "tools/call", fmt.Sprintf(hold, i)) }()
+		w.awaitStarted(t, done)
+	}
+	r := w.call("alice", v0618, "tools/list", `{}`)
+	if r.status != http.StatusServiceUnavailable || r.header.Get("Retry-After") == "" || !strings.Contains(string(r.body), "holding") {
+		t.Errorf("a third call, over the budget of two: %d %s", r.status, r.body)
+	}
+	close(w.box.release)
+	<-done
+	<-done
+	if r = w.call("alice", v0618, "tools/list", `{}`); r.status != http.StatusOK {
+		t.Errorf("after the calls ended: %d", r.status)
+	}
+}
+
+// A list that is not in the cache costs one question to the Authorizer for each distinct permission and safety, not one for each tool;
+// one that is costs none beyond the endpoint's own permission.
+func TestAListMissAsksTheAuthorizerOncePerGroupOfTools(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
-	long := strings.Repeat("a", 60)
-	if r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":{"item":"`+long+`","confirm":"remove_item"}}`); !is(result(t, r)["isError"], false) {
-		t.Errorf("a long name: %s", r.body)
+	before := w.roles.asked.Load()
+	listed := names(t, w.call("alice", v0618, "tools/list", `{}`))
+	asked := w.roles.asked.Load() - before - 1
+	if len(listed) < 4 || asked < 1 || asked >= int64(len(listed)) {
+		t.Fatalf("%d questions for %d tools", asked, len(listed))
+	}
+	if asked != 3 {
+		t.Errorf("%d questions for the three groups of the toolbox (read, change, destructive)", asked)
+	}
+	before = w.roles.asked.Load()
+	names(t, w.call("alice", v0618, "tools/list", `{}`))
+	if got := w.roles.asked.Load() - before; got != 1 {
+		t.Errorf("a list from the cache asked %d questions beyond the endpoint's", got-1)
 	}
 }
 
@@ -466,4 +520,71 @@ func (w *world) contract(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return text
+}
+
+// A client that goes away while its tool's operation runs does not leave a half-made change: the call's context is the operation's, so
+// its unit of work ends with it and the change is not made nor recorded; the same call sent again with the same key is made once, and
+// recorded as made through MCP.
+func TestAClientThatGoesAwayMidCallLeavesNoHalfMadeChange(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	ctx, cancel := context.WithCancel(t.Context())
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_item","arguments":{"idempotency_key":"key-away-0001","body":{"name":"hold"}}}}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.ts.URL+"/v1/organizations/acme/mcp", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer alice")
+	req.Header.Set("MCP-Protocol-Version", v0618)
+	gone := make(chan error, 1)
+	go func() {
+		res, derr := w.ts.Client().Do(req)
+		if derr == nil {
+			derr = res.Body.Close()
+		}
+		gone <- derr
+	}()
+	<-w.box.started
+	cancel()
+	if err = <-gone; err == nil {
+		t.Fatal("the client was not cut off")
+	}
+	close(w.box.release)
+	time.Sleep(300 * time.Millisecond)
+	if rows := w.rec.Entries(); len(rows) != 0 || w.box.ran["createItem"].Load() != 1 {
+		t.Fatalf("the operation ran %d times and left %d entries: a change whose caller is gone is not made", w.box.ran["createItem"].Load(), len(rows))
+	}
+	if r := w.call("alice", v0618, "tools/call", `{"name":"create_item","arguments":{"idempotency_key":"key-away-0001","body":{"name":"after"}}}`); !is(result(t, r)["isError"], false) {
+		t.Fatalf("the same key again: %s", r.body)
+	}
+	if rows := w.rec.Entries(); len(rows) != 1 || rows[0].Actor.Via != entry.ViaMCP {
+		t.Errorf("what the retry recorded: %+v", rows)
+	}
+}
+
+// A contract that cannot be made into tools stops the server from starting: here an operation with a path parameter called body, which
+// would be the body of the call.
+func TestAServerWhoseContractCannotBeToolsDoesNotStart(t *testing.T) {
+	text := strings.ReplaceAll(toolboxContract, "{item}", "{body}")
+	text = strings.ReplaceAll(text, "name: item\n", "name: body\n")
+	if text == toolboxContract {
+		t.Fatal("the contract has no item parameter to rename")
+	}
+	if _, err := startWorld(t, mcp.Options{}, text); !errors.Is(err, mcp.ErrTools) {
+		t.Errorf("the server started, or failed otherwise: %v", err)
+	}
+}
+
+// A tool says what is wrong with a call in the words of its own inputs, never in those of the command line's flags.
+func TestAToolErrorNamesTheInputAsTheToolDoes(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	res := result(t, w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{"limit":"many"}}`))
+	text := str(obj(arr(res["content"])[0])["text"])
+	if !is(res["isError"], true) || text != "The input limit must be a whole number." {
+		t.Errorf("a limit that is not a number: %q", text)
+	}
+	res = result(t, w.call("alice", v0618, "tools/call", `{"name":"create_item","arguments":{"idempotency_key":"key-words-0001","body":[1]}}`))
+	if text = str(obj(arr(res["content"])[0])["text"]); strings.Contains(text, "--") || !is(res["isError"], true) {
+		t.Errorf("a body that is not an object: %q", text)
+	}
 }

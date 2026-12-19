@@ -60,6 +60,36 @@ paths:
                 id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/agentry/purge:
+    delete:
+      operationId: agentryPurge
+      summary: Purge what the kind says
+      description: Does nothing but answer. Its path is the one the kind parameter of agentryDo would take for the value purge, so a test sees which of the two a request reaches.
+      tags: [agentry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the tests of agents that writes no entry"
+      x-launchway-permission: agentry.use
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Peeked"
+              example:
+                id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/organizations/{organization}/agentry-decisions:
     delete:
       operationId: agentryDecide
@@ -117,6 +147,9 @@ func (agentModule) Register(r *api.Registry) error {
 		return peeked{ID: call.Scope.Organization().ID().String()}, nil
 	}
 	if err := api.HandlePart(r, "agentryDecide", answer); err != nil {
+		return err
+	}
+	if err := api.HandlePart(r, "agentryPurge", answer); err != nil {
 		return err
 	}
 	return api.HandlePart(r, "agentryDo", answer)

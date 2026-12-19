@@ -1,6 +1,7 @@
 package contract_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ func marked(t *testing.T, from, to string) []string {
 	if text == string(frag.Data) {
 		t.Fatalf("the change of %q changed nothing", from)
 	}
-	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(text)})
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Unitless: true, Data: []byte(text)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ func TestAHiddenToolNamesItsReason(t *testing.T) {
 	}
 	frag := things(t)
 	text := strings.Replace(string(frag.Data), at, at+"      x-launchway-mcp: {expose: false, reason: \""+reason+"\"}\n", 1)
-	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(text)})
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Unitless: true, Data: []byte(text)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +215,7 @@ func TestOnlyTheTwoStepUpFinishesAreExemptFromTheCredentialRule(t *testing.T) {
 	frag := things(t)
 	text := strings.Replace(string(frag.Data), "x-launchway-safety: change\n", "x-launchway-issues-credential: true\n      x-launchway-safety: change\n", 1)
 	text = strings.Replace(text, "/v1/organizations/{organization}/things:", "/v1/organizations/{organization}/step-up/things:", 1)
-	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(text)})
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Unitless: true, Data: []byte(text)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,7 @@ func TestTheOnlySafeMethodThatChangesSomethingIsTheClaim(t *testing.T) {
 	frag := things(t)
 	text := strings.Replace(string(frag.Data), readMark, changeMark, 1)
 	text = strings.Replace(text, "operationId: listThings", "operationId: claimStationItems", 1)
-	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(text)})
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Unitless: true, Data: []byte(text)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +272,7 @@ func TestOnlyTheEndpointOfTheToolsRunsWithoutAUnit(t *testing.T) {
 	// Named, but with no mark, or on a GET: both are refused.
 	frag := things(t)
 	named := strings.Replace(string(frag.Data), "operationId: createThing", "operationId: mcpCall", 1)
-	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(named)})
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Unitless: true, Data: []byte(named)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +286,7 @@ func TestOnlyTheEndpointOfTheToolsRunsWithoutAUnit(t *testing.T) {
 	onGet := strings.Replace(named, "      x-launchway-safety: read\n", "      x-launchway-unit: none\n      x-launchway-safety: read\n", 1)
 	onGet = strings.Replace(onGet, "operationId: mcpCall", "operationId: createThing", 1)
 	onGet = strings.Replace(onGet, "operationId: listThings", "operationId: mcpCall", 1)
-	doc, err = contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(onGet)})
+	doc, err = contract.Merge(core(t), contract.Fragment{Name: frag.Name, Unitless: true, Data: []byte(onGet)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,5 +296,21 @@ func TestOnlyTheEndpointOfTheToolsRunsWithoutAUnit(t *testing.T) {
 	}
 	if !found(findings, "unit", "mcpCall", "is for a POST inside an Organization") {
 		t.Errorf("the mark on a GET: %v", findings)
+	}
+}
+
+// Only the fragment the server marks as its own tools endpoint may declare x-launchway-unit: another module that did would be handed the
+// means to run other operations through the door.
+func TestOnlyTheServersOwnToolsFragmentMayDeclareTheUnitMark(t *testing.T) {
+	frag := things(t)
+	marked := strings.Replace(string(frag.Data), "      x-launchway-safety: change\n", "      x-launchway-unit: none\n      x-launchway-safety: change\n", 1)
+	if marked == string(frag.Data) {
+		t.Fatal("the fragment has no change operation to mark")
+	}
+	if _, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(marked)}); !errors.Is(err, contract.ErrMerge) {
+		t.Errorf("a module that declares the mark: %v", err)
+	}
+	if _, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(marked), Unitless: true}); err != nil {
+		t.Errorf("the server's own fragment: %v", err)
 	}
 }

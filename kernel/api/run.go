@@ -330,10 +330,16 @@ func (p *pipe) organization(ctx context.Context) *Error {
 }
 
 func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bool) *Error {
-	if p.rt.op.Auth == "none" {
+	forced := p.forbidden(ctx)
+	if p.rt.op.Auth == "none" && !forced {
 		return nil
 	}
-	err := p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: p.rt.op.Permission, Safety: p.rt.op.Safety, Organization: org, MCP: p.mcp})
+	var err error
+	if forced {
+		err = ErrDenied
+	} else {
+		err = p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: p.rt.op.Permission, Safety: p.rt.op.Safety, Organization: org, MCP: p.mcp})
+	}
 	denied := errors.Is(err, ErrDenied) || (inOrg && (org.IsZero() || p.principal.boundElsewhere(org)))
 	switch {
 	case err != nil && !errors.Is(err, ErrDenied):
@@ -349,6 +355,17 @@ func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bo
 		return NewError("forbidden", "You may not do this.")
 	}
 	return nil
+}
+
+// forbidden is the two refusals the door makes itself for a call that came through the tools endpoint, whatever the Authorizer below
+// would say, and recorded as any denial is: a call that was made for one operation and was matched to another (so a value that equals
+// a literal segment of another route cannot reach it), and a decision (nobody settles a decision through the endpoint).
+func (p *pipe) forbidden(ctx context.Context) bool {
+	f, inner := innerFactOf(ctx)
+	if !inner {
+		return false
+	}
+	return (f.operation != "" && f.operation != p.rt.op.ID) || (p.mcp && p.rt.op.Safety == contract.SafetyDecision)
 }
 
 // readBody reads the body within the class's size, and refuses one on an operation that takes none.

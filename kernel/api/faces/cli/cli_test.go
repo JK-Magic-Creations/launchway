@@ -806,3 +806,36 @@ func assertClean(t *testing.T, where, text string) {
 		}
 	}
 }
+
+// A value that equals a literal segment of another route would make the request that route's (pipelines/trash is the list of the
+// trash, not the pipeline called trash): the command refuses it before anything is sent.
+func TestAnArgumentThatIsALiteralSegmentOfAnotherRouteSendsNothing(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	cat, err := faces.Build(committed(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var area, verb string
+	for _, c := range cat.Commands {
+		if c.Operation.ID == "pipelinesGetPipeline" {
+			area, verb = c.Area, c.Verb
+		}
+	}
+	if verb == "" {
+		t.Fatal("no command for pipelinesGetPipeline")
+	}
+	operations := func() (n int) {
+		for _, r := range f.requests() {
+			if r.path != "/v1/openapi.json" {
+				n++
+			}
+		}
+		return n
+	}
+	before := operations()
+	code, _, errOut := w.run("", area, verb, "trash", "--output", "json")
+	if code != 2 || !strings.Contains(errOut, "another command's route") || operations() != before {
+		t.Errorf("exit %d, %d requests sent, error %q", code, operations()-before, errOut)
+	}
+}

@@ -20,10 +20,18 @@ type MCPEndpoint interface {
 	Serve(ctx context.Context, in *Inner, message []byte) (status int, body []byte, err error)
 }
 
+// MCPPreparer is an endpoint that makes what it needs from the contract once, when the server is made, so that no request does and a
+// contract it cannot make tools from stops the server from starting. contract is the served contract as JSON.
+type MCPPreparer interface {
+	Prepare(contract []byte, version string) error
+}
+
 // innerFact is what a request that the endpoint made in process carries in its context, and nothing outside the process can put
 // there: the way the call came in (MCP), the tool and what the client said of itself. A header cannot say any of it.
 type innerFact struct {
 	tool, client, address string
+	// operation is the operation the call was made for: the route that answers must be this one.
+	operation string
 }
 
 type innerFactKey struct{}
@@ -105,7 +113,11 @@ func (in *Inner) May(ctx context.Context, op contract.Operation) (bool, error) {
 // ETag come from the caller of the tool; nothing else of the client's request is sent on.
 type InnerRequest struct {
 	// Tool and Client name the tool and what the client called itself, for the log; the client's name is a hint nobody checked.
-	Tool, Client   string
+	Tool, Client string
+	// Operation is the id of the operation the tool is. The path is made from the tool's inputs, and a value that equals a literal
+	// segment of another route (a pipeline called trash) would reach that route: the door refuses, as not found, a request whose
+	// matched route is any other operation.
+	Operation      string
 	Method, Path   string
 	Query          url.Values
 	IdempotencyKey string
@@ -135,7 +147,7 @@ func (in *Inner) Do(ctx context.Context, rq InnerRequest) (InnerAnswer, error) {
 	if len(rq.Query) > 0 {
 		target += "?" + rq.Query.Encode()
 	}
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, innerFactKey{}, innerFact{tool: plain(rq.Tool, 64), client: plain(rq.Client, 64), address: in.address}), rq.Method, target, bytes.NewReader(rq.Body))
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, innerFactKey{}, innerFact{tool: plain(rq.Tool, 64), client: plain(rq.Client, 64), address: in.address, operation: rq.Operation}), rq.Method, target, bytes.NewReader(rq.Body))
 	if err != nil {
 		return InnerAnswer{}, ErrInner
 	}

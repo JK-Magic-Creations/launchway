@@ -1,0 +1,75 @@
+package mcp
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+)
+
+func key(n string) cacheKey { return cacheKey{token: n, organization: "acme", contract: "v1"} }
+
+// A full list cache drops the one used longest ago, and only that one: a list read just now stays, however old it is.
+func TestTheListCacheDropsTheLeastRecentlyUsedAndNoOtherOne(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC))
+	c := newListCache(clk, time.Minute, 2)
+	c.put(key("a"), []string{"x"})
+	c.put(key("b"), []string{"y"})
+	if _, ok := c.get(key("a")); !ok {
+		t.Fatal("a is not kept")
+	}
+	c.put(key("c"), []string{"z"})
+	if _, ok := c.get(key("b")); ok {
+		t.Error("b, the least recently used, is kept")
+	}
+	for _, k := range []string{"a", "c"} {
+		if _, ok := c.get(key(k)); !ok {
+			t.Errorf("%s was dropped though it was not the oldest use", k)
+		}
+	}
+	clk.Advance(2 * time.Minute)
+	if _, ok := c.get(key("a")); ok {
+		t.Error("a list older than the time is served")
+	}
+}
+
+func committed(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// The committed contract makes tools, every one with a name of its own.
+func TestTheCommittedContractMakesTools(t *testing.T) {
+	set, err := buildTools([]byte(committed(t)), "v1")
+	if err != nil || len(set.ordered) < 20 || len(set.groups) >= len(set.ordered) {
+		t.Fatalf("%d tools in %d groups: %v", len(set.ordered), len(set.groups), err)
+	}
+}
+
+// A contract in which two operations would be one tool, or an operation has an input called what the endpoint's inputs are called, makes no
+// tools: nothing is dropped or overwritten quietly.
+func TestAContractWhoseToolsCollideMakesNoTools(t *testing.T) {
+	text := committed(t)
+	renamed := strings.Replace(text, "operationId: gitGetRepository\n", "operationId: gitGetURL\n", 1)
+	renamed = strings.Replace(renamed, "operationId: gitDeleteRepository\n", "operationId: gitGetUrl\n", 1)
+	if renamed == text {
+		t.Fatal("the contract has no gitGetRepository")
+	}
+	if _, err := buildTools([]byte(renamed), "v1"); !errors.Is(err, ErrTools) || !strings.Contains(err.Error(), "gitGetURL") {
+		t.Errorf("two operations with one tool name: %v", err)
+	}
+	for _, reservedName := range reserved() {
+		changed := strings.ReplaceAll(text, "{pipeline}", "{"+reservedName+"}")
+		changed = strings.ReplaceAll(changed, "name: pipeline\n", "name: "+reservedName+"\n")
+		if _, err := buildTools([]byte(changed), "v1"); !errors.Is(err, ErrTools) || !strings.Contains(err.Error(), reservedName) {
+			t.Errorf("a path parameter called %s: %v", reservedName, err)
+		}
+	}
+}

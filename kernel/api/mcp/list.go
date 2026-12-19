@@ -2,27 +2,36 @@ package mcp
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 )
 
 // listed returns the tools the caller may list: the ones the server's own Authorizer allows the token to call here. A destructive
 // tool is allowed only to one who has the right, and a decision is in no set. The answer is kept for the cache's time.
+//
+// What a miss costs: one question to the Authorizer for each distinct pair of permission and safety among the tools (a few dozen
+// for the contract today, however many tools there are), never one for each tool; the Authorizer's own cost for one question (one
+// read of the caller's roles, in the access part) is then paid that many times. A hit costs one lookup under the cache's lock.
 func (e *Endpoint) listed(ctx context.Context, in *api.Inner, set *toolSet) ([]*tool, error) {
 	key := cacheKey{token: in.Principal().TokenRef.String(), organization: in.Organization(), contract: in.ContractVersion()}
 	if names, ok := e.cache.get(key); ok {
 		return pick(set, names), nil
 	}
 	var names []string
-	for _, t := range set.ordered {
-		ok, err := in.May(ctx, t.op)
+	for _, g := range set.groups {
+		ok, err := in.May(ctx, g.op)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
+		if !ok {
+			continue
+		}
+		for _, t := range g.tools {
 			names = append(names, t.name)
 		}
 	}
+	slices.Sort(names)
 	e.cache.put(key, names)
 	return pick(set, names), nil
 }

@@ -317,6 +317,8 @@ components:
 
 // toolbox is the module: it counts what runs, and a call can be made to wait.
 type toolbox struct {
+	// text is the contract of the module when a test changes it; the toolbox's own when empty.
+	text    string
 	ran     map[string]*atomic.Int32
 	started chan struct{}
 	release chan struct{}
@@ -332,7 +334,10 @@ func newToolbox() *toolbox {
 
 func (*toolbox) Name() string { return "toolbox" }
 
-func (*toolbox) Contract() contract.Fragment {
+func (t *toolbox) Contract() contract.Fragment {
+	if t.text != "" {
+		return contract.Fragment{Name: "toolbox", Data: []byte(t.text)}
+	}
 	return contract.Fragment{Name: "toolbox", Data: []byte(toolboxContract)}
 }
 

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +43,8 @@ type roster struct {
 	callers map[string]who
 	orgs    map[string][]string
 	live    map[string]bool
+	// asked counts the questions the Authorizer was asked about an Organization.
+	asked atomic.Int64
 }
 
 func (r *roster) Authenticate(_ context.Context, req *http.Request) (api.Principal, error) {
@@ -61,6 +64,7 @@ func (r *roster) Authorize(_ context.Context, req api.AuthzRequest) error {
 	if req.Organization.IsZero() {
 		return nil
 	}
+	r.asked.Add(1)
 	for name, c := range r.callers {
 		if id(name) != req.Principal.ID {
 			continue
@@ -105,6 +109,16 @@ type world struct {
 
 func newWorld(t *testing.T, opts mcp.Options) *world {
 	t.Helper()
+	w, err := startWorld(t, opts, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// startWorld is newWorld with the toolbox's contract changed to text when it is not empty, and says why the server did not start.
+func startWorld(t *testing.T, opts mcp.Options, text string) (*world, error) {
+	t.Helper()
 	cell, _ := wall.NewCellAt(t, fixture.Source())
 	keys := crypttest.New(t)
 	for _, slug := range []string{"acme", "globex"} {
@@ -125,6 +139,7 @@ func newWorld(t *testing.T, opts mcp.Options) *world {
 		live: map[string]bool{"alice": true, "vera": true, "nomcp": true, "agent-ann": true, "service-sam": true, "bob": true},
 	}
 	w := &world{t: t, clk: clock.NewFake(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)), box: newToolbox(), roles: roles, rec: rec}
+	w.box.text = text
 	opts.Clock = w.clk
 	opts.Origins = []string{origin}
 	srv, err := api.NewServer(t.Context(), api.Config{
@@ -133,11 +148,11 @@ func newWorld(t *testing.T, opts mcp.Options) *world {
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 	})
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	w.ts = httptest.NewServer(srv)
 	t.Cleanup(w.ts.Close)
-	return w
+	return w, nil
 }
 
 // reply is an answer, read.

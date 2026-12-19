@@ -408,3 +408,31 @@ func TestAPathWithAnEscapeHasNoCommand(t *testing.T) {
 		t.Errorf("%s has a command", op.Path)
 	}
 }
+
+// A value that equals a literal segment of another route would make the request that route's: pipelines/trash is the list of the trash,
+// not the pipeline called trash. The command refuses the value, naming the argument, and takes any other.
+func TestAValueThatIsALiteralSegmentOfAnotherRouteIsRefused(t *testing.T) {
+	c := command(t, "pipelinesGetPipeline")
+	_, err := c.Request(faces.Input{Organization: "acme", Args: []string{"trash"}})
+	var u *faces.UsageError
+	if !errors.As(err, &u) || u.Kind != faces.UsageArgument || u.Wire != "pipeline" {
+		t.Fatalf("the pipeline called trash: %v", err)
+	}
+	req, err := c.Request(faces.Input{Organization: "acme", Args: []string{"build"}})
+	if err != nil || req.Path != "/v1/organizations/acme/pipelines/build" {
+		t.Errorf("another name: %v %v", req.Path, err)
+	}
+	// The same rule holds for the Organization, which is a parameter of every path inside one.
+	if _, err = command(t, "pipelinesListTrash").Request(faces.Input{Organization: "acme"}); err != nil {
+		t.Errorf("a route with no parameter but the Organization: %v", err)
+	}
+}
+
+// A usage error says what is wrong in a form another face can word for itself.
+func TestAUsageErrorSaysWhatIsWrongWithoutTheWordsOfTheCommandLine(t *testing.T) {
+	_, err := command(t, "gitListRepositories").Request(faces.Input{Organization: "acme", Flags: map[string]string{"limit": "many"}})
+	var u *faces.UsageError
+	if !errors.As(err, &u) || u.Kind != faces.UsageValue || u.Wire != "limit" || u.Source != faces.FromQuery || u.Expect != "a whole number" {
+		t.Errorf("a limit that is not a number: %+v", u)
+	}
+}

@@ -14,12 +14,43 @@ import (
 
 // UsageError is a command line that does not fit the command: a missing argument, a flag of the wrong type, a body that is not
 // JSON. Its text names the argument or the flag, never a value the caller typed.
-type UsageError struct{ Message string }
+//
+// Message is in the words of the command line (flags and arguments). Kind, Source, Wire and Expect say the same thing without those words,
+// so another face can say it in its own: Wire is the name of the input in the request (the query parameter, the body property, the path
+// parameter), Source says where it goes, and Expect is what it must be.
+type UsageError struct {
+	Message string
+	Kind    UsageKind
+	Source  Source
+	Wire    string
+	Expect  string
+}
+
+// UsageKind says what is wrong with a command line.
+type UsageKind string
+
+// The kinds of a usage error.
+const (
+	// UsageRequired: an input that is needed was not given. Wire names it; Source is query, header or body, or empty for the whole body.
+	UsageRequired UsageKind = "required"
+	// UsageValue: an input has a value that is not of its type or not one of its choices. Expect says what is wanted.
+	UsageValue UsageKind = "value"
+	// UsageArgument: a path argument is empty or holds a character a path segment cannot hold. Wire names it.
+	UsageArgument UsageKind = "argument"
+	// UsageBody: the body is not JSON, or not an object where flags are laid over it.
+	UsageBody UsageKind = "body"
+	// UsageOther is any other refusal.
+	UsageOther UsageKind = "other"
+)
 
 func (e *UsageError) Error() string { return e.Message }
 
 func usage(format string, args ...any) error {
-	return &UsageError{Message: fmt.Sprintf(format, args...)}
+	return &UsageError{Message: fmt.Sprintf(format, args...), Kind: UsageOther}
+}
+
+func usageOf(kind UsageKind, src Source, wire, expect, format string, args ...any) error {
+	return &UsageError{Message: fmt.Sprintf(format, args...), Kind: kind, Source: src, Wire: wire, Expect: expect}
 }
 
 // Input is what a command line gave a command.
@@ -57,7 +88,7 @@ func (c Command) Request(in Input) (Request, error) {
 		raw, set := in.Flags[f.Name]
 		if !set {
 			if f.Required && f.Source != FromBody {
-				return Request{}, usage("--%s is required", f.Name)
+				return Request{}, usageOf(UsageRequired, f.Source, f.Wire, "", "--%s is required", f.Name)
 			}
 			continue
 		}
@@ -100,12 +131,19 @@ func (c Command) path(in Input) (string, error) {
 	}
 	for i, p := range c.Positionals {
 		if bad(in.Args[i]) {
-			return "", usage("the argument <%s> is empty or holds a slash, a backslash or a control character", Kebab(p.Name))
+			return "", usageOf(UsageArgument, "", p.Name, "", "the argument <%s> is empty or holds a slash, a backslash or a control character", Kebab(p.Name))
 		}
 		path = strings.Replace(path, "{"+p.Name+"}", escapeSegment(in.Args[i]), 1)
 	}
 	if c.InOrganization && bad(in.Organization) {
 		return "", usage("the Organization is empty or holds a slash, a backslash or a control character")
+	}
+	values := map[string]string{"organization": in.Organization}
+	for i, p := range c.Positionals {
+		values[p.Name] = in.Args[i]
+	}
+	if name := c.reaches(values); name != "" {
+		return "", usageOf(UsageArgument, "", name, "", "the argument <%s> has the name of another command's route, so the request would reach that command: rename what it names, or use its id", Kebab(name))
 	}
 	return path, nil
 }
@@ -125,11 +163,11 @@ func (f Flag) values(raw string) ([]any, error) {
 	out := make([]any, 0, len(items))
 	for _, item := range items {
 		if len(f.Enum) > 0 && !slices.Contains(f.Enum, item) {
-			return nil, usage("--%s takes one of: %s", f.Name, strings.Join(f.Enum, ", "))
+			return nil, usageOf(UsageValue, f.Source, f.Wire, "one of: "+strings.Join(f.Enum, ", "), "--%s takes one of: %s", f.Name, strings.Join(f.Enum, ", "))
 		}
 		v, err := typed(f.Type, item)
 		if err != nil {
-			return nil, usage("--%s takes %s", f.Name, article(f.Type))
+			return nil, usageOf(UsageValue, f.Source, f.Wire, article(f.Type), "--%s takes %s", f.Name, article(f.Type))
 		}
 		out = append(out, v)
 	}
@@ -186,13 +224,13 @@ func (c Command) body(in Input, fields map[string]any, given bool) ([]byte, erro
 	}
 	if in.Body == nil && !given {
 		if c.BodyRequired {
-			return nil, usage("%s needs a body: give its flags, or --body FILE (- for standard input)", c.Name())
+			return nil, usageOf(UsageRequired, "", "body", "", "%s needs a body: give its flags, or --body FILE (- for standard input)", c.Name())
 		}
 		return nil, nil
 	}
 	if in.Body != nil && !given {
 		if !json.Valid(in.Body) {
-			return nil, usage("the body is not JSON")
+			return nil, usageOf(UsageBody, "", "body", "", "the body is not JSON")
 		}
 		return bytes.TrimSpace(in.Body), nil
 	}
@@ -202,12 +240,12 @@ func (c Command) body(in Input, fields map[string]any, given bool) ([]byte, erro
 	}
 	for _, f := range c.Flags {
 		if _, ok := object[f.Wire]; f.Source == FromBody && f.Required && !ok {
-			return nil, usage("--%s is required (or the body must hold %q)", f.Name, f.Wire)
+			return nil, usageOf(UsageRequired, FromBody, f.Wire, "", "--%s is required (or the body must hold %q)", f.Name, f.Wire)
 		}
 	}
 	out, err := json.Marshal(object)
 	if err != nil {
-		return nil, usage("the body cannot be written as JSON")
+		return nil, usageOf(UsageBody, "", "body", "", "the body cannot be written as JSON")
 	}
 	return out, nil
 }
@@ -219,7 +257,7 @@ func laid(file []byte, fields map[string]any) (map[string]any, error) {
 		dec := json.NewDecoder(bytes.NewReader(file))
 		dec.UseNumber()
 		if err := dec.Decode(&object); err != nil {
-			return nil, usage("the body is not a JSON object, so flags cannot be laid over it")
+			return nil, usageOf(UsageBody, "", "body", "an object", "the body is not a JSON object, so flags cannot be laid over it")
 		}
 	}
 	for k, v := range fields {

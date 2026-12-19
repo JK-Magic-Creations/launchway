@@ -187,6 +187,9 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-project-limit` | `0` (10,000) | How many Projects one Organization may have. |
 | `-project-alias-limit` | `0` (10,000) | How many old paths of Projects one Organization keeps; the oldest go past it. |
 | `-project-subtree-limit` | `0` (1,000) | The most Projects one move rewrites or one recursive deletion removes. |
+| `-mcp-calls-per-token` | `0` (4) | How many tool calls of the [tools endpoint](mcp.md) one token may have in progress on this server instance. |
+| `-mcp-calls` | `0` (32) | How many tool calls this server instance serves at once, all tokens together. |
+| `-mcp-max-answer` | `0` (1 MiB) | The most bytes of an operation's answer a tool call returns; a larger answer is refused and the caller is told to page it. |
 | `-drain` | `10s` | How long the server goes on serving after it is told to stop, its readiness check failing, before it stops taking connections: the time the load balancer needs to stop sending it requests. `0s` is none. |
 | `-probe-listen` | none | The address of the probe port, for the installation's monitoring only (see [Run the server](run-the-server.md)). |
 | `-setting` | none | The cell's value of a setting of a module, `module.name=value`, given once for each setting. A module or a setting the server does not have, a value the declaration does not take, or a setting given twice refuses the start. A change takes a restart; an Organization's own value is the operator's at run time (see [Modules](../architecture/modules/index.md#settings)). |

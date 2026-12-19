@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -20,8 +21,13 @@ type Options struct {
 	// Origins are the origins a browser may call from: a request with an Origin header that is not in the list is refused (a program
 	// sends none). The default is no origin.
 	Origins []string
-	// PerToken is how many calls one token may have in progress (4), and Ceiling how many the whole server may (32).
+	// PerToken is how many calls one token may have in progress (4), and Ceiling how many one server instance may (32). Both count in
+	// the process that serves the call: each instance of the server has its own.
 	PerToken, Ceiling int
+	// MaxAnswer is the most of the answer of an operation that is kept (1 MiB, the size of a request the door takes): a larger answer
+	// is refused, and the caller is told to ask for less. AnswerBudget is how many bytes of answers the calls in progress of this
+	// instance may reserve between them (Ceiling times MaxAnswer).
+	MaxAnswer, AnswerBudget int64
 	// ListTTL is how long the tools a token may list are kept (30 seconds), and ListCap how many such lists are kept (4096).
 	ListTTL time.Duration
 	ListCap int
@@ -33,12 +39,16 @@ type Endpoint struct {
 	gate  *gate
 	cache *listCache
 
-	mu      sync.Mutex
-	version string
-	set     *toolSet
+	// set is the tools of the contract the server runs, made when the server started (Prepare) and read by every request with no lock.
+	set atomic.Pointer[toolSet]
+	// rebuild serialises the making of a set for a contract the endpoint was not prepared for, which only a test does.
+	rebuild sync.Mutex
 }
 
-var _ api.MCPEndpoint = (*Endpoint)(nil)
+var (
+	_ api.MCPEndpoint = (*Endpoint)(nil)
+	_ api.MCPPreparer = (*Endpoint)(nil)
+)
 
 // New makes the endpoint.
 func New(opts Options) *Endpoint {
@@ -51,32 +61,47 @@ func New(opts Options) *Endpoint {
 	if opts.Ceiling <= 0 {
 		opts.Ceiling = 32
 	}
+	if opts.MaxAnswer <= 0 {
+		opts.MaxAnswer = 1 << 20
+	}
+	if opts.AnswerBudget <= 0 {
+		opts.AnswerBudget = int64(opts.Ceiling) * opts.MaxAnswer
+	}
 	if opts.ListTTL <= 0 {
 		opts.ListTTL = 30 * time.Second
 	}
 	if opts.ListCap <= 0 {
 		opts.ListCap = 4096
 	}
-	return &Endpoint{opts: opts, gate: newGate(opts.PerToken, opts.Ceiling), cache: newListCache(opts.Clock, opts.ListTTL, opts.ListCap)}
+	return &Endpoint{opts: opts, gate: newGate(opts.PerToken, opts.Ceiling, opts.MaxAnswer, opts.AnswerBudget), cache: newListCache(opts.Clock, opts.ListTTL, opts.ListCap)}
 }
 
-// tools returns the tools of the contract the server runs, made once for each contract.
-func (e *Endpoint) tools(in *api.Inner) (*toolSet, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.set != nil && e.version == in.ContractVersion() {
-		return e.set, nil
+// Prepare makes the tools of the contract once, when the server is made. It fails, and the server does not start, on a contract that
+// cannot be made into tools (ErrTools).
+func (e *Endpoint) Prepare(text []byte, version string) error {
+	set, err := buildTools(text, version)
+	if err != nil {
+		return err
 	}
+	e.set.Store(set)
+	return nil
+}
+
+// tools returns the tools of the contract the server runs. A request takes no lock: the set was made by Prepare.
+func (e *Endpoint) tools(in *api.Inner) (*toolSet, error) {
+	if set := e.set.Load(); set != nil && set.version == in.ContractVersion() {
+		return set, nil
+	}
+	e.rebuild.Lock()
+	defer e.rebuild.Unlock()
 	text, err := in.Contract()
 	if err != nil {
 		return nil, err
 	}
-	set, err := buildTools(text)
-	if err != nil {
+	if err = e.Prepare(text, in.ContractVersion()); err != nil {
 		return nil, err
 	}
-	e.version, e.set = in.ContractVersion(), set
-	return set, nil
+	return e.set.Load(), nil
 }
 
 // refusedEdge refuses a request that a browser made for another site or with its cookies: the endpoint takes a bearer token alone.

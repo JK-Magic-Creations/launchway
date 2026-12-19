@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -21,11 +23,28 @@ type tool struct {
 	flags map[string]faces.Flag
 }
 
-// toolSet is the tools of one contract.
+// toolSet is the tools of one contract, made once when the server starts and never changed after: a request reads it with no lock.
 type toolSet struct {
+	version string
 	ordered []*tool
 	byName  map[string]*tool
+	// groups are the tools whose operations the Authorizer cannot tell apart: the same permission and the same safety. The Authorizer
+	// judges a caller by who they are, which Organization, the permission, the safety and whether the call came through the endpoint,
+	// so one answer serves the whole group.
+	groups []*group
 }
+
+type group struct {
+	op    contract.Operation
+	tools []*tool
+}
+
+// ErrTools means the contract cannot be made into tools: two operations would take one name, or an operation has an input that takes
+// the name of one the endpoint adds. A server with such a contract does not start.
+var ErrTools = errors.New("mcp: the contract cannot be made into tools")
+
+// reserved are the names of the inputs the endpoint adds to a tool, which no input of an operation may take.
+func reserved() []string { return []string{inputBody, inputConfirm, inputKey, inputMatch} }
 
 const (
 	inputBody    = "body"
@@ -45,35 +64,70 @@ func hasTool(op contract.Operation) bool {
 	return faces.Ineligible(op) == "" && op.Safety != contract.SafetyDecision
 }
 
-// buildTools makes the tools of a contract (JSON or YAML). An operation whose parameters would take the name of the body or of the
-// confirmation is no tool.
-func buildTools(text []byte) (*toolSet, error) {
+// buildTools makes the tools of a contract (JSON or YAML). It refuses a contract in which two operations take one tool name, or an
+// operation takes an input name that is the body's, the confirmation's or one of the two headers' (nothing is dropped or overwritten
+// quietly: the tool an agent would call would not be the operation its name says).
+func buildTools(text []byte, version string) (*toolSet, error) {
 	cat, err := faces.Build(text)
 	if err != nil {
 		return nil, err
 	}
-	set := &toolSet{byName: map[string]*tool{}}
+	// An operation that lost its name to another (the command line gives a name to neither) would be a tool called the same: it is an error
+	// here, not a tool missing without a word.
+	ops := map[string]contract.Operation{}
+	for _, op := range cat.Document().Operations() {
+		ops[op.ID] = op
+	}
+	for _, s := range cat.Skipped {
+		if op, ok := ops[s.OperationID]; ok && strings.HasPrefix(s.Reason, "ambiguous") && hasTool(op) {
+			return nil, fmt.Errorf("%w: %s", ErrTools, s.Reason)
+		}
+	}
+	set := &toolSet{version: version, byName: map[string]*tool{}}
 	for _, cmd := range cat.Commands {
 		if !hasTool(cmd.Operation) {
 			continue
 		}
-		t, ok := makeTool(cat.Document(), cmd)
-		if !ok || set.byName[t.name] != nil {
-			continue
+		t, err := makeTool(cat.Document(), cmd)
+		if err != nil {
+			return nil, err
+		}
+		if other := set.byName[t.name]; other != nil {
+			return nil, fmt.Errorf("%w: %s and %s are both the tool %s", ErrTools, other.op.ID, t.op.ID, t.name)
 		}
 		set.byName[t.name] = t
 		set.ordered = append(set.ordered, t)
 	}
 	sort.Slice(set.ordered, func(i, j int) bool { return set.ordered[i].name < set.ordered[j].name })
+	byKey := map[string]*group{}
+	for _, t := range set.ordered {
+		key := t.op.Permission + "\x00" + t.op.Safety
+		g := byKey[key]
+		if g == nil {
+			g = &group{op: t.op}
+			byKey[key] = g
+			set.groups = append(set.groups, g)
+		}
+		g.tools = append(g.tools, t)
+	}
 	return set, nil
 }
 
-func makeTool(doc *contract.Document, cmd faces.Command) (*tool, bool) {
+func makeTool(doc *contract.Document, cmd faces.Command) (*tool, error) {
 	op := cmd.Operation
 	t := &tool{name: toolName(op.ID), cmd: cmd, op: op, flags: map[string]faces.Flag{}}
 	props := map[string]any{}
 	var required []string
+	taken := func(name string) error {
+		if _, dup := props[name]; dup || slices.Contains(reserved(), name) {
+			return fmt.Errorf("%w: %s has an input called %s, which is taken", ErrTools, op.ID, name)
+		}
+		return nil
+	}
 	for _, p := range cmd.Positionals {
+		if err := taken(p.Name); err != nil {
+			return nil, err
+		}
 		props[p.Name] = map[string]any{"type": "string", "description": p.Description}
 		required = append(required, p.Name)
 	}
@@ -82,8 +136,12 @@ func makeTool(doc *contract.Document, cmd faces.Command) (*tool, bool) {
 		if !ok {
 			continue
 		}
-		if _, taken := props[name]; taken || name == inputBody || name == inputConfirm {
-			return nil, false
+		if name == inputKey || name == inputMatch {
+			if _, dup := props[name]; dup {
+				return nil, fmt.Errorf("%w: %s has two inputs called %s", ErrTools, op.ID, name)
+			}
+		} else if err := taken(name); err != nil {
+			return nil, err
 		}
 		props[name] = flagSchema(f)
 		t.flags[name] = f
@@ -111,7 +169,7 @@ func makeTool(doc *contract.Document, cmd faces.Command) (*tool, bool) {
 	}
 	t.output = outputSchema(doc, op)
 	t.annotations = annotationsOf(op)
-	return t, true
+	return t, nil
 }
 
 func toAny(list []string) []any {

@@ -10,6 +10,7 @@
 //	       (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-region name -blob-s3-credentials-file file
 //	        [-blob-s3-prefix p] [-blob-s3-allow-networks cidr,...]) [-blob-region name]
 //	       [-project-depth-ceiling n] [-project-depth n] [-project-limit n] [-project-alias-limit n] [-project-subtree-limit n]
+//	       [-mcp-calls-per-token n] [-mcp-calls n] [-mcp-max-answer bytes]
 //	server migrate -owner-database-url-file file -owner-login name -app-login name -read-login name -erase-login name
 //	       [-removing -older-builds-stopped]
 //	server database-script -owner-login name -app-login name -read-login name -erase-login name

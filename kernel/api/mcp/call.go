@@ -13,9 +13,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
 )
 
-// maxAnswer is the most of the answer of an operation that is read; one that is larger is refused.
-const maxAnswer = 8 << 20
-
 type callParams struct {
 	Name      string         `json:"name"`
 	Arguments map[string]any `json:"arguments"`
@@ -48,13 +45,13 @@ func (e *Endpoint) call(ctx context.Context, in *api.Inner, set *toolSet, m mess
 		return succeed(m.ID, e.finish(v, contractVersion, toolError(problem)))
 	}
 	ans, err := in.Do(ctx, api.InnerRequest{
-		Tool: t.name, Client: clientName(m), Method: req.Method, Path: req.Path, Query: req.Query,
-		IdempotencyKey: req.Header.Get("Idempotency-Key"), IfMatch: req.Header.Get("If-Match"), Body: req.Body, MaxAnswer: maxAnswer,
+		Tool: t.name, Client: clientName(m), Operation: t.op.ID, Method: req.Method, Path: req.Path, Query: req.Query,
+		IdempotencyKey: req.Header.Get("Idempotency-Key"), IfMatch: req.Header.Get("If-Match"), Body: req.Body, MaxAnswer: int(e.opts.MaxAnswer),
 	})
 	if err != nil {
 		return succeed(m.ID, e.finish(v, contractVersion, toolError("The call could not be made.")))
 	}
-	return succeed(m.ID, e.finish(v, contractVersion, resultOf(v, t, ans)))
+	return succeed(m.ID, e.finish(v, contractVersion, resultOf(v, t, ans, e.opts.MaxAnswer)))
 }
 
 // clientName is what the client called itself in the _meta of a request of the stateless version, a hint that nobody checked.
@@ -114,7 +111,7 @@ func (t *tool) request(args map[string]any, slug string) (faces.Request, string)
 	req, err := t.cmd.Request(in)
 	var usage *faces.UsageError
 	if errors.As(err, &usage) {
-		return faces.Request{}, usage.Message
+		return faces.Request{}, inputWords(usage)
 	}
 	if err != nil {
 		return faces.Request{}, "The arguments do not fit the tool."
@@ -182,31 +179,72 @@ func flagText(v any, list bool) (string, bool) {
 	return "", false
 }
 
-// resultOf makes the result of a tool from the door's answer. What the answer holds is data that others wrote: it is put into the
-// structured content as it came and into one text part cleaned of what could move a terminal, and nowhere else.
-func resultOf(v string, t *tool, ans api.InnerAnswer) map[string]any {
+// resultOf makes the result of a tool from the door's answer. What the answer holds is data that others wrote: with a typed output it
+// is put into the structured content as it came, once, and the text part says so and holds none of it; for a client that has no
+// structured content it is the one text part, cleaned of what could move a terminal. It is nowhere else.
+func resultOf(v string, t *tool, ans api.InnerAnswer, limit int64) map[string]any {
 	if ans.Cut {
-		return toolError("The answer is larger than this endpoint returns.")
+		return toolError(tooLarge(t, limit))
 	}
 	ok := ans.Status >= 200 && ans.Status < 300
-	text := string(faces.CleanJSON(ans.Body))
 	if len(ans.Body) == 0 {
-		text = "Done."
+		text := "Done."
 		if !ok {
 			text = "The call was refused with status " + strconv.Itoa(ans.Status) + "."
 		}
+		return withRetry(map[string]any{"content": []any{textPart(text)}, "isError": !ok}, ans, ok)
 	}
-	res := map[string]any{"content": []any{textPart(text)}, "isError": !ok}
-	if ok && structured(v) && t.output != nil && len(ans.Body) > 0 {
-		var value any
-		if json.Unmarshal(ans.Body, &value) == nil {
-			res["structuredContent"] = value
-		}
+	if ok && structured(v) && t.output != nil && json.Valid(ans.Body) {
+		return map[string]any{"content": []any{textPart("The result is in structuredContent.")}, "structuredContent": json.RawMessage(ans.Body), "isError": false}
 	}
+	return withRetry(map[string]any{"content": []any{textPart(string(faces.CleanJSON(ans.Body)))}, "isError": !ok}, ans, ok)
+}
+
+func withRetry(res map[string]any, ans api.InnerAnswer, ok bool) map[string]any {
 	if n := retryAfter(ans.RetryAfter); !ok && n > 0 {
 		res["_meta"] = map[string]any{"launchway/retryAfterSeconds": n}
 	}
 	return res
+}
+
+// tooLarge is what a caller is told when the answer was larger than the endpoint keeps: to ask for less, by the tool's own inputs that
+// page the answer when it has them.
+func tooLarge(t *tool, limit int64) string {
+	text := fmt.Sprintf("The answer is larger than %d bytes, which is the most this endpoint returns.", limit)
+	_, limited := t.flags["limit"]
+	_, paged := t.flags["cursor"]
+	switch {
+	case limited && paged:
+		return text + " Ask for fewer items with the input limit, and read on with the input cursor."
+	case limited:
+		return text + " Ask for fewer items with the input limit."
+	case paged:
+		return text + " Read it in pages with the input cursor."
+	}
+	return text + " Ask for less: this tool has no input that pages its answer, so narrow what it is asked for."
+}
+
+// inputWords says a usage error of the request in the words of a tool: its inputs as the tool's schema names them, never the flags of
+// the command line.
+func inputWords(e *faces.UsageError) string {
+	name := e.Wire
+	if e.Source == faces.FromBody && name != "body" {
+		name = "body." + name
+	}
+	switch e.Kind {
+	case faces.UsageRequired:
+		return fmt.Sprintf("The input %s is needed.", name)
+	case faces.UsageValue:
+		return fmt.Sprintf("The input %s must be %s.", name, e.Expect)
+	case faces.UsageArgument:
+		return fmt.Sprintf("The input %s is empty or holds a character a path cannot hold.", name)
+	case faces.UsageBody:
+		if e.Expect == "an object" {
+			return "The input body must be a JSON object."
+		}
+		return "The input body is not JSON."
+	}
+	return "The inputs do not fit the tool."
 }
 
 func retryAfter(text string) int {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 )
 
@@ -40,6 +41,8 @@ type moreArgs struct {
 	settings settingValues
 	// projects are the installation's limits of the Projects part; zero takes the part's default.
 	projects projectArgs
+	// mcp are the limits of the tools endpoint of this server instance; zero takes the endpoint's default.
+	mcp mcpArgs
 	// git is the Git transport: where it listens, where its repositories are, and which Git program runs.
 	git gitArgs
 }
@@ -99,6 +102,9 @@ func (m *moreArgs) register(fs *flag.FlagSet) {
 	fs.IntVar(&m.projects.depth, "project-depth", 0, "how deep Projects nest in an Organization that set nothing; 0 is 8")
 	fs.IntVar(&m.projects.limit, "project-limit", 0, "how many Projects one Organization may have; 0 is 10000")
 	fs.IntVar(&m.projects.aliases, "project-alias-limit", 0, "how many old paths of Projects one Organization keeps, the oldest dropped past it; 0 is 10000")
+	fs.IntVar(&m.mcp.perToken, "mcp-calls-per-token", 0, "how many tool calls one token may have in progress on this server instance; 0 is 4")
+	fs.IntVar(&m.mcp.calls, "mcp-calls", 0, "how many tool calls this server instance serves at once, all tokens together; 0 is 32")
+	fs.Int64Var(&m.mcp.maxAnswer, "mcp-max-answer", 0, "the most bytes of an operation's answer a tool call returns; 0 is 1 MiB")
 	fs.IntVar(&m.projects.subtree, "project-subtree-limit", 0, "the most Projects one move rewrites or one recursive deletion removes; 0 is 1000")
 	m.git.register(fs)
 }
@@ -116,6 +122,9 @@ func (m *moreArgs) validate() error {
 		return errNoStore
 	}
 	if err := m.projects.validate(); err != nil {
+		return err
+	}
+	if err := m.mcp.validate(); err != nil {
 		return err
 	}
 	if err := m.git.validate(); err != nil {
@@ -157,3 +166,26 @@ func (p projectArgs) config(cfg projects.Config) projects.Config {
 	}
 	return cfg
 }
+
+// mcpArgs are the limits of the tools endpoint. Each server instance has its own: the caps count the calls of the process that serves
+// them, and nothing is shared between instances.
+type mcpArgs struct {
+	perToken, calls int
+	maxAnswer       int64
+}
+
+func (a mcpArgs) validate() error {
+	if a.perToken < 0 || a.calls < 0 || a.maxAnswer < 0 {
+		return errMCPLimits
+	}
+	return nil
+}
+
+// options puts the limits into the options of the endpoint; a zero is left for the endpoint's default.
+func (a mcpArgs) options(opts mcp.Options) mcp.Options {
+	opts.PerToken, opts.Ceiling, opts.MaxAnswer = a.perToken, a.calls, a.maxAnswer
+	return opts
+}
+
+// errMCPLimits: a limit of the tools endpoint below zero.
+var errMCPLimits = errors.New("server: the limits of the tools endpoint (-mcp-calls-per-token, -mcp-calls, -mcp-max-answer) are not below zero")

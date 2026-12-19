@@ -65,6 +65,9 @@ type Command struct {
 	IdempotencyRequired bool
 
 	cols columns
+	// rivals are the routes of the same method that a path of this command could be taken for: their segments, with the parameters of
+	// theirs as "{...}". A value that makes this command's path equal to one of them would reach another operation.
+	rivals [][]string
 }
 
 // Name is "area verb".
@@ -322,6 +325,7 @@ func makeCommand(doc *contract.Document, op contract.Operation, area string, tex
 	}
 	c.Flags = nameFlags(c.Flags)
 	c.cols = columnsOf(doc, op)
+	c.rivals = rivalsOf(doc, op)
 	return c
 }
 
@@ -352,4 +356,59 @@ func nameFlags(in []Flag) []Flag {
 	}
 	slices.SortFunc(out, func(a, b Flag) int { return strings.Compare(a.Name, b.Name) })
 	return out
+}
+
+func isParam(seg string) bool { return strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") }
+
+// rivalsOf finds the other routes of the same method that could answer a path of the operation: the same number of segments, and a
+// literal segment of the operation's own is a literal of theirs or a parameter of theirs. A path with the right values in the
+// operation's parameters would be theirs.
+func rivalsOf(doc *contract.Document, op contract.Operation) [][]string {
+	mine := strings.Split(op.Path, "/")
+	var out [][]string
+	for _, other := range doc.Operations() {
+		theirs := strings.Split(other.Path, "/")
+		if other.ID == op.ID || other.Method != op.Method || len(theirs) != len(mine) {
+			continue
+		}
+		fits, differs := true, false
+		for i := range mine {
+			switch {
+			case isParam(mine[i]):
+				differs = differs || !isParam(theirs[i])
+			case mine[i] != theirs[i] && !isParam(theirs[i]):
+				fits = false
+			}
+		}
+		if fits && differs {
+			out = append(out, theirs)
+		}
+	}
+	return out
+}
+
+// reaches names the parameter whose value makes the path of the command the path of another operation, or "" when none does. segments
+// are the values of the path's parameters by name (the Organization included), unescaped.
+func (c Command) reaches(values map[string]string) string {
+	mine := strings.Split(c.Operation.Path, "/")
+	for _, theirs := range c.rivals {
+		hit, ok := "", true
+		for i, seg := range mine {
+			actual := seg
+			if isParam(seg) {
+				actual = values[strings.Trim(seg, "{}")]
+			}
+			switch {
+			case isParam(theirs[i]):
+			case actual != theirs[i]:
+				ok = false
+			case isParam(seg) && hit == "":
+				hit = strings.Trim(seg, "{}")
+			}
+		}
+		if ok && hit != "" {
+			return hit
+		}
+	}
+	return ""
 }

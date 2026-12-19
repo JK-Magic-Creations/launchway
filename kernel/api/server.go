@@ -194,6 +194,15 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if err = reg.verify(doc, owners); err != nil {
 		return nil, err
 	}
+	if prep, ok := cfg.MCP.(MCPPreparer); ok {
+		text, jerr := doc.JSON()
+		if jerr != nil {
+			return nil, fmt.Errorf("%w: %w", ErrConfig, jerr)
+		}
+		if err = prep.Prepare(text, versionOf(doc)()); err != nil {
+			return nil, fmt.Errorf("%w: the tools of the contract cannot be made: %w", ErrConfig, err)
+		}
+	}
 	answerCol, err := crypt.SealedColumn("kernel.idempotency_keys", "answer_sealed")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
@@ -267,6 +276,7 @@ func buildContract(cfg Config) (*contract.Document, map[string]string, error) {
 	for _, m := range cfg.Modules {
 		f := m.Contract()
 		f.Identity = false
+		_, f.Unitless = m.(mcpModule)
 		frags, names = append(frags, f), append(names, m.Name())
 	}
 	if cfg.Identity != nil {

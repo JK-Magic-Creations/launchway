@@ -284,3 +284,85 @@ func TestWithoutAnEndpointThereIsNoToolsRoute(t *testing.T) {
 		t.Errorf("the contract names the route")
 	}
 }
+
+// A tool call is for one operation: the path is made from the tool's inputs, and a value that equals a literal segment of another
+// route (here purge, where a kind goes) would reach that route. The door answers not found, and records the refusal as a denial of the
+// caller made through MCP; a request that names no operation, or the other one, reaches it.
+func TestAToolCallIsPinnedToItsOperation(t *testing.T) {
+	const purge = "/v1/organizations/acme/agentry/purge"
+	w, p := seamWorld(t, func(*api.Inner) []api.InnerRequest {
+		return []api.InnerRequest{
+			{Tool: "agentry_do", Operation: "agentryDo", Method: http.MethodDelete, Path: purge},
+			{Tool: "agentry_purge", Operation: "agentryPurge", Method: http.MethodDelete, Path: purge},
+			{Tool: "agentry_do", Method: http.MethodDelete, Path: purge},
+		}
+	}, nil)
+	if r := w.do(http.MethodPost, mcpPath, "alice", `{}`); r.status != http.StatusOK {
+		t.Fatalf("the endpoint: %d %s", r.status, r.body)
+	}
+	got := <-p.answers
+	if len(got) != 3 || got[0].Status != http.StatusNotFound || got[1].Status != http.StatusOK || got[2].Status != http.StatusOK {
+		t.Fatalf("the three requests: %+v", got)
+	}
+	if recorded := w.awaitDenials(1); recorded[api.DenialRecorded] != 1 {
+		t.Fatalf("what became of the denial: %v", recorded)
+	}
+	if rows := w.entriesOfKind(api.KindDenied); len(rows) != 1 || rows[0].Actor.Via != entry.ViaMCP {
+		t.Errorf("the denial: %+v", rows)
+	}
+}
+
+// The refusal of a decision is the door's own, not the wrapper's: with an Authorizer that allows everything, a decision through MCP is
+// still refused and the same call over the plain API is not.
+func TestTheDoorRefusesADecisionThroughMCPWithNoWrapperBelow(t *testing.T) {
+	w, p := seamWorld(t, decisionRequest, func(w *world, cfg *api.Config) { cfg.Authorizer = w.authz })
+	if r := w.do(http.MethodPost, mcpPath, "alice", `{}`); r.status != http.StatusOK {
+		t.Fatalf("the endpoint: %d %s", r.status, r.body)
+	}
+	if got := <-p.answers; len(got) != 1 || got[0].Status != http.StatusNotFound {
+		t.Fatalf("a decision through MCP: %+v", got)
+	}
+	if r := w.do(http.MethodDelete, decisionOf, "alice", ""); r.status != http.StatusOK {
+		t.Errorf("the same person over the plain API: %d %s", r.status, r.body)
+	}
+}
+
+// addresses keeps the addresses the limiter was asked about when a credential was looked at.
+type addresses struct {
+	api.RateLimiter
+	mu   sync.Mutex
+	seen map[string]int
+}
+
+func (a *addresses) Allow(ctx context.Context, key api.RateKey) api.RateDecision {
+	if key.Failed && key.Peek {
+		a.mu.Lock()
+		a.seen[key.Address]++
+		a.mu.Unlock()
+	}
+	return a.RateLimiter.Allow(ctx, key)
+}
+
+// The request a tool makes is counted against the address of the call that made it, so the limits of an address (of credentials refused,
+// of requests from nobody) see the client and not the process.
+func TestTheOuterCallersAddressReachesTheInnerRequestsLimits(t *testing.T) {
+	spy := &addresses{seen: map[string]int{}}
+	w, p := seamWorld(t, decisionRequest, func(w *world, cfg *api.Config) {
+		spy.RateLimiter = api.NewTokenBucket(w.clk, api.DefaultBuckets())
+		cfg.Limiter = spy
+	})
+	if r := w.do(http.MethodPost, mcpPath, "alice", `{}`); r.status != http.StatusOK {
+		t.Fatalf("the endpoint: %d %s", r.status, r.body)
+	}
+	<-p.answers
+	spy.mu.Lock()
+	defer spy.mu.Unlock()
+	if len(spy.seen) != 1 || spy.seen[""] != 0 {
+		t.Fatalf("the addresses asked about: %v", spy.seen)
+	}
+	for _, n := range spy.seen {
+		if n < 4 {
+			t.Errorf("the address was asked about %d times: the outer call and the inner one should each ask twice", n)
+		}
+	}
+}

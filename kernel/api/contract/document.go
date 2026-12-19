@@ -22,6 +22,10 @@ type Fragment struct {
 	// cookie to set. The server sets it on the fragment of the part it was given as its identity part and clears it on every
 	// other.
 	Identity bool
+	// Unitless marks the fragment of the server's own tools endpoint, the only one that may declare x-launchway-unit. The server sets
+	// it on that fragment and clears it on every other, so no module can declare an operation that runs without a unit of work and
+	// is handed the means to run others.
+	Unitless bool
 }
 
 // Document is the built contract: the core and the fragments of the modules, merged.
@@ -78,6 +82,9 @@ func Merge(core Fragment, fragments ...Fragment) (*Document, error) {
 		}
 		if where := identityOnly(tree); !f.Identity && where != "" {
 			return nil, fmt.Errorf("%w: fragment %s declares %s: only the identity part's fragment may", ErrMerge, f.Name, where)
+		}
+		if where := findKey(tree, unitKey, "root"); !f.Unitless && where != "" {
+			return nil, fmt.Errorf("%w: fragment %s declares %s at %s: only the server's own tools endpoint may", ErrMerge, f.Name, unitKey, where)
 		}
 		if merr := mergeInto(root, tree, f.Name); merr != nil {
 			return nil, merr
