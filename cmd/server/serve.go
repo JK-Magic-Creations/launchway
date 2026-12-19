@@ -486,7 +486,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units})
+	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Crypt: keys})
 	if err != nil {
 		return nil, err
 	}

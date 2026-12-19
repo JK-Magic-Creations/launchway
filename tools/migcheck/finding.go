@@ -105,6 +105,9 @@ const (
 	RuleSealedIndex        = "sealed-index"
 	RuleKeyClass           = "key-class"
 	RuleOperationalDerived = "operational-derived"
+	// RuleSealedDeclared holds a column a module's manifest declares as sealed to the migrations: it must exist, as class secret with
+	// enc=sealed (CheckSealedDeclarations). It reads the manifests as well as the files, so it is not one of ClassRules.
+	RuleSealedDeclared = "sealed-declared"
 	// RuleClassCatalogue is the rule of the migrated database: what it holds of the classification is what the files declare.
 	RuleClassCatalogue = "class-catalogue"
 )

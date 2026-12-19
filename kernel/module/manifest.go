@@ -50,6 +50,10 @@ type Manifest struct {
 	// Resources are the kinds of resource the module places in Projects (a repository, a pipeline): each lives in one Project,
 	// and is placed, moved and removed with Kit.Projects in the module's unit of work.
 	Resources []projects.KindDecl
+	// Sealed are the columns of the module's own schema that hold sealed values (Kit.Sealer): a secret the module must use again, such
+	// as the key a webhook is signed with, is kept sealed, not hashed. The migration check holds each to the classification: a column
+	// of class secret, enc=sealed.
+	Sealed []SealedColumn
 	// Settings are the settings an Organization may give the module.
 	Settings []Setting
 	// Bookkeeping are the tables of the module's own schema whose rows change as a side effect of work and record nothing (see
