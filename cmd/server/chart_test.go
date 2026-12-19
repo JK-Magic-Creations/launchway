@@ -953,6 +953,35 @@ func TestChartTheGitRoleIsOneProcessOnOneVolume(t *testing.T) {
 	}
 }
 
+// The Git role answers at the path its route sends: the chart passes git.pathPrefix as -git-address-prefix, and no other pod gets it.
+func TestChartTheGitRoleAnswersAtThePathItsRouteSends(t *testing.T) {
+	found := 0
+	eachPod(t, func(_ chartRender, o chartObject) []string {
+		if c := o.component(); c != "git" && c != "server" {
+			return nil
+		}
+		a, err := configure(o.pod.Containers[0].Args)
+		if err != nil {
+			return []string{o.label() + ": " + err.Error()}
+		}
+		got := a.more.git.addressPrefixes()
+		if o.component() != "git" {
+			if len(got) > 1 {
+				return []string{o.label() + " is not the Git role and has an address prefix"}
+			}
+			return nil
+		}
+		found++
+		if !slices.Equal(got, []string{"", "/git"}) {
+			return []string{fmt.Sprintf("%s accepts the prefixes %q, want the bare form and /git", o.label(), got)}
+		}
+		return nil
+	})
+	if found == 0 {
+		t.Fatal("no render holds the Git role")
+	}
+}
+
 // What may be scaled: a server on a volume that one node mounts is one pod, replaced and never started beside the old one.
 func TestChartScalesOnlyWhatCanBeScaled(t *testing.T) {
 	single := 0

@@ -163,6 +163,7 @@ imagePullSecrets:
 - {{ printf "-git-listen=0.0.0.0:%d" (int $v.ports.git) | quote }}
 - "-git-root=/var/lib/launchway/git/root"
 - {{ printf "-git-binary=%s" $v.git.binary | quote }}
+- {{ printf "-git-address-prefix=%s" $v.git.pathPrefix | quote }}
 {{- end }}
 {{- end -}}
 
