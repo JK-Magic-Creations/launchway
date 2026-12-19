@@ -63,3 +63,17 @@ func TestScrubAsksTheHandlerItWrapsWhichLevelsItWrites(t *testing.T) {
 		t.Errorf("a line at the level: %q", out.String())
 	}
 }
+
+type pointerPrinted struct{ text string }
+
+func (p *pointerPrinted) String() string { return p.text }
+
+// A nil pointer that prints itself does not stop the line from being written.
+func TestScrubWritesANilPointerThatPrintsItself(t *testing.T) {
+	var out bytes.Buffer
+	var nothing *pointerPrinted
+	slog.New(observe.Scrub(slog.NewJSONHandler(&out, nil))).Info("a nil", "value", nothing)
+	if !strings.Contains(out.String(), `"msg":"a nil"`) {
+		t.Errorf("the line was not written: %q", out.String())
+	}
+}

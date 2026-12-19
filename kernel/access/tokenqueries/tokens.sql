@@ -31,6 +31,13 @@ UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = @reason
 WHERE org_id = @org_id AND holder_kind = @holder_kind AND holder_id = @holder_id AND revoked_at IS NULL
 RETURNING id, scheme;
 
+-- name: DisableServiceAccount :one
+-- Disables an active service account of the Organization, and says it did; no row when it is disabled already or not there. The
+-- account's tokens end with it (EndHolderAuths), in the same transaction.
+UPDATE kernel.service_accounts SET state = 'disabled', disabled_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id AND state = 'active'
+RETURNING id;
+
 -- name: UpsertTokenUse :exec
 -- What a server noted of the use of a token since it last wrote: when it was last used, from where, and how many requests were
 -- made in the hour the count is for (added to what another server wrote for the same hour, replacing the count of an earlier

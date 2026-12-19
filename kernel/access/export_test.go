@@ -564,8 +564,7 @@ func (s *Service) DisableServiceAccountForTest(ctx context.Context, tx tenancy.T
 // DisableServiceAccountWithoutItsTokensForTest disables a service account and leaves its tokens and the feed as they are, as a writer
 // that bypassed the identity part would.
 func (s *Service) DisableServiceAccountWithoutItsTokensForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID) error {
-	_, err := tx.Exec(ctx, "UPDATE kernel.service_accounts SET state = 'disabled', disabled_at = $3 WHERE org_id = $1 AND id = $2",
-		scope.Organization().ID(), id, s.clock.Now())
+	_, err := tokendb.New(tx).DisableServiceAccount(ctx, tokendb.DisableServiceAccountParams{OrgID: scope.Organization().ID(), ID: id, Now: s.clock.Now()})
 	return err
 }
 

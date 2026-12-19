@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"regexp"
 	"strings"
 )
@@ -94,7 +95,10 @@ func (s *scrubber) attr(a slog.Attr) slog.Attr {
 		case error:
 			return slog.Any(a.Key, hiddenError{err: t, re: s.re})
 		case interface{ String() string }:
-			if text := printOf(t); s.re.MatchString(text) {
+			if nilPointer(t) {
+				break
+			}
+			if text := t.String(); s.re.MatchString(text) {
 				return slog.String(a.Key, s.re.ReplaceAllString(text, Redacted))
 			}
 		}
@@ -134,13 +138,9 @@ func (e hiddenError) Error() string { return e.re.ReplaceAllString(e.err.Error()
 
 func (e hiddenError) Unwrap() error { return e.err }
 
-// printOf is what a value that prints itself says, or nothing when printing it fails (a nil value of a pointer type, say): such a
-// value is written by the handler as it would be without Scrub.
-func printOf(t interface{ String() string }) (text string) {
-	defer func() {
-		if recover() != nil {
-			text = ""
-		}
-	}()
-	return t.String()
+// nilPointer says whether v is a nil pointer, whose String method may not be called: the handler writes such a value as it would
+// without Scrub.
+func nilPointer(v any) bool {
+	r := reflect.ValueOf(v)
+	return r.Kind() == reflect.Pointer && r.IsNil()
 }
