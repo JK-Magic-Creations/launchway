@@ -57,6 +57,22 @@ func place(object, key, value string) string {
 		return head + "workspace:\n" + pairs(nil, "  ") + steps
 	case "station":
 		return head + "station:\n" + pairs([][2]string{{"pool", "build"}}, "  ") + steps
+	case "cache":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    cache:\n      - " + pairs(cacheBase, "        ")[8:] + other
+	case "cache_key":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    cache:\n      - name: a\n        paths: [x]\n        key:\n" + pairs([][2]string{{"text", "t"}}, "          ") + other
+	case "cache_version":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    cache:\n      - name: a\n        paths: [x]\n        key:\n          text: t\n          versions:\n            - " + pairs(nil, "              ")[14:] + other
+	case "reports":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n" + pairs(nil, "      ") + other
+	case "reports_tests":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      tests:\n" + pairs([][2]string{{"paths", "[a]"}}, "        ") + other
+	case "reports_coverage":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      coverage:\n" + pairs([][2]string{{"paths", "[a]"}}, "        ") + other
+	case "reports_fail_under":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      coverage:\n        paths: [a]\n        fail_under:\n" + pairs(nil, "          ") + other
+	case "reports_html":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      html:\n" + pairs([][2]string{{"path", "out"}}, "        ") + other
 	case "retry":
 		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    retry:\n" + pairs(retryBase(key), "      ") + other
 	case "resources":
@@ -79,6 +95,8 @@ func readyBase(key string) [][2]string {
 	}
 	return [][2]string{{"tcp", "1"}}
 }
+
+var cacheBase = [][2]string{{"name", "a"}, {"paths", "[x]"}, {"key", "{ text: t }"}}
 
 // retryBase is the times a retry holds beside the tested key, with the wait a backoff goes with.
 func retryBase(key string) [][2]string {
@@ -118,6 +136,22 @@ func keyPath(object, key string) string {
 		return "services.db.ready.http." + key
 	case "workspace", "station":
 		return object + "." + key
+	case "cache":
+		return "steps.s.cache[0]." + key
+	case "cache_key":
+		return "steps.s.cache[0].key." + key
+	case "cache_version":
+		return "steps.s.cache[0].key.versions[0]." + key
+	case "reports":
+		return "steps.s.reports." + key
+	case "reports_tests":
+		return "steps.s.reports.tests." + key
+	case "reports_coverage":
+		return "steps.s.reports.coverage." + key
+	case "reports_fail_under":
+		return "steps.s.reports.coverage.fail_under." + key
+	case "reports_html":
+		return "steps.s.reports.html." + key
 	case "retry", "resources":
 		return "steps.s." + object + "." + key
 	}

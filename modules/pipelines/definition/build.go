@@ -22,6 +22,8 @@ type defaultsRead struct {
 	timeout    int // seconds; 0 when not set
 	hasTimeout bool
 	retry      *Retry
+	cache      []Cache
+	hasCache   bool
 	// services are the names of the services the file defines: what a step that names none starts.
 	services []string
 }
@@ -294,6 +296,8 @@ func (p *parser) parseDefaults(n *yaml.Node) defaultsRead {
 			}
 		case "retry":
 			r.retry = p.parseRetry(v, at)
+		case "cache":
+			r.cache, r.hasCache = p.parseCaches(v, at), true
 		}
 	})
 	return r

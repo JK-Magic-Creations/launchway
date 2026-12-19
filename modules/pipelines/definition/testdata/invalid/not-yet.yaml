@@ -1,8 +1,0 @@
-pipeline: ci
-steps:
-  build:
-    image: registry.example/t:1
-    run: make
-    cache: []
-    matrix: { os: [a, b] }
-    if: flight.branch == 'main'

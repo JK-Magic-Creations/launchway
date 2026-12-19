@@ -143,3 +143,25 @@ func TestADefinitionWithoutTheNewKeysStaysSchemaOne(t *testing.T) {
 		t.Fatalf("got %+v %v", r.Definition, r.Problems)
 	}
 }
+
+// A file needs version 2 of the format when it uses any one of the keys that version added, and only then.
+func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
+	for name, src := range map[string]string{
+		"supersede":      withTop("supersede: false\n", ""),
+		"workspace":      withTop("workspace: { exclude: [a] }\n", ""),
+		"services":       withTop("services: { db: { image: "+okImage+" } }\n", ""),
+		"station":        withTop("station: { pool: p }\n", ""),
+		"resources":      withTop("", "    resources: { cpu: 1 }\n"),
+		"retry":          withTop("", "    retry: 1\n"),
+		"on_failure":     withTop("", "    on_failure: continue\n"),
+		"step station":   withTop("", "    station: { pool: p }\n"),
+		"defaults retry": withTop("defaults: { retry: 1 }\n", ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := parseText(src)
+			if r.Definition == nil || r.Definition.Schema != 2 {
+				t.Fatalf("got %+v %v", r.Definition, r.Problems)
+			}
+		})
+	}
+}

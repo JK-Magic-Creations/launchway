@@ -73,13 +73,15 @@ func (o object) supported() []string {
 
 // grammar is every kind of mapping of the file.
 type grammar struct {
-	top, on, push, pullRequest, checkout, defaults, step, when, secret, artifact object
-	service, ready, readyHTTP, workspace, retry, resources, station              object
+	top, on, push, pullRequest, checkout, defaults, step, when, secret, artifact                         object
+	service, ready, readyHTTP, workspace, retry, resources, station                                      object
+	cache, cacheKey, cacheVersion, reports, reportsTests, reportsCoverage, reportsFailUnder, reportsHTML object
 }
 
 func (g grammar) objects() []object {
 	return []object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.defaults, g.step, g.when, g.secret, g.artifact,
-		g.service, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station}
+		g.service, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station,
+		g.cache, g.cacheKey, g.cacheVersion, g.reports, g.reportsTests, g.reportsCoverage, g.reportsFailUnder, g.reportsHTML}
 }
 
 // theGrammar builds the grammar once.
@@ -91,6 +93,8 @@ func buildGrammar() grammar {
 		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(),
 		service: serviceObject(), ready: readyObject(), readyHTTP: readyHTTPObject(), workspace: workspaceObject(),
 		retry: retryObject(), resources: resourcesObject(), station: stationObject(),
+		cache: cacheObject(), cacheKey: cacheKeyObject(), cacheVersion: cacheVersionObject(), reports: reportsObject(), reportsTests: reportsTestsObject(),
+		reportsCoverage: reportsCoverageObject(), reportsFailUnder: reportsFailUnderObject(), reportsHTML: reportsHTMLObject(),
 	}
 }
 
@@ -199,8 +203,8 @@ func defaultsObject() object {
 		{name: "env", doc: "Variables every step gets; a step's own value wins.", shape: envShape(), example: "{ TZ: UTC }"},
 		{name: "timeout", doc: "The timeout of a step that sets none.", shape: durationShape(), example: "30m"},
 		{name: "retry", doc: "The retry of a step that sets none, written as for a step.", shape: retryShape(), example: "2"},
-	}, later("named containers are not supported yet", "container"),
-		later("caches are not supported yet", "cache"))}
+		{name: "cache", doc: "The caches of a step that sets none, written as for a step.", shape: cachesShape(), example: "[{ name: go, paths: [.cache/go], key: { files: [go.sum] } }]"},
+	}, later("named containers are not supported yet", "container"))}
 }
 
 func stepObject() object {
@@ -209,8 +213,6 @@ func stepObject() object {
 		later("outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }", "outputs"),
 		later("choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py", "interpreter"),
 		later("splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet", "split"),
-		later("caches are not supported yet", "cache"),
-		later("test, coverage and finding reports are not supported yet", "reports"),
 		later("using a template or a custom step is not supported yet; write run: and image: here", "uses"),
 		later("using a template or a custom step is not supported yet", "with"),
 		later("only steps that run commands are supported yet; approvals, image builds and deliveries are not", "kind"),
@@ -255,6 +257,10 @@ func supportedStepKeys() []keySpec {
 			}, example: "[{ name: report, paths: [out/] }]"},
 		{name: "retry", doc: "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
 			shape: retryShape(), example: "{ times: 2, wait: 10s, on: [timeout] }"},
+		{name: "cache", doc: "Directories kept between Flights: restored before the commands and saved after them. At most 10.", shape: cachesShape(),
+			example: "[{ name: go, paths: [.cache/go], key: { files: [go.sum] } }]"},
+		{name: "reports", doc: "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html.",
+			shape: ref("reports"), example: "{ tests: reports/junit.xml }"},
 		{name: "on_failure", doc: "stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it.",
 			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"stop", "continue"}} }, example: "continue"},
 		{name: "resources", doc: "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit).",

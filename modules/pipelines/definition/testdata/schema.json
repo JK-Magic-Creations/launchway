@@ -41,6 +41,153 @@
         "when": "choosing when files are kept (on success, on failure or always) is not supported yet"
       }
     },
+    "cache": {
+      "additionalProperties": false,
+      "description": "a cache",
+      "properties": {
+        "fallback": {
+          "description": "none (default) or latest: start from the newest entry of the same name when none has the exact key.",
+          "enum": [
+            "none",
+            "latest"
+          ]
+        },
+        "key": {
+          "$ref": "#/$defs/cache_key",
+          "description": "What the entry's key is made of: files, text, versions."
+        },
+        "max_age": {
+          "description": "How old an entry may be before it counts as missing: 90m, 36h or 7d; from 1 hour to 365 days.",
+          "pattern": "^[0-9]+[mhd]$",
+          "type": "string"
+        },
+        "name": {
+          "description": "The cache's name: lower-case letters, digits, dots, hyphens and underscores. Unique in the step.",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": "string"
+        },
+        "paths": {
+          "description": "Directories or files to keep, relative to the workspace. At most 20.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        },
+        "save": {
+          "description": "After which outcomes the paths are saved: success (default), always or never.",
+          "enum": [
+            "success",
+            "always",
+            "never"
+          ]
+        },
+        "sensitive": {
+          "description": "true: the cache is never read outside the scope that wrote it.",
+          "type": "boolean"
+        },
+        "share": {
+          "description": "A group name: caches of the Project with the same group and name see each other's entries.",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "cache_key": {
+      "additionalProperties": false,
+      "description": "a cache key",
+      "properties": {
+        "files": {
+          "description": "Files whose paths and contents are hashed, such as a lock file. At most 20 globs.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        },
+        "text": {
+          "description": "Text mixed into the key, so that changing it starts the cache over. At most 256 bytes.",
+          "maxLength": 256,
+          "type": "string"
+        },
+        "versions": {
+          "description": "Things the key depends on: a command run in the step's image (its output is part of the key) or { file }. At most 10.",
+          "items": {
+            "oneOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/cache_version"
+              }
+            ]
+          },
+          "maxItems": 10,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "cache_version": {
+      "additionalProperties": false,
+      "description": "a cache version",
+      "properties": {
+        "file": {
+          "description": "A file whose SHA-256 is part of the key.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        },
+        "run": {
+          "description": "A command run in the step's image before the commands; its output is part of the key.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "checkout": {
       "additionalProperties": false,
       "description": "checkout",
@@ -91,6 +238,14 @@
       "additionalProperties": false,
       "description": "defaults",
       "properties": {
+        "cache": {
+          "description": "The caches of a step that sets none, written as for a step.",
+          "items": {
+            "$ref": "#/$defs/cache"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
         "env": {
           "additionalProperties": {
             "type": [
@@ -135,7 +290,6 @@
       },
       "type": "object",
       "x-not-yet-supported": {
-        "cache": "caches are not supported yet",
         "container": "named containers are not supported yet"
       }
     },
@@ -438,6 +592,265 @@
       },
       "type": "object"
     },
+    "reports": {
+      "additionalProperties": false,
+      "description": "reports",
+      "properties": {
+        "coverage": {
+          "description": "Coverage reports (Cobertura, JaCoCo, LCOV, Go coverprofile): files, or { paths, fail_under }.",
+          "oneOf": [
+            {
+              "oneOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/reports_coverage"
+            }
+          ]
+        },
+        "findings": {
+          "description": "Security scanner results in SARIF 2.1.0.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        },
+        "html": {
+          "description": "Directories of HTML reports, hosted sandboxed: { name, path, index } or a list of them. At most 10.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/reports_html"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/reports_html"
+              },
+              "maxItems": 10,
+              "type": "array"
+            }
+          ]
+        },
+        "sbom": {
+          "description": "Software bills of materials in CycloneDX JSON, kept as the step's artifacts.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        },
+        "tests": {
+          "description": "Test results in JUnit XML, go test -json and other formats: files, or { paths, attachments }.",
+          "oneOf": [
+            {
+              "oneOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/reports_tests"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "reports_coverage": {
+      "additionalProperties": false,
+      "description": "coverage reports",
+      "properties": {
+        "fail_under": {
+          "description": "The step fails when coverage is below it: a percentage of lines (80, 72.5 or \"80%\") or { lines, branches, functions }.",
+          "oneOf": [
+            {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/reports_fail_under"
+            }
+          ]
+        },
+        "paths": {
+          "description": "The coverage files.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "reports_fail_under": {
+      "additionalProperties": false,
+      "description": "fail_under",
+      "properties": {
+        "branches": {
+          "description": "The least percentage of branches covered.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "functions": {
+          "description": "The least percentage of functions covered.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "lines": {
+          "description": "The least percentage of lines covered.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "reports_html": {
+      "additionalProperties": false,
+      "description": "an HTML report",
+      "properties": {
+        "index": {
+          "description": "The page the report opens at, relative to path. Default index.html.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "description": "The report's name; the last part of path by default.",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": "string"
+        },
+        "path": {
+          "description": "The directory the tool wrote its report to, below the workspace.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "reports_tests": {
+      "additionalProperties": false,
+      "description": "tests reports",
+      "properties": {
+        "attachments": {
+          "description": "A directory below the workspace holding the screenshots, videos and traces the reports name.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "paths": {
+          "description": "The test result files.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
     "resources": {
       "additionalProperties": false,
       "description": "resources",
@@ -628,6 +1041,14 @@
           "maxItems": 10,
           "type": "array"
         },
+        "cache": {
+          "description": "Directories kept between Flights: restored before the commands and saved after them. At most 10.",
+          "items": {
+            "$ref": "#/$defs/cache"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
         "description": {
           "description": "One line saying what the step is for.",
           "maxLength": 200,
@@ -678,6 +1099,10 @@
             "stop",
             "continue"
           ]
+        },
+        "reports": {
+          "$ref": "#/$defs/reports",
+          "description": "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html."
         },
         "resources": {
           "$ref": "#/$defs/resources",
@@ -745,7 +1170,6 @@
       "x-not-yet-supported": {
         "add": "adding steps to a template, with add:, is not supported yet",
         "approvers": "approval steps are not supported yet",
-        "cache": "caches are not supported yet",
         "change": "changing the steps of a template, with change:, is not supported yet",
         "container": "named containers are not supported yet; write the image with image:",
         "continue_for": "repeating a step over lists is not supported yet",
@@ -760,7 +1184,6 @@
         "message": "approval steps are not supported yet",
         "outputs": "outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }",
         "reads": "lookup steps are not supported yet",
-        "reports": "test, coverage and finding reports are not supported yet",
         "serial": "repeating a step over lists is not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
         "uses": "using a template or a custom step is not supported yet; write run: and image: here",

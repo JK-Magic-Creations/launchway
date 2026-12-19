@@ -84,6 +84,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `env` | mapping of name to text | none | Variables every step gets; a step's own value wins. |
 | `timeout` | duration | `defaults.timeout`, then 1 hour | The timeout of a step that sets none. |
 | `retry` | whole number or mapping | none | The retry of a step that sets none, written as for a step. |
+| `cache` | list of caches | none | The caches of a step that sets none, written as for a step. |
 
 ### A step (`steps.<name>`)
 
@@ -98,6 +99,8 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. |
 | `secrets` | mapping of name to secret reference | none | Variable name to a reference (store, key, field) resolved on the Station. Never a value. |
 | `artifacts` | list of artifacts | none | Files to keep from the workspace, by name. |
+| `cache` | list of caches | `defaults.cache`, then none | Directories kept between Flights: restored before the commands and saved after them. At most 10. |
+| `reports` | mapping | none | Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html. |
 | `retry` | whole number or mapping | `defaults.retry`, then none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
 | `on_failure` | `stop` or `continue` | `stop` | stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it. |
 | `resources` | mapping | the Station's defaults | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
@@ -167,6 +170,76 @@ A whole number is the same as `{ times: N }`.
 | `pool` | name | any pool that serves the Project | One pool of Stations that serves the Project. |
 | `labels` | list of labels | none | Labels a Station must all have. At most 16. |
 
+### A cache (`cache[]`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | The cache's name: lower-case letters, digits, dots, hyphens and underscores. Unique in the step. |
+| `paths` | text or list of patterns | required | Directories or files to keep, relative to the workspace. At most 20. |
+| `key` | mapping | required | What the entry's key is made of: files, text, versions. |
+| `fallback` | `none` or `latest` | `none` | none (default) or latest: start from the newest entry of the same name when none has the exact key. |
+| `save` | `success`, `always` or `never` | `success` | After which outcomes the paths are saved. |
+| `sensitive` | `true` or `false` | `false` | true: the cache is never read outside the scope that wrote it. |
+| `share` | text | none | A group name: caches of the Project with the same group and name see each other's entries. |
+| `max_age` | age | the cache policy's | How old an entry may be before it counts as missing: 90m, 36h or 7d; from 1 hour to 365 days. |
+
+### A cache key (`cache[].key`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `files` | text or list of patterns | none | Files whose paths and contents are hashed, such as a lock file. At most 20 globs. |
+| `text` | text | none | Text mixed into the key, so that changing it starts the cache over. At most 256 bytes. |
+| `versions` | list | none | Things the key depends on: a command run in the step's image (its output is part of the key) or { file }. At most 10. |
+
+A key needs `files` or `text`.
+
+### A cache version (`cache[].key.versions[]`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `run` | text | one of run, file | A command run in the step's image before the commands; its output is part of the key. |
+| `file` | pattern | one of run, file | A file whose SHA-256 is part of the key. |
+
+### `reports`
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `tests` | patterns or mapping | none | Test results in JUnit XML, go test -json and other formats: files, or { paths, attachments }. |
+| `findings` | text or list of patterns | none | Security scanner results in SARIF 2.1.0. |
+| `sbom` | text or list of patterns | none | Software bills of materials in CycloneDX JSON, kept as the step's artifacts. |
+| `coverage` | patterns or mapping | none | Coverage reports (Cobertura, JaCoCo, LCOV, Go coverprofile): files, or { paths, fail_under }. |
+| `html` | mapping or list of mappings | none | Directories of HTML reports, hosted sandboxed: { name, path, index } or a list of them. At most 10. |
+
+### `reports.tests` as a mapping
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `paths` | text or list of patterns | required | The test result files. |
+| `attachments` | directory | none | A directory below the workspace holding the screenshots, videos and traces the reports name. |
+
+### `reports.coverage` as a mapping
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `paths` | text or list of patterns | required | The coverage files. |
+| `fail_under` | percentage or mapping | none | The step fails when coverage is below it: a percentage of lines (80, 72.5 or "80%", above 0 and at most 100) or { lines, branches, functions }. |
+
+### `reports.coverage.fail_under` as a mapping
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `lines` | percentage | none | The least percentage of lines covered. |
+| `branches` | percentage | none | The least percentage of branches covered. |
+| `functions` | percentage | none | The least percentage of functions covered. |
+
+### An HTML report (`reports.html`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | the last part of `path` | The report's name. Unique in the step. |
+| `path` | directory | required | The directory the tool wrote its report to, below the workspace. |
+| `index` | file | `index.html` | The page the report opens at, relative to path. |
+
 ### `when`
 
 | Key | Value | Default | Meaning |
@@ -207,13 +280,10 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | `on` | `webhook` | Named webhooks are not supported yet |
 | `checkout` | `ref` | Cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit |
 | `defaults` | `container` | Named containers are not supported yet |
-| `defaults` | `cache` | Caches are not supported yet |
 | step | `container` | Named containers are not supported yet; write the image with image: |
 | step | `outputs` | Outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } } |
 | step | `interpreter` | Choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py |
 | step | `split` | Splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: "tests/**/test_*.py" }, is not supported yet |
-| step | `cache` | Caches are not supported yet |
-| step | `reports` | Test, coverage and finding reports are not supported yet |
 | step | `uses` | Using a template or a custom step is not supported yet; write run: and image: here |
 | step | `with` | Using a template or a custom step is not supported yet |
 | step | `kind` | Only steps that run commands are supported yet; approvals, image builds and deliveries are not |
@@ -378,7 +448,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 | `workspace` | Present only when the file writes it: `exclude`, sorted. |
 | `services` | Present only when the file defines services: by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
 | `station` | Present only when the file writes it: `pool` and `labels`. |
-| `steps` | The steps in the order written. Each has `name`, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `on_failure` (`continue` only) and `station`. |
+| `steps` | The steps in the order written. Each has `name`, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only) and `station`. |
 | `steps[].image` | `ref`, `registry`, `repository`, `tag`, `digest`, `pinned`. |
 | `steps[].needs` | Step names, sorted. |
 | `steps[].env` | `defaults.env` with the step's own variables over it. |

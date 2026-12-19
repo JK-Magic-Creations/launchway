@@ -120,6 +120,10 @@ type Step struct {
 	OnFailure string `json:"on_failure,omitempty"`
 	// Station is the step's own Station; nil means the pipeline's.
 	Station *Station `json:"station,omitempty"`
+	// Cache are the step's caches, sorted by name; the defaults' when the step writes none.
+	Cache []Cache `json:"cache,omitempty"`
+	// Reports are the files the platform reads once the step ends.
+	Reports *Reports `json:"reports,omitempty"`
 }
 
 // Workspace is the file's workspace hints.
@@ -298,11 +302,11 @@ func schemaMember(data []byte) (int, error) {
 // in the format from the start; the keys of version 2 (services, resources, retry, on_failure, station,
 // supersede, workspace) raise it for the definitions that use them and no others.
 func schemaRequired(d *Definition) int {
-	if d.Supersede != nil || d.Workspace != nil || len(d.Services) > 0 || d.Station != nil {
+	if d.Supersede != nil || d.Workspace != nil || d.Station != nil {
 		return 2
 	}
 	for _, s := range d.Steps {
-		if s.Resources != nil || s.Retry != nil || s.OnFailure != "" || s.Station != nil || len(s.Services) > 0 {
+		if s.Resources != nil || s.Retry != nil || s.OnFailure != "" || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
 			return 2
 		}
 	}
@@ -364,6 +368,28 @@ func (d *Definition) size() int {
 			add(a.Paths...)
 		}
 		add(s.Services...)
+		for _, c := range s.Cache {
+			add(c.Name, c.Key.Text, c.Share)
+			add(c.Paths...)
+			add(c.Key.Files...)
+			for _, v := range c.Key.Versions {
+				add(v.Run, v.File)
+			}
+		}
+		if r := s.Reports; r != nil {
+			add(r.Findings...)
+			add(r.SBOM...)
+			if r.Tests != nil {
+				add(r.Tests.Paths...)
+				add(r.Tests.Attachments)
+			}
+			if r.Coverage != nil {
+				add(r.Coverage.Paths...)
+			}
+			for _, h := range r.HTML {
+				add(h.Name, h.Path, h.Index)
+			}
+		}
 		if s.Station != nil {
 			add(s.Station.Pool)
 			add(s.Station.Labels...)

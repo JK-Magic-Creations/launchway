@@ -100,3 +100,119 @@ func stationObject() object {
 			shape: func(Limits) map[string]any { return textList(stringShape(poolNamePattern, 63), maxLabels) }, example: "[arm64]"},
 	}}
 }
+
+func cachesShape() func(Limits) map[string]any {
+	return func(l Limits) map[string]any {
+		return map[string]any{"type": "array", "maxItems": maxCaches, "items": ref("cache")(l)}
+	}
+}
+
+func cacheObject() object {
+	return object{id: "cache", title: "a cache", keys: []keySpec{
+		{name: "name", doc: "The cache's name: lower-case letters, digits, dots, hyphens and underscores. Unique in the step.",
+			shape: func(Limits) map[string]any { return stringShape(cacheNamePattern, 64) }, example: "go"},
+		{name: "paths", doc: "Directories or files to keep, relative to the workspace. At most 20.", shape: pathList(), example: "[.cache/go]"},
+		{name: "key", doc: "What the entry's key is made of: files, text, versions.", shape: ref("cache_key"), example: "{ files: [go.sum] }"},
+		{name: "fallback", doc: "none (default) or latest: start from the newest entry of the same name when none has the exact key.",
+			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{FallbackNone, FallbackLatest}} }, example: "none"},
+		{name: "save", doc: "After which outcomes the paths are saved: success (default), always or never.",
+			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{SaveSuccess, SaveAlways, SaveNever}} }, example: "success"},
+		{name: "sensitive", doc: "true: the cache is never read outside the scope that wrote it.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
+		{name: "share", doc: "A group name: caches of the Project with the same group and name see each other's entries.",
+			shape: func(Limits) map[string]any { return stringShape(cacheNamePattern, 64) }, example: "toolchain"},
+		{name: "max_age", doc: "How old an entry may be before it counts as missing: 90m, 36h or 7d; from 1 hour to 365 days.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": `^[0-9]+[mhd]$`} }, example: "7d"},
+	}}
+}
+
+func cacheKeyObject() object {
+	return object{id: "cache_key", title: "a cache key", keys: []keySpec{
+		{name: "files", doc: "Files whose paths and contents are hashed, such as a lock file. At most 20 globs.", shape: patternList(), example: "[go.sum]"},
+		{name: "text", doc: "Text mixed into the key, so that changing it starts the cache over. At most 256 bytes.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "string", "maxLength": maxCacheText} }, example: "go-1.27"},
+		{name: "versions", doc: "Things the key depends on: a command run in the step's image (its output is part of the key) or { file }. At most 10.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "array", "maxItems": maxCacheVersions, "items": map[string]any{"oneOf": []any{
+					map[string]any{"type": "string", "minLength": 1, "maxLength": maxVersionRun}, ref("cache_version")(l)}}}
+			}, example: "[\"go version\"]"},
+	}}
+}
+
+func cacheVersionObject() object {
+	return object{id: "cache_version", title: "a cache version", keys: []keySpec{
+		{name: "run", doc: "A command run in the step's image before the commands; its output is part of the key.",
+			shape: func(Limits) map[string]any {
+				return map[string]any{"type": "string", "minLength": 1, "maxLength": maxVersionRun}
+			}, example: "node --version"},
+		{name: "file", doc: "A file whose SHA-256 is part of the key.", shape: patternList(), example: ".nvmrc"},
+	}}
+}
+
+func pathsOrMapping(id string) func(Limits) map[string]any {
+	return func(l Limits) map[string]any {
+		return map[string]any{"oneOf": []any{pathList()(l), ref(id)(l)}}
+	}
+}
+
+func reportsObject() object {
+	return object{id: "reports", title: "reports", keys: []keySpec{
+		{name: "tests", doc: "Test results in JUnit XML, go test -json and other formats: files, or { paths, attachments }.",
+			shape: pathsOrMapping("reports_tests"), example: "reports/junit.xml"},
+		{name: "findings", doc: "Security scanner results in SARIF 2.1.0.", shape: pathList(), example: "reports/findings.sarif"},
+		{name: "sbom", doc: "Software bills of materials in CycloneDX JSON, kept as the step's artifacts.", shape: pathList(), example: "reports/sbom.json"},
+		{name: "coverage", doc: "Coverage reports (Cobertura, JaCoCo, LCOV, Go coverprofile): files, or { paths, fail_under }.",
+			shape: pathsOrMapping("reports_coverage"), example: "coverage.out"},
+		{name: "html", doc: "Directories of HTML reports, hosted sandboxed: { name, path, index } or a list of them. At most 10.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"oneOf": []any{ref("reports_html")(l), map[string]any{"type": "array", "maxItems": maxHTMLReports, "items": ref("reports_html")(l)}}}
+			}, example: "{ path: playwright-report }"},
+	}}
+}
+
+func reportsTestsObject() object {
+	return object{id: "reports_tests", title: "tests reports", keys: []keySpec{
+		{name: "paths", doc: "The test result files.", shape: pathList(), example: "[reports/junit.xml]"},
+		{name: "attachments", doc: "A directory below the workspace holding the screenshots, videos and traces the reports name.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "string", "minLength": 1, "maxLength": l.PatternBytes}
+			}, example: "reports/media"},
+	}}
+}
+
+func reportsCoverageObject() object {
+	return object{id: "reports_coverage", title: "coverage reports", keys: []keySpec{
+		{name: "paths", doc: "The coverage files.", shape: pathList(), example: "[coverage.out]"},
+		{name: "fail_under", doc: "The step fails when coverage is below it: a percentage of lines (80, 72.5 or \"80%\") or { lines, branches, functions }.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"oneOf": []any{numberOrText(), ref("reports_fail_under")(l)}}
+			}, example: "80"},
+	}}
+}
+
+func reportsFailUnderObject() object {
+	pc := func(Limits) map[string]any { return numberOrText() }
+	return object{id: "reports_fail_under", title: "fail_under", keys: []keySpec{
+		{name: "lines", doc: "The least percentage of lines covered.", shape: pc, example: "80"},
+		{name: "branches", doc: "The least percentage of branches covered.", shape: pc, example: "70"},
+		{name: "functions", doc: "The least percentage of functions covered.", shape: pc, example: "90"},
+	}}
+}
+
+func reportsHTMLObject() object {
+	return object{id: "reports_html", title: "an HTML report", keys: []keySpec{
+		{name: "name", doc: "The report's name; the last part of path by default.", shape: func(Limits) map[string]any { return stringShape(htmlNamePattern, 64) }, example: "playwright"},
+		{name: "path", doc: "The directory the tool wrote its report to, below the workspace.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "string", "minLength": 1, "maxLength": l.PatternBytes}
+			}, example: "playwright-report"},
+		{name: "index", doc: "The page the report opens at, relative to path. Default index.html.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "string", "minLength": 1, "maxLength": l.PatternBytes}
+			}, example: "index.html"},
+	}}
+}
+
+func numberOrText() map[string]any {
+	return map[string]any{"oneOf": []any{map[string]any{"type": "number"}, map[string]any{"type": "string"}}}
+}

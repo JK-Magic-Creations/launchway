@@ -67,6 +67,8 @@ type stepFields struct {
 	hasTimeout                                             bool
 	env                                                    map[string]string
 	retry                                                  *Retry
+	cache                                                  []Cache
+	hasCache                                               bool
 }
 
 func (p *parser) parseStep(k, v *yaml.Node, def defaultsRead) *stepRead {
@@ -130,6 +132,10 @@ func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Nod
 		r.step.Resources = p.parseResources(val, kp)
 	case "station":
 		r.step.Station = p.parseStation(val, kp)
+	case "cache":
+		f.cache, f.hasCache = p.parseCaches(val, kp), true
+	case "reports":
+		r.step.Reports = p.parseReports(val, kp)
 	case "services":
 		f.servicesNode = val
 	}
@@ -176,6 +182,12 @@ func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
 	case def.retry != nil:
 		retry := *def.retry
 		r.step.Retry = &retry
+	}
+	switch {
+	case f.hasCache:
+		r.step.Cache = f.cache
+	case def.hasCache:
+		r.step.Cache = slices.Clone(def.cache)
 	}
 	switch {
 	case f.servicesNode != nil:
