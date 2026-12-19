@@ -27,7 +27,7 @@ type Config struct {
 	// EraseDiskBatch is how many repositories of an Organization one call of its erasure removes from disk.
 	EraseDiskBatch int
 	// ReconcilePage is how many repository records one job of the disk reconciler compares with the disk.
-	ReconcilePage int
+	ReconcilePage int32
 	// OldNameDays is how many days an old name of a renamed repository keeps leading to it and stays reserved; zero keeps it
 	// until it is released.
 	OldNameDays int

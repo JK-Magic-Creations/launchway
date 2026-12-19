@@ -185,8 +185,8 @@ type diskWorld struct {
 type diskOptions struct {
 	retry     time.Duration // the wait before a failed job is tried again
 	diskBatch int
-	page      int  // the records one reconcile job compares
-	hold      bool // leave the queue stopped until start is called
+	page      int32 // the records one reconcile job compares
+	hold      bool  // leave the queue stopped until start is called
 }
 
 func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {

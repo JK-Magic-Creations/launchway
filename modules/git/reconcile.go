@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/google/uuid"
@@ -88,7 +87,7 @@ func (h *Hosting) reconcile(_ context.Context, _ work.Ref, payload []byte) (jobs
 func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UUID) error {
 	q := gitdb.New(u.Tx())
 	org := u.Organization()
-	rows, err := q.ReconcilePage(ctx, gitdb.ReconcilePageParams{OrgID: org, After: after, PageSize: pageSize(h.cfg.ReconcilePage)})
+	rows, err := q.ReconcilePage(ctx, gitdb.ReconcilePageParams{OrgID: org, After: after, PageSize: h.cfg.ReconcilePage})
 	if err != nil {
 		return err
 	}
@@ -107,7 +106,7 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 			missing++
 		}
 	}
-	if len(rows) == h.cfg.ReconcilePage {
+	if len(rows) == int(h.cfg.ReconcilePage) {
 		next := reconcileTask{After: rows[len(rows)-1].ID.String()}
 		if _, err = h.jobs.EnqueueFor(ctx, u, KindReconcile, next); err != nil {
 			return err
@@ -152,12 +151,4 @@ func (h *Hosting) orphans(ctx context.Context, u *work.Unit) (int, string, error
 		}
 	}
 	return n, strings.Join(ids, ","), nil
-}
-
-// pageSize is the size of a page as the database takes it; the limit of the setting is far below what it holds.
-func pageSize(n int) int32 {
-	if n > math.MaxInt32 {
-		return math.MaxInt32
-	}
-	return int32(n)
 }

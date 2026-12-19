@@ -117,17 +117,8 @@ func NewStorage(ctx context.Context, root, binary string, runner Runner, opts ..
 			s.lock = nil
 		}
 	}()
-	for _, d := range storageDirectories() {
-		if info, lookErr := dirs.Lstat(d); lookErr == nil {
-			if err = privateDirectory(info, d); err != nil {
-				return nil, err
-			}
-		} else if !errors.Is(lookErr, fs.ErrNotExist) {
-			return nil, fmt.Errorf("%w: look at %s: %w", ErrUnsafe, d, lookErr)
-		}
-		if err = dirs.MkdirAll(d, 0o700); err != nil {
-			return nil, fmt.Errorf("role: make the storage directory %s: %w", d, err)
-		}
+	if err = s.makeDirectories(); err != nil {
+		return nil, err
 	}
 	if err = s.checkRoots(); err != nil {
 		return nil, err
@@ -141,6 +132,23 @@ func NewStorage(ctx context.Context, root, binary string, runner Runner, opts ..
 		return nil, err
 	}
 	return s, nil
+}
+
+// makeDirectories makes the housekeeping directories under the root, each checked first when it is already there.
+func (s *Storage) makeDirectories() error {
+	for _, d := range storageDirectories() {
+		if info, lookErr := s.dirs.Lstat(d); lookErr == nil {
+			if err := privateDirectory(info, d); err != nil {
+				return err
+			}
+		} else if !errors.Is(lookErr, fs.ErrNotExist) {
+			return fmt.Errorf("%w: look at %s: %w", ErrUnsafe, d, lookErr)
+		}
+		if err := s.dirs.MkdirAll(d, 0o700); err != nil {
+			return fmt.Errorf("role: make the storage directory %s: %w", d, err)
+		}
+	}
+	return nil
 }
 
 // checkRoot anchors the path Git is given to the descriptor-relative tree the storage uses.
