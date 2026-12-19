@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/mask"
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
 // session is one source's settings for the git commands that read it: the environment and the -c settings of every child, and the
@@ -113,71 +113,50 @@ func submoduleHostList(u *url.URL, extra []string) ([]pin, error) {
 // credentialSettings checks that the credential may go to the address, resolves it, and returns the protocols git is allowed (only
 // https, set in the environment: the environment list also overrides protocol.file.allow, so anonymous sources do not use it), the
 // path prefix the header is keyed to, the config entries that carry the header, and the values to mask.
-func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) (allow, prefix string, cfg, secrets []string, err error) {
+func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) (allow, prefix string, cfg, masked []string, err error) {
 	if u.Host == "" {
 		return "", "", nil, nil, ErrURL
 	}
-	// The hosts are checked before the value is read: a host that is not on the credential's list never causes the value to be
-	// resolved.
-	scope, err := c.checkCredentialHost(ctx, auth.Credential, u)
+	path, err := plainPath(u)
 	if err != nil {
 		return "", "", nil, nil, err
 	}
-	header, secrets, err := c.credential(ctx, auth)
+	store, key, ok := strings.Cut(auth.Credential, ":")
+	if !ok || key == "" {
+		return "", "", nil, nil, fmt.Errorf("%w: %q is not a store:key reference", ErrNoCredential, auth.Credential)
+	}
+	if c.cfg.Secrets == nil {
+		return "", "", nil, nil, secrets.ErrUnknownStore
+	}
+	want, _ := hostPort(u)
+	// The layer checks the store, the Station's ceiling and the credential's list, and only then reads the value: an address that is
+	// not allowed never causes a read.
+	grant, err := c.cfg.Secrets.Resolve(ctx, secrets.Request{
+		Ref: secrets.Ref{Store: store, Key: key}, Use: secrets.UseGit, Host: want.host, Port: want.port, Path: path, Hosts: auth.Hosts,
+	})
+	if err != nil {
+		return "", "", nil, nil, credentialError(err, auth.Credential)
+	}
+	scope := grant.Scope
+	header, masked, err := c.credential(auth, grant.Value)
 	if err != nil {
 		return "", "", nil, nil, err
 	}
 	// The header is scoped to the entry's address, prefix included, so git itself sends it only under that prefix: a submodule on the
 	// same host outside the prefix gets none.
-	return "https", scope, []string{"http.https://" + u.Host + scope + "/.extraHeader", header}, secrets, nil
+	return "https", scope, []string{"http.https://" + u.Host + scope + "/.extraHeader", header}, masked, nil
 }
 
-// lookup returns the resolver of a credential reference, "scheme:name", and the name.
-func (c *Client) lookup(ref string) (Resolver, string, error) {
-	scheme, name, ok := strings.Cut(ref, ":")
-	if !ok || name == "" {
-		return nil, "", fmt.Errorf("%w: %q is not a scheme:name reference", ErrNoCredential, ref)
+// credentialError turns the layer's answer into this package's errors. Every cause the layer gives carries no text from a store; the
+// reference is a name and not a secret.
+func credentialError(err error, ref string) error {
+	switch {
+	case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrEmptyValue), errors.Is(err, secrets.ErrMultiLine), errors.Is(err, secrets.ErrInvalidReference):
+		return fmt.Errorf("%w: %q", ErrNoCredential, ref)
+	case errors.Is(err, secrets.ErrTooShort):
+		return fmt.Errorf("%w: %q", ErrShortCredential, ref)
 	}
-	r, ok := c.cfg.Resolvers[scheme]
-	if !ok {
-		return nil, "", fmt.Errorf("%w: %q", ErrUnknownStore, scheme)
-	}
-	return r, name, nil
-}
-
-// checkCredentialHost refuses a credential whose list does not hold the host, port and path of the address, and returns the path
-// prefix of the entry that matched ("" for a whole host). It never reads the value. An address whose path could be read two ways is
-// refused outright.
-func (c *Client) checkCredentialHost(ctx context.Context, ref string, u *url.URL) (string, error) {
-	path, err := plainPath(u)
-	if err != nil {
-		return "", err
-	}
-	r, name, err := c.lookup(ref)
-	if err != nil {
-		return "", err
-	}
-	entries, err := r.Hosts(ctx, name)
-	if err != nil {
-		return "", err
-	}
-	want, _ := hostPort(u)
-	best, found := "", false
-	for _, e := range entries {
-		h, prefix, ok := parseEntry(e)
-		if !ok || h != want || (prefix != "" && path != prefix && !strings.HasPrefix(path, prefix+"/")) {
-			continue
-		}
-		// The longest prefix wins and keys the header. With "host/team" and "host/team/app" both listed, the header is keyed to
-		// "/team/app", so a submodule at "/team/lib" gets no credential: stricter, and it fails closed.
-		if !found || len(prefix) > len(best) {
-			best, found = prefix, true
-		}
-	}
-	if !found {
-		return "", fmt.Errorf("%w: %q is not on the list of %q", ErrCredentialHost, net.JoinHostPort(want.host, want.port)+path, ref)
-	}
-	return best, nil
+	return err
 }
 
 // plainPath returns the path of an address that a credential is to be sent to, as "/a/b" or "" for none. An address with a ".." or "."
@@ -198,38 +177,10 @@ func plainPath(u *url.URL) (string, error) {
 	if p == "" || p == "/" {
 		return "", nil
 	}
-	if !strings.HasPrefix(p, "/") || !plainSegments(strings.TrimPrefix(p, "/")) {
+	if !strings.HasPrefix(p, "/") || !secrets.PlainSegments(strings.TrimPrefix(p, "/")) {
 		return "", ErrCredentialPath
 	}
 	return p, nil
-}
-
-// plainSegments reports whether every "/"-separated segment of a decoded path is not empty, ".", "..", and has no percent sign (a
-// decoded percent sign comes from an encoded %25).
-func plainSegments(p string) bool {
-	for _, seg := range strings.Split(p, "/") {
-		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, "%") {
-			return false
-		}
-	}
-	return true
-}
-
-// parseEntry reads an entry of a credential's list: host[:port] or host[:port]/prefix. The host is compared without regard to case,
-// the prefix exactly. A prefix is one or more plain segments. The prefix is returned as "/a/b".
-func parseEntry(entry string) (pin, string, bool) {
-	hostPart, rest, hasPath := strings.Cut(strings.TrimSpace(entry), "/")
-	h, ok := parseHost(hostPart, "443")
-	if !ok {
-		return pin{}, "", false
-	}
-	if !hasPath {
-		return h, "", true
-	}
-	if !plainSegments(rest) || strings.ContainsAny(rest, "\\ \t\r\n\x00") {
-		return pin{}, "", false
-	}
-	return h, "/" + rest, true
 }
 
 // hostPort returns the lower-case host and the port of an address, with the port of its scheme when it names none.
@@ -248,24 +199,13 @@ func hostPort(u *url.URL) (pin, bool) {
 
 // parseHost reads a list entry, "host" or "host:port", with defaultPort for a host alone.
 func parseHost(entry, defaultPort string) (pin, bool) {
-	entry = strings.ToLower(strings.TrimSpace(entry))
-	host, port, err := net.SplitHostPort(entry)
-	if err != nil {
-		host, port = strings.Trim(entry, "[]"), defaultPort
-	}
-	if host == "" || port == "" || strings.ContainsAny(entry, " \t\r\n\x00/@") {
-		return pin{}, false
-	}
-	return pin{host: host, port: port}, true
+	host, port, ok := secrets.ParseHostPort(entry, defaultPort)
+	return pin{host: host, port: port}, ok
 }
 
 // credential resolves the credential of auth into the Authorization header git sends, and returns the values to mask: the secret, and
 // with a user name the encoded basic credential.
-func (c *Client) credential(ctx context.Context, auth Auth) (string, []string, error) {
-	value, err := c.resolve(ctx, auth.Credential)
-	if err != nil {
-		return "", nil, err
-	}
+func (*Client) credential(auth Auth, value string) (string, []string, error) {
 	if auth.User == "" {
 		return "Authorization: Bearer " + value, []string{value}, nil
 	}
@@ -443,25 +383,6 @@ func (s *session) pinned(u *url.URL) bool {
 		}
 	}
 	return false
-}
-
-// resolve returns the value of a credential reference, "scheme:name". The value must be one line of text.
-func (c *Client) resolve(ctx context.Context, ref string) (string, error) {
-	r, name, err := c.lookup(ref)
-	if err != nil {
-		return "", err
-	}
-	v, err := r.Resolve(ctx, name)
-	if err != nil {
-		return "", err
-	}
-	if v == "" || strings.ContainsAny(v, "\r\n\x00") {
-		return "", fmt.Errorf("%w: %q", ErrNoCredential, ref)
-	}
-	if utf8.RuneCountInString(v) < mask.MinMask {
-		return "", fmt.Errorf("%w: %q", ErrShortCredential, ref)
-	}
-	return v, nil
 }
 
 // httpAllow is git's setting for the http protocol: plain http only for a source that opted in.

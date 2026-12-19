@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
 // testGit is the git program the clients of the tests are given: an absolute path, as the client requires. The test runner does not
@@ -134,9 +136,9 @@ func (v versioned) Run(ctx context.Context, c Command) error {
 
 // newClient returns a client whose runner is run and whose scratch directory is the test's own. Tests read local origins, so it is
 // allowed them; the refusal is tested with a client made without AllowLocal.
-func newClient(t *testing.T, r Runner, resolvers map[string]Resolver) *Client {
+func newClient(t *testing.T, r Runner, stores map[string]secrets.Reader) *Client {
 	t.Helper()
-	c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: testGit, Scratch: t.TempDir(), Resolvers: resolvers, AllowLocal: true})
+	c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: testGit, Scratch: t.TempDir(), Secrets: secrets.NewLayer(stores, secrets.AllowAll()), AllowLocal: true})
 	if err != nil {
 		t.Fatal(err)
 	}

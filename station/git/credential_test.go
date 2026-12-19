@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
 // testSecret is an obviously fake value; the tests look for it everywhere git could show it.
@@ -17,14 +19,13 @@ const testSecret = "test-only-not-a-secret"
 // testHost is the host every test credential may be sent to.
 const testHost = "git.example.invalid"
 
-// inlineFor is an inline store that holds the values and lets each be sent to testHost only.
-func inlineFor(values map[string]string) InlineStore {
-	allowed := map[string][]string{}
-	for name := range values {
-		allowed[name] = []string{testHost}
-	}
-	return InlineStore{Values: values, Allowed: allowed}
+// inlineFor is an inline store that holds the values.
+func inlineFor(values map[string]string) secrets.InlineReader {
+	return secrets.InlineReader{Values: values}
 }
+
+// toTestHost is the credential's own list in the tests that do not test the list: the one host.
+func toTestHost(cred string) Auth { return Auth{Credential: cred, Hosts: []string{testHost}} }
 
 // listing is what the origin answers to ls-remote in the tests: one branch named main at sha.
 const listing = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432\trefs/heads/main\n"
@@ -60,8 +61,8 @@ func allArgs(cmds []Command) string {
 
 func TestTheValueReachesGitOnlyAsItsChildsEnvironment(t *testing.T) {
 	r := credentialRunner(t)
-	c := newClient(t, r, map[string]Resolver{"inline": inlineFor(map[string]string{"deploy": testSecret})})
-	src := Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: Auth{Credential: "inline:deploy"}}
+	c := newClient(t, r, map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret})})
+	src := Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: toTestHost("inline:deploy")}
 	_, err := c.Clone(context.Background(), src, filepath.Join(t.TempDir(), "ws"), Checkout{})
 	if err == nil {
 		t.Fatal("the scripted origin refuses the clone")
@@ -99,8 +100,8 @@ func slicesContain(list []string, s string) bool {
 
 func TestBasicAuthSendsTheEncodedValueOnlyInTheEnvironment(t *testing.T) {
 	r := credentialRunner(t)
-	c := newClient(t, r, map[string]Resolver{"inline": inlineFor(map[string]string{"deploy": testSecret})})
-	src := Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: Auth{Credential: "inline:deploy", User: "bot"}}
+	c := newClient(t, r, map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret})})
+	src := Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: Auth{Credential: "inline:deploy", User: "bot", Hosts: []string{testHost}}}
 	if _, err := c.Clone(context.Background(), src, filepath.Join(t.TempDir(), "ws"), Checkout{}); err == nil {
 		t.Fatal("the clone is refused")
 	}
@@ -128,8 +129,8 @@ func TestTheValueIsMaskedInWhatGitWrites(t *testing.T) {
 		}
 		return errors.New("exit status 128")
 	})}
-	c := newClient(t, r, map[string]Resolver{"inline": inlineFor(map[string]string{"deploy": testSecret})})
-	src := Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: Auth{Credential: "inline:deploy"}}
+	c := newClient(t, r, map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret})})
+	src := Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: toTestHost("inline:deploy")}
 	_, err := c.Clone(context.Background(), src, filepath.Join(t.TempDir(), "ws"), Checkout{})
 	if err == nil {
 		t.Fatal("the clone fails")
@@ -144,19 +145,20 @@ func TestTheValueIsMaskedInWhatGitWrites(t *testing.T) {
 
 // TestAFourCharacterCredentialIsAccepted: the shortest value that can be hidden in git's output is four characters.
 func TestAFourCharacterCredentialIsAccepted(t *testing.T) {
-	c := newClient(t, credentialRunner(t), map[string]Resolver{"inline": inlineFor(map[string]string{"four": "abcd"})})
-	if v, err := c.resolve(context.Background(), "inline:four"); err != nil || v != "abcd" {
-		t.Fatalf("a four-character credential resolves: %q, %v", v, err)
+	c := newClient(t, credentialRunner(t), map[string]secrets.Reader{"inline": inlineFor(map[string]string{"four": "abcd"})})
+	cmds, err := c.session(context.Background(), Source{URL: "https://" + testHost + "/a.git", Auth: toTestHost("inline:four")})
+	if err != nil || cmds == nil {
+		t.Fatalf("a four-character credential is accepted: %v", err)
 	}
 }
 
 func TestAClearCredentialRefusalRunsNoCommand(t *testing.T) {
-	inline := map[string]Resolver{"inline": inlineFor(map[string]string{"deploy": testSecret, "two": "a\nb", "empty": "", "short": "abc"})}
+	inline := map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret, "two": "a\nb", "empty": "", "short": "abc"})}
 	cases := []struct {
 		name      string
 		url       string
 		cred      string
-		resolvers map[string]Resolver
+		resolvers map[string]secrets.Reader
 		want      error
 	}{
 		{"user name in the address", "https://u:p@git.example.invalid/a.git", "", nil, ErrURL},
@@ -176,7 +178,7 @@ func TestAClearCredentialRefusalRunsNoCommand(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := credentialRunner(t)
 			c := newClient(t, r, tc.resolvers)
-			_, err := c.Clone(context.Background(), Source{URL: tc.url, Ref: "main", Auth: Auth{Credential: tc.cred}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+			_, err := c.Clone(context.Background(), Source{URL: tc.url, Ref: "main", Auth: Auth{Credential: tc.cred, Hosts: []string{testHost}}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("refused with %v, want %v", err, tc.want)
 			}
@@ -268,41 +270,6 @@ func TestPinsAreInTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestFileStoreReadsOneLineAndNothingOutside(t *testing.T) {
-	dir := t.TempDir()
-	outside := filepath.Join(t.TempDir(), "outside")
-	if err := os.WriteFile(outside, []byte(testSecret), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	writeFiles(t, dir, map[string]string{"deploy": testSecret + "\n", "crlf": testSecret + "\r\n"})
-	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
-		t.Fatal(err)
-	}
-	store := FileStore{Dir: dir}
-	ctx := context.Background()
-	if v, err := store.Resolve(ctx, "deploy"); err != nil || v != testSecret {
-		t.Fatalf("a file's one trailing line break is removed: %q, %v", v, err)
-	}
-	if v, err := store.Resolve(ctx, "crlf"); err != nil || v != testSecret {
-		t.Fatalf("a trailing carriage return is removed too: %q, %v", v, err)
-	}
-	for _, name := range []string{"../outside", outside, "link", "missing", "sub/../../outside"} {
-		if v, err := store.Resolve(ctx, name); err == nil {
-			t.Fatalf("%q is refused, got %q", name, v)
-		}
-	}
-}
-
-func TestInlineStoreGivesOnlyWhatItHolds(t *testing.T) {
-	store := inlineFor(map[string]string{"deploy": testSecret})
-	if v, err := store.Resolve(context.Background(), "deploy"); err != nil || v != testSecret {
-		t.Fatalf("the value given is returned: %q, %v", v, err)
-	}
-	if _, err := store.Resolve(context.Background(), "other"); !errors.Is(err, ErrNoCredential) {
-		t.Fatalf("a name it lacks is refused: %v", err)
-	}
-}
-
 func TestTheClientNeedsItsRunnerProgramAndScratch(t *testing.T) {
 	if _, err := New(context.Background(), Config{Program: testGit, Scratch: t.TempDir()}); err == nil {
 		t.Fatal("no runner is refused")
@@ -348,51 +315,43 @@ func commandOutput(t *testing.T, err error) string {
 	return ce.Output
 }
 
-// countingStore is a resolver that counts the reads of a value.
+// countingStore is a reader that counts the reads of a value. hosts is the credential's own list for a clone through it.
 type countingStore struct {
-	inner Resolver
+	inner secrets.Reader
+	hosts []string
 	reads int
 }
 
-func (s *countingStore) Resolve(ctx context.Context, name string) (string, error) {
+func (s *countingStore) Read(ctx context.Context, key, field string) (string, error) {
 	s.reads++
-	return s.inner.Resolve(ctx, name)
-}
-
-func (s *countingStore) Hosts(ctx context.Context, name string) ([]string, error) {
-	return s.inner.Hosts(ctx, name)
+	return s.inner.Read(ctx, key, field)
 }
 
 // TestACredentialIsRefusedForAHostItIsNotBoundTo: a credential for host A, offered for host B, is refused before its value is read
 // and before any command runs. A credential with no host listed goes nowhere, and a port that is not listed is another host.
 func TestACredentialIsRefusedForAHostItIsNotBoundTo(t *testing.T) {
-	values := map[string]string{"deploy": testSecret, "unbound": testSecret}
-	store := &countingStore{inner: InlineStore{
-		Values: values,
-		Allowed: map[string][]string{
-			"deploy": {testHost, "other.example.invalid:8443"},
-		},
-	}}
+	store := &countingStore{inner: inlineFor(map[string]string{"deploy": testSecret})}
+	bound := []string{testHost, "other.example.invalid:8443"}
 	cases := []struct {
-		name string
-		url  string
-		cred string
-		want error
+		name  string
+		url   string
+		hosts []string
+		want  error
 	}{
-		{"another host", "https://attacker.example.invalid/x.git", "inline:deploy", ErrCredentialHost},
-		{"a subdomain of the host", "https://evil." + testHost + "/x.git", "inline:deploy", ErrCredentialHost},
-		{"the host on another port", "https://" + testHost + ":8443/x.git", "inline:deploy", ErrCredentialHost},
-		{"a credential with no hosts", "https://" + testHost + "/x.git", "inline:unbound", ErrCredentialHost},
-		{"the listed host", "https://" + testHost + "/x.git", "inline:deploy", nil},
-		{"the listed host in capitals", "https://GIT.Example.Invalid:443/x.git", "inline:deploy", nil},
-		{"the listed host and port", "https://other.example.invalid:8443/x.git", "inline:deploy", nil},
+		{"another host", "https://attacker.example.invalid/x.git", bound, ErrCredentialHost},
+		{"a subdomain of the host", "https://evil." + testHost + "/x.git", bound, ErrCredentialHost},
+		{"the host on another port", "https://" + testHost + ":8443/x.git", bound, ErrCredentialHost},
+		{"a credential with no hosts", "https://" + testHost + "/x.git", nil, ErrCredentialHost},
+		{"the listed host", "https://" + testHost + "/x.git", bound, nil},
+		{"the listed host in capitals", "https://GIT.Example.Invalid:443/x.git", bound, nil},
+		{"the listed host and port", "https://other.example.invalid:8443/x.git", bound, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := credentialRunner(t)
 			store.reads = 0
-			c := newClient(t, r, map[string]Resolver{"inline": store})
-			_, err := c.Clone(context.Background(), Source{URL: tc.url, Ref: "main", Auth: Auth{Credential: tc.cred}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+			c := newClient(t, r, map[string]secrets.Reader{"inline": store})
+			_, err := c.Clone(context.Background(), Source{URL: tc.url, Ref: "main", Auth: Auth{Credential: "inline:deploy", Hosts: tc.hosts}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
 			if tc.want == nil {
 				if errors.Is(err, ErrCredentialHost) {
 					t.Fatalf("a bound host is accepted: %v", err)
@@ -406,20 +365,6 @@ func TestACredentialIsRefusedForAHostItIsNotBoundTo(t *testing.T) {
 				t.Fatalf("the value was read %d times and %d commands ran", store.reads, len(r.calls()))
 			}
 		})
-	}
-}
-
-func TestStoresListTheHostsOfACredential(t *testing.T) {
-	file := FileStore{Dir: t.TempDir(), Allowed: map[string][]string{"deploy": {testHost}}}
-	if h, err := file.Hosts(context.Background(), "deploy"); err != nil || len(h) != 1 || h[0] != testHost {
-		t.Fatalf("the file store lists what it was given: %v, %v", h, err)
-	}
-	if h, err := file.Hosts(context.Background(), "other"); err != nil || len(h) != 0 {
-		t.Fatalf("a file credential with no entry has no host: %v, %v", h, err)
-	}
-	inline := InlineStore{Values: map[string]string{"deploy": testSecret}}
-	if _, err := inline.Hosts(context.Background(), "none"); !errors.Is(err, ErrNoCredential) {
-		t.Fatalf("an inline credential that is not held is refused: %v", err)
 	}
 }
 
@@ -473,16 +418,13 @@ func TestAnAddressPolicyApplies(t *testing.T) {
 func cloneWith(t *testing.T, store *countingStore, addr string) ([]Command, int, error) {
 	t.Helper()
 	r := credentialRunner(t)
-	c := newClient(t, r, map[string]Resolver{"inline": store})
-	_, err := c.Clone(context.Background(), Source{URL: addr, Ref: "main", Auth: Auth{Credential: "inline:deploy"}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+	c := newClient(t, r, map[string]secrets.Reader{"inline": store})
+	_, err := c.Clone(context.Background(), Source{URL: addr, Ref: "main", Auth: Auth{Credential: "inline:deploy", Hosts: store.hosts}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
 	return r.calls(), store.reads, err
 }
 
 func storeFor(entries ...string) *countingStore {
-	return &countingStore{inner: InlineStore{
-		Values:  map[string]string{"deploy": testSecret},
-		Allowed: map[string][]string{"deploy": entries},
-	}}
+	return &countingStore{inner: inlineFor(map[string]string{"deploy": testSecret}), hosts: entries}
 }
 
 // TestACredentialIsBoundToAPathPrefix: an entry with a prefix covers the prefix and what is under it at a segment boundary, and an
@@ -622,18 +564,18 @@ func TestAFileStoreCredentialIsBoundEndToEnd(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "deploy"), []byte(testSecret+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store := FileStore{Dir: dir, Allowed: map[string][]string{"deploy": {testHost + "/acme"}}}
+	store := secrets.FileReader{Dir: dir}
 	for _, addr := range []string{"https://attacker.example.invalid/acme/x.git", "https://" + testHost + "/other/x.git"} {
 		r := credentialRunner(t)
-		c := newClient(t, r, map[string]Resolver{"file": store})
-		_, err := c.Clone(context.Background(), Source{URL: addr, Ref: "main", Auth: Auth{Credential: "file:deploy"}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+		c := newClient(t, r, map[string]secrets.Reader{"file": store})
+		_, err := c.Clone(context.Background(), Source{URL: addr, Ref: "main", Auth: Auth{Credential: "file:deploy", Hosts: []string{testHost + "/acme"}}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
 		if !errors.Is(err, ErrCredentialHost) || len(r.calls()) != 0 {
 			t.Fatalf("%s is refused before any command: %v", addr, err)
 		}
 	}
 	r := credentialRunner(t)
-	c := newClient(t, r, map[string]Resolver{"file": store})
-	_, err := c.Clone(context.Background(), Source{URL: "https://" + testHost + "/acme/x.git", Ref: "main", Auth: Auth{Credential: "file:deploy"}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+	c := newClient(t, r, map[string]secrets.Reader{"file": store})
+	_, err := c.Clone(context.Background(), Source{URL: "https://" + testHost + "/acme/x.git", Ref: "main", Auth: Auth{Credential: "file:deploy", Hosts: []string{testHost + "/acme"}}}, filepath.Join(t.TempDir(), "ws"), Checkout{})
 	if err == nil || len(r.calls()) == 0 || !slicesContain(r.calls()[0].Env, "GIT_CONFIG_VALUE_1=Authorization: Bearer "+testSecret) {
 		t.Fatalf("the bound address reaches git with the header: %v", err)
 	}
@@ -719,9 +661,9 @@ func TestASubmoduleOnTheCredentialsHostKeepsTheCredentialsScope(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := storeFor(testHost + "/team/app")
 			r := credentialRunner(t)
-			c := newClient(t, r, map[string]Resolver{"inline": store})
+			c := newClient(t, r, map[string]secrets.Reader{"inline": store})
 			s, err := c.session(context.Background(), Source{URL: base + "/team/app/repo.git",
-				Auth: Auth{Credential: "inline:deploy"}, SubmoduleHosts: []string{"libs.example.invalid"}})
+				Auth: Auth{Credential: "inline:deploy", Hosts: store.hosts}, SubmoduleHosts: []string{"libs.example.invalid"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -746,8 +688,9 @@ func TestASubmoduleOnTheCredentialsHostKeepsTheCredentialsScope(t *testing.T) {
 // TestASubmoduleUnderThePrefixIsUnderTheHeadersKey: the key the header is given is the entry's prefix, so git itself sends it to a
 // submodule under the prefix and to nothing outside.
 func TestASubmoduleUnderThePrefixIsUnderTheHeadersKey(t *testing.T) {
-	c := newClient(t, credentialRunner(t), map[string]Resolver{"inline": storeFor(testHost + "/team/app")})
-	s, err := c.session(context.Background(), Source{URL: "https://" + testHost + "/team/app/repo.git", Auth: Auth{Credential: "inline:deploy"}})
+	store := storeFor(testHost + "/team/app")
+	c := newClient(t, credentialRunner(t), map[string]secrets.Reader{"inline": store})
+	s, err := c.session(context.Background(), Source{URL: "https://" + testHost + "/team/app/repo.git", Auth: Auth{Credential: "inline:deploy", Hosts: store.hosts}})
 	if err != nil {
 		t.Fatal(err)
 	}

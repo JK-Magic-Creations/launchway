@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
 var (
@@ -95,9 +97,9 @@ type Config struct {
 	// Scratch is a directory the Station owns. The Client makes its HOME in it, which holds nothing, and FetchFile's temporary
 	// repositories.
 	Scratch string
-	// Resolvers returns the value of a credential reference, by scheme: "file" and "inline" now, "vault" in a later build. A
-	// reference whose scheme has no resolver is refused.
-	Resolvers map[string]Resolver
+	// Secrets is the Station's one store layer. A credential is read through it, checked against the Station's ceiling and the
+	// credential's own list before any value is read. A source with a credential and no layer is refused.
+	Secrets *secrets.Layer
 	// AllowLocal lets an origin be a local repository, as a plain path or a file:// address. Off, such an origin is refused before git
 	// runs. Production leaves it off.
 	AllowLocal bool
@@ -203,11 +205,16 @@ type Source struct {
 	SubmoduleHosts []string
 }
 
-// Auth is a credential for an origin. Credential is a reference, "scheme:name": the value is sent as a bearer token, or with User as
+// Auth is a credential for an origin. Credential is a reference, "store:key" of the Station's store layer: the value is sent as a bearer token, or with User as
 // HTTP basic authentication. The value is sent only to the origin of the URL, and redirects are refused.
 type Auth struct {
 	Credential string
 	User       string
+	// Hosts is the list the platform holds for the credential's entry: the addresses it may be sent to, each "host", "host:port" or
+	// either followed by a path prefix of one or more segments ("github.com/acme"). A prefix limits the credential to addresses whose
+	// path is the prefix or is under it at a segment boundary. An empty list sends the credential nowhere. The Station's ceiling
+	// narrows it further and the header is scoped to the narrower prefix.
+	Hosts []string
 }
 
 // History is how much of the repository's history a checkout fetches.

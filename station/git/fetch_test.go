@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
 func TestFetchFileReadsAtABranchATagAndACommit(t *testing.T) {
@@ -117,9 +119,9 @@ func TestFetchFileMasksWhatTheRepositoryHolds(t *testing.T) {
 		}
 		return nil
 	})}
-	c := newClient(t, r, map[string]Resolver{"inline": inlineFor(map[string]string{"deploy": testSecret})})
+	c := newClient(t, r, map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret})})
 	var buf bytes.Buffer
-	_, err := c.FetchFile(context.Background(), Source{URL: "https://git.example.invalid/a.git", Ref: "main", Auth: Auth{Credential: "inline:deploy"}}, "note.txt", &buf)
+	_, err := c.FetchFile(context.Background(), Source{URL: "https://git.example.invalid/a.git", Ref: "main", Auth: toTestHost("inline:deploy")}, "note.txt", &buf)
 	if err != nil {
 		t.Fatal(err)
 	}

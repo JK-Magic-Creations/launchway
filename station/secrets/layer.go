@@ -121,10 +121,14 @@ func matchesAny(globs []string, name string) bool {
 	})
 }
 
+// Ref names one secret: the Station's store, the key in it and, for a store that keeps several values under a key, the field. It is
+// the platform's own form of a reference (kernel/keys.SecretRef), here under a name the rest of the Station may use.
+type Ref = keys.SecretRef
+
 // Request asks the layer for one secret. Hosts is the list the platform holds for the entry (V1-4 hands it over): the destinations
 // the credential may go to. For a use that is sent, Host and Port (lower case) and Path ("/a/b", or "" for none) are the address.
 type Request struct {
-	Ref   keys.SecretRef
+	Ref   Ref
 	Use   Use
 	Host  string
 	Port  string
