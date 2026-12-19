@@ -69,6 +69,9 @@ type Operation struct {
 	// The server hands it to the Authorizer with every request, and the faces use it to say what a call does. Required on every
 	// operation (the lint refuses an operation without one).
 	Safety string
+	// NoUnit (x-launchway-unit: none) says the handler runs without the unit of work the door opens for an operation inside an
+	// Organization. Only the operations of UnitlessOperations may say it.
+	NoUnit bool
 	// MCPHidden (x-launchway-mcp with expose false) keeps the operation from being a tool of an agent's endpoint, for the reason
 	// in MCPReason. Whether an operation is a tool is otherwise computed from the rest of the contract, never asserted.
 	MCPHidden bool

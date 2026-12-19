@@ -28,6 +28,9 @@ x-launchway-classes:
   ceremony:
     max-body-bytes: 65536
     timeout-ms: 10000
+  mcp:
+    max-body-bytes: 1048576
+    timeout-ms: 60000
 x-launchway-headers:
   X-Content-Type-Options: nosniff
   Cache-Control: no-store

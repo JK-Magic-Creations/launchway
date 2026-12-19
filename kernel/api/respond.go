@@ -106,6 +106,9 @@ func (resp *response) write(w http.ResponseWriter, rq *reqState, fixed []contrac
 	for _, c := range resp.cookies {
 		h.Add("Set-Cookie", c)
 	}
+	if resp.status == http.StatusUnauthorized && rq.route != nil && rq.route.op.Bearer {
+		h.Set("WWW-Authenticate", `Bearer realm="launchway"`)
+	}
 	if resp.retryAfter > 0 {
 		h.Set("Retry-After", strconv.Itoa(resp.retryAfter))
 	}

@@ -13091,6 +13091,9 @@ x-launchway-classes:
   default:
     max-body-bytes: 1048576
     timeout-ms: 15000
+  mcp:
+    max-body-bytes: 1048576
+    timeout-ms: 60000
   quick:
     max-body-bytes: 0
     timeout-ms: 5000

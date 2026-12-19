@@ -1,0 +1,209 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
+)
+
+// maxAnswer is the most of the answer of an operation that is read; one that is larger is refused.
+const maxAnswer = 8 << 20
+
+type callParams struct {
+	Name      string         `json:"name"`
+	Arguments map[string]any `json:"arguments"`
+}
+
+func readCall(params json.RawMessage) (callParams, bool) {
+	var p callParams
+	dec := json.NewDecoder(bytes.NewReader(params))
+	dec.UseNumber()
+	if err := dec.Decode(&p); err != nil || p.Name == "" {
+		return callParams{}, false
+	}
+	return p, true
+}
+
+// call runs a tool: it finds the tool in the set the contract makes (a tool that is hidden, ineligible or a decision is not in it, and
+// answers as an unknown one), refuses a destructive one that was not confirmed, builds the request the command line would build, and
+// runs it through the door as the caller. The set is never narrowed by what the caller listed: the door decides.
+func (e *Endpoint) call(ctx context.Context, in *api.Inner, set *toolSet, m message, v, contractVersion string) answer {
+	p, ok := readCall(m.Params)
+	if !ok {
+		return fail(m.ID, codeInvalidParams, "The call needs the name of a tool.")
+	}
+	t := set.byName[p.Name]
+	if t == nil {
+		return fail(m.ID, codeInvalidParams, "There is no such tool.")
+	}
+	req, problem := t.request(p.Arguments, in.Slug())
+	if problem != "" {
+		return succeed(m.ID, e.finish(v, contractVersion, toolError(problem)))
+	}
+	ans, err := in.Do(ctx, api.InnerRequest{
+		Tool: t.name, Client: clientName(m), Method: req.Method, Path: req.Path, Query: req.Query,
+		IdempotencyKey: req.Header.Get("Idempotency-Key"), IfMatch: req.Header.Get("If-Match"), Body: req.Body, MaxAnswer: maxAnswer,
+	})
+	if err != nil {
+		return succeed(m.ID, e.finish(v, contractVersion, toolError("The call could not be made.")))
+	}
+	return succeed(m.ID, e.finish(v, contractVersion, resultOf(v, t, ans)))
+}
+
+// clientName is what the client called itself in the _meta of a request of the stateless version, a hint that nobody checked.
+func clientName(m message) string {
+	info, _ := meta(m.Params)[metaClientInfo].(map[string]any)
+	name, _ := info["name"].(string)
+	return name
+}
+
+// toolError is the result of a call that went wrong: the text is the server's own words, so the client's model can read it, and
+// never a value that was sent.
+func toolError(text string) map[string]any {
+	return map[string]any{"content": []any{textPart(text)}, "isError": true}
+}
+
+func textPart(text string) map[string]any { return map[string]any{"type": "text", "text": text} }
+
+// request makes the request of the call: the arguments are checked against what the tool takes (an argument it does not take is
+// refused, and so is organization: the Organization is the one of the endpoint's path), a destructive tool must be confirmed by name,
+// and the command line's own rules build the path, the query, the headers and the body. The second value is the text of the refusal.
+func (t *tool) request(args map[string]any, slug string) (faces.Request, string) {
+	if text := t.refuse(args); text != "" {
+		return faces.Request{}, text
+	}
+	in := faces.Input{Organization: slug, Flags: map[string]string{}}
+	for _, p := range t.cmd.Positionals {
+		s, ok := args[p.Name].(string)
+		if !ok {
+			return faces.Request{}, fmt.Sprintf("The argument %s is needed, as text.", p.Name)
+		}
+		in.Args = append(in.Args, s)
+	}
+	for name, f := range t.flags {
+		raw, given := args[name]
+		if !given {
+			continue
+		}
+		s, ok := flagText(raw)
+		if !ok {
+			return faces.Request{}, fmt.Sprintf("The argument %s is not of the type the tool takes.", name)
+		}
+		in.Flags[f.Name] = s
+	}
+	if body, given := args[inputBody]; given {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return faces.Request{}, "The body is not JSON."
+		}
+		in.Body = raw
+	}
+	req, err := t.cmd.Request(in)
+	var usage *faces.UsageError
+	if errors.As(err, &usage) {
+		return faces.Request{}, usage.Message
+	}
+	if err != nil {
+		return faces.Request{}, "The arguments do not fit the tool."
+	}
+	return req, ""
+}
+
+// refuse is the check before the door: the names of the arguments, and the confirmation of a tool that removes something.
+func (t *tool) refuse(args map[string]any) string {
+	for name := range args {
+		if !t.takes(name) {
+			return "The tool takes no argument of that name."
+		}
+	}
+	if t.op.Safety == "destructive" {
+		if c, _ := args[inputConfirm].(string); c != t.name {
+			return "This tool removes something: set confirm to the name of the tool, " + t.name + ", to run it."
+		}
+	}
+	return ""
+}
+
+func (t *tool) takes(name string) bool {
+	if name == inputBody {
+		return t.cmd.TakesBody
+	}
+	if name == inputConfirm {
+		return t.op.Safety == "destructive"
+	}
+	if _, ok := t.flags[name]; ok {
+		return true
+	}
+	for _, p := range t.cmd.Positionals {
+		if p.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// flagText writes a value of an argument as the text of a flag: text, a number, true or false, and a list as its items separated by
+// commas.
+func flagText(v any) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		return x, true
+	case json.Number:
+		return x.String(), true
+	case bool:
+		return strconv.FormatBool(x), true
+	case []any:
+		parts := make([]string, len(x))
+		for i, item := range x {
+			s, ok := flagText(item)
+			if !ok {
+				return "", false
+			}
+			parts[i] = s
+		}
+		return strings.Join(parts, ","), true
+	}
+	return "", false
+}
+
+// resultOf makes the result of a tool from the door's answer. What the answer holds is data that others wrote: it is put into the
+// structured content as it came and into one text part cleaned of what could move a terminal, and nowhere else.
+func resultOf(v string, t *tool, ans api.InnerAnswer) map[string]any {
+	if ans.Cut {
+		return toolError("The answer is larger than this endpoint returns.")
+	}
+	ok := ans.Status >= 200 && ans.Status < 300
+	text := string(faces.CleanJSON(ans.Body))
+	if len(ans.Body) == 0 {
+		text = "Done."
+		if !ok {
+			text = "The call was refused with status " + strconv.Itoa(ans.Status) + "."
+		}
+	}
+	res := map[string]any{"content": []any{textPart(text)}, "isError": !ok}
+	if ok && structured(v) && t.output != nil && len(ans.Body) > 0 {
+		var value any
+		if json.Unmarshal(ans.Body, &value) == nil {
+			res["structuredContent"] = value
+		}
+	}
+	if n := retryAfter(ans.RetryAfter); !ok && n > 0 {
+		res["_meta"] = map[string]any{"launchway/retryAfterSeconds": n}
+	}
+	return res
+}
+
+func retryAfter(text string) int {
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 1 {
+		return 0
+	}
+	return n
+}

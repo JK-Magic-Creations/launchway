@@ -32,6 +32,9 @@ type pipe struct {
 	scope     tenancy.Scope
 	body      []byte
 	hasBody   bool
+	// mcp says the request was made in process by the tools endpoint for a tool: the way in the ledger names is MCP, and the
+	// token's own limit was spent by the endpoint's call, not by this one.
+	mcp bool
 }
 
 // pipeline runs the steps in their fixed order, inside the task that respond runs under the class's timeout. A step that
@@ -103,6 +106,9 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
 	}
 	p.principal = who
+	if _, inner := innerFactOf(p.r.Context()); inner && who.Via == entry.ViaToken {
+		p.mcp = true
+	}
 	p.rq.setPrincipal(who.ID.String())
 	return nil
 }
@@ -159,7 +165,7 @@ func (p *pipe) limitCaller(ctx context.Context) *Error {
 	if p.principal.IsZero() {
 		return nil
 	}
-	if p.principal.Via == entry.ViaToken && p.principal.TokenRef != uuid.Nil {
+	if p.principal.Via == entry.ViaToken && p.principal.TokenRef != uuid.Nil && !p.mcp {
 		// A token has a limit of its own, asked first: a request it refuses spends nothing of its holder's, so one program that loops
 		// uses up neither what the same person's other tokens nor their browser may do.
 		if e := p.limit(ctx, RateKey{Token: p.principal.TokenRef.String()}); e != nil {
@@ -327,7 +333,7 @@ func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bo
 	if p.rt.op.Auth == "none" {
 		return nil
 	}
-	err := p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: p.rt.op.Permission, Safety: p.rt.op.Safety, Organization: org})
+	err := p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: p.rt.op.Permission, Safety: p.rt.op.Safety, Organization: org, MCP: p.mcp})
 	denied := errors.Is(err, ErrDenied) || (inOrg && (org.IsZero() || p.principal.boundElsewhere(org)))
 	switch {
 	case err != nil && !errors.Is(err, ErrDenied):

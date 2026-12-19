@@ -154,6 +154,10 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 // requests being served. A refusal is the answer.
 func (s *Server) admit(rc *http.ResponseController, r *http.Request, rq *reqState) (*route, map[string]string, *response) {
 	rq.addr = s.clientAddress(r)
+	if f, inner := innerFactOf(r.Context()); inner {
+		// A request the endpoint made for a tool is counted against the address of the call that made it.
+		rq.addr = f.address
+	}
 	if dl, ok := deadlineIn(r.Context(), writeTimeout); ok {
 		if err := rc.SetWriteDeadline(dl); err != nil && !errors.Is(err, http.ErrNotSupported) {
 			s.cfg.Logger.LogAttrs(r.Context(), slog.LevelDebug, "write deadline", slog.Any("error", err))

@@ -119,6 +119,10 @@ type AuthzRequest struct {
 	// value; so it is when the Organization named in the path does not exist, and the server then refuses whatever the
 	// Authorizer answers, so that a missing Organization and one the caller may not use are one answer.
 	Organization tenancy.Organization
+	// MCP says the call comes through the tools endpoint: the door sets it from what only the endpoint can put in the request, never
+	// from a header. The principal is still the token's, so an Authorizer judges it as the token's; RefuseAgentDecisions treats it as an
+	// agent's.
+	MCP bool
 }
 
 // Authorizer decides whether a principal may do what it asks. It returns nil to allow, ErrDenied (or an error that wraps it)
@@ -274,7 +278,7 @@ func (a agentRule) Authorize(ctx context.Context, req AuthzRequest) error {
 	if err := a.next.Authorize(ctx, req); err != nil {
 		return err
 	}
-	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP
+	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP || req.MCP
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
 	}

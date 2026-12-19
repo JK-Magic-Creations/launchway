@@ -1,4 +1,4 @@
-package cli
+package faces
 
 import (
 	"bytes"
@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// unsafeRune says whether a character must not reach a terminal as it is: a control character other than the line end and the tab, DEL,
+// UnsafeRune says whether a character must not reach a terminal or an agent as it is: a control character other than the line end and the tab, DEL,
 // a C1 control (U+0080 to U+009F, which includes the single-byte escape U+009B) or a character that turns the text around (the
 // bidirectional marks and overrides), which could make a line read differently from what it says.
-func unsafeRune(r rune) bool {
+func UnsafeRune(r rune) bool {
 	switch {
 	case r == '\n' || r == '\t':
 		return false
@@ -22,28 +22,28 @@ func unsafeRune(r rune) bool {
 	return false
 }
 
-// cleanText replaces every unsafe character of a text by a space. Everything the program prints passes through it, whoever wrote the text
+// CleanText replaces every unsafe character of a text by a space. Everything the program prints passes through it, whoever wrote the text
 // (the server, the contract, a commit message in an answer).
-func cleanText(text string) string {
+func CleanText(text string) string {
 	return strings.Map(func(r rune) rune {
-		if unsafeRune(r) {
+		if UnsafeRune(r) {
 			return ' '
 		}
 		return r
 	}, text)
 }
 
-// cleanJSON makes the text of a JSON answer safe to print without changing what it says: insignificant white space is removed (which
+// CleanJSON makes the text of a JSON answer safe to print without changing what it says: insignificant white space is removed (which
 // removes any carriage return outside a string), and an unsafe character inside a string is written as its \uXXXX escape, which a JSON
 // reader reads as the same character. Text that is not JSON is cleaned as plain text.
-func cleanJSON(body []byte) []byte {
+func CleanJSON(body []byte) []byte {
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, body); err != nil {
-		return []byte(cleanText(string(body)))
+		return []byte(CleanText(string(body)))
 	}
 	var out strings.Builder
 	for _, r := range compact.String() {
-		if unsafeRune(r) {
+		if UnsafeRune(r) {
 			fmt.Fprintf(&out, "\\u%04x", r)
 			continue
 		}

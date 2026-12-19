@@ -244,9 +244,9 @@ func (r *runner) print(cmd faces.Command, res answer, format, columns string) in
 	var out string
 	switch format {
 	case "json":
-		out = string(cleanJSON([]byte(scrubbed(string(res.body)))))
+		out = string(faces.CleanJSON([]byte(scrubbed(string(res.body)))))
 	case "yaml":
-		y, err := faces.YAML(cleanJSON(res.body))
+		y, err := faces.YAML(faces.CleanJSON(res.body))
 		if err != nil {
 			r.log.Error("the answer cannot be written as YAML", slog.Any("error", err))
 			return exitFailure

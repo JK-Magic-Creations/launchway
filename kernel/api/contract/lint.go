@@ -178,7 +178,7 @@ func (l *linter) idempotency(id string, op Operation) {
 	if (op.Idempotency != "none") != hasKey {
 		l.add(id, "idempotency", "the Idempotency-Key header must be declared exactly when the route takes a key")
 	}
-	if (op.Method == "POST" || op.Method == "PATCH") && op.Scope == "organization" && op.Idempotency == "none" {
+	if (op.Method == "POST" || op.Method == "PATCH") && op.Scope == "organization" && op.Idempotency == "none" && !op.NoUnit {
 		l.add(id, "idempotency", "a POST or PATCH organization route takes an idempotency key (optional or required)")
 	}
 }

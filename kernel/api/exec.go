@@ -46,6 +46,9 @@ func (p *pipe) newCall() *Call {
 // something the door ends the call in it with one entry of the ledger when the end of the handler's unit of work found a change.
 func (p *pipe) execute(ctx context.Context) *response {
 	call := p.newCall()
+	if p.rt.op.NoUnit {
+		return p.unitless(ctx, call)
+	}
 	if p.rt.op.Scope != "organization" {
 		caller := p.caller()
 		resp, err := p.invoke(door.As(ctx, *caller), &OrgCall{Call: call}, call)
@@ -138,7 +141,7 @@ func (p *pipe) success(call *Call, value any) (*response, error) {
 	if !safeHeader(resp.etag) || !safeHeader(resp.location) {
 		return nil, internal().WithCause(errors.New("the handler set a header value that is not plain"))
 	}
-	if status == http.StatusNoContent {
+	if status == http.StatusNoContent || (status == http.StatusAccepted && spec.Schema == nil) {
 		return resp, nil
 	}
 	body, err := json.Marshal(value)
@@ -302,5 +305,30 @@ func (p *pipe) unit() door.Unit {
 }
 
 func (p *pipe) caller() *door.Caller {
-	return &door.Caller{Actor: p.principal.actor(), Call: entry.Call{Operation: p.rt.op.ID, Method: p.rt.op.Method, Request: p.rq.id}}
+	return &door.Caller{Actor: p.actor(), Call: entry.Call{Operation: p.rt.op.ID, Method: p.rt.op.Method, Request: p.rq.id}}
+}
+
+// actor is the principal as the ledger names it: a call a tool made in process is named as made through MCP, whatever credential
+// it came in with.
+func (p *pipe) actor() entry.Actor {
+	a := p.principal.actor()
+	if p.mcp {
+		a.Via = entry.ViaMCP
+	}
+	return a
+}
+
+// unitless runs the handler of an operation that opens no unit of work (x-launchway-unit: none, which only the operations of
+// contract.UnitlessOperations may say). The handler is given the means to run other operations through the door, and a request that
+// was itself made that way is refused, so a tool cannot call the endpoint.
+func (p *pipe) unitless(ctx context.Context, call *Call) *response {
+	if _, inner := innerFactOf(p.r.Context()); inner {
+		return p.s.problem(p.rq, notFound())
+	}
+	in := &Inner{s: p.s, authorization: p.r.Header.Get("Authorization"), address: p.rq.addr, principal: p.principal, org: p.org, slug: p.values["path:organization"], edge: edgeOf(p.r)}
+	resp, err := p.invoke(context.WithValue(ctx, innerKey{}, in), &OrgCall{Call: call, scope: p.scope}, call)
+	if err != nil {
+		return p.s.problem(p.rq, asProblem(err, false))
+	}
+	return resp
 }

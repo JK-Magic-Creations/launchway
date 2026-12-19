@@ -12,6 +12,7 @@ const (
 	mcpKey           = "x-launchway-mcp"
 	recordsKey       = "x-launchway-records"
 	recordsReasonKey = "x-launchway-records-reason"
+	unitKey          = "x-launchway-unit"
 	minReason        = 20
 )
 
@@ -44,6 +45,7 @@ func readMarks(op *Operation, raw node) {
 		op.Records = getStrings(raw, recordsKey)
 	}
 	op.RecordsReason = getString(raw, recordsReasonKey)
+	op.NoUnit = getString(raw, unitKey) == "none"
 }
 
 // kindGrammar is the grammar of a kind of the ledger: words in lower case joined by dots, each with letters, digits and underscores.
@@ -55,6 +57,7 @@ func (l *linter) marks(id string, op Operation) {
 	l.safety(id, op, raw)
 	l.mcpMark(id, raw)
 	l.recordsMark(id, op, raw)
+	l.unitMark(id, op, raw)
 }
 
 // safety requires x-launchway-safety, and holds it to the method: a safe method is a read and nothing else is; a deletion or a purge
@@ -173,5 +176,31 @@ func (l *linter) kinds(id string, list []any) {
 			l.add(id, "records", "%s names %s twice", recordsKey, kind)
 		}
 		seen[kind] = true
+	}
+}
+
+// UnitlessOperations are the operations that run without the unit of work the door opens for an operation inside an Organization,
+// each with the reason. The door still authenticates, limits and authorizes them; the handler is given no transaction, because what
+// it does is to run other operations, each of which opens its own. A longer list is a change to the test that pins it.
+func UnitlessOperations() map[string]string {
+	return map[string]string{"mcpCall": "it runs the operation behind a tool through the door, which opens that operation's own unit; one held open around it would take a second connection while it waits for the first"}
+}
+
+// unitMark holds x-launchway-unit to the one operation the list names: the mark is none, on a POST inside an Organization, and an
+// operation of the list has it.
+func (l *linter) unitMark(id string, op Operation, raw node) {
+	v, declared := raw[unitKey]
+	_, listed := UnitlessOperations()[op.ID]
+	switch {
+	case !declared && listed:
+		l.add(id, "unit", "%s is none on this operation", unitKey)
+	case !declared:
+		return
+	case v != "none":
+		l.add(id, "unit", "%s is none, or is left out", unitKey)
+	case !listed:
+		l.add(id, "unit", "%s is for the operations the kernel names, and %s is not one", unitKey, op.ID)
+	case op.Scope != "organization" || op.Method != "POST":
+		l.add(id, "unit", "%s is for a POST inside an Organization", unitKey)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
 )
 
@@ -49,7 +50,7 @@ func (p plain) Handle(_ context.Context, r slog.Record) error {
 	}
 	r.Attrs(add)
 	line := strings.Map(func(c rune) rune {
-		if c == '\n' || c == '\t' || unsafeRune(c) {
+		if c == '\n' || c == '\t' || faces.UnsafeRune(c) {
 			return ' '
 		}
 		return c

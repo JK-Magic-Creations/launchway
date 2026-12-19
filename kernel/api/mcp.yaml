@@ -1,0 +1,66 @@
+x-launchway-permissions:
+  mcp.use:
+    description: "Lets a member's or a service account's token reach the Organization's tools endpoint. What the tools can do is still decided, call by call, by the permission of the operation behind each; a decision is never a tool."
+    held: organization
+    roles: [viewer, reporter, developer, maintainer, owner, people_admin, billing, auditor]
+paths:
+  /v1/organizations/{organization}/mcp:
+    post:
+      operationId: mcpCall
+      summary: Speak the Model Context Protocol for an Organization
+      description: >-
+        Takes one JSON-RPC 2.0 message of the Model Context Protocol (Streamable HTTP, POST only, no session) and answers it. The
+        tools it lists and calls are the operations of this contract that a command-line program may call, except the ones marked
+        as no tool and every decision, and a caller sees only the ones its token may call. Every call of a tool is run again through the same
+        door as the operation behind it: authentication, limits, authorization, the unit of work and the ledger, where it is
+        recorded as made through MCP. Batches, GET and cookies are refused. A message that needs no answer (a notification) is
+        answered 202 with no body.
+      tags: [platform]
+      x-launchway-class: mcp
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: mcp.use
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-unit: none
+      x-launchway-safety: change
+      x-launchway-mcp:
+        expose: false
+        reason: This is the endpoint of the tools, and a tool may not call it.
+      x-launchway-records: []
+      x-launchway-records-reason: The endpoint writes nothing itself; each call of a tool is the call of the operation behind it, which the door records in its own name.
+      x-launchway-error-codes: [not_found, organization_suspended, forbidden, unavailable]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              description: One JSON-RPC 2.0 message.
+            example:
+              jsonrpc: "2.0"
+              id: 1
+              method: tools/list
+      responses:
+        "200":
+          description: The JSON-RPC answer, whose result or error says how the message went.
+          content:
+            application/json:
+              schema:
+                description: One JSON-RPC 2.0 answer.
+              example:
+                jsonrpc: "2.0"
+                id: 1
+                result:
+                  tools: []
+        "202":
+          description: The message was a notification, which needs no answer.
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"

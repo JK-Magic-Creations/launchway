@@ -2,13 +2,16 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +100,8 @@ type Config struct {
 	// DenialPacer paces the writing of the counts of denials that were not recorded one by one (see denials.go); the default is
 	// the machine's clock. A test supplies one it moves.
 	DenialPacer wait.Pacer
+	// MCP answers the tools endpoint (the operation mcpCall); kernel/api/mcp makes it. Without one the endpoint is not found.
+	MCP MCPEndpoint
 	// Web serves every path outside /v1 (the web application). The server hands such a request to it before anything else, and
 	// never to it a path under /v1. Nil answers those paths as the API answers an unknown route.
 	Web http.Handler
@@ -135,11 +140,13 @@ type route struct {
 // Server serves the contract over HTTP. Make one with NewServer and hand it to an http.Server (Serve does) or call it as an
 // http.Handler.
 type Server struct {
-	cfg    Config
-	doc    *contract.Document
-	routes map[int][]*route
-	codec  *CursorCodec
-	srv    *http.Server
+	cfg Config
+	doc *contract.Document
+	// version names the contract that runs, for the caches of what is made from it.
+	version func() string
+	routes  map[int][]*route
+	codec   *CursorCodec
+	srv     *http.Server
 	// drain is closed when Shutdown begins: open streams tell their clients to reconnect and end, and new ones are refused.
 	drain     chan struct{}
 	drainOnce sync.Once
@@ -173,6 +180,9 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	cfg = withDefaults(cfg)
+	if cfg.MCP != nil {
+		cfg.Modules = append(slices.Clone(cfg.Modules), mcpModule{endpoint: cfg.MCP})
+	}
 	doc, owners, err := buildContract(cfg)
 	if err != nil {
 		return nil, err
@@ -189,7 +199,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	life, stop := context.WithCancel(ctx)
-	s := &Server{cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), answerCol: answerCol}
+	s := &Server{cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), answerCol: answerCol, version: versionOf(doc)}
 	s.grace = graceWaiter(life, cfg)
 	// The limits of the connection itself. The time to write is set for each request (a stream sets it for each write), because
 	// a limit for the whole server would cut the streams; the time to read is set again for each route class.
@@ -426,4 +436,18 @@ func globalKind(id string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// contractVersion names the contract this server runs: the start of the hash of its text.
+func (s *Server) contractVersion() string { return s.version() }
+
+func versionOf(doc *contract.Document) func() string {
+	return sync.OnceValue(func() string {
+		text, err := doc.JSON()
+		if err != nil {
+			return "unknown"
+		}
+		sum := sha256.Sum256(text)
+		return hex.EncodeToString(sum[:8])
+	})
 }

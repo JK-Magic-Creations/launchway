@@ -248,11 +248,14 @@ func rawOf(doc *contract.Document) (tags map[string][]string, texts map[string]s
 	return tags, texts, nil
 }
 
-// Ineligible says why an operation has no command, or "" when it has one. A command is made for an operation inside an Organization
+// Ineligible says why an operation has no command and no tool, or "" when it has one: the command line and the tools endpoint use this
+// one rule, so they cannot drift. A command is made for an operation inside an Organization
 // that a person's bearer token may call, that does not hand out a credential and that is not a stream (streams are followed by the
 // stream commands, not made into one-shot ones).
 func Ineligible(op contract.Operation) string {
 	switch {
+	case op.MCPHidden:
+		return "marked as no tool of an agent's face: " + op.MCPReason
 	case !plainPath(op.Path):
 		return "the path is not a plain /v1/ path: it holds a character or a segment that could send a request to another host"
 	case op.Auth != "required":
