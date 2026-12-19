@@ -206,7 +206,7 @@ func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Co
 	if err != nil {
 		return nil, classify(ctx, fmt.Errorf("data: open pool: %w", err))
 	}
-	if err := pool.Ping(ctx); err != nil {
+	if err = pool.Ping(ctx); err != nil {
 		pool.Close()
 		return nil, classify(ctx, fmt.Errorf("data: database does not answer: %w", err))
 	}
