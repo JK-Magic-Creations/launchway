@@ -33,7 +33,7 @@ func TestTheLimitsAreSettingsWithDefaultsAndBounds(t *testing.T) {
 		t.Errorf("a branch beyond the setting: %v", err)
 	}
 	for _, c := range []git.Config{
-		{MaxNameLength: 101}, {MaxBranchLength: 201}, {MaxNameLength: -1}, {EraseBatch: -1}, {OldNameDays: -1},
+		{MaxNameLength: 101}, {MaxBranchLength: 201}, {MaxNameLength: -1}, {EraseBatch: -1}, {EraseDiskBatch: -1}, {OldNameDays: -1},
 	} {
 		if _, err = git.New(c); err == nil {
 			t.Errorf("%+v was taken", c)

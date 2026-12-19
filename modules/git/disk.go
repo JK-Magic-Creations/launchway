@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 )
@@ -160,7 +160,7 @@ func (h *Hosting) settle(ctx context.Context, u *work.Unit, repo uuid.UUID, want
 		return nil
 	}
 	_, err := gitdb.New(u.Tx()).RepositoryExists(ctx, gitdb.RepositoryExistsParams{OrgID: u.Organization(), ID: repo})
-	if !data.IsNoRows(err) {
+	if !tenancy.IsNoRows(err) {
 		return err // nil: the record is there, and the repository on disk is what it should be
 	}
 	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wantAbsent})

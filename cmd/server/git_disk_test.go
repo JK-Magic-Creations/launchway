@@ -257,7 +257,9 @@ func (w *diskWorld) start(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := w.runner.Stop(context.WithoutCancel(t.Context())); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second) // the test's own context has ended by now
+		defer cancel()
+		if err := w.runner.Stop(ctx); err != nil {
 			t.Error(err)
 		}
 	})
