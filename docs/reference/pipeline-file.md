@@ -38,6 +38,10 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env and timeout. |
 | `steps` | mapping of step name to step | required, at least one | The steps, by name. At least one. |
+| `supersede` | `true` or `false` | a push does not supersede, a pull request does | true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does. |
+| `workspace` | mapping | none | What travels between steps: exclude lists paths left out of the workspace that is carried from step to step. |
+| `services` | mapping of service name to service | none | Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name]. |
+| `station` | mapping | any Station of the Project's pools | Which Stations may run the pipeline: a pool, labels a Station must all have, or both. |
 
 ### `on`
 
@@ -79,6 +83,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `image` | image reference | `defaults.image`; required if that is not set | The image of a step that names none. |
 | `env` | mapping of name to text | none | Variables every step gets; a step's own value wins. |
 | `timeout` | duration | `defaults.timeout`, then 1 hour | The timeout of a step that sets none. |
+| `retry` | whole number or mapping | none | The retry of a step that sets none, written as for a step. |
 
 ### A step (`steps.<name>`)
 
@@ -93,6 +98,74 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. |
 | `secrets` | mapping of name to secret reference | none | Variable name to a reference (store, key, field) resolved on the Station. Never a value. |
 | `artifacts` | list of artifacts | none | Files to keep from the workspace, by name. |
+| `retry` | whole number or mapping | `defaults.retry`, then none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
+| `on_failure` | `stop` or `continue` | `stop` | stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it. |
+| `resources` | mapping | the Station's defaults | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
+| `services` | list of service names | every service of the pipeline | The services this step starts, by the names under the top-level services. Absent: every service. []: none. |
+| `station` | mapping | the pipeline's | Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own. |
+
+### `workspace`
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `exclude` | text or list of patterns | none | Paths left out of the workspace that is carried from step to step, relative to the repository's root. A step's own files there stay in that step. At most 50; not `.`, `*` or `**`. |
+
+### A service (`services.<name>`)
+
+A name is lower-case letters, digits and hyphens, at most 40 characters; `workspace` and names starting `image-` are reserved. At most 10 services.
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `image` | image reference | required | The service's image: a registry address with a tag or a digest. |
+| `env` | mapping of name to text | none | Variables of the service. |
+| `command` | text or list of text | the image's own | The command to run instead of the image's own, one value or a list of arguments. |
+| `ready` | mapping | ready once started | When the service is ready: the first step starts only then. |
+| `cpu` | quantity | the Station's | CPU the service is promised, such as 500m or 2. |
+| `memory` | quantity | the Station's | Memory the service is promised, such as 512Mi or 2Gi. |
+
+### A service's ready check (`services.<name>.ready`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `run` | text | one of run, tcp, http | A command run inside the service; ready when it exits 0. Exactly one of run, tcp and http. |
+| `tcp` | port | one of run, tcp, http | A port on localhost that accepts connections. |
+| `http` | mapping | one of run, tcp, http | A GET on localhost that answers 2xx: { path, port }. |
+| `every` | duration | 2s | How often to check, at least 1s. |
+| `within` | duration | 60s | How long to wait, at most 10m. |
+
+### A service's http check (`services.<name>.ready.http`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | `/` | Starts with /, with no spaces or shell characters. |
+| `port` | port | required | The port on localhost. |
+
+### `retry`
+
+A whole number is the same as `{ times: N }`.
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `times` | whole number | required | Extra attempts after a failure, 0 to 10. |
+| `wait` | duration | none | The pause before the first retry, 1s to 1h. |
+| `backoff` | whole number | 1 | What the pause is multiplied by for each retry after the first, 1 to 10. Goes with wait. |
+| `on` | list of causes | every cause | The causes that are retried: exit, timeout, infrastructure. |
+
+### `resources`
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `cpu` | quantity | the Station's | CPU promised, such as 500m, 2 or 0.5; at least 1m. |
+| `cpu_limit` | quantity | `cpu` | The most CPU the step may use. Not below cpu. |
+| `memory` | quantity | the Station's | Memory promised, such as 512Mi, 6Gi or 2G (Ki Mi Gi Ti are powers of 1024, k M G T of 1000); from 1Mi to 16Ti. |
+| `memory_limit` | quantity | `memory` | The most memory the step may use; above it the step is stopped. Not below memory. |
+
+### `station`
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `pool` | name | any pool that serves the Project | One pool of Stations that serves the Project. |
+| `labels` | list of labels | none | Labels a Station must all have. At most 16. |
 
 ### `when`
 
@@ -124,11 +197,8 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | top level | `libraries` | Shared libraries are not supported yet; write the steps in this file |
 | top level | `containers` | Named containers are not supported yet; write image: on each step, or set defaults.image |
 | top level | `inputs` | Inputs for a run are not supported yet |
-| top level | `station` | Choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools |
 | top level | `timeout` | A limit for the whole Flight is not supported yet; set timeout on each step |
 | top level | `lane` | Lanes are not supported yet |
-| top level | `supersede` | Canceling older Flights of the same ref is not supported yet |
-| top level | `workspace` | Choosing what travels between steps is not supported yet |
 | top level | `uses` | Using a pipeline template is not supported yet; write the steps in this file |
 | top level | `with` | Using a pipeline template is not supported yet |
 | top level | `change` | Changing the steps of a template, with change: and add:, is not supported yet |
@@ -137,19 +207,13 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | `on` | `webhook` | Named webhooks are not supported yet |
 | `checkout` | `ref` | Cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit |
 | `defaults` | `container` | Named containers are not supported yet |
-| `defaults` | `retry` | Retrying a step is not supported yet |
 | `defaults` | `cache` | Caches are not supported yet |
 | step | `container` | Named containers are not supported yet; write the image with image: |
-| step | `retry` | Retrying a step is not supported yet |
-| step | `on_failure` | Letting a failed step pass is not supported yet |
 | step | `outputs` | Outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } } |
 | step | `interpreter` | Choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py |
 | step | `split` | Splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: "tests/**/test_*.py" }, is not supported yet |
 | step | `cache` | Caches are not supported yet |
 | step | `reports` | Test, coverage and finding reports are not supported yet |
-| step | `resources` | Setting CPU and memory is not supported yet |
-| step | `services` | Service containers are not supported yet |
-| step | `station` | Choosing a Station for one step is not supported yet |
 | step | `uses` | Using a template or a custom step is not supported yet; write run: and image: here |
 | step | `with` | Using a template or a custom step is not supported yet |
 | step | `kind` | Only steps that run commands are supported yet; approvals, image builds and deliveries are not |
@@ -255,6 +319,7 @@ Source: `DefaultLimits` in `modules/pipelines/definition/limits.go`. Each is a f
 | `patterns` | `Patterns` | 100 |
 | `pattern_bytes` | `PatternBytes` | 256 |
 | `image_bytes` | `ImageBytes` | 512 |
+| `services` | `Services` | 10 |
 | `normalized_bytes` | `NormalizedBytes` | 4 MiB |
 | none (an `invalid_value` problem) | `MinTimeout`, `DefaultTimeout`, `MaxTimeout` | 1 second, 1 hour, 24 hours |
 
@@ -305,11 +370,15 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 
 | Field | Meaning |
 |---|---|
-| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`. |
+| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 2: a definition that uses services, resources, retry, on_failure, station, supersede or workspace has `schema` 2, any other 1. |
 | `name` | The pipeline name. |
 | `on` | An object, always present. `push` and `pull_request` are members only when the file writes them. A `push` has `all_branches` (true when the file lists no branch and no tag: every branch, and no tag), `branches`, `tags`, `paths` and `paths_ignore`, each list present and empty when not written. A `pull_request` has `into`, `paths` and `paths_ignore`. |
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |
-| `steps` | The steps in the order written. Each has `name`, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`. |
+| `supersede` | Present only when the file writes it. |
+| `workspace` | Present only when the file writes it: `exclude`, sorted. |
+| `services` | Present only when the file defines services: by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
+| `station` | Present only when the file writes it: `pool` and `labels`. |
+| `steps` | The steps in the order written. Each has `name`, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `on_failure` (`continue` only) and `station`. |
 | `steps[].image` | `ref`, `registry`, `repository`, `tag`, `digest`, `pinned`. |
 | `steps[].needs` | Step names, sorted. |
 | `steps[].env` | `defaults.env` with the step's own variables over it. |

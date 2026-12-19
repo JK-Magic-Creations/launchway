@@ -1,5 +1,5 @@
-.launchway/pipeline.yaml:6:5: steps.build.retry: retrying a step is not supported yet (remove it for now; the name is reserved for later)
-  6 |     retry: 2
+.launchway/pipeline.yaml:6:5: steps.build.cache: caches are not supported yet (remove it for now; the name is reserved for later)
+  6 |     cache: []
     |     ^^^^^
 .launchway/pipeline.yaml:7:5: steps.build.matrix: "matrix" is not a key of a step: repeating a step over lists is not supported yet
   7 |     matrix: { os: [a, b] }

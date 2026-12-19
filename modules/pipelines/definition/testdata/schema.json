@@ -113,6 +113,19 @@
           "pattern": "^(localhost|[^\\s/@]*[.:][^\\s/@]*)/\\S+[:@]\\S+$",
           "type": "string"
         },
+        "retry": {
+          "description": "The retry of a step that sets none, written as for a step.",
+          "oneOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/retry"
+            }
+          ]
+        },
         "timeout": {
           "description": "The timeout of a step that sets none.",
           "minLength": 2,
@@ -123,8 +136,7 @@
       "type": "object",
       "x-not-yet-supported": {
         "cache": "caches are not supported yet",
-        "container": "named containers are not supported yet",
-        "retry": "retrying a step is not supported yet"
+        "container": "named containers are not supported yet"
       }
     },
     "on": {
@@ -175,6 +187,21 @@
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
           "type": "string"
         },
+        "services": {
+          "additionalProperties": {
+            "$ref": "#/$defs/service"
+          },
+          "description": "Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name].",
+          "maxProperties": 10,
+          "propertyNames": {
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+          },
+          "type": "object"
+        },
+        "station": {
+          "$ref": "#/$defs/station",
+          "description": "Which Stations may run the pipeline: a pool, labels a Station must all have, or both."
+        },
         "steps": {
           "additionalProperties": {
             "$ref": "#/$defs/step"
@@ -186,6 +213,14 @@
             "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
           },
           "type": "object"
+        },
+        "supersede": {
+          "description": "true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does.",
+          "type": "boolean"
+        },
+        "workspace": {
+          "$ref": "#/$defs/workspace",
+          "description": "What travels between steps: exclude lists paths left out of the workspace that is carried from step to step."
         }
       },
       "required": [
@@ -199,12 +234,9 @@
         "inputs": "inputs for a run are not supported yet",
         "lane": "lanes are not supported yet",
         "libraries": "shared libraries are not supported yet; write the steps in this file",
-        "station": "choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
-        "supersede": "canceling older Flights of the same ref is not supported yet",
         "timeout": "a limit for the whole Flight is not supported yet; set timeout on each step",
         "uses": "using a pipeline template is not supported yet; write the steps in this file",
-        "with": "using a pipeline template is not supported yet",
-        "workspace": "choosing what travels between steps is not supported yet"
+        "with": "using a pipeline template is not supported yet"
       }
     },
     "pull_request": {
@@ -354,6 +386,123 @@
       },
       "type": "object"
     },
+    "ready": {
+      "additionalProperties": false,
+      "description": "a service's ready check",
+      "properties": {
+        "every": {
+          "description": "How often to check, at least 1s. Default 2s.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        },
+        "http": {
+          "$ref": "#/$defs/ready_http",
+          "description": "A GET on localhost that answers 2xx: { path, port }."
+        },
+        "run": {
+          "description": "A command run inside the service; ready when it exits 0. Exactly one of run, tcp and http.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "tcp": {
+          "description": "A port on localhost that accepts connections.",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "within": {
+          "description": "How long to wait, at most 10m. Default 60s.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ready_http": {
+      "additionalProperties": false,
+      "description": "a service's http check",
+      "properties": {
+        "path": {
+          "description": "Starts with /, with no spaces or shell characters. Default /.",
+          "pattern": "^/[A-Za-z0-9._~:@%/+,=-]*$",
+          "type": "string"
+        },
+        "port": {
+          "description": "The port on localhost.",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "resources": {
+      "additionalProperties": false,
+      "description": "resources",
+      "properties": {
+        "cpu": {
+          "description": "CPU promised, such as 500m, 2 or 0.5; at least 1m.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?|[0-9]+m)$",
+          "type": "string"
+        },
+        "cpu_limit": {
+          "description": "The most CPU the step may use. Not below cpu. Default: cpu.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?|[0-9]+m)$",
+          "type": "string"
+        },
+        "memory": {
+          "description": "Memory promised, such as 512Mi, 6Gi or 2G (Ki Mi Gi Ti are powers of 1024, k M G T of 1000).",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$",
+          "type": "string"
+        },
+        "memory_limit": {
+          "description": "The most memory the step may use; above it the step is stopped. Not below memory. Default: memory.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "retry": {
+      "additionalProperties": false,
+      "description": "retry",
+      "properties": {
+        "backoff": {
+          "description": "What the pause is multiplied by for each retry after the first, 1 to 10. Goes with wait.",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "on": {
+          "description": "The causes that are retried: exit, timeout, infrastructure. Default: every cause.",
+          "items": {
+            "enum": [
+              "exit",
+              "timeout",
+              "infrastructure"
+            ]
+          },
+          "maxItems": 3,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "times": {
+          "description": "Extra attempts after a failure, 0 to 10.",
+          "maximum": 10,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wait": {
+          "description": "The pause before the first retry, 1s to 1h.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "secret": {
       "additionalProperties": false,
       "description": "a secret reference",
@@ -381,6 +530,90 @@
         "key",
         "store"
       ],
+      "type": "object"
+    },
+    "service": {
+      "additionalProperties": false,
+      "description": "a service",
+      "properties": {
+        "command": {
+          "description": "The command to run instead of the image's own, one value or a list of arguments.",
+          "oneOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        },
+        "cpu": {
+          "description": "CPU the service is promised, such as 500m or 2.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?|[0-9]+m)$",
+          "type": "string"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "description": "Variables of the service.",
+          "maxProperties": 100,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        },
+        "image": {
+          "description": "The service's image: a registry address with a tag or a digest.",
+          "maxLength": 512,
+          "pattern": "^(localhost|[^\\s/@]*[.:][^\\s/@]*)/\\S+[:@]\\S+$",
+          "type": "string"
+        },
+        "memory": {
+          "description": "Memory the service is promised, such as 512Mi or 2Gi.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$",
+          "type": "string"
+        },
+        "ready": {
+          "$ref": "#/$defs/ready",
+          "description": "When the service is ready: the first step starts only then."
+        }
+      },
+      "type": "object"
+    },
+    "station": {
+      "additionalProperties": false,
+      "description": "station",
+      "properties": {
+        "labels": {
+          "description": "Labels a Station must all have. At most 16.",
+          "items": {
+            "maxLength": 63,
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "pool": {
+          "description": "One pool of Stations that serves the Project.",
+          "maxLength": 63,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$",
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "step": {
@@ -439,6 +672,30 @@
             }
           ]
         },
+        "on_failure": {
+          "description": "stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it.",
+          "enum": [
+            "stop",
+            "continue"
+          ]
+        },
+        "resources": {
+          "$ref": "#/$defs/resources",
+          "description": "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit)."
+        },
+        "retry": {
+          "description": "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
+          "oneOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/retry"
+            }
+          ]
+        },
         "run": {
           "description": "The commands, run with sh -e. Nothing is ever placed into this text.",
           "minLength": 1,
@@ -454,6 +711,21 @@
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
           },
           "type": "object"
+        },
+        "services": {
+          "description": "The services this step starts, by the names under the top-level services. Absent: every service. []: none.",
+          "items": {
+            "maxLength": 40,
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "station": {
+          "$ref": "#/$defs/station",
+          "description": "Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own."
         },
         "timeout": {
           "description": "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
@@ -486,16 +758,11 @@
         "kind": "only steps that run commands are supported yet; approvals, image builds and deliveries are not",
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
-        "on_failure": "letting a failed step pass is not supported yet",
         "outputs": "outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }",
         "reads": "lookup steps are not supported yet",
         "reports": "test, coverage and finding reports are not supported yet",
-        "resources": "setting CPU and memory is not supported yet",
-        "retry": "retrying a step is not supported yet",
         "serial": "repeating a step over lists is not supported yet",
-        "services": "service containers are not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
-        "station": "choosing a Station for one step is not supported yet",
         "uses": "using a template or a custom step is not supported yet; write run: and image: here",
         "with": "using a template or a custom step is not supported yet"
       }
@@ -521,6 +788,32 @@
         "tag": "testing the tag with a list is not supported yet; write when: { if: \"flight.tag != ''\" }",
         "upstream": "testing how the needed steps ended is not supported yet"
       }
+    },
+    "workspace": {
+      "additionalProperties": false,
+      "description": "workspace",
+      "properties": {
+        "exclude": {
+          "description": "Paths left out of the workspace that is carried from step to step, relative to the repository's root. A step's own files there stay in that step.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "type": "object"
     }
   },
   "$ref": "#/$defs/pipeline",

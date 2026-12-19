@@ -43,7 +43,24 @@ func place(object, key, value string) string {
 	case "defaults":
 		return head + "defaults:\n" + pairs(nil, "  ") + steps
 	case "step":
+		if key == "services" { // a step names services the file defines
+			return head + "services:\n  db: { image: " + img + " }\nsteps:\n  s:\n" + pairs(stepBase, "    ") + other
+		}
 		return head + "steps:\n  s:\n" + pairs(stepBase, "    ") + other
+	case "service":
+		return head + "services:\n  db:\n" + pairs([][2]string{{"image", img}}, "    ") + steps
+	case "ready":
+		return head + "services:\n  db:\n    image: " + img + "\n    ready:\n" + pairs(readyBase(key), "      ") + steps
+	case "ready_http":
+		return head + "services:\n  db:\n    image: " + img + "\n    ready:\n      http:\n" + pairs([][2]string{{"port", "1"}}, "        ") + steps
+	case "workspace":
+		return head + "workspace:\n" + pairs(nil, "  ") + steps
+	case "station":
+		return head + "station:\n" + pairs([][2]string{{"pool", "build"}}, "  ") + steps
+	case "retry":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    retry:\n" + pairs(retryBase(key), "      ") + other
+	case "resources":
+		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    resources:\n" + pairs(nil, "      ") + other
 	case "when":
 		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    when:\n" + pairs(nil, "      ") + other
 	case "secret":
@@ -53,6 +70,23 @@ func place(object, key, value string) string {
 		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    artifacts:\n      - " + item[len("        "):] + other
 	}
 	return ""
+}
+
+// readyBase is the check a ready mapping holds beside the tested key: none when the key is a check itself.
+func readyBase(key string) [][2]string {
+	if key == "run" || key == "tcp" || key == "http" {
+		return nil
+	}
+	return [][2]string{{"tcp", "1"}}
+}
+
+// retryBase is the times a retry holds beside the tested key, with the wait a backoff goes with.
+func retryBase(key string) [][2]string {
+	base := [][2]string{{"times", "1"}}
+	if key == "backoff" {
+		base = append(base, [2]string{"wait", "5s"})
+	}
+	return base
 }
 
 // keyPath is where the parser reports a problem with key in a mapping of the given kind.
@@ -76,6 +110,16 @@ func keyPath(object, key string) string {
 		return "steps.s.secrets.T." + key
 	case "artifact":
 		return "steps.s.artifacts[0]." + key
+	case "service":
+		return "services.db." + key
+	case "ready":
+		return "services.db.ready." + key
+	case "ready_http":
+		return "services.db.ready.http." + key
+	case "workspace", "station":
+		return object + "." + key
+	case "retry", "resources":
+		return "steps.s." + object + "." + key
 	}
 	return key
 }

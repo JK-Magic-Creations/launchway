@@ -1,0 +1,145 @@
+package definition
+
+import (
+	"slices"
+	"testing"
+)
+
+const base = "pipeline: a\n"
+
+func withTop(top, body string) string {
+	return base + top + "steps:\n  s:\n    image: " + okImage + "\n    run: x\n" + body
+}
+
+func TestOperationalKeysAreChecked(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want []want
+	}{
+		{"supersede as text", withTop("supersede: ‹yes\n", ""), []want{{code: CodeType, path: "supersede", msg: "must be true or false"}}},
+		{"workspace excludes everything", withTop("workspace:\n  exclude: ‹[\"**\"]\n", ""), []want{{code: CodeValue, path: "workspace.exclude", msg: "leaves out the whole workspace"}}},
+		{"workspace path leaves the workspace", withTop("workspace:\n  exclude: [‹../x]\n", ""), []want{{code: CodeValue, path: "workspace.exclude[0]", msg: "leaves the workspace"}}},
+		{"workspace unknown key", withTop("workspace:\n  ‹include: [a]\n", ""), []want{{code: CodeUnknownKey, path: "workspace.include", msg: "not a key of workspace"}}},
+		{"station with nothing", withTop("station: ‹{}\n", ""), []want{{code: CodeRequired, path: "station", msg: "neither a pool nor labels"}}},
+		{"station pool not a name", withTop("station:\n  pool: ‹Build Pool\n", ""), []want{{code: CodeValue, path: "station.pool", msg: "not a pool name"}}},
+		{"station label twice", withTop("station:\n  labels: [a, ‹a]\n", ""), []want{{code: CodeValue, path: "station.labels[1]", msg: "listed twice"}}},
+		{"too many labels", withTop("station:\n  labels: ‹[a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6, b7, b8]\n", ""),
+			[]want{{code: CodeLimitExceeded, path: "station.labels", msg: "most allowed is 16"}}},
+		{"step station empty", withTop("", "    ‹station:\n"), []want{{code: CodeRequired, path: "steps.s.station", msg: "station is empty"}}},
+		{"cpu not a quantity", withTop("", "    resources:\n      cpu: ‹two\n"), []want{{code: CodeValue, path: "steps.s.resources.cpu", msg: "not a CPU quantity"}}},
+		{"cpu below a millicore", withTop("", "    resources:\n      cpu: ‹0.0001\n"), []want{{code: CodeValue, path: "steps.s.resources.cpu", msg: "from 1m"}}},
+		{"memory without a unit sense", withTop("", "    resources:\n      memory: ‹12Xi\n"), []want{{code: CodeValue, path: "steps.s.resources.memory", msg: "not a memory quantity"}}},
+		{"memory too small", withTop("", "    resources:\n      memory: ‹1k\n"), []want{{code: CodeValue, path: "steps.s.resources.memory", msg: "from 1Mi to 16Ti"}}},
+		{"cpu limit below cpu", withTop("", "    resources:\n      cpu: 2\n      cpu_limit: ‹1\n"), []want{{code: CodeValue, path: "steps.s.resources.cpu_limit", msg: "below cpu"}}},
+		{"memory limit below memory", withTop("", "    resources:\n      memory: 2Gi\n      memory_limit: ‹1Gi\n"), []want{{code: CodeValue, path: "steps.s.resources.memory_limit", msg: "below memory"}}},
+		{"resources empty", withTop("", "    ‹resources:\n"), []want{{code: CodeRequired, path: "steps.s.resources", msg: "resources is empty"}}},
+		{"retry too many", withTop("", "    retry: ‹11\n"), []want{{code: CodeValue, path: "steps.s.retry", msg: "between 0 and 10"}}},
+		{"retry without times", withTop("", "    retry:\n      ‹wait: 5s\n"), []want{{code: CodeRequired, path: "steps.s.retry.times", msg: "needs times"}}},
+		{"backoff without wait", withTop("", "    retry:\n      times: 2\n      backoff: ‹2\n"), []want{{code: CodeValue, path: "steps.s.retry.backoff", msg: "goes with wait"}}},
+		{"wait too long", withTop("", "    retry:\n      times: 2\n      wait: ‹2h\n"), []want{{code: CodeValue, path: "steps.s.retry.wait", msg: "from 1s to 1h"}}},
+		{"retry cause unknown", withTop("", "    retry:\n      times: 2\n      on: [‹crash]\n"), []want{{code: CodeValue, path: "steps.s.retry.on[0]", msg: "not a cause"}}},
+		{"retry cause twice", withTop("", "    retry:\n      times: 2\n      on: [exit, ‹exit]\n"), []want{{code: CodeValue, path: "steps.s.retry.on[1]", msg: "listed twice"}}},
+		{"defaults retry too many", withTop("defaults:\n  retry: ‹40\n", ""), []want{{code: CodeValue, path: "defaults.retry", msg: "between 0 and 10"}}},
+		{"on_failure other word", withTop("", "    on_failure: ‹ignore\n"), []want{{code: CodeValue, path: "steps.s.on_failure", msg: "not stop or continue"}}},
+		{"service without an image", withTop("services:\n  ‹db: { env: { A: b } }\n", ""), []want{{code: CodeRequired, path: "services.db.image", msg: "no image"}}},
+		{"service name invalid", withTop("services:\n  ‹DB: { image: "+okImage+" }\n", ""), []want{{code: CodeValue, path: "services.DB", msg: "not a valid service name"}}},
+		{"service name reserved", withTop("services:\n  ‹workspace: { image: "+okImage+" }\n", ""), []want{{code: CodeReserved, path: "services.workspace", msg: "reserved"}}},
+		{"service name reserved prefix", withTop("services:\n  ‹image-x: { image: "+okImage+" }\n", ""), []want{{code: CodeReserved, path: "services.image-x", msg: "reserved"}}},
+		{"service ready needs one check", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: ‹{ tcp: 5432, run: x }\n", ""), []want{{code: CodeValue, path: "services.db.ready", msg: "exactly one of"}}},
+		{"service ready none", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: ‹{ every: 2s }\n", ""), []want{{code: CodeValue, path: "services.db.ready", msg: "exactly one of"}}},
+		{"service ready port out of range", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { tcp: ‹70000 }\n", ""), []want{{code: CodeValue, path: "services.db.ready.tcp", msg: "between 1 and 65535"}}},
+		{"service ready http path", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { http: { path: ‹\"/a b\", port: 80 } }\n", ""), []want{{code: CodeValue, path: "services.db.ready.http.path", msg: "not a path to check"}}},
+		{"service ready http port", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { http: ‹{ path: /x } }\n", ""), []want{{code: CodeRequired, path: "services.db.ready.http.port", msg: "needs a port"}}},
+		{"service ready every too short", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { tcp: 1, every: ‹0s }\n", ""), []want{{code: CodeValue, path: "services.db.ready.every", msg: "from 1s"}}},
+		{"service ready within too long", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { tcp: 1, within: ‹11m }\n", ""), []want{{code: CodeValue, path: "services.db.ready.within", msg: "to 600s"}}},
+		{"service ready every after within", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: ‹{ tcp: 1, every: 30s, within: 10s }\n", ""), []want{{code: CodeValue, path: "services.db.ready.every", msg: "longer than within"}}},
+		{"service command empty", withTop("services:\n  db:\n    image: "+okImage+"\n    command: ‹[]\n", ""), []want{{code: CodeRequired, path: "services.db.command", msg: "command is empty"}}},
+		{"step names an unknown service", withTop("services:\n  db: { image: "+okImage+" }\n", "    services: [‹cache]\n"), []want{{code: CodeValue, path: "steps.s.services[0]", msg: "the services are db"}}},
+		{"step names a service of a file with none", withTop("", "    services: [‹db]\n"), []want{{code: CodeValue, path: "steps.s.services[0]", msg: "defines no services"}}},
+		{"step names a service twice", withTop("services:\n  db: { image: "+okImage+" }\n", "    services: [db, ‹db]\n"), []want{{code: CodeValue, path: "steps.s.services[1]", msg: "listed twice"}}},
+		{"step services as text", withTop("services:\n  db: { image: "+okImage+" }\n", "    services: ‹db\n"), []want{{code: CodeType, path: "steps.s.services", msg: "list of service names"}}},
+		{"the old containers key", withTop("‹containers:\n  db: { image: "+okImage+", service: true }\n", ""), []want{{code: CodeNotYet, path: "containers", msg: "named containers"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { expect(t, c.src, c.want...) })
+	}
+}
+
+func TestTooManyServicesAreRefused(t *testing.T) {
+	top := "services:\n"
+	for _, n := range []string{"a", "b", "c"} {
+		top += "  " + n + ": { image: " + okImage + " }\n"
+	}
+	r := Parse([]byte(withTop(top, "")), Options{File: DefaultPath, Limits: Limits{Services: 2}})
+	if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeLimitExceeded && p.Limit == "services" }) {
+		t.Fatalf("got %v", r.Problems)
+	}
+}
+
+func TestOperationalKeysAreNormalized(t *testing.T) {
+	src := withTop(`supersede: true
+workspace: { exclude: [web/node_modules, backend/dist] }
+station: { pool: build, labels: [b, a] }
+defaults: { retry: 2 }
+services:
+  db:
+    image: `+okImage+`
+    env: { POSTGRES_PASSWORD: test }
+    command: serve
+    ready: { http: { port: 8080 }, within: 30s }
+    cpu: 500m
+    memory: 1Gi
+  cache: { image: `+okImage+` }
+`, `    resources: { cpu: 2, memory: 1Gi, memory_limit: 2Gi }
+    on_failure: continue
+    station: { labels: [arm64] }
+  t:
+    image: `+okImage+`
+    run: y
+    services: []
+    retry: { times: 3, wait: 10s, on: [timeout, exit] }
+    on_failure: stop
+`)
+	r := parseText(src)
+	if r.Definition == nil || len(r.Problems) != 0 {
+		t.Fatalf("got %v", r.Problems)
+	}
+	d := r.Definition
+	if d.Schema != 2 || d.Supersede == nil || !*d.Supersede || !slices.Equal(d.Workspace.Exclude, []string{"backend/dist", "web/node_modules"}) ||
+		d.Station.Pool != "build" || !slices.Equal(d.Station.Labels, []string{"a", "b"}) {
+		t.Errorf("top level: %+v", d)
+	}
+	db := d.Services["db"]
+	if db.Ready == nil || db.Ready.Kind != ReadyHTTP || db.Ready.Path != "/" || db.Ready.Port != 8080 || db.Ready.EverySeconds != 2 || db.Ready.WithinSeconds != 30 ||
+		!slices.Equal(db.Command, []string{"serve"}) || db.CPUMillis != 500 || db.MemoryBytes != 1<<30 {
+		t.Errorf("service: %+v", db)
+	}
+	s, u := d.Steps[0], d.Steps[1]
+	if !slices.Equal(s.Services, []string{"cache", "db"}) || len(u.Services) != 0 {
+		t.Errorf("services of steps: %v and %v", s.Services, u.Services)
+	}
+	if *s.Resources != (Resources{CPUMillis: 2000, CPULimitMillis: 2000, MemoryBytes: 1 << 30, MemoryLimitBytes: 2 << 30}) {
+		t.Errorf("resources: %+v", s.Resources)
+	}
+	if s.Retry == nil || s.Retry.Times != 2 || u.Retry.Times != 3 || u.Retry.WaitSeconds != 10 || u.Retry.Backoff != 1 || !slices.Equal(u.Retry.On, []string{"exit", "timeout"}) {
+		t.Errorf("retry: %+v and %+v", s.Retry, u.Retry)
+	}
+	if s.OnFailure != "continue" || u.OnFailure != "" || s.Station == nil || s.Station.Labels[0] != "arm64" {
+		t.Errorf("failure and station: %q %q %+v", s.OnFailure, u.OnFailure, s.Station)
+	}
+}
+
+func TestRetryZeroOverridesTheDefault(t *testing.T) {
+	r := parseText(withTop("defaults: { retry: 3 }\n", "    retry: 0\n"))
+	if r.Definition == nil || r.Definition.Steps[0].Retry == nil || r.Definition.Steps[0].Retry.Times != 0 {
+		t.Fatalf("got %+v %v", r.Definition, r.Problems)
+	}
+}
+
+func TestADefinitionWithoutTheNewKeysStaysSchemaOne(t *testing.T) {
+	r := parseText(withTop("", ""))
+	if r.Definition == nil || r.Definition.Schema != 1 {
+		t.Fatalf("got %+v %v", r.Definition, r.Problems)
+	}
+}

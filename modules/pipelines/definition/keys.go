@@ -74,10 +74,12 @@ func (o object) supported() []string {
 // grammar is every kind of mapping of the file.
 type grammar struct {
 	top, on, push, pullRequest, checkout, defaults, step, when, secret, artifact object
+	service, ready, readyHTTP, workspace, retry, resources, station              object
 }
 
 func (g grammar) objects() []object {
-	return []object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.defaults, g.step, g.when, g.secret, g.artifact}
+	return []object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.defaults, g.step, g.when, g.secret, g.artifact,
+		g.service, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station}
 }
 
 // theGrammar builds the grammar once.
@@ -87,6 +89,8 @@ func buildGrammar() grammar {
 	return grammar{
 		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(),
 		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(),
+		service: serviceObject(), ready: readyObject(), readyHTTP: readyHTTPObject(), workspace: workspaceObject(),
+		retry: retryObject(), resources: resourcesObject(), station: stationObject(),
 	}
 }
 
@@ -125,15 +129,24 @@ func topObject() object {
 					"propertyNames":        map[string]any{"pattern": stepNamePattern},
 					"additionalProperties": ref("step")(l)}
 			}, example: "{ build: { image: \"registry.example/tool:1\", run: make } }"},
+		{name: "supersede", doc: "true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
+		{name: "workspace", doc: "What travels between steps: exclude lists paths left out of the workspace that is carried from step to step.",
+			shape: ref("workspace"), example: "{ exclude: [node_modules] }"},
+		{name: "services", doc: "Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name].",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "object", "maxProperties": l.Services,
+					"propertyNames":        map[string]any{"pattern": serviceNamePattern},
+					"additionalProperties": ref("service")(l)}
+			}, example: "{ db: { image: \"registry.example/postgres:17\" } }"},
+		{name: "station", doc: "Which Stations may run the pipeline: a pool, labels a Station must all have, or both.",
+			shape: ref("station"), example: "{ labels: [arm64] }"},
 	},
 		later("shared libraries are not supported yet; write the steps in this file", "libraries"),
 		later("named containers are not supported yet; write image: on each step, or set defaults.image", "containers"),
 		later("inputs for a run are not supported yet", "inputs"),
-		later("choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools", "station"),
 		later("a limit for the whole Flight is not supported yet; set timeout on each step", "timeout"),
 		later("lanes are not supported yet", "lane"),
-		later("canceling older Flights of the same ref is not supported yet", "supersede"),
-		later("choosing what travels between steps is not supported yet", "workspace"),
 		later("using a pipeline template is not supported yet; write the steps in this file", "uses"),
 		later("using a pipeline template is not supported yet", "with"),
 		later("changing the steps of a template, with change: and add:, is not supported yet", "change", "add"),
@@ -185,23 +198,19 @@ func defaultsObject() object {
 		{name: "image", doc: "The image of a step that names none.", shape: imageShape(), example: "registry.example/tool:1"},
 		{name: "env", doc: "Variables every step gets; a step's own value wins.", shape: envShape(), example: "{ TZ: UTC }"},
 		{name: "timeout", doc: "The timeout of a step that sets none.", shape: durationShape(), example: "30m"},
-	}, later("named containers are not supported yet", "container"), later("retrying a step is not supported yet", "retry"),
+		{name: "retry", doc: "The retry of a step that sets none, written as for a step.", shape: retryShape(), example: "2"},
+	}, later("named containers are not supported yet", "container"),
 		later("caches are not supported yet", "cache"))}
 }
 
 func stepObject() object {
 	return object{id: "step", title: "a step", keys: withLater(supportedStepKeys(),
 		later("named containers are not supported yet; write the image with image:", "container"),
-		later("retrying a step is not supported yet", "retry"),
-		later("letting a failed step pass is not supported yet", "on_failure"),
 		later("outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }", "outputs"),
 		later("choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py", "interpreter"),
 		later("splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet", "split"),
 		later("caches are not supported yet", "cache"),
 		later("test, coverage and finding reports are not supported yet", "reports"),
-		later("setting CPU and memory is not supported yet", "resources"),
-		later("service containers are not supported yet", "services"),
-		later("choosing a Station for one step is not supported yet", "station"),
 		later("using a template or a custom step is not supported yet; write run: and image: here", "uses"),
 		later("using a template or a custom step is not supported yet", "with"),
 		later("only steps that run commands are supported yet; approvals, image builds and deliveries are not", "kind"),
@@ -244,6 +253,18 @@ func supportedStepKeys() []keySpec {
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"type": "array", "maxItems": l.Artifacts, "items": ref("artifact")(l)}
 			}, example: "[{ name: report, paths: [out/] }]"},
+		{name: "retry", doc: "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
+			shape: retryShape(), example: "{ times: 2, wait: 10s, on: [timeout] }"},
+		{name: "on_failure", doc: "stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it.",
+			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"stop", "continue"}} }, example: "continue"},
+		{name: "resources", doc: "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit).",
+			shape: ref("resources"), example: "{ cpu: 500m, memory: 1Gi }"},
+		{name: "services", doc: "The services this step starts, by the names under the top-level services. Absent: every service. []: none.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "array", "uniqueItems": true, "maxItems": l.Services, "items": stringShape(serviceNamePattern, 40)}
+			}, example: "[db]"},
+		{name: "station", doc: "Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own.",
+			shape: ref("station"), example: "{ pool: build, labels: [arm64] }"},
 	}
 }
 
@@ -297,10 +318,10 @@ func topForeign() []foreignHint {
 		{[]string{"jobs", "job", "tasks", "stage_list"}, "the work is written as steps: a mapping of step names to what each runs", ""},
 		{[]string{"name"}, "the pipeline's name is written pipeline:", ""},
 		{[]string{"variables", "env", "environment", "vars"}, "variables for every step go under defaults, as defaults: { env: { TZ: UTC } }", ""},
-		{[]string{"runner"}, "the key is called station, and choosing the Stations that run a pipeline is not supported yet", "station"},
-		{[]string{"runs_on", "agent", "tags", "labels", "pool"}, "choosing where the pipeline runs is called station, and it is not supported yet", "station"},
+		{[]string{"runner"}, "the key is called station: station: { pool: build, labels: [arm64] }", "station"},
+		{[]string{"runs_on", "agent", "tags", "labels", "pool"}, "choosing where the pipeline runs is called station: station: { pool: build, labels: [arm64] }", "station"},
 		{[]string{"params", "parameters"}, "what a template or a pipeline takes is called inputs, and inputs are not supported yet", "inputs"},
-		{[]string{"skip", "extend", "replace", "stages", "resources"}, "the steps of a template are changed with change: (leave out, replace or tune a step) and added to with add:; templates are not supported yet", "change"},
+		{[]string{"skip", "extend", "replace", "stages"}, "the steps of a template are changed with change: (leave out, replace or tune a step) and added to with add:; templates are not supported yet", "change"},
 		{[]string{"trigger", "triggers", "when", "only", "branches"}, "what starts a Flight is written under on:, for example on: { push: { branches: [main] } }", ""},
 		{[]string{"include", "includes", "import", "extends", "anchors", "templates"}, "a file cannot include another or use anchors: repeat the value, or put it under defaults", ""},
 		{[]string{"version", "schema", "format"}, "a file has no version: the version of the format is worked out from the keys it uses", ""},
@@ -319,9 +340,9 @@ func stepForeign() []foreignHint {
 		{[]string{"docker", "container_image", "base_image", "from"}, "the image a step runs in is written as image:", ""},
 		{[]string{"name", "id", "title", "label"}, "a step is named by its key under steps; write a sentence under description:", ""},
 		{[]string{"timeout_minutes", "timeout_seconds", "time_limit"}, "write timeout: with a unit, for example timeout: 10m", ""},
-		{[]string{"allow_failure", "continue_on_error", "ignore_failure"}, "letting a failed step pass is not supported yet", ""},
-		{[]string{"runner"}, "the key is called station, and choosing a Station for one step is not supported yet", "station"},
-		{[]string{"runs_on", "tags", "labels", "agent"}, "choosing a Station for one step is called station, and it is not supported yet", "station"},
+		{[]string{"allow_failure", "continue_on_error", "ignore_failure"}, "letting a failed step pass is written on_failure: continue", ""},
+		{[]string{"runner"}, "the key is called station: station: { pool: build, labels: [arm64] }", "station"},
+		{[]string{"runs_on", "tags", "labels", "agent"}, "choosing a Station for one step is called station: station: { pool: build, labels: [arm64] }", "station"},
 		{[]string{"params", "parameters"}, "what a template takes is called inputs, and inputs are not supported yet", "inputs"},
 		{[]string{"fetch"}, "files that a later step needs are handed over with outputs: { dist: { type: directory, path: dist } }, which is not supported yet; artifacts: keeps files for people to download", "outputs"},
 		{[]string{"skip", "extend", "replace", "stages"}, "the steps of a template are changed with change: and added to with add:; templates are not supported yet", "change"},
@@ -345,7 +366,7 @@ func smallForeign(objectID string) []foreignHint {
 		return []foreignHint{{[]string{"into", "branches_ignore", "ignore", "exclude"},
 			"to leave branches out, list the ones to start for; to leave files out, write paths_ignore", ""}}
 	case "defaults":
-		return []foreignHint{{[]string{"run", "script", "steps"}, "defaults holds only image, env and timeout; commands are written on each step", ""}}
+		return []foreignHint{{[]string{"run", "script", "steps"}, "defaults holds only image, env, timeout and retry; commands are written on each step", ""}}
 	case "checkout":
 		return []foreignHint{{[]string{"history", "fetch_depth", "shallow", "clone_depth"},
 			"the number of commits fetched is depth: 1 (the default) is shallow and 0 is the whole history", "depth"}}

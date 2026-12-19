@@ -60,12 +60,13 @@ func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
 
 // stepFields are what reading the keys of a step found, before defaults are applied.
 type stepFields struct {
-	imageNode, runNode, secretsNode, envNode *yaml.Node
-	image                                    *Image
-	runOK                                    bool
-	timeout                                  int
-	hasTimeout                               bool
-	env                                      map[string]string
+	imageNode, runNode, secretsNode, envNode, servicesNode *yaml.Node
+	image                                                  *Image
+	runOK                                                  bool
+	timeout                                                int
+	hasTimeout                                             bool
+	env                                                    map[string]string
+	retry                                                  *Retry
 }
 
 func (p *parser) parseStep(k, v *yaml.Node, def defaultsRead) *stepRead {
@@ -121,6 +122,16 @@ func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Nod
 		f.secretsNode = val
 	case "artifacts":
 		r.step.Artifacts = p.parseArtifacts(val, kp)
+	case "retry":
+		f.retry = p.parseRetry(val, kp)
+	case "on_failure":
+		r.step.OnFailure = p.parseOnFailure(val, kp)
+	case "resources":
+		r.step.Resources = p.parseResources(val, kp)
+	case "station":
+		r.step.Station = p.parseStation(val, kp)
+	case "services":
+		f.servicesNode = val
 	}
 }
 
@@ -158,6 +169,19 @@ func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
 	p.envLimits(r, f.envNode, k)
 	if f.secretsNode != nil {
 		r.step.Secrets = p.parseSecrets(f.secretsNode, at+".secrets", r.step.Env)
+	}
+	switch {
+	case f.retry != nil:
+		r.step.Retry = f.retry
+	case def.retry != nil:
+		retry := *def.retry
+		r.step.Retry = &retry
+	}
+	switch {
+	case f.servicesNode != nil:
+		r.step.Services = p.stepServices(r, f.servicesNode, def.services)
+	default:
+		r.step.Services = slices.Clone(def.services)
 	}
 }
 
