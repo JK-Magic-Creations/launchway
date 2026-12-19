@@ -45,7 +45,7 @@ func TestAnETagIsRequiredForAnUpdateAndRefusedForARead(t *testing.T) {
 	if !usageIs(err, faces.UsageRequired, "") {
 		t.Errorf("an update with no ETag: %v", err)
 	}
-	if _, err = update.Request(faces.Input{Organization: "acme", Args: []string{"r1"}, IfMatch: "a\nb"}); !usageIs(err, faces.UsageETag, "valid") {
+	if _, err = update.Request(faces.Input{Organization: "acme", Args: []string{"r1"}, Flags: map[string]string{"archived": "true"}, IfMatch: "a\nb"}); !usageIs(err, faces.UsageETag, "valid") {
 		t.Error("an ETag with a control character was let through")
 	}
 	read, err := update.ReadRequest(faces.Input{Organization: "acme", Args: []string{"r1"}})
