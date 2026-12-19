@@ -171,7 +171,7 @@
       "name": "Vault and secrets",
       "page": "concepts/next/vault.md",
       "status": "building",
-      "sentence": "The Station resolves a secret reference when a step starts; named entries, bindings and connectors are planned, and the server never holds a value.",
+      "sentence": "A secret resolver exists on the main branch; wiring it into steps and the fuller masker are being built, and entries, bindings and connectors are planned.",
       "provides": "Station-side secret resolution; entries, bindings and connectors planned."
     },
     {
@@ -283,7 +283,7 @@
     },
     {
       "date": "2026-12-19",
-      "text": "The Station resolves secret references at the moment of use, with typed failure causes that carry no text from the store."
+      "text": "A Station secret resolver is on the main branch, with typed failure causes that carry no text from the store."
     },
     {
       "date": "2026-12-19",

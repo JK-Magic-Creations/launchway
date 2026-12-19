@@ -67,7 +67,7 @@ Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. 
 | [Shared library and extensions](docs/concepts/next/library.md) | Planned | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 | [Machines and images](docs/concepts/next/machines.md) | Planned | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
 | [Device management](docs/concepts/next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
-| [Vault and secrets](docs/concepts/next/vault.md) | Building | The Station resolves a secret reference when a step starts; named entries, bindings and connectors are planned, and the server never holds a value. |
+| [Vault and secrets](docs/concepts/next/vault.md) | Building | A secret resolver exists on the main branch; wiring it into steps and the fuller masker are being built, and entries, bindings and connectors are planned. |
 | [Registry and packages](docs/concepts/next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval. |
 | [Delivery](docs/concepts/next/delivery.md) | Planned | A Flight will end in a recorded Launch of an environment, verified, with Clearances, and undone by the same record when it fails. |
 | [Work tracking and dashboards](docs/concepts/next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |

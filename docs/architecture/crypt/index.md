@@ -16,7 +16,7 @@ question: "How does the platform seal stored values under a key of each Organiza
 
 A copy of the database must not show a password, a token or a customer's content. The scope is `kernel/crypt` (the key service, the envelope, the local `Keyring`) and `kernel/crypt/keystore` (the table of wrapped keys). Callers are the modules that own a sealed column: `kernel/jobs/operate` (the payload and the last error of a job) and `kernel/profile` (the display name of an Organization), and `kernel/blob`, which seals the content of each object under a key of its own from `ObjectKey`.
 
-This page covers the platform's own sealed columns, such as verifiers, under the Organization's key held by the key service. It is distinct from the values of the [vault](../vault/index.md): a vault value is opened only on a Station of the Organization, and the platform's own store holds ciphertext it cannot open.
+This page covers the platform's own sealed columns, such as verifiers, under the Organization's key held by the key service. It is distinct from the values of the [vault](../vault/index.md): a vault value is opened only on a Station of the Organization, and the platform's own store holds ciphertext it cannot open. The vault uses a different key, a site key made on a Station host, which the platform never holds.
 
 Out of scope: which column must be sealed ([Data classification](../classification/index.md)), the encryption of disks and backups (the operator's), a provider for a cloud key service, and searching sealed data beyond equality.
 

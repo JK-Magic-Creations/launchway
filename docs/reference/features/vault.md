@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in vault and secret conn
 
 # Feature ledger: Vault and secret connectors
 
-**In short.** 15 capabilities in this area. Every row is planned: a Station resolves a secret reference today, and nothing yet stores or names an entry. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 15 capabilities in this area. Every row is planned: a Station resolver exists on the main branch but runs no step yet, and nothing yet stores or names an entry. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -27,9 +27,9 @@ question: "Which capabilities does the platform specify in vault and secret conn
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| The platform store keeps only ciphertext, sealed to a key of the Organization that only that Organization's Stations can open; the server never holds or sends a secret value | - | [Vault](../../architecture/vault/index.md) | Planned |
+| The platform store keeps only ciphertext, sealed to a site key, a key pair made on a Station host that only that Organization's Stations hold; the server never holds or sends a secret value | - | [Vault](../../architecture/vault/index.md) | Planned |
 | An entry has versions, and a rotation keeps the last version until it is removed | - | [Vault](../../architecture/vault/index.md) | Planned |
-| The Organization key is backed up by the Organization and restored in a drill; the platform cannot restore it | - | [Vault](../../architecture/vault/index.md) | Planned |
+| The site key and an offline Organization recovery key are backed up by the Organization and restored in a drill; the platform never holds either and cannot restore them | - | [Vault](../../architecture/vault/index.md) | Planned |
 
 ### Connectors to outside secret stores
 

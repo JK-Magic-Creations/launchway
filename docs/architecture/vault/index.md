@@ -12,7 +12,7 @@ question: "How does the platform keep named secrets and their rules, while a val
 **In short.** A pipeline will name a vault entry. The platform keeps the entry (which store, which key, what it is used for, who may name it, where a credential may be sent) and never a value it can open. A Station asks for the entries a held step declared, the platform checks the rules and answers with references, and the Station reads the value, masks it, gives it to the step and forgets it. Three readers sit behind one interface: the Station's own store, an outside secret manager and Kubernetes secrets.
 
 ::: warning Partly built
-On the main branch: the secret reference type, and the Station's resolver, which reads a value through a configured store, bounds its size and time, hides a reader's error text and returns the value only to code that registers it with the masker. The Station's store and ceiling files and the fuller masker are being built on branches. Entries, bindings, hand-out, the connectors and the platform's own store are planned. Each invariant below says which.
+On the main branch: the secret reference type, and the Station's resolver, which reads a value through a configured store, bounds its size and time, hides a reader's error text and checks that the value can be masked and returns it. Registering the value with the masker is the caller's job, and no step runs through the resolver on the main branch yet. The Station's store and ceiling files and the fuller masker are being built on branches. Entries, bindings, hand-out, the connectors and the platform's own store are planned. Each invariant below says which.
 :::
 
 **Up:** [Vault and secrets](../../concepts/next/vault.md) · [Architecture](../index.md)  
@@ -38,7 +38,7 @@ In scope: vault entries and their bindings, the Station's store layer and ceilin
 | VAULT-3 | A reader's error text never reaches the caller, and one read is cut at a time limit after which the store counts as unavailable. | `station/secrets` resolver. | Built |
 | VAULT-4 | Every resolved value is masked in every byte a step sends back. A value with a line break, and the base64, URL and hex forms of a value, are masked only after the fuller masker lands. | STN-6 and the masker. | Building |
 | VAULT-5 | A Station has a ceiling it reads at start: the stores and keys it will ever read and, for a credential, the hosts it may go to. The platform cannot widen it, and a request outside it reads nothing. | The store layer of the Station. | Building |
-| VAULT-6 | The platform holds no value in any form it can open: not in a row, an entry, a log, an error, an answer or a metric. | A schema with no value column and a test that searches every table and answer for a planted value. | Planned |
+| VAULT-6 | The platform holds no value in any form it can open: not in a row, an entry, a log, an error, an answer or a metric. A write is refused unless it is an envelope sealed to the fingerprint of a registered site key. The platform checks only the shape of the envelope, so it cannot prove that the content is ciphertext; the command line is the documented writer. | A schema with no value column, the shape check, and a test that searches every table and answer for a planted value. | Planned |
 | VAULT-7 | A binding limits an entry by Project, ref, event and, for a credential, host, and it can only narrow. It is checked when a Flight is planned and again when the value is handed out; a step it refuses fails before its container starts. | The vault module and the planner. | Planned |
 | VAULT-8 | A Station is handed only the entries a step it holds declared, under the item's fence. Another Organization's entry answers as a missing one. | The hand-out. | Planned |
 | VAULT-9 | An agent cannot change a binding or write a value, and no operation that takes or returns a value is offered as an agent tool. | The contract's safety and agent marks. | Planned |
@@ -80,7 +80,7 @@ flowchart LR
 
 **Station.** The Station's store file names its stores; its ceiling file says which stores and keys it will read and where a credential may go. Both are read once at start and refused if others can write them. A credential goes only where the entry's list and the ceiling's list both allow.
 
-**The platform's own store.** A site is a pool of Stations. Its key pair is made on a Station host; the public key is registered with the platform and shown at every write. A value version is sealed to each allowed site key on the writer's side, with the command line, before it is sent, so the platform stores `enc` and ciphertext only. A Station fetches the ciphertext of an entry it was handed, opens it locally and continues like any other reader. A person who loses a site's private key loses the values sealed only to it, so the write asks for a recovery copy sealed to a key the Organization keeps offline, or a written refusal.
+**The platform's own store.** A site is a pool of Stations. Its key pair is made on a Station host; the public key is registered with the platform and shown at every write. A value version is sealed to each allowed site key on the writer's side, with the command line, before it is sent, so the platform stores `enc` and ciphertext only. A Station fetches the ciphertext of an entry it was handed, opens it locally and continues like any other reader. A person who loses a site's private key loses the values sealed only to it, so the write asks for a recovery copy sealed to an Organization recovery key kept offline, or a written refusal. The site key and the recovery key are never with the platform, and they are not the platform-held key of [Encryption at rest](../crypt/index.md).
 
 **Connectors.** The outside secret manager reader signs in by token or by the cluster's own method and reads key-value paths; login tokens live in memory only and values are never cached. The Kubernetes reader reads one named Secret and one data key in the Station's namespace.
 
@@ -99,7 +99,7 @@ flowchart LR
 |---|---|
 | Entry missing, or its binding refuses the pipeline | The Flight fails at planning, naming the entry. |
 | Binding narrowed after planning | The step fails at hand-out, before its container starts. |
-| Store unavailable | Told apart from not found; the Station retries for a short window. |
+| Store unavailable | Told apart from not found; the Station retries for a short window (planned). |
 | Value cannot be masked | Refused; the step does not get it. |
 | Site private key lost | Values sealed only to it are unreadable, unless a recovery copy exists. |
 
@@ -115,7 +115,7 @@ flowchart LR
 
 | Decision | Rejected | Why | Cost accepted |
 |---|---|---|---|
-| The platform's own store is ciphertext it cannot open. | Values sealed under the Organization's key in the control plane. | The platform would hold a value it can open. | The writer must seal on its side, and a lost site key is a lost value. |
+| The platform's own store is ciphertext it cannot open. | Values sealed under the platform-held Organization key in the control plane. | The platform would hold a value it can open. | The writer must seal on its side, and a lost site key is a lost value. |
 | One record of use for each step attempt. | One ledger entry for each read. | The same facts at a fraction of the writes; the read happens on the Station. | No record of a read the Station did not report. |
 | A pipeline names an entry only. | Also allowing a raw store and key. | A binding cannot protect a path nobody registered. | Every secret needs an entry first. |
 

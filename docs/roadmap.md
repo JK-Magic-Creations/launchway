@@ -27,7 +27,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 |---|---|
 | 2026-12-19 | A request that carries an API token is served on the routes whose contract says they accept one; the kernel makes, checks and revokes tokens. No operation makes a token yet. |
 | 2026-12-19 | Role servers, replicas and join codes exist as records with a service in the kernel; no route serves them yet. |
-| 2026-12-19 | The Station resolves secret references at the moment of use, with typed failure causes that carry no text from the store. |
+| 2026-12-19 | A Station secret resolver is on the main branch, with typed failure causes that carry no text from the store. |
 | 2026-12-19 | The Station's Git client binds a credential to one host and path prefix, applies an address policy and checks the Git minimum version. |
 | 2026-12-18 | API tokens can be made, checked and revoked in the kernel. No route accepts one yet. |
 | 2026-12-18 | The server's start-up checks no longer depend on the application's statement timeout, and a steady stream of writers cannot keep an Organization's deletion waiting. |

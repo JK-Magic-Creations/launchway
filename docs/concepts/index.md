@@ -53,7 +53,7 @@ Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. 
 | [Pipelines](next/pipelines.md) | Building | Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches. |
 | [Git hosting](next/git-hosting.md) | Building | Built-in repositories and pull requests, or a connection to an outside Git host. |
 | [Device management](next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
-| [Vault and secrets](next/vault.md) | Building | The Station resolves a secret reference when a step starts; named entries, bindings and connectors are planned, and the server never holds a value. |
+| [Vault and secrets](next/vault.md) | Building | A secret resolver exists on the main branch; wiring it into steps and the fuller masker are being built, and entries, bindings and connectors are planned. |
 | [Command line, MCP server and skills](next/interfaces.md) | Building | Every operation will be reachable by the command line and the MCP server with the same permission check; the command line is on a branch. |
 
 ### Planned
