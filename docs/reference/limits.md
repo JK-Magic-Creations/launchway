@@ -102,6 +102,7 @@ Every row names the file and the identifier that define the value. The column "W
 | Time a readiness answer is reused | 2 s | `server.go`, `Config.ReadyCacheFor` | `api` |
 | Shutdown grace | 20 s | `cmd/server/serve.go`, `shutdownGrace` | `api` |
 | Rate of a caller, an Organization, an address | 50, 200 and 100 a second; bursts 100, 400 and 200 | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
+| Rate of one API token | 2 a second, burst 120, counted besides its holder's | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
 | Rate of refused credentials | 0.5 a second for one address and credential, burst 10; 20 a second for one address, burst 500 | `limiter.go`, `DefaultBuckets` | `api` |
 | Keys in each table of the limiter | 100,000 | `limiter.go`, `DefaultBuckets().MaxKeys` | `api` |
 | Shards of each table, keys looked at to forget one | 64 and 8 | `limiter.go`, `shardCount`, `evictLooks` | `api` |
