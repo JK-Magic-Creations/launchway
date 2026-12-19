@@ -162,6 +162,10 @@ func transportPrefix(path string) (string, error) {
 	return "/" + parts[0], nil
 }
 
+// ErrTransportPrefix is wrapped by the refusal of a door whose prefixes are not accepted: not one word, listed twice, or beginning
+// with a word an Organization may hold.
+var ErrTransportPrefix = errors.New("api: the transport prefixes are not accepted")
+
 // acceptedPrefixes are the prefixes the door answers at, longest first: the configured ones, or the module's own. A prefix is
 // "" or one word, and a word is accepted only when no Organization can hold it, so the first word of an address is never both an
 // Organization and a prefix.
@@ -173,7 +177,7 @@ func acceptedPrefixes(cfg TransportConfig, mount string) ([]string, error) {
 	seen := map[string]bool{}
 	for _, p := range list {
 		if seen[p] {
-			return nil, fmt.Errorf("api: the transport prefix %q is listed twice", p)
+			return nil, fmt.Errorf("%w: %q is listed twice", ErrTransportPrefix, p)
 		}
 		seen[p] = true
 		if p == "" {
@@ -181,10 +185,10 @@ func acceptedPrefixes(cfg TransportConfig, mount string) ([]string, error) {
 		}
 		word := strings.TrimPrefix(p, "/")
 		if !strings.HasPrefix(p, "/") || word == "" || strings.Contains(word, "/") || word != strings.ToLower(word) {
-			return nil, fmt.Errorf("api: a transport prefix is empty or one lower-case word after a slash, not %q", p)
+			return nil, fmt.Errorf("%w: a prefix is empty or one lower-case word after a slash, not %q", ErrTransportPrefix, p)
 		}
 		if cfg.Reserved == nil || !cfg.Reserved(word) {
-			return nil, fmt.Errorf("api: the transport prefix %q begins with %q, which an Organization may take: only a word no Organization can hold may begin an address", p, word)
+			return nil, fmt.Errorf("%w: %q begins with %q, which an Organization may take: only a word no Organization can hold may begin an address", ErrTransportPrefix, p, word)
 		}
 	}
 	slices.SortStableFunc(list, func(a, b string) int { return len(b) - len(a) })

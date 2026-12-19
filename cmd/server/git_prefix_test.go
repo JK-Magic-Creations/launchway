@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -84,7 +85,7 @@ func TestAPrefixAnOrganizationCouldHoldRefusesTheDoorAtStart(t *testing.T) {
 		_, refused = makeGitDoor(bad, nil, api.DenyAll(), w.clk, srv)
 		return makeGitDoor(w.parts, nil, api.DenyAll(), w.clk, srv)
 	})
-	if refused == nil || !strings.Contains(refused.Error(), `"acme"`) {
-		t.Errorf("a prefix an Organization may take: %v, want a refusal that names the word", refused)
+	if !errors.Is(refused, api.ErrTransportPrefix) {
+		t.Errorf("a prefix an Organization may take: %v, want a refusal of the prefix", refused)
 	}
 }

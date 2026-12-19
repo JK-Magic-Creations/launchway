@@ -252,7 +252,7 @@ func TestTheBareAddressIsTheWholeHostAndOnlyItsAddressesReachTheDecision(t *test
 func TestOneDoorAnswersAtEveryPrefixItIsGivenAndOnlyThose(t *testing.T) {
 	w := newTransportWorld(t)
 	served := map[string]int{}
-	backend := transportBackendFunc(func(rw http.ResponseWriter, r *http.Request, call api.TransportCall) {
+	backend := transportBackendFunc(func(rw http.ResponseWriter, r *http.Request, _ api.TransportCall) {
 		served[r.URL.Path]++
 		rw.WriteHeader(http.StatusOK)
 	})
@@ -308,8 +308,8 @@ func TestADoorWithAPrefixAnOrganizationMayHoldIsNotMade(t *testing.T) {
 		cfg.Path = "/{org}/{name}"
 		cfg.Reserved = func(word string) bool { return word == "git" }
 		tune(&cfg)
-		if _, err := api.NewTransport(cfg); err == nil {
-			t.Errorf("%s: the door was made", name)
+		if _, err := api.NewTransport(cfg); !errors.Is(err, api.ErrTransportPrefix) {
+			t.Errorf("%s: %v, want a refusal of the prefix", name, err)
 		}
 	}
 }
