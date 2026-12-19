@@ -56,6 +56,12 @@ func (h *Hosting) decideTransport(ctx context.Context, u *work.Unit, name, opera
 	return r.ID, r.Version, true, nil
 }
 
+// The two refusals of a batch of acknowledged refs, before anything is written.
+var (
+	errTransportRefName   = errors.New("git: an acknowledged ref name is outside the recording length bound")
+	errTransportObjectIDs = errors.New("git: an acknowledged ref update has invalid object ids")
+)
+
 const (
 	transportRefNameBytes = 1024 // the role's receive bound
 	transportRefPartBytes = 256
@@ -69,10 +75,10 @@ func (*Hosting) recordTransport(ctx context.Context, u *work.Unit, repository uu
 	names := make([]string, 0, len(updates))
 	for name, ids := range updates {
 		if len(name) == 0 || len(name) > transportRefNameBytes {
-			return errors.New("git: an acknowledged ref name is outside the recording length bound")
+			return errTransportRefName
 		}
 		if !validTransportObjectIDs(ids) {
-			return errors.New("git: an acknowledged ref update has invalid object ids")
+			return errTransportObjectIDs
 		}
 		names = append(names, name)
 	}

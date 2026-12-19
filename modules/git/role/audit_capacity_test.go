@@ -31,6 +31,53 @@ func checkNoAudit(t *testing.T, s *Server) {
 	}
 }
 
+// auditModeNotifier is the notifier of one mode of the capacity test: it reports every notice and fails or panics as the mode says.
+func auditModeNotifier(mode string, called chan<- PushResult) Notifier {
+	return auditNotifier(func(_ context.Context, p PushResult) error {
+		called <- p
+		switch mode {
+		case "callback error":
+			return errors.New(mode)
+		case "callback panic":
+			panic(mode)
+		}
+		return nil
+	})
+}
+
+// auditModeRunner is Git's side of one mode: with the push past authorization and the final decision check, it occupies the last
+// generic callback slot until the push finishes, then reports an acknowledgment or a refusal.
+func auditModeRunner(h *harness, mode string) auditRunner {
+	return func(_ context.Context, p Process) error {
+		if !h.srv.callbacks.begin(h.srv.stopped, 1) {
+			return errors.New("could not fill generic callback capacity")
+		}
+		line := "ok refs/heads/main\n"
+		if mode == "refused" {
+			line = "ng refs/heads/main refused\n"
+		}
+		_, err := io.WriteString(p.Stdout, pkt("unpack ok\n")+pkt(line)+"0000")
+		return err
+	}
+}
+
+// checkAuditMode checks the notices a mode must have produced: none for a refusal or without a notifier, one acknowledged one
+// otherwise, and the failure of a failing callback in the log.
+func checkAuditMode(t *testing.T, mode string, called <-chan PushResult, logs string) {
+	t.Helper()
+	switch {
+	case mode == "refused" || mode == "no notifier":
+		if len(called) != 0 {
+			t.Fatal("unexpected callback")
+		}
+	case len(called) != 1 || (<-called).State != PushDone:
+		t.Fatal("missing, repeated or incorrect audit despite reservation")
+	}
+	if strings.HasPrefix(mode, "callback ") && !strings.Contains(logs, mode) {
+		t.Fatalf("missing callback failure in log: %s", logs)
+	}
+}
+
 func TestAuditAfterAdmissionDoesNotNeedGenericCallbackCapacity(t *testing.T) {
 	for _, mode := range []string{"ack", "refused", "no notifier", "callback error", "callback panic"} {
 		t.Run(mode, func(t *testing.T) {
@@ -39,84 +86,36 @@ func TestAuditAfterAdmissionDoesNotNeedGenericCallbackCapacity(t *testing.T) {
 			h := newHarness(t, func(c *Config) {
 				c.Limits.MaxConcurrent, c.Limits.MaxPending = 1, 1
 				c.Logger = slog.New(slog.NewTextHandler(&logs, nil))
-				c.Notifier = auditNotifier(func(_ context.Context, p PushResult) error {
-					called <- p
-					switch mode {
-					case "callback error":
-						return errors.New(mode)
-					case "callback panic":
-						panic(mode)
-					}
-					return nil
-				})
+				c.Notifier = auditModeNotifier(mode, called)
 				if mode == "no notifier" {
 					c.Notifier = nil
 				}
 			})
 			org, repo := newID(t), newID(t)
 			h.repository(org, repo, "main", policy{writers: people("alice")})
-			h.storage.git.runner = auditRunner(func(_ context.Context, p Process) error {
-				// The push is past authorization and the final decision check. Occupy the last generic slot until it finishes.
-				if !h.srv.callbacks.begin(h.srv.stopped, 1) {
-					return errors.New("could not fill generic callback capacity")
-				}
-				line := "ok refs/heads/main\n"
-				if mode == "refused" {
-					line = "ng refs/heads/main refused\n"
-				}
-				_, err := io.WriteString(p.Stdout, pkt("unpack ok\n")+pkt(line)+"0000")
-				return err
-			})
+			h.storage.git.runner = auditModeRunner(h, mode)
 			body := commandPacket(zeroID, strings.Repeat("a", 40), "refs/heads/main", "report-status") + "0000"
 			status, _, answer := h.raw(t, "POST", h.url(org, repo)+"/git-receive-pack", pushHeader("alice", nil), []byte(body))
 			if status != http.StatusOK || !strings.Contains(answer, "unpack ok") {
 				t.Fatalf("runner did not report: %d %q", status, answer)
 			}
 			h.srv.callbacks.done()
-			if mode == "refused" || mode == "no notifier" {
-				if len(called) != 0 {
-					t.Fatal("unexpected callback")
-				}
-			} else if len(called) != 1 || (<-called).State != PushDone {
-				t.Fatal("missing, repeated or incorrect audit despite reservation")
-			}
-			if strings.HasPrefix(mode, "callback ") && !strings.Contains(logs.String(), mode) {
-				t.Fatalf("missing callback failure in log: %s", logs.String())
-			}
+			checkAuditMode(t, mode, called, logs.String())
 			checkNoAudit(t, h.srv)
 		})
 	}
 }
 
-func TestOutstandingAuditRefusesHeldPushBeforeGitAndIsDrainedByWait(t *testing.T) {
-	life, stop := context.WithCancel(t.Context())
-	defer stop()
-	h := newHarness(t, func(c *Config) {
-		c.Context, c.Notifier = life, nil
-		c.Limits.MaxConcurrent = 1
-	})
-	j := heldTestJob(t, h)
-	h.runner.inner = auditRunner(func(context.Context, Process) error { return nil })
-	release := make(chan struct{})
-	defer close(release)
-	entered := make(chan struct{})
-	j.c.notify = auditNotifier(func(context.Context, PushResult) error {
-		close(entered)
-		<-release
-		return nil
-	})
-	// End this job's parent while the notice is outstanding, without changing the real timeout or stopping admission.
-	parent, endJob := context.WithCancelCause(t.Context())
-	defer endJob(nil)
-	ctx, cancelWait := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancelWait()
-	go h.srv.runJob(parent, j)
+// busyRefusal holds a push whose audit life ends while its notice is outstanding, and checks that a second push is refused before Git
+// with the protocol's own busy answer and leaves nothing staged. It returns the job, to be released by the caller.
+func busyRefusal(t *testing.T, h *harness, j *pushJob, entered <-chan struct{}, endAudit context.CancelFunc, ctx context.Context) {
+	t.Helper()
 	select {
 	case <-entered:
 	case <-ctx.Done():
 		t.Fatal("the notifier did not start")
 	}
-	endJob(context.DeadlineExceeded)
+	endAudit()
 	select {
 	case <-j.done:
 	case <-ctx.Done():
@@ -134,6 +133,32 @@ func TestOutstandingAuditRefusesHeldPushBeforeGitAndIsDrainedByWait(t *testing.T
 	if entries, err := os.ReadDir(filepath.Join(h.storage.root, ".staging")); err != nil || len(entries) != 0 {
 		t.Fatalf("busy refusal left staged files: %v (%v)", entries, err)
 	}
+}
+
+func TestOutstandingAuditRefusesHeldPushBeforeGitAndIsDrainedByWait(t *testing.T) {
+	life, stop := context.WithCancel(t.Context())
+	defer stop()
+	audit, endAudit := context.WithCancel(t.Context())
+	defer endAudit()
+	h := newHarness(t, func(c *Config) {
+		c.Context, c.AuditContext, c.Notifier = life, audit, nil
+		c.Limits.MaxConcurrent = 1
+	})
+	j := heldTestJob(t, h)
+	h.runner.inner = auditRunner(func(context.Context, Process) error { return nil })
+	release := make(chan struct{})
+	defer close(release)
+	entered := make(chan struct{})
+	j.c.notify = auditNotifier(func(context.Context, PushResult) error {
+		close(entered)
+		<-release
+		return nil
+	})
+	// End the audit life while the notice is outstanding, without changing the real timeout or stopping admission.
+	ctx, cancelWait := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancelWait()
+	go h.srv.runJob(t.Context(), j)
+	busyRefusal(t, h, j, entered, endAudit, ctx)
 	stop()
 	for _, w := range h.srv.workers {
 		if err := w.Wait(ctx); err != nil {

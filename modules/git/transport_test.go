@@ -4,25 +4,23 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 func TestRecordTransportPreservesRefBytesInLedgerOrder(t *testing.T) {
-	units, scope := newTransportLedger(t)
+	units, rec, scope := newTransportLedger(t)
 	repository := uuid.New()
 	const prefix = "refs/heads/"
 	// The emoji starts at byte 255, so the old split would cut it after its first byte.
@@ -37,7 +35,7 @@ func TestRecordTransportPreservesRefBytesInLedgerOrder(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got := transportLedgerEntries(t, scope)
+	got := transportLedgerEntries(rec)
 	want := []string{multibyte, longest, nonUTF8}
 	if len(got) != len(want) {
 		t.Fatalf("the ledger kept %d entries, want %d", len(got), len(want))
@@ -78,15 +76,14 @@ func checkTransportRefFacts(t *testing.T, row entry.Row, name string, ids [2]str
 }
 
 func TestRecordTransportRejectsInvalidBatchesBeforeWriting(t *testing.T) {
-	units, scope := newTransportLedger(t)
+	units, rec, scope := newTransportLedger(t)
 	repository := uuid.New()
-	const badName = "git: an acknowledged ref name is outside the recording length bound"
-	const badIDs = "git: an acknowledged ref update has invalid object ids"
+	badName, badIDs := errTransportRefName, errTransportObjectIDs
 	old, next := strings.Repeat("0", 40), strings.Repeat("a", 40)
 	cases := []struct {
 		label, name string
 		ids         [2]string
-		want        string
+		want        error
 	}{
 		{"empty name", "", [2]string{old, next}, badName},
 		{"long name", "refs/heads/" + strings.Repeat("x", 1014), [2]string{old, next}, badName},
@@ -101,8 +98,8 @@ func TestRecordTransportRejectsInvalidBatchesBeforeWriting(t *testing.T) {
 			updates := map[string][2]string{"refs/heads/a": {old, next}, tc.name: tc.ids}
 			if err := units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
 				err := h.recordTransport(ctx, u, repository, updates)
-				if err == nil || err.Error() != tc.want {
-					t.Errorf("recordTransport returned %v, want %q", err, tc.want)
+				if !errors.Is(err, tc.want) {
+					t.Errorf("recordTransport returned %v, want %v", err, tc.want)
 				}
 				// Commit deliberately so a rollback can't hide a write before validation.
 				return nil
@@ -111,36 +108,29 @@ func TestRecordTransportRejectsInvalidBatchesBeforeWriting(t *testing.T) {
 			}
 		})
 	}
-	if got := transportLedgerEntries(t, scope); len(got) != 0 {
+	if got := transportLedgerEntries(rec); len(got) != 0 {
 		t.Fatalf("invalid batches left %d entries", len(got))
 	}
 }
 
-func newTransportLedger(t *testing.T) (worktest.Units, tenancy.Scope) {
+func newTransportLedger(t *testing.T) (worktest.Units, *recordtest.MemoryRecorder, tenancy.Scope) {
 	t.Helper()
 	cell := wall.NewCell(t)
 	scope := wall.NewOrganization(t, cell, "ref-audit")
-	reg := entry.NewRegistry()
-	if err := reg.Declare(Name, Module{}.Manifest().Records...); err != nil {
+	rec := recordtest.Memory()
+	if err := rec.Registry().Declare(Name, Module{}.Manifest().Records...); err != nil {
 		t.Fatal(err)
 	}
-	rec, err := records.New(t.Context(), reg, wall.Housekeep(cell), entry.WithClock(clock.NewFake(time.Now())))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return worktest.Units{Module: Name, Recorder: rec, Checker: wall.Checker(t, cell)}, scope
+	return worktest.Units{Module: Name, Recorder: rec, Checker: wall.Checker(t, cell)}, rec, scope
 }
 
-func transportLedgerEntries(t *testing.T, scope tenancy.Scope) []entry.Row {
-	t.Helper()
-	from, until := records.SearchWindow(time.Now())
+// transportLedgerEntries are the push entries the committed units recorded, in the order they were recorded.
+func transportLedgerEntries(rec *recordtest.MemoryRecorder) []entry.Row {
 	var rows []entry.Row
-	if err := tenancy.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		rows, err = records.List(ctx, tx, scope, records.Query{Kind: KindPushRefUpdated, From: from, Until: until})
-		return err
-	}); err != nil {
-		t.Fatal(err)
+	for _, row := range rec.Entries() {
+		if row.Kind == KindPushRefUpdated {
+			rows = append(rows, row)
+		}
 	}
-	slices.Reverse(rows)
 	return rows
 }
