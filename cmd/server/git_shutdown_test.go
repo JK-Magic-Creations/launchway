@@ -418,3 +418,42 @@ func TestTheLongestAcknowledgedRefNameIsRecordedInTheRealLedger(t *testing.T) {
 		t.Errorf("the stored facts take %d bytes", len(rows[0].Facts))
 	}
 }
+
+// challengeFrom fetches through the Git listener as a proxy would, saying the protocol it was reached by, and returns the sign-in
+// challenge the answer carries.
+func challengeFrom(t *testing.T, address, proto string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/acme/open/info/refs?service=git-upload-pack", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Forwarded-Proto", proto)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, res.Header.Get("WWW-Authenticate")
+}
+
+// With the network of the ingress given to -trusted-proxies, a request it says came over HTTPS is asked for Basic credentials; with
+// no trusted proxy, the same header changes nothing and no credential is asked for in clear.
+func TestTheGitListenerAsksForBasicOnlyBehindATrustedProxy(t *testing.T) {
+	for name, flags := range map[string][]string{"trusted": {"-trusted-proxies", "127.0.0.0/8"}, "not trusted": nil} {
+		address := freeAddress(t)
+		w := newGitDoorWorld(t)
+		s := prepared(t, append([]string{"-git-listen", address, "-git-root", privateRoot(t), "-git-binary", w.binary}, flags...)...)
+		ctx, stop := context.WithCancel(t.Context())
+		r := launch(ctx, t, s, wiring{gitRunner: versionRunner{}, clock: gitDoorClock{}}, stop)
+		status, challenge := challengeFrom(t, address, "https")
+		if status != http.StatusUnauthorized || (challenge != "") != (flags != nil) {
+			t.Errorf("%s: answered %d with challenge %q", name, status, challenge)
+		}
+		r.stop()
+		if code := <-r.done; code != 0 {
+			t.Errorf("%s: the server stopped with %d", name, code)
+		}
+	}
+}
