@@ -53,7 +53,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, clk clock.Clo
 // usage writes the usage of the program, for a command it does not know or a use it does not take.
 func usage(w io.Writer) int {
 	return say(w, exitUsage, `usage:
-  station join --state-dir DIR --server URL --organization SLUG --join-code-file PATH|-
+  station join --state-dir DIR --server URL --organization SLUG --join-code-file PATH|- [--rejoin]
   station run --state-dir DIR [--max-items N] [--grace DURATION]
   station rotate-key --state-dir DIR
   station version

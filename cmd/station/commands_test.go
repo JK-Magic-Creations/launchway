@@ -117,16 +117,87 @@ func TestAJoinThatIsRefusedSavesNothing(t *testing.T) {
 	}
 }
 
-func TestAStationJoinsOnlyOnce(t *testing.T) {
-	server := serverAt(t, fakeServer{org: uuid.New(), station: uuid.New(), pool: uuid.New()})
+// TestJoinningAgainIsAnIdempotentSuccess: a Station that has joined this server and Organization does nothing and succeeds, without
+// reading the join code (the file is gone) or reaching the server (the address leads nowhere), and keeps its identity and key.
+func TestJoinningAgainIsAnIdempotentSuccess(t *testing.T) {
+	f := fakeServer{org: uuid.New(), station: uuid.New(), pool: uuid.New()}
+	server := serverAt(t, f)
 	dir := filepath.Join(t.TempDir(), "state")
 	code, _ := runWith(t, "join", "--state-dir", dir, "--server", server, "--organization", "acme", "--join-code-file", joinCodeFile(t))
 	if code != exitOK {
 		t.Fatalf("the first join: exit %d", code)
 	}
-	code, errs := runWith(t, "join", "--state-dir", dir, "--server", server, "--organization", "acme", "--join-code-file", joinCodeFile(t))
-	if code != exitFailed || !strings.Contains(errs, "already joined") {
+	d, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, firstKey, err := d.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(t.TempDir(), "no-such-code")
+	code, errs := runWith(t, "join", "--state-dir", dir, "--server", server, "--organization", "acme", "--join-code-file", gone)
+	if code != exitOK || !strings.Contains(errs, "already joined acme, in pool "+f.pool.String()) {
 		t.Fatalf("the second join: exit %d, %q", code, errs)
+	}
+	id, key, err := d.Load()
+	if err != nil || id.Station != f.station || !key.Equal(firstKey) {
+		t.Fatalf("the second join changed the identity or the key: %+v, %v", id, err)
+	}
+}
+
+// TestAStationThatJoinedAnotherOrganizationOrServerIsNotMoved: the same state directory, another Organization or another server, is a
+// failure that changes nothing.
+func TestAStationThatJoinedAnotherOrganizationOrServerIsNotMoved(t *testing.T) {
+	f := fakeServer{org: uuid.New(), station: uuid.New(), pool: uuid.New()}
+	server := serverAt(t, f)
+	dir := filepath.Join(t.TempDir(), "state")
+	if code, _ := runWith(t, "join", "--state-dir", dir, "--server", server, "--organization", "acme", "--join-code-file", joinCodeFile(t)); code != exitOK {
+		t.Fatalf("the first join: exit %d", code)
+	}
+	for name, args := range map[string][]string{
+		"another Organization": {"--server", server, "--organization", "globex"},
+		"another server":       {"--server", serverAt(t, f), "--organization", "acme"},
+	} {
+		code, errs := runWith(t, append([]string{"join", "--state-dir", dir, "--join-code-file", joinCodeFile(t)}, args...)...)
+		if code != exitFailed || !strings.Contains(errs, "already joined another") {
+			t.Errorf("%s: exit %d, %q", name, code, errs)
+		}
+	}
+	d, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, _, err := d.Load(); err != nil || id.Organization != "acme" || id.Server != server {
+		t.Fatalf("the identity changed: %+v, %v", id, err)
+	}
+}
+
+// TestRejoinMakesANewKeyAndTakesTheNewIdentity: --rejoin is the way back for a revoked Station: a new code, a new key, the new identity.
+func TestRejoinMakesANewKeyAndTakesTheNewIdentity(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	first := fakeServer{org: uuid.New(), station: uuid.New(), pool: uuid.New()}
+	server := serverAt(t, first)
+	if code, _ := runWith(t, "join", "--state-dir", dir, "--server", server, "--organization", "acme", "--join-code-file", joinCodeFile(t)); code != exitOK {
+		t.Fatalf("the first join: exit %d", code)
+	}
+	d, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, oldKey, err := d.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := fakeServer{org: first.org, station: uuid.New(), pool: first.pool}
+	other := serverAt(t, second)
+	code, errs := runWith(t, "join", "--rejoin", "--state-dir", dir, "--server", other, "--organization", "acme", "--join-code-file", joinCodeFile(t))
+	if code != exitOK || !strings.Contains(errs, "joined acme") {
+		t.Fatalf("the rejoin: exit %d, %q", code, errs)
+	}
+	id, key, err := d.Load()
+	if err != nil || id.Station != second.station || id.Server != other || key.Equal(oldKey) {
+		t.Fatalf("after the rejoin: %+v, same key %v, %v", id, key.Equal(oldKey), err)
 	}
 }
 
