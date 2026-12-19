@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 	"github.com/jk-magic-creations/launchway-kernel/station/state"
 )
 
@@ -231,12 +232,18 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	var c common
 	var maxItems int
 	var grace time.Duration
+	var storesFile, ceilingFile string
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	addCommon(fs, &c)
 	fs.IntVar(&maxItems, "max-items", 1, "how many items run at once, from 1 to 32")
 	fs.DurationVar(&grace, "grace", 30*time.Second, "how long running handlers may go on after the program is asked to stop")
+	fs.StringVar(&storesFile, "secret-stores", "", "a JSON file that names the stores this Station reads secrets from, readable only by its owner")
+	fs.StringVar(&ceilingFile, "ceiling", "", "a JSON file that limits which stores, keys and destinations this Station will ever read, whatever the server allows; needs --secret-stores")
 	if code := parse("run", fs, args, stderr); code != exitOK {
 		return code
+	}
+	if ceilingFile != "" && storesFile == "" {
+		return say(stderr, exitUsage, "station run: --ceiling needs --secret-stores\n")
 	}
 	if maxItems < 1 || maxItems > 32 {
 		return say(stderr, exitUsage, "station run: --max-items is from 1 to 32\n")
@@ -245,6 +252,10 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 		return code
 	}
 	log, err := c.logger(stderr)
+	if err != nil {
+		return failed(stderr, err)
+	}
+	layer, err := openSecrets(storesFile, ceilingFile, log)
 	if err != nil {
 		return failed(stderr, err)
 	}
@@ -265,7 +276,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 		return failed(stderr, err)
 	}
 	a, err := agent.New(agent.Config{
-		Server: cl, Client: cl, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
+		Server: cl, Client: cl, Secrets: layer, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
 	})
 	if err != nil {
 		return failed(stderr, err)
@@ -279,6 +290,28 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	}
 	log.Info("stopped")
 	return exitOK
+}
+
+// openSecrets reads the store file and the ceiling file once, at start, and makes the Station's store layer. Neither file is read
+// again: a change needs a restart. With no store file there is no layer. With a store file and no ceiling file the ceiling allows every
+// store, key and use the store file holds, and a credential still goes only where its own list allows. The log names how many stores
+// and rules were read, never a name of a key or a value.
+func openSecrets(storesFile, ceilingFile string, log *slog.Logger) (*secrets.Layer, error) {
+	if storesFile == "" {
+		return nil, nil
+	}
+	stores, err := secrets.LoadStores(storesFile)
+	if err != nil {
+		return nil, err
+	}
+	ceiling := secrets.AllowAll()
+	if ceilingFile != "" {
+		if ceiling, err = secrets.LoadCeiling(ceilingFile); err != nil {
+			return nil, err
+		}
+	}
+	log.Info("secret stores read", "stores", len(stores), "ceiling_file", ceilingFile != "")
+	return secrets.NewLayer(stores, ceiling), nil
 }
 
 // runUntilStopped runs the agent until a signal asks the program to stop, or until the agent ends by itself. A signal stops the agent

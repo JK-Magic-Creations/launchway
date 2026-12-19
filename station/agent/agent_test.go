@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
 // fakeServer answers the loop's calls. Each claim takes the next batch of the script; after the script it waits for the context to end.
@@ -520,6 +521,28 @@ func TestAHandlerThatEndedBeforeTheProgramStoppedIsFinishedWithItsResult(t *test
 				t.Fatalf("finished %v, want %v", srv.finishes[0], want)
 			}
 		})
+	}
+}
+
+func TestAHandlerIsGivenTheStationsStoreLayerAndNothingElseToReadSecretsWith(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+	layer := secrets.NewLayer(nil, secrets.AllowAll())
+	a := newAgent(t, srv, clk, Config{Secrets: layer})
+	got := make(chan *secrets.Layer, 1)
+	a.Register("test.step", handle(func(_ context.Context, w Work) (Result, error) {
+		got <- w.Secrets
+		return Result{Outcome: "succeeded", Code: "ok"}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	if w := <-got; w != layer {
+		t.Fatal("the handler is given the layer the Station was configured with")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 

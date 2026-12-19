@@ -701,3 +701,50 @@ func TestASubmoduleUnderThePrefixIsUnderTheHeadersKey(t *testing.T) {
 		t.Fatalf("a submodule under the key is accepted: %v", err)
 	}
 }
+
+// layerClient is a client over a layer the test made, for the tests of the Station's ceiling.
+func layerClient(t *testing.T, r Runner, layer *secrets.Layer) *Client {
+	t.Helper()
+	c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: testGit, Scratch: t.TempDir(), Secrets: layer, AllowLocal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// TestTheStationsCeilingNarrowsWhereAGitCredentialGoes: the credential's own list allows the whole host, the Station's ceiling only one
+// path under it. An address outside the ceiling is refused before the value is read and before any command, and the header for one
+// inside is keyed to the ceiling's prefix.
+func TestTheStationsCeilingNarrowsWhereAGitCredentialGoes(t *testing.T) {
+	ceiling, err := secrets.NewCeiling([]secrets.Rule{{Stores: []string{"inline"}, Keys: []string{"deploy"}, Uses: []secrets.Use{secrets.UseGit}, Hosts: []string{testHost + "/acme"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &countingStore{inner: inlineFor(map[string]string{"deploy": testSecret})}
+	run := func(path string) (*recorder, error) {
+		r := credentialRunner(t)
+		c := layerClient(t, r, secrets.NewLayer(map[string]secrets.Reader{"inline": store}, ceiling))
+		_, err := c.Clone(context.Background(), Source{URL: "https://" + testHost + path, Ref: "main", Auth: toTestHost("inline:deploy")}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+		return r, err
+	}
+	r, err := run("/other/x.git")
+	if !errors.Is(err, secrets.ErrNotAllowed) || store.reads != 0 || len(r.calls()) != 0 {
+		t.Fatalf("outside the ceiling: %v, reads %d, commands %d", err, store.reads, len(r.calls()))
+	}
+	r, err = run("/acme/x.git")
+	if err == nil || len(r.calls()) == 0 {
+		t.Fatalf("inside the ceiling the clone reaches git: %v", err)
+	}
+	if _, ok := configValue(r.calls()[0].Env, "http.https://"+testHost+"/acme/.extraHeader"); !ok {
+		t.Fatalf("the header is keyed to the ceiling's prefix: %v", r.calls()[0].Env)
+	}
+}
+
+func TestACredentialWithNoStoreLayerIsRefusedBeforeAnyCommand(t *testing.T) {
+	r := credentialRunner(t)
+	c := layerClient(t, r, nil)
+	_, err := c.Clone(context.Background(), Source{URL: "https://" + testHost + "/a.git", Ref: "main", Auth: toTestHost("inline:deploy")}, filepath.Join(t.TempDir(), "ws"), Checkout{})
+	if !errors.Is(err, ErrUnknownStore) || len(r.calls()) != 0 {
+		t.Fatalf("no layer, no credential: %v, commands %d", err, len(r.calls()))
+	}
+}

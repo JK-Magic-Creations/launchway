@@ -212,3 +212,31 @@ func TestTheStdinJoinCodeReachesTheServer(t *testing.T) {
 		t.Fatalf("join from standard input: exit %d, %q", code, errs.String())
 	}
 }
+
+func TestRunRefusesAStoreFileOthersCanWriteBeforeItReadsTheIdentity(t *testing.T) {
+	stores := filepath.Join(t.TempDir(), "stores.json")
+	writeWithMode(t, stores, `{"stores":[{"name":"inline","kind":"inline","values":{"deploy":"test-only-not-a-secret"}}]}`, 0o666)
+	code, errs := runWith(t, "run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--secret-stores", stores)
+	if code != exitFailed || strings.Contains(errs, "not joined") || strings.Contains(errs, "test-only-not-a-secret") {
+		t.Fatalf("a writable store file stops the start, and its content is not shown: exit %d, %q", code, errs)
+	}
+}
+
+func TestRunReadsAPrivateStoreFileAndCeilingThenNeedsTheIdentity(t *testing.T) {
+	dir := t.TempDir()
+	stores, ceiling := filepath.Join(dir, "stores.json"), filepath.Join(dir, "ceiling.json")
+	writeWithMode(t, stores, `{"stores":[{"name":"inline","kind":"inline","values":{"deploy":"test-only-not-a-secret"}}]}`, 0o600)
+	writeWithMode(t, ceiling, `{"rules":[{"stores":["inline"],"keys":["*"],"uses":["env"]}]}`, 0o600)
+	code, errs := runWith(t, "run", "--state-dir", filepath.Join(dir, "state"), "--secret-stores", stores, "--ceiling", ceiling)
+	if code != exitFailed || !strings.Contains(errs, "not joined") {
+		t.Fatalf("both files are accepted and the run goes on to the identity: exit %d, %q", code, errs)
+	}
+}
+
+func TestACeilingNeedsAStoreFile(t *testing.T) {
+	ceiling := filepath.Join(t.TempDir(), "ceiling.json")
+	writeWithMode(t, ceiling, `{"rules":[]}`, 0o600)
+	if code, errs := runWith(t, "run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--ceiling", ceiling); code != exitUsage {
+		t.Fatalf("a ceiling alone is a usage error: exit %d, %q", code, errs)
+	}
+}

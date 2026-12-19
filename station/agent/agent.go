@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
 // Work is an item a handler runs: what it is for, the fence every write names, and the client to make the Station's other calls
@@ -30,6 +31,9 @@ type Work struct {
 	Attempt       int
 	LeaseExpires  time.Time
 	Client        *client.Client
+	// Secrets is the Station's one store layer, the only way a handler reads a secret; nil when the Station was started with no
+	// store file.
+	Secrets *secrets.Layer
 }
 
 // Result is how a handler ended. Outcome is "succeeded" or "failed" and Code a result code of the work. Reported is true when the
@@ -66,7 +70,9 @@ type Config struct {
 	Server Server
 	// Client is handed to each handler in its Work; nil for a loop that does not need one.
 	Client *client.Client
-	Clock  clock.Clock
+	// Secrets is handed to each handler in its Work; nil when the Station has no store file.
+	Secrets *secrets.Layer
+	Clock   clock.Clock
 	// Slots is how many items run at once, and the most a claim takes.
 	Slots int
 	// Grace is how long running handlers may go on after the Station is asked to stop.
@@ -401,7 +407,7 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 			}
 		})
 	})
-	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client}
+	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets}
 	// The handler delivers its result over fin, which it closes when it ends, so the result is never read from memory the handler may
 	// still be writing.
 	fin := make(chan handled, 1)
