@@ -34,6 +34,8 @@ const (
 	KindFlightPlanned entry.Kind = "pipelines.flight_planned"
 	// KindFlightFinished is the entry of a Flight that ended.
 	KindFlightFinished entry.Kind = "pipelines.flight_finished"
+	// KindStepFinished is the entry of a step attempt that ended: by a Station's report, or because its condition could not be decided.
+	KindStepFinished entry.Kind = "pipelines.step_finished"
 	// KindStepLost is the entry of a step attempt the queue lost: no Station finished it within its attempts.
 	KindStepLost entry.Kind = "pipelines.step_lost"
 	// JobPlanLost and JobStepLost are the jobs the queue's loss of an item of each kind is handed to (the kinds' OnLost).
@@ -133,6 +135,27 @@ func (r PlanResult) check() error {
 	return nil
 }
 
+// fullCommit is a ref that names a commit by its full id, the one form of ref the server can tell from the others.
+func fullCommit(ref string) bool { return commitPattern.MatchString(ref) }
+
+// checkAgainst holds a read definition to the ref the Flight was asked to run at. A ref that is a full commit id is the commit, and is
+// reported as one; any other ref is a branch or a tag (the server cannot tell which: only the Station resolves it), never a commit.
+func (r PlanResult) checkAgainst(ref string) error {
+	if r.Outcome != stations.OutcomeSucceeded {
+		return nil
+	}
+	if fullCommit(ref) {
+		if r.Commit != ref || r.RefKind != RefCommit {
+			return refuse(ErrInvalid, "the Flight runs at a full commit id: the report names that commit and the kind commit")
+		}
+		return nil
+	}
+	if r.RefKind == RefCommit {
+		return refuse(ErrInvalid, "the ref of the Flight is a branch or a tag, which the report cannot call a commit")
+	}
+	return nil
+}
+
 // HeldPlan is a Station's read of a plan item it holds under the fence: where the definition of the Flight is read from. It is a write
 // of the unit (the Station is held by a share lock), changes nothing the ledger keeps, and gives the credential as a reference.
 func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) (PlanWork, error) {
@@ -196,6 +219,12 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	if fl.Status != string(flight.Queued) {
 		return false, nil
+	}
+	if fl.DefinitionID != nil {
+		return false, ErrNotHeld // planned already, by another item: a second result is a conflict, not a second set of steps
+	}
+	if err = in.checkAgainst(fl.Ref); err != nil {
+		return false, err
 	}
 	if in.Outcome == stations.OutcomeFailed {
 		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{unreadable(in.Code)}, "", "")

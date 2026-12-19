@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/expression"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -93,46 +94,51 @@ func (f *Flights) advanceFlight(ctx context.Context, u *work.Unit, fl pipelinesd
 }
 
 // advance decides every pending step of a Flight, again and again until none changes (a skipped step may settle the ones that need it),
-// then ends the Flight if every step has ended. The Flight's row is locked by the caller.
+// then ends the Flight if every step has ended. The attempts are read once and the passes run over them in memory, so the cost is the
+// steps' own writes. A Flight that has ended is left alone. The Flight's row is locked by the caller.
 func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pool *uuid.UUID, def *definition.Definition) error {
+	if flight.Status(fl.Status).Final() {
+		return nil
+	}
 	byName := make(map[string]definition.Step, len(def.Steps))
 	for _, s := range def.Steps {
 		byName[s.Name] = s
 	}
 	facts := flightFacts(fl.Ref, deref(fl.RefKind), deref(fl.Revision))
-	db := pipelinesdb.New(u.Tx())
-	for range len(byName) + 1 { // each pass settles at least one more step, or it is the last
-		rows, err := db.LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
-		if err != nil {
-			return err
-		}
-		status := make(map[string]flight.StepStatus, len(rows))
-		for _, r := range rows {
-			status[r.Step] = flight.StepStatus(r.Status)
-		}
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	if err != nil {
+		return err
+	}
+	status := make(map[string]flight.StepStatus, len(rows))
+	for _, r := range rows {
+		status[r.Step] = flight.StepStatus(r.Status)
+	}
+	for range len(rows) + 1 { // each pass settles at least one more step, or it is the last
 		changed := false
 		for _, r := range rows {
-			if flight.StepStatus(r.Status) != flight.StepPending {
+			if status[r.Step] != flight.StepPending {
 				continue
 			}
-			did, err := f.decide(ctx, u, r, byName[r.Step], status, facts, pool)
+			to, err := f.decide(ctx, u, fl, r, byName[r.Step], status, facts, pool)
 			if err != nil {
 				return err
 			}
-			changed = changed || did
+			if to != "" {
+				status[r.Step], changed = to, true
+			}
 		}
 		if !changed {
-			return finishWhenDone(ctx, u, fl, rows, status)
+			break
 		}
 	}
-	return nil
+	return finishWhenDone(ctx, u, fl, rows, status)
 }
 
-// decide settles one pending step if its needs and its condition allow, and says whether it changed.
-func (f *Flights) decide(ctx context.Context, u *work.Unit, r pipelinesdb.PipelinesStepAttempt, step definition.Step, status map[string]flight.StepStatus, facts map[string]string, pool *uuid.UUID) (bool, error) {
+// decide settles one pending step if its needs and its condition allow, and says the status it moved to ("" when it did not move).
+func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, step definition.Step, status map[string]flight.StepStatus, facts map[string]string, pool *uuid.UUID) (flight.StepStatus, error) {
 	var needs []string
 	if err := json.Unmarshal(r.Needs, &needs); err != nil {
-		return false, fmt.Errorf("the needs of a step attempt: %w", err)
+		return "", fmt.Errorf("the needs of a step attempt: %w", err)
 	}
 	ns := make([]flight.StepStatus, len(needs))
 	for i, n := range needs {
@@ -141,28 +147,32 @@ func (f *Flights) decide(ctx context.Context, u *work.Unit, r pipelinesdb.Pipeli
 	db := pipelinesdb.New(u.Tx())
 	switch flight.GateOf(ns) {
 	case flight.GateWait:
-		return false, nil
+		return "", nil
 	case flight.GateBlocked:
-		return true, skip(ctx, db, u, r, skipUpstream)
+		return flight.StepSkipped, skip(ctx, db, u, r, skipUpstream)
 	}
 	ok, err := holds(ctx, step, facts)
 	switch {
 	case err != nil:
 		cause := CauseConditionError
-		_, ferr := db.FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: r.ID, Cause: &cause})
-		return true, ferr
+		if _, err = db.FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: r.ID, Cause: &cause}); err != nil {
+			return "", err
+		}
+		return flight.StepFailed, u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(fl.ID), Facts: map[string]any{
+			"flight": fl.ID, "step": r.Step, "attempt": int64(r.Attempt), "status": string(flight.StepFailed), "cause": cause, "image_digest": "",
+		}})
 	case !ok:
-		return true, skip(ctx, db, u, r, skipCondition)
+		return flight.StepSkipped, skip(ctx, db, u, r, skipCondition)
 	}
 	if pool == nil || f.units == nil {
-		return false, ErrNoPool
+		return "", ErrNoPool
 	}
 	item, err := f.units.EnqueueIn(ctx, u, stations.Item{Pool: *pool, Kind: KindStepItem, Subject: r.ID, MaxAttempts: stepItemAttempts})
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	_, err = db.QueueStepAttempt(ctx, pipelinesdb.QueueStepAttemptParams{OrgID: u.Organization(), ID: r.ID, ItemID: &item})
-	return true, err
+	return flight.StepQueued, err
 }
 
 func skip(ctx context.Context, db *pipelinesdb.Queries, u *work.Unit, r pipelinesdb.PipelinesStepAttempt, kind string) error {

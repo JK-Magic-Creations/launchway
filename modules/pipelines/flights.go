@@ -153,6 +153,13 @@ func flightKinds() []entry.Spec {
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "status", Type: entry.FieldString, Max: 16}, {Name: "cause", Type: entry.FieldString, Max: 64},
 		},
 	}, {
+		Kind: KindStepFinished, Explain: "A step attempt ended: its status, the cause when it failed, its exit code and the digest of the image it ran in.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},
+			{Name: "status", Type: entry.FieldString, Max: 16}, {Name: "cause", Type: entry.FieldString, Max: 64}, {Name: "exit_code", Type: entry.FieldInt},
+			{Name: "image_digest", Type: entry.FieldString, Max: 80},
+		},
+	}, {
 		Kind: KindStepLost, Explain: "A step attempt was failed as lost: no Station finished it within its attempts.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt}, {Name: "fence", Type: entry.FieldInt},

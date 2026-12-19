@@ -2,7 +2,9 @@ package pipelines_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -10,9 +12,12 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
 const (
@@ -392,4 +397,165 @@ func TestAStepItemIsNotFinishedThroughThePlanRoute(t *testing.T) {
 		t.Errorf("a step item read as plan work: %v", err)
 	}
 	_ = f
+}
+
+// stationCtx is the world's Station as the identity part knows it.
+func (w *flightWorld) stationCtx(t *testing.T) context.Context {
+	t.Helper()
+	return actortest.Station(t.Context(), w.station.ID, w.station.TokenRef, uuid.New())
+}
+
+// A definition is held to the ref the Flight was asked for: a Flight at a full commit id is read at that commit and says commit; any
+// other ref is never reported as a commit.
+func TestAReportedCommitAndKindMustMatchTheRef(t *testing.T) {
+	w := newFlightWorld(t)
+	w.pipeline(t, w.a, "payments")
+	pinned := w.mustStart(t, w.a, "payments", testCommit)
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.pipeline(t, w.a, "other")
+	w.mustStart(t, w.a, "other", "")
+	item2, fence2 := w.fix.ClaimQueued(t, w.station)
+	other := readResult(fence, threeSteps)
+	other.Commit, other.RefKind = strings.Repeat("ab", 20), pipelines.RefCommit
+	if _, err := w.report(t, item, other); !errors.Is(err, pipelines.ErrInvalid) {
+		t.Errorf("another commit than the one asked for: %v", err)
+	}
+	if _, err := w.report(t, item, readResult(fence, threeSteps)); !errors.Is(err, pipelines.ErrInvalid) {
+		t.Errorf("a commit ref reported as a branch: %v", err)
+	}
+	right := readResult(fence, threeSteps)
+	right.RefKind = pipelines.RefCommit
+	if _, err := w.report(t, item, right); err != nil {
+		t.Fatalf("the commit that was asked for: %v", err)
+	}
+	if got := w.flightOf(t, pinned.ID); got.Commit != testCommit || got.RefKind != pipelines.RefCommit {
+		t.Errorf("the Flight: %+v", got)
+	}
+	as := readResult(fence2, threeSteps)
+	as.RefKind = pipelines.RefCommit
+	if _, err := w.report(t, item2, as); !errors.Is(err, pipelines.ErrInvalid) {
+		t.Errorf("a branch reported as a commit: %v", err)
+	}
+}
+
+// A second plan item for a Flight that was planned already is a conflict, and makes no second set of steps.
+func TestASecondPlanResultForAPlannedFlightIsAConflict(t *testing.T) {
+	w := newFlightWorld(t)
+	w.pipeline(t, w.a, "payments")
+	f := w.mustStart(t, w.a, "payments", "")
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.fix.Units().EnqueueIn(ctx, u, stations.Item{Pool: w.pool, Kind: pipelines.KindPlanItem, Subject: f.ID})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	first, fence1 := w.fix.ClaimQueued(t, w.station)
+	second, fence2 := w.fix.ClaimQueued(t, w.station)
+	if _, err := w.report(t, first, readResult(fence1, threeSteps)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.report(t, second, readResult(fence2, threeSteps)); !errors.Is(err, pipelines.ErrNotHeld) {
+		t.Errorf("the second result: %v", err)
+	}
+	if len(w.stepsOf(t, f.ID)) != 3 || len(w.entriesOf(pipelines.KindFlightPlanned)) != 1 {
+		t.Error("the second result made steps")
+	}
+}
+
+// A report after the item was canceled or lost is refused by the queue, and a Station that is not the holder, or of another
+// Organization, is refused as for an item that is not there.
+func TestAPlanReportFromTheWrongPlaceIsRefused(t *testing.T) {
+	w := newFlightWorld(t)
+	f, item, fence := w.planned(t, "payments")
+	stranger := actortest.Station(t.Context(), uuid.New(), uuid.NewString(), uuid.New())
+	if err := w.units.Do(stranger, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.flights.FinishPlan(ctx, u, item, readResult(fence, threeSteps))
+		return err
+	}); err == nil {
+		t.Error("a Station that does not hold the item finished it")
+	}
+	if err := w.units.Do(w.stationCtx(t), w.b, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.flights.FinishPlan(ctx, u, item, readResult(fence, threeSteps))
+		return err
+	}); !errors.Is(err, stations.ErrNotFound) && !errors.Is(err, stations.ErrFence) {
+		t.Errorf("another Organization: %v", err)
+	}
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.fix.Units().CancelIn(ctx, u, item)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.report(t, item, readResult(fence, threeSteps)); !errors.Is(err, stations.ErrFence) && !errors.Is(err, stations.ErrConflict) {
+		t.Errorf("a report after the item was canceled: %v", err)
+	}
+	if got := w.flightOf(t, f.ID); got.WaitReason != flight.WaitDefinitionPending || got.DefinitionID != uuid.Nil {
+		t.Errorf("the Flight changed: %+v", got)
+	}
+}
+
+// The same text read in two Organizations is two rows, one for each: a definition is never shared across the wall.
+func TestTheSameTextInTwoOrganizationsMakesTwoDefinitions(t *testing.T) {
+	w := newFlightWorld(t)
+	sum := sha256.Sum256([]byte(threeSteps))
+	ids := map[uuid.UUID]bool{}
+	for _, scope := range []tenancy.Scope{w.a, w.b} {
+		if err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) error {
+			id, err := pipelinesdb.New(u.Tx()).KeepDefinition(ctx, pipelinesdb.KeepDefinitionParams{OrgID: u.Organization(), ID: uuid.New(), Sha256: sum[:], Body: []byte("{}"), SchemaVersion: 1})
+			ids[id] = true
+			if err != nil {
+				return err
+			}
+			return u.Record(ctx, entry.Entry{Kind: pipelines.KindFlightStarted, Target: entry.Ref{Kind: pipelines.TargetFlight, ID: uuid.New()},
+				Facts: map[string]any{"flight": uuid.New(), "pipeline": uuid.New(), "number": int64(1), "ref": "main"}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(ids) != 2 {
+		t.Errorf("%d definitions for two Organizations", len(ids))
+	}
+}
+
+// A chain of steps written against the order the module reads them in is settled in one advance: every step after a skipped root is
+// skipped, and the Flight ends, in the unit of the report.
+func TestALongChainOfSkippedStepsIsSettledInOneAdvance(t *testing.T) {
+	w := newFlightWorld(t)
+	f, item, fence := w.planned(t, "payments")
+	var b strings.Builder
+	b.WriteString("defaults: {image: 'registry.example/tool:1'}\nsteps:\n  s99: {run: make, when: {if: \"flight.branch == 'release'\"}}\n")
+	for i := 98; i >= 0; i-- {
+		fmt.Fprintf(&b, "  s%02d: {run: make, needs: s%02d}\n", i, i+1)
+	}
+	if _, err := w.report(t, item, readResult(fence, b.String())); err != nil {
+		t.Fatal(err)
+	}
+	steps := w.stepsOf(t, f.ID)
+	if len(steps) != 100 || steps["s00"].SkipKind != "upstream" || steps["s99"].SkipKind != "condition" {
+		t.Fatalf("%d steps, s00 %+v", len(steps), steps["s00"])
+	}
+	if got := w.flightOf(t, f.ID); got.Status != flight.Succeeded {
+		t.Errorf("the Flight: %+v", got)
+	}
+}
+
+// A condition that cannot be decided fails its step with the cause condition_error, records the end of the attempt, skips what needs
+// it, and ends the Flight failed.
+func TestAConditionThatCannotBeDecidedFailsTheStepAndIsRecorded(t *testing.T) {
+	w := newFlightWorld(t)
+	f, item, fence := w.planned(t, "payments")
+	src := "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  a: {run: make, when: {if: \"int(flight.ref) > 0\"}}\n  b: {run: make, needs: a}\n"
+	if _, err := w.report(t, item, readResult(fence, src)); err != nil {
+		t.Fatal(err)
+	}
+	steps := w.stepsOf(t, f.ID)
+	if steps["a"].Status != flight.StepFailed || steps["a"].Cause != pipelines.CauseConditionError || steps["b"].SkipKind != "upstream" {
+		t.Fatalf("the steps: %+v", steps)
+	}
+	if got := w.entriesOf(pipelines.KindStepFinished); len(got) != 1 || !strings.Contains(string(got[0].Facts), "condition_error") {
+		t.Errorf("the entries of the end of a step: %+v", got)
+	}
+	if got := w.flightOf(t, f.ID); got.Status != flight.Failed {
+		t.Errorf("the Flight: %+v", got)
+	}
 }
