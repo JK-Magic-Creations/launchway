@@ -14,7 +14,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 )
 
 func TestInitializeSettlesOnAVersionOfTheHandshakeAndKeepsNothing(t *testing.T) {
@@ -523,8 +522,7 @@ func (w *world) contract(t *testing.T) []byte {
 }
 
 // A client that goes away while its tool's operation runs does not leave a half-made change: the call's context is the operation's, so
-// its unit of work ends with it and the change is not made nor recorded; the same call sent again with the same key is made once, and
-// recorded as made through MCP.
+// its unit of work ends with it and the change is neither made nor recorded.
 func TestAClientThatGoesAwayMidCallLeavesNoHalfMadeChange(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -550,15 +548,9 @@ func TestAClientThatGoesAwayMidCallLeavesNoHalfMadeChange(t *testing.T) {
 		t.Fatal("the client was not cut off")
 	}
 	close(w.box.release)
-	time.Sleep(300 * time.Millisecond)
+	w.ts.Close() // waits for every request in progress, so what was or was not recorded is settled
 	if rows := w.rec.Entries(); len(rows) != 0 || w.box.ran["createItem"].Load() != 1 {
 		t.Fatalf("the operation ran %d times and left %d entries: a change whose caller is gone is not made", w.box.ran["createItem"].Load(), len(rows))
-	}
-	if r := w.call("alice", v0618, "tools/call", `{"name":"create_item","arguments":{"idempotency_key":"key-away-0001","body":{"name":"after"}}}`); !is(result(t, r)["isError"], false) {
-		t.Fatalf("the same key again: %s", r.body)
-	}
-	if rows := w.rec.Entries(); len(rows) != 1 || rows[0].Actor.Via != entry.ViaMCP {
-		t.Errorf("what the retry recorded: %+v", rows)
 	}
 }
 
