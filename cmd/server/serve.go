@@ -50,7 +50,7 @@ const (
 	shutdownGrace = 20 * time.Second
 	// jobsGrace is how long the running jobs then have to finish before they are cancelled and their leases handed back. The two,
 	// and the closing of the pools, fit, with the rest of the stop (stopBudget), in the time an orchestrator gives a stopping process
-	// (75 seconds in deploy/kubernetes, the wait before the signal included).
+	// (75 seconds in deploy/chart, the wait before the signal included).
 	jobsGrace = 25 * time.Second
 	// auditGrace is the window the Git transport's audit has to finish its writes once the grace for requests and pushes in flight is
 	// over: a record of a push Git acknowledged is not cut off at that instant. It is no longer than the role's own bound on one
@@ -61,7 +61,7 @@ const (
 	// readyCacheFor is how long the server keeps an answer of its readiness check (api.Config.ReadyCacheFor).
 	readyCacheFor = 2 * time.Second
 	// drainDefault is how long the server keeps serving, not ready, after it is told to stop (-drain): longer than the readiness
-	// probe of deploy/kubernetes takes to see it (its period times its failure threshold) plus the time an answer is kept, so the
+	// probe of deploy/chart takes to see it (its period times its failure threshold) plus the time an answer is kept, so the
 	// load balancer has stopped sending it requests before it closes its listener.
 	drainDefault = 10 * time.Second
 	// handBackGrace is the job queue's own bound on what its stop does after the jobs' grace (operate.Running.Stop).
@@ -868,7 +868,7 @@ func checkHorizon(ctx context.Context, log *slog.Logger, rec *records.Recorder) 
 	}
 }
 
-// stopBudget is the longest the stop takes, every step at its bound; the pod's grace in deploy/kubernetes covers it.
+// stopBudget is the longest the stop takes, every step at its bound; the pod's grace in deploy/chart covers it.
 func stopBudget() time.Duration {
 	return drainDefault + shutdownGrace + auditGrace + jobsGrace + handBackGrace + identityGrace
 }
