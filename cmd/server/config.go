@@ -33,6 +33,8 @@ type moreArgs struct {
 	store               storeArgs
 	// check validates the configuration and every connection, reports, and exits without listening.
 	check bool
+	// roleEntries is -role-entries-enabled: every instance reads the entries made in a role server replica's name.
+	roleEntries bool
 	// probeListen is the address of the probe port (probe.go), for the installation's monitoring only; empty is none.
 	probeListen string
 	// drain is how long the server keeps serving, not ready, after it is told to stop.
@@ -89,6 +91,7 @@ func (m *moreArgs) register(fs *flag.FlagSet) {
 	fs.BoolVar(&m.check, "check", false, "check the configuration and every connection, report, and exit without serving")
 	fs.DurationVar(&m.drain, "drain", drainDefault, "how long the server keeps serving, saying it is not ready, after it is told to stop")
 	fs.StringVar(&m.probeListen, "probe-listen", "", "the address of the probe port, which tells the installation's monitoring each check, the schema and the ledger's months; never expose it")
+	fs.BoolVar(&m.roleEntries, "role-entries-enabled", false, "set once every instance of the installation runs a build that reads the entries a role server's replica makes; until then a replica cannot rotate its key and nothing is recorded in its name")
 	fs.Var(&m.settings, "setting", "the cell's value of a setting of a module, module.name=value; once for each setting (a change takes a restart)")
 	fs.StringVar(&m.store.dir, "blob-dir", "", "a directory that is the blob store (a volume of its own)")
 	fs.StringVar(&m.store.region, "blob-region", "", "the region the blob store is in, for placement policies")

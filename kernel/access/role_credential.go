@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,7 +192,7 @@ func (s *Service) noteOldKeyUse(ctx context.Context, row roledb.GetRoleCallerRow
 		owner = *row.OwnerOrgID
 	}
 	version := row.PreviousKeyVersion
-	if row.PreviousKeyUsedAt == nil {
+	if row.PreviousKeyUsedAt == nil && s.roleEntries {
 		ctx2 := roleActorContext(ctx, row.ID, roleKeyRef(row.ID, version))
 		err := s.inRole(ctx2, owner, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
 			n, err := roledb.New(rt.tx).MarkRolePreviousKeyUsed(ctx, roledb.MarkRolePreviousKeyUsedParams{ID: row.ID, PreviousKeyVersion: version, Now: now})
@@ -285,19 +284,22 @@ const (
 	standingSelf
 )
 
-// roleLimited is the one list of the operations a replica that is limited may call, by operation id. An operation that is not in it
-// needs a replica of full standing, so a route added for replicas is out of reach of a pending or an expired one until it is named
-// here. A test holds the list to what the contract says (x-launchway-role-standing).
-var roleLimited = map[string]roleStanding{"getRoleSelf": standingSelf, "rotateRoleKey": standingRotate}
+// roleLimited is the one list of the operations a replica that is limited may call, by operation id, and how far. An operation that is
+// not in it needs a replica of full standing, so a route added for replicas is out of reach of a pending or an expired one until it is
+// named here. A test holds the list to what the contract says (x-launchway-role-standing).
+func roleLimited(operation string) roleStanding {
+	switch operation {
+	case "getRoleSelf":
+		return standingSelf
+	case "rotateRoleKey":
+		return standingRotate
+	}
+	return standingFull
+}
 
 // RoleLimitedOperations lists the operations a replica of limited standing may call, sorted.
 func RoleLimitedOperations() []string {
-	out := make([]string, 0, len(roleLimited))
-	for id := range roleLimited {
-		out = append(out, id)
-	}
-	sort.Strings(out)
-	return out
+	return []string{"getRoleSelf", "rotateRoleKey"}
 }
 
 // roleKindOf reads the kind a permission of replicas is for: "" for PermissionRoleReplica, which any replica holds, else the kind
@@ -340,7 +342,7 @@ func (s *Service) authorizeRole(ctx context.Context, p api.Principal, req api.Au
 	if !found || roleKeyRef(row.ID, row.KeyVersion) != p.TokenRef || (kind != "" && row.Role != kind) {
 		return true, api.ErrDenied
 	}
-	if !standingOf(row, roleLimited[req.OperationID], s.clock.Now()) {
+	if !standingOf(row, roleLimited(req.OperationID), s.clock.Now()) {
 		return true, api.ErrDenied
 	}
 	return true, nil
@@ -408,6 +410,9 @@ func (s *Service) SelfRole(ctx context.Context, p api.Principal) (RoleSelf, erro
 // version grows and the key's life starts again: assertions signed under the old key are refused from the commit on, and the first
 // use of it is recorded. Only an active replica rotates, within the grace after its key ended; a pending one waits to be confirmed.
 func (s *Service) RotateRoleKey(ctx context.Context, p api.Principal, assertion, proof string) (int32, error) {
+	if !s.roleEntries {
+		return 0, ErrRoleEntriesOff
+	}
 	c, server, replica, err := stationkey.Peek(assertion)
 	if err != nil || replica != p.ID || c.NewKey == "" || roleKeyRef(replica, c.KeyVersion) != p.TokenRef {
 		return 0, errRefused

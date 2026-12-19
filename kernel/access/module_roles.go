@@ -139,6 +139,8 @@ func roleAnswer(err error) error {
 		return api.NewError("already_exists", "A server of that role and name exists.")
 	case errors.Is(err, ErrRoleRequest), errors.Is(err, ErrRoleLimit), errors.Is(err, ErrRoleFingerprint):
 		return roleUnprocessable(err)
+	case errors.Is(err, ErrRoleEntriesOff):
+		return api.NewError("conflict", "The installation is not recording a replica's own acts yet. Rotate the key after the rollout is complete.")
 	case errors.Is(err, ErrRoleState):
 		return api.NewError("conflict", "The server or replica is not in a state that allows this.")
 	case errors.Is(err, ErrRoleActor):

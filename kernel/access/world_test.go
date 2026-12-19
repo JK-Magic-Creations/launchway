@@ -183,7 +183,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		w.t.Fatal(err)
 	}
 	svc, err := access.New(access.Config{
-		Queue: queue, Waiters: waiters,
+		Queue: queue, Waiters: waiters, RoleEntries: true,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
 		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.cell.GetByID, Permissions: permissions(w.t),
 	})

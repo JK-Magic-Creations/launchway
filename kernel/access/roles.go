@@ -120,6 +120,9 @@ var (
 	ErrRoleLimit = errors.New("access: the role server holds as many records as it may")
 	// ErrRoleState: the move is not one the state table allows.
 	ErrRoleState = errors.New("access: the role server or replica is not in a state that allows this")
+	// ErrRoleEntriesOff: the installation has not been told that every instance reads an entry made in a replica's name, so a
+	// replica's own acts, which are recorded so, wait.
+	ErrRoleEntriesOff = errors.New("access: the installation does not record a replica's own acts yet")
 	// ErrRoleActor: the caller is not of a kind that may do this.
 	// ErrRoleFingerprint: the fingerprint given for a confirmation is not the one of the replica's key.
 	ErrRoleFingerprint = errors.New("access: the fingerprint is not the one of the replica's key")

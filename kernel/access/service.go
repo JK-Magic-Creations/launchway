@@ -110,8 +110,12 @@ type Config struct {
 	// them work on it. Waiters, when set, is where a claim that finds nothing waits (stations.Waiters); without it a claim does not
 	// wait.
 	Stations StationLimits
-	Queue    *stations.Queue
-	Waiters  *stations.Waiters
+	// RoleEntries says that every instance of the installation is on a build that reads an entry whose actor is a replica of a role
+	// server (the trail answers an older build with an error for it). Until it is set a replica's rotation is refused and nothing is
+	// recorded in a replica's name. The flag goes away when the installation records the build of each live instance.
+	RoleEntries bool
+	Queue       *stations.Queue
+	Waiters     *stations.Waiters
 	// Jobs, when set, starts the Organization's schedule of the sweep of the claims a server remembers (SweepKind) when its first
 	// Station joins: the job queue implements it (jobs.Queue). Without it the claims of a Station are removed by its next claim only.
 	Jobs SweepSubscriber
@@ -171,6 +175,8 @@ type Service struct {
 	// stationLimits are the settings of the Stations, joinTries slows the joins of Stations address by address, replays remembers
 	// the ids of the Stations' assertions this server accepted, and queue is the queue of station items.
 	stationLimits StationLimits
+	// roleEntries is Config.RoleEntries.
+	roleEntries   bool
 	joinTries     *addressTries
 	roleJoinTries *addressTries
 	replays       *replays
@@ -238,6 +244,7 @@ func New(cfg Config) (*Service, error) {
 		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	s.stationLimits = cfg.Stations.withDefaults()
+	s.roleEntries = cfg.RoleEntries
 	s.joinTries, s.roleJoinTries, s.queue, s.waiters = newAddressTries(), newAddressTries(), cfg.Queue, cfg.Waiters
 	s.replays, s.roleReplays = newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare), newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare)
 	s.jobs = cfg.Jobs

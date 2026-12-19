@@ -133,12 +133,19 @@ func startStations(t *testing.T, n int) (*stationWorld, []*running) {
 // startStationsEvery is startStations with the period of the queue's two jobs given (zero is the default).
 func startStationsEvery(t *testing.T, n int, itemsEvery time.Duration) (*stationWorld, []*running) {
 	t.Helper()
+	return startStationsRoles(t, n, itemsEvery, func(int) bool { return true })
+}
+
+// startStationsRoles is startStationsEvery with the flag that lets a server record a replica's own acts set or not, by the server's
+// number.
+func startStationsRoles(t *testing.T, n int, itemsEvery time.Duration, roleEntries func(server int) bool) (*stationWorld, []*running) {
+	t.Helper()
 	s := newSetup(t)
 	w := &stationWorld{t: t, setup: s, clk: clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))}
 	w.scopes = organizations(t, s, w.clk, "acme", "globex")
 	var asked []string
 	var servers []*running
-	for range n {
+	for i := range n {
 		wire := wiring{
 			clock:      w.clk,
 			itemsEvery: itemsEvery,
@@ -156,7 +163,12 @@ func startStationsEvery(t *testing.T, n int, itemsEvery time.Duration) (*station
 				w.waiting = append(w.waiting, p.stations.waiters)
 			},
 		}
-		servers = append(servers, startOn(t, s, wire))
+		own := s
+		own.args = slices.Clone(s.args)
+		if roleEntries(i) {
+			own.args = append(own.args, "-role-entries-enabled")
+		}
+		servers = append(servers, startOn(t, own, wire))
 	}
 	return w, servers
 }

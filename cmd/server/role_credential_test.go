@@ -522,3 +522,39 @@ func TestTheKindOfAnAssertionAndOfARotationProofIsChecked(t *testing.T) {
 	r.stop()
 	<-r.done
 }
+
+// Until the installation is told that every instance reads an entry made in a replica's name, a rotation is refused and nothing is
+// recorded in a replica's name, and the use of a key a replica left is counted but not entered, by the server that was not told.
+func TestAServerNotToldThatInstancesReadReplicaEntriesRecordsNone(t *testing.T) {
+	w, servers := startStationsRoles(t, 2, 0, func(i int) bool { return i == 0 })
+	on, off := servers[0], servers[1]
+	rep := w.joinReplica(on, true)
+	oldKey, oldPub := rep.key, rep.pub
+	const path = "/v1/role/key"
+	rot, pr, pub, next := rep.rotation(path)
+	status, body := rep.send(off, rot, "PUT", path, map[string]any{}, "Role-Key-Proof", pr)
+	check(t, status, body, 409, "the rotation on a server that was not told")
+	status, body = rep.send(on, rot, "PUT", path, map[string]any{}, "Role-Key-Proof", pr)
+	check(t, status, body, 200, "the same rotation on a server that was told")
+	rep.key, rep.pub, rep.version = next, pub, 2
+	thief := rep.left(w, oldKey, oldPub)
+	w.clk.Advance(3 * time.Minute)
+	status, body = thief.self(off)
+	check(t, status, body, 401, "the old key on the server that was not told")
+	if n, _, _ := w.ledgerKinds("access.role_replica.old_key_used"); n != 0 {
+		t.Fatalf("%d entries in a replica's name from a server that was not told", n)
+	}
+	if got, found := w.oldKeyUses(rep.id); !found || got.Uses != 1 {
+		t.Fatalf("the use was not counted: %+v, %v", got, found)
+	}
+	w.clk.Advance(2 * time.Minute)
+	status, body = thief.self(on)
+	check(t, status, body, 401, "the old key on the server that was told")
+	if n, _, _ := w.ledgerKinds("access.role_replica.old_key_used"); n != 1 {
+		t.Errorf("%d entries from the server that was told, want 1", n)
+	}
+	for _, s := range servers {
+		s.stop()
+		<-s.done
+	}
+}
