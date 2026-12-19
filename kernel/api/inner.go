@@ -132,7 +132,7 @@ func (in *Inner) Do(ctx context.Context, rq InnerRequest) (InnerAnswer, error) {
 	if len(rq.Query) > 0 {
 		target += "?" + rq.Query.Encode()
 	}
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, innerFactKey{}, innerFact{tool: rq.Tool, client: rq.Client, address: in.address}), rq.Method, target, bytes.NewReader(rq.Body))
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, innerFactKey{}, innerFact{tool: plain(rq.Tool, 64), client: plain(rq.Client, 64), address: in.address}), rq.Method, target, bytes.NewReader(rq.Body))
 	if err != nil {
 		return InnerAnswer{}, ErrInner
 	}
@@ -186,4 +186,15 @@ func (c *capture) Write(p []byte) (int, error) {
 
 func edgeOf(r *http.Request) Edge {
 	return Edge{Origin: r.Header.Get("Origin"), Origins: len(r.Header.Values("Origin")), ProtocolVersion: r.Header.Get("MCP-Protocol-Version"), Cookies: len(r.Header.Values("Cookie")) != 0}
+}
+
+// plain keeps the printable ASCII of a text, at most n characters: what a client says of itself is shown in a log, and nobody checked it.
+func plain(text string, n int) string {
+	var out []byte
+	for i := 0; i < len(text) && len(out) < n; i++ {
+		if c := text[i]; c >= 0x20 && c < 0x7f {
+			out = append(out, c)
+		}
+	}
+	return string(out)
 }

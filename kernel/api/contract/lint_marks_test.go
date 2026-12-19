@@ -255,3 +255,45 @@ func TestTheOnlySafeMethodThatChangesSomethingIsTheClaim(t *testing.T) {
 		t.Errorf("another GET that is a change: %v", f)
 	}
 }
+
+// Only the operations the kernel names run without a unit of work, they are POSTs inside an Organization, and the mark says none.
+func TestOnlyTheEndpointOfTheToolsRunsWithoutAUnit(t *testing.T) {
+	if got := contract.UnitlessOperations(); len(got) != 1 || len(got["mcpCall"]) < 20 {
+		t.Fatalf("the operations without a unit are %v", got)
+	}
+	const at = "      x-launchway-safety: change\n"
+	if f := marked(t, at, "      x-launchway-unit: none\n"+at); !found(f, "unit", "createThing", "is for the operations the kernel names") {
+		t.Errorf("an operation that is not named: %v", f)
+	}
+	if f := marked(t, at, "      x-launchway-unit: yes\n"+at); !found(f, "unit", "createThing", "is none, or is left out") {
+		t.Errorf("another value: %v", f)
+	}
+	// Named, but with no mark, or on a GET: both are refused.
+	frag := things(t)
+	named := strings.Replace(string(frag.Data), "operationId: createThing", "operationId: mcpCall", 1)
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(named)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var findings []string
+	for _, f := range doc.Lint() {
+		findings = append(findings, f.Rule+" "+f.String())
+	}
+	if !found(findings, "unit", "mcpCall", "is none on this operation") {
+		t.Errorf("a named operation with no mark: %v", findings)
+	}
+	onGet := strings.Replace(named, "      x-launchway-safety: read\n", "      x-launchway-unit: none\n      x-launchway-safety: read\n", 1)
+	onGet = strings.Replace(onGet, "operationId: mcpCall", "operationId: createThing", 1)
+	onGet = strings.Replace(onGet, "operationId: listThings", "operationId: mcpCall", 1)
+	doc, err = contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(onGet)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings = nil
+	for _, f := range doc.Lint() {
+		findings = append(findings, f.Rule+" "+f.String())
+	}
+	if !found(findings, "unit", "mcpCall", "is for a POST inside an Organization") {
+		t.Errorf("the mark on a GET: %v", findings)
+	}
+}

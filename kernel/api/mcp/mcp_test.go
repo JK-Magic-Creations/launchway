@@ -101,6 +101,9 @@ func TestMessagesAreReadAsTheSpecificationSaysAndABatchIsRefused(t *testing.T) {
 			t.Errorf("%s: %d %s", c.body, r.status, r.body)
 		}
 	}
+	if r := w.send("acme", "alice", `[{"jsonrpc":"2.0","id":1,"method":"ping"}]`); !strings.Contains(string(r.body), "Batches are not accepted") {
+		t.Errorf("a batch is refused as a batch: %s", r.body)
+	}
 	// A notification and an answer of the client need no answer: 202 and no body.
 	for _, body := range []string{`{"jsonrpc":"2.0","method":"notifications/initialized"}`, `{"jsonrpc":"2.0","id":3,"result":{}}`} {
 		if r := w.send("acme", "alice", body); r.status != http.StatusAccepted || len(r.body) != 0 {
@@ -404,7 +407,7 @@ func TestACallThatPassesTheCapsIsRefusedWithRetryAfter(t *testing.T) {
 	hold := `{"name":"create_item","arguments":{"idempotency_key":"key-hold-0001","body":{"name":"hold"}}}`
 	done := make(chan reply, 2)
 	go func() { done <- w.call("alice", v0618, "tools/call", hold) }()
-	<-w.box.started
+	w.awaitStarted(t, done)
 	r := w.call("alice", v0618, "tools/list", `{}`)
 	if r.status != http.StatusTooManyRequests || r.header.Get("Retry-After") == "" {
 		t.Errorf("a second call of the same token: %d %v", r.status, r.header)
@@ -412,7 +415,7 @@ func TestACallThatPassesTheCapsIsRefusedWithRetryAfter(t *testing.T) {
 	go func() {
 		done <- w.call("bob", v0618, "tools/call", strings.Replace(hold, "key-hold-0001", "key-hold-0002", 1))
 	}()
-	<-w.box.started
+	w.awaitStarted(t, done)
 	r = w.call("vera", v0618, "tools/list", `{}`)
 	if r.status != http.StatusServiceUnavailable || r.header.Get("Retry-After") == "" {
 		t.Errorf("a call past the ceiling: %d %v", r.status, r.header)
@@ -439,4 +442,14 @@ func errCode(t *testing.T, r reply) float64 {
 	e, _ := r.rpc(t)["error"].(map[string]any)
 	code, _ := e["code"].(float64)
 	return code
+}
+
+// awaitStarted waits until a held call is inside its operation; a call that ended first is a failure, not a wait.
+func (w *world) awaitStarted(t *testing.T, done chan reply) {
+	t.Helper()
+	select {
+	case <-w.box.started:
+	case r := <-done:
+		t.Fatalf("the held call ended before it was held: %d %s", r.status, r.body)
+	}
 }

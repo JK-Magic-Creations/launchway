@@ -31,6 +31,7 @@ A reference page holds tables, one row for each identifier, each with its source
 | An operation that enrolls, confirms or revokes a replica of a role server | [Role server operations](role-servers.md) | `kernel/access/contract.yaml`. |
 | An operation, route class, stream field or contract extension | [API contract](api-contract.md) | `kernel/api/core.yaml` and `api/openapi.yaml`. |
 | A command, flag or exit code of the `launchway` command line | [Command-line reference](cli.md) | `api/openapi.yaml` and `kernel/api/faces`. |
+| A protocol version, tool rule, limit or refusal of the tools endpoint (MCP) | [Tools endpoint](mcp.md) | `kernel/api/mcp` and `kernel/api/core.yaml`. |
 | An address, control, state or constant of the API explorer | [Using the API explorer](api-explorer.md) | `web/src/pages/explorer`. |
 | A function or a limit of the expression language | [Expressions](expressions.md) | Tables generated from the code and checked by `TestReferenceInTheDocumentIsCurrent`. |
 | A key, limit or problem code of the pipeline definition file | [Pipeline file reference](pipeline-file.md) | `modules/pipelines/definition`, checked by `TestTheReferencePageListsTheParser`. |

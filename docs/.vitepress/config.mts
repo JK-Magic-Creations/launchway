@@ -38,6 +38,7 @@ const referenceItems = [
   { text: "API contract", link: '/reference/api-contract' },
   { text: "Command-line reference", link: '/reference/cli' },
   { text: "Using the API explorer", link: '/reference/api-explorer' },
+  { text: "Tools endpoint (MCP)", link: '/reference/mcp' },
   { text: "Operator access reference", link: '/reference/operator-access' },
   { text: "People and Organizations reference", link: '/reference/people-and-organizations' },
   { text: "Expressions reference", link: '/reference/expressions' },

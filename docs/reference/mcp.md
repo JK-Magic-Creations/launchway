@@ -1,0 +1,72 @@
+---
+title: Tools endpoint (MCP)
+---
+
+# Tools endpoint (MCP)
+
+**In short.** An agent that holds an API token can speak the Model Context Protocol to an Organization at one address and use the operations of the API as tools. Every tool call runs the operation through the same door as a call of the plain API, so authentication, limits, authorization and the ledger apply as they do there. A decision is never a tool. This page describes what is built; what is not is at the end.
+
+## The endpoint
+
+`POST /v1/organizations/{organization}/mcp`, operation `mcpCall`, class `mcp` (1 MiB, 60 seconds).
+
+| Rule | Behavior |
+|---|---|
+| Credential | A bearer token (`Authorization: Bearer ...`) and nothing else. A request with any cookie is refused (`invalid_request`). Without a credential the answer is 401 with `WWW-Authenticate: Bearer realm="launchway"`. |
+| Permission | `mcp.use`, which every built-in role holds. It only lets the token reach the endpoint; each tool is then held to the permission of the operation behind it. |
+| Method | POST only; a GET is answered 405 with `Allow: POST`. There is no session and no stream: any server can answer any request. |
+| Organization | The one in the path. A token that may not use it, or that is not a member, gets the same `not_found` as any route. A tool has no `organization` input, and an argument of that name is refused. |
+| Origin | A request with an `Origin` header is refused (403) unless it is the installation's own origin. A program sends none. |
+| Message | One JSON-RPC 2.0 message in the body. A batch is refused (`-32600`). A notification, or an answer of the client, is answered 202 with no body. |
+| Size and time | The body is at most 1 MiB; a larger one is refused (413) before it is read. |
+| Concurrency | At most 4 calls of one token at once (429 `rate_limited`, with `Retry-After`) and 32 in the whole server (503 `unavailable`, with `Retry-After`). A call that is over a cap is refused at once and none waits. |
+| Request limits | The call of the endpoint spends the token's own limit once (a burst of 120, refilled at 2 a second) and the caller's. The operation a tool runs is counted again by the caller's limit and by the Organization's, and not by the token's, so one tool call does not cost the token two. |
+
+## Protocol versions
+
+The endpoint speaks exactly these four, read from the specification text the reference SDK carries, and refuses others.
+
+| Version | Lifecycle |
+|---|---|
+| `2026-07-28` | Stateless. There is no `initialize`. Each request carries its version and its client capabilities in `_meta` (`io.modelcontextprotocol/protocolVersion` and `.../clientCapabilities`; `.../clientInfo` is optional). `server/discover` answers the supported versions and the capabilities. Results say `resultType: "complete"` and name the server in `_meta`; the list of tools says it is private to the caller and may be kept 30 seconds (`ttlMs`, `cacheScope`). |
+| `2025-11-25`, `2025-06-18`, `2025-03-26` | The `initialize` handshake. It is answered and nothing is kept from it: a client sends its later requests with no session, and each carries `MCP-Protocol-Version` (a request with none is taken as `2025-03-26`). Output schemas and structured content exist from `2025-06-18`. |
+
+`initialize` with a version the handshake has is answered with that version; with any other (an older one, or one that is not known) it is answered with `2025-11-25`, which the client may refuse. A version named in the `MCP-Protocol-Version` header, or in `_meta`, that is none of the four is refused (400 for the header). A header and a `_meta` that disagree are refused.
+
+## What is a tool
+
+A tool is an operation of the contract that the command line also makes a command of (one rule, `faces.Ineligible`, serves both), except every operation whose safety is `decision`. That is: inside an Organization, a person's credential, a bearer token accepted, no credential issued, not a stream, and not marked `x-launchway-mcp` with `expose: false`. The endpoint's own operation is marked so, so a tool cannot call it.
+
+| Part | Content |
+|---|---|
+| Name | The operation id in snake case: `gitListRepositories` is `git_list_repositories`. |
+| Input | An object that allows no other property. A path parameter and a query parameter are properties by their names; `body` is the request body, typed by the contract; `idempotency_key` and `if_match` are the two headers a tool may set, required where the operation requires them. A tool that removes something also needs `confirm`. |
+| Output | The operation's own success answer: in `structuredContent`, typed by `outputSchema` (from `2025-06-18`), and as one text part for older clients. |
+| Annotations | `readOnlyHint` is true for a `read` and for nothing else, `destructiveHint` is true for a `destructive`. They come from the safety mark, never from the method, so a `GET` that changes something is not read-only. |
+| Destructive tools | Listed only to a caller who may call them. A call without `confirm` set to the tool's own name is refused before the door, and the operation does not run. |
+
+## What it never decides
+
+The endpoint decides nothing. `tools/list` asks the server's own `Authorizer`, as the caller, about each candidate and keeps the ones it allows, so a viewer lists no tool that changes anything. The answer is kept for 30 seconds for the same token, Organization and contract. `tools/call` never looks at that list: it runs the operation through the whole door, so a permission or a token taken away is refused at the next call, at once.
+
+A call through the endpoint is an agent's whoever holds the token. The `Authorizer` that refuses decisions to agents (`api.RefuseAgentDecisions`) also refuses them to any call that came through the endpoint, and records the refusal as a denial in the ledger in the caller's name. The same person with the same token over the plain API is not refused.
+
+A call is made from nothing the client sent: the method, the path, the query, the body, the credential of the call, and the idempotency key and the ETag from the tool's input. No other header of the client's request reaches the operation, and no header can say a call came through MCP; that is a fact only the endpoint can put in the request. The ledger names such a call as made through `mcp`, with the token's id, and the request log carries the tool and the name the client gave itself as an unchecked hint.
+
+## Answers are data
+
+What an operation answers can hold text others wrote. It goes into the structured content as it came, and into one text part with control characters, escape characters and characters that turn a line around replaced (the same cleaning the command line applies to what it prints). It is never put into a description of a tool or into an error of the endpoint. A refusal of the door is returned as the result of the call with `isError: true` and the door's problem document, cleaned in the same way; an answer larger than 8 MiB is refused.
+
+## Errors
+
+| Case | Answer |
+|---|---|
+| A tool that does not exist, is hidden, is a decision, or is the endpoint itself | JSON-RPC error `-32602`, "There is no such tool.", the same text for each |
+| An input that does not fit the tool, or a destructive tool without `confirm` | A result with `isError: true` that names the argument, never its value |
+| A refusal of the door (permission, limit, precondition, conflict) | A result with `isError: true` and the problem document |
+| A method the endpoint does not have | `-32601` |
+| A message that is not JSON-RPC 2.0 | `-32600`; a body that is not JSON is refused by the door (400) |
+
+## Not built
+
+Sessions and streams (so no tool that follows a stream, and no server-sent events), resources, prompts, sampling, logging, paging of the list of tools (the whole list is one page), cutting long answers into parts, and sign-in by OAuth (a token is made as for the command line). The name a client gives itself is read only from the `_meta` of `2026-07-28` and only reaches the log, not the ledger. The command line asks for no confirmation of a destructive or decision command yet.

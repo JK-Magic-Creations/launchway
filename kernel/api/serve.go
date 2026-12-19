@@ -319,6 +319,14 @@ func (s *Server) after(r *http.Request, rq *reqState, resp *response) {
 	if rq.correlation != "" {
 		attrs = append(attrs, slog.String("correlation_id", rq.correlation))
 	}
+	if f, inner := innerFactOf(r.Context()); inner {
+		// What the endpoint of the tools says of the call. The name of the client is what it called itself, which nobody checked.
+		attrs = append(attrs, slog.String("mcp_tool", f.tool), slog.String("mcp_client_hint", f.client))
+	}
+	if f, inner := innerFactOf(r.Context()); inner {
+		// What the endpoint of the tools says of the call. The name of the client is what it called itself, which nobody checked.
+		attrs = append(attrs, slog.String("mcp_tool", f.tool), slog.String("mcp_client_hint", f.client))
+	}
 	if resp.problem != nil {
 		attrs = append(attrs, slog.String("code", resp.problem.code), slog.Any("error", resp.problem))
 	}
