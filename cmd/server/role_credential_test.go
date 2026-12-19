@@ -502,12 +502,12 @@ func TestTheKindOfAnAssertionAndOfARotationProofIsChecked(t *testing.T) {
 	status, body = rep.self(r)
 	check(t, status, body, 200, "a replica's assertion with its typ")
 	st, _ := w.joined(r, "acme")
-	if status, _ := st.claim(r, "?wait=0"); status != 200 {
-		t.Fatalf("a Station's own claim is %d", status)
+	if got, _ := st.claim(r, "?wait=0"); got != 200 {
+		t.Fatalf("a Station's own claim is %d", got)
 	}
 	st.typ = "role"
-	if status, _ := st.claim(r, "?wait=0"); status != 401 {
-		t.Errorf("a Station's assertion that says it is a replica's is %d, want 401", status)
+	if got, _ := st.claim(r, "?wait=0"); got != 401 {
+		t.Errorf("a Station's assertion that says it is a replica's is %d, want 401", got)
 	}
 	const path = "/v1/role/key"
 	pub, key, err := ed25519.GenerateKey(rand.Reader)

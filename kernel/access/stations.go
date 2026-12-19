@@ -668,6 +668,11 @@ func (s *Service) CheckStationBody(ctx context.Context, r *http.Request, who api
 	return s.checkStationBody(ctx, r, who, body)
 }
 
+// stationSigned says whether the assertion is a Station's own (no typ), for this principal and its Organization, and binds the body.
+func stationSigned(c stationkey.Claims, who api.Principal, org, station uuid.UUID, body []byte) bool {
+	return c.Type == "" && station == who.ID && org.String() == who.Organization && c.BindsBody(body)
+}
+
 // checkStationBody is CheckStationBody for a Station.
 func (s *Service) checkStationBody(ctx context.Context, r *http.Request, who api.Principal, body []byte) error {
 	token, ok := stationAssertion(r)
@@ -675,7 +680,7 @@ func (s *Service) checkStationBody(ctx context.Context, r *http.Request, who api
 		return api.ErrUnauthenticated
 	}
 	c, org, station, err := stationkey.Peek(token)
-	if err != nil || c.Type != "" || station != who.ID || org.String() != who.Organization || !c.BindsBody(body) {
+	if err != nil || !stationSigned(c, who, org, station, body) {
 		return api.ErrUnauthenticated
 	}
 	if s.beforeAdmission != nil {

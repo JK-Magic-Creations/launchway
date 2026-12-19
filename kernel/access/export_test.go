@@ -751,6 +751,6 @@ func (r *ReplayMemory) Take(owner, id string, until, now time.Time) bool {
 }
 
 // ReplayMemories are the memories of the Stations' assertions and of the replicas' of a server.
-func (s *Service) ReplayMemories() (stations, roles *ReplayMemory) {
+func (s *Service) ReplayMemories() (station, role *ReplayMemory) {
 	return &ReplayMemory{m: s.replays}, &ReplayMemory{m: s.roleReplays}
 }
