@@ -187,11 +187,11 @@ func TestAFieldThatAStoresKindDoesNotTakeIsRefused(t *testing.T) {
 	for name, body := range map[string]string{
 		"a prefix on a file store":      `{"stores":[{"name":"a","kind":"file","dir":"/x","prefix":"P"}]}`,
 		"an address on an env store":    `{"stores":[{"name":"a","kind":"env","address":"https://v"}]}`,
-		"values on a vault store":       `{"stores":[{"name":"a","kind":"vault","address":"https://v","token_file":"/t","values":{"k":"v"}}]}`,
-		"a token on an inline store":    `{"stores":[{"name":"a","kind":"inline","values":{"k":"v"},"token_file":"/t"}]}`,
+		"values on a vault store":       `{"stores":[{"name":"a","kind":"vault","address":"https://v","role":"ci","values":{"k":"v"}}]}`,
+		"a role on an inline store":     `{"stores":[{"name":"a","kind":"inline","values":{"k":"v"},"role":"ci"}]}`,
 		"a vault with no way to log in": `{"stores":[{"name":"a","kind":"vault","address":"https://v"}]}`,
-		"a vault with a bad network":    `{"stores":[{"name":"a","kind":"vault","address":"https://v","token_file":"/t","allow_networks":["not-a-net"]}]}`,
-		"a vault with a missing CA":     `{"stores":[{"name":"a","kind":"vault","address":"https://v","token_file":"/t","ca_file":"/no/such/ca.pem"}]}`,
+		"a vault with a bad network":    `{"stores":[{"name":"a","kind":"vault","address":"https://v","role":"ci","allow_networks":["not-a-net"]}]}`,
+		"a vault with a missing CA":     `{"stores":[{"name":"a","kind":"vault","address":"https://v","role":"ci","ca_file":"/no/such/ca.pem"}]}`,
 	} {
 		if _, err := LoadStores(writeConfig(t, 0o600, body), StoreOptions{Lookup: env(nil), Clock: clock.NewFake(time.Now())}); !errors.Is(err, ErrConfig) {
 			t.Errorf("%s: %v", name, err)
