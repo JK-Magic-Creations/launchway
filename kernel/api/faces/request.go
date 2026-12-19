@@ -18,7 +18,9 @@ type UsageError struct{ Message string }
 
 func (e *UsageError) Error() string { return e.Message }
 
-func usage(format string, args ...any) error { return &UsageError{Message: fmt.Sprintf(format, args...)} }
+func usage(format string, args ...any) error {
+	return &UsageError{Message: fmt.Sprintf(format, args...)}
+}
 
 // Input is what a command line gave a command.
 type Input struct {

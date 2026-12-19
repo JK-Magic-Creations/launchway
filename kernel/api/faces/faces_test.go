@@ -1,0 +1,330 @@
+package faces_test
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
+)
+
+// contractText is the committed contract of the repository, the one a server of this build serves.
+func contractText(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func catalog(t *testing.T) *faces.Catalog {
+	t.Helper()
+	cat, err := faces.Build(contractText(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cat
+}
+
+func TestEveryEligibleOperationHasExactlyOneCommand(t *testing.T) {
+	cat := catalog(t)
+	seen := map[string]int{}
+	names := map[string]bool{}
+	for _, c := range cat.Commands {
+		seen[c.Operation.ID]++
+		if names[c.Name()] {
+			t.Errorf("two commands are named %q", c.Name())
+		}
+		names[c.Name()] = true
+	}
+	for _, s := range cat.Skipped {
+		seen[s.OperationID]++
+		if s.Reason == "" {
+			t.Errorf("%s is skipped with no reason", s.OperationID)
+		}
+	}
+	all := cat.Document().Operations()
+	for _, op := range all {
+		if got := seen[op.ID]; got != 1 {
+			t.Errorf("%s has %d faces, want exactly one command or one reason", op.ID, got)
+		}
+		_, has := cat.Lookup(areaOf(cat, op.ID))
+		if eligible := faces.Ineligible(op) == ""; eligible != has {
+			t.Errorf("%s: eligible %v but has a command %v", op.ID, eligible, has)
+		}
+	}
+	if len(cat.Commands) < 50 {
+		t.Errorf("only %d commands: a token reaches 66 operations", len(cat.Commands))
+	}
+	if len(cat.Collisions) != 0 {
+		t.Errorf("the committed contract has colliding names: %v", cat.Collisions)
+	}
+}
+
+// areaOf finds the area and the verb of an operation in the catalog, "" when it has no command.
+func areaOf(cat *faces.Catalog, id string) (string, string) {
+	for _, c := range cat.Commands {
+		if c.Operation.ID == id {
+			return c.Area, c.Verb
+		}
+	}
+	return "", ""
+}
+
+func TestCommandNamesAreStableForTheSameContract(t *testing.T) {
+	text := contractText(t)
+	first, err := faces.Build(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := faces.Build(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asJSON, err := first.Document().JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, err := faces.Build(asJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a, b, c []string
+	for _, cmd := range first.Commands {
+		a = append(a, cmd.Name()+"="+cmd.Operation.ID)
+	}
+	for _, cmd := range second.Commands {
+		b = append(b, cmd.Name()+"="+cmd.Operation.ID)
+	}
+	for _, cmd := range third.Commands {
+		c = append(c, cmd.Name()+"="+cmd.Operation.ID)
+	}
+	if !slices.Equal(a, b) || !slices.Equal(a, c) {
+		t.Errorf("the names differ between builds of one contract (yaml and json): %d, %d, %d", len(a), len(b), len(c))
+	}
+	if !slices.IsSortedFunc(first.Commands, func(x, y faces.Command) int { return strings.Compare(x.Name(), y.Name()) }) {
+		// Names are "area verb" with one space, and areas and verbs hold no space, so sorting by area then verb is sorting by name.
+		t.Errorf("the commands are not in name order")
+	}
+}
+
+func TestNamesFollowTheOperationIDs(t *testing.T) {
+	cat := catalog(t)
+	for id, want := range map[string]string{
+		"gitListRepositories":  "git list-repositories",
+		"gitCreateRepository":  "git create-repository",
+		"listAuditKinds":       "audit list-audit-kinds",
+		"pipelinesGetPipeline": "pipelines get-pipeline",
+		"whoami":               "ping whoami",
+	} {
+		area, verb := areaOf(cat, id)
+		if got := area + " " + verb; got != want {
+			t.Errorf("%s is %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestKebab(t *testing.T) {
+	for in, want := range map[string]string{
+		"pipelinesStartFlight": "pipelines-start-flight",
+		"default_branch":       "default-branch",
+		"Idempotency-Key":      "idempotency-key",
+		"getHTTPRoute":         "get-http-route",
+		"x":                    "x",
+		"__a__B":               "a-b",
+	} {
+		if got := faces.Kebab(in); got != want {
+			t.Errorf("Kebab(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A contract in which two operations would take one name keeps the first and says so: the user sees one command, a gate sees the list.
+func TestACollisionKeepsTheFirstAndIsListed(t *testing.T) {
+	text := strings.Replace(string(contractText(t)), "operationId: gitListTrash", "operationId: listRepositories", 1)
+	cat, err := faces.Build([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Collisions) != 1 || !strings.Contains(cat.Collisions[0], "listRepositories") {
+		t.Fatalf("collisions: %v", cat.Collisions)
+	}
+	if area, verb := areaOf(cat, "gitListRepositories"); area+" "+verb != "git list-repositories" {
+		t.Errorf("the first operation lost its name: %q %q", area, verb)
+	}
+	if area, _ := areaOf(cat, "listRepositories"); area != "" {
+		t.Errorf("the second operation took the same name")
+	}
+}
+
+func TestAMalformedContractStopsBuild(t *testing.T) {
+	for name, text := range map[string]string{
+		"not yaml":                        "{{{",
+		"no paths":                        "openapi: 3.1.0\n",
+		"an array":                        "- a\n- b\n",
+		"a document of a different shape": "openapi: 3.1.0\npaths:\n  /v1/x:\n    get:\n      operationId: x\n",
+	} {
+		if _, err := faces.Build([]byte(text)); !errors.Is(err, faces.ErrContract) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A contract the lint refuses: a short description on an operation.
+	text := strings.Replace(string(contractText(t)), "summary: Say who the caller is in an Organization", "summary: ", 1)
+	if _, err := faces.Build([]byte(text)); !errors.Is(err, faces.ErrContract) {
+		t.Errorf("a contract that fails the lint was accepted: %v", err)
+	}
+}
+
+func command(t *testing.T, id string) faces.Command {
+	t.Helper()
+	cat := catalog(t)
+	area, verb := areaOf(cat, id)
+	c, ok := cat.Lookup(area, verb)
+	if !ok {
+		t.Fatalf("no command for %s", id)
+	}
+	return c
+}
+
+func TestARequestFillsThePathTheQueryTheHeadersAndTheBody(t *testing.T) {
+	c := command(t, "gitUpdateRepository")
+	req, err := c.Request(faces.Input{Organization: "acme", Args: []string{"pay ments"}, Flags: map[string]string{"archived": "true", "if-match": "*", "name": "billing"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Method != "PATCH" || req.Path != "/v1/organizations/acme/git/repositories/pay%20ments" {
+		t.Errorf("request %s %s", req.Method, req.Path)
+	}
+	if req.Header.Get("If-Match") != "*" {
+		t.Errorf("headers %v", req.Header)
+	}
+	if string(req.Body) != `{"archived":true,"name":"billing"}` {
+		t.Errorf("body %s", req.Body)
+	}
+	list := command(t, "gitListRepositories")
+	req, err = list.Request(faces.Input{Organization: "acme", Flags: map[string]string{"limit": "5", "prefix": "pa"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Query.Get("limit") != "5" || req.Query.Get("prefix") != "pa" || req.Body != nil {
+		t.Errorf("query %v body %s", req.Query, req.Body)
+	}
+}
+
+func TestARequestRefusesWhatDoesNotFit(t *testing.T) {
+	update := command(t, "gitUpdateRepository")
+	create := command(t, "gitCreateRepository")
+	list := command(t, "gitListRepositories")
+	for name, c := range map[string]struct {
+		cmd faces.Command
+		in  faces.Input
+	}{
+		"a missing argument":        {update, faces.Input{Organization: "acme", Flags: map[string]string{"if-match": "*"}}},
+		"a slash in an argument":    {update, faces.Input{Organization: "acme", Args: []string{"a/b"}, Flags: map[string]string{"if-match": "*"}}},
+		"a required header":         {update, faces.Input{Organization: "acme", Args: []string{"x"}, Flags: map[string]string{"archived": "true"}}},
+		"no Organization":           {list, faces.Input{}},
+		"a whole number that isn't": {list, faces.Input{Organization: "acme", Flags: map[string]string{"limit": "five"}}},
+		"a value outside the enum":  {create, faces.Input{Organization: "acme", Flags: map[string]string{"name": "x", "visibility": "secret"}}},
+		"a required body flag":      {create, faces.Input{Organization: "acme", Flags: map[string]string{"visibility": "private"}}},
+		"no body at all":            {create, faces.Input{Organization: "acme"}},
+		"a body that is not JSON":   {create, faces.Input{Organization: "acme", Body: []byte("{")}},
+		"a body on a read":          {list, faces.Input{Organization: "acme", Body: []byte("{}")}},
+	} {
+		_, err := c.cmd.Request(c.in)
+		var u *faces.UsageError
+		if !errors.As(err, &u) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestAFileBodyHasTheFlagsLaidOverIt(t *testing.T) {
+	c := command(t, "gitCreateRepository")
+	req, err := c.Request(faces.Input{Organization: "acme", Body: []byte(`{"name":"a","visibility":"public"}`), Flags: map[string]string{"visibility": "private"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(req.Body) != `{"name":"a","visibility":"private"}` {
+		t.Errorf("body %s", req.Body)
+	}
+}
+
+func TestTableColumnsComeFromTheSchema(t *testing.T) {
+	c := command(t, "gitListRepositories")
+	want := []string{"id", "name", "visibility", "default_branch", "git_server", "archived"}
+	if got := c.Columns(); !slices.Equal(got, want) {
+		t.Fatalf("columns %v, want the first six required scalars %v", got, want)
+	}
+	body := `{"items":[{"id":"1","name":"payments","visibility":"private","default_branch":"main","git_server":"s","archived":false,"created_at":"x"},` +
+		`{"id":"2","name":"billing","visibility":"public","default_branch":"main","git_server":"s","archived":true,"created_at":"x"}],"next_cursor":"abc"}`
+	text, next, err := c.Table([]byte(body), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ID") || !strings.Contains(lines[0], "DEFAULT BRANCH") || next != "abc" {
+		t.Errorf("table %q next %q", text, next)
+	}
+	if strings.Contains(text, "created") {
+		t.Errorf("a column the schema does not make default: %q", text)
+	}
+	chosen, _, err := c.Table([]byte(body), []string{"name", "created_at"})
+	if err != nil || !strings.HasPrefix(chosen, "NAME") || !strings.Contains(chosen, "CREATED AT") {
+		t.Errorf("chosen columns: %q %v", chosen, err)
+	}
+	if _, _, err = c.Table([]byte(body), []string{"nothing"}); !errors.Is(err, faces.ErrColumn) {
+		t.Errorf("an unknown column: %v", err)
+	}
+}
+
+func TestAnObjectAnswerIsFieldsAndValues(t *testing.T) {
+	c := command(t, "gitGetRepository")
+	text, next, err := c.Table([]byte(`{"name":"payments","archived":false,"labels":["a","b"],"gone":null}`), nil)
+	if err != nil || next != "" {
+		t.Fatal(text, next, err)
+	}
+	for _, want := range []string{"FIELD", "archived  false", `labels    ["a","b"]`, "gone      -"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in %q", want, text)
+		}
+	}
+}
+
+func TestEveryCommandHasHelpFromTheContract(t *testing.T) {
+	for _, c := range catalog(t).Commands {
+		h := c.Help()
+		if !strings.Contains(h, "launchway "+c.Name()) || !strings.Contains(h, c.Operation.Summary) {
+			t.Errorf("help of %s lacks its usage or summary", c.Name())
+		}
+		for _, f := range c.Flags {
+			if !strings.Contains(h, "--"+f.Name+" ") {
+				t.Errorf("help of %s lacks --%s", c.Name(), f.Name)
+			}
+		}
+	}
+}
+
+func TestFlagNamesNeverTakeAGlobalOne(t *testing.T) {
+	for _, c := range catalog(t).Commands {
+		seen := map[string]bool{}
+		for _, f := range c.Flags {
+			if seen[f.Name] || slices.Contains([]string{"help", "org", "server", "profile", "output", "columns", "body", "debug"}, f.Name) {
+				t.Errorf("%s: flag --%s is taken", c.Name(), f.Name)
+			}
+			seen[f.Name] = true
+		}
+	}
+}
+
+func TestYAMLWritesAnAnswer(t *testing.T) {
+	out, err := faces.YAML([]byte(`{"b":1,"a":["x"]}`))
+	if err != nil || string(out) != "a:\n    - x\nb: 1\n" {
+		t.Errorf("%q %v", out, err)
+	}
+	if _, err = faces.YAML([]byte("{")); err == nil {
+		t.Error("an answer that is not JSON was written")
+	}
+}
