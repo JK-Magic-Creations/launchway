@@ -92,6 +92,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-issues-credential: true
       x-launchway-credential: operator
       x-launchway-permission: organization.manage
       x-launchway-idempotency: none
@@ -364,6 +365,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-issues-credential: true
       x-launchway-credential: operator
       x-launchway-permission: organization.manage
       x-launchway-idempotency: none

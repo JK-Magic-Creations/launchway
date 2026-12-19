@@ -11,6 +11,7 @@ const (
 	permissionKey  = "x-launchway-permission"
 	acceptsKey     = "x-launchway-credential"
 	bearerKey      = "x-launchway-bearer"
+	issuesKey      = "x-launchway-issues-credential"
 )
 
 // The kinds of credential a route accepts: an operator's session, a person's, or a Station's signed request. A route accepts one
@@ -154,9 +155,13 @@ func (l *linter) credential(id string, op Operation) {
 // and is no step of a ceremony, either a person's route inside an Organization (an API token) or an operator's route outside every
 // Organization (a host-issued credential). A person's route that asks for a step-up never accepts one, since a token carries no
 // passkey assertion, so no operation that makes a token accepts a token (it is a step-up operation); and the routes of the person's
-// own account and of the identity part's sign-in and recovery never do either.
+// own account and of the identity part's sign-in and recovery never do either; nor does one marked x-launchway-issues-credential,
+// which hands out a secret, and a credential never makes another.
 func (l *linter) bearer(id string, op Operation) {
 	raw := l.doc.rawOperation(op)
+	if v, marked := raw[issuesKey]; marked && !isTrue(v) {
+		l.add(id, "bearer", "%s is the value true, or is left out", issuesKey)
+	}
 	v, declared := raw[bearerKey]
 	if !declared {
 		return
@@ -168,7 +173,7 @@ func (l *linter) bearer(id string, op Operation) {
 		l.add(id, "bearer", "only a route that needs authentication and is no step of a ceremony accepts a bearer token")
 	case op.Scope == "organization" && op.Credential == CredentialPerson && op.StepUp != 0:
 		l.add(id, "bearer", "a person's route that asks for a recent passkey accepts no bearer token: a token carries no passkey")
-	case mintsACredential(op):
+	case op.IssuesCredential:
 		l.add(id, "bearer", "an operation that makes a credential accepts no bearer token: a token never makes one")
 	case op.Scope == "organization" && op.Credential == CredentialPerson, op.Scope == "global" && op.Credential == CredentialOperator:
 		if ownsIdentity(op.Path) {
@@ -217,13 +222,6 @@ func (l *linter) held(id string, op Operation) {
 func isTrue(v any) bool {
 	on, ok := v.(bool)
 	return ok && on
-}
-
-// mintsACredential says whether the operation makes a credential: a join code, or an API token. The contract has no mark for an
-// operation that makes a credential (making an API token is a step-up operation and is refused as one as well), so a join code's is
-// named here.
-func mintsACredential(op Operation) bool {
-	return op.ID == "issueStationJoinCode" || op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
 }
 
 // ownsIdentity says whether the path is a route of the identity part or of the caller's own account.

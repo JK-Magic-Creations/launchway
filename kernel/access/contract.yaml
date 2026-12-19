@@ -81,6 +81,7 @@ paths:
       x-launchway-class: ceremony
       x-launchway-scope: global
       x-launchway-auth: none
+      x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: setup_finish
@@ -161,6 +162,7 @@ paths:
       x-launchway-class: ceremony
       x-launchway-scope: global
       x-launchway-auth: none
+      x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: sign_in_finish
@@ -400,6 +402,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-issues-credential: true
       x-launchway-credential: operator
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
@@ -527,6 +530,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-issues-credential: true
       x-launchway-credential: operator
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
@@ -649,6 +653,7 @@ paths:
       x-launchway-class: ceremony
       x-launchway-scope: global
       x-launchway-auth: none
+      x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: invitation_finish
@@ -731,6 +736,7 @@ paths:
       x-launchway-class: ceremony
       x-launchway-scope: global
       x-launchway-auth: none
+      x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: member_sign_in_finish
@@ -813,6 +819,7 @@ paths:
       x-launchway-class: ceremony
       x-launchway-scope: global
       x-launchway-auth: none
+      x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: member_recovery_finish
@@ -1020,6 +1027,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-issues-credential: true
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -1138,6 +1146,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-issues-credential: true
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -1304,6 +1313,7 @@ paths:
       x-launchway-class: ceremony
       x-launchway-scope: global
       x-launchway-auth: none
+      x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: station_join
@@ -1449,6 +1459,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-issues-credential: true
       x-launchway-permission: stations.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none

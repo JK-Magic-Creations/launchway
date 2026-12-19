@@ -1,6 +1,9 @@
 package contract_test
 
 import (
+	"regexp"
+
+	"gopkg.in/yaml.v3"
 	"io/fs"
 	"os"
 	"slices"
@@ -74,7 +77,7 @@ func shutToABearer(t *testing.T, doc *contract.Document) []string {
 	t.Helper()
 	var shut []string
 	for _, op := range doc.Operations() {
-		mints := op.ID == "issueStationJoinCode" || op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
+		mints := op.IssuesCredential
 		personStepUp := op.StepUp != 0 && op.Credential == contract.CredentialPerson
 		identity := strings.HasPrefix(op.Path, "/v1/access/") || op.Path == "/v1/me" || strings.HasPrefix(op.Path, "/v1/me/")
 		if mints || personStepUp || identity {
@@ -122,6 +125,135 @@ func TestNoOperationThatMintsAcceptsABearer(t *testing.T) {
 	for _, id := range shut {
 		if !found[id] {
 			t.Errorf("the lint let a bearer token on %s", id)
+		}
+	}
+}
+
+// secretFields are the names of the properties of a response that may hold a secret a caller can come in with.
+var secretField = regexp.MustCompile(`(?i)(^|_)(code|secret|token|link|invitation|password|credential)s?$`)
+
+// secretCarriers are the schemas of the contract whose properties hold a secret that the server hands out; every operation whose answer
+// holds one is marked x-launchway-issues-credential. notSecrets are the schemas with a property named like a secret that holds none,
+// each with why. A new schema with such a property is in neither, and the test names it: say which it is.
+var (
+	secretCarriers = []string{"CreatedOrganization", "InvitationLink", "StationJoinCode"}
+	notSecrets     = map[string]string{
+		"AuditActor":           "the id of the token an actor came in by, not the token",
+		"InvitationText":       "what a person types to accept an invitation: a request, not an answer",
+		"Problem":              "the code of an error",
+		"SetupCode":            "what the host prints and a person types: a request, not an answer",
+		"StationEchoResult":    "the code of a result of a pipeline step",
+		"StationJoin":          "a request: the join code the Station was given",
+		"StationJoinCodeNew":   "a request: the terms of the code to issue",
+		"StationResult":        "the code of a result of a step",
+		"AssertionRequest":     "the passkey's signed answer, sent to the server, never handed out",
+		"CeremonyAssertion":    "the passkey's signed answer, sent to the server, never handed out",
+		"CeremonyRegistration": "the new passkey's public part, sent to the server",
+		"RegistrationRequest":  "the new passkey's public part, sent to the server",
+		"Pipeline":             "a reference to a secret kept elsewhere, never its value",
+		"PipelineChange":       "a reference to a secret kept elsewhere, never its value",
+		"PipelineNew":          "a reference to a secret kept elsewhere, never its value",
+		"PipelineTrashed":      "a reference to a secret kept elsewhere, never its value",
+		"SecretReference":      "the name of a secret kept elsewhere, never its value",
+		"StartedCreation":      "the options of a passkey ceremony, public by design",
+		"StartedRequest":       "the options of a passkey ceremony, public by design",
+	}
+)
+
+// reaches says whether the schema reaches one of the names through its references.
+func reaches(schemas map[string]any, node any, names []string, seen map[string]bool) bool {
+	switch v := node.(type) {
+	case map[string]any:
+		if ref, ok := v["$ref"].(string); ok {
+			name := ref[strings.LastIndex(ref, "/")+1:]
+			if slices.Contains(names, name) {
+				return true
+			}
+			if !seen[name] {
+				seen[name] = true
+				return reaches(schemas, schemas[name], names, seen)
+			}
+			return false
+		}
+		for _, child := range v {
+			if reaches(schemas, child, names, seen) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if reaches(schemas, child, names, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Every operation that hands out a secret is marked x-launchway-issues-credential, so that none of them can be made to accept a
+// bearer token. Found in the contract the server serves, not by name: an operation that sets a session cookie, one whose answer holds a
+// schema of secretCarriers, and the operations that register a passkey are marked; and no schema has a property named like a secret
+// unless it is on one of the two lists above.
+func TestEveryOperationThatHandsOutASecretIsMarked(t *testing.T) {
+	data, err := fs.ReadFile(os.DirFS("../../.."), "api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := contract.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tree struct {
+		Paths      map[string]map[string]any `yaml:"paths"`
+		Components struct {
+			Schemas map[string]any `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(data, &tree); err != nil {
+		t.Fatal(err)
+	}
+	for name, schema := range tree.Components.Schemas {
+		props, _ := schema.(map[string]any)["properties"].(map[string]any)
+		for prop := range props {
+			_, known := notSecrets[name]
+			if secretField.MatchString(prop) && !known && !slices.Contains(secretCarriers, name) {
+				t.Errorf("the schema %s has the property %s, named like a secret: add the schema to secretCarriers (and mark the operations that answer with it) or to notSecrets with the reason it holds none", name, prop)
+			}
+		}
+	}
+	marked := 0
+	for _, op := range doc.Operations() {
+		answer := tree.Paths[op.Path][strings.ToLower(op.Method)]
+		responses, _ := answer.(map[string]any)["responses"]
+		carries := reaches(tree.Components.Schemas, responses, secretCarriers, map[string]bool{})
+		cookie := slices.Contains(op.SetsCookies, "__Host-lw_session") || slices.Contains(op.SetsCookies, "__Host-lw_operator")
+		clears := strings.HasPrefix(op.ID, "signOut") // sets the cookie only to end it
+		passkey := strings.HasPrefix(op.ID, "finish") && strings.HasSuffix(op.ID, "Passkey")
+		if (carries || cookie && !clears || passkey) && !op.IssuesCredential {
+			t.Errorf("%s hands out a secret (an answer with one, a session cookie or a passkey) and is not marked x-launchway-issues-credential", op.ID)
+		}
+		if op.IssuesCredential {
+			marked++
+			if op.Bearer {
+				t.Errorf("%s hands out a secret and accepts a bearer token", op.ID)
+			}
+		}
+	}
+	if marked < 10 {
+		t.Fatalf("only %d operations are marked: the test would see nothing", marked)
+	}
+}
+
+// The lint refuses a bearer token on a marked operation, and a mark that is not true.
+func TestTheLintRefusesABearerOnAnOperationThatIssuesACredential(t *testing.T) {
+	things := things(t)
+	listed := "      operationId: listThings\n"
+	for name, extra := range map[string]string{
+		"a bearer token on a marked operation": "      x-launchway-bearer: true\n      x-launchway-issues-credential: true\n",
+		"a mark that is not true":              "      x-launchway-issues-credential: false\n",
+	} {
+		if rules := bearerRules(t, changed(things, listed, listed+extra)); !slices.Contains(rules, "bearer listThings") {
+			t.Errorf("%s: %v", name, rules)
 		}
 	}
 }

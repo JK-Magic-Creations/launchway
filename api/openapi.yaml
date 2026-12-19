@@ -103,6 +103,7 @@ paths:
         - rate_limited
         - conflict
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
@@ -310,6 +311,7 @@ paths:
         - conflict
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/member/passkeys/start:
@@ -454,6 +456,7 @@ paths:
         - rate_limited
         - conflict
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
@@ -625,6 +628,7 @@ paths:
       x-launchway-error-codes:
         - rate_limited
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
@@ -750,6 +754,7 @@ paths:
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
@@ -892,6 +897,7 @@ paths:
         - conflict
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-permission: operator.account
       x-launchway-scope: global
       x-launchway-step-up: 300
@@ -1113,6 +1119,7 @@ paths:
         - rate_limited
         - conflict
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_operator
@@ -1220,6 +1227,7 @@ paths:
       x-launchway-error-codes:
         - rate_limited
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_operator
@@ -1345,6 +1353,7 @@ paths:
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-permission: operator.account
       x-launchway-scope: global
       x-launchway-sets-cookies:
@@ -1747,6 +1756,7 @@ paths:
         - already_exists
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-permission: organization.manage
       x-launchway-scope: global
       x-launchway-step-up: 300
@@ -1935,6 +1945,7 @@ paths:
         - has_members
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-permission: organization.manage
       x-launchway-scope: global
       x-launchway-step-up: 300
@@ -2356,7 +2367,6 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
-      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -4547,7 +4557,6 @@ paths:
         "428":
           $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
-      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-error-codes:
@@ -4966,7 +4975,6 @@ paths:
         "428":
           $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
-      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-error-codes:
@@ -5480,7 +5488,6 @@ paths:
         "428":
           $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
-      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-error-codes:
@@ -6450,6 +6457,7 @@ paths:
         - idempotency_key_reuse
         - not_found
       x-launchway-idempotency: optional
+      x-launchway-issues-credential: true
       x-launchway-permission: stations.manage
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-pools/{pool}/stations:
@@ -6735,6 +6743,7 @@ paths:
       x-launchway-error-codes:
         - rate_limited
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-scope: global
 components:
   parameters:
