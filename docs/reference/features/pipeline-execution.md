@@ -58,7 +58,7 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | A Station hands back an item it holds so it is queued again with the claim not counted, and a revoked Station's items become claimable at once | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Built |
-| Hand back a step that has not started, also when a Station disconnects, in the same attempt | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Planned |
+| Hand back when a Station disconnects | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Planned |
 | Long-poll lease request: first poll immediate, then long waits up to a cap, waiters grouped by pool, labels, features and accept rules | One signed stream on which the server offers work | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Planned |
 | Fair wake: each queued item wakes one waiting Station of the matching Organization, pool and labels, the longest-waiting first; a wake that finds nothing is passed on a bounded number of times, and a periodic sweep finds what a wake missed | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Built |
 | Waking finds idle Stations among busy ones | - | [Pipeline execution: Claiming work](../../architecture/pipelines/execution.md#claiming-work) | Planned |

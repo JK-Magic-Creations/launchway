@@ -197,7 +197,7 @@
     {
       "area": "Stations",
       "scope": "Join with a code, claim work, run it.",
-      "state": "Joining with a code and a key proof, signed requests, revocation, leases with fencing, fair waking and the loop that claims, runs and finishes work are built. Listing join codes, the Station's kind, single use of every assertion across servers and handing back a step that has not started are not. Running a pipeline step through it is next. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity).",
+      "state": "Joining with a code and a key proof, signed requests, revocation, leases with fencing, fair waking and the loop that claims, runs and finishes work are built. Listing join codes, the Station's kind, single use of every assertion across servers and handing back when a Station disconnects are not. Running a pipeline step through it is next. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity).",
       "status": "building",
       "builtRows": [
         "Leases with a time to live",
@@ -213,7 +213,7 @@
         "Enrollment returns the Station's kind",
         "List unexpired join codes",
         "Every signed assertion is accepted once across",
-        "Hand back a step that has not started"
+        "Hand back when a Station disconnects"
       ]
     },
     {
