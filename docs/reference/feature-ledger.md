@@ -9,7 +9,7 @@ question: "Which capabilities does the platform specify, and where is each speci
 
 **Question.** Which capabilities does the platform specify, and where is each specified?
 
-The ledger lists what is built and what is scheduled for the next four weeks, and is updated as work lands. Later work is planned and is added here when it is scheduled. Each page below lists capabilities of one area, one row each, with the section that specifies it. A design note states what the design does beyond the plain capability; a dash means the row needs none.
+The ledger lists what is built, what is being built and what is planned across the platform, and is updated as work lands. Which of it is scheduled for the next four weeks is on the roadmap, not here. Each page below lists capabilities of one area, one row each, with the section that specifies it. A design note states what the design does beyond the plain capability; a dash means the row needs none.
 
 Status is **Planned** (specified, not built), **Building** (on a branch or partly on `main`) or **Built** (on `main`, carried by the kernel part linked). A row that names a planned capability does not describe working software.
 
@@ -22,18 +22,30 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 <!-- status:areas -->
 | Area | Rows | Built | Building | Planned |
 |---|---|---|---|---|
-| [Delivery](features/delivery.md) | 1 | 1 | 0 | 0 |
-| [Device management](features/devices.md) | 10 | 3 | 0 | 7 |
+| [Image build, scanning and signing](features/build-scan-and-sign.md) | 24 | 0 | 0 | 24 |
+| [Command line, MCP server and skills](features/command-line-mcp-and-skills.md) | 22 | 0 | 6 | 16 |
+| [Delivery](features/delivery.md) | 24 | 1 | 0 | 23 |
+| [Device management](features/devices.md) | 19 | 3 | 0 | 16 |
+| [Fan-out, services and caches](features/fan-out-services-and-caches.md) | 13 | 0 | 0 | 13 |
 | [Git access and integration](features/git-access-and-integration.md) | 20 | 3 | 2 | 15 |
 | [Git hosting](features/git-hosting.md) | 43 | 8 | 9 | 26 |
+| [Git: SSH, mirrors, import and large files](features/git-ssh-mirrors-and-large-files.md) | 21 | 0 | 0 | 21 |
 | [Kernel parts](features/kernel-parts.md) | 45 | 26 | 16 | 3 |
+| [Install, operations and migration](features/operations-and-migration.md) | 12 | 0 | 0 | 12 |
 | [Pipeline definition](features/pipeline-definition.md) | 36 | 31 | 3 | 2 |
 | [Pipeline execution](features/pipeline-execution.md) | 90 | 20 | 2 | 68 |
 | [Pipelines](features/pipelines.md) | 21 | 1 | 1 | 19 |
-| **All areas** | **266** | **93** | **33** | **140** |
+| [Pull requests and review](features/pull-requests.md) | 24 | 0 | 0 | 24 |
+| [Graph reads, events and notifications](features/records-events-and-notifications.md) | 10 | 0 | 0 | 10 |
+| [Registry, Helm and packages](features/registry-and-packages.md) | 16 | 0 | 0 | 16 |
+| [Shared pipeline library](features/shared-library.md) | 16 | 0 | 0 | 16 |
+| [Triggers and schedules](features/triggers-and-schedules.md) | 13 | 0 | 0 | 13 |
+| [Vault and secret connectors](features/vault.md) | 15 | 0 | 0 | 15 |
+| [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 12 | 0 | 0 | 12 |
+| **All areas** | **496** | **93** | **39** | **364** |
 <!-- /status:areas -->
 
-There are no rows yet for the shared library, extensions, pull requests and review, or machines and images: nothing in them is built or scheduled in the next four weeks. Their design is on the [Architecture](../architecture/index.md) pages.
+There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.
 
 ## What each area covers
 
@@ -41,7 +53,7 @@ There are no rows yet for the shared library, extensions, pull requests and revi
 - [Pipelines](features/pipelines.md): Planning, Flight lifecycle, Records, Interfaces.
 - [Pipeline execution](features/pipeline-execution.md): Station protocol, Enrollment and identity, Claiming work, Step execution, Checkout, Workspace, Images, Logs, Artifacts, Secrets.
 - [Kernel parts](features/kernel-parts.md): Encryption at rest, Audit trail, Organizations and isolation, Blob storage, Expression language, Job queue, Modules, Role servers.
-- [Delivery](features/delivery.md): Clearances.
+- [Delivery](features/delivery.md): Clearances, Approvals and environments, Deployments, Change records and toggles.
 - [Git hosting](features/git-hosting.md): Repositories, Storage, Push path, Ref rules, Signed commits.
 - [Git access and integration](features/git-access-and-integration.md): Clone protocols, Keys and tokens, Webhooks.
-- [Device management](features/devices.md): Enrollment and inventory, Reaching devices.
+- [Device management](features/devices.md): Enrollment and inventory, Reaching devices, Phones, tablets and actions.

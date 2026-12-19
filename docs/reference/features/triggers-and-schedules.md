@@ -1,0 +1,40 @@
+---
+title: "Feature ledger: Triggers and schedules"
+level: reference
+status: next
+question: "Which capabilities does the platform specify in triggers and schedules, and where is each specified?"
+---
+
+# Feature ledger: Triggers and schedules
+
+**In short.** 13 capabilities in this area. Every row is planned: a Flight is started by hand today, and the planner does not yet read triggers. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+
+**Up:** [Feature ledger](../feature-ledger.md)
+
+### Starting on a change
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| A push starts a Flight, filtered by branch, tag and changed paths | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
+| Every trigger decision records in words why a Flight started or did not | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
+| Filter on paths changed since the last successful Flight of the same pipeline | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
+| A pull request opened, updated or reopened starts a Flight, and a Flight for a fork gets no secrets | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
+| The state of a Flight is posted back to the commit and to the pull request | - | [Delivery: Status back to Git hosts](../../architecture/pipelines/delivery.md#status-back-to-git-hosts) | Planned |
+
+### Starting by other means
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| A named webhook starts a Flight, with body fields mapped to inputs and authentication set in the platform, never in the repository | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
+| A schedule starts a Flight from a cron expression in a named time zone, with jitter and a rule for missed runs | - | [Delivery: Schedules](../../architecture/pipelines/delivery.md#schedules) | Planned |
+| A Flight finishing in one pipeline can start another, filtered by outcome and outputs | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
+| Event sources let an outside event stream start a Flight, such as a new image or a changed ticket | - | [Delivery: Event sources](../../architecture/pipelines/delivery.md#event-sources) | Planned |
+| An event delivered twice starts one Flight, and a recorded event can be replayed | - | [Delivery: Event sources](../../architecture/pipelines/delivery.md#event-sources) | Planned |
+
+### Order and re-runs
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| Lanes: a newer push supersedes the waiting and running Flights of the same lane | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
+| A concurrency group queues Flights fairly, by Organization and then by Project | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
+| Re-run a whole Flight, or only its failed steps, against the same commit | - | [Pipelines: Pipelines](../../architecture/pipelines/index.md) | Planned |

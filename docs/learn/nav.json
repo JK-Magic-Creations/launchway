@@ -607,6 +607,54 @@
         {
           "slug": "reference/features/devices",
           "title": "Feature ledger: Device management"
+        },
+        {
+          "slug": "reference/features/pull-requests",
+          "title": "Feature ledger: Pull requests and review"
+        },
+        {
+          "slug": "reference/features/shared-library",
+          "title": "Feature ledger: Shared pipeline library"
+        },
+        {
+          "slug": "reference/features/git-ssh-mirrors-and-large-files",
+          "title": "Feature ledger: Git: SSH, mirrors, import and large files"
+        },
+        {
+          "slug": "reference/features/triggers-and-schedules",
+          "title": "Feature ledger: Triggers and schedules"
+        },
+        {
+          "slug": "reference/features/fan-out-services-and-caches",
+          "title": "Feature ledger: Fan-out, services and caches"
+        },
+        {
+          "slug": "reference/features/build-scan-and-sign",
+          "title": "Feature ledger: Image build, scanning and signing"
+        },
+        {
+          "slug": "reference/features/vault",
+          "title": "Feature ledger: Vault and secret connectors"
+        },
+        {
+          "slug": "reference/features/registry-and-packages",
+          "title": "Feature ledger: Registry, Helm and packages"
+        },
+        {
+          "slug": "reference/features/command-line-mcp-and-skills",
+          "title": "Feature ledger: Command line, MCP server and skills"
+        },
+        {
+          "slug": "reference/features/records-events-and-notifications",
+          "title": "Feature ledger: Graph reads, events and notifications"
+        },
+        {
+          "slug": "reference/features/operations-and-migration",
+          "title": "Feature ledger: Install, operations and migration"
+        },
+        {
+          "slug": "reference/features/work-tracking-and-dashboards",
+          "title": "Feature ledger: Work tracking and dashboards"
         }
       ]
     },

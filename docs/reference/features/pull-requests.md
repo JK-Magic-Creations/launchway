@@ -1,0 +1,61 @@
+---
+title: "Feature ledger: Pull requests and review"
+level: reference
+status: next
+question: "Which capabilities does the platform specify in pull requests and review, and where is each specified?"
+---
+
+# Feature ledger: Pull requests and review
+
+**In short.** 24 capabilities in this area. Every row is planned: no pull request exists yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+
+**Up:** [Feature ledger](../feature-ledger.md)
+
+### Pull requests
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| Open a pull request from a branch to a target branch of the same repository, or from a fork, with a title and a description | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
+| A pull request shows its commits, its changed files and the difference against the merge base, and follows the source branch when it moves | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
+| Compare any two refs of a repository and see the files changed between them | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
+| A draft pull request cannot be merged until its author marks it ready | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
+| Close and reopen a pull request, with the reason recorded | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
+| Revert a merged pull request as a new pull request | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
+
+### Review
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| Ask people and groups for a review; a review approves, comments or asks for changes | - | [Pull requests and review: Review](../../architecture/git/review.md#review) | Planned |
+| Comments on single lines of the difference, in threads that can be resolved | - | [Pull requests and review: Review](../../architecture/git/review.md#review) | Planned |
+| A suggested change in a comment that the author applies as a commit | - | [Pull requests and review: Review](../../architecture/git/review.md#review) | Planned |
+| A new push can make earlier approvals stale, where the rule says so | - | [Pull requests and review: Review](../../architecture/git/review.md#review) | Planned |
+| An agent may comment and suggest but never approve; approval is a decision only a person gives | - | [Pull requests and review: Review](../../architecture/git/review.md#review) | Planned |
+
+### Owners and required checks
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| An owners file in the repository names people or groups for paths, and the owners of changed paths are asked to review automatically | - | [Pull requests and review: Owners files](../../architecture/git/review.md#owners-files) | Planned |
+| A merge rule can require the approval of the owners of the paths a change touches | - | [Pull requests and review: Owners files](../../architecture/git/review.md#owners-files) | Planned |
+| A branch rule names required checks, and the pull request cannot merge until each one has passed at its head commit | - | [Pull requests and review: Required checks](../../architecture/git/review.md#required-checks) | Planned |
+| A required check that a path filter skipped counts as satisfied, with the reason recorded | - | [Pull requests and review: Required checks](../../architecture/git/review.md#required-checks) | Planned |
+| The Flights of a pull request report into it as one summary that is updated in place: tests, findings and what the change touches | - | [Pull requests and review: Required checks](../../architecture/git/review.md#required-checks) | Planned |
+
+### Merging
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| Merge methods per repository: merge commit, squash, and rebase with a fast-forward | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
+| A merge made by the server is signed with the Organization signing key | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
+| A conflict with the target is shown on the pull request and blocks the merge | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
+| Auto-merge: a pull request merges by itself when its reviews and required checks are satisfied | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
+| A merge queue tests each pull request on top of those ahead of it before it merges | - | [Pull requests and review: Merge queue](../../architecture/git/review.md#merge-queue) | Planned |
+| Stacked pull requests, each aimed at the branch below, pointed at the new target when the one below merges | - | [Pull requests and review: Stacked pull requests](../../architecture/git/review.md#stacked-pull-requests) | Planned |
+
+### Inbox
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| An inbox lists the pull requests waiting for you, with the reason each is there | - | [Pull requests and review: Inbox and notifications](../../architecture/git/review.md#inbox-and-notifications) | Planned |
+| Watch a repository or a pull request and choose the channel for its notices | - | [Pull requests and review: Inbox and notifications](../../architecture/git/review.md#inbox-and-notifications) | Planned |
