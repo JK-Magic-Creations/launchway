@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -15,17 +14,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix/ledgerfixdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -41,7 +37,7 @@ var fixedNow = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 // the module's own code, and the plan work they queue is claimed by a Station of the pool the pipelines name.
 type flightWorld struct {
 	cell    *wall.Cell
-	appURL  string
+	erasure *watched
 	a, b    tenancy.Scope
 	rec     *recordtest.MemoryRecorder
 	units   worktest.Units
@@ -56,9 +52,16 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	t.Helper()
 	started := moduletest.Start(t, pipelines.Module{})
 	keys := crypttest.New(t)
-	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(fixedNow))...)
+	erasure := &watched{}
+	participants := []tenancy.Participant{keys.Participant()}
+	for _, p := range started.Set.Participants(clock.NewFake(fixedNow)) {
+		if p.Name() == pipelines.Name {
+			erasure.Participant, p = p, erasure
+		}
+		participants = append(participants, p)
+	}
 	man := pipelines.Module{}.Manifest()
-	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: started.Set},
+	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: started.Set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	a, b := wall.NewOrganization(t, cell, "flights-a"), wall.NewOrganization(t, cell, "flights-b")
 	crypttest.Provision(t, keys, a)
@@ -71,7 +74,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	pool, st := fix.Provision(t)
 	records := pipelines.New(started.Set.Settings(pipelines.Name))
 	return &flightWorld{
-		cell: cell, appURL: appURL, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units()), fix: fix, pool: pool, station: st,
+		cell: cell, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units()), fix: fix, pool: pool, station: st,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clock.NewFake(fixedNow)},
 	}
 }
@@ -601,16 +604,14 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.mustStart(t, w.a, "gone-started", "")
-	before := w.holdings(t, w.a)
+	before := w.holdingsOf(t, w.a)
 	if want := (holdings{Definitions: 1, Flights: flights + 1, StepAttempts: flights, FlightCounters: 1}); before != want {
 		t.Fatalf("what the Organization holds before its deletion: %+v, want %+v", before, want)
 	}
-	kept := w.holdings(t, w.b)
-	w.deleteStepByStep(t, w.a, before)
-	if after := w.holdings(t, w.a); after != (holdings{}) {
-		t.Errorf("what the deleted Organization still holds: %+v", after)
-	}
-	if after := w.holdings(t, w.b); after != kept {
+	kept := w.holdingsOf(t, w.b)
+	wall.DeleteOrganization(t, w.cell, w.a, 60)
+	w.erasure.checkErasure(t, before)
+	if after := w.holdingsOf(t, w.b); after != kept {
 		t.Errorf("what the other Organization holds after the deletion: %+v, want %+v", after, kept)
 	}
 	if err := w.do(t, w.b, true, func(ctx context.Context, u *work.Unit) error {
@@ -627,76 +628,77 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 // holdings is how many rows of the tables of Flights an Organization holds.
 type holdings struct{ Definitions, Flights, StepAttempts, FlightCounters int64 }
 
-// holdings counts the Organization's rows as the owner login does, which the wall does not stop, so it reads an Organization that is
-// being deleted or is deleted as the module's own doors cannot.
-func (w *flightWorld) holdings(t *testing.T, scope tenancy.Scope) holdings {
+// holdingsOf counts the rows of the tables of Flights that the Organization of the scope holds, in the module's own read of them.
+func (w *flightWorld) holdingsOf(t *testing.T, scope tenancy.Scope) holdings {
 	t.Helper()
-	org := scope.Organization().ID()
 	var out holdings
-	testlib.AsOwner(t, w.appURL, func(ctx context.Context, tx data.DBTX) error {
-		if err := ledgerfixdb.New(tx).BindOrganization(ctx, org.String()); err != nil {
-			return err
-		}
-		row, err := pipelinesdb.New(tx).CountFlightHoldings(ctx, org)
+	if err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) error {
+		row, err := pipelinesdb.New(u.Tx()).CountFlightHoldings(ctx, u.Organization())
 		out = holdings{row.Definitions, row.Flights, row.StepAttempts, row.FlightCounters}
 		return err
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 
-// sweepOnce is one call of the sweep of an Organization that is being deleted, with the options of the wall's own helper (none): it says
-// whether the sweep is done and which participant it still waits for. The admin part is not one a module's test imports, so the options
-// and the result are met through their methods' types.
-func (w *flightWorld) sweepOnce(t *testing.T, id uuid.UUID) (done bool, waiting string) {
-	t.Helper()
-	method := reflect.ValueOf(w.cell.Sweep)
-	opts := reflect.New(method.Type().In(2)).Elem()
-	opts.FieldByName("MaxBatches").SetInt(1)
-	out := method.Call([]reflect.Value{reflect.ValueOf(t.Context()), reflect.ValueOf(id), opts})
-	if !out[1].IsNil() {
-		t.Fatalf("a call of the sweep: %v", out[1].Interface())
-	}
-	return out[0].FieldByName("Done").Bool(), out[0].FieldByName("Waiting").String()
+// watched is the module's part in the deletion of an Organization, with a look at what the module holds of the Organization after each
+// of its calls: the kernel asks a participant again and again, and removes what is left of the Organization's rows only when every
+// participant has said it is done, so what the module holds when it says so is what it left for the kernel.
+type watched struct {
+	tenancy.Participant
+	mu    sync.Mutex
+	calls []watchedCall
 }
 
-// deleteStepByStep deletes the Organization and sweeps it one batch at a time until it is done, counting what it holds after each call.
-// The module erases the attempts before the Flights, the Flights before the definitions they name, and ends with the pipelines, so a
-// count never shows a parent gone while a child it holds is still there. The kernel removes what is left of an Organization's rows only
-// once every participant says it is done, so the rows of these tables must be gone by then: it is the module that erased them.
-func (w *flightWorld) deleteStepByStep(t *testing.T, scope tenancy.Scope, before holdings) {
+// watchedCall is one call of the module's Erase: what it answered and what the Organization held of the module's tables after it.
+type watchedCall struct {
+	done bool
+	held holdings
+}
+
+func (p *watched) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
+	done, err := p.Participant.Erase(ctx, e)
+	if err != nil {
+		return done, err
+	}
+	var held holdings
+	err = e.InOrg(ctx, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		row, err := pipelinesdb.New(tx).CountFlightHoldings(ctx, e.Organization())
+		held = holdings{row.Definitions, row.Flights, row.StepAttempts, row.FlightCounters}
+		return err
+	})
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls = append(p.calls, watchedCall{done: done, held: held})
+	return done, err
+}
+
+// checkErasure reads the calls the module's part answered in a deletion: the attempts went before the Flights, the Flights before the
+// definitions they name, and the module said it was done only when none of its tables held a row of the Organization.
+func (p *watched) checkErasure(t *testing.T, before holdings) {
 	t.Helper()
-	id := scope.Organization().ID()
-	if _, err := w.cell.BeginDeletion(actortest.Operator(t.Context(), uuid.New(), uuid.New()), id); err != nil {
-		t.Fatalf("begin the deletion: %v", err)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.calls) < 4 {
+		t.Fatalf("the module was asked %d times to erase: %+v", len(p.calls), p.calls)
 	}
-	waited, allDone, held := false, false, before
-	for batch := range 200 {
-		done, waiting := w.sweepOnce(t, id)
-		now := w.holdings(t, scope)
-		if now.Flights < before.Flights && now.StepAttempts != 0 {
-			t.Errorf("batch %d: Flights were erased while %d attempts were still held", batch, now.StepAttempts)
+	var sawDone bool
+	for n, c := range p.calls {
+		if c.held.Flights < before.Flights && c.held.StepAttempts != 0 {
+			t.Errorf("call %d: Flights were erased while %d attempts were still held", n, c.held.StepAttempts)
 		}
-		if now.Definitions < before.Definitions && now.Flights != 0 {
-			t.Errorf("batch %d: definitions were erased while %d Flights still named them", batch, now.Flights)
+		if c.held.Definitions < before.Definitions && c.held.Flights != 0 {
+			t.Errorf("call %d: definitions were erased while %d Flights still named them", n, c.held.Flights)
 		}
-		if waiting != "" {
-			waited = true
+		if c.done && c.held != (holdings{}) {
+			t.Errorf("call %d: the module said it was done while it held %+v", n, c.held)
 		}
-		if waiting == "" && !allDone {
-			allDone = true
-			if held != (holdings{}) {
-				t.Errorf("batch %d: every participant said it was done while the module's rows were still held: %+v", batch, held)
-			}
-		}
-		held = now
-		if done {
-			if !waited {
-				t.Errorf("no participant ever kept the deletion waiting")
-			}
-			return
-		}
+		sawDone = sawDone || c.done
 	}
-	t.Fatal("the deletion did not end in 200 batches")
+	if !sawDone {
+		t.Errorf("the module never said it was done")
+	}
 }
 
 // A module started with no queue of Station work refuses a start before it takes a Flight number, so the next start, with a queue, is
