@@ -45,9 +45,8 @@ func (g gitArgs) checkHolder() error {
 }
 
 // verifyGitRoot is the start check: the claim on the first start of a holder, and the refusal of a root that is not the recorded one.
-func verifyGitRoot(ctx context.Context, pool *data.Pool, root data.StorageRoot, holder string, clk clock.Clock) error {
-	// No presence check is given: the walk of every Organization's repositories that it needs is not built (see docs/architecture/git/index.md).
-	return data.VerifyStorageRoot(ctx, pool, root, gitRootKind, holder, clk.Now(), nil)
+func verifyGitRoot(ctx context.Context, pool *data.Pool, root data.StorageRoot, holder string, clk clock.Clock, presence data.StoragePresence) error {
+	return data.VerifyStorageRoot(ctx, pool, root, gitRootKind, holder, clk.Now(), presence)
 }
 
 // markedDisk is the disk of the Git module that says to the database, once a repository has been put on it, that the root is in

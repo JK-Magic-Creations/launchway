@@ -118,14 +118,15 @@ func (s *StorageRoots) MarkInUse(ctx context.Context, kind, holder string) error
 //
 //	record  marker  the root            answer
 //	none    none    anything            claim, only if no other holder of the kind has a row and the presence check passes (nil: not
-//	                                    checked, which the server does today): write the marker, then the record
+//	                                    checked, as in the tests of the transport alone): write the marker, then the record
 //	none    yes     empty               the crash above, or the first start of a root made by hand: record the marker's id, same condition
 //	none    yes     holds data          ErrDatabaseBehind: the database is older than the root
 //	yes     none    anything            ErrForeignRoot: an empty volume, or another root
 //	yes     yes     other id/kind/holder ErrForeignRoot
 //	yes     yes     same, in use, empty ErrEmptyRoot
 //	yes     yes     same, not in use, occupied   set in use, then as below
-//	yes     yes     same                use it, after the presence check (a missing repository is ErrRepositoriesMissing)
+//	yes     yes     same                use it (the presence check of a start that is not a claim is CheckStoragePresence, which the
+//	                                    server runs after this, with the transport held back until it ends)
 //
 // It does not detect an older copy of the right root: the same marker with the newer pushes missing passes.
 func (s *StorageRoots) Verify(ctx context.Context, root StorageRoot, kind, holder string, now time.Time, presence StoragePresence) error {
@@ -177,7 +178,7 @@ func (s *StorageRoots) Verify(ctx context.Context, root StorageRoot, kind, holde
 			return err
 		}
 	}
-	return checkPresence(ctx, presence, false)
+	return nil
 }
 
 // checkPresence runs the presence check, when the server gave one: a repository the database lists and the root lacks is a refusal
@@ -197,6 +198,13 @@ func checkPresence(ctx context.Context, presence StoragePresence, complete bool)
 		return fmt.Errorf("%w: %d are listed and more than the start checks, so the root cannot be proved the right one; adopt it with storage-adopt", ErrRepositoriesMissing, r.Listed)
 	}
 	return nil
+}
+
+// CheckStoragePresence is the presence check of an ordinary start: every repository the database lists must be on the root, and the list
+// must be proved to its end. The server runs it after Verify with the transport held back (a walk of a large installation takes
+// minutes), and serves nothing from the root until it passes. It does nothing when there is no check.
+func CheckStoragePresence(ctx context.Context, presence StoragePresence) error {
+	return checkPresence(ctx, presence, true)
 }
 
 // refuseSecondHolder refuses the claim of a holder when another holder of the kind has a root already: a new holder goes only through

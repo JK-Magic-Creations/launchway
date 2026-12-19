@@ -426,18 +426,22 @@ func TestAMarkerWithNoRecordIsNotRecordedWhileRepositoriesAreMissing(t *testing.
 	}
 }
 
-// At every start, not only at the claim, a repository the database lists and the root lacks is refused; a list cut at the start's
-// bound is not, because the claim already proved the root.
+// At every start, not only at the claim, a repository the database lists and the root lacks is refused, and a list cut at the bound is
+// refused too: nothing vouches for the root but the check. With no check, nothing is asked.
 func TestEveryStartChecksThatTheListedRepositoriesAreOnTheRoot(t *testing.T) {
-	s, root := newStore(t), &fakeRoot{occupied: true}
-	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Verify(t.Context(), root, "git", "platform", now, fakePresence{data.PresenceReport{Listed: 9, Missing: 1}}); !errors.Is(err, data.ErrRepositoriesMissing) {
-		t.Errorf("a repository the root lacks: %v, want ErrRepositoriesMissing", err)
-	}
-	if err := s.Verify(t.Context(), root, "git", "platform", now, fakePresence{data.PresenceReport{Listed: 9000, Truncated: true}}); err != nil {
-		t.Errorf("a list cut at the bound with none missing: %v", err)
+	for name, c := range map[string]struct {
+		check data.StoragePresence
+		want  error
+	}{
+		"every one is on the root":      {fakePresence{data.PresenceReport{Listed: 9}}, nil},
+		"one is missing":                {fakePresence{data.PresenceReport{Listed: 9, Missing: 1}}, data.ErrRepositoriesMissing},
+		"the list was cut at the bound": {fakePresence{data.PresenceReport{Listed: 9000, Truncated: true}}, data.ErrRepositoriesMissing},
+		"the list is empty and was cut": {fakePresence{data.PresenceReport{Truncated: true}}, nil},
+		"no check was given":            {nil, nil},
+	} {
+		if err := data.CheckStoragePresence(t.Context(), c.check); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
 	}
 }
 

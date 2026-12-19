@@ -742,6 +742,7 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 	gitLaunch.trusted = a.trusted
 	gitLaunch.ssh.access = p.access
 	gitLaunch.pool = p.pool
+	gitLaunch.census = &gitCensus{cell: p.cell, clock: clk, log: log}
 	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted))
 	if err != nil {
 		return auxiliary{}, err

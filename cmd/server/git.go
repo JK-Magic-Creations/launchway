@@ -50,6 +50,10 @@ type gitArgs struct {
 	holder string
 	// pool is the database the storage-root record is kept in; serve sets it, and nil checks and records nothing (tests of the transport alone).
 	pool *data.Pool
+	// census is the walk of the records the presence check is made of; serve sets it, and nil leaves the check off (tests of the transport alone).
+	census *gitCensus
+	// verifyBudget is how long the presence check may run (-git-verify-budget); zero is defaultVerifyBudget.
+	verifyBudget time.Duration
 }
 
 // prefixList is a flag that may be given many times, once for each address prefix the transport answers at besides the bare form.
@@ -105,6 +109,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.holder, "git-holder", "", "who keeps the Git storage root, the name its storage-root record is kept under (default platform); servers that share one volume share the name, and a server with a root of its own gives it another")
 	fs.Var(&g.prefixes, "git-address-prefix", "an extra address prefix of the transport besides the bare form /{organization}/{repository}.git, such as /git for deployments whose addresses are written with it; repeatable; the word must be one no Organization can hold")
 	g.ssh.register(fs)
+	fs.DurationVar(&g.verifyBudget, "git-verify-budget", defaultVerifyBudget, "how long the start's check that every repository the database lists is on the root may run; the transport serves nothing until it ends")
 	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
 }
 
@@ -156,14 +161,36 @@ func openGitStorage(ctx context.Context, log *slog.Logger, clk clock.Clock, g gi
 		log.Warn("the storage of the Git repositories", "warning", w)
 	}
 	if g.pool != nil {
-		if err = verifyGitRoot(ctx, g.pool, storage, g.holderOrDefault(), clk); err != nil {
+		if err = verifyGitRoot(ctx, g.pool, storage, g.holderOrDefault(), clk, g.presenceOf(storage)); err != nil {
 			return nil, errors.Join(err, storage.Close())
 		}
 	}
-	if err = bindDisk(log, storage, g.disk, g.pool, g.holderOrDefault()); err != nil {
-		return nil, errors.Join(err, storage.Close())
-	}
 	return storage, nil
+}
+
+// presenceOf is the presence check for a storage, or none when the server gave no census.
+func (g gitArgs) presenceOf(storage *role.Storage) data.StoragePresence {
+	if g.census == nil {
+		return nil
+	}
+	c := *g.census
+	if c.budget = g.verifyBudget; c.budget == 0 {
+		c.budget = defaultVerifyBudget
+	}
+	return c.presence(storage.Exists)
+}
+
+// completeStorage is what stands between a storage whose root was recognized and a transport that serves it: the check that every
+// repository the database lists is on the root, and then the binding of the disk to the Git module. The disk is bound only after the
+// check, so a job of the module cannot make a missing repository's directory and so make the check pass. A failure here leaves the
+// transport answering 503 until the server is started again.
+func completeStorage(ctx context.Context, log *slog.Logger, g gitArgs, storage *role.Storage) error {
+	if g.pool != nil {
+		if err := data.CheckStoragePresence(ctx, g.presenceOf(storage)); err != nil {
+			return err
+		}
+	}
+	return bindDisk(log, storage, g.disk, g.pool, g.holderOrDefault())
 }
 
 // startGit serves the Git transport on the listener named by g, until the stop it returns is called. Off, it does nothing and
@@ -205,11 +232,20 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	if err != nil {
 		return nil, rollback(fmt.Errorf("the Git transport door: %w", err))
 	}
+	// With a census the check is a walk of every Organization's records and takes as long as the installation is large, so the
+	// transport listens at once and answers "storage not verified" until the check ends; without one it ends before anything listens.
+	asynchronous := g.census != nil && g.pool != nil
+	gate := newVerifyGate(!asynchronous)
+	if !asynchronous {
+		if err = completeStorage(life, log, g, storage); err != nil {
+			return nil, rollback(fmt.Errorf("the Git transport: %w", err))
+		}
+	}
+	hs := &http.Server{Handler: gate.wrap(gitRoutes(handler, clk, log, network)), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
 	stopSSH, err := startSSH(base, log, clk, g.ssh, srv, handler)
 	if err != nil {
 		return nil, rollback(fmt.Errorf("the Git transport: %w", err))
 	}
-	hs := &http.Server{Handler: gitRoutes(handler, clk, log, network), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
 	srv.ConfigureHTTP(hs)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(life, "tcp", g.listen)
@@ -217,7 +253,20 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		return nil, rollback(errors.Join(fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err), stopSSH(base)))
 	}
 	task := serveGitHTTP(life, hs, ln)
-	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()))
+	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()), slog.Bool("verified", !asynchronous))
+	var verified *spawn.Task
+	if asynchronous {
+		verified = spawn.Go(life, "git storage verification", func(ctx context.Context) error {
+			if err := completeStorage(ctx, log, g, storage); err != nil {
+				gate.fail(err)
+				log.LogAttrs(ctx, slog.LevelError, "the Git storage failed its check and the transport serves nothing", slog.Any("error", err))
+				return nil
+			}
+			gate.open()
+			log.LogAttrs(ctx, slog.LevelInfo, "the Git storage is verified and the transport serves")
+			return nil
+		})
+	}
 	return func(ctx context.Context) error {
 		// The order is the point. The listener first stops taking connections and lets the requests in flight finish, until ctx ends;
 		// what is left is then cut. Only after that does the transport's life end, so no fetch or push is canceled inside its grace.
@@ -239,7 +288,11 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 			endWindow()
 		}
 		endAudit()
-		return errors.Join(sshStopped, shut, waited, task.Wait(ctx), storage.Close())
+		var checked error
+		if verified != nil {
+			checked = verified.Wait(ctx)
+		}
+		return errors.Join(sshStopped, shut, waited, task.Wait(ctx), checked, storage.Close())
 	}, nil
 }
 
