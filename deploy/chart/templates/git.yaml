@@ -39,6 +39,10 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: git-data
+        # The volume is given to this user and group once, at its first mount. Kubernetes does not let an upgrade change a volume claim
+        # of a StatefulSet, so a change of podSecurity (which would make it rewrite the modes of every repository) fails the upgrade.
+        annotations:
+          launchway/storage-owner: {{ printf "%d:%d" (int $v.podSecurity.runAsUser) (int $v.podSecurity.runAsGroup) | quote }}
         labels:
           {{- include "launchway.selectorLabels" (dict "root" . "component" "git") | nindent 10 }}
       spec:

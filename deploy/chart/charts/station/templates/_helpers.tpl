@@ -67,14 +67,36 @@ seccompProfile:
   type: RuntimeDefault
 {{- end -}}
 
+{{/* The namespace the step pods are made in. It has no default and is never the release's own: a Station that may create pods where
+     the platform runs could mount any Secret there (the owner login, the keyring) in a pod of its own. */}}
 {{- define "station.executorNamespace" -}}
-{{- default .Release.Namespace .Values.executor.kubernetes.namespace -}}
+{{- $ns := .Values.executor.kubernetes.namespace -}}
+{{- if not $ns -}}{{- fail "executor.kubernetes.namespace is required with executor.kubernetes.enabled: the namespace step pods are made in, a namespace of its own" -}}{{- end -}}
+{{- if eq $ns .Release.Namespace -}}
+{{- fail (printf "executor.kubernetes.namespace is the release's own namespace (%s): a Station that can create pods there can mount any Secret there. Name a namespace for steps alone" $ns) -}}
+{{- end -}}
+{{- $ns -}}
+{{- end -}}
+
+{{/* A peer of 0.0.0.0/0 or ::/0 is every address: refused for a place the Station must reach (the server, the API). */}}
+{{- define "station.refuseEveryAddress" -}}
+{{- range .peers -}}
+{{- if and .cidr (hasSuffix "/0" .cidr) -}}{{- fail (printf "%s: the peer %s is every address; name the place" $.what .cidr) -}}{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "station.validate" -}}
 {{- $v := .Values -}}
 {{- $_ := include "station.image" $v.image -}}
 {{- $_ = include "station.image" $v.helperImage -}}
+{{- if $v.executor.kubernetes.enabled -}}
+{{- $_ = include "station.executorNamespace" . -}}
+{{- range $v.executor.kubernetes.stepNetwork.egress -}}
+{{- range .peers -}}
+{{- if and .cidr (hasSuffix "/0" .cidr) (not .except) -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: the peer %s is every address; give the networks of the cluster in except, or name the place" .cidr) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]+)?$" ($v.server.url | default "")) -}}
 {{- fail "server.url must be https://host[:port]: a Station refuses a server that is not https" -}}
 {{- end -}}
@@ -89,6 +111,8 @@ seccompProfile:
 {{- if $np.enabled -}}
 {{- if not (has $np.provider (list "kubernetes" "cilium")) -}}{{- fail "global.networkPolicy.provider is kubernetes or cilium" -}}{{- end -}}
 {{- if not $v.networkPolicy.serverPeers -}}{{- fail "networkPolicy.serverPeers is required: the peers (a CIDR, or a namespace and pod labels) the server's public address is reached at" -}}{{- end -}}
+{{- $_ = include "station.refuseEveryAddress" (dict "peers" $v.networkPolicy.serverPeers "what" "networkPolicy.serverPeers") -}}
+{{- $_ = include "station.refuseEveryAddress" (dict "peers" $v.networkPolicy.apiPeers "what" "networkPolicy.apiPeers") -}}
 {{- if and $v.executor.kubernetes.enabled (not $v.networkPolicy.apiPeers) -}}{{- fail "networkPolicy.apiPeers is required with executor.kubernetes.enabled: the Kubernetes API's address" -}}{{- end -}}
 {{- end -}}
 {{- end -}}

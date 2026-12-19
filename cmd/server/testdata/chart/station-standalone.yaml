@@ -148,7 +148,7 @@ spec:
         # by it: this makes a directory of mode 0700 inside the memory volume and copies the files into it, as this user, mode 0600.
         # The program mounts that memory, never the secret. The join code goes to a volume only the join step mounts.
         - name: config
-          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          image: "registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555"
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c"]
           args:
@@ -179,7 +179,7 @@ spec:
             - name: join
               mountPath: /run/station-join
         - name: join
-          image: "registry.example.com/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          image: "registry.internal.example/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
           imagePullPolicy: IfNotPresent
           args:
             - join
@@ -210,7 +210,7 @@ spec:
               readOnly: true
       containers:
         - name: station
-          image: "registry.example.com/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          image: "registry.internal.example/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -264,6 +264,9 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: state
+        # See the Git role's volume of the launchway chart: the ids are fixed at install; an upgrade that changes them fails.
+        annotations:
+          launchway/storage-owner: "10001:10001"
         labels:
           app.kubernetes.io/name: station
           app.kubernetes.io/instance: lw

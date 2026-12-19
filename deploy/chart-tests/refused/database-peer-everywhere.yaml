@@ -1,0 +1,5 @@
+# schema: not
+# template: is every address
+networkPolicy:
+  egress:
+    database: [{cidr: 0.0.0.0/0}]

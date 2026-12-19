@@ -9,8 +9,9 @@ enabled: true
 # The Station image: its ENTRYPOINT is the station program (cmd/station). Named by digest; no default, no latest. The repository holds
 # no definition of this image yet.
 image: ""
-# The step that copies the secret files owner-only into memory: it needs sh and install.
-helperImage: docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+# The step that copies the secret files owner-only into memory: an image of your own registry with sh and install, named by digest. No
+# default: the chart pulls from no public registry unless you name one.
+helperImage: ""
 imagePullSecrets: []
 
 # Where to join: the server's public https address and the slug of the Organization. A Station refuses http except for a loopback host.
@@ -57,8 +58,18 @@ secretStores:
 executor:
   kubernetes:
     enabled: false
-    # The namespace the step pods are made in (empty: this release's namespace). The Role is in that namespace alone.
+    # The namespace the step pods are made in: required, a namespace for steps alone, never this release's own (the chart refuses it: a
+    # Station that may create pods where the platform runs could mount any Secret there). The Role and its binding are in that
+    # namespace alone. It needs the Pod Security label pod-security.kubernetes.io/enforce: restricted, which you set; this chart makes
+    # no Namespace.
     namespace: ""
+    # Rules for that namespace, rendered into it (needs global.networkPolicy.enabled): every pod there is denied everything, and may
+    # reach DNS and the places named in egress, and nothing reaches it. So a step cannot reach the database, the server's internal ports,
+    # the Kubernetes API or another step. egress is [{peers: [peer], ports: [{port: 443, protocol: TCP}]}]; a peer of every address
+    # (/0) must carry except: the networks of the cluster. Off, the rules of the step namespace are yours to make.
+    stepNetwork:
+      enabled: true
+      egress: []
 
 resources:
   requests: {cpu: 100m, memory: 128Mi}

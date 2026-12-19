@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,8 +26,8 @@ import (
 
 // The renders of deploy/chart read here are in cmd/server/testdata/chart, one for each values file of deploy/chart/ci: `helm template`
 // of the chart, committed. The tests read them without helm, so every gate that runs the tests holds the chart to them;
-// deploy/chart/check.sh renders the chart again, refuses a render that differs from the committed one, and refuses every values file of
-// deploy/chart/refused by the schema and by the templates.
+// deploy/chart-tests/check.sh renders the chart again, refuses a render that differs from the committed one, and refuses every values file of
+// deploy/chart-tests/refused by the schema and by the templates.
 
 // The objects of a render, as far as the tests read them.
 type (
@@ -53,8 +56,9 @@ type (
 		Verbs     []string `yaml:"verbs"`
 	}
 	chartSubject struct {
-		Kind string `yaml:"kind"`
-		Name string `yaml:"name"`
+		Kind      string `yaml:"kind"`
+		Name      string `yaml:"name"`
+		Namespace string `yaml:"namespace"`
 	}
 	chartSpec struct {
 		Replicas    *int     `yaml:"replicas"`
@@ -82,7 +86,8 @@ type (
 		} `yaml:"template"`
 		ClaimTemplates []struct {
 			Metadata struct {
-				Name string `yaml:"name"`
+				Name        string            `yaml:"name"`
+				Annotations map[string]string `yaml:"annotations"`
 			} `yaml:"metadata"`
 			Spec struct {
 				AccessModes []string `yaml:"accessModes"`
@@ -218,7 +223,7 @@ func chartRenders(t *testing.T) []chartRender {
 	root := testlib.Root(t)
 	files, err := fs.Glob(os.DirFS(root), "cmd/server/testdata/chart/*.yaml")
 	if err != nil || len(files) < 4 {
-		t.Fatalf("the committed renders of the chart are missing (run deploy/chart/check.sh update): %v %v", files, err)
+		t.Fatalf("the committed renders of the chart are missing (run deploy/chart-tests/check.sh update): %v %v", files, err)
 	}
 	var out []chartRender
 	for _, f := range files {
@@ -452,9 +457,10 @@ func TestChartMountsNoServiceAccountTokenWhereItIsNotNeeded(t *testing.T) {
 }
 
 // The rights of the Station's Kubernetes executor are what the executor does and no more (station/kubernetes): it makes, looks at, lists
-// and deletes pods of one namespace, opens the exec stream of its pods, and lists limit ranges and resource quotas.
+// and deletes pods of one namespace, opens the exec stream of its pods (a WebSocket opens with GET, the older stream with POST:
+// station/kubernetes/connect.go), and lists limit ranges and resource quotas.
 func TestChartTheExecutorsRightsAreTheOnesItUses(t *testing.T) {
-	want := []string{"/limitranges,resourcequotas:list", "/pods/exec:create", "/pods:create,delete,get,list"}
+	want := []string{"/limitranges,resourcequotas:list", "/pods/exec:create,get", "/pods:create,delete,get,list"}
 	found := false
 	for _, r := range chartRenders(t) {
 		for _, o := range r.of("Role") {
@@ -469,8 +475,8 @@ func TestChartTheExecutorsRightsAreTheOnesItUses(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s: %s grants %v, the executor uses %v", r.name, o.label(), got, want)
 			}
-			if o.Metadata.Namespace == "" {
-				t.Errorf("%s: %s names no namespace", r.name, o.label())
+			if o.Metadata.Namespace == "" || o.Metadata.Namespace == releaseNamespace {
+				t.Errorf("%s: %s is in %q: it must be the step namespace, never the release's own", r.name, o.label(), o.Metadata.Namespace)
 			}
 		}
 	}
@@ -479,9 +485,30 @@ func TestChartTheExecutorsRightsAreTheOnesItUses(t *testing.T) {
 	}
 }
 
-// networkPolicies are the policies of a render, standard and Cilium.
+// releaseNamespace is the namespace deploy/chart-tests/check.sh renders the chart for: an object that names another namespace is in
+// the step namespace.
+const releaseNamespace = "launchway"
+
+// networkPolicies are the policies of a render, standard and Cilium. The step namespace's are not among them: those are in stepPolicies.
 func (r chartRender) networkPolicies() []chartObject {
-	return append(r.of("NetworkPolicy"), r.of("CiliumNetworkPolicy")...)
+	var out []chartObject
+	for _, p := range append(r.of("NetworkPolicy"), r.of("CiliumNetworkPolicy")...) {
+		if p.Metadata.Namespace == "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// stepPolicies are the policies a render makes in another namespace than the release's.
+func (r chartRender) stepPolicies() []chartObject {
+	var out []chartObject
+	for _, p := range append(r.of("NetworkPolicy"), r.of("CiliumNetworkPolicy")...) {
+		if p.Metadata.Namespace != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // selector is the pod selector of a policy of either kind.
@@ -723,7 +750,7 @@ func TestChartSecretsReachOnlyTheCopyingStep(t *testing.T) {
 		}
 		for _, c := range o.pod.InitContainers {
 			for _, m := range c.Mounts {
-				if secrets[m.Name] && (!m.ReadOnly || !strings.Contains(c.Image, "busybox")) {
+				if secrets[m.Name] && !m.ReadOnly {
 					out = append(out, c.Name+" mounts the secret volume "+m.Name+", and is not the read-only copying step")
 				}
 			}
@@ -853,13 +880,29 @@ func gitRoleProblems(o chartObject) []string {
 	if sp.Retention.WhenDeleted != "Retain" || sp.Retention.WhenScaled != "Retain" {
 		out = append(out, o.label()+" lets the repositories go with the pod")
 	}
-	if len(sp.ClaimTemplates) != 1 || sp.ClaimTemplates[0].Metadata.Name != "git-data" || slices.Contains(sp.ClaimTemplates[0].Spec.AccessModes, "ReadWriteMany") {
-		out = append(out, o.label()+" has not one volume that a single node mounts")
+	if len(sp.ClaimTemplates) != 1 || sp.ClaimTemplates[0].Metadata.Name != "git-data" || len(sp.ClaimTemplates[0].Spec.AccessModes) != 1 ||
+		!slices.Contains([]string{"ReadWriteOnce", "ReadWriteOncePod"}, sp.ClaimTemplates[0].Spec.AccessModes[0]) {
+		out = append(out, o.label()+" has not one volume that one pod mounts")
 	}
+	out = append(out, storageOwnerProblems(o)...)
 	if o.pod.SecurityContext.FsGroupPol != "OnRootMismatch" {
 		out = append(out, o.label()+" lets the kubelet rewrite the modes of the private storage root at each start")
 	}
 	return append(out, gitRootProblems(o.pod.Containers[0])...)
+}
+
+// storageOwnerProblems check that the volume claim names the user and group the volume was given to at install, which Kubernetes does
+// not let an upgrade change: a change of the pod's ids (which would have Kubernetes rewrite the modes of every file of the volume)
+// then fails the upgrade, and the ids of the claim are the ids of the pod.
+func storageOwnerProblems(o chartObject) []string {
+	if len(o.Spec.ClaimTemplates) != 1 {
+		return nil
+	}
+	want := fmt.Sprintf("%d:%d", o.pod.SecurityContext.RunAsUser, o.pod.SecurityContext.FsGroup)
+	if got := o.Spec.ClaimTemplates[0].Metadata.Annotations["launchway/storage-owner"]; got != want {
+		return []string{fmt.Sprintf("%s: the volume claim says the volume is given to %q, and the pod runs as %q", o.label(), got, want)}
+	}
+	return nil
 }
 
 // gitRootProblems check the storage root of the Git role: a directory of its own below the volume's mount.
@@ -981,6 +1024,7 @@ func stationProblems(o chartObject) (flags stationFlags, step chartContainer, ou
 	if p.SecurityContext.FsGroup == 0 || p.SecurityContext.FsGroupPol != "OnRootMismatch" {
 		out = append(out, o.label()+" lets the kubelet rewrite the modes of the state directory at each start")
 	}
+	out = append(out, storageOwnerProblems(o)...)
 	for _, c := range p.InitContainers {
 		if c.Name == "config" {
 			step = c
@@ -1147,4 +1191,236 @@ func TestChartDeploymentsHaveADisruptionBudgetAndSpread(t *testing.T) {
 		}
 		return out
 	})
+}
+
+// everyAddress says a rule of a policy names a network of every address (/0), and whether it carries an except list.
+func everyAddress(rules []map[string]any) (found, allExcept bool) {
+	allExcept = true
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if cidr, ok := x["cidr"].(string); ok && strings.HasSuffix(cidr, "/0") {
+				found = true
+				if ex, _ := x["except"].([]any); len(ex) == 0 {
+					allExcept = false
+				}
+			}
+			for _, e := range x {
+				walk(e)
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case []map[string]any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(rules)
+	return found, allExcept
+}
+
+// stepPolicyProblems check the rules of the step namespace: everything is denied for every pod there, nothing reaches them, DNS is
+// the first place they may reach, and a network of every address is allowed only with the networks of the cluster in except.
+func stepPolicyProblems(p chartObject) []string {
+	var out []string
+	if sel := p.selector(); sel == nil || len(sel.MatchLabels) != 0 {
+		out = append(out, p.label()+" does not apply to every pod of the step namespace")
+	}
+	if (p.Kind == "NetworkPolicy" && len(p.Spec.Ingress) != 0) || (p.Kind == "CiliumNetworkPolicy" && !emptyRules(p.Spec.Ingress)) {
+		out = append(out, p.label()+" lets something reach a step")
+	}
+	if p.Kind == "NetworkPolicy" && (!slices.Contains(p.Spec.PolicyTypes, "Ingress") || !slices.Contains(p.Spec.PolicyTypes, "Egress")) {
+		out = append(out, p.label()+" does not deny both directions")
+	}
+	if len(p.Spec.Egress) == 0 || !strings.Contains(flatten(p.Spec.Egress[0]), "kube-dns") {
+		out = append(out, p.label()+" does not start with the rule for DNS: a step that cannot resolve a name is not what was asked")
+	}
+	if found, allExcept := everyAddress(p.Spec.Egress); found && !allExcept {
+		out = append(out, p.label()+" lets a step reach every address, the cluster's included")
+	}
+	return out
+}
+
+// Step pods never run in the platform's namespace: where the Station's Role and its binding are, no workload and no Service is, and the
+// namespace has its own rules, of the same kind as the release's, that deny what a step must not reach: the database, the server's
+// internal ports, the Kubernetes API, another step.
+func TestChartStepsNeverRunWhereThePlatformRuns(t *testing.T) {
+	seen := 0
+	eachRender(t, func(r chartRender) []string {
+		var out []string
+		kinds := map[string]bool{}
+		for _, o := range r.objects {
+			if o.Metadata.Namespace == "" {
+				continue
+			}
+			seen++
+			if o.Metadata.Namespace == releaseNamespace {
+				out = append(out, o.label()+" names the release's own namespace as the step namespace")
+			}
+			if !slices.Contains([]string{"Role", "RoleBinding", "NetworkPolicy", "CiliumNetworkPolicy"}, o.Kind) {
+				out = append(out, o.label()+" is in the step namespace, which holds the steps alone")
+			}
+		}
+		for _, o := range r.of("RoleBinding") {
+			for _, sub := range o.Subjects {
+				if sub.Namespace != "" && sub.Namespace == o.Metadata.Namespace {
+					out = append(out, o.label()+" binds an account of the step namespace")
+				}
+			}
+		}
+		for _, p := range r.stepPolicies() {
+			out = append(out, stepPolicyProblems(p)...)
+			kinds[p.Kind] = true
+		}
+		if len(r.of("Role")) > 0 && len(r.stepPolicies()) == 0 && r.name != "dev-single" {
+			out = append(out, "the step namespace has no rules of its own")
+		}
+		for _, p := range r.networkPolicies() {
+			if len(kinds) > 0 && !kinds[p.Kind] {
+				out = append(out, p.label()+" is not of the kind of the step namespace's rules: one authority for traffic rules")
+			}
+		}
+		return out
+	})
+	if seen == 0 {
+		t.Fatal("no render holds a step namespace")
+	}
+}
+
+// hookOf reads what a hook of a render says: its phases, and its weight (the order of hooks of a phase: the lowest first).
+func hookOf(o chartObject) (phases []string, weight int) {
+	phases = strings.Split(o.Metadata.Annotations["helm.sh/hook"], ",")
+	weight, _ = strconv.Atoi(o.Metadata.Annotations["helm.sh/hook-weight"])
+	return phases, weight
+}
+
+// The migrate Jobs are hooks and run before the release's own resources exist, so the rules that let them reach DNS and the database
+// are hooks of the same phase with a lower weight, and are never deleted by the hook: on a first install in a namespace that denies
+// everything the Job can start, and a rule that only allows, kept, opens nothing.
+func TestChartMigratePoliciesComeBeforeTheJobs(t *testing.T) {
+	jobs := 0
+	eachRender(t, func(r chartRender) []string {
+		var out []string
+		for _, job := range r.of("Job") {
+			jobs++
+			jp, jw := hookOf(job)
+			found := false
+			for _, p := range r.networkPolicies() {
+				if p.Metadata.Labels["app.kubernetes.io/component"] != job.component() {
+					continue
+				}
+				found = true
+				pp, pw := hookOf(p)
+				if !slices.Equal(pp, jp) || pw >= jw {
+					out = append(out, p.label()+" is not a hook of the phases of "+job.label()+" with a lower weight, so the Job may start before its rules exist")
+				}
+				if strings.Contains(p.Metadata.Annotations["helm.sh/hook-delete-policy"], "failed") {
+					out = append(out, p.label()+" is deleted by the hook when the Job fails")
+				}
+			}
+			if !found && len(r.networkPolicies()) > 0 {
+				out = append(out, job.label()+" has no policy of its own, so a namespace that denies everything stops it")
+			}
+		}
+		return out
+	})
+	if jobs == 0 {
+		t.Fatal("no render holds a migrate Job")
+	}
+}
+
+// The run that removes uses the build the API runs: the guard of the values (rolledOutImage equals images.server) is the operator's
+// word, and the render holds the Job to the Deployment's image.
+func TestChartMigrateJobsRunTheBuildTheServerRuns(t *testing.T) {
+	eachRender(t, func(r chartRender) []string {
+		var api string
+		for _, o := range r.of("Deployment") {
+			if o.component() == "server" {
+				api = o.pod.Containers[0].Image
+			}
+		}
+		var out []string
+		for _, job := range r.of("Job") {
+			if job.pod.Containers[0].Image != api {
+				out = append(out, job.label()+" runs "+job.pod.Containers[0].Image+", and the server runs "+api)
+			}
+		}
+		return out
+	})
+}
+
+// chartHash is the hash of every file of deploy/chart that deploy/chart-tests/check.sh writes beside the renders: the sha256 of the
+// lines "<sha256 of the file>  ./<path>" of all files, in byte order of the paths.
+func chartHash(t *testing.T) string {
+	t.Helper()
+	root := filepath.Join(testlib.Root(t), "deploy", "chart")
+	var paths []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, rerr := filepath.Rel(root, p)
+			if rerr != nil {
+				return rerr
+			}
+			paths = append(paths, "./"+filepath.ToSlash(rel))
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(paths)
+	all := sha256.New()
+	for _, rel := range paths {
+		raw, rerr := os.ReadFile(filepath.Join(root, rel))
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		fmt.Fprintf(all, "%x  %s\n", sha256.Sum256(raw), rel)
+	}
+	return hex.EncodeToString(all.Sum(nil))
+}
+
+// The renders the tests read are the renders of the chart as it is: a change to a template, a value or the schema that was not
+// rendered again fails here, in make check, which has no helm.
+func TestChartRendersAreOfTheChartAsItIs(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(testlib.Root(t), "cmd", "server", "testdata", "chart", "chart.sha256"))
+	if err != nil {
+		t.Fatal("the hash of the chart is missing: run deploy/chart-tests/check.sh update")
+	}
+	if got, want := chartHash(t), strings.TrimSpace(string(raw)); got != want {
+		t.Fatal("deploy/chart changed since the renders were made: run deploy/chart-tests/check.sh update, and read the renders' diff")
+	}
+}
+
+// No image has a default in the chart's values: a default would be pulled from a registry the installation did not choose, which
+// for the chart's own images means a public one.
+func TestChartNamesNoDefaultImage(t *testing.T) {
+	root := testlib.Root(t)
+	for _, f := range []string{"deploy/chart/values.yaml", "deploy/chart/charts/station/values.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(root, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v struct {
+			Images      map[string]string `yaml:"images"`
+			Image       string            `yaml:"image"`
+			HelperImage string            `yaml:"helperImage"`
+		}
+		if uerr := yaml.Unmarshal(raw, &v); uerr != nil {
+			t.Fatalf("%s does not parse", f)
+		}
+		all := []string{v.Image, v.HelperImage}
+		for _, image := range v.Images {
+			all = append(all, image)
+		}
+		for _, image := range all {
+			if image != "" {
+				t.Errorf("%s names the default image %q: every image is the installation's to name", f, image)
+			}
+		}
+	}
 }

@@ -149,13 +149,45 @@
             },
             "olderBuildsStopped": {
               "type": "boolean"
+            },
+            "rolledOutImage": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "$ref": "#/definitions/imageRef"
+                }
+              ],
+              "description": "the server image, by digest, that is fully rolled out; must equal images.server for migrate.removing.run"
             }
           },
           "additionalProperties": false,
           "required": [
             "run",
-            "olderBuildsStopped"
-          ]
+            "olderBuildsStopped",
+            "rolledOutImage"
+          ],
+          "if": {
+            "properties": {
+              "run": {
+                "const": true
+              }
+            },
+            "required": [
+              "run"
+            ]
+          },
+          "then": {
+            "properties": {
+              "rolledOutImage": {
+                "$ref": "#/definitions/imageRef"
+              },
+              "olderBuildsStopped": {
+                "const": true
+              }
+            }
+          }
         }
       },
       "additionalProperties": false
@@ -408,7 +440,7 @@
               "type": "string"
             },
             "accessModes": {
-              "$ref": "#/definitions/accessModes"
+              "$ref": "#/definitions/accessModesOne"
             }
           },
           "additionalProperties": false
@@ -573,7 +605,7 @@
           "type": "object",
           "properties": {
             "database": {
-              "$ref": "#/definitions/peers"
+              "$ref": "#/definitions/peersNoZero"
             },
             "objectStore": {
               "$ref": "#/definitions/peers"
@@ -783,6 +815,76 @@
       "additionalProperties": {
         "type": "string"
       }
+    },
+    "peerNoZero": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cidr": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F:.]+/[0-9]+$",
+          "not": {
+            "pattern": "/0$"
+          },
+          "description": "a network, never every address (/0)"
+        },
+        "except": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "podLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "cidr"
+          ],
+          "not": {
+            "required": [
+              "namespace"
+            ]
+          }
+        },
+        {
+          "required": [
+            "namespace"
+          ],
+          "not": {
+            "required": [
+              "cidr"
+            ]
+          }
+        }
+      ]
+    },
+    "peersNoZero": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/peerNoZero"
+      }
+    },
+    "accessModesOne": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "enum": [
+          "ReadWriteOnce",
+          "ReadWriteOncePod"
+        ]
+      },
+      "description": "one pod owns the Git volume: ReadWriteOnce or ReadWriteOncePod, never ReadWriteMany"
     }
   },
   "allOf": [

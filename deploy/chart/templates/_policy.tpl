@@ -63,7 +63,8 @@
 {{- end }}
 {{- end -}}
 
-{{/* A policy for the pods of one component: .ingress and .egress are lists of {peers, ports}; DNS is added to the egress. Anything
+{{/* A policy for the pods of one component: .ingress and .egress are lists of {peers, ports}; DNS is added to the egress. .annotations
+     (optional) is for a policy that is a hook. Anything
      not listed is refused (with the namespace's default deny, for every other pod too). */}}
 {{- define "launchway.policy" -}}
 {{- $root := .root -}}
@@ -77,6 +78,10 @@ metadata:
   name: {{ .name }}
   labels:
     {{- include "launchway.labels" (dict "root" $root "component" .component) | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   endpointSelector:
     matchLabels:
@@ -101,6 +106,10 @@ metadata:
   name: {{ .name }}
   labels:
     {{- include "launchway.labels" (dict "root" $root "component" .component) | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   podSelector:
     matchLabels:

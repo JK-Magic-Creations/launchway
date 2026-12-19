@@ -1,4 +1,4 @@
 # schema: images/server
 # template: not named by digest
 images:
-  server: registry.example.com/launchway/server:v0.1.0
+  server: registry.internal.example/launchway/server:v0.1.0

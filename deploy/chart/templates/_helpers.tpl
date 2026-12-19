@@ -67,8 +67,10 @@ capabilities:
   drop: ["ALL"]
 {{- end -}}
 
-{{/* The security context of every pod. fsGroup gives the program the volumes; OnRootMismatch keeps the kubelet from rewriting the modes
-     of a private directory the program made (the Git storage root must stay 0700) on each start. */}}
+{{/* The security context of every pod. fsGroup gives the program its volumes. With OnRootMismatch Kubernetes changes the group and the
+     modes of the whole volume only when the volume's root directory does not already have the group and mode: at the first mount of an
+     empty volume (nothing to widen), and later only after a restore or a copy that left the root different, or a change of group,
+     which podSecurity's ids being fixed at install (the volume claims carry them) prevents. Never on an ordinary restart. */}}
 {{- define "launchway.podSecurityContext" -}}
 runAsNonRoot: true
 runAsUser: {{ .Values.podSecurity.runAsUser }}

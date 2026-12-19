@@ -200,6 +200,59 @@
             "namespace": {
               "type": "string",
               "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
+            },
+            "stepNetwork": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "egress": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "peers",
+                      "ports"
+                    ],
+                    "properties": {
+                      "peers": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "$ref": "#/definitions/stepPeer"
+                        }
+                      },
+                      "ports": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "port"
+                          ],
+                          "properties": {
+                            "port": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 65535
+                            },
+                            "protocol": {
+                              "enum": [
+                                "TCP",
+                                "UDP"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           },
           "additionalProperties": false
@@ -264,10 +317,10 @@
           "type": "boolean"
         },
         "serverPeers": {
-          "$ref": "#/definitions/peers"
+          "$ref": "#/definitions/peersNoZero"
         },
         "apiPeers": {
-          "$ref": "#/definitions/peers"
+          "$ref": "#/definitions/peersNoZero"
         }
       },
       "additionalProperties": false
@@ -455,6 +508,132 @@
       "type": "object",
       "additionalProperties": {
         "type": "string"
+      }
+    },
+    "peerNoZero": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cidr": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F:.]+/[0-9]+$",
+          "not": {
+            "pattern": "/0$"
+          },
+          "description": "a network, never every address (/0)"
+        },
+        "except": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "podLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "cidr"
+          ],
+          "not": {
+            "required": [
+              "namespace"
+            ]
+          }
+        },
+        {
+          "required": [
+            "namespace"
+          ],
+          "not": {
+            "required": [
+              "cidr"
+            ]
+          }
+        }
+      ]
+    },
+    "peersNoZero": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/peerNoZero"
+      }
+    },
+    "stepPeer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cidr": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F:.]+/[0-9]+$"
+        },
+        "except": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "podLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "cidr"
+          ],
+          "not": {
+            "required": [
+              "namespace"
+            ]
+          }
+        },
+        {
+          "required": [
+            "namespace"
+          ],
+          "not": {
+            "required": [
+              "cidr"
+            ]
+          }
+        }
+      ],
+      "if": {
+        "properties": {
+          "cidr": {
+            "pattern": "/0$"
+          }
+        },
+        "required": [
+          "cidr"
+        ]
+      },
+      "then": {
+        "required": [
+          "except"
+        ],
+        "properties": {
+          "except": {
+            "minItems": 1
+          }
+        }
       }
     }
   },
@@ -686,6 +865,58 @@
         },
         "required": [
           "networkPolicy"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "executor": {
+            "properties": {
+              "kubernetes": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "kubernetes"
+            ]
+          }
+        },
+        "required": [
+          "executor"
+        ]
+      },
+      "then": {
+        "properties": {
+          "executor": {
+            "properties": {
+              "kubernetes": {
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "the namespace for step pods: a namespace of their own, never the release's"
+                  }
+                },
+                "required": [
+                  "namespace"
+                ]
+              }
+            },
+            "required": [
+              "kubernetes"
+            ]
+          }
+        },
+        "required": [
+          "executor"
         ]
       }
     }

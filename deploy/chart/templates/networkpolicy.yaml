@@ -28,10 +28,15 @@
 ---
 {{- end }}
 {{- if $v.migrate.enabled }}
-{{ include "launchway.policy" (dict "root" . "name" (printf "%s-migrate" $name) "component" "migrate" "ingress" (list) "egress" (list $db)) }}
+{{- /* The migrate Jobs are hooks, so they run before the release's own resources exist: on the first install the namespace may
+       already deny everything, and the rules that let the Job reach DNS and the database must exist first. So these two policies are
+       hooks of the same phases with a lower weight than the Jobs (-5 before 0). They only allow, so keeping them after the hook
+       (before-hook-creation: replaced on the next run, never deleted by the hook machinery) can open nothing. */}}
+{{- $phase := dict "false" "pre-install,pre-upgrade" "true" "post-upgrade" }}
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-migrate" $name) "component" "migrate" "ingress" (list) "egress" (list $db) "annotations" (dict "helm.sh/hook" (get $phase "false") "helm.sh/hook-weight" "-5" "helm.sh/hook-delete-policy" "before-hook-creation")) }}
 {{- if $v.migrate.removing.run }}
 ---
-{{ include "launchway.policy" (dict "root" . "name" (printf "%s-migrate-removing" $name) "component" "migrate-removing" "ingress" (list) "egress" (list $db)) }}
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-migrate-removing" $name) "component" "migrate-removing" "ingress" (list) "egress" (list $db) "annotations" (dict "helm.sh/hook" (get $phase "true") "helm.sh/hook-weight" "-5" "helm.sh/hook-delete-policy" "before-hook-creation")) }}
 {{- end }}
 {{- end }}
 {{- end }}

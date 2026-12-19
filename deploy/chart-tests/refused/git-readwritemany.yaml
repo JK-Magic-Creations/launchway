@@ -1,0 +1,9 @@
+# schema: ReadWriteOncePod
+# template: ReadWriteOncePod or ReadWriteOnce
+git:
+  enabled: true
+  persistence: {accessModes: [ReadWriteMany]}
+images:
+  git: registry.internal.example/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
+blobs:
+  pvc: {accessModes: [ReadWriteMany]}

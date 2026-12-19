@@ -1,0 +1,4 @@
+# schema: rolledOutImage
+# template: must equal images.server
+migrate:
+  removing: {run: true, olderBuildsStopped: true, rolledOutImage: ""}

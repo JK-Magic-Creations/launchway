@@ -1,0 +1,38 @@
+{{- /* The step namespace's rules, rendered into that namespace (not the release's): every pod there is denied everything, and may
+       reach DNS and what executor.kubernetes.stepNetwork.egress names, and nothing reaches it. A step pod then cannot reach the
+       database, the server's internal ports, the Kubernetes API (unless the values say so) or another step. The step namespace
+       also needs the Pod Security label "restricted" (the install page says how); this chart renders no Namespace. */}}
+{{- $k := .Values.executor.kubernetes -}}
+{{- $g := .Values.global.networkPolicy -}}
+{{- if and $k.enabled $k.stepNetwork.enabled $g.enabled -}}
+{{- $out := prepend $k.stepNetwork.egress (include "station.dnsEgress" . | fromJson) -}}
+{{- if eq $g.provider "cilium" }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "station.fullname" . }}-steps
+  namespace: {{ include "station.executorNamespace" . }}
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    {{- include "station.ciliumEgress" $out | trim | nindent 4 }}
+{{- else }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "station.fullname" . }}-steps
+  namespace: {{ include "station.executorNamespace" . }}
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- include "station.k8sEgress" $out | trim | nindent 4 }}
+{{- end }}
+{{- end }}

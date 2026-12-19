@@ -46,6 +46,20 @@
 {{- fail "migrate.removing.run applies migrations that remove: set migrate.removing.olderBuildsStopped to say no server of an older build is left" -}}
 {{- end -}}
 {{- if and $v.migrate.removing.run (not $v.migrate.enabled) -}}{{- fail "migrate.removing.run needs migrate.enabled" -}}{{- end -}}
+{{- /* The run names the image that is fully rolled out, so it cannot stay set from an earlier upgrade and run while pods of a build
+       that does not match roll. The chart cannot see the cluster: this is the operator's word, and the real guard (the server
+       refusing while an older build is alive) is planned. */ -}}
+{{- if and $v.migrate.removing.run (ne $v.migrate.removing.rolledOutImage $v.images.server) -}}
+{{- fail (printf "migrate.removing.rolledOutImage must equal images.server (%q) for migrate.removing.run: name the server image that is fully rolled out, in the values file of this one upgrade" $v.images.server) -}}
+{{- end -}}
+{{- /* The Git volume is for one pod. */ -}}
+{{- if or (ne (len $v.git.persistence.accessModes) 1) (not (has (first $v.git.persistence.accessModes) (list "ReadWriteOnce" "ReadWriteOncePod"))) -}}
+{{- fail "git.persistence.accessModes is ReadWriteOncePod or ReadWriteOnce: the Git storage root belongs to one pod, never ReadWriteMany" -}}
+{{- end -}}
+{{- /* The readiness probe sees the server not ready within the drain, with the 2 seconds an answer is kept. */ -}}
+{{- if ge (add (mul (int $v.server.readiness.periodSeconds) (int $v.server.readiness.failureThreshold)) 2) 10 -}}
+{{- fail "server.readiness: the period times the failure threshold plus the 2 seconds an answer is kept must stay under the server's 10 second drain, or the pod takes requests it can no longer serve" -}}
+{{- end -}}
 {{- /* A public address needs TLS. */ -}}
 {{- if and $v.ingress.enabled $v.gateway.enabled -}}{{- fail "ingress.enabled and gateway.enabled: choose one way in" -}}{{- end -}}
 {{- if and $v.ingress.enabled (not $v.ingress.tls.secretName) (not $v.insecureDevelopment) -}}
@@ -62,6 +76,9 @@
 {{- if $np.enabled -}}
 {{- if not (has $np.provider (list "kubernetes" "cilium")) -}}{{- fail "global.networkPolicy.provider is kubernetes or cilium" -}}{{- end -}}
 {{- if not $v.networkPolicy.egress.database -}}{{- fail "networkPolicy.egress.database is required: the peers (a CIDR or a namespace and pod labels) the programs may reach the database at" -}}{{- end -}}
+{{- range $v.networkPolicy.egress.database -}}
+{{- if and .cidr (hasSuffix "/0" .cidr) -}}{{- fail (printf "networkPolicy.egress.database: the peer %s is every address; name the database's address" .cidr) -}}{{- end -}}
+{{- end -}}
 {{- if and (eq $v.blobs.type "s3") (not $v.networkPolicy.egress.objectStore) -}}{{- fail "networkPolicy.egress.objectStore is required with blobs.type s3" -}}{{- end -}}
 {{- if and (or $v.ingress.enabled $v.gateway.enabled $v.git.ssh.enabled) (not $v.networkPolicy.ingressFrom) -}}
 {{- fail "networkPolicy.ingressFrom is required with an ingress, a gateway or ssh: the peers (the ingress controller's namespace, or a CIDR) that may reach the listeners" -}}

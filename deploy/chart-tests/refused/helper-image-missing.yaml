@@ -1,0 +1,4 @@
+# schema: images
+# template: is not named by digest
+images:
+  helper: ""

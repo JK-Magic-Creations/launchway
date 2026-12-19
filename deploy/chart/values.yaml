@@ -18,15 +18,15 @@ insecureDevelopment: false
 cell: main
 keyRef: primary
 
-# Every image is named registry/repository[:tag]@sha256:<digest>. None has a default except the helper, which is the base image of
-# the repository's own manifests. There is no latest.
+# Every image is named registry/repository[:tag]@sha256:<digest>, and none has a default: the chart pulls from no registry you did not
+# name (put them in a registry of your own, where they are scanned). There is no latest.
 images:
   # The server image (deploy/images/server/Containerfile): one static program and the web application.
   server: ""
   # The Git role's image: the server program and a Git program 2.55.1 or newer (the server image holds none). Needed with git.enabled.
   git: ""
-  # The step that copies each secret owner-only into memory before the program starts: it needs sh and install.
-  helper: docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+  # The step that copies each secret owner-only into memory before the program starts: an image with sh and install.
+  helper: ""
 imagePullSecrets: []
 
 # The four logins of the database. They are made by the database's administrator (server database-script prints the scripts) and are
@@ -60,10 +60,14 @@ migrate:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {cpu: "1", memory: 256Mi}
   # The run after a rollout, that applies the migrations which remove. It is your word that no server of an older build is left, so it
-  # is never run for you: set run and olderBuildsStopped together on the upgrade that follows a finished rollout.
+  # is never run for you. Put it in a values file of its own, used for that one upgrade (never --reuse-values: it would stay set and run
+  # again on the next upgrade, while older pods roll): run, olderBuildsStopped, and rolledOutImage, the server image (by digest) that
+  # is fully rolled out, which must equal images.server. The chart cannot see the cluster, so this is your word and not a check: the
+  # real guard is the server refusing while an older build is alive (planned).
   removing:
     run: false
     olderBuildsStopped: false
+    rolledOutImage: ""
 
 # The bytes of the platform's objects. One store, which every server must see.
 blobs:
@@ -97,7 +101,8 @@ server:
   replicas: 2
   # The networks (CIDR) whose X-Forwarded-For header is believed: the proxy or gateway in front. None believes none.
   trustedProxies: []
-  # The cell's settings of modules, module.name: value (a change takes a rollout).
+  # The cell's settings of modules, module.name: value (a change takes a rollout). They are in the pod's arguments, which anyone who can
+  # read the pod can read: never a password, a key or a token here. Those go in a Secret you made, by reference (secrets).
   settings: {}
   # The installation's limits of Projects; 0 or absent takes the part's default.
   projects: {}
@@ -138,8 +143,9 @@ git:
   persistence:
     size: 20Gi
     storageClass: ""
-    # One pod owns it: ReadWriteOnce, or ReadWriteOncePod where the cluster has it.
-    accessModes: [ReadWriteOnce]
+    # One pod owns it: ReadWriteOncePod (the default: the cluster refuses a second pod, on any node) or ReadWriteOnce. ReadWriteMany is
+    # refused. Fixed at install: a volume claim of a StatefulSet cannot change.
+    accessModes: [ReadWriteOncePod]
   # The path the Git transport is mounted at on the public address. A request for any other path is refused by the listener.
   pathPrefix: /git
   resources:
@@ -169,7 +175,9 @@ helper:
     requests: {cpu: 10m, memory: 16Mi}
     limits: {cpu: 100m, memory: 16Mi}
 
-# The user the programs run as: the image's own (deploy/images/server/Containerfile).
+# The user the programs run as: the image's own (deploy/images/server/Containerfile). The ids are fixed at install: the Git and Station
+# volumes are given to this group once, and the StatefulSets carry the ids in their volume claims, which Kubernetes does not let an
+# upgrade change (so a change fails, and does not rewrite the modes of every repository).
 podSecurity:
   runAsUser: 10001
   runAsGroup: 10001

@@ -1,0 +1,4 @@
+# schema: rolledOutImage
+# template: must equal images.server
+migrate:
+  removing: {run: true, olderBuildsStopped: true, rolledOutImage: registry.internal.example/launchway/server:v0.0.9@sha256:9999999999999999999999999999999999999999999999999999999999999999}

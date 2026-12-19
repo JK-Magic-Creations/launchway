@@ -125,7 +125,7 @@ toolchain:
 
 # Not a gate: the check image has no Helm. The tests of the chart's renders are in `make test`; this renders the chart again.
 chart-check:
-	@sh deploy/chart/check.sh
+	@sh deploy/chart-tests/check.sh
 
 tools: toolchain $(TOOL_STAMPS) $(GATE_STAMP) web-tools
 

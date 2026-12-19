@@ -33,7 +33,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: launchway
     helm.sh/chart: station-0.1.0
-automountServiceAccountToken: false
+automountServiceAccountToken: true
 
 ---
 # Source: launchway/templates/serviceaccount.yaml
@@ -50,6 +50,58 @@ metadata:
     app.kubernetes.io/part-of: launchway
     helm.sh/chart: launchway-0.1.0
 automountServiceAccountToken: false
+
+---
+# Source: launchway/charts/station/templates/rbac.yaml
+# What the Kubernetes executor does, and no more: it makes a pod for each step in one namespace, looks at it, runs the step and the copy
+# of the workspace through the exec stream of the pod (a WebSocket opens with GET, the older stream with POST: get and create), lists
+# its own pods to clean up, deletes them, and reads the namespace's limit ranges and resource quotas to say why a pod was refused.
+# Nothing cluster-wide, no secret, no config map, no log. The namespace is the step namespace, never the release's own.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lw-station-executor
+  namespace: launchway-steps
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["limitranges", "resourcequotas"]
+    verbs: ["list"]
+
+---
+# Source: launchway/charts/station/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lw-station-executor
+  namespace: launchway-steps
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lw-station-executor
+subjects:
+  - kind: ServiceAccount
+    name: lw-station
+    namespace: launchway
 
 ---
 # Source: launchway/charts/station/templates/station.yaml
@@ -191,7 +243,7 @@ spec:
         # The server refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
         # group: this copies the files the server needs, owner-only, into memory. The server never mounts the secret.
         - name: secrets
-          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
           imagePullPolicy: IfNotPresent
           command:
             - install
@@ -225,7 +277,7 @@ spec:
               mountPath: /run/keys
       containers:
         - name: server
-          image: "registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          image: "registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
           imagePullPolicy: IfNotPresent
           args:
             - "-listen=0.0.0.0:8080"
@@ -371,7 +423,7 @@ spec:
         helm.sh/chart: station-0.1.0
     spec:
       serviceAccountName: lw-station
-      automountServiceAccountToken: false
+      automountServiceAccountToken: true
       enableServiceLinks: false
       # The stop signal gives running work graceSeconds; the rest is the program's own exit.
       terminationGracePeriodSeconds: 60
@@ -386,7 +438,7 @@ spec:
       initContainers:
       containers:
         - name: station
-          image: "registry.example.com/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          image: "registry.internal.example/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -420,6 +472,9 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: state
+        # See the Git role's volume of the launchway chart: the ids are fixed at install; an upgrade that changes them fails.
+        annotations:
+          launchway/storage-owner: "10001:10001"
         labels:
           app.kubernetes.io/name: station
           app.kubernetes.io/instance: lw
@@ -488,7 +543,7 @@ spec:
         # The server refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
         # group: this copies the files the server needs, owner-only, into memory. The server never mounts the secret.
         - name: secrets
-          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
           imagePullPolicy: IfNotPresent
           command:
             - install
@@ -522,7 +577,7 @@ spec:
               mountPath: /run/keys
       containers:
         - name: server
-          image: "registry.example.com/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+          image: "registry.internal.example/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222"
           imagePullPolicy: IfNotPresent
           args:
             - "-listen=0.0.0.0:8080"
@@ -640,13 +695,17 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: git-data
+        # The volume is given to this user and group once, at its first mount. Kubernetes does not let an upgrade change a volume claim
+        # of a StatefulSet, so a change of podSecurity (which would make it rewrite the modes of every repository) fails the upgrade.
+        annotations:
+          launchway/storage-owner: "10001:10001"
         labels:
           app.kubernetes.io/name: launchway
           app.kubernetes.io/instance: lw
           app.kubernetes.io/component: git
       spec:
         accessModes:
-          - ReadWriteOnce
+          - ReadWriteOncePod
         resources:
           requests:
             storage: "20Gi"
@@ -726,6 +785,52 @@ spec:
       toPorts:
         - ports:
             - port: "8443"
+              protocol: TCP
+    - toCIDRSet:
+        - cidr: "192.0.2.1/32"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "6443"
+              protocol: TCP
+
+---
+# Source: launchway/charts/station/templates/steps-networkpolicy.yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: lw-station-steps
+  namespace: launchway-steps
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": "kube-system"
+            "k8s:k8s-app": "kube-dns"
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": "registry"
+            "k8s:app": "registry"
+      toPorts:
+        - ports:
+            - port: "5000"
               protocol: TCP
 
 ---
@@ -851,47 +956,6 @@ spec:
         - ports:
             - port: "9000"
               protocol: TCP
-
----
-# Source: launchway/templates/networkpolicy.yaml
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: lw-launchway-migrate
-  labels:
-    app.kubernetes.io/name: launchway
-    app.kubernetes.io/instance: lw
-    app.kubernetes.io/component: migrate
-    app.kubernetes.io/managed-by: Helm
-    app.kubernetes.io/part-of: launchway
-    helm.sh/chart: launchway-0.1.0
-spec:
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: launchway
-      app.kubernetes.io/instance: lw
-      app.kubernetes.io/component: migrate
-  ingress:
-    - {}
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": "kube-system"
-            "k8s:k8s-app": "kube-dns"
-      toPorts:
-        - ports:
-            - port: "53"
-              protocol: UDP
-            - port: "53"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": "databases"
-            "k8s:cnpg.io/cluster": "launchway"
-      toPorts:
-        - ports:
-            - port: "5432"
-              protocol: TCP
 ---
 # Source: launchway/templates/migrate.yaml
 apiVersion: batch/v1
@@ -939,7 +1003,7 @@ spec:
         # migrate refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
         # group: this copies the owner's address, owner-only, into memory.
         - name: secrets
-          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
           imagePullPolicy: IfNotPresent
           command: ["install", "-m", "0600", "/run/secrets/launchway/owner-database-url", "/run/keys/"]
           securityContext:
@@ -964,7 +1028,7 @@ spec:
               mountPath: /run/keys
       containers:
         - name: migrate
-          image: "registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          image: "registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
           imagePullPolicy: IfNotPresent
           args:
             - migrate
@@ -1005,4 +1069,49 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: lw-launchway-migrate
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: migrate
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "-5"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: migrate
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": "kube-system"
+            "k8s:k8s-app": "kube-dns"
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": "databases"
+            "k8s:cnpg.io/cluster": "launchway"
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
 

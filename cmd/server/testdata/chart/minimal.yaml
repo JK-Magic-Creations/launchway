@@ -67,47 +67,6 @@ spec:
           port: 5432
 
 ---
-# Source: launchway/templates/networkpolicy.yaml
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: lw-launchway-migrate
-  labels:
-    app.kubernetes.io/name: launchway
-    app.kubernetes.io/instance: lw
-    app.kubernetes.io/component: migrate
-    app.kubernetes.io/managed-by: Helm
-    app.kubernetes.io/part-of: launchway
-    helm.sh/chart: launchway-0.1.0
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: launchway
-      app.kubernetes.io/instance: lw
-      app.kubernetes.io/component: migrate
-  policyTypes: [Ingress, Egress]
-  ingress: []
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: "kube-system"
-          podSelector:
-            matchLabels:
-              k8s-app: kube-dns
-      ports:
-        - protocol: UDP
-          port: 53
-        - protocol: TCP
-          port: 53
-    - to:
-        - ipBlock:
-            cidr: "192.0.2.10/32"
-      ports:
-        - protocol: TCP
-          port: 5432
-
----
 # Source: launchway/templates/server.yaml
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -262,7 +221,7 @@ spec:
         # The server refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
         # group: this copies the files the server needs, owner-only, into memory. The server never mounts the secret.
         - name: secrets
-          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
           imagePullPolicy: IfNotPresent
           command:
             - install
@@ -295,7 +254,7 @@ spec:
               mountPath: /run/keys
       containers:
         - name: server
-          image: "registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          image: "registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
           imagePullPolicy: IfNotPresent
           args:
             - "-listen=0.0.0.0:8080"
@@ -432,6 +391,51 @@ spec:
                 port:
                   name: http
 ---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-migrate
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: migrate
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "-5"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: migrate
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.10/32"
+      ports:
+        - protocol: TCP
+          port: 5432
+
+---
 # Source: launchway/templates/migrate.yaml
 apiVersion: batch/v1
 kind: Job
@@ -478,7 +482,7 @@ spec:
         # migrate refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
         # group: this copies the owner's address, owner-only, into memory.
         - name: secrets
-          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
           imagePullPolicy: IfNotPresent
           command: ["install", "-m", "0600", "/run/secrets/launchway/owner-database-url", "/run/keys/"]
           securityContext:
@@ -503,7 +507,7 @@ spec:
               mountPath: /run/keys
       containers:
         - name: migrate
-          image: "registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          image: "registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
           imagePullPolicy: IfNotPresent
           args:
             - migrate

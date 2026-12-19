@@ -218,6 +218,9 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: state
+        # See the Git role's volume of the launchway chart: the ids are fixed at install; an upgrade that changes them fails.
+        annotations:
+          launchway/storage-owner: {{ printf "%d:%d" (int $v.podSecurity.runAsUser) (int $v.podSecurity.runAsGroup) | quote }}
         labels:
           {{- include "station.selectorLabels" . | nindent 10 }}
       spec:

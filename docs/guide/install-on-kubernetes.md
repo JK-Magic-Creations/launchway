@@ -36,6 +36,7 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 - Kubernetes 1.30 or newer, and Helm 3.
 - PostgreSQL 17 with an administrator who can make four logins.
 - The server image from `deploy/images/server/Containerfile` (`make server-image`), pushed to your registry, and its digest.
+- A helper image with `sh` and `install`, in your registry too, by digest. A step of every pod copies each secret file into memory, owner-only, before the program starts, and the program refuses a secret file its group can read. No image has a default: the chart pulls from no registry you did not name, and refuses an image without a digest.
 - For the Git role: an image that holds the server program and a Git program 2.55.1 or newer. The server image holds no Git program, so the Git role takes an image of its own (`images.git`).
 - For more than one server pod: a blob store every pod sees, either an S3-compatible bucket or a ReadWriteMany volume.
 - A network plugin that enforces network policies, and the addresses of the database, of your ingress controller or gateway, and of the object store if you use one.
@@ -45,7 +46,7 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 1. Make the four logins (`lw_owner`, `lw_app`, `lw_read`, `lw_erase`, or names of your own) and run the scripts the server prints, as the database's administrator, once, before the first install. They need no database to be printed:
 
    ```sh
-   docker run --rm registry.example.com/launchway/server@sha256:<digest> database-script \
+   docker run --rm registry.internal.example/launchway/server@sha256:<digest> database-script \
      -owner-login lw_owner -app-login lw_app -read-login lw_read -erase-login lw_erase > setup.sql
    ```
 
@@ -62,12 +63,13 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 
    The files are described on [Run the server](../reference/run-the-server.md#what-it-needs): the cursor key is at least 32 bytes of random data, and the keyring is `{"keys": {"<ref>": "<64 hex digits>"}}` with the reference named by `keyRef`.
 
-3. Write the values. The smallest install that is safe is the file `deploy/chart/ci/minimal.yaml`; copy it and change the address, the digests and the names of your Secrets:
+3. Write the values. The smallest install that is safe is the file `deploy/chart-tests/ci/minimal.yaml`; copy it and change the address, the digests and the names of your Secrets:
 
    ```yaml
    publicOrigin: https://launchway.example.com
    images:
-     server: registry.example.com/launchway/server:v0.1.0@sha256:<digest>
+     server: registry.internal.example/launchway/server:v0.1.0@sha256:<digest>
+     helper: registry.internal.example/launchway/helper:v0.1.0@sha256:<digest>
    secrets:
      appDatabaseUrl: {name: launchway-app, key: database-url}
      eraseDatabaseUrl: {name: launchway-erase, key: database-url}
@@ -82,6 +84,8 @@ The chart makes no secret and takes none as a value. Every address, key and toke
      enabled: true
      tls: {secretName: launchway-tls}
    ```
+
+   `server.settings` (the cell's settings of modules) are arguments of the server's command line, which anyone who can read the pod can read. Never put a password, a key or a token in them: a secret goes in a Secret you made, by reference, under `secrets`.
 
 4. Check it offline. Neither command contacts a cluster:
 
@@ -110,18 +114,28 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 
 8. The first Owner token for the command line and for programs comes from a host command that is planned and not built: `server owner-token` does not exist yet. Until it does, nothing here creates a token.
 
-9. On every later upgrade the pre-upgrade hook applies the migrations that only add. When the rollout has finished and no pod of the older build is left, apply the migrations that remove, once, with your word that the older build is gone:
+9. On every later upgrade the pre-upgrade hook applies the migrations that only add. When the rollout has finished and no pod of the older build is left, apply the migrations that remove, once, with your word that the older build is gone. Put that word in a values file of its own, used for this one upgrade:
 
-   ```sh
-   helm upgrade launchway deploy/chart -n launchway --reuse-values \
-     --set migrate.removing.run=true --set migrate.removing.olderBuildsStopped=true
+   ```yaml
+   # removing.yaml: for the one upgrade that follows a finished rollout
+   migrate:
+     removing:
+       run: true
+       olderBuildsStopped: true
+       rolledOutImage: registry.internal.example/launchway/server:v0.1.0@sha256:<digest>
    ```
 
-   The chart refuses `migrate.removing.run` without `migrate.removing.olderBuildsStopped`, because `server migrate -removing` cannot see the older servers itself.
+   ```sh
+   helm upgrade launchway deploy/chart -n launchway -f values.yaml -f removing.yaml
+   ```
+
+   The next upgrade, with `-f values.yaml` alone, has `run` off, because it is off in the chart. Never use `--reuse-values` with these settings: it keeps them, and the next upgrade would run the removing migrations while the pods of the next build roll. The chart refuses `run` unless `olderBuildsStopped` is true and `rolledOutImage`, the digest of the server image that is fully rolled out, equals `images.server`. That is your word written down twice, not a check: the chart cannot see the cluster (an offline render and a GitOps tool see no pods). The guard that holds is the server refusing the removing migrations while a server of an older build is alive, which needs each server to report its build and is planned.
 
 ## Add the Git role
 
-Set `git.enabled: true`, name the Git image in `images.git`, and make the blob store shared. The Git role is a StatefulSet of exactly one pod: its repositories are on a volume one process owns, and the storage root and every directory below it must be mode 0700 and owned by the server's user, which `modules/git/role/storage.go` checks. The pod mounts a volume of its own at `/var/lib/launchway/git` and the program makes `root` below it, so the ownership step Kubernetes runs at mount (`fsGroupChangePolicy: OnRootMismatch`) never rewrites the modes of a directory the program made.
+Set `git.enabled: true`, name the Git image in `images.git`, and make the blob store shared. The Git role is a StatefulSet of exactly one pod: its repositories are on a volume one process owns, and the storage root and every directory below it must be mode 0700 and owned by the server's user, which `modules/git/role/storage.go` checks. The pod mounts a volume of its own at `/var/lib/launchway/git` and the program makes `root` below it.
+
+The server's user does not own a new volume, so the pod sets `fsGroup`, and Kubernetes gives the volume to that group at its first mount. With `fsGroupChangePolicy: OnRootMismatch` it changes the group and the modes of every file of the volume only when the volume's root directory does not already have that group and mode. That happens at the first mount of an empty volume, where there is nothing to widen. It can happen later after a restore or a copy that left the root directory different, and after a change of the group. An ordinary restart does not do it. When it does, it adds group access to every repository directory, and the storage check of the server (mode 0700, owned by the server's user) then refuses each of them. To recover: scale the Git role to zero, mount the volume in a pod that runs as the server's user, run `chmod -R go-rwx` on the storage root, and start the Git role again. To keep it from happening by a change of the values, the ids in `podSecurity` are fixed at install: the volume claim of the StatefulSet carries them, Kubernetes does not let an upgrade change a volume claim, and so an upgrade that changes them fails and rewrites nothing. `git.persistence.accessModes` is `ReadWriteOncePod` (the default) or `ReadWriteOnce`; the chart refuses `ReadWriteMany`, because a second pod on the volume is what the storage root cannot take.
 
 - `git.replicas` accepts only 1. The schema refuses 2.
 - An upgrade or a restart replaces the pod, so Git stops for up to the stop time (75 seconds) while the API pods go on serving. No second pod ever mounts the volume.
@@ -136,25 +150,28 @@ Set `station.enabled: true` with the Station's image, the server's public addres
 ```yaml
 station:
   enabled: true
-  image: registry.example.com/launchway/station@sha256:<digest>
+  image: registry.internal.example/launchway/station@sha256:<digest>
+  helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:<digest>
   server: {url: https://launchway.example.com, organization: acme}
   join: {enabled: true, codeSecret: {name: station-join, key: join-code}}
   networkPolicy:
     serverPeers: [{namespace: ingress-nginx}]
 ```
 
-Each replica is a pod with a volume of its own for its identity and private key, and each joins with the code, so the code must allow as many uses as there are replicas. The join step runs only while `join.enabled` is true. After the first start set it to false: `station join` refuses a state directory that already holds an identity, and the pod would not start. A lost volume is a Station that must join again with a new code.
+Each replica is a pod with a volume of its own for its identity and private key, and each joins with the code, so the code must allow as many uses as there are replicas. The join step runs only while `join.enabled` is true, and there is a trap in that today: `station join` refuses a state directory that already holds an identity. With `join.enabled: true`, any restart of a Station that has joined (a node drain, an upgrade, a crash) fails its join step and the pod stays in `Init:Error` and restarts in a loop. So set `join.enabled: false` for every release after the first start. A `join` that does nothing when the Station has already joined is planned in the Station program, and then the setting goes away. A lost volume is a Station that must join again with a new code.
 
 A Station refuses a server address that is not `https`. Its traffic rule lets it reach the addresses in `networkPolicy.serverPeers` and DNS, and nothing reaches it.
 
 **The files the Station reads.** The program refuses a join code file or a store file that the group or others can read, a file another user owns, and a configuration directory that the group or others can write (`station/secrets` on the branch `v11`). A secret volume is readable by its group, and an `emptyDir` is writable by it. The chart therefore copies the files in a step that runs as the Station's user: it makes `/run/station/cfg` with mode 0700 in a memory volume, copies the store file and the ceiling into it with mode 0600, and the Station mounts that memory read-only. The test `TestChartTheStationsFilesSatisfyItsRules` runs the rendered step and checks the modes it makes.
 
-**The rights of the Kubernetes executor.** With `station.executor.kubernetes.enabled: true` the chart renders a Role and a RoleBinding in one namespace and mounts the service account token into the Station pod, and only then. The Role is what `station/kubernetes` calls:
+**The step namespace.** The Kubernetes executor makes a pod for each step. Where it may make pods matters: a Station that can create pods in the namespace the platform runs in could mount any Secret there (the owner login, the keyring) into a pod of its own. So `station.executor.kubernetes.namespace` has no default, must name a namespace for steps alone, and the chart refuses an empty value and the release's own namespace, by the schema and by the templates. The Role and its binding are rendered into that namespace and nowhere else. You make the namespace and label it `pod-security.kubernetes.io/enforce: restricted`; the chart makes no Namespace. The chart also renders the namespace's traffic rules (`executor.kubernetes.stepNetwork`, on by default): every pod there is denied everything, and may reach DNS and the places named in `stepNetwork.egress`, and nothing reaches it. A step then cannot reach the database, the server's internal ports, the Kubernetes API or another step. A network of every address (`/0`) is accepted there only with the networks of the cluster in `except`. Set `stepNetwork.enabled: false` only when you make the rules of that namespace yourself. Which registries and hosts steps may reach by default, and a step namespace the server knows about, are planned in the executor.
+
+**The rights of the Kubernetes executor.** With `station.executor.kubernetes.enabled: true` the chart renders a Role and a RoleBinding in the step namespace and mounts the service account token into the Station pod, and only then. The Role is what `station/kubernetes` calls:
 
 | Resource | Verbs | Used for |
 |---|---|---|
 | `pods` | `create`, `get`, `list`, `delete` | Make a pod for a step, watch it start, find and remove the pods of this Station |
-| `pods/exec` | `create` | The step's output and the copy of the workspace |
+| `pods/exec` | `create`, `get` | The step's output and the copy of the workspace (the WebSocket stream opens with GET, the older stream with POST) |
 | `limitranges`, `resourcequotas` | `list` | Say why a pod was refused |
 
 Nothing is cluster-wide: no ClusterRole, no wildcard, no Secret, no ConfigMap.
@@ -183,7 +200,7 @@ The four names must differ; the chart and `server migrate` both refuse equal nam
 
 ## Traffic rules
 
-The chart renders a default deny for every pod of the namespace and the flows each part needs: the ingress controller or gateway to the API port, the database and the object store out, DNS, and the monitoring to the probe port when you name it. `global.networkPolicy.provider` chooses one authority: `kubernetes` for standard NetworkPolicy, or `cilium` for CiliumNetworkPolicy. The chart never renders both. A peer is `{cidr: ...}` or `{namespace: ..., podLabels: {...}}`.
+The chart renders a default deny for every pod of the namespace and the flows each part needs: the ingress controller or gateway to the API port, the database and the object store out, DNS, and the monitoring to the probe port when you name it. The migrate Jobs run as hooks before the rest of the release exists, so the rules that let them reach DNS and the database are hooks too, of the same phase with a lower weight, and the hook never deletes them: on a first install in a namespace that already denies everything the Job can start. They only allow, so keeping them opens nothing, and `helm uninstall` leaves them in place. The database peers and the Station's peers may not be every address (`/0`). `global.networkPolicy.provider` chooses one authority: `kubernetes` for standard NetworkPolicy, or `cilium` for CiliumNetworkPolicy. The chart never renders both. A peer is `{cidr: ...}` or `{namespace: ..., podLabels: {...}}`.
 
 Without `networkPolicy.egress.database` the chart does not render, because a default deny with no database flow would stop the server. Set `global.networkPolicy.enabled: false` only when another system holds the rules.
 
@@ -195,12 +212,13 @@ Without `networkPolicy.egress.database` the chart does not render, because a def
 
 | Check | What it refuses | Where |
 |---|---|---|
-| `helm lint --strict` of every values file | A chart that does not lint | `deploy/chart/check.sh` |
-| The schema (`values.schema.json`) and the templates | An image without a digest or with `latest`, a missing Secret reference, a Secret given as a value, more than one Git pod, a public address without TLS, an unconfirmed gateway, two traffic-rule authorities, a limit removed, a misspelled value, and the other cases in `deploy/chart/refused` | `deploy/chart/check.sh` |
-| Committed renders equal to the chart | A change to a template that was not rendered again | `deploy/chart/check.sh` |
-| The tests that read the committed renders | A pod that may run as root or write to its image, a container without limits, an image without a digest, a token that is mounted without a Role, a default deny that is missing, a pod no policy names, the owner login anywhere but the migrate Job, a secret in a ConfigMap, a command line the server does not read, a stop that does not fit the grace, a second Git pod, a Station file with the wrong mode | `cmd/server/chart_test.go` |
+| `helm lint --strict` of every values file | A chart that does not lint | `deploy/chart-tests/check.sh` |
+| The schema (`values.schema.json`) and the templates | An image without a digest or with `latest`, a missing Secret reference, a Secret given as a value, more than one Git pod, a public address without TLS, an unconfirmed gateway, two traffic-rule authorities, a limit removed, a misspelled value, and the other cases in `deploy/chart-tests/refused` | `deploy/chart-tests/check.sh` |
+| Committed renders equal to the chart | A change to a template that was not rendered again | `deploy/chart-tests/check.sh` |
+| The hash of `deploy/chart` beside the renders | A change to a template, a value or the schema that was not rendered again (the tests recompute the hash, so `make check` fails without Helm) | `cmd/server/chart_test.go` |
+| The tests that read the committed renders | Step pods in the platform's namespace, a migrate Job that can start before its rules exist, a Git volume that is not for one pod, a Role beyond what the executor calls, a pod that may run as root or write to its image, a container without limits, an image without a digest, a token that is mounted without a Role, a default deny that is missing, a pod no policy names, the owner login anywhere but the migrate Job, a secret in a ConfigMap, a command line the server does not read, a stop that does not fit the grace, a second Git pod, a Station file with the wrong mode | `cmd/server/chart_test.go` |
 
-The tests run in `make check` because they read committed renders and need no Helm. `deploy/chart/check.sh` needs Helm, which the check image does not have, so it is not part of `make check` yet.
+The tests run in `make check` because they read committed renders and need no Helm. `deploy/chart-tests/check.sh` needs Helm, which the check image does not have, so it is not part of `make check` yet.
 
 ## Done when
 
@@ -213,4 +231,5 @@ The tests run in `make check` because they read committed renders and need no He
 
 - The chart does not install PostgreSQL, a certificate manager or an ingress controller.
 - Authenticated Git over TLS that ends at a proxy, SSH for Git, `/metrics`, the backup and restore jobs, and the first Owner token are planned.
-- A change to the peers of a traffic rule that the migrate Job needs applies to the Job's next run, because the hook runs before the release's own resources are updated.
+- The Git storage root has no identity yet: an empty or replaced volume looks like a new one. A marker in the root, recorded in the database, so the server refuses an empty or unknown root while repositories exist, is planned.
+- The chart cannot tell that the older servers are gone before the removing migrations run (see step 9); the server refusing while an older build is alive is planned.

@@ -1,0 +1,4 @@
+# schema: images/server
+# template: uses the tag latest
+images:
+  server: registry.internal.example/launchway/server:latest@sha256:1111111111111111111111111111111111111111111111111111111111111111
