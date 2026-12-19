@@ -226,7 +226,7 @@ func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in Ch
 	if err != nil {
 		return RepositoryBody{}, err
 	}
-	c := Change{Name: in.Name, DefaultBranch: in.DefaultBranch, Archived: in.Archived}
+	c := Change(in)
 	r, err = h.Update(ctx, call.Unit, r.ID, r.Version, c)
 	if err != nil {
 		return RepositoryBody{}, problem(err)

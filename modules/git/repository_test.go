@@ -108,9 +108,17 @@ func (w *world) find(t *testing.T, scope tenancy.Scope, name string) (git.Reposi
 
 func (w *world) change(t *testing.T, scope tenancy.Scope, r git.Repository, c git.Change) (git.Repository, error) {
 	t.Helper()
+	return w.write(t, scope, func(ctx context.Context, u *work.Unit) (git.Repository, error) {
+		return w.h.Update(ctx, u, r.ID, r.Version, c)
+	})
+}
+
+// write runs one change of a repository in a write unit of the Organization.
+func (w *world) write(t *testing.T, scope tenancy.Scope, f func(context.Context, *work.Unit) (git.Repository, error)) (git.Repository, error) {
+	t.Helper()
 	var out git.Repository
 	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		out, err = w.h.Update(ctx, u, r.ID, r.Version, c)
+		out, err = f(ctx, u)
 		return err
 	})
 	return out, err
@@ -118,12 +126,9 @@ func (w *world) change(t *testing.T, scope tenancy.Scope, r git.Repository, c gi
 
 func (w *world) setVisibility(t *testing.T, scope tenancy.Scope, r git.Repository, v git.Visibility) (git.Repository, error) {
 	t.Helper()
-	var out git.Repository
-	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		out, err = w.h.SetVisibility(ctx, u, r.ID, r.Version, v)
-		return err
+	return w.write(t, scope, func(ctx context.Context, u *work.Unit) (git.Repository, error) {
+		return w.h.SetVisibility(ctx, u, r.ID, r.Version, v)
 	})
-	return out, err
 }
 
 func (w *world) trash(t *testing.T, scope tenancy.Scope, r git.Repository) (git.Repository, error) {
