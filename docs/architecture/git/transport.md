@@ -88,13 +88,13 @@ A repository is made with `git init --bare`, no template, the default branch giv
 ### Address
 
 ```
-/git/{organization}/{name}/info/refs?service=git-upload-pack
-/git/{organization}/{name}/info/refs?service=git-receive-pack
-/git/{organization}/{name}/git-upload-pack
-/git/{organization}/{name}/git-receive-pack
+/{organization}/{name}.git/info/refs?service=git-upload-pack
+/{organization}/{name}.git/info/refs?service=git-receive-pack
+/{organization}/{name}.git/git-upload-pack
+/{organization}/{name}.git/git-receive-pack
 ```
 
-The address names the Organization by its exact lowercase slug and the repository by name; the `.git` suffix on the name is optional. The module declares this raw route through its Kit, including the module's own repository-name check. Dot segments, a non-canonical slug and an invalid repository name are refused before the Organization resolver runs. The door resolves the Organization, then resolves the name and checks visibility and permission in a short read-only unit. Only after that unit has ended does the authorizer supply the repository id and its optimistic record version; the role replaces the provisional ids with that pair before taking its lease. A receive's acknowledged refs are recorded afterward in a separate short write unit. Neither database unit lives for the stream, and each has its own deadline. The write is synchronous in the role's server-life notification callback, so an abnormal stream end after an acknowledged ref still commits its entry without detaching a canceled request context.
+The address names the Organization by its exact lowercase slug and the repository by name; the `.git` suffix on the name is optional, and nothing stands in front of the Organization: the transport is the whole of the Git host, so a path that is no address (the root, a name with no route after it, the earlier `/git/` prefix) is not found. The module declares this raw route through its Kit, including the module's own repository-name check. Dot segments, a non-canonical slug and an invalid repository name are refused before the Organization resolver runs. The door resolves the Organization, then resolves the name and checks visibility and permission in a short read-only unit. Only after that unit has ended does the authorizer supply the repository id and its optimistic record version; the role replaces the provisional ids with that pair before taking its lease. A receive's acknowledged refs are recorded afterward in a separate short write unit. Neither database unit lives for the stream, and each has its own deadline. The write is synchronous in the role's server-life notification callback, so an abnormal stream end after an acknowledged ref still commits its entry without detaching a canceled request context.
 
 The transport never redirects: a path that is not the one the server writes is answered as it is. Nothing in an address needs escaping, so an escaped separator or letter, a backslash, a query that does not parse and a service named twice are refused with a 400 before routing. The outer wrapper checks the escaped form before it reads the decoded mount prefix or changes an address. An early wrapper refusal closes HTTP/1 and expires the read deadline so a slow unread body cannot hold the connection in the final drain. The server is tested behind a real `http.ServeMux`, with and without a mounting prefix, and through its real listener. **Wiring requirement:** the public ingress must refuse a non-canonical repository path before any cleaning, transformation or redirect step; it must not turn such a path into a valid one and then serve it.
 
