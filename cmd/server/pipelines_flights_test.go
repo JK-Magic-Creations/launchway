@@ -316,3 +316,57 @@ func TestACursorThatIsNotOneIsRefusedOnTheFlightLists(t *testing.T) {
 	f.r.stop()
 	<-f.r.done
 }
+
+// A fake Station takes a Flight from waiting for its definition to waiting for a Station with its steps made, through the module's own
+// routes on the real server: it claims the plan item, reads where the definition is (a credential reference, never a value), and reports
+// the commit and the text. The Flight then records the commit and the definition, the steps are listed with the roots queued, and the
+// step items are in the pool's queue.
+func TestAStationPlansAFlightThroughTheModulesRoutesOnTheRealServer(t *testing.T) {
+	f := startFlights(t)
+	st, pool := f.joined(f.r, "acme")
+	f.makePipeline(pool)
+	_, text := f.start(developer, "start-plan-1", ``)
+	started := f.decode(text)
+	status, claimed := st.claim(f.r, "?wait=0")
+	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.plan" {
+		t.Fatalf("claim: %d %+v", status, claimed)
+	}
+	item, fence := claimed[0].Item.String(), claimed[0].Fence
+	base := "/v1/organizations/acme/flight-work/" + item
+	status, held := st.do(f.r, "PUT", base+"/plan", map[string]int64{"fence": fence})
+	if status != 200 || !strings.Contains(string(held), `"repository_url":"https://git.example.com/acme/payments.git"`) || !strings.Contains(string(held), `"ref":"main"`) {
+		t.Fatalf("the held plan: %d %s", status, held)
+	}
+	if status, _ = st.do(f.r, "PUT", base+"/plan", map[string]int64{"fence": fence + 1}); status != 409 {
+		t.Errorf("a read under another fence: %d", status)
+	}
+	result := map[string]any{
+		"fence": fence, "outcome": "succeeded", "code": "read", "commit": strings.Repeat("ab", 20), "ref_kind": "branch",
+		"definition": "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n  test: {run: make test, needs: build}\n",
+	}
+	if status, body := st.do(f.r, "PUT", base+"/plan-result", result); status != 200 || !strings.Contains(string(body), `"replayed":false`) {
+		t.Fatalf("the plan result: %d %s", status, body)
+	}
+	if status, body := st.do(f.r, "PUT", base+"/plan-result", result); status != 200 || !strings.Contains(string(body), `"replayed":true`) {
+		t.Errorf("the plan result again: %d %s", status, body)
+	}
+	_, flightText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID, viewer, "")
+	for _, want := range []string{`"status":"queued"`, `"wait_reason":"no_station"`, `"commit":"` + strings.Repeat("ab", 20) + `"`, `"definition_id"`, `"ref_kind":"branch"`} {
+		if !strings.Contains(strings.ReplaceAll(flightText, " ", ""), want) {
+			t.Errorf("the Flight lacks %s: %s", want, flightText)
+		}
+	}
+	_, stepsText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID+"/steps", viewer, "")
+	var steps struct {
+		Items []struct{ Step, Status string } `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(stepsText), &steps); err != nil || len(steps.Items) != 2 || steps.Items[0].Step != "build" || steps.Items[0].Status != "queued" || steps.Items[1].Status != "pending" {
+		t.Errorf("the steps: %v: %s", err, stepsText)
+	}
+	status, claimed = st.claim(f.r, "?wait=0")
+	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.step" {
+		t.Errorf("the step item: %d %+v", status, claimed)
+	}
+	f.r.stop()
+	<-f.r.done
+}

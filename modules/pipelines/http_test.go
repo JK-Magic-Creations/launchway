@@ -70,7 +70,7 @@ var contractRoles = roles{byCaller: map[uuid.UUID][]string{
 
 func newServer(t *testing.T) *server {
 	t.Helper()
-	started := moduletest.Start(t, pipelines.Module{})
+	started := moduletest.Start(t, pipelines.Module{}, identityStub{})
 	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
 	man := pipelines.Module{}.Manifest()

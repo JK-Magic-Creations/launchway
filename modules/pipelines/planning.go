@@ -1,0 +1,383 @@
+package pipelines
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/plan"
+)
+
+// Planning turns the file a Station read into steps. A Station reads the definition file at the Flight's ref in the repository and
+// reports the commit and the text of the file; this module checks the text (the server never reaches the repository), keeps it by its
+// hash, writes a row for each step and queues the steps that need nothing. Everything one result changes is written in one unit of
+// work, or nothing is.
+
+// The kinds of Station work, of entry and of job that planning adds.
+const (
+	// KindStepItem is the kind of Station work that runs one attempt of a step. The module queues it; its Station routes are the next slice.
+	KindStepItem = "pipelines.step"
+	// KindFlightPlanned is the entry of a Flight whose definition was read and whose steps were made.
+	KindFlightPlanned entry.Kind = "pipelines.flight_planned"
+	// KindFlightFinished is the entry of a Flight that ended.
+	KindFlightFinished entry.Kind = "pipelines.flight_finished"
+	// KindStepLost is the entry of a step attempt the queue lost: no Station finished it within its attempts.
+	KindStepLost entry.Kind = "pipelines.step_lost"
+	// JobPlanLost and JobStepLost are the jobs the queue's loss of an item of each kind is handed to (the kinds' OnLost).
+	JobPlanLost = "pipelines.plan_lost"
+	JobStepLost = "pipelines.step_lost"
+)
+
+// The causes a Flight or a step attempt ends failed with when no step ran to a failure of its own.
+const (
+	// CauseDefinitionInvalid: the definition could not be read or planned.
+	CauseDefinitionInvalid = "definition_invalid"
+	// CauseStationLost: no Station finished the work within its attempts.
+	CauseStationLost = "station_lost"
+	// CauseStepFailed: a step failed, and the Flight with it.
+	CauseStepFailed = "step_failed"
+	// CauseConditionError: the condition of a step could not be decided.
+	CauseConditionError = "condition_error"
+)
+
+// The result a Station reports for a definition: CodeRead when it read the file, else why it could not.
+const (
+	CodeRead              = "read"
+	CodeNoRef             = "no_ref"
+	CodeNoFile            = "no_file"
+	CodeFileTooLarge      = "file_too_large"
+	CodeCredentialRefused = "credential_refused"
+	CodeGitFailed         = "git_failed"
+)
+
+// The kinds of ref a Station may report: what the ref named when it read the file.
+const (
+	RefBranch = "branch"
+	RefTag    = "tag"
+	RefCommit = "commit"
+)
+
+// stepItemAttempts is how many times a step item is offered: a step may have side effects, so a lost one is failed, not run again.
+const stepItemAttempts = 1
+
+// maxProblems is the most problems a Flight keeps of a definition.
+const maxProblems = 100
+
+// lostVersion is the version of the payload of the lost jobs that this module reads (the kernel writes access.LostPayload).
+const lostVersion = 1
+
+// commitPattern is a full commit id, as SHA-1 or SHA-256 Git writes it.
+var commitPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// ErrNotHeld means the Station does not hold the item under that fence, or it is not an item of the kind the route is for.
+var ErrNotHeld = errors.New("pipelines: the Station does not hold this item under that fence")
+
+// PlanWork is what a Station is told of a plan item it holds: where to read the definition from. The credential is a reference to a
+// store, never a value; the Station resolves it.
+type PlanWork struct {
+	RepositoryURL  string
+	Credential     *keys.SecretRef
+	Ref            string
+	DefinitionPath string
+}
+
+// PlanResult is what a Station reports of a plan item: CodeRead with the commit, the kind of ref and the text of the file, or why it could not.
+type PlanResult struct {
+	Fence      int64
+	Outcome    string
+	Code       string
+	Commit     string
+	RefKind    string
+	Definition string
+}
+
+// check refuses a result that is not one of the two forms.
+func (r PlanResult) check() error {
+	switch r.Outcome {
+	case stations.OutcomeSucceeded:
+		switch {
+		case r.Code != CodeRead:
+			return refuse(ErrInvalid, "a read definition has the code read")
+		case !commitPattern.MatchString(r.Commit):
+			return refuse(ErrInvalid, "the commit is a full commit id in lower case")
+		case r.RefKind != RefBranch && r.RefKind != RefTag && r.RefKind != RefCommit:
+			return refuse(ErrInvalid, "the kind of the ref is branch, tag or commit")
+		case len(r.Definition) > definition.DefaultLimits().FileBytes:
+			return refuse(ErrInvalid, "the definition file is larger than the limit")
+		}
+	case stations.OutcomeFailed:
+		switch r.Code {
+		case CodeNoRef, CodeNoFile, CodeFileTooLarge, CodeCredentialRefused, CodeGitFailed:
+		default:
+			return refuse(ErrInvalid, "the code of a definition that could not be read is no_ref, no_file, file_too_large, credential_refused or git_failed")
+		}
+		if r.Commit != "" || r.Definition != "" {
+			return refuse(ErrInvalid, "a definition that could not be read has no commit and no text")
+		}
+	default:
+		return refuse(ErrInvalid, "the outcome is succeeded or failed")
+	}
+	return nil
+}
+
+// HeldPlan is a Station's read of a plan item it holds under the fence: where the definition of the Flight is read from. It is a write
+// of the unit (the Station is held by a share lock), changes nothing the ledger keeps, and gives the credential as a reference.
+func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) (PlanWork, error) {
+	held, err := f.units.HeldIn(ctx, u, u.Actor().Ref, item, fence)
+	if err != nil {
+		return PlanWork{}, err
+	}
+	if held.Kind != KindPlanItem {
+		return PlanWork{}, ErrNotHeld
+	}
+	db := pipelinesdb.New(u.Tx())
+	fl, err := db.GetFlight(ctx, pipelinesdb.GetFlightParams{OrgID: u.Organization(), ID: held.Subject})
+	if err != nil {
+		return PlanWork{}, notFound(err)
+	}
+	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
+	if err != nil {
+		return PlanWork{}, notFound(err)
+	}
+	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: fl.Ref, DefinitionPath: pr.DefinitionPath}
+	if pr.CredentialStore != nil && pr.CredentialKey != nil {
+		ref := keys.SecretRef{Store: *pr.CredentialStore, Key: *pr.CredentialKey}
+		if pr.CredentialField != nil {
+			ref.Field = *pr.CredentialField
+		}
+		out.Credential = &ref
+	}
+	return out, nil
+}
+
+func notFound(err error) error {
+	if tenancy.IsNoRows(err) {
+		return ErrNoFlight
+	}
+	return err
+}
+
+// FinishPlan is a Station's report of a plan item it holds. In one unit it finishes the item and, for a Flight still queued, either
+// plans it (the definition kept by its hash, a row for each step, the steps that need nothing queued) or fails it with the problems.
+// The same report sent again changes nothing and answers replayed. A report for a Flight that is no longer queued finishes the item and
+// changes nothing else.
+func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, in PlanResult) (replayed bool, err error) {
+	if err = in.check(); err != nil {
+		return false, err
+	}
+	st, err := f.units.StateIn(ctx, u, item)
+	if err != nil {
+		return false, err
+	}
+	if st.Kind != KindPlanItem {
+		return false, ErrNotHeld
+	}
+	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
+	if err != nil || done.Replayed {
+		return done.Replayed, err
+	}
+	db := pipelinesdb.New(u.Tx())
+	fl, err := db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: st.Subject})
+	if err != nil {
+		return false, notFound(err)
+	}
+	if fl.Status != string(flight.Queued) {
+		return false, nil
+	}
+	if in.Outcome == stations.OutcomeFailed {
+		return false, f.endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{unreadable(in.Code)}, "", "")
+	}
+	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
+	if err != nil {
+		return false, notFound(err)
+	}
+	key, ok := definition.PathKey(pr.DefinitionPath)
+	if !ok {
+		key = pr.Name
+	}
+	res := definition.Parse([]byte(in.Definition), definition.Options{File: pr.DefinitionPath, Key: key})
+	if res.Err() != nil {
+		return false, f.endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, res.Problems, in.Commit, in.RefKind)
+	}
+	return false, f.plan(ctx, u, fl, pr, res.Definition, in)
+}
+
+// unreadable is the problem a Flight keeps of a definition the Station could not read.
+func unreadable(code string) definition.Problem {
+	words := map[string]string{
+		CodeNoRef:             "The ref does not name a branch, a tag or a commit in the repository.",
+		CodeNoFile:            "The repository has no definition file at that path on that ref.",
+		CodeFileTooLarge:      "The definition file is larger than the limit.",
+		CodeCredentialRefused: "The repository refused the credential the pipeline names.",
+		CodeGitFailed:         "The Station could not read the repository.",
+	}
+	return definition.Problem{Severity: definition.SeverityError, Code: definition.Code(code), Message: words[code]}
+}
+
+// plan keeps the definition, writes the steps of a Flight and queues those that need nothing.
+func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult) error {
+	p, err := plan.Manual(def)
+	if err != nil {
+		return fmt.Errorf("planning a definition that was read: %w", err)
+	}
+	if _, err = definition.Decode(p.DefinitionJSON); err != nil {
+		return fmt.Errorf("the definition that was read does not read back: %w", err)
+	}
+	db := pipelinesdb.New(u.Tx())
+	defID, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	defID, err = db.KeepDefinition(ctx, pipelinesdb.KeepDefinitionParams{
+		OrgID: u.Organization(), ID: defID, Sha256: p.DefinitionDigest[:], Body: p.DefinitionJSON, SchemaVersion: int32(def.Schema), // #nosec G115 -- a small format version
+	})
+	if err != nil {
+		return err
+	}
+	wait := flight.WaitNoStation
+	refKind := in.RefKind
+	commit := in.Commit
+	if _, err = db.PlanFlight(ctx, pipelinesdb.PlanFlightParams{
+		OrgID: u.Organization(), ID: fl.ID, Revision: &commit, RefKind: &refKind, DefinitionID: &defID, WaitReason: &wait,
+	}); err != nil {
+		return notFound(err)
+	}
+	steps := 0
+	for _, n := range p.Nodes {
+		if n.Step == nil {
+			continue // the clone step is not a row: its options go to every step
+		}
+		id, ierr := uuid.NewV7()
+		if ierr != nil {
+			return ierr
+		}
+		needs, ierr := json.Marshal(n.Step.Needs)
+		if ierr != nil {
+			return ierr
+		}
+		if _, ierr = db.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
+			OrgID: u.Organization(), ID: id, FlightID: fl.ID, Step: n.Name, Attempt: 1, Status: string(flight.StepPending), Needs: needs,
+		}); ierr != nil {
+			return ierr
+		}
+		steps++
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindFlightPlanned, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"flight": fl.ID, "commit": commit, "definition": hex.EncodeToString(p.DefinitionDigest[:]), "steps": int64(steps),
+	}}); err != nil {
+		return err
+	}
+	fl.Revision, fl.RefKind = &commit, &refKind
+	return f.advance(ctx, u, fl, pr.PoolID, def)
+}
+
+// endFlight ends a Flight that has not ended, with the cause and the problems that say why, and records it.
+func (f *Flights) endFlight(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, status flight.Status, cause string, problems []definition.Problem, commit, refKind string) error {
+	if len(problems) > maxProblems {
+		problems = problems[:maxProblems]
+	}
+	params := pipelinesdb.EndFlightParams{OrgID: u.Organization(), ID: fl.ID, Status: string(status)}
+	if cause != "" {
+		params.Cause = &cause
+	}
+	if len(problems) > 0 {
+		raw, err := json.Marshal(problems)
+		if err != nil {
+			return err
+		}
+		params.Problems = raw
+	}
+	if commit != "" {
+		params.Revision = &commit
+	}
+	if refKind != "" {
+		params.RefKind = &refKind
+	}
+	if _, err := pipelinesdb.New(u.Tx()).EndFlight(ctx, params); err != nil {
+		return notFound(err)
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindFlightFinished, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"flight": fl.ID, "status": string(status), "cause": cause,
+	}})
+}
+
+// lostPayload is the payload of the lost job: the kind of the item, what it was for (its subject), the attempts and the fence of the loss.
+type lostPayload struct {
+	Version int       `json:"v"`
+	Kind    string    `json:"kind"`
+	Subject uuid.UUID `json:"subject"`
+	Attempt int       `json:"attempt"`
+	Fence   int64     `json:"fence"`
+}
+
+func readLost(raw []byte, kind string) (lostPayload, error) {
+	var in lostPayload
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return in, fmt.Errorf("the payload of a lost item: %w", err)
+	}
+	if in.Version != lostVersion || in.Kind != kind {
+		return in, fmt.Errorf("the payload of a lost item is version %d of %q, not one this module reads", in.Version, in.Kind)
+	}
+	return in, nil
+}
+
+// PlanLost is the job of a plan item the queue lost: the Flight that waited for its definition is failed with the cause station_lost. A
+// Flight that is no longer queued (the result, or a cancel, reached it first) is left as it is.
+func (f *Flights) PlanLost(ctx context.Context, u *work.Unit, raw []byte) error {
+	in, err := readLost(raw, KindPlanItem)
+	if err != nil {
+		return err
+	}
+	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: in.Subject})
+	if err != nil {
+		return fmt.Errorf("the Flight of a lost plan item: %w", notFound(err))
+	}
+	if fl.Status != string(flight.Queued) || fl.DefinitionID != nil {
+		return nil
+	}
+	return f.endFlight(ctx, u, fl, flight.Failed, CauseStationLost, nil, "", "")
+}
+
+// StepLost is the job of a step item the queue lost: the attempt is failed with the cause station_lost, the graph goes on from there
+// (what needed it is skipped) and the Flight ends when every step has. An attempt that has already ended is left as it is.
+func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error {
+	in, err := readLost(raw, KindStepItem)
+	if err != nil {
+		return err
+	}
+	db := pipelinesdb.New(u.Tx())
+	att, err := db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: in.Subject})
+	if err != nil {
+		return fmt.Errorf("the attempt of a lost step item: %w", notFound(err))
+	}
+	fl, err := db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: att.FlightID})
+	if err != nil {
+		return fmt.Errorf("the Flight of a lost step item: %w", notFound(err))
+	}
+	cause := CauseStationLost
+	if _, err = db.FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: att.ID, Cause: &cause}); err != nil {
+		if tenancy.IsNoRows(err) {
+			return nil // it had ended
+		}
+		return err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindStepLost, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"flight": fl.ID, "step": att.Step, "attempt": int64(att.Attempt), "fence": in.Fence,
+	}}); err != nil {
+		return err
+	}
+	return f.advanceFlight(ctx, u, fl)
+}

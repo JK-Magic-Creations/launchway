@@ -65,6 +65,12 @@ type PipelinesFlight struct {
 	StartedAt *time.Time
 	// class=operational
 	FinishedAt *time.Time
+	// class=operational; note=what the ref named when a Station read the definition: branch, tag or commit
+	RefKind *string
+	// class=operational; note=a code that says why a Flight ended failed before any step ran, such as definition_invalid
+	Cause *string
+	// class=operational; note=the problems of a definition that could not be planned, a JSON array of at most one hundred, with line and column, holding no value of any secret
+	Problems []byte
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

@@ -92,3 +92,63 @@ SELECT
     (SELECT count(*) FROM pipelines.flights f WHERE f.org_id = @org_id::uuid)::bigint AS flights,
     (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id::uuid)::bigint AS step_attempts,
     (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid)::bigint AS flight_counters;
+
+-- name: GetPipelineByID :one
+-- The pipeline of an id, live or not: a Flight keeps running its plan work if its pipeline was moved after it started.
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id;
+
+-- name: LockFlight :one
+-- A Flight of an id, locked for a change: the plan result, the end of a step and a cancel of one Flight run one after the other.
+SELECT * FROM pipelines.flights WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
+-- name: PlanFlight :one
+-- The commit, the kind of ref and the definition a queued Flight was planned from; it then waits for a Station to claim a step. No row when
+-- the Flight is no longer queued.
+UPDATE pipelines.flights
+SET revision = @revision, ref_kind = @ref_kind, definition_id = @definition_id, wait_reason = @wait_reason, version = version + 1
+WHERE org_id = @org_id AND id = @id AND status = 'queued'
+RETURNING *;
+
+-- name: EndFlight :one
+-- A Flight that has not ended, ended in the status given with the cause and the problems that say why (none for a success), and with
+-- the commit and kind of ref a Station read when it got that far. No row when the Flight had ended.
+UPDATE pipelines.flights
+SET status = @status, wait_reason = NULL, cause = sqlc.narg('cause'), problems = sqlc.narg('problems')::jsonb,
+    revision = COALESCE(sqlc.narg('revision'), revision), ref_kind = COALESCE(sqlc.narg('ref_kind'), ref_kind),
+    finished_at = now(), version = version + 1
+WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running')
+RETURNING *;
+
+-- name: GetStepAttempt :one
+-- One attempt of a step, by its id.
+SELECT * FROM pipelines.step_attempts WHERE org_id = @org_id AND id = @id;
+
+-- name: LatestAttempts :many
+-- The latest attempt of each step of a Flight, by step name: what the graph's
+-- advance reads. A Flight has at most the step limit of steps, so this is a bounded read.
+SELECT DISTINCT ON (step) * FROM pipelines.step_attempts WHERE org_id = @org_id AND flight_id = @flight_id
+ORDER BY step, attempt DESC
+LIMIT 1000;
+
+-- name: QueueStepAttempt :one
+-- A pending attempt made ready, with the queue item a Station will hold for it. No row when the attempt is not pending.
+UPDATE pipelines.step_attempts SET status = 'queued', item_id = @item_id
+WHERE org_id = @org_id AND id = @id AND status = 'pending'
+RETURNING *;
+
+-- name: SkipStepAttempt :one
+-- A pending attempt that will not run, and why: its condition was false, or a step it needs did not succeed. No row when the attempt is
+-- not pending.
+UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = @skip_kind, finished_at = now()
+WHERE org_id = @org_id AND id = @id AND status = 'pending'
+RETURNING *;
+
+-- name: FailStepAttempt :one
+-- An attempt that has not ended, ended failed with the code that says why. No row when it had ended.
+UPDATE pipelines.step_attempts SET status = 'failed', cause = @cause, finished_at = now()
+WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running')
+RETURNING *;
+
+-- name: GetDefinition :one
+-- The normalized definition of an id.
+SELECT * FROM pipelines.definitions WHERE org_id = @org_id AND id = @id;

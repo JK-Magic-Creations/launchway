@@ -543,6 +543,8 @@ export interface Schemas {
     readonly cancel_reason?: string;
     /** Whether a cancel was asked for. */
     readonly cancel_requested: boolean;
+    /** A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost. Absent otherwise. */
+    readonly cause?: string;
     /** The commit the ref named when a Station read the definition. Absent before that. */
     readonly commit?: string;
     /** When the Flight was started. */
@@ -559,8 +561,12 @@ export interface Schemas {
     readonly number: number;
     /** The id of the pipeline the Flight runs. */
     readonly pipeline_id: string;
+    /** The problems of a definition that could not be planned, at most a hundred, with line and column. Absent otherwise. */
+    readonly problems?: readonly Schemas["FlightProblem"][];
     /** The branch, tag or commit the Flight was asked to run at, as given. */
     readonly ref: string;
+    /** What the ref named when a Station read the definition. Absent before that. */
+    readonly ref_kind?: "branch" | "tag" | "commit";
     /** When the first step began. Absent before that. */
     readonly started_at?: string;
     readonly started_by: Schemas["FlightPrincipal"];
@@ -584,6 +590,23 @@ export interface Schemas {
     readonly id: string;
     /** The kind of principal. */
     readonly kind: "person" | "service" | "agent" | "system" | "operator";
+  };
+  /** One thing wrong with a definition, and where. */
+  readonly FlightProblem: {
+    /** A code for the kind of problem. */
+    readonly code: string;
+    /** The column of the problem, from one. Absent when it is about the whole file. */
+    readonly column?: number;
+    /** The line of the problem in the file, from one. Absent when it is about the whole file. */
+    readonly line?: number;
+    /** What is wrong, in plain words. */
+    readonly message: string;
+    /** The key path of the value, such as steps.build.image. */
+    readonly path?: string;
+    /** Whether the problem stops the definition from being used. */
+    readonly severity: "error" | "warning";
+    /** What to write instead, when that is cheap to know. */
+    readonly suggestion?: string;
   };
   /** What a Flight is started with. */
   readonly FlightStart: {
@@ -1038,6 +1061,50 @@ export interface Schemas {
     readonly trashed_at: string;
     /** When the pipeline was last changed. */
     readonly updated_at: string;
+  };
+  /** Where a credential is kept. It is a reference, never the value. */
+  readonly PlanCredentialRef: {
+    /** The field of the key, when the store holds several. */
+    readonly field?: string;
+    /** The key in the store. */
+    readonly key: string;
+    /** The store the key is in. */
+    readonly store: string;
+  };
+  /** The fence of a Station's claim of a plan item. */
+  readonly PlanFence: {
+    /** The fence the claim gave. */
+    readonly fence: number;
+  };
+  /** The answer of a report of plan work. */
+  readonly PlanFinished: {
+    /** True when the same report was made before and nothing changed now. */
+    readonly replayed: boolean;
+  };
+  /** What a Station reports of the plan work it held. */
+  readonly PlanResult: {
+    /** read with the outcome succeeded; with failed, why the file could not be read. */
+    readonly code: "read" | "no_ref" | "no_file" | "file_too_large" | "credential_refused" | "git_failed";
+    /** The full commit id the ref named. Present with the outcome succeeded. */
+    readonly commit?: string;
+    /** The text of the definition file, at most 256 KiB. Present with the outcome succeeded. */
+    readonly definition?: string;
+    /** The fence of the Station's claim. */
+    readonly fence: number;
+    /** Succeeded when the Station read the file, failed when it could not. */
+    readonly outcome: "succeeded" | "failed";
+    /** What the ref named. Present with the outcome succeeded. */
+    readonly ref_kind?: "branch" | "tag" | "commit";
+  };
+  /** Where the definition of a Flight is read from. */
+  readonly PlanWork: {
+    readonly credential?: Schemas["PlanCredentialRef"];
+    /** The path of the definition file in the repository. */
+    readonly definition_path: string;
+    /** The branch, tag or commit the Flight runs at. */
+    readonly ref: string;
+    /** The address of the repository, as the pipeline names it. */
+    readonly repository_url: string;
   };
   /** The answer of ping. */
   readonly Pong: {
@@ -2734,6 +2801,32 @@ export interface Operations {
     };
     readonly body: Schemas["EchoRequest"];
     readonly result: Schemas["Echo"];
+  };
+  /** Read the plan work a Station holds */
+  readonly pipelinesHeldPlan: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["PlanFence"];
+    readonly result: Schemas["PlanWork"];
+  };
+  /** Report the definition a Station read */
+  readonly pipelinesFinishPlan: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["PlanResult"];
+    readonly result: Schemas["PlanFinished"];
   };
   /** Read a Flight */
   readonly pipelinesGetFlight: {
@@ -4853,6 +4946,28 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesHeldPlan: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/flight-work/{item}/plan",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesFinishPlan: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/flight-work/{item}/plan-result",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   pipelinesGetFlight: {

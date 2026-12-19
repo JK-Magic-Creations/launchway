@@ -812,6 +812,124 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/flight-work/{item}/plan:
+    put:
+      operationId: pipelinesHeldPlan
+      summary: Read the plan work a Station holds
+      description: "Answers where the definition of a Flight is read from, for a plan item the calling Station holds under the fence it names: the repository address, the credential as a reference (store, key and field, never a value; the Station resolves it), the ref and the path of the definition file. It is a PUT, not a GET, because the Station is held for the read by a share lock on its row in the route's transaction, which a read-only unit cannot take. An item the Station does not hold under that fence, or one that is not plan work, is a conflict."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a Station taking the plan work it holds to run: it changes nothing the ledger keeps; the result records the plan"
+      x-launchway-error-codes: [conflict, not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: item
+          in: path
+          required: true
+          description: The id of the queue's item.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanFence"
+            example:
+              fence: 1
+      responses:
+        "200":
+          description: Where to read the definition from.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanWork"
+              example:
+                repository_url: https://git.example.com/acme/payments.git
+                credential:
+                  store: vault
+                  key: apps/git/robot
+                  field: token
+                ref: main
+                definition_path: .launchway/pipeline.yml
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/flight-work/{item}/plan-result:
+    put:
+      operationId: pipelinesFinishPlan
+      summary: Report the definition a Station read
+      description: "Ends the plan work a Station holds under the fence it names. With the outcome succeeded the Station sends the commit the ref named, the kind of ref and the text of the definition file; the platform checks the text, keeps it by its hash, makes a row for each step, queues the steps that need nothing and moves the Flight to waiting for a Station. A definition that cannot be read or planned ends the Flight failed with the cause definition_invalid and its problems, with line and column; so does an outcome failed with a code that says why the Station could not read the file. The same report sent again under the same fence changes nothing and answers replayed. A report for a Flight that is no longer queued finishes the item and changes nothing else."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.flight_planned, pipelines.flight_finished, access.station_item.finished]
+      x-launchway-error-codes: [conflict, unprocessable, not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: item
+          in: path
+          required: true
+          description: The id of the queue's item.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanResult"
+            example:
+              fence: 1
+              outcome: succeeded
+              code: read
+              commit: 0123456789abcdef0123456789abcdef01234567
+              ref_kind: branch
+              definition: "steps:\n  build:\n    image: registry.example.com/base/go:1.27\n    run: go build ./...\n"
+      responses:
+        "200":
+          description: The report was applied, or it was a repeat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanFinished"
+              example:
+                replayed: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
 components:
   parameters:
     PipelineName:
@@ -1088,6 +1206,131 @@ components:
           description: The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref starts with a letter or digit and uses only letters, digits and . _ / @ + -.
           minLength: 1
           maxLength: 256
+    PlanFence:
+      type: object
+      description: The fence of a Station's claim of a plan item.
+      additionalProperties: false
+      required: [fence]
+      properties:
+        fence:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+          description: The fence the claim gave.
+    PlanCredentialRef:
+      type: object
+      description: Where a credential is kept. It is a reference, never the value.
+      additionalProperties: false
+      required: [store, key]
+      properties:
+        store:
+          type: string
+          description: The store the key is in.
+          maxLength: 128
+        key:
+          type: string
+          description: The key in the store.
+          maxLength: 512
+        field:
+          type: string
+          description: The field of the key, when the store holds several.
+          maxLength: 128
+    PlanWork:
+      type: object
+      description: Where the definition of a Flight is read from.
+      additionalProperties: false
+      required: [repository_url, ref, definition_path]
+      properties:
+        repository_url:
+          type: string
+          description: The address of the repository, as the pipeline names it.
+          maxLength: 2048
+        credential:
+          $ref: "#/components/schemas/PlanCredentialRef"
+        ref:
+          type: string
+          description: The branch, tag or commit the Flight runs at.
+          maxLength: 256
+        definition_path:
+          type: string
+          description: The path of the definition file in the repository.
+          maxLength: 512
+    PlanResult:
+      type: object
+      description: What a Station reports of the plan work it held.
+      additionalProperties: false
+      required: [fence, outcome, code]
+      properties:
+        fence:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+          description: The fence of the Station's claim.
+        outcome:
+          type: string
+          enum: [succeeded, failed]
+          description: Succeeded when the Station read the file, failed when it could not.
+        code:
+          type: string
+          enum: [read, no_ref, no_file, file_too_large, credential_refused, git_failed]
+          description: read with the outcome succeeded; with failed, why the file could not be read.
+        commit:
+          type: string
+          pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          description: The full commit id the ref named. Present with the outcome succeeded.
+        ref_kind:
+          type: string
+          enum: [branch, tag, commit]
+          description: What the ref named. Present with the outcome succeeded.
+        definition:
+          type: string
+          maxLength: 262144
+          description: The text of the definition file, at most 256 KiB. Present with the outcome succeeded.
+    PlanFinished:
+      type: object
+      description: The answer of a report of plan work.
+      additionalProperties: false
+      required: [replayed]
+      properties:
+        replayed:
+          type: boolean
+          description: True when the same report was made before and nothing changed now.
+    FlightProblem:
+      type: object
+      description: One thing wrong with a definition, and where.
+      additionalProperties: false
+      required: [severity, code, message]
+      properties:
+        severity:
+          type: string
+          enum: [error, warning]
+          description: Whether the problem stops the definition from being used.
+        code:
+          type: string
+          description: A code for the kind of problem.
+          maxLength: 64
+        line:
+          type: integer
+          minimum: 1
+          description: The line of the problem in the file, from one. Absent when it is about the whole file.
+        column:
+          type: integer
+          minimum: 1
+          description: The column of the problem, from one. Absent when it is about the whole file.
+        path:
+          type: string
+          description: The key path of the value, such as steps.build.image.
+          maxLength: 512
+        message:
+          type: string
+          description: What is wrong, in plain words.
+          maxLength: 2048
+        suggestion:
+          type: string
+          description: What to write instead, when that is cheap to know.
+          maxLength: 2048
     FlightPrincipal:
       type: object
       description: Who started a Flight.
@@ -1141,6 +1384,20 @@ components:
           type: string
           format: uuid
           description: The definition the Flight was planned from. Absent before that.
+        ref_kind:
+          type: string
+          enum: [branch, tag, commit]
+          description: What the ref named when a Station read the definition. Absent before that.
+        cause:
+          type: string
+          description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost. Absent otherwise.
+          maxLength: 64
+        problems:
+          type: array
+          maxItems: 100
+          description: The problems of a definition that could not be planned, at most a hundred, with line and column. Absent otherwise.
+          items:
+            $ref: "#/components/schemas/FlightProblem"
         started_by:
           $ref: "#/components/schemas/FlightPrincipal"
         cancel_requested:
