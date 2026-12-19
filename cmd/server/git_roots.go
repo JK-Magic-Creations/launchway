@@ -46,7 +46,8 @@ func (g gitArgs) checkHolder() error {
 
 // verifyGitRoot is the start check: the claim on the first start of a holder, and the refusal of a root that is not the recorded one.
 func verifyGitRoot(ctx context.Context, pool *data.Pool, root data.StorageRoot, holder string, clk clock.Clock) error {
-	return data.VerifyStorageRoot(ctx, pool, root, gitRootKind, holder, clk.Now())
+	// No presence check is given: the walk of every Organization's repositories that it needs is not built (see docs/architecture/git/index.md).
+	return data.VerifyStorageRoot(ctx, pool, root, gitRootKind, holder, clk.Now(), nil)
 }
 
 // markedDisk is the disk of the Git module that says to the database, once a repository has been put on it, that the root is in
@@ -143,8 +144,8 @@ func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w w
 	if err != nil {
 		return fail(errOut, "server: storage-adopt", err)
 	}
-	if _, err = fmt.Fprintf(out, "adopted %s of %s\ndatabase: %s -> %s\nroot: %s -> %s\nin use: %t\n", done.Kind, done.Holder,
-		done.DatabaseBefore, done.DatabaseAfter, done.RootBefore, done.RootAfter, done.InUseAfter); err != nil {
+	if _, err = fmt.Fprintf(out, "adopted %s of %s\ndatabase: %s -> %s\nroot: %s -> %s\nin use: %t\nreason: %s\n", done.Kind, done.Holder,
+		done.DatabaseBefore, done.DatabaseAfter, done.RootBefore, done.RootAfter, done.InUseAfter, f.verified); err != nil {
 		return 1
 	}
 	return 0

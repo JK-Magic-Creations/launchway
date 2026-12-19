@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,7 +44,7 @@ func recordOf(t *testing.T, pool *data.Pool, holder string) data.StorageRecord {
 }
 
 // The first start claims the root (a marker in it and a record in the database), the next start of the same root passes, a root of
-// nothing in its place is refused, and a second holder may have a root of its own.
+// nothing in its place is refused, and a second holder is refused at its start (it goes through storage-adopt).
 func TestTheGitRootIsClaimedAtTheFirstStartAndAnotherRootInItsPlaceIsRefused(t *testing.T) {
 	pool := testlib.DataPool(t)
 	first, second := privateRoot(t), privateRoot(t)
@@ -67,8 +68,8 @@ func TestTheGitRootIsClaimedAtTheFirstStartAndAnotherRootInItsPlaceIsRefused(t *
 	if _, err = os.Stat(filepath.Join(second, ".storage-id")); err == nil {
 		t.Error("a refused root was given a marker")
 	}
-	if err = startRoot(t, pool, second, "replica"); err != nil {
-		t.Errorf("a second holder with a root of its own: %v", err)
+	if err = startRoot(t, pool, second, "replica"); !errors.Is(err, data.ErrForeignRoot) {
+		t.Errorf("a second holder that starts with a root of its own: %v, want ErrForeignRoot", err)
 	}
 }
 
@@ -140,7 +141,14 @@ func TestStorageAdoptMendsARootInTheDirectionNamed(t *testing.T) {
 	if err = startRoot(t, pool, second, ""); err != nil {
 		t.Errorf("the root the operator adopted: %v", err)
 	}
-
+	// A second holder is made by the adopt, from its own root, and then starts.
+	replica := privateRoot(t)
+	if code, text := adopt(t, appURL, replica, "-git-holder", "replica", "-trust-root"); code != 0 {
+		t.Fatalf("adopt a new holder: %d %q", code, text)
+	}
+	if err = startRoot(t, pool, replica, "replica"); err != nil {
+		t.Errorf("the second holder after the adopt: %v", err)
+	}
 }
 
 // A database restored from before the root was claimed holds no record of it while the root holds repositories: the server refuses
@@ -170,8 +178,12 @@ func TestARestoredDatabaseIsToldWhichRootIsRightByTheOperator(t *testing.T) {
 	if err = startRoot(t, restored, root, ""); !errors.Is(err, data.ErrDatabaseBehind) {
 		t.Fatalf("a root with repositories and a database that never heard of it: %v, want ErrDatabaseBehind", err)
 	}
-	if code, text := adopt(t, restoredURL, root, "-trust-root"); code != 0 {
-		t.Fatalf("trust the root: %d %q", code, text)
+	if code, text := adopt(t, restoredURL, root, "-trust-root"); code == 0 {
+		t.Fatalf("an adopt over a root with data and a database that disagrees, with no reason: %q", text)
+	}
+	code, text := adopt(t, restoredURL, root, "-trust-root", "-i-have-verified", "restored the database from the backup of 2027-01-01")
+	if code != 0 || !strings.Contains(text, "reason: restored the database from the backup of 2027-01-01") {
+		t.Fatalf("trust the root: %d %q (the reason is printed)", code, text)
 	}
 	if err = startRoot(t, restored, root, ""); err != nil {
 		t.Errorf("the root after the database was told: %v", err)

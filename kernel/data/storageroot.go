@@ -117,14 +117,18 @@ func (s *StorageRoots) MarkInUse(ctx context.Context, kind, holder string) error
 // Verify decides whether a root may be used by a holder, and claims it on the holder's first start. now dates a new marker.
 //
 //	record  marker  the root            answer
-//	none    none    anything            claim: write the marker, then the record (a crash between leaves a marker only)
-//	none    yes     empty               the crash above, or the first start of a root made by hand: record the marker's id
+//	none    none    anything            claim, only if no other holder of the kind has a row and the presence check passes (nil: not
+//	                                    checked, which the server does today): write the marker, then the record
+//	none    yes     empty               the crash above, or the first start of a root made by hand: record the marker's id, same condition
 //	none    yes     holds data          ErrDatabaseBehind: the database is older than the root
 //	yes     none    anything            ErrForeignRoot: an empty volume, or another root
 //	yes     yes     other id/kind/holder ErrForeignRoot
 //	yes     yes     same, in use, empty ErrEmptyRoot
-//	yes     yes     same                use it
-func (s *StorageRoots) Verify(ctx context.Context, root StorageRoot, kind, holder string, now time.Time) error {
+//	yes     yes     same, not in use, occupied   set in use, then as below
+//	yes     yes     same                use it, after the presence check (a missing repository is ErrRepositoriesMissing)
+//
+// It does not detect an older copy of the right root: the same marker with the newer pushes missing passes.
+func (s *StorageRoots) Verify(ctx context.Context, root StorageRoot, kind, holder string, now time.Time, presence StoragePresence) error {
 	rec, hasRecord, err := s.Find(ctx, kind, holder)
 	if err != nil {
 		return err
@@ -141,51 +145,99 @@ func (s *StorageRoots) Verify(ctx context.Context, root StorageRoot, kind, holde
 	}
 	switch {
 	case !hasRecord && !hasMarker:
-		return s.claim(ctx, root, kind, holder, now)
+		if err = s.refuseSecondHolder(ctx, kind, holder); err != nil {
+			return err
+		}
+		if err = checkPresence(ctx, presence, true); err != nil {
+			return err
+		}
+		_, err = s.claim(ctx, root, kind, holder, now)
+		return err
 	case !hasRecord:
+		if err = checkPresence(ctx, presence, true); err != nil {
+			return err
+		}
 		return s.recordMarker(ctx, root, marker, kind, holder)
 	case !hasMarker:
 		return fmt.Errorf("%w: the database recorded %s and the root has no marker", ErrForeignRoot, rec.ID)
 	case marker.ID != rec.ID || marker.Kind != kind || marker.Holder != holder:
 		return fmt.Errorf("%w: the database recorded %s and the root's marker says %s (%s of %s)", ErrForeignRoot, rec.ID, marker.ID, marker.Kind, marker.Holder)
-	case rec.InUse:
-		occupied, oerr := root.Occupied()
-		if oerr != nil {
-			return oerr
+	}
+	occupied, err := root.Occupied()
+	if err != nil {
+		return err
+	}
+	switch {
+	case rec.InUse && !occupied:
+		return fmt.Errorf("%w: %s", ErrEmptyRoot, rec.ID)
+	case !rec.InUse && occupied:
+		// The record fell behind the root (a crash between a repository and its mark, or a record made before the mark): data is on
+		// the root, so an empty one is a fault from now on.
+		if err = s.q.MarkStorageRootInUse(ctx, dbq.MarkStorageRootInUseParams{Kind: kind, Holder: holder}); err != nil {
+			return err
 		}
-		if !occupied {
-			return fmt.Errorf("%w: %s", ErrEmptyRoot, rec.ID)
-		}
+	}
+	return checkPresence(ctx, presence, false)
+}
+
+// checkPresence runs the presence check, when the server gave one: a repository the database lists and the root lacks is a refusal
+// at every start. A claim also needs the list proved to its end (complete), since nothing else yet vouches for the root.
+func checkPresence(ctx context.Context, presence StoragePresence, complete bool) error {
+	if presence == nil {
+		return nil
+	}
+	r, err := presence.Check(ctx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case r.Missing > 0:
+		return fmt.Errorf("%w: %d of the %d checked are missing", ErrRepositoriesMissing, r.Missing, r.Listed)
+	case complete && r.Truncated && r.Listed > 0:
+		return fmt.Errorf("%w: %d are listed and more than the start checks, so the root cannot be proved the right one; adopt it with storage-adopt", ErrRepositoriesMissing, r.Listed)
+	}
+	return nil
+}
+
+// refuseSecondHolder refuses the claim of a holder when another holder of the kind has a root already: a new holder goes only through
+// the operator's adopt, so a second root cannot appear by a start.
+func (s *StorageRoots) refuseSecondHolder(ctx context.Context, kind, holder string) error {
+	n, err := s.q.CountStorageRootsOfKind(ctx, kind)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("%w: %s has no root recorded and another holder of %s has; a new holder goes only through storage-adopt", ErrForeignRoot, holder, kind)
 	}
 	return nil
 }
 
 // claim makes the id of a root nobody has claimed: the marker is written first and flushed, then the record, so a record always
 // has a marker behind it.
-func (s *StorageRoots) claim(ctx context.Context, root StorageRoot, kind, holder string, now time.Time) error {
+func (s *StorageRoots) claim(ctx context.Context, root StorageRoot, kind, holder string, now time.Time) (uuid.UUID, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	b, err := StorageMarker{Version: StorageMarkerVersion, ID: id, Kind: kind, Holder: holder, Created: now.UTC()}.Encode()
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	if err = root.WriteMarker(b); err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	got, err := s.q.ClaimStorageRoot(ctx, dbq.ClaimStorageRootParams{ID: id, Kind: kind, Holder: holder, At: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A server of the same holder claimed first, with a root of its own: this root is not the holder's.
-		return fmt.Errorf("%w: another root was claimed for this holder first", ErrForeignRoot)
+		return uuid.Nil, fmt.Errorf("%w: another root was claimed for this holder first", ErrForeignRoot)
 	}
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	if got != id {
-		return fmt.Errorf("%w: the claim answered another id", ErrForeignRoot)
+		return uuid.Nil, fmt.Errorf("%w: the claim answered another id", ErrForeignRoot)
 	}
-	return nil
+	return id, nil
 }
 
 // recordMarker records the id of a marker the database has no record of, when the root holds nothing yet.
@@ -212,6 +264,27 @@ func (s *StorageRoots) recordMarker(ctx context.Context, root StorageRoot, m Sto
 	}
 	return nil
 }
+
+// StoragePresence is the check that every repository the database lists for this server is on the root. The data layer cannot list
+// them (they belong to Organizations, behind the wall), so the server gives it a check that does: it walks the records and looks
+// for each one's directory, within a bound it keeps.
+type StoragePresence interface {
+	// Check looks for the listed repositories on the root and reports what it saw.
+	Check(ctx context.Context) (PresenceReport, error)
+}
+
+// PresenceReport is what a presence check saw.
+type PresenceReport struct {
+	// Listed is how many repositories the database listed that the check looked at, and Missing how many of those are not on the
+	// root (no directory, or not a valid repository).
+	Listed, Missing int64
+	// Truncated says the check stopped at its bound before the list ended, so Listed is not all of them.
+	Truncated bool
+}
+
+// ErrRepositoriesMissing means the database lists repositories for this server that the root does not hold, or a claim could not be
+// proved because the list was too long to check at the start.
+var ErrRepositoriesMissing = errors.New("data: the root does not hold the repositories the database lists")
 
 // StorageDirection is which side an operator trusts when the database and the root disagree.
 type StorageDirection int
@@ -253,12 +326,12 @@ func (s *StorageRoots) Adopt(ctx context.Context, root StorageRoot, kind, holder
 	if st.hasRecord {
 		out.DatabaseBefore = st.rec.ID
 	}
-	if st.hasRecord && st.hasMarker && st.rec.ID != st.marker.ID && st.occupied && verified == "" {
-		return out, fmt.Errorf("%w: the database recorded %s, the root's marker says %s and the root holds data; say why with -i-have-verified", ErrStorageAdopt, st.rec.ID, st.marker.ID)
+	if verified == "" && st.needsReason(dir, rootIsEmpty) {
+		return out, fmt.Errorf("%w: the database and the root disagree, or in-use would be cleared, and either side holds data; say why with -i-have-verified", ErrStorageAdopt)
 	}
 	switch dir {
 	case TrustStorageRoot:
-		return s.trustRoot(ctx, st, kind, holder, rootIsEmpty, now, out)
+		return s.trustRoot(ctx, root, st, kind, holder, rootIsEmpty, now, out)
 	case TrustStorageDatabase:
 		return s.trustDatabase(ctx, root, st, kind, holder, rootIsEmpty, now, out)
 	default:
@@ -293,8 +366,30 @@ func (s *StorageRoots) survey(ctx context.Context, root StorageRoot, kind, holde
 	return st, err
 }
 
+// needsReason says an adopt must carry the operator's written reason: the two sides disagree (other ids, a marker or a record missing)
+// and either holds data, or the adopt would clear the mark that data was put on the root.
+func (st survey) needsReason(dir StorageDirection, rootIsEmpty bool) bool {
+	holdsData := st.occupied || st.rec.InUse
+	disagree := !st.hasMarker || (st.hasRecord && st.marker.ID != st.rec.ID) || (!st.hasRecord && st.occupied)
+	clears := st.hasRecord && st.rec.InUse && (rootIsEmpty || (dir == TrustStorageRoot && !st.occupied))
+	return disagree && holdsData || clears
+}
+
 // trustRoot writes the root's id into the database.
-func (s *StorageRoots) trustRoot(ctx context.Context, st survey, kind, holder string, rootIsEmpty bool, now time.Time, out StorageAdopted) (StorageAdopted, error) {
+func (s *StorageRoots) trustRoot(ctx context.Context, root StorageRoot, st survey, kind, holder string, rootIsEmpty bool, now time.Time, out StorageAdopted) (StorageAdopted, error) {
+	if !st.hasMarker && !st.hasRecord {
+		// A holder that has no root yet is made here, the only way to a new holder: the marker, then the record, as a first start does.
+		id, err := s.claim(ctx, root, kind, holder, now)
+		if err != nil {
+			return out, err
+		}
+		inUse := st.occupied && !rootIsEmpty
+		if err = s.adopted(ctx, id, inUse, kind, holder, now); err != nil {
+			return out, err
+		}
+		out.DatabaseAfter, out.RootAfter, out.InUseAfter = id, id, inUse
+		return out, nil
+	}
 	if !st.hasMarker {
 		return out, fmt.Errorf("%w: the root has no marker to trust", ErrStorageAdopt)
 	}
@@ -342,9 +437,9 @@ func (s *StorageRoots) adopted(ctx context.Context, id uuid.UUID, inUse bool, ki
 
 // VerifyStorageRoot is the start check of a holder: in a transaction of its own, bound to no Organization (the roots belong to the
 // installation), it makes the claim of a first start or refuses a root that is not the one recorded. See StorageRoots.Verify.
-func VerifyStorageRoot(ctx context.Context, pool *Pool, root StorageRoot, kind, holder string, now time.Time) error {
+func VerifyStorageRoot(ctx context.Context, pool *Pool, root StorageRoot, kind, holder string, now time.Time, presence StoragePresence) error {
 	return pool.InTx(ctx, TxOptions{Unbound: true}, func(ctx context.Context, tx DBTX) error {
-		return NewStorageRoots(tx).Verify(ctx, root, kind, holder, now)
+		return NewStorageRoots(tx).Verify(ctx, root, kind, holder, now, presence)
 	})
 }
 

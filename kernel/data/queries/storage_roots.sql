@@ -14,3 +14,7 @@ UPDATE kernel.storage_roots SET has_data = true WHERE holds = @kind AND holder =
 -- An operator makes the database agree with a root: the root's id is the holder's, and the root is empty or not as the operator says.
 UPDATE kernel.storage_roots SET id = @id, has_data = @in_use, adopted_at = @at WHERE holds = @kind AND holder = @holder
 RETURNING id;
+
+-- name: CountStorageRootsOfKind :one
+-- How many holders have a root of this kind: a first claim is refused when another holder has one.
+SELECT count(*)::bigint FROM kernel.storage_roots WHERE holds = @kind;

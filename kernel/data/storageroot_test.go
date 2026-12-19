@@ -86,7 +86,7 @@ func newStore(t *testing.T) *data.StorageRoots { return data.NewStorageRoots(tes
 // The first start of a holder claims its root: the marker is written, the record made with the same id, and the next start uses it.
 func TestTheFirstStartClaimsTheRootAndTheNextUsesIt(t *testing.T) {
 	s, root := newStore(t), &fakeRoot{}
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	rec, ok, err := s.Find(t.Context(), "git", "platform")
@@ -100,7 +100,7 @@ func TestTheFirstStartClaimsTheRootAndTheNextUsesIt(t *testing.T) {
 	if m.Version != data.StorageMarkerVersion || m.Kind != "git" || m.Holder != "platform" || !m.Created.Equal(now) {
 		t.Errorf("the marker: %+v", m)
 	}
-	if err = s.Verify(t.Context(), root, "git", "platform", now); err != nil || root.writes != 1 {
+	if err = s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil || root.writes != 1 {
 		t.Errorf("the second start: %v after %d writes", err, root.writes)
 	}
 }
@@ -110,11 +110,11 @@ func TestTheFirstStartClaimsTheRootAndTheNextUsesIt(t *testing.T) {
 func TestACrashBetweenTheMarkerAndTheRecordIsMendedOnAnEmptyRootAndRefusedOnOneWithData(t *testing.T) {
 	s, root := newStore(t), &fakeRoot{}
 	root.failNext = nil
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	other := newStore(t) // another database that never saw the claim: the marker is all that is left
-	if err := other.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := other.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Fatalf("an empty root with a marker: %v", err)
 	}
 	if rec := found(t, other, "git", "platform"); !rec.ok || rec.ID != idOf(t, root) {
@@ -122,7 +122,7 @@ func TestACrashBetweenTheMarkerAndTheRecordIsMendedOnAnEmptyRootAndRefusedOnOneW
 	}
 	behind := newStore(t)
 	root.occupied = true
-	if err := behind.Verify(t.Context(), root, "git", "platform", now); !errors.Is(err, data.ErrDatabaseBehind) {
+	if err := behind.Verify(t.Context(), root, "git", "platform", now, nil); !errors.Is(err, data.ErrDatabaseBehind) {
 		t.Errorf("a database restored from before the claim: %v, want ErrDatabaseBehind", err)
 	}
 	if rec := found(t, behind, "git", "platform"); rec.ok {
@@ -133,12 +133,12 @@ func TestACrashBetweenTheMarkerAndTheRecordIsMendedOnAnEmptyRootAndRefusedOnOneW
 // A record with no marker, in either order of a crash, is never taken as a first start: the root is empty, new or from elsewhere.
 func TestARecordWithNoMarkerIsRefused(t *testing.T) {
 	s, root := newStore(t), &fakeRoot{}
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, occupied := range []bool{false, true} {
 		fresh := &fakeRoot{occupied: occupied}
-		if err := s.Verify(t.Context(), fresh, "git", "platform", now); !errors.Is(err, data.ErrForeignRoot) {
+		if err := s.Verify(t.Context(), fresh, "git", "platform", now, nil); !errors.Is(err, data.ErrForeignRoot) {
 			t.Errorf("an empty volume swapped in (occupied %v): %v, want ErrForeignRoot", occupied, err)
 		}
 		if fresh.has {
@@ -150,23 +150,23 @@ func TestARecordWithNoMarkerIsRefused(t *testing.T) {
 // A root with another holder's or another installation's marker is refused.
 func TestAForeignRootIsRefused(t *testing.T) {
 	s, root := newStore(t), &fakeRoot{}
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	foreign := &fakeRoot{occupied: true}
-	if err := newStore(t).Verify(t.Context(), foreign, "git", "platform", now); err != nil {
+	if err := newStore(t).Verify(t.Context(), foreign, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Verify(t.Context(), foreign, "git", "platform", now); !errors.Is(err, data.ErrForeignRoot) {
+	if err := s.Verify(t.Context(), foreign, "git", "platform", now, nil); !errors.Is(err, data.ErrForeignRoot) {
 		t.Errorf("the root of another installation: %v, want ErrForeignRoot", err)
 	}
-	if err := s.Verify(t.Context(), &fakeRoot{}, "git", "other", now); err != nil {
-		t.Errorf("a second holder with a root of its own: %v", err)
+	if err := s.Verify(t.Context(), &fakeRoot{}, "git", "other", now, nil); !errors.Is(err, data.ErrForeignRoot) {
+		t.Errorf("a second holder that starts with a root of its own: %v, want ErrForeignRoot (a new holder goes through the adopt)", err)
 	}
-	if err := s.Verify(t.Context(), root, "git", "other", now); !errors.Is(err, data.ErrForeignRoot) {
-		t.Errorf("the root of the platform holder used by another holder that has a root of its own: %v, want ErrForeignRoot", err)
+	if err := s.Verify(t.Context(), root, "git", "other", now, nil); !errors.Is(err, data.ErrForeignRoot) {
+		t.Errorf("the root of the platform holder used by another holder: %v, want ErrForeignRoot", err)
 	}
-	if err := s.Verify(t.Context(), root, "git", "third", now); !errors.Is(err, data.ErrForeignRoot) {
+	if err := s.Verify(t.Context(), root, "git", "third", now, nil); !errors.Is(err, data.ErrForeignRoot) {
 		t.Errorf("the root of the platform holder used by a third holder: %v, want ErrForeignRoot", err)
 	}
 }
@@ -174,21 +174,21 @@ func TestAForeignRootIsRefused(t *testing.T) {
 // A marker copied alone onto an empty root does not pass once data was kept on the root; before that, an empty root is fine.
 func TestAMarkerCopiedAloneOntoAnEmptyRootIsRefusedOnceTheRootWasInUse(t *testing.T) {
 	s, root := newStore(t), &fakeRoot{}
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	copied := &fakeRoot{marker: root.marker, has: true}
-	if err := s.Verify(t.Context(), copied, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), copied, "git", "platform", now, nil); err != nil {
 		t.Errorf("an empty root before any data was kept: %v", err)
 	}
 	if err := s.MarkInUse(t.Context(), "git", "platform"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Verify(t.Context(), copied, "git", "platform", now); !errors.Is(err, data.ErrEmptyRoot) {
+	if err := s.Verify(t.Context(), copied, "git", "platform", now, nil); !errors.Is(err, data.ErrEmptyRoot) {
 		t.Errorf("a copied marker on an empty root: %v, want ErrEmptyRoot", err)
 	}
 	root.occupied = true
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Errorf("the real root, with data: %v", err)
 	}
 }
@@ -197,10 +197,10 @@ func TestAMarkerCopiedAloneOntoAnEmptyRootIsRefusedOnceTheRootWasInUse(t *testin
 // leaves the record as it was.
 func TestASecondRootOfTheSameHolderIsRefused(t *testing.T) {
 	s, first, second := newStore(t), &fakeRoot{}, &fakeRoot{}
-	if err := s.Verify(t.Context(), first, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), first, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Verify(t.Context(), second, "git", "platform", now); !errors.Is(err, data.ErrForeignRoot) {
+	if err := s.Verify(t.Context(), second, "git", "platform", now, nil); !errors.Is(err, data.ErrForeignRoot) {
 		t.Errorf("the second root: %v, want ErrForeignRoot", err)
 	}
 	if rec := found(t, s, "git", "platform"); rec.ID != idOf(t, first) {
@@ -211,7 +211,7 @@ func TestASecondRootOfTheSameHolderIsRefused(t *testing.T) {
 // A marker this version does not read is refused, not replaced.
 func TestAMarkerThatIsNotReadableIsRefused(t *testing.T) {
 	root := &fakeRoot{marker: []byte(`{"version":2}`), has: true}
-	if err := newStore(t).Verify(t.Context(), root, "git", "platform", now); !errors.Is(err, data.ErrStorageMarker) {
+	if err := newStore(t).Verify(t.Context(), root, "git", "platform", now, nil); !errors.Is(err, data.ErrStorageMarker) {
 		t.Errorf("a marker of another version: %v, want ErrMarker", err)
 	}
 	if _, err := data.DecodeStorageMarker([]byte("nope")); !errors.Is(err, data.ErrStorageMarker) {
@@ -223,12 +223,12 @@ func TestAMarkerThatIsNotReadableIsRefused(t *testing.T) {
 // refuses to guess when both hold data that disagree unless it is told why.
 func TestAdoptTrustingTheRootWritesItsIdIntoTheDatabase(t *testing.T) {
 	s, root := newOwnerStore(t), &fakeRoot{}
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	dbID := idOf(t, root)
 	foreign := &fakeRoot{occupied: true}
-	if err := newStore(t).Verify(t.Context(), foreign, "git", "platform", now); err != nil {
+	if err := newStore(t).Verify(t.Context(), foreign, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	rootID := idOf(t, foreign)
@@ -239,14 +239,14 @@ func TestAdoptTrustingTheRootWritesItsIdIntoTheDatabase(t *testing.T) {
 	if err != nil || done.DatabaseBefore != dbID || done.RootBefore != rootID || done.DatabaseAfter != rootID || done.RootAfter != rootID || !done.InUseAfter {
 		t.Fatalf("trust the root: %+v %v", done, err)
 	}
-	if err = s.Verify(t.Context(), foreign, "git", "platform", now); err != nil {
+	if err = s.Verify(t.Context(), foreign, "git", "platform", now, nil); err != nil {
 		t.Errorf("the root after it was trusted: %v", err)
 	}
 }
 
 func TestAdoptTrustingTheDatabaseWritesItsIdIntoTheRoot(t *testing.T) {
 	s, root := newOwnerStore(t), &fakeRoot{}
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	dbID := idOf(t, root)
@@ -254,17 +254,17 @@ func TestAdoptTrustingTheDatabaseWritesItsIdIntoTheRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	replaced := &fakeRoot{}
-	done, err := s.Adopt(t.Context(), replaced, "git", "platform", data.TrustStorageDatabase, "", false, now)
+	done, err := s.Adopt(t.Context(), replaced, "git", "platform", data.TrustStorageDatabase, "the volume was replaced, the data is gone", false, now)
 	if err != nil || done.DatabaseAfter != dbID || done.RootAfter != dbID || idOf(t, replaced) != dbID {
 		t.Fatalf("trust the database: %+v %v", done, err)
 	}
-	if err = s.Verify(t.Context(), replaced, "git", "platform", now); !errors.Is(err, data.ErrEmptyRoot) {
+	if err = s.Verify(t.Context(), replaced, "git", "platform", now, nil); !errors.Is(err, data.ErrEmptyRoot) {
 		t.Errorf("an empty root that was in use: %v, want ErrEmptyRoot", err)
 	}
-	if _, err = s.Adopt(t.Context(), replaced, "git", "platform", data.TrustStorageDatabase, "", true, now); err != nil {
+	if _, err = s.Adopt(t.Context(), replaced, "git", "platform", data.TrustStorageDatabase, "the repositories were all deleted", true, now); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Verify(t.Context(), replaced, "git", "platform", now); err != nil {
+	if err = s.Verify(t.Context(), replaced, "git", "platform", now, nil); err != nil {
 		t.Errorf("an empty root the operator said is empty: %v", err)
 	}
 }
@@ -274,18 +274,21 @@ func TestAdoptWithNothingToTrustOrNoDirectionIsRefused(t *testing.T) {
 	if _, err := s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", 0, "", false, now); !errors.Is(err, data.ErrStorageAdopt) {
 		t.Errorf("no direction: %v", err)
 	}
-	if _, err := s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", data.TrustStorageRoot, "", false, now); !errors.Is(err, data.ErrStorageAdopt) {
-		t.Errorf("trust a root with no marker: %v", err)
-	}
 	if _, err := s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", data.TrustStorageDatabase, "", false, now); !errors.Is(err, data.ErrStorageAdopt) {
 		t.Errorf("trust a database with no record: %v", err)
+	}
+	if err := s.Verify(t.Context(), &fakeRoot{}, "git", "platform", now, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", data.TrustStorageRoot, "", false, now); !errors.Is(err, data.ErrStorageAdopt) {
+		t.Errorf("trust a root with no marker when the holder has a record: %v", err)
 	}
 }
 
 // A failed marker write leaves no record behind: the record is only made after the marker is on disk.
 func TestAFailedMarkerWriteLeavesNoRecord(t *testing.T) {
 	s, root := newStore(t), &fakeRoot{failNext: errors.New("the disk is full")}
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err == nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err == nil {
 		t.Fatal("a root that could not be marked was claimed")
 	}
 	if rec := found(t, s, "git", "platform"); rec.ok {
@@ -296,7 +299,7 @@ func TestAFailedMarkerWriteLeavesNoRecord(t *testing.T) {
 // A marker with the recorded id but another kind or holder is not the recorded root's: the id alone does not make it so.
 func TestAMarkerWithTheRecordedIdButAnotherHolderIsRefused(t *testing.T) {
 	s, root := newStore(t), &fakeRoot{}
-	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	m, err := data.DecodeStorageMarker(root.marker)
@@ -310,7 +313,7 @@ func TestAMarkerWithTheRecordedIdButAnotherHolderIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = s.Verify(t.Context(), &fakeRoot{marker: b, has: true}, "git", "platform", now); !errors.Is(err, data.ErrForeignRoot) {
+		if err = s.Verify(t.Context(), &fakeRoot{marker: b, has: true}, "git", "platform", now, nil); !errors.Is(err, data.ErrForeignRoot) {
 			t.Errorf("a marker with another %s: %v, want ErrForeignRoot", name, err)
 		}
 	}
@@ -332,7 +335,7 @@ func TestOnlyTheOwnerLoginChangesWhatTheRecordOfARootSays(t *testing.T) {
 	}
 	t.Cleanup(owner.Close)
 	root := &fakeRoot{}
-	if err = data.VerifyStorageRoot(t.Context(), app, root, "git", "platform", now); err != nil {
+	if err = data.VerifyStorageRoot(t.Context(), app, root, "git", "platform", now, nil); err != nil {
 		t.Fatalf("the application login makes the row of a first start: %v", err)
 	}
 	if err = data.MarkStorageRootInUse(t.Context(), app, "git", "platform"); err != nil {
@@ -370,7 +373,117 @@ func TestOnlyTheOwnerLoginChangesWhatTheRecordOfARootSays(t *testing.T) {
 	if _, err = data.AdoptStorageRoot(t.Context(), owner, elsewhere, "git", "platform", data.TrustStorageRoot, "restored the volume", false, now); err != nil {
 		t.Fatalf("the owner login adopts: %v", err)
 	}
-	if err = data.VerifyStorageRoot(t.Context(), app, elsewhere, "git", "platform", now); err != nil {
+	if err = data.VerifyStorageRoot(t.Context(), app, elsewhere, "git", "platform", now, nil); err != nil {
 		t.Errorf("the root the owner adopted: %v", err)
+	}
+}
+
+// fakePresence answers the presence check with a report.
+type fakePresence struct{ data.PresenceReport }
+
+func (f fakePresence) Check(context.Context) (data.PresenceReport, error) {
+	return f.PresenceReport, nil
+}
+
+// A claim is the one trusted moment of a root, so it is proved: the database may list no repository that the root lacks, and the list
+// must be proved to its end. A new installation lists none.
+func TestAClaimNeedsEveryListedRepositoryOnTheRoot(t *testing.T) {
+	for name, c := range map[string]struct {
+		report data.PresenceReport
+		want   error
+	}{
+		"a new installation lists none":                  {data.PresenceReport{}, nil},
+		"every listed repository is on the root":         {data.PresenceReport{Listed: 3}, nil},
+		"a listed repository is missing":                 {data.PresenceReport{Listed: 3, Missing: 1}, data.ErrRepositoriesMissing},
+		"the list is longer than the start can prove":    {data.PresenceReport{Listed: 5000, Truncated: true}, data.ErrRepositoriesMissing},
+		"every repository is missing from an empty root": {data.PresenceReport{Listed: 3, Missing: 3}, data.ErrRepositoriesMissing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, root := newStore(t), &fakeRoot{}
+			err := s.Verify(t.Context(), root, "git", "platform", now, fakePresence{c.report})
+			if !errors.Is(err, c.want) {
+				t.Fatalf("the claim: %v, want %v", err, c.want)
+			}
+			if c.want != nil && (root.writes != 0 || found(t, s, "git", "platform").ok) {
+				t.Error("a refused claim left a marker or a record")
+			}
+		})
+	}
+}
+
+// A marker with no record on an empty root is mended by recording its id, but not while the database lists repositories the root lacks:
+// a copied marker plus one repository does not pass.
+func TestAMarkerWithNoRecordIsNotRecordedWhileRepositoriesAreMissing(t *testing.T) {
+	s, root := newStore(t), &fakeRoot{}
+	if err := newStore(t).Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Verify(t.Context(), root, "git", "platform", now, fakePresence{data.PresenceReport{Listed: 7, Missing: 7}}); !errors.Is(err, data.ErrRepositoriesMissing) {
+		t.Fatalf("a marker alone with repositories listed: %v, want ErrRepositoriesMissing", err)
+	}
+	if found(t, s, "git", "platform").ok {
+		t.Error("the marker's id was recorded")
+	}
+}
+
+// At every start, not only at the claim, a repository the database lists and the root lacks is refused; a list cut at the start's
+// bound is not, because the claim already proved the root.
+func TestEveryStartChecksThatTheListedRepositoriesAreOnTheRoot(t *testing.T) {
+	s, root := newStore(t), &fakeRoot{occupied: true}
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Verify(t.Context(), root, "git", "platform", now, fakePresence{data.PresenceReport{Listed: 9, Missing: 1}}); !errors.Is(err, data.ErrRepositoriesMissing) {
+		t.Errorf("a repository the root lacks: %v, want ErrRepositoriesMissing", err)
+	}
+	if err := s.Verify(t.Context(), root, "git", "platform", now, fakePresence{data.PresenceReport{Listed: 9000, Truncated: true}}); err != nil {
+		t.Errorf("a list cut at the bound with none missing: %v", err)
+	}
+}
+
+// A record that fell behind its root (data on the root, the mark not set) is set at the next start.
+func TestARecordBehindItsOccupiedRootIsMarkedInUse(t *testing.T) {
+	s, root := newStore(t), &fakeRoot{occupied: true}
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rec := found(t, s, "git", "platform"); rec.InUse {
+		t.Fatal("a new record is in use")
+	}
+	if err := s.Verify(t.Context(), root, "git", "platform", now, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rec := found(t, s, "git", "platform"); !rec.InUse {
+		t.Error("the record stayed behind its occupied root")
+	}
+}
+
+// An adopt that changes what to believe needs the operator's reason: other ids or a missing marker with data on a side, and
+// clearing the mark that data was put on the root, even with -root-is-empty. A new holder, with nothing on either side, needs none.
+func TestAnAdoptThatCouldLoseDataNeedsAReason(t *testing.T) {
+	s := newOwnerStore(t)
+	// A new holder is made by the adopt, from an empty root, with no reason.
+	fresh := &fakeRoot{}
+	done, err := s.Adopt(t.Context(), fresh, "git", "replica", data.TrustStorageRoot, "", false, now)
+	if err != nil || done.DatabaseAfter == uuid.Nil || done.DatabaseAfter != idOf(t, fresh) || done.InUseAfter {
+		t.Fatalf("a new holder from an empty root: %+v %v", done, err)
+	}
+	// A new holder over a root that already holds data needs a reason.
+	held := &fakeRoot{occupied: true}
+	if _, err = s.Adopt(t.Context(), held, "git", "second", data.TrustStorageRoot, "", false, now); !errors.Is(err, data.ErrStorageAdopt) {
+		t.Errorf("a new holder over data, no reason: %v, want ErrAdopt", err)
+	}
+	if _, err = s.Adopt(t.Context(), held, "git", "second", data.TrustStorageRoot, "the replica's volume", false, now); err != nil {
+		t.Errorf("a new holder over data, with a reason: %v", err)
+	}
+	// Clearing the mark needs a reason, with the flag or without it.
+	if err = s.MarkInUse(t.Context(), "git", "replica"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Adopt(t.Context(), fresh, "git", "replica", data.TrustStorageDatabase, "", true, now); !errors.Is(err, data.ErrStorageAdopt) {
+		t.Errorf("-root-is-empty with no reason: %v, want ErrAdopt", err)
+	}
+	if _, err = s.Adopt(t.Context(), fresh, "git", "replica", data.TrustStorageRoot, "", false, now); !errors.Is(err, data.ErrStorageAdopt) {
+		t.Errorf("trusting an empty root over a record in use, no reason: %v, want ErrAdopt", err)
 	}
 }

@@ -66,6 +66,18 @@ func (q *Queries) ClaimStorageRoot(ctx context.Context, arg ClaimStorageRootPara
 	return id, err
 }
 
+const countStorageRootsOfKind = `-- name: CountStorageRootsOfKind :one
+SELECT count(*)::bigint FROM kernel.storage_roots WHERE holds = $1
+`
+
+// How many holders have a root of this kind: a first claim is refused when another holder has one.
+func (q *Queries) CountStorageRootsOfKind(ctx context.Context, kind string) (int64, error) {
+	row := q.db.QueryRow(ctx, countStorageRootsOfKind, kind)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const markStorageRootInUse = `-- name: MarkStorageRootInUse :exec
 UPDATE kernel.storage_roots SET has_data = true WHERE holds = $1 AND holder = $2 AND NOT has_data
 `
