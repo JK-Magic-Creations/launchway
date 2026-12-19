@@ -47,7 +47,7 @@ type everything struct{}
 type permissions struct{}
 
 func (permissions) Manifest() module.Manifest {
-	return module.Manifest{Name: "access", Explain: "Stands for the identity part, which declares the Stations' permission.",
+	return module.Manifest{Name: "identitystub", Explain: "Stands for the identity part, which declares the Stations' permission.",
 		Contract: []byte("x-launchway-permissions:\n  stations.work:\n    description: \"Lets a Station claim, renew, finish and hand back its items.\"\n    held: station\n")}
 }
 
