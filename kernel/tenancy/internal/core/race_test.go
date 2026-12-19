@@ -27,7 +27,7 @@ func TestWritersNeverCommitAfterTheDeletionBeganAtAnyIsolationLevel(t *testing.T
 				done.Add(1)
 				go func() {
 					defer done.Done()
-					writeUntilRefused(t, w, level, i, &committed, &started, stop)
+					writeUntilRefused(t, w, level, i, 0.02, nil, &committed, &started, stop)
 				}()
 			}
 			started.Wait()
@@ -52,8 +52,10 @@ func TestWritersNeverCommitAfterTheDeletionBeganAtAnyIsolationLevel(t *testing.T
 }
 
 // writeUntilRefused writes widgets one transaction after another until told to stop or refused because the Organization is
-// going; it calls started.Done once, after its first write or on leaving.
-func writeUntilRefused(t *testing.T, w *world, level Isolation, who int, committed *atomic.Int64, started *sync.WaitGroup, stop <-chan struct{}) {
+// going; it calls started.Done once, after its first write or on leaving. Each write holds the Organization for hold seconds.
+// A refusal because the Organization is going (ErrGone) or a busy one (a lock that timed out behind the deletion: nothing
+// committed) is expected; any other error goes to unexpected when it is not nil.
+func writeUntilRefused(t *testing.T, w *world, level Isolation, who int, hold float64, unexpected func(error), committed *atomic.Int64, started *sync.WaitGroup, stop <-chan struct{}) {
 	first := true
 	release := func() {
 		if first {
@@ -65,7 +67,7 @@ func writeUntilRefused(t *testing.T, w *world, level Isolation, who int, committ
 	for n := 0; ; n++ {
 		err := InOrg(context.Background(), OrgScope(w.a), Options{Isolation: level, RerunUpTo: 5}, func(ctx context.Context, tx Tx) error {
 			// The write takes a moment, so some are always in flight when the deletion begins.
-			if e := fixturedb.New(tx).Sleep(ctx, 0.02); e != nil {
+			if e := fixturedb.New(tx).Sleep(ctx, hold); e != nil {
 				return e
 			}
 			_, e := fixturedb.New(tx).CreateWidget(ctx, fixturedb.CreateWidgetParams{OrgID: w.a.ID(), ID: newID(t), Name: fmt.Sprintf("w%d-%d", who, n)})
@@ -82,6 +84,9 @@ func writeUntilRefused(t *testing.T, w *world, level Isolation, who int, committ
 		}
 		if errors.Is(err, ErrGone) {
 			return
+		}
+		if err != nil && unexpected != nil && !IsBusy(err) {
+			unexpected(err)
 		}
 	}
 }

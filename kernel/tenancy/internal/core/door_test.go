@@ -22,10 +22,13 @@ type world struct {
 	a, b Organization
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T) *world { return newWorldConns(t, 0) }
+
+// newWorldConns is newWorld on a pool of at most conns connections (the default when zero).
+func newWorldConns(t *testing.T, conns int32) *world {
 	t.Helper()
 	url := testlib.DatabaseURL(t, fixture.Source())
-	pool, err := data.Open(t.Context(), data.Config{URL: url, LockTimeout: 400 * time.Millisecond})
+	pool, err := data.Open(t.Context(), data.Config{URL: url, LockTimeout: 400 * time.Millisecond, MaxConns: conns})
 	if err != nil {
 		t.Fatal(err)
 	}
