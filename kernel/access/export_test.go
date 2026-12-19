@@ -596,3 +596,70 @@ func (s *Service) UsedTokensForTest() int {
 
 // SetUseBatchForTest makes one transaction of the write of the use of tokens hold at most n tokens.
 func (s *Service) SetUseBatchForTest(n int) { s.uses.batch = n }
+
+// The operations on the role servers of an owner, each in a transaction of its own, as the tests of the records call them. The
+// routes call the same operations in the transaction of their request (roleOpsIn).
+
+// RegisterRoleServer registers a role server of the owner.
+func (s *Service) RegisterRoleServer(ctx context.Context, role, name, runBy string, owner uuid.UUID) (RoleServer, error) {
+	return s.ownRoleOps(owner).register(ctx, role, name, runBy)
+}
+
+// GetRoleServer reads a server of the owner.
+func (s *Service) GetRoleServer(ctx context.Context, owner, id uuid.UUID) (RoleServer, error) {
+	return s.ownRoleOps(owner).get(ctx, id)
+}
+
+// ListRoleServers lists the owner's servers.
+func (s *Service) ListRoleServers(ctx context.Context, owner, after uuid.UUID, limit int32) ([]RoleServer, error) {
+	return s.ownRoleOps(owner).list(ctx, after, limit)
+}
+
+// GetRoleReplica reads a replica of a server of the owner.
+func (s *Service) GetRoleReplica(ctx context.Context, owner, id uuid.UUID) (RoleReplica, error) {
+	return s.ownRoleOps(owner).getReplica(ctx, id)
+}
+
+// ListRoleReplicas lists the replicas of a server of the owner.
+func (s *Service) ListRoleReplicas(ctx context.Context, owner, server, after uuid.UUID, limit int32) ([]RoleReplica, error) {
+	return s.ownRoleOps(owner).listReplicas(ctx, server, after, limit)
+}
+
+// IssueRoleJoinCode issues a code for a server of the owner.
+func (s *Service) IssueRoleJoinCode(ctx context.Context, owner, server uuid.UUID, uses int32, life time.Duration) (RoleJoinCode, error) {
+	return s.ownRoleOps(owner).issue(ctx, server, uses, life)
+}
+
+// VoidRoleJoinCode voids a code of a server of the owner.
+func (s *Service) VoidRoleJoinCode(ctx context.Context, owner, code uuid.UUID) error {
+	return s.ownRoleOps(owner).void(ctx, code)
+}
+
+// ConfirmRoleReplica confirms a replica with the fingerprint of the key it has: a test that is not about the comparison.
+func (s *Service) ConfirmRoleReplica(ctx context.Context, owner, replica uuid.UUID) (RoleReplica, error) {
+	got, err := s.ownRoleOps(owner).getReplica(ctx, replica)
+	if err != nil {
+		return RoleReplica{}, err
+	}
+	return s.ownRoleOps(owner).confirm(ctx, replica, got.Fingerprint)
+}
+
+// ConfirmRoleReplicaAs confirms a replica with the fingerprint given.
+func (s *Service) ConfirmRoleReplicaAs(ctx context.Context, owner, replica uuid.UUID, fingerprint string) (RoleReplica, error) {
+	return s.ownRoleOps(owner).confirm(ctx, replica, fingerprint)
+}
+
+// RejectRoleReplica refuses a pending replica of a server of the owner.
+func (s *Service) RejectRoleReplica(ctx context.Context, owner, replica uuid.UUID) (RoleReplica, error) {
+	return s.ownRoleOps(owner).reject(ctx, replica)
+}
+
+// RevokeRoleReplica revokes a replica of a server of the owner.
+func (s *Service) RevokeRoleReplica(ctx context.Context, owner, replica uuid.UUID) (RoleReplica, error) {
+	return s.ownRoleOps(owner).revoke(ctx, replica)
+}
+
+// RevokeRoleServer revokes a server of the owner.
+func (s *Service) RevokeRoleServer(ctx context.Context, owner, server uuid.UUID) (RoleServer, error) {
+	return s.ownRoleOps(owner).revokeServer(ctx, server)
+}

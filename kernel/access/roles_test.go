@@ -1045,3 +1045,40 @@ func TestTheSweepRemovesOnlyOldExpiredCodes(t *testing.T) {
 		t.Fatalf("%d codes after the day: %v", n, err)
 	}
 }
+
+// Revoking and refusing what a server holds is for the owner's own kinds of caller: an operator or the system for the platform's
+// servers, a person, a service or an agent of the Organization for its own. Any other kind is refused in words, and nothing changes.
+func TestOnlyTheOwnersKindsMayRevokeOrRefuse(t *testing.T) {
+	r := newRoleRig(t)
+	station := actortest.Station(t.Context(), uuid.New(), "ref", uuid.New())
+	system := actortest.Job(t.Context(), "host", uuid.New())
+	for i, c := range []struct {
+		name  string
+		owner uuid.UUID
+		who   context.Context
+	}{
+		{"a station on the platform's", uuid.Nil, station}, {"a person on the platform's", uuid.Nil, r.member},
+		{"a station on an Organization's", r.org, station}, {"an operator on an Organization's", r.org, r.oper}, {"the system on an Organization's", r.org, system},
+	} {
+		srv := r.server(c.owner, "devices", fmt.Sprintf("east%d", i))
+		j := r.joined(srv, r.code(srv, 1))
+		if _, err := r.s.svc.RevokeRoleReplica(c.who, c.owner, j.Replica); !errors.Is(err, access.ErrRoleActor) {
+			t.Errorf("%s revokes a replica: %v", c.name, err)
+		}
+		if _, err := r.s.svc.RejectRoleReplica(c.who, c.owner, j.Replica); !errors.Is(err, access.ErrRoleActor) {
+			t.Errorf("%s refuses a replica: %v", c.name, err)
+		}
+		if _, err := r.s.svc.RevokeRoleServer(c.who, c.owner, srv.ID); !errors.Is(err, access.ErrRoleActor) {
+			t.Errorf("%s revokes a server: %v", c.name, err)
+		}
+		if got, err := r.s.svc.GetRoleReplica(r.caller(c.owner), c.owner, j.Replica); err != nil || got.State != access.RoleReplicaPending {
+			t.Errorf("%s: the replica after the refusals: %+v, %v", c.name, got, err)
+		}
+	}
+	// The kinds that may do it, may.
+	srv := r.server(uuid.Nil, "devices", "west")
+	j := r.joined(srv, r.code(srv, 1))
+	if _, err := r.s.svc.RevokeRoleReplica(system, uuid.Nil, j.Replica); err != nil {
+		t.Errorf("the system revokes a platform replica: %v", err)
+	}
+}

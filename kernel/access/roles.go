@@ -12,6 +12,7 @@ package access
 
 import (
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"regexp"
@@ -117,7 +118,9 @@ var (
 	// ErrRoleState: the move is not one the state table allows.
 	ErrRoleState = errors.New("access: the role server or replica is not in a state that allows this")
 	// ErrRoleActor: the caller is not of a kind that may do this.
-	ErrRoleActor = errors.New("access: the caller may not do this to a role server")
+	// ErrRoleFingerprint: the fingerprint given for a confirmation is not the one of the replica's key.
+	ErrRoleFingerprint = errors.New("access: the fingerprint is not the one of the replica's key")
+	ErrRoleActor       = errors.New("access: the caller may not do this to a role server")
 	// errRoleNoChange: a change that finds nothing to change, such as a revocation of what is revoked; it succeeds, records nothing and
 	// leaves the transaction rolled back.
 	errRoleNoChange = errors.New("access: nothing to change")
@@ -208,4 +211,11 @@ func validRoleVersions(versions []string) bool {
 		seen[v] = true
 	}
 	return true
+}
+
+// sameFingerprint compares a fingerprint typed or pasted with a replica's, without regard to case or to the dashes between groups,
+// in constant time.
+func sameFingerprint(given, want string) bool {
+	clean := func(f string) string { return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(f), "-", "")) }
+	return subtle.ConstantTimeCompare([]byte(clean(given)), []byte(clean(want))) == 1
 }

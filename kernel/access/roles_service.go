@@ -217,7 +217,8 @@ func lockedServer(ctx context.Context, q *roledb.Queries, owner, id uuid.UUID) (
 // Organization's own (runBy RunByCustomer, owner its id). The owner may have MaxRoleServers servers that are not revoked, and
 // no two that are not revoked share a role and a name. The count is taken without a lock on the owner, so registrations made at the
 // very same moment by one owner may pass the limit by as many as were in flight; the name is held exactly, by the table's unique index.
-func (s *Service) RegisterRoleServer(ctx context.Context, role, name, runBy string, owner uuid.UUID) (RoleServer, error) {
+func (o roleOps) register(ctx context.Context, role, name, runBy string) (RoleServer, error) {
+	s, owner := o.s, o.owner
 	if !poolName.MatchString(role) || !poolName.MatchString(name) || (runBy != RunByPlatform && runBy != RunByCustomer) || (runBy == RunByPlatform) != (owner == uuid.Nil) {
 		return RoleServer{}, ErrRoleRequest
 	}
@@ -226,7 +227,7 @@ func (s *Service) RegisterRoleServer(ctx context.Context, role, name, runBy stri
 		return RoleServer{}, err
 	}
 	var out RoleServer
-	ierr := s.inRole(ctx, owner, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
+	ierr := o.run(ctx, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
 		q := roledb.New(rt.tx)
 		n, err := countOwnerServers(ctx, q, owner)
 		if err != nil {
@@ -277,9 +278,10 @@ func countHeldServers(ctx context.Context, q *roledb.Queries, owner uuid.UUID) (
 }
 
 // GetRoleServer reads a server of the owner; ErrNotFound for one that is not there or is another owner's.
-func (s *Service) GetRoleServer(ctx context.Context, owner, id uuid.UUID) (RoleServer, error) {
+func (o roleOps) get(ctx context.Context, id uuid.UUID) (RoleServer, error) {
+	owner := o.owner
 	var out RoleServer
-	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+	err := o.read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		row, err := roledb.New(tx).GetRoleServer(ctx, id)
 		if tenancy.IsNoRows(err) || (err == nil && !sameOwner(row.OwnerOrgID, owner)) {
 			return ErrNotFound
@@ -291,12 +293,13 @@ func (s *Service) GetRoleServer(ctx context.Context, owner, id uuid.UUID) (RoleS
 }
 
 // ListRoleServers lists the owner's servers after a server id, in id order, at most limit (1 to MaxRolePage).
-func (s *Service) ListRoleServers(ctx context.Context, owner, after uuid.UUID, limit int32) ([]RoleServer, error) {
+func (o roleOps) list(ctx context.Context, after uuid.UUID, limit int32) ([]RoleServer, error) {
+	owner := o.owner
 	if limit < 1 || limit > MaxRolePage {
 		return nil, ErrRoleRequest
 	}
 	var out []RoleServer
-	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+	err := o.read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		rows, err := listOwnerServers(ctx, roledb.New(tx), owner, after, limit)
 		if err != nil {
 			return err
@@ -318,9 +321,10 @@ func listOwnerServers(ctx context.Context, q *roledb.Queries, owner, after uuid.
 }
 
 // GetRoleReplica reads a replica of a server of the owner; ErrNotFound for one that is not there or is of another owner's server.
-func (s *Service) GetRoleReplica(ctx context.Context, owner, id uuid.UUID) (RoleReplica, error) {
+func (o roleOps) getReplica(ctx context.Context, id uuid.UUID) (RoleReplica, error) {
+	owner := o.owner
 	var out RoleReplica
-	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+	err := o.read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := roledb.New(tx)
 		row, err := q.GetRoleReplica(ctx, id)
 		if tenancy.IsNoRows(err) {
@@ -339,12 +343,13 @@ func (s *Service) GetRoleReplica(ctx context.Context, owner, id uuid.UUID) (Role
 }
 
 // ListRoleReplicas lists the replicas of a server of the owner after a replica id, in id order, at most limit (1 to MaxRolePage).
-func (s *Service) ListRoleReplicas(ctx context.Context, owner, server, after uuid.UUID, limit int32) ([]RoleReplica, error) {
+func (o roleOps) listReplicas(ctx context.Context, server, after uuid.UUID, limit int32) ([]RoleReplica, error) {
+	owner := o.owner
 	if limit < 1 || limit > MaxRolePage {
 		return nil, ErrRoleRequest
 	}
 	var out []RoleReplica
-	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+	err := o.read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := roledb.New(tx)
 		if _, err := ownedServer(ctx, q, owner, server); err != nil {
 			return err
@@ -374,7 +379,8 @@ func ownedServer(ctx context.Context, q *roledb.Queries, owner, id uuid.UUID) (R
 // until life has passed (RoleCodeLife when zero; a minute to MaxRoleCodeLife). The text is returned once: only the sealed verifier
 // of its secret is kept, under the installation's key for a platform-run server and the Organization's for its own. A revoked
 // server takes no code, and a server may hold MaxRoleCodes codes that can still join and MaxRoleCodesHeld rows that the sweep has not removed.
-func (s *Service) IssueRoleJoinCode(ctx context.Context, owner, server uuid.UUID, uses int32, life time.Duration) (RoleJoinCode, error) {
+func (o roleOps) issue(ctx context.Context, server uuid.UUID, uses int32, life time.Duration) (RoleJoinCode, error) {
+	s, owner := o.s, o.owner
 	if life == 0 {
 		life = RoleCodeLife
 	}
@@ -391,7 +397,7 @@ func (s *Service) IssueRoleJoinCode(ctx context.Context, owner, server uuid.UUID
 	}
 	defer clear(secret)
 	var out RoleJoinCode
-	ierr := s.inRole(ctx, owner, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
+	ierr := o.run(ctx, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
 		q := roledb.New(rt.tx)
 		srv, lerr := lockedServer(ctx, q, owner, server)
 		if lerr != nil {
@@ -469,8 +475,9 @@ func newRoleSecret() (uuid.UUID, []byte, error) {
 
 // VoidRoleJoinCode voids a code of a server of the owner: the code is refused from the commit on. A code that is voided is left as
 // it is, and nothing is recorded again.
-func (s *Service) VoidRoleJoinCode(ctx context.Context, owner, code uuid.UUID) error {
-	return s.inRole(ctx, owner, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
+func (o roleOps) void(ctx context.Context, code uuid.UUID) error {
+	s, owner := o.s, o.owner
+	return o.run(ctx, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
 		q := roledb.New(rt.tx)
 		row, err := q.GetRoleJoinCode(ctx, code)
 		if tenancy.IsNoRows(err) || (err == nil && !sameOwner(row.OwnerOrgID, owner)) {
@@ -607,10 +614,12 @@ func (s *Service) takeRoleCodeUse(ctx context.Context, rt roleTx, srv RoleServer
 
 // replicaChange is a change to one replica of a server of the owner, made under the replica's row lock.
 type replicaChange struct {
-	owner, id uuid.UUID
+	id uuid.UUID
 	// to is the state the replica moves to, and kind the entry that records it.
 	to   string
 	kind entry.Kind
+	// check refuses the change, under the lock, before anything is compared with the state: nil for none.
+	check func(r roledb.KernelRoleReplica) error
 	// already says whether the replica is already as the change would leave it: nothing is then changed or recorded.
 	already func(r roledb.KernelRoleReplica) bool
 	// apply makes the change and returns the facts of its entry besides the server and the replica.
@@ -619,9 +628,9 @@ type replicaChange struct {
 
 // changeReplica applies the change to the replica's row, locked first so changes to it take their turns, and returns the replica as
 // it stands after.
-func (s *Service) changeReplica(ctx context.Context, c replicaChange) (RoleReplica, error) {
+func (o roleOps) changeReplica(ctx context.Context, c replicaChange) (RoleReplica, error) {
 	var out RoleReplica
-	err := s.inRole(ctx, c.owner, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
+	err := o.run(ctx, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
 		q := roledb.New(rt.tx)
 		row, err := q.LockRoleReplica(ctx, c.id)
 		if tenancy.IsNoRows(err) {
@@ -630,8 +639,13 @@ func (s *Service) changeReplica(ctx context.Context, c replicaChange) (RoleRepli
 		if err != nil {
 			return nil, err
 		}
-		if _, err = ownedServer(ctx, q, c.owner, row.ServerID); err != nil {
+		if _, err = ownedServer(ctx, q, o.owner, row.ServerID); err != nil {
 			return nil, err
+		}
+		if c.check != nil {
+			if err = c.check(row); err != nil {
+				return nil, err
+			}
 		}
 		if c.already(row) {
 			out = replicaOf(row)
@@ -661,6 +675,22 @@ func roleIssuerKind(k entry.ActorKind) bool {
 	return k == entry.ActorPerson || k == entry.ActorService || k == entry.ActorAgent || k == entry.ActorOperator || k == entry.ActorSystem
 }
 
+// roleManagerKind says whether an actor of the kind may revoke or refuse what a server of the owner holds: an operator, or the system,
+// for a platform-run server; a person, a service or an agent of the Organization for its own. A caller of another kind is refused
+// in words, not by a database check.
+func roleManagerKind(owner uuid.UUID, k entry.ActorKind) bool {
+	if owner == uuid.Nil {
+		return k == entry.ActorOperator || k == entry.ActorSystem
+	}
+	return k == entry.ActorPerson || k == entry.ActorService || k == entry.ActorAgent
+}
+
+// roleManager says whether the caller of the context may revoke or refuse for the owner.
+func roleManager(ctx context.Context, owner uuid.UUID) bool {
+	who, ok := entry.ActorFrom(ctx)
+	return ok && roleManagerKind(owner, who.Kind)
+}
+
 // roleConfirmerKind says whether an actor of the kind may confirm a replica of a server of the owner: a member of the owning
 // Organization for a customer-run server; an operator or the system for a platform-run one. The system never confirms for a
 // customer: the customer's own person compares the fingerprint.
@@ -671,17 +701,25 @@ func roleConfirmerKind(owner uuid.UUID, k entry.ActorKind) bool {
 	return k == entry.ActorPerson
 }
 
-// ConfirmRoleReplica confirms the fingerprint of a pending replica's key, as the person who compared it (a member of the owning
+// confirm confirms the fingerprint of a pending replica's key, as the person who compared it (a member of the owning
 // Organization for a customer-run server, an operator for a platform-run one): the replica is active, and the entry names the
-// person. A replica that is active is left as it is.
-func (s *Service) ConfirmRoleReplica(ctx context.Context, owner, replica uuid.UUID) (RoleReplica, error) {
+// person. The fingerprint given is the one the person read on the role server: it must be the replica's key's (ErrRoleFingerprint),
+// and is compared before anything else, even for a replica that is active. A replica that is active is left as it is.
+func (o roleOps) confirm(ctx context.Context, replica uuid.UUID, fingerprint string) (RoleReplica, error) {
+	s, owner := o.s, o.owner
 	who, ok := entry.ActorFrom(ctx)
 	if !ok || !roleConfirmerKind(owner, who.Kind) {
 		return RoleReplica{}, ErrRoleActor
 	}
 	kind := string(who.Kind)
-	return s.changeReplica(ctx, replicaChange{
-		owner: owner, id: replica, to: RoleReplicaActive, kind: KindRoleReplicaConfirmed,
+	return o.changeReplica(ctx, replicaChange{
+		id: replica, to: RoleReplicaActive, kind: KindRoleReplicaConfirmed,
+		check: func(r roledb.KernelRoleReplica) error {
+			if !sameFingerprint(fingerprint, RoleKeyFingerprint(r.PublicKey)) {
+				return ErrRoleFingerprint
+			}
+			return nil
+		},
 		already: func(r roledb.KernelRoleReplica) bool { return r.State == RoleReplicaActive },
 		apply: func(ctx context.Context, q *roledb.Queries, r roledb.KernelRoleReplica) (map[string]any, error) {
 			n, err := q.ConfirmRoleReplica(ctx, roledb.ConfirmRoleReplicaParams{ID: r.ID, Now: s.clock.Now(), ByKind: &kind, By: &who.Ref})
@@ -695,24 +733,25 @@ func (s *Service) ConfirmRoleReplica(ctx context.Context, owner, replica uuid.UU
 
 // RejectRoleReplica refuses a pending replica: it is revoked and never active. A replica that is already refused is left as it is;
 // one that is active is revoked, not rejected (ErrRoleState).
-func (s *Service) RejectRoleReplica(ctx context.Context, owner, replica uuid.UUID) (RoleReplica, error) {
-	return s.revokeReplica(ctx, owner, replica, KindRoleReplicaRejected, RoleRevokedRejected, func(r roledb.KernelRoleReplica) bool {
+func (o roleOps) reject(ctx context.Context, replica uuid.UUID) (RoleReplica, error) {
+	return o.revokeReplica(ctx, replica, KindRoleReplicaRejected, RoleRevokedRejected, func(r roledb.KernelRoleReplica) bool {
 		return r.State == RoleReplicaRevoked && r.RevokeReason != nil && *r.RevokeReason == RoleRevokedRejected
 	})
 }
 
 // RevokeRoleReplica revokes a replica: it is refused from the commit on. A replica that is revoked already is left as it is, and
 // nothing is recorded again.
-func (s *Service) RevokeRoleReplica(ctx context.Context, owner, replica uuid.UUID) (RoleReplica, error) {
-	return s.revokeReplica(ctx, owner, replica, KindRoleReplicaRevoked, RoleRevokedByPerson, func(r roledb.KernelRoleReplica) bool { return r.State == RoleReplicaRevoked })
+func (o roleOps) revoke(ctx context.Context, replica uuid.UUID) (RoleReplica, error) {
+	return o.revokeReplica(ctx, replica, KindRoleReplicaRevoked, RoleRevokedByPerson, func(r roledb.KernelRoleReplica) bool { return r.State == RoleReplicaRevoked })
 }
 
-func (s *Service) revokeReplica(ctx context.Context, owner, replica uuid.UUID, kind entry.Kind, reason string, already func(roledb.KernelRoleReplica) bool) (RoleReplica, error) {
-	if _, ok := entry.ActorFrom(ctx); !ok {
+func (o roleOps) revokeReplica(ctx context.Context, replica uuid.UUID, kind entry.Kind, reason string, already func(roledb.KernelRoleReplica) bool) (RoleReplica, error) {
+	s, owner := o.s, o.owner
+	if !roleManager(ctx, owner) {
 		return RoleReplica{}, ErrRoleActor
 	}
-	return s.changeReplica(ctx, replicaChange{
-		owner: owner, id: replica, to: RoleReplicaRevoked, kind: kind, already: already,
+	return o.changeReplica(ctx, replicaChange{
+		id: replica, to: RoleReplicaRevoked, kind: kind, already: already,
 		apply: func(ctx context.Context, q *roledb.Queries, r roledb.KernelRoleReplica) (map[string]any, error) {
 			if kind == KindRoleReplicaRejected && r.State != RoleReplicaPending {
 				return nil, ErrRoleState
@@ -728,12 +767,13 @@ func (s *Service) revokeReplica(ctx context.Context, owner, replica uuid.UUID, k
 
 // RevokeRoleServer revokes a server of the owner and every replica of it, in one transaction: none of them is accepted from the
 // commit on, and the server takes no code or replica. A server that is revoked already is left as it is.
-func (s *Service) RevokeRoleServer(ctx context.Context, owner, server uuid.UUID) (RoleServer, error) {
-	if _, ok := entry.ActorFrom(ctx); !ok {
+func (o roleOps) revokeServer(ctx context.Context, server uuid.UUID) (RoleServer, error) {
+	s, owner := o.s, o.owner
+	if !roleManager(ctx, owner) {
 		return RoleServer{}, ErrRoleActor
 	}
 	var out RoleServer
-	err := s.inRole(ctx, owner, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
+	err := o.run(ctx, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
 		q := roledb.New(rt.tx)
 		srv, err := lockedServer(ctx, q, owner, server)
 		if err != nil {
