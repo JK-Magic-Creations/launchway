@@ -83,12 +83,12 @@ func (s *Storage) loadMark() error {
 	}
 	switch {
 	case trust:
-		return s.openAt(now, now)
+		return s.openAt(now)
 	case rerr == nil && ok:
 		s.mark, s.marked, s.openedMark = mark, mark, mark
 		return nil
 	case rerr == nil && !hasDays:
-		return s.openAt(now, now) // a root with nothing under .removed has nothing to erase early
+		return s.openAt(now) // a root with nothing under .removed has nothing to erase early
 	}
 	// The mark is missing with removals under .removed, or not a time: it is the end of the newest day, and the sweep refuses.
 	why := "the high-water mark is missing and repositories were removed before"
@@ -101,28 +101,27 @@ func (s *Storage) loadMark() error {
 }
 
 // openAt sets the mark to mark at open (written), and trusts the clock.
-func (s *Storage) openAt(now, mark time.Time) error {
+func (s *Storage) openAt(mark time.Time) error {
 	s.mark, s.openedMark = time.Time{}, mark
 	if err := s.writeMark(mark); err != nil {
 		return err
 	}
 	s.untrusted = nil
-	_ = now
 	return nil
 }
 
 // newestDay is the end of the newest day directory under .removed, among the first removedScan names.
-func (s *Storage) newestDay() (end time.Time, any bool, err error) {
+func (s *Storage) newestDay() (end time.Time, found bool, err error) {
 	names, err := s.readDir(".removed", removedScan)
 	if err != nil && !isNotExist(err) {
 		return time.Time{}, false, err
 	}
 	for _, n := range names {
-		if d, perr := time.Parse(removedDay, n); perr == nil && (!any || d.After(end)) {
-			end, any = d, true
+		if d, perr := time.Parse(removedDay, n); perr == nil && (!found || d.After(end)) {
+			end, found = d, true
 		}
 	}
-	return end.AddDate(0, 0, 1), any, nil
+	return end.AddDate(0, 0, 1), found, nil
 }
 
 // readMark reads the mark: its time, whether the file was there, and an error when it is not a time.
