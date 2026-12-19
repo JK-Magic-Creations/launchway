@@ -8,6 +8,15 @@ SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_o
 -- A revoked server takes no place.
 SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id = @owner_org_id AND state <> 'revoked' LIMIT @row_limit::int4) AS bounded;
 
+-- name: CountHeldPlatformRoleServers :one
+-- How many servers the platform holds, revoked ones included, counting no more than the limit: the bound on the rows that revoked
+-- servers leave until their erasure removes them.
+SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id IS NULL LIMIT @row_limit::int4) AS bounded;
+
+-- name: CountHeldOwnerRoleServers :one
+-- How many servers an Organization holds, revoked ones included, counting no more than the limit.
+SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id = @owner_org_id LIMIT @row_limit::int4) AS bounded;
+
 -- name: InsertRoleServer :exec
 -- A new role server, pending.
 INSERT INTO kernel.role_servers (id, role, name, run_by, owner_org_id, created_at, updated_at)

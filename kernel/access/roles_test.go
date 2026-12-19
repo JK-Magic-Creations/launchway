@@ -644,28 +644,93 @@ func TestAServerHoldsNoMoreReplicasThanItMay(t *testing.T) {
 	if _, err = r.join(r.code(srv, 1).Code, newStationKey(t), "devices"); err == nil {
 		t.Fatal("a replica joined a server that is full again")
 	}
-	r.revokedReplicaIsSweptAfterItsTime(replicas[0].ID)
+	r.revokedReplicaIsSweptAfterItsTime(srv, replicas[0].ID)
 }
 
 // revokedReplicaIsSweptAfterItsTime checks that the sweep removes a revoked replica after it has been revoked for as long as it is
-// kept, and not before.
-func (r *roleRig) revokedReplicaIsSweptAfterItsTime(id uuid.UUID) {
+// kept, and not before, and that it removes nothing else: the server's replicas that are not revoked (all older than that) and one
+// revoked a short while ago stay.
+func (r *roleRig) revokedReplicaIsSweptAfterItsTime(srv access.RoleServer, id uuid.UUID) {
 	r.t.Helper()
 	t := r.t
-	var err error
 	r.w.clk.Advance(access.RoleReplicaKept - time.Hour)
-	if err = r.s.svc.Sweep(t.Context()); err != nil {
+	if err := r.s.svc.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got, gerr := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, id); gerr != nil || got.State != access.RoleReplicaRevoked {
 		t.Fatalf("the revoked replica before its time: %+v, %v", got, gerr)
 	}
+	all := r.replicasOf(srv)
+	var recent uuid.UUID
+	for _, rep := range all {
+		if rep.State != access.RoleReplicaRevoked {
+			recent = rep.ID
+			break
+		}
+	}
+	if _, err := r.s.svc.RevokeRoleReplica(r.oper, uuid.Nil, recent); err != nil {
+		t.Fatal(err)
+	}
 	r.w.clk.Advance(2 * time.Hour)
-	if err = r.s.svc.Sweep(t.Context()); err != nil {
+	if err := r.s.svc.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, gerr := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, id); !errors.Is(gerr, access.ErrNotFound) {
 		t.Fatalf("the revoked replica after its time: %v", gerr)
+	}
+	left, revoked := r.replicasOf(srv), 0
+	for _, rep := range left {
+		if rep.State == access.RoleReplicaRevoked {
+			revoked++
+			if rep.ID != recent {
+				t.Errorf("a revoked replica other than the recent one is left: %v", rep.ID)
+			}
+		}
+	}
+	if len(left) != access.MaxRoleReplicas || revoked != 1 {
+		t.Fatalf("after the sweep %d replicas are left, %d of them revoked: want %d, the recently revoked one and %d that are not revoked", len(left), revoked, access.MaxRoleReplicas, access.MaxRoleReplicas-1)
+	}
+}
+
+// replicasOf lists every replica of the server, a page at a time.
+func (r *roleRig) replicasOf(srv access.RoleServer) []access.RoleReplica {
+	r.t.Helper()
+	var all []access.RoleReplica
+	after := uuid.Nil
+	for {
+		page, err := r.s.svc.ListRoleReplicas(r.oper, uuid.Nil, srv.ID, after, access.MaxRolePage)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		all = append(all, page...)
+		if len(page) < access.MaxRolePage {
+			return all
+		}
+		after = page[len(page)-1].ID
+	}
+}
+
+// An owner holds at most MaxRoleServersHeld rows of servers, revoked ones included: a loop of registering and revoking is stopped, for
+// the platform and for an Organization.
+func TestTheRowsOfServersAnOwnerHoldsAreBounded(t *testing.T) {
+	r := newRoleRig(t)
+	for _, owner := range []uuid.UUID{uuid.Nil, r.org} {
+		runBy := access.RunByPlatform
+		if owner != uuid.Nil {
+			runBy = access.RunByCustomer
+		}
+		for i := range access.MaxRoleServersHeld {
+			srv, err := r.s.svc.RegisterRoleServer(r.caller(owner), "devices", "churn", runBy, owner)
+			if err != nil {
+				t.Fatalf("server %d: %v", i, err)
+			}
+			if _, err = r.s.svc.RevokeRoleServer(r.caller(owner), owner, srv.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := r.s.svc.RegisterRoleServer(r.caller(owner), "devices", "churn", runBy, owner); !errors.Is(err, access.ErrRoleLimit) {
+			t.Errorf("a server beyond the rows an owner may hold: %v", err)
+		}
 	}
 }
 

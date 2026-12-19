@@ -52,6 +52,36 @@ func (q *Queries) ConfirmRoleReplica(ctx context.Context, arg ConfirmRoleReplica
 	return result.RowsAffected(), nil
 }
 
+const countHeldOwnerRoleServers = `-- name: CountHeldOwnerRoleServers :one
+SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id = $1 LIMIT $2::int4) AS bounded
+`
+
+type CountHeldOwnerRoleServersParams struct {
+	OwnerOrgID *uuid.UUID
+	RowLimit   int32
+}
+
+// How many servers an Organization holds, revoked ones included, counting no more than the limit.
+func (q *Queries) CountHeldOwnerRoleServers(ctx context.Context, arg CountHeldOwnerRoleServersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countHeldOwnerRoleServers, arg.OwnerOrgID, arg.RowLimit)
+	var n int64
+	err := row.Scan(&n)
+	return n, err
+}
+
+const countHeldPlatformRoleServers = `-- name: CountHeldPlatformRoleServers :one
+SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id IS NULL LIMIT $1::int4) AS bounded
+`
+
+// How many servers the platform holds, revoked ones included, counting no more than the limit: the bound on the rows that revoked
+// servers leave until their erasure removes them.
+func (q *Queries) CountHeldPlatformRoleServers(ctx context.Context, rowLimit int32) (int64, error) {
+	row := q.db.QueryRow(ctx, countHeldPlatformRoleServers, rowLimit)
+	var n int64
+	err := row.Scan(&n)
+	return n, err
+}
+
 const countOwnerRoleServers = `-- name: CountOwnerRoleServers :one
 SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id = $1 AND state <> 'revoked' LIMIT $2::int4) AS bounded
 `

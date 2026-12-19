@@ -232,7 +232,11 @@ func (s *Service) RegisterRoleServer(ctx context.Context, role, name, runBy stri
 		if err != nil {
 			return nil, err
 		}
-		if n >= MaxRoleServers {
+		held, err := countHeldServers(ctx, q, owner)
+		if err != nil {
+			return nil, err
+		}
+		if n >= MaxRoleServers || held >= MaxRoleServersHeld {
 			return nil, ErrRoleLimit
 		}
 		var ownerRef *uuid.UUID
@@ -262,6 +266,14 @@ func countOwnerServers(ctx context.Context, q *roledb.Queries, owner uuid.UUID) 
 		return q.CountPlatformRoleServers(ctx, MaxRoleServers)
 	}
 	return q.CountOwnerRoleServers(ctx, roledb.CountOwnerRoleServersParams{OwnerOrgID: &owner, RowLimit: MaxRoleServers})
+}
+
+// countHeldServers counts the owner's rows of servers, revoked ones included, no further than MaxRoleServersHeld.
+func countHeldServers(ctx context.Context, q *roledb.Queries, owner uuid.UUID) (int64, error) {
+	if owner == uuid.Nil {
+		return q.CountHeldPlatformRoleServers(ctx, MaxRoleServersHeld)
+	}
+	return q.CountHeldOwnerRoleServers(ctx, roledb.CountHeldOwnerRoleServersParams{OwnerOrgID: &owner, RowLimit: MaxRoleServersHeld})
 }
 
 // GetRoleServer reads a server of the owner; ErrNotFound for one that is not there or is another owner's.
