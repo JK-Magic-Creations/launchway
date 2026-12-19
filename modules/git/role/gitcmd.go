@@ -62,6 +62,9 @@ type gitCommand struct {
 	// gitDir is the repository's absolute path, given to Git as GIT_DIR, for every command but the two pack services, which are
 	// given the path as their argument. With safe.bareRepository=explicit a command that is given neither finds no repository.
 	gitDir string
+	// fsyncAll makes Git flush every file it writes, loose objects and refs included, before it answers: an import's data is not in any other
+	// copy, so it is put on disk before the import is said to be done.
+	fsyncAll bool
 	// denyNonFastForward refuses every non-fast-forward update of the push, on the command line (see Storage.touchesDefault).
 	denyNonFastForward bool
 }
@@ -203,6 +206,9 @@ func (g *git) process(c gitCommand, stdin io.Reader, stdout, stderr io.Writer) P
 		// Git checks ancestry itself, inside its receive, against the objects of the push. Given here it beats the repository's own
 		// configuration, and it is the one place a push's non-fast-forward updates are refused.
 		pinned = append(pinned, "-c", "receive.denyNonFastForwards=true")
+	}
+	if c.fsyncAll {
+		pinned = append(pinned, "-c", "core.fsync=all", "-c", "core.fsyncMethod=fsync")
 	}
 	args := append(pinned, c.args...)
 	dir := c.repo
