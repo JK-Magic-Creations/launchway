@@ -3268,7 +3268,7 @@ paths:
       x-launchway-replay-gate: key-version
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-error-codes: [conflict]
+      x-launchway-error-codes: [forbidden, conflict]
       parameters:
         - name: Authorization
           in: header
@@ -3304,6 +3304,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
   /v1/role-servers/join:
