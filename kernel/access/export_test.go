@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
@@ -356,7 +357,39 @@ func (s *Service) VerifyTokenForTest(ctx context.Context, text string) (TokenFac
 }
 
 // CountTokenCryptForTest makes the service call fn, with "seal" or "open", at each use of an Organization's key for a token's verifier.
-func (s *Service) CountTokenCryptForTest(fn func(use string)) { s.tokenCrypt = fn }
+func (s *Service) CountTokenCryptForTest(fn func(use string)) {
+	s.tokenCrypt = func(use string) error { fn(use); return nil }
+}
+
+// FailTokenCryptForTest makes every use of an Organization's key for a token's verifier fail with err (nil restores them).
+func (s *Service) FailTokenCryptForTest(err error) {
+	if err == nil {
+		s.tokenCrypt = nil
+		return
+	}
+	s.tokenCrypt = func(string) error { return err }
+}
+
+// HoldTokenReads takes every place to read API tokens from the database, as a spray of tokens would, and returns their release.
+func (s *Service) HoldTokenReads() func() {
+	n := cap(s.tokenFallback.places)
+	for range n {
+		s.tokenFallback.places <- struct{}{}
+	}
+	return func() {
+		for range n {
+			<-s.tokenFallback.places
+		}
+	}
+}
+
+// TokenCachedForTest says whether the memory holds the token.
+func (s *Service) TokenCachedForTest(id uuid.UUID) bool {
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+	_, ok := s.cache.tokens[id]
+	return ok
+}
 
 // ForgetTokensForTest empties the memory of tokens, so the next use of each is read from the database.
 func (s *Service) ForgetTokensForTest() {
@@ -427,4 +460,13 @@ func (s *Service) AddServiceAccountForTest(ctx context.Context, tx tenancy.Tx, s
 	id := uuid.New()
 	err := tokendb.New(tx).InsertServiceAccount(ctx, tokendb.InsertServiceAccountParams{OrgID: scope.Organization().ID(), ID: id, Kind: kind, Name: name, Role: role, Now: s.clock.Now()})
 	return id, err
+}
+
+// InsertTokenRawForTest writes a token row with the values given and nothing checked in code, as a writer that bypassed the identity
+// part would: the database's own checks are all that stands.
+func InsertTokenRawForTest(ctx context.Context, tx tenancy.Tx, org uuid.UUID, scheme, holderKind string, holder uuid.UUID, role string, life time.Duration, now time.Time) error {
+	return tokendb.New(tx).InsertAuth(ctx, tokendb.InsertAuthParams{
+		OrgID: org, ID: uuid.New(), HolderKind: holderKind, HolderID: holder, Scheme: scheme, Name: "raw", Role: role,
+		VerifierSealed: crypttest.Envelope(), Now: now, ExpiresAt: now.Add(life), CreatedByKind: MadeByHost,
+	})
 }

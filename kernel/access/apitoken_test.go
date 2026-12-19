@@ -158,7 +158,7 @@ func TestATokenWithABadChecksumCostsNoDatabaseRead(t *testing.T) {
 	crypts := 0
 	tw.a.svc.CountTokenCryptForTest(func(string) { crypts++ })
 	tw.a.svc.ForgetTokensForTest()
-	release := tw.a.svc.HoldReads()
+	release := tw.a.svc.HoldTokenReads()
 	defer release()
 	last := m.Text[len(m.Text)-1]
 	bad := m.Text[:len(m.Text)-1] + string(map[bool]byte{true: '1', false: '0'}[last == '0'])

@@ -139,9 +139,12 @@ type Service struct {
 	cols     columns
 	cache    *cache
 	fallback *fallback
-	refused  refusals
-	polled   func(error)
-	backlog  func(NoticeBacklog)
+	// tokenFallback caps the reads of API tokens from the database, apart from the sessions': a spray of well-formed random tokens fills
+	// these places and no more.
+	tokenFallback *fallback
+	refused       refusals
+	polled        func(error)
+	backlog       func(NoticeBacklog)
 	// dummy is a key no credential has, verified against when a sign-in names a credential that does not exist, so the answer
 	// takes the same work whether it exists or not.
 	dummy []byte
@@ -170,8 +173,9 @@ type Service struct {
 	// beforeAdmission is a test's: told, with the stage, after an assertion was verified ("verified") and again just before its
 	// record is made in the database ("recording"): the gaps in which time passes.
 	beforeAdmission func(stage string)
-	// tokenCrypt is a test's: told "seal" or "open" at each use of an Organization's key for an API token's verifier.
-	tokenCrypt func(use string)
+	// tokenCrypt is a test's: told "seal" or "open" at each use of an Organization's key for an API token's verifier; an error it
+	// returns is the use's.
+	tokenCrypt func(use string) error
 }
 
 // columns are the sealed columns of the identity part.
@@ -213,7 +217,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
-		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
+		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), tokenFallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
 		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations,
 		holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}

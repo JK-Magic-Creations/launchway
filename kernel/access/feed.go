@@ -78,6 +78,9 @@ type cache struct {
 	// that may not have seen the row is not kept.
 	tokens      map[uuid.UUID]*tokenEntry
 	endedTokens map[uuid.UUID]mark
+	// localEnded are the tokens this server is revoking in a transaction that has not ended: refused at once here, until the time
+	// given. If the transaction rolls back the mark runs out and the token is read again; if it commits the feed has said so by then.
+	localEnded map[uuid.UUID]time.Time
 	// ended are sessions the feed said ended, and endedOps the operators whose every session ended; a session read in a snapshot
 	// that may not have seen the row is not kept.
 	ended    map[uuid.UUID]mark
@@ -99,7 +102,7 @@ type cache struct {
 
 func newCache(clk clock.Clock) *cache {
 	return &cache{
-		clock: clk, sessions: map[uuid.UUID]*cached{}, tokens: map[uuid.UUID]*tokenEntry{}, endedTokens: map[uuid.UUID]mark{}, ended: map[uuid.UUID]mark{}, endedOps: map[uuid.UUID]mark{}, endedOrgs: map[uuid.UUID]mark{},
+		clock: clk, sessions: map[uuid.UUID]*cached{}, tokens: map[uuid.UUID]*tokenEntry{}, endedTokens: map[uuid.UUID]mark{}, localEnded: map[uuid.UUID]time.Time{}, ended: map[uuid.UUID]mark{}, endedOps: map[uuid.UUID]mark{}, endedOrgs: map[uuid.UUID]mark{},
 		applied: map[uuid.UUID]int64{}, rights: newRights(RightsBudget),
 	}
 }
@@ -266,6 +269,11 @@ func (c *cache) dropOperatorLocked(holder uuid.UUID, at mark) {
 
 // dropOrgLocked drops what the memory holds of an Organization the people's feed said changed: its members' sessions and rights.
 func (c *cache) dropOrgLocked(org uuid.UUID, at mark) {
+	for id, e := range c.tokens {
+		if e.org == org {
+			delete(c.tokens, id)
+		}
+	}
 	for id, e := range c.sessions {
 		if e.person && e.org == org {
 			delete(c.sessions, id)
@@ -300,9 +308,17 @@ func (c *cache) forgetLocked(xmin int64, dbNow time.Time) {
 			delete(c.endedOrgs, id)
 		}
 	}
+	// A token's mark is kept for tokenMarkFor, not SessionLife: a read that began before the feed row was applied can only land
+	// within the longest a request lives, and a token read after that sees the row.
 	for id, m := range c.endedTokens {
-		if dbNow.Sub(m.at) > SessionLife {
+		if dbNow.Sub(m.at) > tokenMarkFor {
 			delete(c.endedTokens, id)
+		}
+	}
+	now := c.clock.Now()
+	for id, until := range c.localEnded {
+		if !now.Before(until) {
+			delete(c.localEnded, id)
 		}
 	}
 }

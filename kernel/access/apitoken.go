@@ -390,7 +390,7 @@ func (s *Service) RevokeToken(ctx context.Context, tx tenancy.Tx, scope tenancy.
 	if err = writeTokenFeed(ctx, tx, accessdb.InsertAuthFeedRowParams{Kind: feedTokenEnded, OrganizationID: org, TokenID: &id}); err != nil {
 		return err
 	}
-	s.cache.dropToken(id)
+	s.cache.markTokenEnded(id)
 	return s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindTokenRevoked, Target: entry.Ref{Kind: "api_token", ID: id}, Facts: map[string]any{
 		"token": id, "holder_kind": row.HolderKind, "holder": row.HolderID, "reason": reason,
 	}})
@@ -415,6 +415,9 @@ func (s *Service) EndHolderTokens(ctx context.Context, tx tenancy.Tx, scope tena
 		return 0, err
 	}
 	s.cache.dropHolder(org, h.ID)
+	for _, t := range ended {
+		s.cache.markTokenEnded(t.ID)
+	}
 	for _, t := range ended {
 		err = s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindTokenRevoked, Target: entry.Ref{Kind: "api_token", ID: t.ID}, Facts: map[string]any{
 			"token": t.ID, "holder_kind": h.Kind, "holder": h.ID, "reason": reason,

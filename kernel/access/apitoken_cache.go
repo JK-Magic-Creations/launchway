@@ -37,35 +37,53 @@ type tokenEntry struct {
 	readAt time.Time
 }
 
-// token returns a token the memory holds, while the memory is trusted and the token was read less than maxAge ago.
-func (c *cache) token(id uuid.UUID) (tokenEntry, bool) {
+// tokenMarkFor is how long the memory remembers that the feed said a token ended. A read of the database that began before the row
+// was applied can only land while its request lives: a request is bounded by the server's 30 second read and write timeouts, and the
+// feed's own bound (trustedFor) is added; a minute is longer than both, and a token read after that sees the row.
+const tokenMarkFor = time.Minute
+
+// localMarkFor is how long a server refuses a token it is revoking in a transaction that has not ended. Past it the mark is
+// forgotten: a transaction that rolled back leaves the token to be read again, and one that committed has been in the feed for longer
+// than the feed's bound.
+const localMarkFor = 10 * time.Second
+
+// token returns a token of the Organization the memory holds, while the memory is trusted and the token was read less than maxAge
+// ago. A token held under another Organization is not the one asked for: it is not returned.
+func (c *cache) token(org, id uuid.UUID) (tokenEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.tokens[id]
 	now := c.clock.Now()
-	if !ok || !c.trustedLocked(now) || now.Before(e.readAt) || now.Sub(e.readAt) >= maxAge {
+	if !ok || e.org != org || !c.trustedLocked(now) || now.Before(e.readAt) || now.Sub(e.readAt) >= maxAge {
 		return tokenEntry{}, false
 	}
 	return *e, true
 }
 
-// tokenEnded says whether the feed said the token ended: it is refused without a read.
+// tokenEnded says whether the feed said the token ended, or this server is revoking it: it is refused without a read.
 func (c *cache) tokenEnded(id uuid.UUID) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, gone := c.endedTokens[id]
-	return gone
+	return c.tokenEndedLocked(id)
 }
 
-// putToken keeps a token read from the database, unless the memory was emptied or a holder's tokens ended since the read began, or
-// the feed said the token ended.
+func (c *cache) tokenEndedLocked(id uuid.UUID) bool {
+	if _, gone := c.endedTokens[id]; gone {
+		return true
+	}
+	until, local := c.localEnded[id]
+	return local && c.clock.Now().Before(until)
+}
+
+// putToken keeps a token read from the database whose secret matched, unless the memory was emptied or a holder's tokens ended
+// since the read began, or the feed said the token or its Organization ended or changed.
 func (c *cache) putToken(e tokenEntry, epoch uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if epoch != c.epoch {
+	if epoch != c.epoch || c.tokenEndedLocked(e.id) {
 		return
 	}
-	if _, gone := c.endedTokens[e.id]; gone {
+	if _, gone := c.endedOrgs[e.org]; gone {
 		return
 	}
 	if _, held := c.tokens[e.id]; !held && len(c.tokens) >= maxCachedTokens {
@@ -77,11 +95,12 @@ func (c *cache) putToken(e tokenEntry, epoch uint64) {
 	c.tokens[e.id] = &e
 }
 
-// dropToken forgets a token this server ended, until the feed tells it again: it is read again, and the database decides.
-func (c *cache) dropToken(id uuid.UUID) {
+// markTokenEnded forgets a token this server is revoking and refuses it here at once, for localMarkFor.
+func (c *cache) markTokenEnded(id uuid.UUID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.tokens, id)
+	c.localEnded[id] = c.clock.Now().Add(localMarkFor)
 }
 
 // dropHolder forgets the tokens of a holder, and what the memory knew of the holder's rights, and every read under way.
@@ -114,10 +133,11 @@ func (c *cache) applyTokenRowLocked(r feedRow, at mark) {
 }
 
 // verifyToken judges the text of a token: errTokenRefused for a text that is no token, a secret that is not the token's, a token that
-// expired or was revoked, one that does not exist and one of an Organization that does not exist or is being deleted, all the same;
-// any other error is the server's (ErrBusy when the memory cannot answer and no place is free to read). A text that is no token
-// costs no read; any other costs the hash of the secret, and one read of the Organization's row of the token and one use of its key
-// unless the memory holds the token.
+// expired or was revoked, one that does not exist, one of an Organization that does not exist or is being deleted, and a key that was
+// destroyed, all the same; any other error is the server's (ErrBusy when the memory cannot answer and no place is free to read, or
+// the key service cannot be reached). A text that is no token costs no read; a secret the memory knows costs none; any other costs
+// the hash of the secret, one read of the Organization's row of the token and one use of its key. Only a token whose secret matched
+// is kept in memory, so a guess at an id is never answered faster than the first, and no guess fills the memory.
 func (s *Service) verifyToken(ctx context.Context, text string) (tokenEntry, error) {
 	p, ok := parseAPIToken(text)
 	if !ok {
@@ -129,7 +149,10 @@ func (s *Service) verifyToken(ctx context.Context, text string) (tokenEntry, err
 		sameVerifier(got, s.dummyVerifier)
 		return tokenEntry{}, errTokenRefused
 	}
-	e, err := s.token(ctx, p)
+	if e, held := s.cache.token(p.org, p.id); held && sameVerifier(got, e.verifier) {
+		return judgeToken(e, p, s.clock.Now())
+	}
+	e, epoch, err := s.token(ctx, p)
 	switch {
 	case errors.Is(err, errTokenRefused):
 		sameVerifier(got, s.dummyVerifier)
@@ -137,24 +160,28 @@ func (s *Service) verifyToken(ctx context.Context, text string) (tokenEntry, err
 	case err != nil:
 		return tokenEntry{}, err
 	}
-	// Both are always computed, so a token of the wrong prefix costs what a wrong secret does.
-	matches, kind := sameVerifier(got, e.verifier), e.prefix == p.prefix
-	if !matches || !kind || e.revoked || !s.clock.Now().Before(e.expiresAt) {
+	if !sameVerifier(got, e.verifier) {
+		return tokenEntry{}, errTokenRefused
+	}
+	s.cache.putToken(e, epoch)
+	return judgeToken(e, p, s.clock.Now())
+}
+
+// judgeToken is the answer for a token whose secret matched: its prefix is the text's and it is neither revoked nor expired.
+func judgeToken(e tokenEntry, p parsedToken, now time.Time) (tokenEntry, error) {
+	if e.prefix != p.prefix || e.revoked || !now.Before(e.expiresAt) {
 		return tokenEntry{}, errTokenRefused
 	}
 	return e, nil
 }
 
-// token finds a token: in memory while it is trusted and young, else in the database through the capped reads. A token that is not
-// there, or whose Organization is not, is errTokenRefused after the work of one that is: an existing Organization seals a verifier
-// no token has with its key, as opening a token's verifier does.
-func (s *Service) token(ctx context.Context, p parsedToken) (tokenEntry, error) {
-	if e, ok := s.cache.token(p.id); ok {
-		return e, nil
-	}
-	release, ok := s.fallback.take(ctx)
+// token reads a token from the database through the places for tokens, and returns it with the epoch the read began in; the
+// caller keeps it once its secret matched. A token that is not there, or whose Organization is not, is errTokenRefused after the work
+// of one that is: an existing Organization seals a verifier no token has with its key, as opening a token's verifier does.
+func (s *Service) token(ctx context.Context, p parsedToken) (tokenEntry, uint64, error) {
+	release, ok := s.tokenFallback.take(ctx)
 	if !ok {
-		return tokenEntry{}, ErrBusy
+		return tokenEntry{}, 0, ErrBusy
 	}
 	defer release()
 	epoch := s.cache.begin()
@@ -181,28 +208,47 @@ func (s *Service) token(ctx context.Context, p parsedToken) (tokenEntry, error) 
 		}
 		return nil
 	})
-	if errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrGone) || errors.Is(err, tenancy.ErrNoScope) {
+	if err = tokenReadError(err); err != nil {
+		return tokenEntry{}, 0, err
+	}
+	return e, epoch, nil
+}
+
+// tokenReadError is the answer a failed read of a token gives: the one refusal for an Organization that is not there and a key that is
+// gone, the busy error for a key that cannot be used now, any other error as it is, and nil for none.
+func tokenReadError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrGone) || errors.Is(err, tenancy.ErrNoScope):
 		// No key was used for an Organization that does not exist: the residual of this answer is told in the design of tokens.
-		return tokenEntry{}, errTokenRefused
+		return errTokenRefused
+	case errors.Is(err, crypt.ErrDestroyed) || errors.Is(err, crypt.ErrNoKey) || errors.Is(err, crypt.ErrKeyRevoked) || errors.Is(err, crypt.ErrCannotOpen):
+		// The Organization's key is gone, or its row does not open: the token cannot be told from one that does not exist.
+		return errTokenRefused
+	case errors.Is(err, crypt.ErrKeyUnavailable) || errors.Is(err, crypt.ErrKeyRefused) || errors.Is(err, crypt.ErrConflict) ||
+		errors.Is(err, crypt.ErrStale) || errors.Is(err, crypt.ErrSnapshot):
+		// The key cannot be used now: the server could not check the token, which is no word on the token.
+		return ErrBusy
 	}
-	if err != nil {
-		return tokenEntry{}, err
-	}
-	s.cache.putToken(e, epoch)
-	return e, nil
+	return err
 }
 
 // sealToken and openToken seal and open a token's verifier under the Organization's key for the row of the token.
 func (s *Service) sealToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, row uuid.UUID, plain []byte) (crypt.Sealed, error) {
 	if s.tokenCrypt != nil {
-		s.tokenCrypt("seal")
+		if err := s.tokenCrypt("seal"); err != nil {
+			return crypt.Sealed{}, err
+		}
 	}
 	return s.keys.Seal(ctx, tx, scope, s.cols.apiToken, row, plain)
 }
 
 func (s *Service) openToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, row uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
 	if s.tokenCrypt != nil {
-		s.tokenCrypt("open")
+		if err := s.tokenCrypt("open"); err != nil {
+			return nil, err
+		}
 	}
 	return s.keys.Open(ctx, tx, scope, s.cols.apiToken, row, sealed)
 }
