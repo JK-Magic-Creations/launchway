@@ -255,31 +255,20 @@ func TestWaitingForTheStateDirectoryLockEndsWithTheContext(t *testing.T) {
 	if _, err = d.Lock(short, true); !errors.Is(err, ErrLocked) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a wait that ends with the context: %v", err)
 	}
-	got := make(chan error, 1)
-	go func() {
-		unlock, lerr := d.Lock(t.Context(), false)
-		if lerr == nil {
-			lerr = unlock()
-		}
-		got <- lerr
-	}()
 	if err = holder(); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case err = <-got:
-		if err != nil {
-			t.Fatalf("the wait ends when the holder lets go: %v", err)
+	// The wait that gave up asked first and is still waiting on the lock; if it kept the lock it was given, one of these waits would end
+	// with its context instead of a lock. Each takes the lock and lets it go, so the abandoned one gets its turn among them.
+	long, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	for range 40 {
+		unlock, lerr := d.Lock(long, false)
+		if lerr != nil {
+			t.Fatalf("a wait that gave up keeps the lock: %v", lerr)
 		}
-	case <-t.Context().Done():
-		t.Fatal("canceled")
-	}
-	// The abandoned wait above must not be holding the lock now.
-	again, err := d.TryLock(false)
-	if err != nil {
-		t.Fatalf("a wait that gave up keeps the lock: %v", err)
-	}
-	if err = again(); err != nil {
-		t.Fatal(err)
+		if err = unlock(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
