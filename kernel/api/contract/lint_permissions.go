@@ -159,9 +159,7 @@ func (l *linter) credential(id string, op Operation) {
 // which hands out a secret, and a credential never makes another.
 func (l *linter) bearer(id string, op Operation) {
 	raw := l.doc.rawOperation(op)
-	if v, marked := raw[issuesKey]; marked && !isTrue(v) {
-		l.add(id, "bearer", "%s is the value true, or is left out", issuesKey)
-	}
+	l.issuesMark(id, raw)
 	v, declared := raw[bearerKey]
 	if !declared {
 		return
@@ -181,6 +179,13 @@ func (l *linter) bearer(id string, op Operation) {
 		}
 	default:
 		l.add(id, "bearer", "a bearer token is accepted on a person's route inside an Organization or an operator's route outside every Organization, not here")
+	}
+}
+
+// issuesMark holds x-launchway-issues-credential to the value true.
+func (l *linter) issuesMark(id string, raw map[string]any) {
+	if v, marked := raw[issuesKey]; marked && !isTrue(v) {
+		l.add(id, "bearer", "%s is the value true, or is left out", issuesKey)
 	}
 }
 

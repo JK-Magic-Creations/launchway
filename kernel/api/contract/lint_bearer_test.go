@@ -132,12 +132,12 @@ func TestNoOperationThatMintsAcceptsABearer(t *testing.T) {
 // secretFields are the names of the properties of a response that may hold a secret a caller can come in with.
 var secretField = regexp.MustCompile(`(?i)(^|_)(code|secret|token|link|invitation|password|credential)s?$`)
 
-// secretCarriers are the schemas of the contract whose properties hold a secret that the server hands out; every operation whose answer
-// holds one is marked x-launchway-issues-credential. notSecrets are the schemas with a property named like a secret that holds none,
+// handsOut are the schemas of the contract whose properties hold a secret that the server hands out; every operation whose answer
+// holds one is marked x-launchway-issues-credential. harmless are the schemas with a property named like a secret that holds none,
 // each with why. A new schema with such a property is in neither, and the test names it: say which it is.
 var (
-	secretCarriers = []string{"CreatedOrganization", "InvitationLink", "StationJoinCode"}
-	notSecrets     = map[string]string{
+	handsOut = []string{"CreatedOrganization", "InvitationLink", "StationJoinCode"}
+	harmless = map[string]string{
 		"AuditActor":           "the id of the token an actor came in by, not the token",
 		"InvitationText":       "what a person types to accept an invitation: a request, not an answer",
 		"Problem":              "the code of an error",
@@ -192,7 +192,7 @@ func reaches(schemas map[string]any, node any, names []string, seen map[string]b
 
 // Every operation that hands out a secret is marked x-launchway-issues-credential, so that none of them can be made to accept a
 // bearer token. Found in the contract the server serves, not by name: an operation that sets a session cookie, one whose answer holds a
-// schema of secretCarriers, and the operations that register a passkey are marked; and no schema has a property named like a secret
+// schema of handsOut, and the operations that register a passkey are marked; and no schema has a property named like a secret
 // unless it is on one of the two lists above.
 func TestEveryOperationThatHandsOutASecretIsMarked(t *testing.T) {
 	data, err := fs.ReadFile(os.DirFS("../../.."), "api/openapi.yaml")
@@ -203,33 +203,20 @@ func TestEveryOperationThatHandsOutASecretIsMarked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tree struct {
-		Paths      map[string]map[string]any `yaml:"paths"`
-		Components struct {
-			Schemas map[string]any `yaml:"schemas"`
-		} `yaml:"components"`
-	}
+	var tree contractTree
 	if err := yaml.Unmarshal(data, &tree); err != nil {
 		t.Fatal(err)
 	}
 	for name, schema := range tree.Components.Schemas {
-		props, _ := schema.(map[string]any)["properties"].(map[string]any)
-		for prop := range props {
-			_, known := notSecrets[name]
-			if secretField.MatchString(prop) && !known && !slices.Contains(secretCarriers, name) {
-				t.Errorf("the schema %s has the property %s, named like a secret: add the schema to secretCarriers (and mark the operations that answer with it) or to notSecrets with the reason it holds none", name, prop)
+		for prop := range asMap(asMap(schema)["properties"]) {
+			if _, known := harmless[name]; secretField.MatchString(prop) && !known && !slices.Contains(handsOut, name) {
+				t.Errorf("the schema %s has the property %s, named like a secret: add the schema to handsOut (and mark the operations that answer with it) or to harmless with the reason it holds none", name, prop)
 			}
 		}
 	}
 	marked := 0
 	for _, op := range doc.Operations() {
-		answer := tree.Paths[op.Path][strings.ToLower(op.Method)]
-		responses, _ := answer.(map[string]any)["responses"]
-		carries := reaches(tree.Components.Schemas, responses, secretCarriers, map[string]bool{})
-		cookie := slices.Contains(op.SetsCookies, "__Host-lw_session") || slices.Contains(op.SetsCookies, "__Host-lw_operator")
-		clears := strings.HasPrefix(op.ID, "signOut") // sets the cookie only to end it
-		passkey := strings.HasPrefix(op.ID, "finish") && strings.HasSuffix(op.ID, "Passkey")
-		if (carries || cookie && !clears || passkey) && !op.IssuesCredential {
+		if tree.handsOutASecret(op) && !op.IssuesCredential {
 			t.Errorf("%s hands out a secret (an answer with one, a session cookie or a passkey) and is not marked x-launchway-issues-credential", op.ID)
 		}
 		if op.IssuesCredential {
@@ -242,6 +229,34 @@ func TestEveryOperationThatHandsOutASecretIsMarked(t *testing.T) {
 	if marked < 10 {
 		t.Fatalf("only %d operations are marked: the test would see nothing", marked)
 	}
+}
+
+// contractTree is the document the server serves, as plain data.
+type contractTree struct {
+	Paths      map[string]map[string]any `yaml:"paths"`
+	Components struct {
+		Schemas map[string]any `yaml:"schemas"`
+	} `yaml:"components"`
+}
+
+// asMap is the value as a map, or none when it is not one.
+func asMap(v any) map[string]any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	return m
+}
+
+// handsOutASecret says whether the operation answers with a schema of handsOut, sets a session cookie (and does not only clear it)
+// or registers a passkey.
+func (c contractTree) handsOutASecret(op contract.Operation) bool {
+	responses := asMap(c.Paths[op.Path][strings.ToLower(op.Method)])["responses"]
+	carries := reaches(c.Components.Schemas, responses, handsOut, map[string]bool{})
+	cookie := slices.Contains(op.SetsCookies, "__Host-lw_session") || slices.Contains(op.SetsCookies, "__Host-lw_operator")
+	clears := strings.HasPrefix(op.ID, "signOut") // sets the cookie only to end it
+	passkey := strings.HasPrefix(op.ID, "finish") && strings.HasSuffix(op.ID, "Passkey")
+	return carries || cookie && !clears || passkey
 }
 
 // The lint refuses a bearer token on a marked operation, and a mark that is not true.
