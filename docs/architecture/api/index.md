@@ -159,7 +159,7 @@ Every error answer is a problem document (RFC 9457) with `type`, `title`, `statu
 
 ### Lists and cursors
 
-A list is a keyset walk; there is no offset. The operation declares `x-launchway-list` (sorts, default sort, default and maximum page size, at most 200) and the parameters `limit`, `cursor` and `sort`. The handler asks the query for `PageRequest.Fetch()` rows, one more than the page, and `Paginate` cuts the page and makes the next cursor. A cursor holds the position after the last row, the time it was made and an HMAC-SHA256 signature. The signature covers the version tag `launchway-cursor-v2`, the operation id, the Organization, the path parameters (every one of the route, sorted), the sort, the filter (every query parameter except `limit`, `cursor` and `sort`, sorted) and the payload. The first key signs and every key verifies, so a key rotates without breaking pages being read.
+A list is a keyset walk; there is no offset. The operation declares `x-launchway-list` (sorts, default sort, default and maximum page size, at most 200) and the parameters `limit`, `cursor` and `sort`. The handler asks the query for `PageRequest.Fetch()` rows, one more than the page, and `Paginate` cuts the page and makes the next cursor. A cursor holds the position after the last row, the time it was made and an HMAC-SHA256 signature. The signature covers the version tag `launchway-cursor-v2`, the operation id, the Organization, the path parameters (every one of the route, sorted), the sort, the filter (every query parameter except `limit`, `cursor` and `sort`, sorted, each name and value escaped) and the payload. The first key signs and every key verifies, so a key rotates without breaking pages being read.
 
 ### Idempotency and audit
 

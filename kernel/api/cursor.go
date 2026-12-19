@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -192,26 +193,26 @@ func (p PageRequest) Next(position []string) (*string, error) {
 	return &token, nil
 }
 
-// filterOf is the text a cursor binds the filters to: every query parameter except the paging ones, sorted.
+// filterOf is the text a cursor binds the filters to: every query parameter except the paging ones, sorted, each name and value escaped so that no two sets of values make the same text.
 func filterOf(query map[string]string) string {
 	var parts []string
 	for k, v := range query {
 		if k == "limit" || k == "cursor" || k == "sort" {
 			continue
 		}
-		parts = append(parts, k+"="+v)
+		parts = append(parts, url.QueryEscape(k)+"="+url.QueryEscape(v))
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, "&")
 }
 
-// pathOf is the text a cursor binds the path parameters to: every path parameter of the route, sorted by name. It costs one pass over
+// pathOf is the text a cursor binds the path parameters to: every path parameter of the route, sorted by name, each name and value escaped so that no two sets of values make the same text. It costs one pass over
 // the few parameters of the route and reads nothing else.
 func pathOf(values map[string]string) string {
 	var parts []string
 	for k, v := range values {
 		if name, ok := strings.CutPrefix(k, "path:"); ok {
-			parts = append(parts, name+"="+v)
+			parts = append(parts, url.QueryEscape(name)+"="+url.QueryEscape(v))
 		}
 	}
 	sort.Strings(parts)
