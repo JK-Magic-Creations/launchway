@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -450,7 +451,11 @@ func TestTheTransportTellsItsAuthenticatorWhereTheRequestCameFrom(t *testing.T) 
 		return api.Principal{}, nil
 	})
 	tune := func(cfg *api.TransportConfig) {
-		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+		network, err := forwarded.New([]netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.TrustedProxies = network
 	}
 	handler := transportHandler(t, w, authn, api.DenyAll(), tune)
 	for name, c := range map[string]struct {
