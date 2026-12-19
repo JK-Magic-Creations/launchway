@@ -73,7 +73,7 @@ func TestEveryImportOfTheStationProgramIsAllowed(t *testing.T) {
 var kubernetesModules = []string{"k8s.io/client-go", "k8s.io/api", "k8s.io/apimachinery", "k8s.io/streaming"}
 
 // allowedImport says whether an import of the Station program, made by the file at path, is one it may make: a standard library path has
-// no dot in its first element, the Kubernetes client modules only in station/kubernetes, and every other path must be on the list or in
+// no dot in its first element, the Kubernetes client modules only in station/kubernetes, kernel/keys only in station/secrets, and every other path must be on the list or in
 // the Station tree itself.
 func allowedImport(path, p string) bool {
 	first, _, _ := strings.Cut(p, "/")
@@ -82,6 +82,9 @@ func allowedImport(path, p string) bool {
 	}
 	if slices.ContainsFunc(kubernetesModules, func(m string) bool { return p == m || strings.HasPrefix(p, m+"/") }) {
 		return strings.HasPrefix(filepath.ToSlash(path), "kubernetes/")
+	}
+	if p == module+"/kernel/keys" { // the shared form of a secret reference, which imports nothing of the repository, only for the store layer
+		return strings.HasPrefix(filepath.ToSlash(path), "secrets/")
 	}
 	return slices.Contains(allowed, p) || strings.HasPrefix(p, module+"/station/") || p == module+"/station"
 }

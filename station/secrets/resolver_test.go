@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/station/mask"
 )
 
@@ -22,7 +24,7 @@ func (f fakeReader) Read(ctx context.Context, key, field string) (string, error)
 func TestResolveDispatchesExactReference(t *testing.T) {
 	for _, field := range []string{"", " Field/Name "} {
 		ctx := context.WithValue(t.Context(), ctxKey{}, "mine")
-		ref := Ref{Store: "local", Key: " apps/example/Name ", Field: field}
+		ref := keys.SecretRef{Store: "local", Key: " apps/example/Name ", Field: field}
 		value := strings.Repeat("界", mask.MinMask)
 		r := New(map[string]Reader{
 			"other": fakeReader(func(context.Context, string, string) (string, error) {
@@ -49,13 +51,13 @@ func TestResolveRefusesInvalidAndUnknownReferences(t *testing.T) {
 		return "", nil
 	})})
 	for _, tc := range []struct {
-		ref  Ref
+		ref  keys.SecretRef
 		want error
 	}{
-		{Ref{Key: "name"}, ErrInvalidReference},
-		{Ref{Store: "local"}, ErrInvalidReference},
-		{Ref{Store: "Local", Key: "name"}, ErrUnknownStore},
-		{Ref{Store: " local ", Key: "name"}, ErrUnknownStore},
+		{keys.SecretRef{Key: "name"}, ErrInvalidReference},
+		{keys.SecretRef{Store: "local"}, ErrInvalidReference},
+		{keys.SecretRef{Store: "Local", Key: "name"}, ErrUnknownStore},
+		{keys.SecretRef{Store: " local ", Key: "name"}, ErrUnknownStore},
 	} {
 		if got, err := r.Resolve(t.Context(), tc.ref); got != "" || !errors.Is(err, tc.want) {
 			t.Errorf("expected no value and %v, got error %v", tc.want, err)
@@ -64,7 +66,7 @@ func TestResolveRefusesInvalidAndUnknownReferences(t *testing.T) {
 }
 
 func TestResolveRefusesEmptyAndUnmaskableValues(t *testing.T) {
-	ref := Ref{Store: "local", Key: "name"}
+	ref := keys.SecretRef{Store: "local", Key: "name"}
 	for _, tc := range []struct {
 		name, value string
 		want        error
@@ -91,7 +93,7 @@ func TestResolveDiscardsProviderErrorAndValue(t *testing.T) {
 	r := New(map[string]Reader{"local": fakeReader(func(context.Context, string, string) (string, error) {
 		return sensitive, providerErr
 	})})
-	ref := Ref{Store: "local", Key: sensitive, Field: sensitive}
+	ref := keys.SecretRef{Store: "local", Key: sensitive, Field: sensitive}
 	got, err := r.Resolve(t.Context(), ref)
 	if got != "" || !errors.Is(err, ErrRead) {
 		t.Fatal("read failure did not return only the sanitized category")
@@ -111,7 +113,7 @@ func TestResolveHonorsCancellation(t *testing.T) {
 		if before {
 			cancel()
 		}
-		got, err := r.Resolve(ctx, Ref{Store: "local", Key: "name"})
+		got, err := r.Resolve(ctx, keys.SecretRef{Store: "local", Key: "name"})
 		cancel()
 		if got != "" || !errors.Is(err, context.Canceled) {
 			t.Fatalf("expected cancellation without a value, got error %v", err)
@@ -128,7 +130,7 @@ func TestResolveReadsCurrentValueEachTime(t *testing.T) {
 	})}
 	r := New(stores)
 	delete(stores, "local")
-	ref := Ref{Store: "local", Key: "name"}
+	ref := keys.SecretRef{Store: "local", Key: "name"}
 	if got, err := r.Resolve(t.Context(), ref); got != current || err != nil {
 		t.Fatalf("first read did not return the current value, got error %v", err)
 	}
@@ -143,7 +145,7 @@ func readerOf(value string, err error) map[string]Reader {
 }
 
 func TestANotFoundAndAnUnavailableStoreAreTwoCauses(t *testing.T) {
-	ref := Ref{Store: "local", Key: "name"}
+	ref := keys.SecretRef{Store: "local", Key: "name"}
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -170,15 +172,15 @@ func TestANotFoundAndAnUnavailableStoreAreTwoCauses(t *testing.T) {
 func TestAReaderErrorsTextNeverReachesTheCaller(t *testing.T) {
 	const sensitive = "test-only-not-a-secret"
 	for _, base := range []error{ErrReaderNotFound, ErrReaderUnavailable, errors.New("plain")} {
-		_, err := New(readerOf("", fmt.Errorf("%s %w", sensitive, base))).Resolve(t.Context(), Ref{Store: "local", Key: "k"})
-		if err == nil || errors.Unwrap(err) != nil || errors.Is(err, base) {
+		_, err := New(readerOf("", fmt.Errorf("%s %w", sensitive, base))).Resolve(t.Context(), keys.SecretRef{Store: "local", Key: "k"})
+		if err == nil || errors.Unwrap(err) != nil || strings.Contains(err.Error(), sensitive) || errors.Is(err, base) {
 			t.Fatalf("the reader's text or error reached the caller: %v", err)
 		}
 	}
 }
 
 func TestAValueOver64KiBIsRefused(t *testing.T) {
-	ref := Ref{Store: "local", Key: "k"}
+	ref := keys.SecretRef{Store: "local", Key: "k"}
 	if _, err := New(readerOf(strings.Repeat("a", MaxValueBytes), nil)).Resolve(t.Context(), ref); err != nil {
 		t.Fatalf("a value of exactly the limit must pass, got %v", err)
 	}
@@ -194,7 +196,7 @@ func TestASlowReaderIsCutAtItsDeadline(t *testing.T) {
 		return "", ctx.Err()
 	})})
 	r.timeout = 20 * time.Millisecond
-	_, err := r.Resolve(t.Context(), Ref{Store: "local", Key: "k"})
+	_, err := r.Resolve(t.Context(), keys.SecretRef{Store: "local", Key: "k"})
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable, got %v", err)
 	}
@@ -205,12 +207,22 @@ func TestASlowReaderIsCutAtItsDeadline(t *testing.T) {
 
 func TestTheResolverAndTheMaskerAgreeOnWhatCanBeMasked(t *testing.T) {
 	for _, v := range []string{"abc", "abcd", "界界界界", "界界界", "a\nbcdef", "a\rbcdef", strings.Repeat("x", 100)} {
-		_, err := New(readerOf(v, nil)).Resolve(t.Context(), Ref{Store: "local", Key: "k"})
+		_, err := New(readerOf(v, nil)).Resolve(t.Context(), keys.SecretRef{Store: "local", Key: "k"})
 		if (err == nil) != mask.Maskable(v) {
 			t.Fatalf("the resolver and the masker disagree on %q", v)
 		}
-		if mask.Maskable(v) != (mask.New(v).Mask(v) == "***") {
-			t.Fatalf("Maskable disagrees with what the masker does with %q", v)
+		var buf bytes.Buffer
+		w := mask.New(v).Writer(&buf)
+		for i := range len(v) { // a program's output reaches the writer in pieces, so a value is written a byte at a time
+			if _, err := w.Write([]byte{v[i]}); err != nil {
+				t.Fatal("the masking writer failed")
+			}
+		}
+		if w.Flush() != nil {
+			t.Fatal("the masking writer failed")
+		}
+		if mask.Maskable(v) != (buf.String() == "***") {
+			t.Fatalf("Maskable disagrees with what a step's writer does with %q", v)
 		}
 	}
 }

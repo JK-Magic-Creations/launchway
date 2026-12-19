@@ -8,19 +8,16 @@ import (
 	"maps"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/station/mask"
 )
 
-// MaxValueBytes is the largest value the Station accepts from a store. A larger answer is refused before it is masked.
+// MaxValueBytes is the largest value the Station will hand on. It bounds what is masked, not memory: a reader has already
+// read the value, so a reader must itself stop after MaxValueBytes+1 bytes. A larger answer is refused before it is masked.
 const MaxValueBytes = 64 << 10
 
 // ReadTimeout is how long one read may take before the store counts as unavailable.
 const ReadTimeout = 10 * time.Second
-
-// Ref names one secret: the Station's store, the key in it and, for a store that keeps several values under a key, the field.
-type Ref struct {
-	Store, Key, Field string
-}
 
 // Refusal is an error of a fixed text that comes from the Station's own rules; it is in the class ErrRefused and never holds text
 // from a store.
@@ -53,7 +50,8 @@ var (
 	ErrNotFound = errors.New("secrets: the store has no such secret")
 	// ErrUnavailable means the store could not be reached or did not answer in time. Asking again later may help.
 	ErrUnavailable = errors.New("secrets: the store is not available")
-	// ErrRead means the reader failed in a way it did not classify. Its error may contain sensitive text and is not returned.
+	// ErrRead means the reader failed in a way it did not classify. Its error may contain sensitive text and is not returned. A caller
+	// fails the step and does not retry: only ErrUnavailable is worth another attempt.
 	ErrRead = errors.New("secrets: the store could not read the secret")
 
 	// ErrReaderNotFound is what a reader wraps to say the store has no such secret. Resolve turns it into ErrNotFound.
@@ -62,7 +60,9 @@ var (
 	ErrReaderUnavailable = errors.New("secrets: unavailable")
 )
 
-// Reader reads one value from a store. It honors ctx and receives the key and optional field unchanged. It wraps ErrReaderNotFound or
+// Reader reads one value from a store. It receives the key and optional field unchanged. It must return when ctx ends, must stop
+// reading after MaxValueBytes+1 bytes so a hostile store cannot fill memory, and must never panic with text from the store (a panic is
+// not recovered here and would carry that text out). It wraps ErrReaderNotFound or
 // ErrReaderUnavailable in the error it returns when it knows which of the two happened.
 type Reader interface {
 	Read(ctx context.Context, key, field string) (string, error)
@@ -81,7 +81,7 @@ func New(stores map[string]Reader) *Resolver {
 
 // Resolve reads the exact reference. The returned value is for local use only; the caller must register it for masking
 // before letting the consumer produce output. An error is one of the causes above and never carries the store's text.
-func (r *Resolver) Resolve(ctx context.Context, ref Ref) (string, error) {
+func (r *Resolver) Resolve(ctx context.Context, ref keys.SecretRef) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
