@@ -292,10 +292,10 @@ func (o roleOps) get(ctx context.Context, id uuid.UUID) (RoleServer, error) {
 	return out, err
 }
 
-// ListRoleServers lists the owner's servers after a server id, in id order, at most limit (1 to MaxRolePage).
+// ListRoleServers lists the owner's servers after a server id, in id order, at most limit (1 to MaxRolePage+1: a page and one more, to know whether another follows).
 func (o roleOps) list(ctx context.Context, after uuid.UUID, limit int32) ([]RoleServer, error) {
 	owner := o.owner
-	if limit < 1 || limit > MaxRolePage {
+	if limit < 1 || limit > MaxRolePage+1 {
 		return nil, ErrRoleRequest
 	}
 	var out []RoleServer
@@ -342,10 +342,10 @@ func (o roleOps) getReplica(ctx context.Context, id uuid.UUID) (RoleReplica, err
 	return out, err
 }
 
-// ListRoleReplicas lists the replicas of a server of the owner after a replica id, in id order, at most limit (1 to MaxRolePage).
+// ListRoleReplicas lists the replicas of a server of the owner after a replica id, in id order, at most limit (1 to MaxRolePage+1: a page and one more, to know whether another follows).
 func (o roleOps) listReplicas(ctx context.Context, server, after uuid.UUID, limit int32) ([]RoleReplica, error) {
 	owner := o.owner
-	if limit < 1 || limit > MaxRolePage {
+	if limit < 1 || limit > MaxRolePage+1 {
 		return nil, ErrRoleRequest
 	}
 	var out []RoleReplica

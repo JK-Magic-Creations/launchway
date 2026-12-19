@@ -1428,6 +1428,621 @@ paths:
       x-launchway-error-codes: []
       x-launchway-idempotency: none
       x-launchway-scope: global
+  /v1/installation/role-join-codes/{code}:
+    delete:
+      tags:
+        - access
+      operationId: voidInstallationRoleJoinCode
+      summary: Void a join code
+      description: 'Voids a join code of a role server of the installation before it is used up: it is refused from then on. A code that is voided already is left as it is.'
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+        - $ref: '#/components/parameters/RoleJoinCodeId'
+      responses:
+        "204":
+          description: The code is void.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+  /v1/installation/role-replicas/{replica}:
+    get:
+      tags:
+        - access
+      operationId: getInstallationRoleReplica
+      summary: Read a replica
+      description: Returns one replica of a role server of the installation. A replica of another owner is not found.
+      parameters:
+        - $ref: '#/components/parameters/RoleReplicaId'
+      responses:
+        "200":
+          description: The replica.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplica'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                key_expires_at: "2026-04-02T03:04:05Z"
+                key_version: 1
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                state: pending
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 1
+                versions:
+                  - core 1.0
+                  - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+  /v1/installation/role-replicas/{replica}/confirm:
+    post:
+      tags:
+        - access
+      operationId: confirmInstallationRoleReplica
+      summary: Confirm a replica
+      description: 'Confirms the fingerprint of a pending replica key, as the person who compared it with the one the role server shows: the replica is active and the entry names the person. The request carries the fingerprint the person read; one that is not the replica key is refused and nothing changes. A replica that is active is left as it is. Only an operator confirms a replica of a server the platform runs. It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+        - $ref: '#/components/parameters/RoleReplicaId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleReplicaConfirm'
+            example:
+              fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+      responses:
+        "200":
+          description: The replica is active.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplica'
+              example:
+                confirmed_at: "2026-01-02T03:10:00Z"
+                confirmed_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                confirmed_by_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+                fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                key_expires_at: "2026-04-02T03:04:05Z"
+                key_version: 1
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                state: active
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 2
+                versions:
+                  - core 1.0
+                  - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+        - unprocessable
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+      x-launchway-step-up: 300
+  /v1/installation/role-replicas/{replica}/reject:
+    post:
+      tags:
+        - access
+      operationId: rejectInstallationRoleReplica
+      summary: Refuse a pending replica
+      description: 'Refuses a pending replica: it is revoked and never active. A replica that is refused already is left as it is; one that is active is revoked instead.'
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+        - $ref: '#/components/parameters/RoleReplicaId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: The replica is refused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplica'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                key_expires_at: "2026-04-02T03:04:05Z"
+                key_version: 1
+                revoke_reason: rejected
+                revoked_at: "2026-01-02T03:10:00Z"
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                state: revoked
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 2
+                versions:
+                  - core 1.0
+                  - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+  /v1/installation/role-replicas/{replica}/revoke:
+    post:
+      tags:
+        - access
+      operationId: revokeInstallationRoleReplica
+      summary: Revoke a replica
+      description: 'Revokes a replica: it is refused from then on. A replica that is revoked already is left as it is.'
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+        - $ref: '#/components/parameters/RoleReplicaId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: The replica is revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplica'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                key_expires_at: "2026-04-02T03:04:05Z"
+                key_version: 1
+                revoke_reason: revoked
+                revoked_at: "2026-01-02T03:10:00Z"
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                state: revoked
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 2
+                versions:
+                  - core 1.0
+                  - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+  /v1/installation/role-servers:
+    get:
+      tags:
+        - access
+      operationId: listInstallationRoleServers
+      summary: List the role servers
+      description: Returns a page of the role servers of the installation in the order of their ids, with a cursor for the next page. A revoked server stays in the list.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most servers a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of role servers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleServerPage'
+              example:
+                items:
+                  - name: east
+                    created_at: "2026-01-02T03:04:05Z"
+                    grant_version: 1
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                    role: devices
+                    run_by: platform
+                    state: pending
+                    updated_at: "2026-01-02T03:04:05Z"
+                    version: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - invalid_cursor
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+    post:
+      tags:
+        - access
+      operationId: createInstallationRoleServer
+      summary: Register a role server
+      description: 'Registers a role server of the installation, pending: a name for the server that will run a role. A server is ready when its first replica is confirmed and has reported that it works. The role and the name are lower-case words joined by dashes, and no two servers that are not revoked share both. At most 256 servers that are not revoked, and 1024 rows of servers, revoked ones included, are held for the installation.'
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleServerNew'
+            example:
+              name: east
+              role: devices
+      responses:
+        "201":
+          description: The server was registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleServer'
+              example:
+                name: east
+                created_at: "2026-01-02T03:04:05Z"
+                grant_version: 1
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                role: devices
+                run_by: platform
+                state: pending
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - already_exists
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+  /v1/installation/role-servers/{server}:
+    get:
+      tags:
+        - access
+      operationId: getInstallationRoleServer
+      summary: Read a role server
+      description: Returns one role server of the installation. A server of another owner is not found.
+      parameters:
+        - $ref: '#/components/parameters/RoleServerId'
+      responses:
+        "200":
+          description: The server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleServer'
+              example:
+                name: east
+                created_at: "2026-01-02T03:04:05Z"
+                grant_version: 1
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                role: devices
+                run_by: platform
+                state: pending
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+  /v1/installation/role-servers/{server}/join-codes:
+    post:
+      tags:
+        - access
+      operationId: issueInstallationRoleJoinCode
+      summary: Issue a join code for a role server
+      description: 'Issues a join code that lets at most the number of uses of replicas join the server, until it expires (an hour when the request says nothing, a week at most). The code is in the first answer only and is never kept: the server holds only a sealed check of it. Whoever has the code can enroll a replica of their own, which still waits for a person to confirm its fingerprint, so the code is handed on only to the people who set the server up. A server holds at most 64 codes that can still join, and 1024 rows of codes. It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+        - $ref: '#/components/parameters/RoleServerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleJoinCodeNew'
+            example:
+              life_seconds: 3600
+              uses: 2
+      responses:
+        "201":
+          description: The code was issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleJoinCode'
+              example:
+                code: lwe_abcd
+                expires_at: "2026-01-02T04:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b03
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                uses: 2
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - unprocessable
+        - not_found
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+      x-launchway-step-up: 300
+  /v1/installation/role-servers/{server}/replicas:
+    get:
+      tags:
+        - access
+      operationId: listInstallationRoleReplicas
+      summary: List the replicas of a role server
+      description: Returns a page of the replicas of a role server in the order of their ids, with the fingerprint of each key and its state. A revoked replica stays in the list for 30 days.
+      parameters:
+        - $ref: '#/components/parameters/RoleServerId'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most replicas a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of replicas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplicaPage'
+              example:
+                items:
+                  - created_at: "2026-01-02T03:04:05Z"
+                    fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                    key_expires_at: "2026-04-02T03:04:05Z"
+                    key_version: 1
+                    server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                    state: pending
+                    updated_at: "2026-01-02T03:04:05Z"
+                    version: 1
+                    versions:
+                      - core 1.0
+                      - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+  /v1/installation/role-servers/{server}/revoke:
+    post:
+      tags:
+        - access
+      operationId: revokeInstallationRoleServer
+      summary: Revoke a role server
+      description: 'Revokes a role server of the installation and every replica of it in one transaction: none of them is accepted from then on, and the server takes no code or replica. A server that is revoked already is left as it is. It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+        - $ref: '#/components/parameters/RoleServerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: The server is revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleServer'
+              example:
+                name: east
+                created_at: "2026-01-02T03:04:05Z"
+                grant_version: 1
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                revoke_reason: revoked
+                revoked_at: "2026-01-02T03:10:00Z"
+                role: devices
+                run_by: platform
+                state: revoked
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
+      x-launchway-step-up: 300
   /v1/installation/trail:
     get:
       tags:
@@ -6047,6 +6662,635 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-permission: project.manage
       x-launchway-scope: organization
+  /v1/organizations/{organization}/role-join-codes/{code}:
+    delete:
+      tags:
+        - access
+      operationId: voidRoleJoinCode
+      summary: Void a join code
+      description: 'Voids a join code of a role server of the Organization before it is used up: it is refused from then on. A code that is voided already is left as it is.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleJoinCodeId'
+      responses:
+        "204":
+          description: The code is void.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.manage
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/role-replicas/{replica}:
+    get:
+      tags:
+        - access
+      operationId: getRoleReplica
+      summary: Read a replica
+      description: Returns one replica of a role server of the Organization. A replica of another owner is not found.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleReplicaId'
+      responses:
+        "200":
+          description: The replica.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplica'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                key_expires_at: "2026-04-02T03:04:05Z"
+                key_version: 1
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                state: pending
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 1
+                versions:
+                  - core 1.0
+                  - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/role-replicas/{replica}/confirm:
+    post:
+      tags:
+        - access
+      operationId: confirmRoleReplica
+      summary: Confirm a replica
+      description: 'Confirms the fingerprint of a pending replica key, as the person who compared it with the one the role server shows: the replica is active and the entry names the person. The request carries the fingerprint the person read; one that is not the replica key is refused and nothing changes. A replica that is active is left as it is. Only a member of the Organization confirms a replica of its own server. It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleReplicaId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleReplicaConfirm'
+            example:
+              fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+      responses:
+        "200":
+          description: The replica is active.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplica'
+              example:
+                confirmed_at: "2026-01-02T03:10:00Z"
+                confirmed_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                confirmed_by_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+                fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                key_expires_at: "2026-04-02T03:04:05Z"
+                key_version: 1
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                state: active
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 2
+                versions:
+                  - core 1.0
+                  - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+        - conflict
+        - unprocessable
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-permission: roles.manage
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/role-replicas/{replica}/reject:
+    post:
+      tags:
+        - access
+      operationId: rejectRoleReplica
+      summary: Refuse a pending replica
+      description: 'Refuses a pending replica: it is revoked and never active. A replica that is refused already is left as it is; one that is active is revoked instead.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleReplicaId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: The replica is refused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplica'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                key_expires_at: "2026-04-02T03:04:05Z"
+                key_version: 1
+                revoke_reason: rejected
+                revoked_at: "2026-01-02T03:10:00Z"
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                state: revoked
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 2
+                versions:
+                  - core 1.0
+                  - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+        - conflict
+      x-launchway-idempotency: optional
+      x-launchway-permission: roles.manage
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/role-replicas/{replica}/revoke:
+    post:
+      tags:
+        - access
+      operationId: revokeRoleReplica
+      summary: Revoke a replica
+      description: 'Revokes a replica: it is refused from then on. A replica that is revoked already is left as it is.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleReplicaId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: The replica is revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplica'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                key_expires_at: "2026-04-02T03:04:05Z"
+                key_version: 1
+                revoke_reason: revoked
+                revoked_at: "2026-01-02T03:10:00Z"
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                state: revoked
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 2
+                versions:
+                  - core 1.0
+                  - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+      x-launchway-idempotency: optional
+      x-launchway-permission: roles.manage
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/role-servers:
+    get:
+      tags:
+        - access
+      operationId: listRoleServers
+      summary: List the role servers
+      description: Returns a page of the role servers of the Organization in the order of their ids, with a cursor for the next page. A revoked server stays in the list.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most servers a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of role servers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleServerPage'
+              example:
+                items:
+                  - name: east
+                    created_at: "2026-01-02T03:04:05Z"
+                    grant_version: 1
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                    owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71
+                    role: devices
+                    run_by: customer
+                    state: pending
+                    updated_at: "2026-01-02T03:04:05Z"
+                    version: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: roles.read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - access
+      operationId: createRoleServer
+      summary: Register a role server
+      description: 'Registers a role server of the Organization, pending: a name for the server that will run a role. A server is ready when its first replica is confirmed and has reported that it works. The role and the name are lower-case words joined by dashes, and no two servers that are not revoked share both. At most 256 servers that are not revoked, and 1024 rows of servers, revoked ones included, are held for the Organization.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleServerNew'
+            example:
+              name: east
+              role: devices
+      responses:
+        "201":
+          description: The server was registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleServer'
+              example:
+                name: east
+                created_at: "2026-01-02T03:04:05Z"
+                grant_version: 1
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71
+                role: devices
+                run_by: customer
+                state: pending
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: roles.manage
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/role-servers/{server}:
+    get:
+      tags:
+        - access
+      operationId: getRoleServer
+      summary: Read a role server
+      description: Returns one role server of the Organization. A server of another owner is not found.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleServerId'
+      responses:
+        "200":
+          description: The server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleServer'
+              example:
+                name: east
+                created_at: "2026-01-02T03:04:05Z"
+                grant_version: 1
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71
+                role: devices
+                run_by: customer
+                state: pending
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/role-servers/{server}/join-codes:
+    post:
+      tags:
+        - access
+      operationId: issueRoleJoinCode
+      summary: Issue a join code for a role server
+      description: 'Issues a join code that lets at most the number of uses of replicas join the server, until it expires (an hour when the request says nothing, a week at most). The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can enroll a replica of their own, which still waits for a person to confirm its fingerprint, so the code is handed on only to the people who set the server up. A server holds at most 64 codes that can still join, and 1024 rows of codes. It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleServerId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleJoinCodeNew'
+            example:
+              life_seconds: 3600
+              uses: 2
+      responses:
+        "201":
+          description: The code was issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleJoinCode'
+              example:
+                code: lwe_abcd
+                expires_at: "2026-01-02T04:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b03
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                uses: 2
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-permission: roles.manage
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/role-servers/{server}/replicas:
+    get:
+      tags:
+        - access
+      operationId: listRoleReplicas
+      summary: List the replicas of a role server
+      description: Returns a page of the replicas of a role server in the order of their ids, with the fingerprint of each key and its state. A revoked replica stays in the list for 30 days.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleServerId'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most replicas a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of replicas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplicaPage'
+              example:
+                items:
+                  - created_at: "2026-01-02T03:04:05Z"
+                    fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                    key_expires_at: "2026-04-02T03:04:05Z"
+                    key_version: 1
+                    server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                    state: pending
+                    updated_at: "2026-01-02T03:04:05Z"
+                    version: 1
+                    versions:
+                      - core 1.0
+                      - devices 1.0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: roles.read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/role-servers/{server}/revoke:
+    post:
+      tags:
+        - access
+      operationId: revokeRoleServer
+      summary: Revoke a role server
+      description: 'Revokes a role server of the Organization and every replica of it in one transaction: none of them is accepted from then on, and the server takes no code or replica. A server that is revoked already is left as it is. It needs a passkey assertion of the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleServerId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: The server is revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleServer'
+              example:
+                name: east
+                created_at: "2026-01-02T03:04:05Z"
+                grant_version: 1
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71
+                revoke_reason: revoked
+                revoked_at: "2026-01-02T03:10:00Z"
+                role: devices
+                run_by: customer
+                state: revoked
+                updated_at: "2026-01-02T03:04:05Z"
+                version: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-permission: roles.manage
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/station-claims:
     get:
       tags:
@@ -6929,6 +8173,56 @@ paths:
         - unavailable
       x-launchway-idempotency: none
       x-launchway-scope: global
+  /v1/role-servers/join:
+    post:
+      tags:
+        - access
+      operationId: joinRole
+      summary: Enroll a replica of a role server with a join code
+      description: 'Exchanges a join code, the replica''s own public key and a proof that it holds the private key (its signature over the code and the key) for a replica of the code''s server, pending. The replica keeps the private key; the server stores the public key only. The answer carries the fingerprint of the key, which the replica shows to the person who confirms it: nothing is served to a replica until a person has confirmed that fingerprint. A code or proof that is wrong, used up, voided or expired, a role that is not the server''s and a key that is enrolled already are refused the same way. Each address has a few tries, then one every ten seconds, and a try beyond that is refused without being compared.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleJoin'
+            example:
+              code: lwe_abcd
+              proof: aGVsbG8
+              public_key: 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo
+              role: devices
+              versions:
+                - core 1.0
+                - devices 1.0
+      responses:
+        "200":
+          description: The replica is enrolled, pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleJoined'
+              example:
+                fingerprint: 2b68-3a18-4208-4784-169c-24a4-8862-92b0
+                key_expires_at: "2026-04-02T03:04:05Z"
+                key_version: 1
+                replica: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                role: devices
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                state: pending
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: role_join
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-scope: global
   /v1/stations/join:
     post:
       tags:
@@ -7207,6 +8501,30 @@ components:
         type: string
         format: uuid
         maxLength: 36
+    RoleJoinCodeId:
+      description: The id of a join code of a role server.
+      name: code
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RoleReplicaId:
+      description: The id of a replica of a role server.
+      name: replica
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RoleServerId:
+      description: The id of a role server.
+      name: server
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     Session:
       description: The id of a session.
       name: session
@@ -10239,6 +11557,349 @@ components:
           enum:
             - owner
             - viewer
+    RoleJoin:
+      description: The enrollment of a replica.
+      required:
+        - code
+        - public_key
+        - proof
+        - role
+        - versions
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          description: The join code.
+          type: string
+          maxLength: 256
+        proof:
+          $ref: '#/components/schemas/Base64URL'
+        public_key:
+          $ref: '#/components/schemas/Base64URL'
+        role:
+          description: 'The role the replica does: the server''s.'
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]{0,39}$
+        versions:
+          description: 'The protocol versions the replica speaks: one to eight, each a name and a major and a minor number.'
+          type: array
+          items:
+            description: A version.
+            type: string
+            maxLength: 48
+            pattern: ^[a-z][a-z0-9-]{0,39} [0-9]{1,4}\.[0-9]{1,4}$
+          maxItems: 8
+          minItems: 1
+    RoleJoinCode:
+      description: 'A join code that was issued. The code is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it.'
+      required:
+        - id
+        - server
+        - expires_at
+        - uses
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          description: The code. It is shown once and the server cannot show it again; a retry answer leaves it out.
+          type: string
+          maxLength: 256
+        expires_at:
+          description: When the code stops joining replicas.
+          type: string
+          format: date-time
+        id:
+          description: The code id.
+          type: string
+          format: uuid
+        note:
+          description: Said in place of the code to a retry under the same Idempotency-Key.
+          type: string
+          maxLength: 256
+        server:
+          description: The server it enrolls replicas of.
+          type: string
+          format: uuid
+        uses:
+          description: How many replicas may join with the code.
+          type: integer
+          maximum: 1000
+          minimum: 1
+    RoleJoinCodeNew:
+      description: A join code to issue.
+      required:
+        - uses
+      type: object
+      additionalProperties: false
+      properties:
+        life_seconds:
+          description: 'How long the code lives, in seconds: an hour when it is left out, a minute at least and a week at most.'
+          type: integer
+          maximum: 604800
+          minimum: 60
+        uses:
+          description: How many replicas may join with the code.
+          type: integer
+          maximum: 1000
+          minimum: 1
+    RoleJoined:
+      description: What a replica receives when it joins.
+      required:
+        - replica
+        - server
+        - role
+        - state
+        - key_version
+        - key_expires_at
+        - fingerprint
+      type: object
+      additionalProperties: false
+      properties:
+        fingerprint:
+          description: The fingerprint of its key, which it shows to the person who confirms it.
+          type: string
+          maxLength: 39
+        key_expires_at:
+          description: When its key expires unless it is rotated.
+          type: string
+          format: date-time
+        key_version:
+          description: The version of its key.
+          type: integer
+          minimum: 1
+        replica:
+          description: The replica.
+          type: string
+          format: uuid
+        role:
+          description: The role.
+          type: string
+          maxLength: 40
+        server:
+          description: Its server.
+          type: string
+          format: uuid
+        state:
+          description: 'Pending: a person confirms the fingerprint before it is served.'
+          type: string
+          enum:
+            - pending
+    RoleReplica:
+      description: 'A replica of a role server: never its key, only the fingerprint of it.'
+      required:
+        - id
+        - server
+        - fingerprint
+        - key_version
+        - key_expires_at
+        - state
+        - versions
+        - version
+        - created_at
+        - updated_at
+      type: object
+      additionalProperties: false
+      properties:
+        confirmed_at:
+          description: When it was confirmed; left out while it is not.
+          type: string
+          format: date-time
+        confirmed_by:
+          description: Who confirmed it; left out while it is not confirmed.
+          type: string
+          format: uuid
+        confirmed_by_kind:
+          description: The kind of caller that confirmed it; left out while it is not confirmed.
+          type: string
+          maxLength: 16
+        created_at:
+          description: When it joined.
+          type: string
+          format: date-time
+        fingerprint:
+          description: 'The fingerprint of its public key: eight groups of four hexadecimal digits, which the person who confirms the replica compares with the one the role server shows.'
+          type: string
+          maxLength: 39
+        id:
+          description: The replica.
+          type: string
+          format: uuid
+        key_expires_at:
+          description: When its key expires unless it is rotated.
+          type: string
+          format: date-time
+        key_version:
+          description: The version of its key.
+          type: integer
+          minimum: 1
+        revoke_reason:
+          description: Why it was revoked; left out while it is not.
+          type: string
+          maxLength: 64
+        revoked_at:
+          description: When it was revoked; left out while it is not.
+          type: string
+          format: date-time
+        server:
+          description: Its server.
+          type: string
+          format: uuid
+        state:
+          description: 'Its state: pending until a person confirms it, then active; revoked is the end.'
+          type: string
+          enum:
+            - pending
+            - active
+            - revoked
+        updated_at:
+          description: When it last changed.
+          type: string
+          format: date-time
+        version:
+          description: How many times the record changed, from one.
+          type: integer
+          minimum: 1
+        versions:
+          description: The protocol versions it advertised when it joined.
+          type: array
+          items:
+            description: A name and a major and minor number.
+            type: string
+            maxLength: 48
+          maxItems: 8
+    RoleReplicaConfirm:
+      description: The fingerprint the person read on the role server.
+      required:
+        - fingerprint
+      type: object
+      additionalProperties: false
+      properties:
+        fingerprint:
+          description: The fingerprint, with or without the dashes between the groups, in either case.
+          type: string
+          maxLength: 39
+          minLength: 32
+    RoleReplicaPage:
+      description: A page of replicas.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The replicas, in the order of their ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleReplica'
+          maxItems: 100
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
+    RoleServer:
+      description: A role server as the control plane records it.
+      required:
+        - id
+        - role
+        - name
+        - run_by
+        - state
+        - grant_version
+        - version
+        - created_at
+        - updated_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: Its name.
+          type: string
+          maxLength: 40
+        created_at:
+          description: When it was registered.
+          type: string
+          format: date-time
+        grant_version:
+          description: The version of what the server may be granted; it grows when that changes.
+          type: integer
+          minimum: 1
+        id:
+          description: The server.
+          type: string
+          format: uuid
+        owner:
+          description: The Organization that owns a server it runs itself; left out for one the platform runs.
+          type: string
+          format: uuid
+        revoke_reason:
+          description: Why it was revoked; left out while it is not.
+          type: string
+          maxLength: 64
+        revoked_at:
+          description: When it was revoked; left out while it is not.
+          type: string
+          format: date-time
+        role:
+          description: The role it runs.
+          type: string
+          maxLength: 40
+        run_by:
+          description: 'Who runs it: the platform, or the owning Organization.'
+          type: string
+          enum:
+            - platform
+            - customer
+        state:
+          description: 'Its state: pending until its first replica is confirmed and has reported, then ready; revoked is the end.'
+          type: string
+          enum:
+            - pending
+            - ready
+            - revoked
+        updated_at:
+          description: When it last changed.
+          type: string
+          format: date-time
+        version:
+          description: How many times the record changed, from one. Nothing compares it yet.
+          type: integer
+          minimum: 1
+    RoleServerNew:
+      description: A role server to register.
+      required:
+        - role
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: 'The name of the server: the same grammar; no two servers of one role and one owner that are not revoked share it.'
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]{0,39}$
+        role:
+          description: 'The role the server runs: lower-case words joined by dashes, up to forty characters, beginning with a letter.'
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9-]{0,39}$
+    RoleServerPage:
+      description: A page of role servers.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The servers, in the order of their ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleServer'
+          maxItems: 100
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
     SecretReference:
       description: 'A reference to a secret: the store, the key in it and the field. It is never the value of the secret.'
       required:
@@ -11156,6 +12817,21 @@ x-launchway-permissions:
     held: organization
     roles:
       - owner
+  roles.manage:
+    description: Lets a member register the Organization's own role servers, issue and void their join codes, and confirm, refuse and revoke their replicas and the servers themselves.
+    held: organization
+    roles:
+      - owner
+  roles.operate:
+    description: Lets an operator register the installation's own role servers, issue and void their join codes, and confirm, refuse and revoke their replicas and the servers themselves.
+    held: installation
+  roles.read:
+    description: 'Lets a member list and read the role servers of the Organization, their replicas and the state of each: never a key and never a code.'
+    held: organization
+    roles:
+      - maintainer
+      - owner
+      - auditor
   stations.manage:
     description: Lets a member make pools of Stations, issue the join codes that let Stations join them, and revoke Stations.
     held: organization

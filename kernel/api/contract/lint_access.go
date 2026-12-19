@@ -26,7 +26,7 @@ const MaxStepUpSeconds = 900
 func CeremonySteps() []string {
 	return []string{
 		"setup_start", "setup_finish", "sign_in_start", "sign_in_finish", "invitation_start", "invitation_finish",
-		"member_sign_in_start", "member_sign_in_finish", "member_recovery_start", "member_recovery_finish", "station_join",
+		"member_sign_in_start", "member_sign_in_finish", "member_recovery_start", "member_recovery_finish", "station_join", "role_join",
 	}
 }
 

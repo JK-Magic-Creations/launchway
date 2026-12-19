@@ -603,7 +603,7 @@ func TestTheRecordsOfRolesAreBounded(t *testing.T) {
 			t.Errorf("uses %d, life %v: %v", c.uses, c.life, err)
 		}
 	}
-	for _, limit := range []int32{0, access.MaxRolePage + 1} {
+	for _, limit := range []int32{0, access.MaxRolePage + 2} {
 		if _, err := r.s.svc.ListRoleServers(r.oper, uuid.Nil, uuid.Nil, limit); !errors.Is(err, access.ErrRoleRequest) {
 			t.Errorf("a page of %d: %v", limit, err)
 		}
