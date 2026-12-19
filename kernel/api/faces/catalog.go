@@ -145,28 +145,7 @@ func Build(data []byte) (*Catalog, error) {
 		}
 		made = append(made, cmd)
 	}
-	claimants := map[string][]string{}
-	for _, c := range made {
-		claimants[c.Name()] = append(claimants[c.Name()], c.Operation.ID)
-	}
-	for _, c := range made {
-		if ids := claimants[c.Name()]; len(ids) > 1 {
-			// Nobody gets a name two operations claim: a command that kept it would change meaning when the contract grows.
-			cat.Skipped = append(cat.Skipped, Skipped{c.Operation.ID, "ambiguous: the name " + c.Name() + " is claimed by " + strings.Join(ids, ", ")})
-			continue
-		}
-		cat.Commands = append(cat.Commands, c)
-	}
-	names := make([]string, 0, len(claimants))
-	for name, ids := range claimants {
-		if len(ids) > 1 {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		cat.Collisions = append(cat.Collisions, fmt.Sprintf("%s collide on %q", strings.Join(claimants[name], " and "), name))
-	}
+	cat.assign(made)
 	sort.SliceStable(cat.Skipped, func(i, j int) bool { return cat.Skipped[i].OperationID < cat.Skipped[j].OperationID })
 	sort.SliceStable(cat.Commands, func(i, j int) bool {
 		a, b := cat.Commands[i], cat.Commands[j]
@@ -181,6 +160,33 @@ func Build(data []byte) (*Catalog, error) {
 	return cat, nil
 }
 
+// assign gives the commands their names. A name that two operations claim goes to neither: a command that kept it would change meaning
+// when the contract grows. The losers are in Skipped as ambiguous, and the claims are in Collisions.
+func (c *Catalog) assign(made []Command) {
+	claimants := map[string][]string{}
+	for _, cmd := range made {
+		claimants[cmd.Name()] = append(claimants[cmd.Name()], cmd.Operation.ID)
+	}
+	for _, cmd := range made {
+		if ids := claimants[cmd.Name()]; len(ids) > 1 {
+			// Nobody gets a name two operations claim: a command that kept it would change meaning when the contract grows.
+			c.Skipped = append(c.Skipped, Skipped{cmd.Operation.ID, "ambiguous: the name " + cmd.Name() + " is claimed by " + strings.Join(ids, ", ")})
+			continue
+		}
+		c.Commands = append(c.Commands, cmd)
+	}
+	names := make([]string, 0, len(claimants))
+	for name, ids := range claimants {
+		if len(ids) > 1 {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		c.Collisions = append(c.Collisions, fmt.Sprintf("%s collide on %q", strings.Join(claimants[name], " and "), name))
+	}
+}
+
 // badName says why a command may not have its name: its area is one of the program's own words, or its area or verb is not made of
 // lower-case letters, digits and dashes (a tag or an operation id with an escape sequence in it, say).
 func badName(c Command) string {
@@ -189,7 +195,7 @@ func badName(c Command) string {
 		return "its area " + c.Area + " is a word of the program's own"
 	}
 	for _, word := range []string{c.Area, c.Verb} {
-		if word == "" || strings.ContainsFunc(word, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') }) {
+		if word == "" || strings.ContainsFunc(word, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' }) {
 			return "its area or verb has a character other than a lower-case letter, a digit or a dash"
 		}
 	}
