@@ -11,6 +11,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
+var _ agent.Handler = (*PlanHandler)(nil)
+
 // PlanHandler handles the items of kind pipelines.plan: it reads the definition file of a Flight at the Flight's ref and reports the
 // text, the commit and the kind of the ref to the module, which parses and plans it. The server never reaches the repository: only this
 // Station does, with a credential it resolves itself.

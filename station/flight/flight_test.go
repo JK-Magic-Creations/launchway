@@ -476,12 +476,6 @@ func TestAResultTheServerRefusesIsAnError(t *testing.T) {
 	}
 }
 
-func TestTheStepHandlerStopsWhatItRuns(_ *testing.T) {
-	var _ agent.Stopper = (*StepHandler)(nil)
-	var _ agent.Handler = (*StepHandler)(nil)
-	var _ agent.Handler = (*PlanHandler)(nil)
-}
-
 // checkRun holds what a step's run left behind: the clone at the commit, the step the executor was given, and no workspace.
 func checkRun(t *testing.T, r *rig, w agent.Work) {
 	t.Helper()

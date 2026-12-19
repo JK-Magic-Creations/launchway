@@ -41,6 +41,12 @@ func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, log
 	return h
 }
 
+// The handlers are the agent's: the step handler also stops what it runs.
+var (
+	_ agent.Stopper = (*StepHandler)(nil)
+	_ agent.Handler = (*StepHandler)(nil)
+)
+
 // StopAll ends the containers of the steps that run, under ctx. It makes the handler a Stopper.
 func (h *StepHandler) StopAll(ctx context.Context) error { return h.inner.StopAll(ctx) }
 
