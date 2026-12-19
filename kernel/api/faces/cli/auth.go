@@ -22,7 +22,7 @@ func (r *runner) auth(ctx context.Context, words, rest []string) int {
 	fs := newFlagSet()
 	globalFlags(fs, &g)
 	fs.BoolVar(&tokenStdin, "token-stdin", false, "read the token from standard input")
-	args, err := parse(fs, rest)
+	args, err := parse(fs, rest, nil)
 	if err != nil {
 		return r.usageError(err)
 	}

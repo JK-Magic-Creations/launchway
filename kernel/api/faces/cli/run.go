@@ -102,7 +102,7 @@ func firstWords(args []string, n int) (words, rest []string) {
 type flagValue struct {
 	into  map[string]string
 	name  string
-	isBol bool
+	isBool bool
 }
 
 func (v flagValue) String() string { return "" }
@@ -112,14 +112,32 @@ func (v flagValue) Set(s string) error {
 	return nil
 }
 
-func (v flagValue) IsBoolFlag() bool { return v.isBol }
+func (v flagValue) IsBoolFlag() bool { return v.isBool }
 
-// parse reads flags and positional arguments mixed, in any order; everything after "--" is positional.
-func parse(fs *flag.FlagSet, args []string) ([]string, error) {
+// joinBools turns "--archived true" into "--archived=true" for the flags that are yes-or-no, since the flag package would otherwise read
+// the "true" as an argument of the command.
+func joinBools(args, bools []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		name := strings.TrimLeft(args[i], "-")
+		if strings.HasPrefix(args[i], "-") && slices.Contains(bools, name) && i+1 < len(args) && (args[i+1] == "true" || args[i+1] == "false") {
+			out = append(out, args[i]+"="+args[i+1])
+			i++
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
+}
+
+// parse reads flags and positional arguments mixed, in any order; everything after "--" is positional. The flags named in bools are
+// yes-or-no flags, which may be followed by true or false.
+func parse(fs *flag.FlagSet, args, bools []string) ([]string, error) {
 	var tail []string
 	if i := slices.Index(args, "--"); i >= 0 {
 		args, tail = args[:i], args[i+1:]
 	}
+	args = joinBools(args, bools)
 	var positional []string
 	for len(args) > 0 {
 		if err := fs.Parse(args); err != nil {
@@ -197,7 +215,7 @@ func (r *runner) area(ctx context.Context, area string, rest []string) int {
 	g := globals{}
 	fs := newFlagSet()
 	globalFlags(fs, &g)
-	if _, err := parse(fs, rest); err != nil {
+	if _, err := parse(fs, rest, nil); err != nil {
 		return r.usageError(err)
 	}
 	cat, _, code := r.catalog(ctx, g)

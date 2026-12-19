@@ -100,7 +100,7 @@ func (r *runner) command(ctx context.Context, area, verb string, rest []string) 
 	probe := newFlagSet()
 	globalFlags(probe, &g)
 	// The first look decides the session and finds the command; the flags of the command are read once it is known.
-	_, _ = parse(probe, globalsOnly(rest))
+	_, _ = parse(probe, globalsOnly(rest), nil)
 	cat, s, code := r.catalog(ctx, g)
 	if code != exitOK {
 		return code
@@ -114,10 +114,14 @@ func (r *runner) command(ctx context.Context, area, verb string, rest []string) 
 	given := map[string]string{}
 	fs := newFlagSet()
 	globalFlags(fs, &g)
+	var bools []string
 	for _, f := range cmd.Flags {
-		fs.Var(flagValue{into: given, name: f.Name, isBol: f.Type == "boolean"}, f.Name, f.Description)
+		fs.Var(flagValue{into: given, name: f.Name, isBool: f.Type == "boolean"}, f.Name, f.Description)
+		if f.Type == "boolean" {
+			bools = append(bools, f.Name)
+		}
 	}
-	args, err := parse(fs, rest)
+	args, err := parse(fs, rest, bools)
 	if err != nil {
 		return r.usageError(err)
 	}
