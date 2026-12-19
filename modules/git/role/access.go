@@ -194,6 +194,7 @@ func (r *Refusal) Error() string { return r.Message }
 // Transport names the way a request arrived, for an Observation.
 const (
 	TransportHTTPS = "https"
+	TransportSSH   = "ssh"
 )
 
 // Outcome says how a request ended, for an Observation. The set is closed, so it can label a metric.

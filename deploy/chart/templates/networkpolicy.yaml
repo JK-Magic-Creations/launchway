@@ -20,9 +20,9 @@
 ---
 {{- if $v.git.enabled }}
 {{- $gin := list -}}
-{{- $gports := list (dict "port" $v.ports.git) -}}
-{{- if $v.git.ssh.enabled }}{{ $gports = append $gports (dict "port" $v.git.ssh.containerPort) }}{{ end -}}
-{{- if $np.ingressFrom }}{{ $gin = append $gin (dict "peers" $np.ingressFrom "ports" $gports) }}{{ end -}}
+{{- if $np.ingressFrom }}{{ $gin = append $gin (dict "peers" $np.ingressFrom "ports" (list (dict "port" $v.ports.git))) }}{{ end -}}
+{{- /* The SSH port is its own rule: its clients are the networks of sshFrom, or those of ingressFrom when sshFrom is empty. */}}
+{{- if $v.git.ssh.enabled }}{{ $gin = append $gin (dict "peers" (default $np.ingressFrom $np.sshFrom) "ports" (list (dict "port" $v.git.ssh.containerPort))) }}{{ end -}}
 {{- if $np.probeFrom }}{{ $gin = append $gin (dict "peers" $np.probeFrom "ports" (list (dict "port" $v.ports.probe))) }}{{ end }}
 {{ include "launchway.policy" (dict "root" . "name" (printf "%s-git" $name) "component" "git" "ingress" $gin "egress" $egress) }}
 ---

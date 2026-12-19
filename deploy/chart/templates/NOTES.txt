@@ -54,8 +54,9 @@ Git
 {{- end }}
 {{- if $v.git.ssh.enabled }}
 
-SSH is PLANNED. The Service {{ $name }}-git-ssh forwards port {{ $v.git.ssh.servicePort }} to container port {{ $v.git.ssh.containerPort }}, and nothing listens there yet:
-a clone over SSH fails until the server has an SSH listener.
+Git over SSH: the Service {{ $name }}-git-ssh forwards port {{ $v.git.ssh.servicePort }} to the server's SSH listener (container port {{ $v.git.ssh.containerPort }}). A person adds a public key under
+their account, then clones with git@<host>:<organization>/<name>.git. The host key is the one in the Secret {{ $v.git.ssh.hostKey.secret.name }}: check its fingerprint
+with ssh-keygen -lf on the public half, against what the client shows the first time.
 {{- end }}
 {{- if $v.station.enabled }}
 

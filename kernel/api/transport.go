@@ -265,8 +265,15 @@ func (d *transportDoor) resolve(ctx context.Context, r *http.Request, a transpor
 		call.Err = err
 		return call
 	}
-	// A receive is refused for every principal, including one holding git.push, until the wiring enables push. The refusal is
-	// the missing-repository answer, so a disabled receive does not say that the repository exists.
+	return d.resolveFor(ctx, who, nil, r.Method, a, call)
+}
+
+// resolveFor is the access decision of a caller whose credential has been checked: the one function every way in ends in (a token
+// over HTTPS, a key over SSH), so that none of them can decide differently from another. A way in that proves its credential before
+// any address is known passes an identity, which says who the caller is in the Organization the address names.
+func (d *transportDoor) resolveFor(ctx context.Context, who Principal, identity TransportIdentity, method string, a transportAddress, call TransportCall) TransportCall {
+	// A receive is refused for every principal, including one holding git.push, until the wiring enables push; over SSH as over HTTPS.
+	// The refusal is the missing-repository answer, so a disabled receive does not say that the repository exists.
 	if a.operation == TransportReceive && !d.cfg.PushEnabled {
 		return call
 	}
@@ -279,10 +286,19 @@ func (d *transportDoor) resolve(ctx context.Context, r *http.Request, a transpor
 		return call
 	}
 	call.Organization = org.ID()
+	if identity != nil {
+		if who, err = identity(ctx, org.ID()); err != nil {
+			call.Err = err
+			return call
+		}
+		if !who.IsZero() {
+			call.Caller = who.ID.String()
+		}
+	}
 	if org.State() == tenancy.Deleting || org.State() == tenancy.Deleted || a.operation == TransportReceive && org.State() != tenancy.Active || who.boundElsewhere(org) {
 		return call
 	}
-	d.decide(ctx, r, &call, org, a, who)
+	d.decide(ctx, method, &call, org, a, who)
 	return call
 }
 
@@ -437,9 +453,9 @@ func (d *transportDoor) authenticate(ctx context.Context, r *http.Request) (Prin
 
 // decide runs the whole module decision in a read-only unit and returns only after that unit and its transaction have ended.
 // The stream therefore holds no database transaction or unit.
-func (d *transportDoor) decide(request context.Context, r *http.Request, call *TransportCall, org tenancy.Organization, a transportAddress, who Principal) {
-	caller := transportCaller(who, a.operation, r.Method)
-	held := d.askAuthorizer(request, r, org, who, a.operation)
+func (d *transportDoor) decide(request context.Context, method string, call *TransportCall, org tenancy.Organization, a transportAddress, who Principal) {
+	caller := transportCaller(who, a.operation, method)
+	held := d.askAuthorizer(request, method, org, who, a.operation)
 	err := door.Org(request, d.cfg.Organizations.Scope(org), true, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, caller,
 		func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
 			authorize := func(_ context.Context, permission string) error {
@@ -509,13 +525,13 @@ func transportSafety(method string) string {
 // one that reads a grant and a role opens a transaction of its own, which must not be opened inside the unit's: a request would
 // then hold two connections, and as many requests as the pool has connections would wait on each other. Asked first, a request
 // holds one at a time. An anonymous caller is asked nothing.
-func (d *transportDoor) askAuthorizer(request context.Context, r *http.Request, org tenancy.Organization, who Principal, operation string) map[string]error {
+func (d *transportDoor) askAuthorizer(request context.Context, method string, org tenancy.Organization, who Principal, operation string) map[string]error {
 	if who.IsZero() {
 		return nil
 	}
 	held := make(map[string]error, 2)
 	for _, permission := range d.cfg.Permissions[operation] {
-		err := d.cfg.Authorizer.Authorize(request, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: r.Method, Permission: permission, Safety: transportSafety(r.Method), Organization: org})
+		err := d.cfg.Authorizer.Authorize(request, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: method, Permission: permission, Safety: transportSafety(method), Organization: org})
 		held[permission] = err
 		if err == nil {
 			break

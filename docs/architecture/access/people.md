@@ -123,6 +123,7 @@ erDiagram
 |---|---|---|
 | `kernel.people` | no | `handle_sealed` is an envelope; `unattached_at` marks a person with no membership |
 | `kernel.person_passkeys` | no | unique `credential` |
+| `kernel.person_ssh_keys` | no | unique `key_sha256` (the key's SHA256 fingerprint, unique among all people); a key's `key_type` from a closed list; adding or removing a row records an entry |
 | `kernel.memberships` | no | primary key `(person_id, organization_id)`; unique `(organization_id, member_id)` |
 | `kernel.person_sessions` | no | `verifier_sealed` is an envelope |
 | `kernel.person_codes` | no | unique `(person_id, live)`: one live code per person; `reason` from a closed list; `note_sealed` is an envelope |

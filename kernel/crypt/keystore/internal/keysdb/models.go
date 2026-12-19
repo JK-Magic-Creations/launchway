@@ -1677,6 +1677,26 @@ type KernelPersonSession struct {
 	EndReason pgtype.Text
 }
 
+// class=operational; about=the SSH public keys of the people, by which a person reaches Git over SSH
+type KernelPersonSshKey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address
+	PersonID uuid.UUID
+	// class=operational; note=what the person called the key to tell their computers apart, such as the computer it is on, and a name for a computer is all it is asked for
+	Name string
+	// class=operational
+	KeyType string
+	// class=public; note=the SHA256 hash that names the key, the fingerprint ssh-keygen shows, of the public key, which is public too, unique among all keys of the installation
+	KeySha256 string
+	// class=public; note=the public key in the OpenSSH format
+	PublicKey string
+	// class=operational
+	CreatedAt time.Time
+	// class=operational; note=when the key last signed in, kept to the hour
+	LastUsedAt *time.Time
+}
+
 // class=operational; about=the folders of an Organization: where each is, by id and by path, and whether it is archived
 type KernelProject struct {
 	// class=operational

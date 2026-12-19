@@ -154,15 +154,29 @@ git:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {cpu: "2", memory: 1Gi}
   terminationGracePeriodSeconds: 75
-  # SSH on port 22 through the Service, to an unprivileged container port. PLANNED: the server has no SSH listener yet. Off, nothing
-  # of this renders. On, the Service port, the container port and the network policy are rendered, and nothing listens behind them.
+  # Git over SSH: git@host:organization/name.git, with the keys people register (access/member/ssh-keys). Off, nothing of this renders.
+  # On, the server listens on containerPort, the Service forwards servicePort to it, the network policy admits networkPolicy.ingressFrom
+  # to it, and the host key comes from a Secret you made.
   ssh:
     enabled: false
     servicePort: 22
     containerPort: 2222
+    # The server's SSH host key: the private key file, by reference. Keep it as it is across restarts and upgrades, and give a new
+    # installation the key of the one it replaces, so no client's known_hosts is broken. Make it with ssh-keygen -t ed25519 -N ''.
+    hostKey:
+      secret: {name: "", key: ssh-host-key}
     service:
       type: ClusterIP
+      # Labels and annotations of the Service, such as the label an address pool selects on or the annotation that names the address.
+      labels: {}
       annotations: {}
+      # With type LoadBalancer: the class of the balancer, the address asked of it and whether node ports are allocated.
+      loadBalancerClass: ""
+      loadBalancerIP: ""
+      # true, false, or empty for the cluster's default.
+      allocateLoadBalancerNodePorts: ""
+      # Cluster or Local, or empty for the cluster's default.
+      externalTrafficPolicy: ""
       loadBalancerSourceRanges: []
   nodeSelector: {}
   tolerations: []
@@ -206,6 +220,9 @@ networkPolicy:
   defaultDeny: true
   # Who may reach the public listeners: the ingress controller or the gateway. Needed with an ingress, a gateway or ssh.
   ingressFrom: []
+  # Who may reach the SSH port of the Git role (git.ssh), when that is not who may reach the public listeners: the networks the clients
+  # of Git over SSH are in. Empty: ingressFrom. The SSH port is never reached by anyone this does not name.
+  sshFrom: []
   # Who may reach the probe port (the monitoring). None: nobody.
   probeFrom: []
   # Where the programs may connect. database is needed; objectStore with blobs.type s3.

@@ -31,7 +31,17 @@ migrate:
     rolledOutImage: registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
 git:
   enabled: true
-  ssh: {enabled: true}
+  ssh:
+    enabled: true
+    hostKey: {secret: {name: launchway-ssh, key: ssh-host-key}}
+    service:
+      type: LoadBalancer
+      loadBalancerClass: io.cilium/l2-announcer
+      loadBalancerIP: 192.0.2.42
+      allocateLoadBalancerNodePorts: false
+      labels: {lan-pool: "true"}
+      annotations: {io.cilium/lb-ipam-ips: 192.0.2.42, external-dns.alpha.kubernetes.io/hostname: git.example.com}
+      loadBalancerSourceRanges: [192.0.2.0/24]
 gateway:
   enabled: true
   parentRefs: [{name: public, namespace: gateways, sectionName: https}]

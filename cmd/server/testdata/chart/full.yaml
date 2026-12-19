@@ -221,6 +221,11 @@ spec:
       ports:
         - protocol: TCP
           port: 8082
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "gateways"
+      ports:
         - protocol: TCP
           port: 2222
     - from:
@@ -428,7 +433,9 @@ spec:
 
 ---
 # Source: launchway/templates/git.yaml
-# PLANNED: the server has no SSH listener yet; this Service forwards the SSH port to a container port nothing listens on.
+# Git over SSH: the Service forwards the SSH port to the server's SSH listener (-git-ssh-listen), which presents the host key of
+# git.ssh.hostKey.secret. A LoadBalancer Service may be given an address by the cluster's own pool (loadBalancerClass, loadBalancerIP,
+# or an annotation of the pool's, with the labels the pool selects on).
 apiVersion: v1
 kind: Service
 metadata:
@@ -440,12 +447,21 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: launchway
     helm.sh/chart: launchway-0.1.0
+    lan-pool: "true"
+  annotations:
+    external-dns.alpha.kubernetes.io/hostname: git.example.com
+    io.cilium/lb-ipam-ips: 192.0.2.42
 spec:
-  type: ClusterIP
+  type: LoadBalancer
+  loadBalancerClass: "io.cilium/l2-announcer"
+  loadBalancerIP: "192.0.2.42"
+  allocateLoadBalancerNodePorts: false
   selector:
     app.kubernetes.io/name: launchway
     app.kubernetes.io/instance: lw
     app.kubernetes.io/component: git
+  loadBalancerSourceRanges:
+    - 192.0.2.0/24
   ports:
     - name: ssh
       port: 22
@@ -1006,6 +1022,7 @@ spec:
             - /run/secrets/launchway/erase-database-url
             - /run/secrets/launchway/cursor-key
             - /run/secrets/launchway/keyring
+            - /run/secrets/launchway/ssh-host-key
             - /run/secrets/launchway/blob-credentials
             - /run/keys/
           securityContext:
@@ -1059,6 +1076,8 @@ spec:
             - "-git-root=/var/lib/launchway/git/root"
             - "-git-binary=/usr/bin/git"
             - "-git-address-prefix=/git"
+            - "-git-ssh-listen=0.0.0.0:2222"
+            - "-git-ssh-host-key-file=/run/keys/ssh-host-key"
           lifecycle:
             # Before the signal, the pod keeps serving while the endpoints that still name it are updated.
             preStop:
@@ -1143,6 +1162,11 @@ spec:
                   items:
                     - key: "keyring"
                       path: "keyring"
+              - secret:
+                  name: "launchway-ssh"
+                  items:
+                    - key: "ssh-host-key"
+                      path: "ssh-host-key"
               - secret:
                   name: "launchway-blobs"
                   items:

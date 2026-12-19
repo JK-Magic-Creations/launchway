@@ -70,6 +70,9 @@ func (s *Service) registerPeople(r *api.Registry) error {
 		api.Handle(r, "startMemberPasskey", s.startMemberPasskey),
 		api.Handle(r, "finishMemberPasskey", s.finishMemberPasskey),
 		api.Handle(r, "removeMemberPasskey", s.removeMemberPasskey),
+		api.Handle(r, "listMemberSSHKeys", s.listMemberSSHKeys),
+		api.Handle(r, "addMemberSSHKey", s.addMemberSSHKey),
+		api.Handle(r, "removeMemberSSHKey", s.removeMemberSSHKey),
 		api.HandlePart(r, "listMembers", s.listMembers),
 		api.HandlePart(r, "changeMemberRole", s.changeMemberRole),
 	)
@@ -288,15 +291,21 @@ func (s *Service) finishMemberPasskey(ctx context.Context, call *api.Call, in Ce
 }
 
 func (s *Service) removeMemberPasskey(ctx context.Context, call *api.Call, _ api.None) (api.None, error) {
+	return s.removeOwned(ctx, call, "passkey", s.RemoveMemberPasskey)
+}
+
+// removeOwned removes the credential of the caller's person that the path names, with what removes one: a passkey, an SSH key. One that
+// is another person's, or none, is not found.
+func (s *Service) removeOwned(ctx context.Context, call *api.Call, name string, remove func(context.Context, Member, uuid.UUID) error) (api.None, error) {
 	m, err := s.caller(ctx, call)
 	if err != nil {
 		return api.None{}, err
 	}
-	id, err := uuid.Parse(call.Path("passkey"))
+	id, err := uuid.Parse(call.Path(name))
 	if err != nil {
 		return api.None{}, answer(ErrNotFound)
 	}
-	if err = s.RemoveMemberPasskey(ctx, m, id); err != nil {
+	if err = remove(ctx, m, id); err != nil {
 		return api.None{}, answer(gone(err))
 	}
 	call.SetStatus(204)

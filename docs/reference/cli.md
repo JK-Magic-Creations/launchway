@@ -163,6 +163,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Operation | Why it has none |
 |---|---|
+| `addMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `beginOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `changeMemberRole` | the route does not take a bearer token |
 | `claimStationItems` | route of a Station, which signs its own requests |
@@ -210,6 +211,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `listInstallationTrailKinds` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listMemberPasskeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listMemberSessions` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `listMemberSSHKeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listOperatorPasskeys` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOperatorSessions` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOrganizationOwners` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -232,6 +234,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `rejectRoleReplica` | the route does not take a bearer token |
 | `releaseStationItem` | route of a Station, which signs its own requests |
 | `removeMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `removeMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeOperatorPasskey` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `renewStationItem` | route of a Station, which signs its own requests |
 | `resumeOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |

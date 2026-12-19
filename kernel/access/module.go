@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -115,6 +116,27 @@ type PasskeyList struct {
 	Passkeys []PasskeyJSON `json:"passkeys"`
 }
 
+// SSHKeyJSON is an SSH key in an answer: its fingerprint, never the key.
+type SSHKeyJSON struct {
+	ID          uuid.UUID  `json:"id"`
+	Name        string     `json:"name"`
+	Type        string     `json:"type"`
+	Fingerprint string     `json:"fingerprint"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+}
+
+// SSHKeyList is the answer of the list of SSH keys.
+type SSHKeyList struct {
+	Keys []SSHKeyJSON `json:"keys"`
+}
+
+// SSHKeyAdd is the body of the addition of an SSH key: the line of a .pub file, and a name (the key's comment when it is left out).
+type SSHKeyAdd struct {
+	Name      string `json:"name,omitempty"`
+	PublicKey string `json:"public_key"`
+}
+
 // PasskeyRef is the answer of a passkey registered.
 type PasskeyRef struct {
 	ID uuid.UUID `json:"id"`
@@ -160,6 +182,16 @@ func answer(err error) error {
 		return api.NewError("conflict", "This passkey is registered already.")
 	case errors.Is(err, ErrLastPasskey):
 		return api.NewError("conflict", "The last passkey cannot be removed: register another one first.")
+	case errors.Is(err, ErrSSHKeyInvalid):
+		var refusal *SSHKeyError
+		if errors.As(err, &refusal) {
+			return api.NewError("unprocessable", refusal.Reason)
+		}
+		return api.NewError("unprocessable", "This SSH key is not accepted.")
+	case errors.Is(err, ErrSSHKeyRegistered):
+		return api.NewError("already_exists", "This SSH key is registered already.")
+	case errors.Is(err, ErrSSHKeyLimit):
+		return api.NewError("unprocessable", fmt.Sprintf("A person may hold at most %d SSH keys: remove one first.", MaxSSHKeys))
 	case errors.Is(err, ErrLastOwner):
 		return api.NewError("conflict", "The last Owner cannot be given another role: make another member an Owner first.")
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrRole):

@@ -116,12 +116,20 @@ func (gitAuthorizer) Authorize(ctx context.Context, a role.Access) (role.Decisio
 	decision := role.Decision{Verdict: role.Allow, Organization: call.Organization, Repository: call.Repository, Caller: call.Caller,
 		StartBy: call.StartBy, RepositoryVersion: call.RepositoryVersion}
 	if call.Operation == api.TransportReceive {
-		decision.Notify = transportNotifier{call: call}
+		notifier := transportNotifier{call: call}
+		if key, isSSH := ctx.Value(sshKeyContext{}).(string); isSSH {
+			notifier.via = &api.TransportVia{Way: "ssh", Credential: key}
+		}
+		decision.Notify = notifier
 	}
 	return decision, nil
 }
 
-type transportNotifier struct{ call api.TransportCall }
+type transportNotifier struct {
+	call api.TransportCall
+	// via is how the caller came in, when it was not the smart HTTP protocol; the record of the push names it.
+	via *api.TransportVia
+}
 
 func (n transportNotifier) PushReceived(ctx context.Context, result role.PushResult) error {
 	if len(result.Updates) == 0 {
@@ -136,6 +144,9 @@ func (n transportNotifier) PushReceived(ctx context.Context, result role.PushRes
 	updates := make(map[string][2]string, len(result.Updates))
 	for _, update := range result.Updates {
 		updates[update.Ref] = [2]string{update.Old, update.New}
+	}
+	if n.via != nil {
+		ctx = api.WithTransportVia(ctx, *n.via)
 	}
 	return n.call.Record(ctx, updates)
 }

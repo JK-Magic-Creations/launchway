@@ -72,6 +72,7 @@ type Config struct {
 // Protocol version 2 is served whenever the client asks for it, which every Git client since 2.26 does by default.
 type Server struct {
 	pushes    chan *pushJob
+	life      context.Context
 	stopped   <-chan struct{}
 	auditLife context.Context
 	// noticeTimeout bounds one push notice and the wait for it: notifyTimeout, which a test shortens.
@@ -109,7 +110,7 @@ func NewServer(c Config) (*Server, error) {
 	if c.AuditContext == nil {
 		c.AuditContext = c.Context
 	}
-	s := &Server{pushes: make(chan *pushJob), stopped: c.Context.Done(), auditLife: c.AuditContext, noticeTimeout: notifyTimeout, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
+	s := &Server{pushes: make(chan *pushJob), life: c.Context, stopped: c.Context.Done(), auditLife: c.AuditContext, noticeTimeout: notifyTimeout, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
 		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock)}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
@@ -429,7 +430,12 @@ func isStopped(ch <-chan struct{}) bool {
 // bindRequest gives a request both its own total-time context and the server's shutdown. The linking task is joined when the
 // handler finishes, so no request-local watcher is left behind.
 func (s *Server) bindRequest(r *http.Request, c *call, total time.Duration) {
-	timed, cancelTime := context.WithTimeout(r.Context(), total)
+	s.bindContext(r.Context(), c, total)
+}
+
+// bindContext is bindRequest for a request that is not an HTTP one: the context is the connection's.
+func (s *Server) bindContext(parent context.Context, c *call, total time.Duration) context.Context {
+	timed, cancelTime := context.WithTimeout(parent, total)
 	ctx, cancel := context.WithCancelCause(timed)
 	finished := make(chan struct{})
 	task := spawn.Go(ctx, "git request shutdown", func(context.Context) error {
@@ -450,6 +456,7 @@ func (s *Server) bindRequest(r *http.Request, c *call, total time.Duration) {
 			s.log.Error("joining the request's shutdown link", "error", err)
 		}
 	}
+	return ctx
 }
 
 // rateAllowed counts a request against the rate of one caller, which is an address before anyone is asked and the caller after.

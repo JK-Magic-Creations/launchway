@@ -86,6 +86,9 @@ func (*Hosting) recordTransport(ctx context.Context, u *work.Unit, repository uu
 	for _, name := range names {
 		ids := updates[name]
 		facts := map[string]any{"old": ids[0], "new": ids[1], "ref_encoding": transportRefEncoding}
+		if via, ok := api.TransportViaFrom(ctx); ok {
+			facts["way"], facts["key"] = via.Way, via.Credential
+		}
 		encoded := base64.RawURLEncoding.EncodeToString([]byte(name))
 		for i := range transportRefParts {
 			n := min(transportRefPartBytes, len(encoded))

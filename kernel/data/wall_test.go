@@ -77,6 +77,7 @@ func TestADatabaseThatHoldsARemovingMigrationBackMayLackWhatItAddsAndNothingElse
 		"contract_people_recorded":               {"people_recorded", "person_passkeys_recorded", "memberships_recorded"},
 		"contract_host_tokens_owner_only":        {"tokens_host_owner_only"},
 		"contract_host_owner_members_owner_only": {"members_host_owner_only", "memberships_host_owner_only"},
+		"contract_person_ssh_keys_recorded":      {"person_ssh_keys_recorded"},
 	} {
 		schema, err := schemaWithout(t, held)
 		if err != nil {

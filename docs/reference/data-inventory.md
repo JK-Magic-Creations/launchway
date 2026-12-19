@@ -87,6 +87,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_feed` | operational | the sessions of people that ended and the rights that changed, read by every server of the cell to drop them from memory |
 | `kernel.person_passkeys` | operational | the passkeys of the people, each a public key and its signature counter |
 | `kernel.person_sessions` | secret | the sessions of the people, each bound to one Organization |
+| `kernel.person_ssh_keys` | operational | the SSH public keys of the people, by which a person reaches Git over SSH |
 | `kernel.project_aliases` | operational | the old paths of renamed or moved Projects, which still lead to them |
 | `kernel.project_settings` | operational | how deep the Organization lets its Projects nest, and whether its resources may be public |
 | `kernel.projects` | operational | the folders of an Organization: where each is, by id and by path, and whether it is archived |
@@ -696,6 +697,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_sessions` | `last_seen_at` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `ended_at` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `end_reason` | operational | clear | - | - | - |
+| `kernel.person_ssh_keys` | `id` | operational | clear | - | - | - |
+| `kernel.person_ssh_keys` | `person_id` | operational | clear | - | - | a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address |
+| `kernel.person_ssh_keys` | `name` | operational | clear | - | - | what the person called the key to tell their computers apart, such as the computer it is on, and a name for a computer is all it is asked for |
+| `kernel.person_ssh_keys` | `key_type` | operational | clear | - | - | - |
+| `kernel.person_ssh_keys` | `key_sha256` | public | clear | - | - | the SHA256 hash that names the key, the fingerprint ssh-keygen shows, of the public key, which is public too, unique among all keys of the installation |
+| `kernel.person_ssh_keys` | `public_key` | public | clear | - | - | the public key in the OpenSSH format |
+| `kernel.person_ssh_keys` | `created_at` | operational | clear | - | - | - |
+| `kernel.person_ssh_keys` | `last_used_at` | operational | clear | - | - | when the key last signed in, kept to the hour |
 | `kernel.project_aliases` | `org_id` | operational | clear | - | - | - |
 | `kernel.project_aliases` | `id` | operational | clear | - | - | - |
 | `kernel.project_aliases` | `path` | operational | clear | - | - | an old address, as the bytes of its text |

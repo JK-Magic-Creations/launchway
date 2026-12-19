@@ -1386,6 +1386,33 @@ export interface Schemas {
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
   };
+  /** An SSH key to register. */
+  readonly SSHKeyAdd: {
+    /** What to call the key, such as the computer it is on; the key's own comment when left out. */
+    readonly name?: string;
+    /** The public key: one line of the OpenSSH format, as a .pub file holds it. */
+    readonly public_key: string;
+  };
+  /** An SSH key of a person: never the key itself. */
+  readonly SSHKeyInfo: {
+    /** What the person called the key. */
+    readonly name: string;
+    /** The key's type, such as ssh-ed25519. */
+    readonly type: string;
+    /** When it was registered. */
+    readonly created_at: string;
+    /** The SHA256 fingerprint of the public key, as ssh-keygen -l shows it. */
+    readonly fingerprint: string;
+    /** The key. */
+    readonly id: string;
+    /** When it last signed in, to the hour. */
+    readonly last_used_at?: string;
+  };
+  /** SSH keys. */
+  readonly SSHKeyList: {
+    /** The keys, oldest first. */
+    readonly keys: readonly Schemas["SSHKeyInfo"][];
+  };
   /** A reference to a secret: the store, the key in it and the field. It is never the value of the secret. */
   readonly SecretReference: {
     /** The field of the key, when the store holds several values under it. */
@@ -1822,6 +1849,39 @@ export interface Operations {
       readonly "X-Launchway-CSRF": "1";
     };
     readonly body: Schemas["Empty"];
+    readonly result: undefined;
+  };
+  /** List the member's SSH keys */
+  readonly listMemberSSHKeys: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["SSHKeyList"];
+  };
+  /** Add an SSH key to the member */
+  readonly addMemberSSHKey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["SSHKeyAdd"];
+    readonly result: Schemas["SSHKeyInfo"];
+  };
+  /** Remove one of the member's SSH keys */
+  readonly removeMemberSSHKey: {
+    readonly path: {
+      /** The id of an SSH key. */
+      readonly key: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: undefined;
     readonly result: undefined;
   };
   /** Finish proving who the member is again */
@@ -4381,6 +4441,39 @@ export const operations = {
     status: 204,
     idempotency: "none",
     timeoutMs: 15000,
+  },
+  listMemberSSHKeys: {
+    method: "GET",
+    path: "/v1/access/member/ssh-keys",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  addMemberSSHKey: {
+    method: "POST",
+    path: "/v1/access/member/ssh-keys",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 201,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  removeMemberSSHKey: {
+    method: "DELETE",
+    path: "/v1/access/member/ssh-keys/{key}",
+    pathParams: ["key"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 5000,
   },
   finishMemberStepUp: {
     method: "POST",
