@@ -203,7 +203,7 @@ func TestLoginKeepsTheTokenInAPrivateFileAndCommandsUseIt(t *testing.T) {
 	}
 }
 
-func TestACommandSendsTheTokenTheViaHeaderAndTheFlags(t *testing.T) {
+func TestACommandSendsTheTokenAndTheFlagsAndNoViaHeader(t *testing.T) {
 	f, w := newFake(t), newWorld(t)
 	w.login(f)
 	code, out, errOut := w.run("", "git", "list-repositories", "--prefix", "pa", "--output", "json")
@@ -211,7 +211,7 @@ func TestACommandSendsTheTokenTheViaHeaderAndTheFlags(t *testing.T) {
 		t.Fatalf("list: %d %q %q", code, out, errOut)
 	}
 	got := f.last()
-	if got.auth != "Bearer "+f.token || got.via != "cli" || got.ua != "launchway-cli/test" || got.path != "/v1/organizations/acme/git/repositories" || got.query != "prefix=pa" {
+	if got.auth != "Bearer "+f.token || got.via != "" || got.ua != "launchway-cli/test" || got.path != "/v1/organizations/acme/git/repositories" || got.query != "prefix=pa" {
 		t.Errorf("the request was %+v", got)
 	}
 }

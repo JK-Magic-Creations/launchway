@@ -206,6 +206,27 @@ func TestAnOperationThatIssuesACredentialIsADecision(t *testing.T) {
 	}
 }
 
+// The exemption of the two step-up finishes is by operation id: another operation whose path holds step-up is not exempt.
+func TestOnlyTheTwoStepUpFinishesAreExemptFromTheCredentialRule(t *testing.T) {
+	if got := contract.StepUpFinishes(); len(got) != 2 || got[0] != "finishMemberStepUp" || got[1] != "finishOperatorStepUp" {
+		t.Fatalf("the exempt operations are %v", got)
+	}
+	frag := things(t)
+	text := strings.Replace(string(frag.Data), "x-launchway-safety: change\n", "x-launchway-issues-credential: true\n      x-launchway-safety: change\n", 1)
+	text = strings.Replace(text, "/v1/organizations/{organization}/things:", "/v1/organizations/{organization}/step-up/things:", 1)
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(text)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, f := range doc.Lint() {
+		out = append(out, f.Rule+" "+f.String())
+	}
+	if !found(out, "safety", "createThing", "issues a credential") {
+		t.Errorf("an issuer whose path holds step-up is not exempt: %v", out)
+	}
+}
+
 // Only one operation of the contract has a safe method and changes something, and the list says why; a longer list is a change to
 // this test.
 func TestTheOnlySafeMethodThatChangesSomethingIsTheClaim(t *testing.T) {

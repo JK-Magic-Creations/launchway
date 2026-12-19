@@ -5751,7 +5751,7 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-records:
         - git.repository_restored
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/members:
     get:

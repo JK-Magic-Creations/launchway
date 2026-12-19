@@ -74,6 +74,10 @@ func (l *linter) safety(id string, op Operation, raw node) {
 	l.safetyFitsKind(id, op, text)
 }
 
+// StepUpFinishes are the two operations that finish a step-up: they end a session and start a new one that proves a passkey was used
+// now, and are no decision. The list is exact: a path that holds step-up is not enough.
+func StepUpFinishes() []string { return []string{"finishMemberStepUp", "finishOperatorStepUp"} }
+
 // safetyFitsMethod holds a safety to the method: a read is a safe method, and a safe method is a read except the named exceptions.
 func (l *linter) safetyFitsMethod(id string, op Operation, text string) {
 	read := text == SafetyRead
@@ -95,7 +99,7 @@ func (l *linter) safetyFitsKind(id string, op Operation, text string) {
 		l.add(id, "safety", "a deletion or a purge is %s or %s, not %s", SafetyDestructive, SafetyDecision, text)
 	case op.Ceremony != "" && text != SafetyChange:
 		l.add(id, "safety", "a step of a ceremony is %s, not %s", SafetyChange, text)
-	case op.IssuesCredential && op.Ceremony == "" && !strings.Contains(op.Path, "/step-up/") && text != SafetyDecision:
+	case op.IssuesCredential && op.Ceremony == "" && !slices.Contains(StepUpFinishes(), op.ID) && text != SafetyDecision:
 		l.add(id, "safety", "an operation that issues a credential and is no step of a ceremony or of a step-up is %s, not %s", SafetyDecision, text)
 	}
 }
