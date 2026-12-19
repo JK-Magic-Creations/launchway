@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
@@ -72,7 +73,7 @@ func (g gitArgs) newDisk() *gitmodule.DiskLink {
 // bindDisk gives the Git module the transport's storage. It first erases what a crash left behind in it (the repositories waiting
 // to be erased, the unfinished ones and the held pushes), which is safe because nothing has used the storage yet: the module's jobs
 // get the disk only after this, and the listener serves after both.
-func bindDisk(log *slog.Logger, storage *role.Storage, disk *gitmodule.DiskLink) error {
+func bindDisk(log *slog.Logger, storage *role.Storage, disk *gitmodule.DiskLink, pool *data.Pool, holder string) error {
 	if disk == nil {
 		return nil
 	}
@@ -84,6 +85,9 @@ func bindDisk(log *slog.Logger, storage *role.Storage, disk *gitmodule.DiskLink)
 	}
 	if err != nil {
 		return fmt.Errorf("erase what a crash left in the storage: %w", err)
+	}
+	if pool != nil {
+		return disk.Set(&markedDisk{Disk: storage, pool: pool, holder: holder})
 	}
 	return disk.Set(storage)
 }
@@ -154,7 +158,13 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	for _, w := range storage.Warnings() {
 		log.Warn("the storage of the Git repositories", "warning", w)
 	}
-	if err = bindDisk(log, storage, g.disk); err != nil {
+	if g.pool != nil {
+		if err = verifyGitRoot(life, g.pool, storage, g.holderOrDefault(), clk); err != nil {
+			endLife()
+			return nil, fmt.Errorf("the Git transport: %w", errors.Join(err, storage.Close()))
+		}
+	}
+	if err = bindDisk(log, storage, g.disk, g.pool, g.holderOrDefault()); err != nil {
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", errors.Join(err, storage.Close()))
 	}

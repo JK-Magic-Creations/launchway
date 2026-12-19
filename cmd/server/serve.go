@@ -248,6 +248,9 @@ func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiri
 	if len(args) > 0 && (args[0] == "migrate" || args[0] == "database-script") {
 		return command(ctx, args[0], args[1:], out, errOut)
 	}
+	if len(args) > 0 && args[0] == "storage-adopt" {
+		return storageAdopt(ctx, args[1:], out, errOut, w)
+	}
 	if len(args) > 0 && (args[0] == "setup-code" || args[0] == "recovery-code") {
 		return hostCode(ctx, args[0], args[1:], out, errOut, w)
 	}
@@ -735,6 +738,7 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 	gitLaunch := a.more.git
 	gitLaunch.trusted = a.trusted
 	gitLaunch.ssh.access = p.access
+	gitLaunch.pool = p.pool
 	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted))
 	if err != nil {
 		return auxiliary{}, err

@@ -419,6 +419,10 @@
         "reason": "the ledger describes the installation (which migrations have run), not an Organization"
       },
       {
+        "table": "kernel.storage_roots",
+        "reason": "which disk or volume an installation's storage holder keeps its bytes on: one row for each holder of a kind, a handful in all, read at start before any Organization is served, to refuse a root that is not the one the records describe; it belongs to the installation, not to an Organization"
+      },
+      {
         "table": "kernel.directory_keys",
         "reason": "the keys that seal the identity part's own values (an operator's passkey handle, the verifiers of sessions, host codes and ceremonies), which belong to no Organization; wrapped by the key service like an Organization's keys"
       },

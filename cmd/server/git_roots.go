@@ -1,0 +1,141 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+	"sync/atomic"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data/storageid"
+	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
+)
+
+// The Git root's identity. The root belongs to one holder (-git-holder, "platform" unless a server says otherwise), and the
+// database holds one record for it (kernel.storage_roots, kind "git"): at start the root's marker must be that record's id, so an
+// empty volume, a root of another server or a root restored from an old copy is refused instead of passing for "no repositories".
+// A holder has one root: a second server of the same holder with a root of its own is refused at its start.
+const (
+	gitRootKind      = "git"
+	defaultGitHolder = "platform"
+)
+
+// errGitHolder: the holder is a name the table accepts.
+var errGitHolder = errors.New("server: -git-holder is 1 to 100 characters")
+
+func (g gitArgs) holderOrDefault() string {
+	if g.holder == "" {
+		return defaultGitHolder
+	}
+	return g.holder
+}
+
+func (g gitArgs) checkHolder() error {
+	if n := len(g.holderOrDefault()); n > 100 {
+		return errGitHolder
+	}
+	return nil
+}
+
+// verifyGitRoot is the start check: the claim on the first start of a holder, and the refusal of a root that is not the recorded one.
+func verifyGitRoot(ctx context.Context, pool *data.Pool, root storageid.Root, holder string, clk clock.Clock) error {
+	return pool.InTx(ctx, data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+		return storageid.New(tx).Verify(ctx, root, gitRootKind, holder, clk.Now())
+	})
+}
+
+// markedDisk is the disk of the Git module that says to the database, once a repository has been put on it, that the root is in
+// use: from then on an empty root is a fault. The mark follows the repository, so a crash between the two leaves the root marked
+// unused, which only loosens the check until the next repository.
+type markedDisk struct {
+	gitmodule.Disk
+	pool   *data.Pool
+	holder string
+	marked atomic.Bool
+}
+
+func (d *markedDisk) Ensure(ctx context.Context, org, repo uuid.UUID, defaultBranch string) error {
+	if err := d.Disk.Ensure(ctx, org, repo, defaultBranch); err != nil {
+		return err
+	}
+	if d.marked.Load() {
+		return nil
+	}
+	if err := d.pool.InTx(ctx, data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+		return storageid.New(tx).MarkInUse(ctx, gitRootKind, d.holder)
+	}); err != nil {
+		return fmt.Errorf("record that the Git root is in use: %w", err)
+	}
+	d.marked.Store(true)
+	return nil
+}
+
+// errAdoptUsage: the command line of storage-adopt.
+var errAdoptUsage = errors.New("usage: server storage-adopt -owner-database-url-file file -git-root dir [-git-binary path] [-git-holder name] " +
+	"(-trust-root | -trust-database) [-root-is-empty] [-i-have-verified reason]")
+
+// storageAdopt is the host's command that makes the database and a Git root agree after a restore or a swap: -trust-root writes the
+// root's id into the database, -trust-database writes the database's id into the root's marker; never guessed, never both. It runs
+// as the database's owner login, because it changes what the installation believes about its disks, and it holds the root's lock,
+// so no server runs on the root while it does. When both sides hold data that disagree, it refuses unless -i-have-verified gives a
+// reason. -root-is-empty says the operator checked that the root holds nothing on purpose. The ids before and after are printed.
+func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w wiring) int {
+	fs := flag.NewFlagSet("storage-adopt", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var urlFile, root, binary, holder, verified string
+	var trustRoot, trustDatabase, empty bool
+	fs.StringVar(&urlFile, "owner-database-url-file", "", "a file that holds the database address as the owner login")
+	fs.StringVar(&root, "git-root", "", "the absolute directory of the Git repositories")
+	fs.StringVar(&binary, "git-binary", "/usr/bin/git", "the absolute path of the git program")
+	fs.StringVar(&holder, "git-holder", defaultGitHolder, "the holder of the root")
+	fs.StringVar(&verified, "i-have-verified", "", "why the adopt is right when the root and the database both hold data that disagree")
+	fs.BoolVar(&trustRoot, "trust-root", false, "write the root's id into the database")
+	fs.BoolVar(&trustDatabase, "trust-database", false, "write the database's id into the root's marker")
+	fs.BoolVar(&empty, "root-is-empty", false, "the root holds nothing on purpose")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || urlFile == "" || root == "" || trustRoot == trustDatabase || strings.TrimSpace(holder) == "" {
+		return fail(errOut, "server: storage-adopt", errAdoptUsage)
+	}
+	dir := storageid.TrustRoot
+	if trustDatabase {
+		dir = storageid.TrustDatabase
+	}
+	clk := w.clock
+	if clk == nil {
+		clk = clock.Real()
+	}
+	url, err := readSecret(urlFile)
+	if err != nil {
+		return fail(errOut, "server: storage-adopt", err)
+	}
+	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-storage-adopt"})
+	clear(url)
+	if err != nil {
+		return fail(errOut, "server: storage-adopt", fmt.Errorf("open the database: %w", err))
+	}
+	defer pool.Close()
+	storage, err := role.NewStorage(ctx, root, binary, w.gitRunner)
+	if err != nil {
+		return fail(errOut, "server: storage-adopt", err)
+	}
+	defer func() { _ = storage.Close() }()
+	var done storageid.Adopted
+	err = pool.InTx(ctx, data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) (err error) {
+		done, err = storageid.New(tx).Adopt(ctx, storage, gitRootKind, holder, dir, verified, empty, clk.Now())
+		return err
+	})
+	if err != nil {
+		return fail(errOut, "server: storage-adopt", err)
+	}
+	if _, err = fmt.Fprintf(out, "adopted %s of %s\ndatabase: %s -> %s\nroot: %s -> %s\nin use: %t\n", done.Kind, done.Holder,
+		done.DatabaseBefore, done.DatabaseAfter, done.RootBefore, done.RootAfter, done.InUseAfter); err != nil {
+		return 1
+	}
+	return 0
+}
