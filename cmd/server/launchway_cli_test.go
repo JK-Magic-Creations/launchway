@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces/cli"
 )
 
@@ -28,7 +30,11 @@ func (c runCLI) run(stdin string, args ...string) (int, string, string) {
 // authenticator takes the token as the caller's id, and the caller holds every permission), and makes a repository, lists it and
 // archives it, each through the server's own door, with the answers the contract describes.
 func TestTheCommandLineMakesListsAndArchivesARepositoryOnTheRealServer(t *testing.T) {
-	r := start(t, wiring{authenticator: bearer{}, authorizer: allowAll{}})
+	// The platform's Git server keeps its repositories on disk, so the server runs with the transport on: it refuses a repository it
+	// could not keep.
+	ctx, stop := context.WithCancel(t.Context())
+	s := prepared(t, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", testlib.NeedTool(t, "git"))
+	r := launch(ctx, t, s, wiring{gitRunner: versionRunner{}, clock: gitDoorClock{}, authenticator: bearer{}, authorizer: allowAll{}}, stop)
 	c := runCLI{t: t, config: t.TempDir(), cache: t.TempDir()}
 	if code, _, errOut := c.run(maintainer+"\n", "auth", "login", "--server", r.base, "--org", "acme", "--token-stdin"); code != 0 {
 		t.Fatalf("login: %d %s", code, errOut)
