@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
+
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
@@ -521,8 +523,8 @@ func TestTheTrustedProxiesAreReadAsNetworksAndABadOneIsRefused(t *testing.T) {
 	if got, err = parseProxies("10.0.0.0/8,fd00::/16,192.0.2.7/32"); err != nil || len(got) != 3 {
 		t.Errorf("the widest networks allowed: %v %v", got, err)
 	}
-	if got, err = parseProxies("10.1.2.3/8"); err != nil || got[0].String() != "10.0.0.0/8" {
-		t.Errorf("a network written with host bits is its network: %v %v", got, err)
+	if got, err = parseProxies("10.1.2.3/8"); !errors.Is(err, forwarded.ErrHostBits) {
+		t.Errorf("a network written with host bits set: %v %v, want ErrHostBits", got, err)
 	}
 }
 

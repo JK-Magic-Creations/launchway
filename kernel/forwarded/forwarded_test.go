@@ -3,6 +3,7 @@ package forwarded_test
 import (
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -92,7 +93,7 @@ func TestARequestIsSecureOnlyOnTLSOrByTheWordOfTheNearestTrustedProxy(t *testing
 }
 
 func TestTheListOfProxiesIsCheckedAndCopied(t *testing.T) {
-	for _, bad := range []string{"0.0.0.0/0", "::/0", "0.0.0.0/7", "2000::/15", "::ffff:10.0.0.0/104"} {
+	for _, bad := range []string{"0.0.0.0/0", "::/0", "0.0.0.0/7", "2000::/15", "::ffff:10.0.0.0/104", "10.1.2.3/8", "fd00::1/16"} {
 		if err := forwarded.Check(netip.MustParsePrefix(bad)); err == nil {
 			t.Errorf("%s was accepted", bad)
 		}
@@ -101,6 +102,9 @@ func TestTheListOfProxiesIsCheckedAndCopied(t *testing.T) {
 		if err := forwarded.Check(netip.MustParsePrefix(ok)); err != nil {
 			t.Errorf("%s: %v", ok, err)
 		}
+	}
+	if err := forwarded.Check(netip.MustParsePrefix("10.1.2.3/8")); !errors.Is(err, forwarded.ErrHostBits) {
+		t.Errorf("a network with host bits set: %v, want ErrHostBits", err)
 	}
 	if err := forwarded.Check(netip.Prefix{}); err == nil {
 		t.Error("no network was accepted")

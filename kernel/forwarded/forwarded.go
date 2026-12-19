@@ -9,12 +9,16 @@
 package forwarded
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
 )
+
+// ErrHostBits is the refusal of a network written with host bits set (10.1.2.3/8), which would silently be a wider network.
+var ErrHostBits = errors.New("the network has host bits set, which would widen it silently")
 
 // Network is the list of proxies in front of a server. The zero value trusts none.
 type Network struct {
@@ -46,6 +50,8 @@ func Check(p netip.Prefix) error {
 	switch {
 	case !p.IsValid():
 		return fmt.Errorf("not a network")
+	case p != p.Masked():
+		return fmt.Errorf("%w: write it as %s", ErrHostBits, p.Masked())
 	case p.Addr().Is4In6():
 		return fmt.Errorf("an IPv4 address written in IPv6 form never matches a peer, which is read as IPv4: write the network as IPv4")
 	case p.Addr().Is4() && p.Bits() < MinBits4:
