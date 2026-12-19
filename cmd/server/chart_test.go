@@ -1279,8 +1279,8 @@ func metadataProblems(p chartObject) []string {
 // linkLocalProblems check one network of a rule against the link-local addresses.
 func linkLocalProblems(label, cidr string, except any) []string {
 	has := func(want string) bool {
-		list, _ := except.([]any)
-		return slices.Contains(list, any(want))
+		list, isList := except.([]any)
+		return isList && slices.Contains(list, any(want))
 	}
 	_, prefix, _ := strings.Cut(cidr, "/")
 	bits, err := strconv.Atoi(prefix)
