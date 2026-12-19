@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -200,5 +201,36 @@ func TestTheAgentRuleAnswersAfterTheAuthorizerBelowIt(t *testing.T) {
 	}
 	if r := w.do(http.MethodDelete, "/v1/organizations/globex/agentry/change", "agent-ann", ""); r.status != http.StatusNotFound {
 		t.Errorf("an agent of another Organization: %d", r.status)
+	}
+}
+
+type allowAny struct{}
+
+func (allowAny) Authorize(context.Context, api.AuthzRequest) error { return nil }
+
+// The rule fails closed: an agent, and any caller that came in through the agents' endpoint, is let do only what is read, a change or
+// a destructive call; a safety that is missing or that nobody knows is refused like a decision. A person over the plain API is not
+// held to it.
+func TestTheAgentRuleFailsClosed(t *testing.T) {
+	rule := api.RefuseAgentDecisions(allowAny{})
+	agent := api.Principal{ID: pid("agent-ann"), Kind: entry.ActorAgent, Via: entry.ViaToken}
+	viaMCP := api.Principal{ID: pid("alice"), Kind: entry.ActorPerson, Via: entry.ViaMCP}
+	person := api.Principal{ID: pid("alice"), Kind: entry.ActorPerson, Via: entry.ViaToken}
+	for _, safety := range []string{"read", "change", "destructive"} {
+		for name, p := range map[string]api.Principal{"an agent": agent, "a person through the endpoint": viaMCP} {
+			if err := rule.Authorize(t.Context(), api.AuthzRequest{Principal: p, Safety: safety}); err != nil {
+				t.Errorf("%s asking for %s: %v", name, safety, err)
+			}
+		}
+	}
+	for _, safety := range []string{"decision", "", "unknown", "Read", "decision "} {
+		for name, p := range map[string]api.Principal{"an agent": agent, "a person through the endpoint": viaMCP} {
+			if err := rule.Authorize(t.Context(), api.AuthzRequest{Principal: p, Safety: safety}); !errors.Is(err, api.ErrDenied) {
+				t.Errorf("%s asking for the safety %q: %v", name, safety, err)
+			}
+		}
+		if err := rule.Authorize(t.Context(), api.AuthzRequest{Principal: person, Safety: safety}); err != nil {
+			t.Errorf("a person over the plain API asking for the safety %q: %v", safety, err)
+		}
 	}
 }

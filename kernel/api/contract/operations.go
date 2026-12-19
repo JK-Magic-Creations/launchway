@@ -173,6 +173,10 @@ func (o Operation) Safe() bool {
 	return o.Method == "GET" || o.Method == "HEAD" || o.Method == "OPTIONS"
 }
 
+// Reads says whether the operation only reads, by its mark: x-launchway-safety is read. A GET is not always one (see
+// SafeMethodExceptions): a face that decides what a call may do by whether it changes something asks this, not Safe.
+func (o Operation) Reads() bool { return o.Safety == SafetyRead }
+
 // Param finds a declared parameter.
 func (o Operation) Param(in, name string) (Param, bool) {
 	for _, p := range o.Params {

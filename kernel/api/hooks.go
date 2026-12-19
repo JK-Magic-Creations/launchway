@@ -260,10 +260,12 @@ type ReadyCheck struct {
 	Check func(ctx context.Context) error
 }
 
-// RefuseAgentDecisions wraps an Authorizer so that a caller that is an agent is refused every operation whose safety is a decision:
-// whatever the agent's role holds, whatever face it comes through, since this sits below all of them. The refusal is ErrDenied, so the
-// door answers and records it as any other denial. Everything else is for the wrapped Authorizer to decide, which is also asked
-// first for an agent's decision: a caller the wrapped Authorizer would refuse is refused for that, not for this.
+// RefuseAgentDecisions wraps an Authorizer so that a caller driven by an agent gets only the operations an agent may do: those whose
+// safety is exactly read, change or destructive. The caller is an agent when its kind is agent, or when it came in through the
+// agents' endpoint (Via mcp), whoever holds the credential: a person's token used through that endpoint is driven by an agent too.
+// Whatever else the safety is (a decision, a word nobody knows, nothing) is refused, so a mark that is missing or wrong narrows and
+// never widens. The refusal is ErrDenied, so the door answers and records it as any other denial. The wrapped Authorizer is asked
+// first: a caller it would refuse is refused for that, not for this. Below every face, so a raw HTTP client is refused too.
 func RefuseAgentDecisions(next Authorizer) Authorizer { return agentRule{next: next} }
 
 type agentRule struct{ next Authorizer }
@@ -272,8 +274,14 @@ func (a agentRule) Authorize(ctx context.Context, req AuthzRequest) error {
 	if err := a.next.Authorize(ctx, req); err != nil {
 		return err
 	}
-	if req.Principal.Kind == entry.ActorAgent && req.Safety == contract.SafetyDecision {
+	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP
+	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
 	}
 	return nil
+}
+
+// agentSafeties are the safeties an agent may be let do: everything but a decision, and nothing that is not named.
+func agentSafeties() []string {
+	return []string{contract.SafetyRead, contract.SafetyChange, contract.SafetyDestructive}
 }

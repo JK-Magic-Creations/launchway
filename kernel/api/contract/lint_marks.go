@@ -20,6 +20,15 @@ func Safeties() []string {
 	return []string{SafetyRead, SafetyChange, SafetyDestructive, SafetyDecision}
 }
 
+// SafeMethodExceptions are the operations whose method is safe and that change something all the same, each with the reason. The
+// list is closed: a new entry is a change to this file and to the test that pins it, so it is seen in review. Such an operation is a
+// change (never a read) and declares what it records.
+func SafeMethodExceptions() map[string]string {
+	return map[string]string{
+		"claimStationItems": "a GET that gives the next item to a Station and raises the fence of its claim; to move to a POST",
+	}
+}
+
 // readMarks reads the marks of an operation from its raw form. What is not well formed reads as absent or as its safest meaning; the
 // lint (marks) is what refuses it.
 func readMarks(op *Operation, raw node) {
@@ -62,15 +71,20 @@ func (l *linter) safety(id string, op Operation, raw node) {
 		return
 	}
 	read := text == SafetyRead
+	_, claims := SafeMethodExceptions()[op.ID]
 	switch {
+	case claims && read:
+		l.add(id, "safety", "%s changes something though it is a %s, so it is not read", id, op.Method)
 	case read && !op.Safe():
 		l.add(id, "safety", "%s is read only on a route that does not change anything (GET or HEAD); %s changes things", safetyKey, op.Method)
-	case !read && op.Safe():
+	case !read && op.Safe() && !claims:
 		l.add(id, "safety", "a %s route only reads, so %s is read", op.Method, safetyKey)
 	case (op.Method == "DELETE" || strings.Contains(strings.ToLower(op.ID), "purge")) && text != SafetyDestructive && text != SafetyDecision:
 		l.add(id, "safety", "a deletion or a purge is %s or %s, not %s", SafetyDestructive, SafetyDecision, text)
 	case op.Ceremony != "" && text != SafetyChange:
 		l.add(id, "safety", "a step of a ceremony is %s, not %s", SafetyChange, text)
+	case op.IssuesCredential && op.Ceremony == "" && !strings.Contains(op.Path, "/step-up/") && text != SafetyDecision:
+		l.add(id, "safety", "an operation that issues a credential and is no step of a ceremony or of a step-up is %s, not %s", SafetyDecision, text)
 	}
 }
 
@@ -107,7 +121,7 @@ func (l *linter) mcpMark(id string, raw node) {
 func (l *linter) recordsMark(id string, op Operation, raw node) {
 	v, declared := raw[recordsKey]
 	_, hasReason := raw[recordsReasonKey]
-	if op.Safe() {
+	if _, claims := SafeMethodExceptions()[op.ID]; op.Safe() && !claims {
 		if declared || hasReason {
 			l.add(id, "records", "a %s route changes nothing: it declares no %s (a recorded read says so with x-launchway-recorded-read)", op.Method, recordsKey)
 		}

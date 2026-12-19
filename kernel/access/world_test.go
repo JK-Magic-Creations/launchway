@@ -120,6 +120,9 @@ type world struct {
 	// cell is the cell, for a test that suspends or deletes an Organization; rec is the ledger of the Organizations.
 	cell *wall.Cell
 	rec  *records.Recorder
+	// refuseAgents puts the rule that refuses an agent every decision around the server's Authorizer, as the server of the product has
+	// it; a test that wants the identity part's own answers leaves it off.
+	refuseAgents bool
 }
 
 func newWorld(t testing.TB) *world {
@@ -191,8 +194,12 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		w.t.Fatal(err)
 	}
 	pace := make(chan struct{})
+	authz := api.Authorizer(svc)
+	if w.refuseAgents {
+		authz = api.RefuseAgentDecisions(svc)
+	}
 	srv, err := api.NewServer(w.t.Context(), api.Config{
-		Identity: svc, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: svc, Organizations: w.orgs, Platform: w.platform,
+		Identity: svc, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: authz, Organizations: w.orgs, Platform: w.platform,
 		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Pause: func(ctx context.Context, _ time.Duration) error {
 			select {

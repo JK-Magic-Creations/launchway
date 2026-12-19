@@ -639,7 +639,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [devices.profile_created]
       x-launchway-error-codes:
       - already_exists
@@ -738,7 +738,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [devices.profile_changed]
       x-launchway-error-codes:
       - conflict
@@ -804,7 +804,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-records: [devices.profile_retired]
       x-launchway-error-codes:
       - conflict
@@ -922,7 +922,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [devices.profile_version_created]
       x-launchway-error-codes:
       - conflict
@@ -1020,7 +1020,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-records: [devices.profile_version_retired]
       x-launchway-error-codes:
       - conflict
@@ -1419,7 +1419,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [devices.assignment_created]
       x-launchway-error-codes:
       - already_exists
@@ -1519,7 +1519,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [devices.assignment_moved]
       x-launchway-error-codes:
       - conflict
@@ -1584,7 +1584,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-records: [devices.assignment_retired]
       x-launchway-error-codes:
       - conflict

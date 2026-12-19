@@ -1686,7 +1686,9 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-safety: read
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a claim takes the next item for a Station and raises its fence; the finish and the release record what came of it"
       x-launchway-error-codes: [not_found, rate_limited, unavailable]
       x-launchway-stream:
         events: [claimed, empty]

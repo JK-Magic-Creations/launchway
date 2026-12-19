@@ -54,10 +54,10 @@ func TestTheFixturesPassTheMarksLint(t *testing.T) {
 		if op.Safety == "" {
 			t.Errorf("%s reads with no safety", op.ID)
 		}
-		if op.Safe() != (op.Safety == contract.SafetyRead) {
+		if op.Safe() != op.Reads() {
 			t.Errorf("%s: %s is %s", op.ID, op.Method, op.Safety)
 		}
-		if !op.Safe() && !op.RecordsDeclared {
+		if !op.Reads() && !op.RecordsDeclared {
 			t.Errorf("%s does not declare what it records", op.ID)
 		}
 	}
@@ -189,5 +189,48 @@ func TestEveryChangeDeclaresWhatItRecords(t *testing.T) {
 	}
 	if got := marked(t, readMark, readMark+"      x-launchway-records: [things.thing_made]\n"); !found(got, "records", "listThings", "changes nothing") {
 		t.Errorf("a read that records: %v", got)
+	}
+}
+
+func TestAnOperationThatIssuesACredentialIsADecision(t *testing.T) {
+	const at = "      x-launchway-safety: change\n"
+	issues := "      x-launchway-issues-credential: true\n"
+	if got := marked(t, at, issues+at); !found(got, "safety", "createThing", "issues a credential") {
+		t.Errorf("an operation that issues a credential and is a change: %v", got)
+	}
+	got := marked(t, at, issues+"      x-launchway-safety: decision\n")
+	for _, f := range got {
+		if strings.HasPrefix(f, "safety ") {
+			t.Errorf("an operation that issues a credential and is a decision: %s", f)
+		}
+	}
+}
+
+// Only one operation of the contract has a safe method and changes something, and the list says why; a longer list is a change to
+// this test.
+func TestTheOnlySafeMethodThatChangesSomethingIsTheClaim(t *testing.T) {
+	got := contract.SafeMethodExceptions()
+	if len(got) != 1 || len(got["claimStationItems"]) < 20 {
+		t.Fatalf("the exceptions are %v", got)
+	}
+	// The exception is a change that records, and never a read.
+	if f := marked(t, "operationId: listThings", "operationId: claimStationItems"); !found(f, "safety", "claimStationItems", "is not read") {
+		t.Errorf("the claim marked as a read: %v", f)
+	}
+	frag := things(t)
+	text := strings.Replace(string(frag.Data), readMark, changeMark, 1)
+	text = strings.Replace(text, "operationId: listThings", "operationId: claimStationItems", 1)
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(text)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range doc.Lint() {
+		if f.Rule == "safety" || f.Rule == "records" {
+			t.Errorf("the claim as a change that records: %s", f)
+		}
+	}
+	// Any other GET marked a change is still refused.
+	if f := marked(t, readMark, "      x-launchway-safety: change\n"); !found(f, "safety", "listThings", "only reads") {
+		t.Errorf("another GET that is a change: %v", f)
 	}
 }

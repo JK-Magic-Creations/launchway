@@ -106,7 +106,7 @@ paths:
       x-launchway-permission: git.create
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [git.repository_created]
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:

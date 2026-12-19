@@ -89,10 +89,10 @@ func TestEveryOperationOfTheBuiltContractCarriesItsMarks(t *testing.T) {
 		if !slices.Contains(contract.Safeties(), op.Safety) {
 			t.Errorf("%s has the safety %q", op.ID, op.Safety)
 		}
-		if !op.Safe() && !op.RecordsDeclared {
+		if !op.Reads() && !op.RecordsDeclared {
 			t.Errorf("%s changes something and does not say what it records", op.ID)
 		}
-		if !op.Safe() && len(op.Records) == 0 && len(op.RecordsReason) < 20 {
+		if !op.Reads() && len(op.Records) == 0 && len(op.RecordsReason) < 20 {
 			t.Errorf("%s records nothing of its own and gives no reason", op.ID)
 		}
 	}
@@ -102,10 +102,12 @@ func TestEveryOperationOfTheBuiltContractCarriesItsMarks(t *testing.T) {
 // policy, and purging. A new decision, or one made a lesser kind of call, changes this list and so is seen by whoever reviews it.
 func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	want := []string{
-		"beginOrganizationDeletion", "changeMemberRole", "finishMemberPasskey", "finishOperatorPasskey", "gitPurgeRepository",
-		"gitUpdateRepository", "issueStationJoinCode", "pipelinesPurgePipeline", "reissueOwnerInvitation", "removeMemberPasskey",
-		"removeOperatorPasskey", "resumeOrganization", "revokeMemberSession", "revokeOperatorSession", "revokeStation", "rotateStationKey",
-		"suspendOrganization", "updateProjectSettings",
+		"beginOrganizationDeletion", "changeMemberRole", "createOrganization", "devicesCreateAssignment", "devicesCreateProfile",
+		"devicesCreateProfileVersion", "devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion",
+		"devicesUpdateAssignment", "devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateRepository",
+		"gitPurgeRepository", "gitUpdateRepository", "issueStationJoinCode", "pipelinesPurgePipeline", "reissueOwnerInvitation",
+		"removeMemberPasskey", "removeOperatorPasskey", "resumeOrganization", "revokeMemberSession", "revokeOperatorSession",
+		"revokeStation", "rotateStationKey", "suspendOrganization", "updateProjectSettings",
 	}
 	var got []string
 	for _, op := range builtDocument(t).Operations() {
@@ -150,5 +152,22 @@ func TestAnAgentIsRefusedEveryDecisionOfTheBuiltContract(t *testing.T) {
 	}
 	if decisions < 10 {
 		t.Errorf("only %d decisions", decisions)
+	}
+}
+
+// A GET that is no read is the claim of a Station, which takes work and raises a fence, and only that: it is a change that
+// records, and no face may call it a read.
+func TestOnlyTheClaimIsASafeMethodThatIsNotARead(t *testing.T) {
+	var got []string
+	for _, op := range builtDocument(t).Operations() {
+		if op.Safe() && !op.Reads() {
+			got = append(got, op.ID)
+			if op.Safety != contract.SafetyChange {
+				t.Errorf("%s is %s", op.ID, op.Safety)
+			}
+		}
+	}
+	if !slices.Equal(got, []string{"claimStationItems"}) {
+		t.Errorf("the safe routes that are not reads: %v", got)
 	}
 }

@@ -98,7 +98,7 @@ paths:
       x-launchway-permission: organization.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [organization.create, orgs.organization.created]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, conflict, already_exists, step_up_required]

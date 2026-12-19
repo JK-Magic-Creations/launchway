@@ -2520,7 +2520,7 @@ paths:
       x-launchway-records:
         - organization.create
         - orgs.organization.created
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/operator/organizations/{id}:
@@ -3298,7 +3298,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-records:
         - devices.assignment_created
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-assignments/{assignment}:
     delete:
@@ -3353,7 +3353,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-records:
         - devices.assignment_retired
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-scope: organization
     get:
       tags:
@@ -3458,7 +3458,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-records:
         - devices.assignment_moved
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-profiles:
     get:
@@ -3582,7 +3582,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-records:
         - devices.profile_created
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-profiles/{profile}:
     delete:
@@ -3637,7 +3637,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-records:
         - devices.profile_retired
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-scope: organization
     get:
       tags:
@@ -3743,7 +3743,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-records:
         - devices.profile_changed
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-profiles/{profile}/versions:
     get:
@@ -3868,7 +3868,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-records:
         - devices.profile_version_created
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-profiles/{profile}/versions/{number}:
     delete:
@@ -3917,7 +3917,7 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-records:
         - devices.profile_version_retired
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-scope: organization
     get:
       tags:
@@ -5075,7 +5075,7 @@ paths:
       x-launchway-permission: git.create
       x-launchway-records:
         - git.repository_created
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}:
     delete:
@@ -7707,7 +7707,9 @@ paths:
         - unavailable
       x-launchway-idempotency: none
       x-launchway-permission: stations.work
-      x-launchway-safety: read
+      x-launchway-records: []
+      x-launchway-records-reason: a claim takes the next item for a Station and raises its fence; the finish and the release record what came of it
+      x-launchway-safety: change
       x-launchway-scope: organization
       x-launchway-stream:
         buffer-events: 4
