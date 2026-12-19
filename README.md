@@ -79,7 +79,7 @@ The [feature ledger](docs/reference/feature-ledger.md) lists every capability ro
 
 ## What you can run today
 
-- **The server** (`cmd/server`) serves the programming interface under `/v1`, the web application, and an API explorer. It needs PostgreSQL 17 with four logins, a blob store and a few secrets, and runs on Kubernetes from the manifests in `deploy/kubernetes`. The steps are in [Run the server](docs/reference/run-the-server.md).
+- **The server** (`cmd/server`) serves the programming interface under `/v1`, the web application, and an API explorer. It needs PostgreSQL 17 with four logins, a blob store and a few secrets, and runs on Kubernetes from the Helm chart in `deploy/chart`. The steps are in [Run the server](docs/reference/run-the-server.md).
 - **People and Organizations.** An operator signs in with a passkey after a one-time code printed on the host, creates Organizations and invites their first Owner. Projects, an entry ledger and an audit trail record what happens.
 - **The Station** (`cmd/station`) joins a pool with a join code, signs its own requests, claims work, renews its lease and reports the result. See [Run a Station](docs/guide/run-a-station.md).
 - **Git hosting** holds repository records. With the Git listener on (`-git-listen`), it serves clone and fetch of public repositories over HTTPS with its limits. Push and private fetch wait for a credential.

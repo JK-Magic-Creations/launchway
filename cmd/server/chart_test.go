@@ -1282,13 +1282,17 @@ var metadataRanges = []netip.Prefix{
 	netip.MustParsePrefix("fd00:ec2::254/128"), netip.MustParsePrefix("fe80::/10"),
 }
 
-// linkLocalProblems check one network of a rule against every metadata range: a network that contains one has it in its except, and no
-// network is inside one.
+// linkLocalProblems check one network of a rule against every metadata range: a network strictly wider than one has it in its except,
+// and no network is equal to or inside one (Kubernetes rejects an except that equals its network only at apply). A network is read the
+// way every reader does: canonical text, and an IPv4-mapped form counts as the IPv4 network it maps.
 func linkLocalProblems(label, cidr string, except any) []string {
 	list, isList := except.([]any)
 	net, err := netip.ParsePrefix(cidr)
-	if err != nil {
-		return []string{label + " has a network that is not one: " + cidr}
+	if err != nil || net.String() != cidr {
+		return []string{label + " has a network that is not canonical: " + cidr}
+	}
+	if net.Addr().Is4In6() {
+		return []string{label + " has an IPv4-mapped network: " + cidr}
 	}
 	var out []string
 	for _, m := range metadataRanges {
@@ -1296,12 +1300,12 @@ func linkLocalProblems(label, cidr string, except any) []string {
 			continue
 		}
 		switch {
-		case net.Bits() <= m.Bits() && net.Contains(m.Addr()):
+		case net.Bits() < m.Bits() && net.Contains(m.Addr()):
 			if !isList || !slices.Contains(list, any(m.String())) {
 				out = append(out, label+" lets a step reach "+m.String()+" through "+cidr)
 			}
-		case net.Bits() > m.Bits() && m.Contains(net.Addr()):
-			out = append(out, label+" names a network inside "+m.String()+": "+cidr)
+		case net.Bits() >= m.Bits() && m.Contains(net.Addr()):
+			out = append(out, label+" names a network equal to or inside "+m.String()+": "+cidr)
 		}
 	}
 	return out
@@ -1492,6 +1496,79 @@ func TestChartNamesNoDefaultImage(t *testing.T) {
 			if image != "" {
 				t.Errorf("%s names the default image %q: every image is the installation's to name", f, image)
 			}
+		}
+	}
+}
+
+// secretKeysOf are the Secret keys a pod's volumes read, as "secret/key", sorted. A whole Secret shows as "secret/*".
+func secretKeysOf(p chartPod) []string {
+	var out []string
+	for _, v := range p.Volumes {
+		if v.Secret != nil {
+			out = append(out, v.Secret.SecretName+"/*")
+		}
+		if v.Projected == nil {
+			continue
+		}
+		for _, src := range v.Projected.Sources {
+			if src.Secret == nil {
+				continue
+			}
+			if len(src.Secret.Items) == 0 {
+				out = append(out, src.Secret.Name+"/*")
+			}
+			for _, it := range src.Secret.Items {
+				out = append(out, src.Secret.Name+"/"+it.Key)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Each workload holds exactly the Secret keys it needs, pinned here by render and workload: a new mount, a key moved to another pod or a
+// whole Secret fails the test, and whoever adds one says why. The API and the Git role hold the application and erase logins (the Git role
+// is the same program, which refuses to start without both), the cursor key, the keyring and, with an object store, its credentials. The
+// owner login is in the migrate Jobs alone, and the read login in no pod. A Station holds its join code and its secret stores file.
+func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
+	server := []string{"launchway-app/database-url", "launchway-erase/database-url", "launchway-keys/cursor-key", "launchway-keys/keyring"}
+	withStore := append(slices.Clone(server), "launchway-blobs/credentials")
+	owner := []string{"launchway-owner/database-url"}
+	want := map[string][]string{
+		"minimal/server":             server,
+		"minimal/migrate":            owner,
+		"dev-single/server":          server,
+		"dev-single/migrate":         owner,
+		"full/server":                withStore,
+		"full/git":                   withStore,
+		"full/migrate":               owner,
+		"full/migrate-removing":      owner,
+		"full/station":               {"station-join/join-code", "station-stores/stores.json"},
+		"s3-cilium/server":           withStore,
+		"s3-cilium/git":              withStore,
+		"s3-cilium/migrate":          owner,
+		"s3-cilium/station":          nil,
+		"station-standalone/station": {"station-join/join-code"},
+	}
+	seen := map[string]bool{}
+	eachPod(t, func(r chartRender, o chartObject) []string {
+		key := r.name + "/" + o.component()
+		seen[key] = true
+		wantKeys, known := want[key]
+		if !known {
+			return []string{key + " is a workload this test does not know: pin its Secret keys"}
+		}
+		got := secretKeysOf(o.pod)
+		sorted := slices.Clone(wantKeys)
+		slices.Sort(sorted)
+		if !slices.Equal(got, sorted) {
+			return []string{fmt.Sprintf("%s holds the Secret keys %v, and is pinned to %v", key, got, sorted)}
+		}
+		return nil
+	})
+	for key := range want {
+		if !seen[key] {
+			t.Errorf("%s is pinned and no render holds it", key)
 		}
 	}
 }

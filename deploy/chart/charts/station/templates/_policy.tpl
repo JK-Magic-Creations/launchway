@@ -124,21 +124,38 @@
 {{- $v6 := contains ":" $cidr -}}
 {{- $p := int (regexFind "[0-9]+$" $cidr) -}}
 {{- $except := $peer.except | default list -}}
+{{- /* Canonical forms only, so that the chart and the cluster read one network: IPv4 is dotted decimal with no leading zero (0169 is
+       octal to one and decimal to another); IPv6 is lowercase hexadecimal groups, at most four digits each, with no dotted tail (the
+       IPv4-mapped forms are refused: write the IPv4 network, whose metadata addresses the chart knows). */ -}}
+{{- if $v6 -}}
+{{- if not (regexMatch "^[0-9a-f:]+/[0-9]+$" $cidr) -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is not a canonical IPv6 network: lowercase hexadecimal groups, no dotted tail (an IPv4-mapped form such as ::ffff:169.254.169.254 is refused: write the IPv4 network)" $cidr) -}}{{- end -}}
+{{- if or (regexMatch "[0-9a-f]{5}" $cidr) (gt (len (splitList "::" $cidr)) 2) (gt $p 128) -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is not a canonical IPv6 network" $cidr) -}}{{- end -}}
+{{- else -}}
+{{- if not (regexMatch "^((0|[1-9][0-9]{0,2})\\.){3}(0|[1-9][0-9]{0,2})/[0-9]+$" $cidr) -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is not a canonical IPv4 network: dotted decimal, no leading zero in an octet" $cidr) -}}{{- end -}}
+{{- if gt $p 32 -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s has a prefix longer than 32" $cidr) -}}{{- end -}}
+{{- range (splitList "." (regexReplaceAll "/.*$" $cidr "")) -}}{{- if gt (int .) 255 -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s has an octet above 255" $cidr) -}}{{- end -}}{{- end -}}
+{{- end -}}
 {{- if and (not $except) (or (and $v6 (lt $p 16)) (and (not $v6) (lt $p 8))) -}}
 {{- fail (printf "executor.kubernetes.stepNetwork.egress: the peer %s is too wide (shorter than /8, IPv6 /16); give the networks of the cluster in except, or name the place" $cidr) -}}
 {{- end -}}
 {{- $net := include "station.addressNumbers" (regexReplaceAll "/.*$" $cidr "") | fromJsonArray -}}
 {{- $w := ternary 16 8 $v6 -}}
+{{- if $v6 -}}
+{{- if ne (len $net) 8 -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is not a canonical IPv6 network" $cidr) -}}{{- end -}}
+{{- if and (ge $p 96) (eq (int (index $net 5)) 65535) (eq (add (int (index $net 0)) (int (index $net 1)) (int (index $net 2)) (int (index $net 3)) (int (index $net 4))) 0) -}}
+{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is an IPv4-mapped network: write the IPv4 network" $cidr) -}}
+{{- end -}}
+{{- end -}}
 {{- range $m := $metadata -}}
 {{- if eq (contains ":" $m.address) $v6 -}}
 {{- $target := include "station.addressNumbers" $m.address | fromJsonArray -}}
 {{- $n := $m.bits -}}
 {{- if lt $p $n -}}{{- $n = $p -}}{{- end -}}
 {{- if include "station.sameBits" (dict "a" $net "b" $target "n" $n "w" $w) -}}
-{{- if le $p $m.bits -}}
+{{- if lt $p $m.bits -}}
 {{- $except = append $except (printf "%s/%d" $m.address (int $m.bits)) -}}
 {{- else -}}
-{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is inside %s/%d, where the cloud's metadata service or a link-local address is; a step may not reach it" $cidr $m.address (int $m.bits)) -}}
+{{- fail (printf "executor.kubernetes.stepNetwork.egress: %s is equal to or inside %s/%d, where the cloud's metadata service or a link-local address is; a step may not reach it" $cidr $m.address (int $m.bits)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
