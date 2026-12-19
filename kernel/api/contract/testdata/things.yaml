@@ -23,6 +23,7 @@ paths:
       x-launchway-permission: thing.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [name, created]
@@ -82,6 +83,9 @@ paths:
       x-launchway-permission: thing.write
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the contract tests that writes no entry"
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -126,6 +130,9 @@ paths:
       x-launchway-permission: thing.write
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the contract tests that writes no entry"
       x-launchway-error-codes: [precondition_failed, precondition_required, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -235,6 +242,7 @@ paths:
       x-launchway-permission: thing.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found, rate_limited, unavailable]
       x-launchway-stream:
         events: [hello, thing]

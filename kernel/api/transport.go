@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -332,7 +333,7 @@ func (d *transportDoor) decide(ctx context.Context, r *http.Request, call *Trans
 				if who.IsZero() {
 					return ErrDenied
 				}
-				return d.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: r.Method, Permission: permission, Organization: org})
+				return d.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: r.Method, Permission: permission, Safety: transportSafety(r.Method), Organization: org})
 			}
 			repository, version, allowed, err := d.cfg.Decide(ctx, u, a.name, a.operation, authorize)
 			if err == nil && allowed && repository == uuid.Nil {
@@ -376,4 +377,12 @@ func transportCaller(who Principal, operation, method string) *door.Caller {
 		return nil
 	}
 	return &door.Caller{Actor: who.actor(), Call: entry.Call{Operation: "gitTransport/" + operation, Method: method, Request: uuid.NewString()}}
+}
+
+// transportSafety is the safety of a call of the Git transport, which has no operation of the contract: a fetch reads, a push changes.
+func transportSafety(method string) string {
+	if method == http.MethodGet || method == http.MethodHead {
+		return contract.SafetyRead
+	}
+	return contract.SafetyChange
 }

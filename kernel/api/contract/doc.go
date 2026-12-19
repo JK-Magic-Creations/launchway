@@ -22,5 +22,12 @@
 //     person outside any Organization; inside one a person's, or station for a route a Station calls with a request it signed.
 //   - x-launchway-permissions (top level of a fragment): the catalogue of permissions, each with what it allows, where it is
 //     held (organization, installation or station) and the built-in roles that hold it (none unless held in an Organization).
+//   - x-launchway-safety (operation, required): read, change, destructive or decision. A read is a GET or HEAD and only that; a
+//     deletion or a purge is destructive or a decision; a step of a ceremony is a change. A decision is what an agent is refused.
+//   - x-launchway-mcp (operation): left out, or {expose: false, reason} to keep the operation from being a tool of an agent's
+//     endpoint. Whether an operation is a tool is computed from the rest of the contract; expose: true is refused.
+//   - x-launchway-records (operation that changes something, required): the kinds of the ledger the operation writes, or [] with
+//     x-launchway-records-reason, the words for why it writes none of its own. Each kind is one some part declares (a test of the
+//     server holds the lists to its catalogue).
 //   - x-launchway-recorded-read (operation, a read inside an Organization): each or windowed; the read itself is recorded in the ledger.
 package contract

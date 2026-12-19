@@ -54,6 +54,7 @@ paths:
       x-launchway-bearer: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-permission: audit.read
       x-launchway-recorded-read: windowed
       x-launchway-error-codes: [invalid_cursor, not_found, unprocessable, trail_archived, trail_search_not_ready, trail_index_unavailable]
@@ -195,6 +196,7 @@ paths:
       x-launchway-bearer: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-permission: audit.read
       x-launchway-recorded-read: windowed
       x-launchway-error-codes: [not_found]
@@ -245,6 +247,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-permission: audit.export
       x-launchway-recorded-read: each
       x-launchway-error-codes: [not_found, no_private_fields, private_fields_erased, private_fields_unreadable]
@@ -284,6 +287,7 @@ paths:
       x-launchway-bearer: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-permission: audit.read
       x-launchway-error-codes: [not_found]
       parameters:
@@ -322,6 +326,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-credential: operator
       x-launchway-permission: cell.read
       x-launchway-error-codes: [invalid_cursor, forbidden, trail_archived, trail_search_not_ready, trail_index_unavailable]
@@ -426,6 +431,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-credential: operator
       x-launchway-permission: cell.read
       x-launchway-error-codes: [forbidden, not_found]
@@ -467,6 +473,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-credential: operator
       x-launchway-permission: cell.read
       x-launchway-error-codes: [forbidden]

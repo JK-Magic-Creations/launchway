@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -110,6 +111,10 @@ type AuthzRequest struct {
 	// none. The contract names it and the Authorizer decides whether the principal holds it, in the Organization of the route, or,
 	// on a global route, in the installation.
 	Permission string
+	// Safety is how much harm the operation can do (x-launchway-safety): read, change, destructive or decision. Empty only where
+	// the door has no operation of the contract to name; RefuseAgentDecisions treats nothing as a decision but "decision", and the
+	// lint makes the contract name one for every operation.
+	Safety string
 	// Organization is the Organization the route is for. For a route that is not inside an Organization it is the zero
 	// value; so it is when the Organization named in the path does not exist, and the server then refuses whatever the
 	// Authorizer answers, so that a missing Organization and one the caller may not use are one answer.
@@ -253,4 +258,22 @@ type ReadyCheck struct {
 	Name string
 	// Check returns an error when the dependency does not answer.
 	Check func(ctx context.Context) error
+}
+
+// RefuseAgentDecisions wraps an Authorizer so that a caller that is an agent is refused every operation whose safety is a decision:
+// whatever the agent's role holds, whatever face it comes through, since this sits below all of them. The refusal is ErrDenied, so the
+// door answers and records it as any other denial. Everything else is for the wrapped Authorizer to decide, which is also asked
+// first for an agent's decision: a caller the wrapped Authorizer would refuse is refused for that, not for this.
+func RefuseAgentDecisions(next Authorizer) Authorizer { return agentRule{next: next} }
+
+type agentRule struct{ next Authorizer }
+
+func (a agentRule) Authorize(ctx context.Context, req AuthzRequest) error {
+	if err := a.next.Authorize(ctx, req); err != nil {
+		return err
+	}
+	if req.Principal.Kind == entry.ActorAgent && req.Safety == contract.SafetyDecision {
+		return ErrDenied
+	}
+	return nil
 }

@@ -28,6 +28,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - invalid_cursor
       - unprocessable
@@ -123,6 +124,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [devices.device_created, devices.identifier_added]
       x-launchway-error-codes:
       - already_exists
       - unprocessable
@@ -195,6 +198,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - not_found
       parameters:
@@ -242,6 +246,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: [devices.device_changed, devices.device_state_changed, devices.identifier_added]
       x-launchway-error-codes:
       - conflict
       - already_exists
@@ -316,6 +322,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: destructive
+      x-launchway-records: [devices.device_state_changed]
       x-launchway-error-codes:
       - conflict
       - unprocessable
@@ -388,6 +396,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - invalid_cursor
       - not_found
@@ -449,6 +458,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - invalid_cursor
       - not_found
@@ -509,6 +519,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [devices.facts_reported]
       x-launchway-error-codes:
       - conflict
       - unprocessable
@@ -564,6 +576,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - invalid_cursor
       - not_found
@@ -626,6 +639,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [devices.profile_created]
       x-launchway-error-codes:
       - already_exists
       - unprocessable
@@ -684,6 +699,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - not_found
       parameters:
@@ -722,6 +738,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: [devices.profile_changed]
       x-launchway-error-codes:
       - conflict
       - already_exists
@@ -786,6 +804,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
+      x-launchway-safety: destructive
+      x-launchway-records: [devices.profile_retired]
       x-launchway-error-codes:
       - conflict
       - precondition_failed
@@ -838,6 +858,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - invalid_cursor
       - not_found
@@ -901,6 +922,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [devices.profile_version_created]
       x-launchway-error-codes:
       - conflict
       - unprocessable
@@ -959,6 +982,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - not_found
       parameters:
@@ -996,6 +1020,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [devices.profile_version_retired]
       x-launchway-error-codes:
       - conflict
       - organization_suspended
@@ -1042,6 +1068,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - invalid_cursor
       - not_found
@@ -1103,6 +1130,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [devices.target_created]
       x-launchway-error-codes:
       - already_exists
       - unprocessable
@@ -1160,6 +1189,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - not_found
       parameters:
@@ -1197,6 +1227,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: [devices.target_changed]
       x-launchway-error-codes:
       - conflict
       - already_exists
@@ -1260,6 +1292,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
+      x-launchway-safety: destructive
+      x-launchway-records: [devices.target_retired]
       x-launchway-error-codes:
       - conflict
       - precondition_failed
@@ -1311,6 +1345,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - invalid_cursor
       - unprocessable
@@ -1384,6 +1419,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [devices.assignment_created]
       x-launchway-error-codes:
       - already_exists
       - conflict
@@ -1443,6 +1480,7 @@ paths:
       x-launchway-permission: devices.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes:
       - not_found
       parameters:
@@ -1481,6 +1519,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: [devices.assignment_moved]
       x-launchway-error-codes:
       - conflict
       - unprocessable
@@ -1544,6 +1584,8 @@ paths:
       x-launchway-permission: devices.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
+      x-launchway-safety: destructive
+      x-launchway-records: [devices.assignment_retired]
       x-launchway-error-codes:
       - conflict
       - precondition_failed

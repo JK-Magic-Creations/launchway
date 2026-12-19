@@ -50,6 +50,8 @@ paths:
       x-launchway-auth: none
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.host_code.accepted, access.host_code.refused]
       x-launchway-ceremony: setup_start
       x-launchway-sets-cookies: [__Host-lw_ceremony]
       x-launchway-error-codes: [rate_limited]
@@ -95,6 +97,8 @@ paths:
       x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.host_code.used, access.operator.created, access.passkey.added, access.session.started]
       x-launchway-ceremony: setup_finish
       x-launchway-sets-cookies: [__Host-lw_operator, __Host-lw_ceremony]
       x-launchway-error-codes: [rate_limited, conflict]
@@ -135,6 +139,9 @@ paths:
       x-launchway-auth: none
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened"
       x-launchway-ceremony: sign_in_start
       x-launchway-sets-cookies: [__Host-lw_ceremony]
       x-launchway-error-codes: [rate_limited]
@@ -176,6 +183,8 @@ paths:
       x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.sign_in.succeeded, access.session.started, access.session.ended]
       x-launchway-ceremony: sign_in_finish
       x-launchway-sets-cookies: [__Host-lw_operator, __Host-lw_ceremony]
       x-launchway-error-codes: [rate_limited]
@@ -216,6 +225,8 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.session.ended]
       x-launchway-sets-cookies: [__Host-lw_operator]
       x-launchway-error-codes: [forbidden]
       parameters:
@@ -249,6 +260,7 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden]
       responses:
         "200":
@@ -278,6 +290,7 @@ paths:
       x-launchway-permission: installation.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden]
       responses:
         "200":
@@ -306,6 +319,7 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden]
       responses:
         "200":
@@ -345,6 +359,8 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.session.revoked]
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -373,6 +389,9 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened"
       x-launchway-error-codes: [forbidden]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -418,6 +437,8 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.session.stepped_up]
       x-launchway-sets-cookies: [__Host-lw_operator]
       x-launchway-error-codes: [forbidden]
       parameters:
@@ -457,6 +478,7 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden]
       responses:
         "200":
@@ -497,6 +519,9 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened"
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, step_up_required]
       parameters:
@@ -546,6 +571,8 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.passkey.added]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, conflict, step_up_required]
       parameters:
@@ -593,6 +620,8 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.passkey.removed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
@@ -622,6 +651,9 @@ paths:
       x-launchway-auth: none
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened"
       x-launchway-ceremony: invitation_start
       x-launchway-sets-cookies: [__Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited]
@@ -667,6 +699,8 @@ paths:
       x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.invitation.accepted, access.member.created, access.member.passkey_added, access.member.session_started]
       x-launchway-ceremony: invitation_finish
       x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited, conflict]
@@ -708,6 +742,9 @@ paths:
       x-launchway-auth: none
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened"
       x-launchway-ceremony: member_sign_in_start
       x-launchway-sets-cookies: [__Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited]
@@ -750,6 +787,8 @@ paths:
       x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.member.signed_in, access.member.session_started, access.member.session_ended]
       x-launchway-ceremony: member_sign_in_finish
       x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited]
@@ -788,6 +827,8 @@ paths:
       x-launchway-auth: none
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.host_code.accepted, access.host_code.refused]
       x-launchway-ceremony: member_recovery_start
       x-launchway-sets-cookies: [__Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited]
@@ -833,6 +874,8 @@ paths:
       x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.member.recovered, access.member.session_started]
       x-launchway-ceremony: member_recovery_finish
       x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited, conflict]
@@ -874,6 +917,8 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.member.session_ended]
       x-launchway-sets-cookies: [__Host-lw_session]
       x-launchway-error-codes: [forbidden]
       parameters:
@@ -907,6 +952,7 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden]
       responses:
         "200":
@@ -938,6 +984,7 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden]
       responses:
         "200":
@@ -970,6 +1017,8 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.member.session_ended]
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
         - $ref: "#/components/parameters/Session"
@@ -997,6 +1046,9 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened"
       x-launchway-error-codes: [forbidden]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -1042,6 +1094,8 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.member.stepped_up, access.member.session_started, access.member.session_ended]
       x-launchway-sets-cookies: [__Host-lw_session]
       x-launchway-error-codes: [forbidden]
       parameters:
@@ -1080,6 +1134,7 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden]
       responses:
         "200":
@@ -1112,6 +1167,9 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened"
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, step_up_required]
       parameters:
@@ -1161,6 +1219,8 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.member.passkey_added]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, conflict, step_up_required]
       parameters:
@@ -1201,6 +1261,8 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.member.passkey_removed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
@@ -1232,6 +1294,7 @@ paths:
       x-launchway-permission: member.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [id]
@@ -1288,6 +1351,8 @@ paths:
       x-launchway-permission: member.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.member.role_changed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [not_found, conflict, organization_suspended, step_up_required]
       parameters:
@@ -1327,6 +1392,8 @@ paths:
       x-launchway-issues-credential: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.station.joined]
       x-launchway-ceremony: station_join
       x-launchway-error-codes: [rate_limited]
       requestBody:
@@ -1371,6 +1438,7 @@ paths:
       x-launchway-permission: stations.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [id]
@@ -1425,6 +1493,8 @@ paths:
       x-launchway-permission: stations.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.station_pool.created]
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -1474,6 +1544,8 @@ paths:
       x-launchway-permission: stations.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.station_code.issued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -1524,6 +1596,7 @@ paths:
       x-launchway-permission: stations.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [id]
@@ -1582,6 +1655,8 @@ paths:
       x-launchway-permission: stations.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.station.revoked, access.station_items.released]
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -1611,6 +1686,7 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found, rate_limited, unavailable]
       x-launchway-stream:
         events: [claimed, empty]
@@ -1671,6 +1747,9 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a Station extending the lease of an item it holds: bookkeeping of the claim, with no entry of its own"
       x-launchway-error-codes: [conflict, organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -1715,6 +1794,8 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.station_item.finished]
       x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -1763,6 +1844,8 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [access.station_item.released]
       x-launchway-error-codes: [conflict, organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -1802,6 +1885,8 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.station.key_rotated]
       x-launchway-error-codes: [organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"

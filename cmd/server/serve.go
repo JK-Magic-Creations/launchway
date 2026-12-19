@@ -191,7 +191,8 @@ func (w wiring) step(name string) {
 // hooks are the authenticator and the authorizer: the identity part's, unless the wiring gives others.
 func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 	if w.hooksOf != nil {
-		return w.hooksOf(ids)
+		authn, authz := w.hooksOf(ids)
+		return authn, api.RefuseAgentDecisions(authz)
 	}
 	authn, authz := api.Authenticator(ids), api.Authorizer(ids)
 	if w.authenticator != nil {
@@ -200,7 +201,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 	if w.authorizer != nil {
 		authz = w.authorizer
 	}
-	return authn, authz
+	return authn, api.RefuseAgentDecisions(authz)
 }
 
 // modules are the modules the server serves. The kernel's own parts served through the API (the trail, the operators'

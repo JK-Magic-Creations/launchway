@@ -17,6 +17,9 @@ paths:
       x-launchway-auth: none
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the contract tests that writes no entry"
       x-launchway-ceremony: sign_in_finish
       x-launchway-sets-cookies: [__Host-test-session]
       x-launchway-error-codes: [invalid_request, unauthenticated, rate_limited]
@@ -59,6 +62,9 @@ paths:
       x-launchway-permission: test.danger
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the contract tests that writes no entry"
       x-launchway-step-up: 300
       x-launchway-error-codes: [step_up_required]
       parameters:

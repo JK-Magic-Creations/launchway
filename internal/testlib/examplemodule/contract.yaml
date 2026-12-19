@@ -19,6 +19,9 @@ paths:
       x-launchway-permission: example.write
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "the note is a fixture of the kernel's tests and writes no entry of a declared kind"
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"

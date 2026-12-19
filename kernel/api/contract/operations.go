@@ -65,7 +65,32 @@ type Operation struct {
 	// later: a session, a passkey, a join code, an invitation, a Station's identity, an API token. No such operation accepts a bearer
 	// token, whatever else the contract says of it: a credential never makes another.
 	IssuesCredential bool
+	// Safety (x-launchway-safety) says how much harm a call can do: SafetyRead, SafetyChange, SafetyDestructive or SafetyDecision.
+	// The server hands it to the Authorizer with every request, and the faces use it to say what a call does. Required on every
+	// operation (the lint refuses an operation without one).
+	Safety string
+	// MCPHidden (x-launchway-mcp with expose false) keeps the operation from being a tool of an agent's endpoint, for the reason
+	// in MCPReason. Whether an operation is a tool is otherwise computed from the rest of the contract, never asserted.
+	MCPHidden bool
+	// MCPReason says why the operation is no tool.
+	MCPReason string
+	// Records (x-launchway-records) lists the kinds of the ledger the operation writes for what it changes, besides the one entry
+	// the server writes for every call that changes something. RecordsDeclared says the mark is there: it may be the empty list,
+	// which needs RecordsReason (x-launchway-records-reason), the words for why the operation records nothing of its own.
+	Records         []string
+	RecordsDeclared bool
+	RecordsReason   string
 }
+
+// The values of x-launchway-safety, from the least to the most harm. A decision is a call that settles what a person must settle:
+// approving or refusing what waits for a person, changing who may do what, making, rotating or revoking a credential, changing a
+// protection rule or a policy, and purging. An agent is refused every decision, whatever face it comes through.
+const (
+	SafetyRead        = "read"
+	SafetyChange      = "change"
+	SafetyDestructive = "destructive"
+	SafetyDecision    = "decision"
+)
 
 // The ways a read is recorded (x-launchway-recorded-read).
 const (
@@ -238,6 +263,7 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 	op.Credential = getString(raw, acceptsKey)
 	op.Bearer = getBool(raw, bearerKey)
 	op.IssuesCredential = getBool(raw, issuesKey)
+	readMarks(&op, raw)
 	if op.Scope == "organization" && op.Auth == "required" && op.Credential == "" {
 		op.Credential = CredentialPerson
 	}

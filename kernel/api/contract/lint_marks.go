@@ -1,0 +1,147 @@
+package contract
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// The keys of the contract that say what an operation is for the faces (the command line, the agents' endpoint) and the ledger.
+const (
+	safetyKey        = "x-launchway-safety"
+	mcpKey           = "x-launchway-mcp"
+	recordsKey       = "x-launchway-records"
+	recordsReasonKey = "x-launchway-records-reason"
+	minReason        = 20
+)
+
+// Safeties are the values of x-launchway-safety.
+func Safeties() []string {
+	return []string{SafetyRead, SafetyChange, SafetyDestructive, SafetyDecision}
+}
+
+// readMarks reads the marks of an operation from its raw form. What is not well formed reads as absent or as its safest meaning; the
+// lint (marks) is what refuses it.
+func readMarks(op *Operation, raw node) {
+	op.Safety = getString(raw, safetyKey)
+	if m := getNode(raw, mcpKey); m != nil {
+		if v, ok := m["expose"].(bool); ok && !v {
+			op.MCPHidden = true
+		}
+		op.MCPReason = getString(m, "reason")
+	}
+	if _, ok := raw[recordsKey].([]any); ok {
+		op.RecordsDeclared = true
+		op.Records = getStrings(raw, recordsKey)
+	}
+	op.RecordsReason = getString(raw, recordsReasonKey)
+}
+
+// kindGrammar is the grammar of a kind of the ledger: words in lower case joined by dots, each with letters, digits and underscores.
+var kindGrammar = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+
+// marks holds the three marks to their rules. A mark that is missing fails: nothing is allowed by default.
+func (l *linter) marks(id string, op Operation) {
+	raw := l.doc.rawOperation(op)
+	l.safety(id, op, raw)
+	l.mcpMark(id, raw)
+	l.recordsMark(id, op, raw)
+}
+
+// safety requires x-launchway-safety, and holds it to the method: a safe method is a read and nothing else is; a deletion or a purge
+// is destructive or a decision; a step of a ceremony is a change.
+func (l *linter) safety(id string, op Operation, raw node) {
+	v, declared := raw[safetyKey]
+	text, isText := v.(string)
+	switch {
+	case !declared:
+		l.add(id, "safety", "%s is required: one of %s", safetyKey, strings.Join(Safeties(), ", "))
+		return
+	case !isText || !slices.Contains(Safeties(), text):
+		l.add(id, "safety", "%s is one of %s", safetyKey, strings.Join(Safeties(), ", "))
+		return
+	}
+	read := text == SafetyRead
+	switch {
+	case read && !op.Safe():
+		l.add(id, "safety", "%s is read only on a route that does not change anything (GET or HEAD); %s changes things", safetyKey, op.Method)
+	case !read && op.Safe():
+		l.add(id, "safety", "a %s route only reads, so %s is read", op.Method, safetyKey)
+	case (op.Method == "DELETE" || strings.Contains(strings.ToLower(op.ID), "purge")) && text != SafetyDestructive && text != SafetyDecision:
+		l.add(id, "safety", "a deletion or a purge is %s or %s, not %s", SafetyDestructive, SafetyDecision, text)
+	case op.Ceremony != "" && text != SafetyChange:
+		l.add(id, "safety", "a step of a ceremony is %s, not %s", SafetyChange, text)
+	}
+}
+
+// mcpMark holds x-launchway-mcp to {expose: false, reason}: an operation is a tool when it is eligible, and eligibility is computed,
+// so it can be hidden here and never forced.
+func (l *linter) mcpMark(id string, raw node) {
+	v, declared := raw[mcpKey]
+	if !declared {
+		return
+	}
+	m, isNode := v.(map[string]any)
+	if !isNode {
+		l.add(id, "mcp", "%s is {expose: false, reason: ...}, or is left out", mcpKey)
+		return
+	}
+	for _, k := range sortedKeys(m) {
+		if k != "expose" && k != "reason" {
+			l.add(id, "mcp", "%s has the key %s; it has expose and reason", mcpKey, k)
+		}
+	}
+	switch expose, isBool := m["expose"].(bool); {
+	case !isBool:
+		l.add(id, "mcp", "%s needs expose: false", mcpKey)
+	case expose:
+		l.add(id, "mcp", "%s expose: true is refused: whether an operation is a tool is computed from the contract, never asserted", mcpKey)
+	}
+	if len(strings.TrimSpace(getString(m, "reason"))) < minReason {
+		l.add(id, "mcp", "%s needs a reason of at least %d characters for why the operation is no tool", mcpKey, minReason)
+	}
+}
+
+// recordsMark requires every operation that changes something to say which kinds of the ledger it writes, or why it writes none of
+// its own. A read declares none: a read that is recorded says so with x-launchway-recorded-read.
+func (l *linter) recordsMark(id string, op Operation, raw node) {
+	v, declared := raw[recordsKey]
+	_, hasReason := raw[recordsReasonKey]
+	if op.Safe() {
+		if declared || hasReason {
+			l.add(id, "records", "a %s route changes nothing: it declares no %s (a recorded read says so with x-launchway-recorded-read)", op.Method, recordsKey)
+		}
+		return
+	}
+	list, isList := v.([]any)
+	switch {
+	case !declared:
+		l.add(id, "records", "%s is required on an operation that changes something: the list of kinds it writes, or [] with %s", recordsKey, recordsReasonKey)
+		return
+	case !isList:
+		l.add(id, "records", "%s is a list of kinds of the ledger", recordsKey)
+		return
+	}
+	l.kinds(id, list)
+	switch {
+	case len(list) == 0 && len(strings.TrimSpace(getString(raw, recordsReasonKey))) < minReason:
+		l.add(id, "records", "an empty %s needs %s of at least %d characters", recordsKey, recordsReasonKey, minReason)
+	case len(list) != 0 && hasReason:
+		l.add(id, "records", "%s goes with an empty %s only", recordsReasonKey, recordsKey)
+	}
+}
+
+// kinds checks the names of the kinds an operation lists: each is in the grammar of a kind, and none twice.
+func (l *linter) kinds(id string, list []any) {
+	seen := map[string]bool{}
+	for _, e := range list {
+		kind, isText := e.(string)
+		switch {
+		case !isText || !kindGrammar.MatchString(kind):
+			l.add(id, "records", "%s names a kind in lower-case words joined by dots, such as pipelines.pipeline_created", recordsKey)
+		case seen[kind]:
+			l.add(id, "records", "%s names %s twice", recordsKey, kind)
+		}
+		seen[kind] = true
+	}
+}

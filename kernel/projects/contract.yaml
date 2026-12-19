@@ -57,6 +57,7 @@ paths:
       x-launchway-permission: project.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found, unprocessable]
       x-launchway-list:
         sorts: [path]
@@ -136,6 +137,8 @@ paths:
       x-launchway-permission: project.create
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [projects.project.created]
       x-launchway-error-codes: [already_exists, unprocessable, not_found, project_archived, project_limit, organization_suspended, idempotency_key_reuse]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -194,6 +197,7 @@ paths:
       x-launchway-permission: project.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -234,6 +238,8 @@ paths:
       x-launchway-permission: project.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: [projects.project.renamed, projects.project.moved, projects.project.archived, projects.project.restored]
       x-launchway-error-codes: [precondition_failed, precondition_required, already_exists, unprocessable, not_found, project_archived, default_project, project_limit, organization_suspended, idempotency_key_reuse]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -295,6 +301,8 @@ paths:
       x-launchway-permission: project.delete
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [projects.project.deleted]
       x-launchway-error-codes: [not_found, precondition_failed, project_not_empty, project_archived, default_project, project_limit, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -334,6 +342,7 @@ paths:
       x-launchway-permission: project.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found, unprocessable]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -385,6 +394,7 @@ paths:
       x-launchway-permission: project.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -416,6 +426,8 @@ paths:
       x-launchway-permission: project_settings.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
+      x-launchway-safety: decision
+      x-launchway-records: [projects.settings.changed]
       x-launchway-error-codes: [precondition_failed, precondition_required, unprocessable, not_found, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"

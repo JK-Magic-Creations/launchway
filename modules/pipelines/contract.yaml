@@ -36,6 +36,7 @@ paths:
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [name]
@@ -98,6 +99,8 @@ paths:
       x-launchway-permission: pipelines.create
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.pipeline_created]
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -160,6 +163,7 @@ paths:
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -201,6 +205,8 @@ paths:
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.pipeline_changed]
       x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -261,6 +267,8 @@ paths:
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
+      x-launchway-safety: destructive
+      x-launchway-records: [pipelines.pipeline_trashed]
       x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -309,6 +317,8 @@ paths:
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.pipeline_archived]
       x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -369,6 +379,8 @@ paths:
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.pipeline_unarchived]
       x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -429,6 +441,7 @@ paths:
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [id]
@@ -490,6 +503,8 @@ paths:
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.pipeline_restored]
       x-launchway-error-codes: [precondition_failed, precondition_required, already_exists, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -549,6 +564,8 @@ paths:
       x-launchway-permission: pipelines.purge
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: decision
+      x-launchway-records: [pipelines.pipeline_purged]
       x-launchway-error-codes: [precondition_failed, precondition_required, conflict, unprocessable, organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"

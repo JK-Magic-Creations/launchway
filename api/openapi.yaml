@@ -58,6 +58,7 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: installation.read
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/access/invitations/finish:
     post:
@@ -104,6 +105,12 @@ paths:
         - conflict
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.invitation.accepted
+        - access.member.created
+        - access.member.passkey_added
+        - access.member.session_started
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
@@ -166,6 +173,9 @@ paths:
       x-launchway-error-codes:
         - rate_limited
       x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened'
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_person_ceremony
@@ -199,6 +209,7 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: operator.account
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/access/member/me:
     get:
@@ -232,6 +243,7 @@ paths:
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/access/member/passkeys:
     get:
@@ -266,6 +278,7 @@ paths:
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/access/member/passkeys/finish:
     post:
@@ -312,6 +325,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.member.passkey_added
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/member/passkeys/start:
@@ -376,6 +392,9 @@ paths:
         - forbidden
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened'
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/member/passkeys/{passkey}:
@@ -411,6 +430,9 @@ paths:
         - conflict
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-records:
+        - access.member.passkey_removed
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/member/recovery/finish:
@@ -457,6 +479,10 @@ paths:
         - conflict
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.member.recovered
+        - access.member.session_started
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
@@ -519,6 +545,10 @@ paths:
       x-launchway-error-codes:
         - rate_limited
       x-launchway-idempotency: none
+      x-launchway-records:
+        - access.host_code.accepted
+        - access.host_code.refused
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_person_ceremony
@@ -555,6 +585,7 @@ paths:
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/access/member/sessions/{session}:
     delete:
@@ -585,6 +616,9 @@ paths:
         - forbidden
         - not_found
       x-launchway-idempotency: none
+      x-launchway-records:
+        - access.member.session_ended
+      x-launchway-safety: decision
       x-launchway-scope: global
   /v1/access/member/sign-in/finish:
     post:
@@ -629,6 +663,11 @@ paths:
         - rate_limited
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.member.signed_in
+        - access.member.session_started
+        - access.member.session_ended
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
@@ -674,6 +713,9 @@ paths:
       x-launchway-error-codes:
         - rate_limited
       x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened'
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_person_ceremony
@@ -709,6 +751,9 @@ paths:
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-records:
+        - access.member.session_ended
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
@@ -755,6 +800,11 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.member.stepped_up
+        - access.member.session_started
+        - access.member.session_ended
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
@@ -804,6 +854,9 @@ paths:
       x-launchway-error-codes:
         - forbidden
       x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened'
+      x-launchway-safety: change
       x-launchway-scope: global
   /v1/access/passkeys:
     get:
@@ -846,6 +899,7 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: operator.account
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/access/passkeys/finish:
     post:
@@ -899,6 +953,9 @@ paths:
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
       x-launchway-permission: operator.account
+      x-launchway-records:
+        - access.passkey.added
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/passkeys/start:
@@ -966,6 +1023,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: operator.account
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened'
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/passkeys/{passkey}:
@@ -1002,6 +1062,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: operator.account
+      x-launchway-records:
+        - access.passkey.removed
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/access/sessions:
@@ -1044,6 +1107,7 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: operator.account
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/access/sessions/{session}:
     delete:
@@ -1075,6 +1139,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: operator.account
+      x-launchway-records:
+        - access.session.revoked
+      x-launchway-safety: decision
       x-launchway-scope: global
   /v1/access/setup/finish:
     post:
@@ -1120,6 +1187,12 @@ paths:
         - conflict
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.host_code.used
+        - access.operator.created
+        - access.passkey.added
+        - access.session.started
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_operator
@@ -1182,6 +1255,10 @@ paths:
       x-launchway-error-codes:
         - rate_limited
       x-launchway-idempotency: none
+      x-launchway-records:
+        - access.host_code.accepted
+        - access.host_code.refused
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_ceremony
@@ -1228,6 +1305,11 @@ paths:
         - rate_limited
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.sign_in.succeeded
+        - access.session.started
+        - access.session.ended
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_operator
@@ -1272,6 +1354,9 @@ paths:
       x-launchway-error-codes:
         - rate_limited
       x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened'
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_ceremony
@@ -1308,6 +1393,9 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: operator.account
+      x-launchway-records:
+        - access.session.ended
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_operator
@@ -1355,6 +1443,9 @@ paths:
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
       x-launchway-permission: operator.account
+      x-launchway-records:
+        - access.session.stepped_up
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_operator
@@ -1405,6 +1496,9 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: operator.account
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened'
+      x-launchway-safety: change
       x-launchway-scope: global
   /v1/health:
     get:
@@ -1427,6 +1521,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes: []
       x-launchway-idempotency: none
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/installation/role-join-codes/{code}:
     delete:
@@ -2195,6 +2290,7 @@ paths:
         sorts:
           - newest
       x-launchway-permission: cell.read
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/installation/trail-kinds:
     get:
@@ -2225,6 +2321,7 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: cell.read
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/installation/trail/{entry}:
     get:
@@ -2268,6 +2365,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: cell.read
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/openapi.json:
     get:
@@ -2292,6 +2390,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes: []
       x-launchway-idempotency: none
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/operator/organizations:
     get:
@@ -2362,6 +2461,7 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: organization.read
+      x-launchway-safety: read
       x-launchway-scope: global
     post:
       tags:
@@ -2417,6 +2517,10 @@ paths:
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
       x-launchway-permission: organization.manage
+      x-launchway-records:
+        - organization.create
+        - orgs.organization.created
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/operator/organizations/{id}:
@@ -2457,6 +2561,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: organization.read
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/operator/organizations/{id}/deletion:
     get:
@@ -2501,6 +2606,7 @@ paths:
         - conflict
       x-launchway-idempotency: none
       x-launchway-permission: organization.read
+      x-launchway-safety: read
       x-launchway-scope: global
     post:
       tags:
@@ -2555,6 +2661,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: organization.manage
+      x-launchway-records:
+        - organization.begin_deletion
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/operator/organizations/{id}/invitation:
@@ -2606,6 +2715,9 @@ paths:
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
       x-launchway-permission: organization.manage
+      x-launchway-records:
+        - access.invitation.issued
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/operator/organizations/{id}/owners:
@@ -2656,6 +2768,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: organization.manage
+      x-launchway-records:
+        - access.owners.listed
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/operator/organizations/{id}/resume:
@@ -2709,6 +2824,10 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: organization.manage
+      x-launchway-records:
+        - organization.resume
+        - orgs.organization.resumed
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/operator/organizations/{id}/suspend:
@@ -2762,6 +2881,10 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: organization.manage
+      x-launchway-records:
+        - organization.suspend
+        - orgs.organization.suspended
+      x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/organizations/{organization}/audit-kinds:
@@ -2800,6 +2923,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: audit.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/audit-trail:
     get:
@@ -2946,6 +3070,7 @@ paths:
           - newest
       x-launchway-permission: audit.read
       x-launchway-recorded-read: windowed
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/audit-trail/{entry}:
     get:
@@ -2995,6 +3120,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-permission: audit.read
       x-launchway-recorded-read: windowed
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/audit-trail/{entry}/private:
     get:
@@ -3036,6 +3162,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-permission: audit.export
       x-launchway-recorded-read: each
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-assignments:
     get:
@@ -3110,6 +3237,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -3168,6 +3296,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.assignment_created
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-assignments/{assignment}:
     delete:
@@ -3220,6 +3351,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.assignment_retired
+      x-launchway-safety: destructive
       x-launchway-scope: organization
     get:
       tags:
@@ -3258,6 +3392,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     patch:
       tags:
@@ -3321,6 +3456,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.assignment_moved
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-profiles:
     get:
@@ -3384,6 +3522,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -3441,6 +3580,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.profile_created
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-profiles/{profile}:
     delete:
@@ -3493,6 +3635,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.profile_retired
+      x-launchway-safety: destructive
       x-launchway-scope: organization
     get:
       tags:
@@ -3531,6 +3676,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     patch:
       tags:
@@ -3595,6 +3741,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.profile_changed
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-profiles/{profile}/versions:
     get:
@@ -3659,6 +3808,7 @@ paths:
         sorts:
           - number
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -3716,6 +3866,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.profile_version_created
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-profiles/{profile}/versions/{number}:
     delete:
@@ -3762,6 +3915,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.profile_version_retired
+      x-launchway-safety: destructive
       x-launchway-scope: organization
     get:
       tags:
@@ -3799,6 +3955,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-targets:
     get:
@@ -3861,6 +4018,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -3917,6 +4075,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.target_created
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/device-targets/{target}:
     delete:
@@ -3968,6 +4129,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.target_retired
+      x-launchway-safety: destructive
       x-launchway-scope: organization
     get:
       tags:
@@ -4005,6 +4169,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     patch:
       tags:
@@ -4068,6 +4233,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.target_changed
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/devices:
     get:
@@ -4164,6 +4332,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -4235,6 +4404,10 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.device_created
+        - devices.identifier_added
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/devices/{device}:
     get:
@@ -4283,6 +4456,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     patch:
       tags:
@@ -4356,6 +4530,11 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.device_changed
+        - devices.device_state_changed
+        - devices.identifier_added
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/devices/{device}/facts:
     get:
@@ -4417,6 +4596,7 @@ paths:
         sorts:
           - name
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -4471,6 +4651,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.facts_reported
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/devices/{device}/history:
     get:
@@ -4532,6 +4715,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: devices.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/devices/{device}/retire:
     post:
@@ -4604,6 +4788,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: devices.manage
+      x-launchway-records:
+        - devices.device_state_changed
+      x-launchway-safety: destructive
       x-launchway-scope: organization
   /v1/organizations/{organization}/echo:
     post:
@@ -4652,6 +4839,9 @@ paths:
         - unprocessable
       x-launchway-idempotency: optional
       x-launchway-permission: ping.write
+      x-launchway-records:
+        - ping.echoed
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/flights/{flight}:
     get:
@@ -4824,6 +5014,7 @@ paths:
         sorts:
           - name
       x-launchway-permission: git.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -4882,6 +5073,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: git.create
+      x-launchway-records:
+        - git.repository_created
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}:
     delete:
@@ -4935,6 +5129,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: git.admin
+      x-launchway-records:
+        - git.repository_trashed
+      x-launchway-safety: destructive
       x-launchway-scope: organization
     get:
       tags:
@@ -4973,6 +5170,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: git.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     patch:
       tags:
@@ -5038,6 +5236,13 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: git.admin
+      x-launchway-records:
+        - git.repository_renamed
+        - git.repository_visibility_changed
+        - git.repository_default_branch_changed
+        - git.repository_archived
+        - git.repository_unarchived
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/release-old-name:
     post:
@@ -5102,6 +5307,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: git.admin
+      x-launchway-records:
+        - git.repository_old_name_released
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/servers:
     get:
@@ -5163,6 +5371,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: git.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -5216,6 +5425,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: git.servers
+      x-launchway-records:
+        - git.server_registered
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/trash:
     get:
@@ -5281,6 +5493,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: git.admin
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/trash/{repository_id}/purge:
     post:
@@ -5328,6 +5541,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: git.purge
+      x-launchway-records:
+        - git.repository_purged
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/trash/{repository_id}/restore:
     post:
@@ -5392,6 +5608,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: git.admin
+      x-launchway-records:
+        - git.repository_restored
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/members:
     get:
@@ -5454,6 +5673,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: member.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/members/{member}/role:
     put:
@@ -5497,6 +5717,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.member.role_changed
+      x-launchway-safety: decision
       x-launchway-scope: organization
       x-launchway-step-up: 300
   /v1/organizations/{organization}/pipelines:
@@ -5566,6 +5789,7 @@ paths:
         sorts:
           - name
       x-launchway-permission: pipelines.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -5633,6 +5857,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.create
+      x-launchway-records:
+        - pipelines.pipeline_created
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/pipelines/trash:
     get:
@@ -5699,6 +5926,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: pipelines.admin
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/pipelines/trash/{pipeline_id}/purge:
     post:
@@ -5748,6 +5976,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.purge
+      x-launchway-records:
+        - pipelines.pipeline_purged
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/pipelines/trash/{pipeline_id}/restore:
     post:
@@ -5815,6 +6046,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.admin
+      x-launchway-records:
+        - pipelines.pipeline_restored
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/pipelines/{pipeline}:
     delete:
@@ -5869,6 +6103,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: pipelines.admin
+      x-launchway-records:
+        - pipelines.pipeline_trashed
+      x-launchway-safety: destructive
       x-launchway-scope: organization
     get:
       tags:
@@ -5912,6 +6149,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: pipelines.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     patch:
       tags:
@@ -5980,6 +6218,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.admin
+      x-launchway-records:
+        - pipelines.pipeline_changed
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/pipelines/{pipeline}/archive:
     post:
@@ -6047,6 +6288,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.admin
+      x-launchway-records:
+        - pipelines.pipeline_archived
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/pipelines/{pipeline}/flights:
     get:
@@ -6241,6 +6485,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.admin
+      x-launchway-records:
+        - pipelines.pipeline_unarchived
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/project-path:
     get:
@@ -6297,6 +6544,7 @@ paths:
         - unprocessable
       x-launchway-idempotency: none
       x-launchway-permission: project.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/project-settings:
     get:
@@ -6332,6 +6580,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: project.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     put:
       tags:
@@ -6388,6 +6637,9 @@ paths:
         - organization_suspended
       x-launchway-idempotency: none
       x-launchway-permission: project_settings.manage
+      x-launchway-records:
+        - projects.settings.changed
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/projects:
     get:
@@ -6475,6 +6727,7 @@ paths:
         sorts:
           - path
       x-launchway-permission: project.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -6542,6 +6795,9 @@ paths:
         - idempotency_key_reuse
       x-launchway-idempotency: optional
       x-launchway-permission: project.create
+      x-launchway-records:
+        - projects.project.created
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/projects/{project}:
     delete:
@@ -6589,6 +6845,9 @@ paths:
         - organization_suspended
       x-launchway-idempotency: none
       x-launchway-permission: project.delete
+      x-launchway-records:
+        - projects.project.deleted
+      x-launchway-safety: destructive
       x-launchway-scope: organization
     get:
       tags:
@@ -6632,6 +6891,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: project.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     patch:
       tags:
@@ -6705,6 +6965,12 @@ paths:
         - idempotency_key_reuse
       x-launchway-idempotency: optional
       x-launchway-permission: project.manage
+      x-launchway-records:
+        - projects.project.renamed
+        - projects.project.moved
+        - projects.project.archived
+        - projects.project.restored
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-join-codes/{code}:
     delete:
@@ -7441,6 +7707,7 @@ paths:
         - unavailable
       x-launchway-idempotency: none
       x-launchway-permission: stations.work
+      x-launchway-safety: read
       x-launchway-scope: organization
       x-launchway-stream:
         buffer-events: 4
@@ -7498,6 +7765,10 @@ paths:
         - unprocessable
       x-launchway-idempotency: optional
       x-launchway-permission: ping.write
+      x-launchway-records:
+        - ping.station_echo.queued
+        - access.station_item.queued
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-echoes/{item}/cancel:
     post:
@@ -7547,6 +7818,9 @@ paths:
         - organization_suspended
       x-launchway-idempotency: optional
       x-launchway-permission: ping.write
+      x-launchway-records:
+        - ping.station_echo.canceled
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-echoes/{item}/held:
     put:
@@ -7599,6 +7873,9 @@ paths:
         - organization_suspended
       x-launchway-idempotency: none
       x-launchway-permission: stations.work
+      x-launchway-records: []
+      x-launchway-records-reason: 'a Station taking the echo it holds to run: it changes nothing the ledger keeps; the finish records the result'
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-echoes/{item}/result:
     put:
@@ -7655,6 +7932,10 @@ paths:
         - organization_suspended
       x-launchway-idempotency: none
       x-launchway-permission: stations.work
+      x-launchway-records:
+        - ping.station_echo.finished
+        - access.station_item.finished
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-items/{item}/claim:
     delete:
@@ -7698,6 +7979,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: stations.work
+      x-launchway-records:
+        - access.station_item.released
+      x-launchway-safety: destructive
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-items/{item}/lease:
     put:
@@ -7746,6 +8030,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: stations.work
+      x-launchway-records: []
+      x-launchway-records-reason: 'a Station extending the lease of an item it holds: bookkeeping of the claim, with no entry of its own'
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-items/{item}/result:
     put:
@@ -7799,6 +8086,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: stations.work
+      x-launchway-records:
+        - access.station_item.finished
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-key:
     put:
@@ -7856,6 +8146,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: stations.work
+      x-launchway-records:
+        - access.station.key_rotated
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-pools:
     get:
@@ -7916,6 +8209,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: stations.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -7970,6 +8264,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: stations.manage
+      x-launchway-records:
+        - access.station_pool.created
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-pools/{pool}/join-codes:
     post:
@@ -8027,6 +8324,9 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-issues-credential: true
       x-launchway-permission: stations.manage
+      x-launchway-records:
+        - access.station_code.issued
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-pools/{pool}/stations:
     get:
@@ -8092,6 +8392,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: stations.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/stations/{station}:
     delete:
@@ -8124,6 +8425,10 @@ paths:
         - organization_suspended
       x-launchway-idempotency: none
       x-launchway-permission: stations.manage
+      x-launchway-records:
+        - access.station.revoked
+        - access.station_items.released
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/watch:
     get:
@@ -8173,6 +8478,7 @@ paths:
         - unavailable
       x-launchway-idempotency: none
       x-launchway-permission: ping.read
+      x-launchway-safety: read
       x-launchway-scope: organization
       x-launchway-stream:
         buffer-events: 64
@@ -8218,6 +8524,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: ping.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/ping:
     get:
@@ -8240,6 +8547,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes: []
       x-launchway-idempotency: none
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/ready:
     get:
@@ -8265,6 +8573,7 @@ paths:
       x-launchway-error-codes:
         - unavailable
       x-launchway-idempotency: none
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/role-servers/join:
     post:
@@ -8362,6 +8671,9 @@ paths:
         - rate_limited
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.station.joined
+      x-launchway-safety: change
       x-launchway-scope: global
 components:
   parameters:
