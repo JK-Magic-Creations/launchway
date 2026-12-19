@@ -325,6 +325,7 @@ export default defineConfig({
           ] },
           { text: "Secrets and keys", collapsed: true, items: [
             { text: "Secrets and keys", link: '/architecture/keys/' },
+            { text: "Vault", link: '/architecture/vault/' },
           ] },
           { text: "Data classification", collapsed: true, items: [
             { text: "Data classification", link: '/architecture/classification/' },

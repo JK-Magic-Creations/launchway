@@ -33,6 +33,7 @@ In scope: clone protocols, keys and tokens, service accounts and agents, webhook
 | GIT-42 | A Flight's clone token is read-only, valid for one repository and one Flight, and expires with it. | Minted per attempt; see STN-10. | Use the token after the Flight or on another repository. | Planned |
 | GIT-43 | A webhook delivery is always signed with the hook's secret; a delivery whose secret cannot be read is not sent and is recorded as failed. | Signing before send. | Break the secret; nothing unsigned leaves. | Planned |
 | GIT-44 | A mirror's or connection's credential is a reference resolved where it is used; the platform stores no value. | Reference types. | Search stores for the value. | Planned |
+| GIT-50 | A push mirror is pushed by a Station using a credential opened only there, and the server never holds that credential. | A vault entry of use git, bound to the target host ([Vault](../vault/index.md)). | Search the server's tables and logs for the credential after a push. | Planned |
 | GIT-45 | An action on an outside host through a connection never exceeds what the person behind it may do on that host, and is attributed to that person. | The connection acts as its identity with the person recorded; outside permission checked. | A person without write access on the outside host asks for a write-back. | Planned |
 | GIT-46 | Search results are filtered by read permission when the query runs; a repository the person cannot read contributes nothing, not even a count. | Permission filter in the query. | Search a term that exists only in an unreadable repository. | Planned |
 | GIT-47 | A locked large file can be pushed only by the lock holder; a lock can be broken only by a person with the right, and the break is recorded. | Lock rows checked in the policy stage. | Another person pushes a locked path. | Planned |
@@ -101,7 +102,7 @@ Repository and owner hooks have a name, address, secret (shown once), events and
 
 ### Mirroring
 
-A pull mirror keeps a repository equal to an outside one and refuses pushes (GIT-13); stopping the mirror makes it a normal repository after a final sync. Push mirrors copy every push outward. Each has an interval, backoff, prune, lag and "fallen behind" state, sync now, pause, resume and remove. Releases may be published to a mirror's host. Credentials are references (GIT-44). A page lists every mirror.
+A pull mirror keeps a repository equal to an outside one and refuses pushes (GIT-13); stopping the mirror makes it a normal repository after a final sync. Push mirrors copy every push outward. Each has an interval, backoff, prune, lag and "fallen behind" state, sync now, pause, resume and remove. Releases may be published to a mirror's host. Credentials are references (GIT-44), and a push mirror is pushed by a Station that opens its credential (GIT-50). A page lists every mirror.
 
 ### Connecting outside hosts
 

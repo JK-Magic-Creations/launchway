@@ -37,6 +37,24 @@ Pipelines build things that must be stored somewhere and pulled by the next step
 | Per Organization | Registry blobs are encrypted with keys held per Organization and deduplicated only inside one Organization. | [Kernel parts ledger](../../reference/features/kernel-parts.md) |
 | No outside fetch | A cache serves only what was taken in, scanned and approved. | [Registry ledger](../../reference/features/registry-and-packages.md) |
 
+## How it fits
+
+```mermaid
+%% alt: Built images are stored in the platform registry; outside images are taken in, scanned and approved first; Flights and clusters pull only stored artifacts.
+flowchart LR
+  B["Flight builds an image"]
+  O["outside image"]
+  I["intake: scan and approve"]
+  R["platform registry"]
+  U["Flights and clusters pull"]
+  B -- "push" --> R
+  O --> I
+  I -- "approved" --> R
+  R --> U
+```
+
+*Figure: nothing reaches a puller that was not built here or taken in, scanned and approved.*
+
 ## What it is not
 
 It is not a mirror of the internet. Nothing is pulled from an outside registry while a Flight runs.

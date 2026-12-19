@@ -38,6 +38,22 @@ A deploy that is a script on someone's laptop leaves no record of what is runnin
 | A Launch is a record | Commit, digest, environment, Clearances and result are kept together. | [Delivery: Launches](../../architecture/pipelines/delivery.md#launches) |
 | Rollback is verified | Return to the last good digest; a database is never rolled back. | [Delivery: Verification and rollback](../../architecture/pipelines/delivery.md#verification-and-rollback) |
 
+## How it fits
+
+```mermaid
+%% alt: A Flight with a passed check asks for a Clearance, makes a Launch to an environment, is verified, and returns to the last good digest if verification fails.
+flowchart LR
+  F["Flight passed"]
+  C["Clearance"]
+  L["Launch to an environment"]
+  V["verification"]
+  R["rollback to last good digest"]
+  F --> C --> L --> V
+  V -- "failed" --> R
+```
+
+*Figure: the way back is the same kind of record as the way forward.*
+
 ## What it is not
 
 It is not a replacement for the cluster's own controllers. A GitOps controller can do the sync; the Launch record is kept either way.

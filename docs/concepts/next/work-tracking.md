@@ -37,6 +37,23 @@ Work kept in one tool and code in another drift apart: no one can say which comm
 | Same records | A card reads what the pages read, through an operation of the API. | [Delivery: Insights and metrics](../../architecture/pipelines/delivery.md#insights-and-metrics) |
 | Agents under a lease | An agent takes an item under a lease; a person decides. | [Pull requests and review: Work items and releases](../../architecture/git/review.md#work-items-and-releases) |
 
+## How it fits
+
+```mermaid
+%% alt: A work item is linked to the commits, pull requests, Flights and Launches that name it, and cards on the home page read the same records.
+flowchart LR
+  W["work item"]
+  G["commits and pull requests"]
+  X["Flights and Launches"]
+  H["cards and badges"]
+  W --- G
+  G --- X
+  W --> H
+  X --> H
+```
+
+*Figure: links are made from references as work happens, so a card reads what the pages read.*
+
 ## What it is not
 
 It is not a project-management suite with its own data. Items are records of the same platform.

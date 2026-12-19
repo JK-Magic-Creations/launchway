@@ -14,7 +14,7 @@ The Station resolves a secret reference at the moment of use, and masks every va
 :::
 
 **Up:** [Product model](../product-model.md)  
-**Down:** [Pipeline execution: Secrets](../../architecture/pipelines/execution.md#secrets) · [Feature ledger: Vault and secret connectors](../../reference/features/vault.md)
+**Down:** [Vault architecture](../../architecture/vault/index.md) · [Pipeline execution: Secrets](../../architecture/pipelines/execution.md#secrets) · [Feature ledger: Vault and secret connectors](../../reference/features/vault.md)
 
 A **vault entry** is a named secret with a description and a rotation date. A **binding** limits it to named pipelines, refs, environments and target hosts. A **connector** reads values from an outside secret manager or from Kubernetes secrets in the cluster of the Station. The **platform store** is for teams that have no other store.
 
@@ -39,11 +39,27 @@ A secret kept where the server can read it is a secret the server can lose. A se
 | Masked everywhere | Every byte a step sends passes the masker of the values resolved for it. | [STN-6](../../architecture/pipelines/execution.md#invariants) |
 | Platform store is ciphertext | Entries sealed to an Organization key that only that Organization's Stations can open. | [Vault ledger](../../reference/features/vault.md) |
 
+## How it fits
+
+```mermaid
+%% alt: A pipeline names an entry; the platform answers with a reference; the Station reads the value from its store and masks it for the step.
+flowchart LR
+  P["pipeline names an entry"]
+  C["platform: entry and binding"]
+  S["Station: ceiling and masker"]
+  K["store on the customer side"]
+  P --> C
+  C -- "reference only" --> S
+  S -- "read" --> K
+```
+
+*Figure: the value travels from the store to the step on the Station and never through the platform.*
+
 ## What it is not
 
 It is not a place where the platform reads your secrets for you. A value the platform can open would defeat the point.
 
 ## Go deeper
 
-- [Pipeline execution: Secrets](../../architecture/pipelines/execution.md#secrets) and the [Vault ledger](../../reference/features/vault.md).
+- [Vault architecture](../../architecture/vault/index.md), [Pipeline execution: Secrets](../../architecture/pipelines/execution.md#secrets) and the [Vault ledger](../../reference/features/vault.md).
 - [Encryption at rest](../encryption-at-rest.md).

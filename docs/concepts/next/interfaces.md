@@ -37,6 +37,26 @@ A feature that exists only in the web page cannot be scripted or handed to an ag
 | One permission check | The same check serves the web application, the command line and the MCP server. | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) |
 | Marked operations | Every operation says whether it reads, changes, destroys or decides. | [Interfaces ledger](../../reference/features/command-line-mcp-and-skills.md) |
 
+## How it fits
+
+```mermaid
+%% alt: The contract is the single source: the web application, the command line and the MCP server all call the same operations under one permission check, and an agent is refused decisions.
+flowchart LR
+  K["contract"]
+  W["web application"]
+  C["command line"]
+  M["MCP server"]
+  P["one permission check"]
+  K --> W
+  K --> C
+  K --> M
+  W --> P
+  C --> P
+  M --> P
+```
+
+*Figure: a new operation appears on every face at once, with the same check.*
+
 ## What it is not
 
 It is not a second API. It is generated from the same contract.

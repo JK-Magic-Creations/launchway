@@ -248,6 +248,10 @@
           "title": "Secrets and keys"
         },
         {
+          "slug": "architecture/vault/index",
+          "title": "Vault"
+        },
+        {
           "slug": "architecture/classification/index",
           "title": "Data classification"
         },

@@ -37,6 +37,25 @@ A platform that is hard to install, back up or upgrade is not trusted with a com
 | One control plane protocol | Roles and the control plane use an agreed pair of versions. | [Server roles: Versions and compatibility](../../architecture/server-roles.md#versions-and-compatibility) |
 | Roles share no credentials | Each role has its own key, enrollment and store login. | [Server roles](../../architecture/server-roles.md) |
 
+## How it fits
+
+```mermaid
+%% alt: A small installation runs every role in one process; a large one places role servers beside the control plane, and backups cover the database and the blob store together.
+flowchart LR
+  CP["control plane"]
+  RS["role servers"]
+  DB["database"]
+  BS["blob store"]
+  BK["backup and restore drill"]
+  CP --- RS
+  CP --> DB
+  CP --> BS
+  DB --> BK
+  BS --> BK
+```
+
+*Figure: a backup is complete only when it holds the database and the blob store together.*
+
 ## What it is not
 
 It is not a managed service. A customer who runs it owns the backups and the keys.

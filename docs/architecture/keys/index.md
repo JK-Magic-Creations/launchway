@@ -27,7 +27,7 @@ Every module that needs a secret uses one reference type from this package, so a
 | Wire form | Yes. The same JSON for every module: `store`, `key`, and `field` when set. | The contract shows the reference with the same three names. |
 | Custody | No. | The operator chooses where each store keeps its values. |
 | Rotation | No. | A reference stays the same when the value behind it is rotated. |
-| Resolution on a Station | No. | The Station looks up the value of a reference when a step needs it and never returns it to the server. |
+| Resolution on a Station | Yes, in `station/secrets`; the [vault](../vault/index.md) page says what is built and what is planned. | The Station looks up the value of a reference when a step needs it and never returns it to the server. |
 
 Modules reach the package through the kernel's surface for modules (`tools/archtest`, the list of kernel packages a module may import). A module holds references only; a reference that names a value, or a field that holds one, is refused by the module's own checks.
 
