@@ -13,14 +13,16 @@ on:
 
 permissions: {}
 
-# One deployment at a time; a newer push waits rather than cancelling one in progress.
+# One deployment at a time; a newer push waits rather than cancelling one in progress. The Friday freshness run has its own
+# group, so it can never replace a deployment that is waiting.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'schedule' && 'pages-freshness' || 'pages' }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -54,6 +56,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
