@@ -40,9 +40,12 @@ func Joined(items []json.RawMessage) ([]byte, error) {
 func Lines(items []json.RawMessage) ([]byte, error) {
 	var b bytes.Buffer
 	for _, item := range items {
-		if err := json.Compact(&b, item); err != nil {
+		var one bytes.Buffer
+		if err := json.Compact(&one, item); err != nil {
 			return nil, fmt.Errorf("faces: an item is not JSON: %w", err)
 		}
+		// Each line is cleaned by itself: the line ends are the ones written here, and any other control character is escaped.
+		b.Write(CleanJSON(one.Bytes()))
 		b.WriteByte('\n')
 	}
 	return b.Bytes(), nil

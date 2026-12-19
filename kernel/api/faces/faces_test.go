@@ -231,7 +231,7 @@ func command(t *testing.T, id string) faces.Command {
 
 func TestARequestFillsThePathTheQueryTheHeadersAndTheBody(t *testing.T) {
 	c := command(t, "gitUpdateRepository")
-	req, err := c.Request(faces.Input{Organization: "acme", Args: []string{"pay ments"}, Flags: map[string]string{"archived": "true", "if-match": "*", "name": "billing"}})
+	req, err := c.Request(faces.Input{Organization: "acme", Args: []string{"pay ments"}, Flags: map[string]string{"archived": "true", "name": "billing"}, IfMatch: "*"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ func TestTheCommandLineMakesListsAndArchivesARepositoryOnTheRealServer(t *testin
 	if code, _, errOut := c.run(maintainer+"\n", "auth", "login", "--server", r.base, "--org", "acme", "--token-stdin"); code != 0 {
 		t.Fatalf("login: %d %s", code, errOut)
 	}
-	code, out, errOut := c.run("", "git", "create-repository", "--name", "payments", "--visibility", "private", "--output", "json")
+	code, out, errOut := c.run("", "git", "create-repository", "--yes", "--name", "payments", "--visibility", "private", "--output", "json")
 	if code != 0 {
 		t.Fatalf("create: %d %s", code, errOut)
 	}
@@ -54,7 +54,7 @@ func TestTheCommandLineMakesListsAndArchivesARepositoryOnTheRealServer(t *testin
 	if code != 0 || !strings.Contains(out, "payments") || !strings.HasPrefix(out, "ID") {
 		t.Fatalf("list: %d %q %s", code, out, errOut)
 	}
-	code, out, errOut = c.run("", "git", "update-repository", "payments", "--archived", "true", "--if-match", "*", "-o", "json")
+	code, out, errOut = c.run("", "git", "update-repository", "payments", "--yes", "--archived", "true", "--if-match", "*", "-o", "json")
 	if code != 0 || !strings.Contains(out, `"archived": true`) && !strings.Contains(out, `"archived":true`) {
 		t.Fatalf("archive: %d %q %s", code, out, errOut)
 	}
@@ -73,7 +73,69 @@ func refusals(t *testing.T, c runCLI) {
 	if code != 4 || !strings.Contains(errOut, "code=not_found") || !strings.Contains(errOut, "request_id=") {
 		t.Errorf("a missing repository: %d %q", code, errOut)
 	}
-	if code, _, errOut = c.run("", "git", "create-repository", "--name", "payments"); code != 1 || !strings.Contains(errOut, "code=") {
+	if code, _, errOut = c.run("", "git", "create-repository", "--yes", "--name", "payments"); code != 1 || !strings.Contains(errOut, "code=") {
 		t.Errorf("a repository made twice: %d %q", code, errOut)
 	}
+}
+
+// The command line reads every page of a list, makes a retry the same change, reads an ETag before it changes, and asks before it
+// removes: each against the real server and its own door, not a stand-in.
+func TestTheCommandLinePagesRetriesFetchesETagsAndConfirmsOnTheRealServer(t *testing.T) {
+	r := start(t, wiring{authenticator: bearer{}, authorizer: allowAll{}})
+	c := runCLI{t: t, config: t.TempDir(), cache: t.TempDir()}
+	if code, _, errOut := c.run(maintainer+"\n", "auth", "login", "--server", r.base, "--org", "acme", "--token-stdin"); code != 0 {
+		t.Fatalf("login: %d %s", code, errOut)
+	}
+	for _, name := range []string{"alpha", "bravo", "charlie"} {
+		if code, _, errOut := c.run("", "git", "create-repository", "--yes", "--name", name, "--idempotency-key", "make-"+name+"-0001"); code != 0 {
+			t.Fatalf("create %s: %d %s", name, code, errOut)
+		}
+	}
+	// The same key again is the first answer, not a second repository.
+	code, again, errOut := c.run("", "git", "create-repository", "--yes", "--name", "alpha", "--idempotency-key", "make-alpha-0001", "-o", "json")
+	if code != 0 || !strings.Contains(again, `"alpha"`) {
+		t.Fatalf("a retry with the same key: %d %q %s", code, again, errOut)
+	}
+	code, out, errOut := c.run("", "git", "list-repositories", "--all", "--limit", "1", "-o", "json")
+	var all struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(out), &all); err != nil || code != 0 || len(all.Items) != 3 {
+		t.Fatalf("every page: %d %q %s (%v)", code, out, errOut, err)
+	}
+	code, out, _ = c.run("", "git", "list-repositories", "--all", "--limit", "1", "-o", "jsonl")
+	if lines := strings.Split(strings.TrimSpace(out), "\n"); code != 0 || len(lines) != 3 || !strings.HasPrefix(lines[0], "{") {
+		t.Errorf("jsonl: %d %q", code, out)
+	}
+	code, out, errOut = c.run("", "git", "list-repositories", "--all", "--limit", "1", "--max-pages", "2", "-o", "json")
+	if code != 0 || strings.Count(out, `"visibility"`) != 2 || !strings.Contains(errOut, "--max-pages") {
+		t.Errorf("a bound of two pages: %d %q %s", code, out, errOut)
+	}
+	// An update that needs an ETag is refused without one, and goes through with the one read for it.
+	if code, _, errOut = c.run("", "git", "update-repository", "alpha", "--yes", "--archived", "true"); code != 2 || !strings.Contains(errOut, "--fetch-etag") {
+		t.Errorf("an update with no ETag: %d %q", code, errOut)
+	}
+	if code, _, errOut = c.run("", "git", "update-repository", "alpha", "--yes", "--fetch-etag", "--archived", "true"); code != 0 || !strings.Contains(errOut, "ETag") {
+		t.Errorf("an update with the ETag read first: %d %q", code, errOut)
+	}
+	if status, body, _ := r.call("GET", repos+"/alpha", maintainer, ""); status != 200 || !strings.Contains(body, `"archived":true`) {
+		t.Errorf("the server's own view of alpha: %d %s", status, body)
+	}
+	// A removal off a terminal is refused until --yes, and nothing is sent without it.
+	if code, _, errOut = c.run("", "git", "delete-repository", "bravo", "--fetch-etag"); code != 2 || !strings.Contains(errOut, "--yes") {
+		t.Errorf("a removal with no --yes: %d %q", code, errOut)
+	}
+	if status, _, _ := r.call("GET", repos+"/bravo", maintainer, ""); status != 200 {
+		t.Errorf("bravo was removed without being confirmed: %d", status)
+	}
+	if code, _, errOut = c.run("", "git", "delete-repository", "bravo", "--fetch-etag", "--yes"); code != 0 {
+		t.Errorf("a confirmed removal: %d %q", code, errOut)
+	}
+	if status, _, _ := r.call("GET", repos+"/bravo", maintainer, ""); status != 404 {
+		t.Errorf("bravo after its removal: %d", status)
+	}
+	r.stop()
+	<-r.done
 }

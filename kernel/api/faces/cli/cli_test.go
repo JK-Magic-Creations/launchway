@@ -645,7 +645,7 @@ func TestYAMLAndTheDefaultOutput(t *testing.T) {
 func TestACreateSendsTheBodyAndAKey(t *testing.T) {
 	f, w := newFake(t), newWorld(t)
 	w.login(f)
-	code, out, errOut := w.run("", "git", "create-repository", "--name", "billing", "--visibility", "private", "--idempotency-key", "retry-key-1")
+	code, out, errOut := w.run("", "git", "create-repository", "--yes", "--name", "billing", "--visibility", "private", "--idempotency-key", "retry-key-1")
 	if code != 0 || !strings.Contains(out, `"billing"`) {
 		t.Fatalf("%d %q %q", code, out, errOut)
 	}
@@ -657,13 +657,13 @@ func TestACreateSendsTheBodyAndAKey(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"name":"x","default_branch":"trunk"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errOut = w.run("", "git", "create-repository", "--body", file, "--visibility", "public"); code != 0 {
+	if code, _, errOut = w.run("", "git", "create-repository", "--yes", "--body", file, "--visibility", "public"); code != 0 {
 		t.Fatal(code, errOut)
 	}
 	if got = f.last(); got.body != `{"default_branch":"trunk","name":"x","visibility":"public"}` {
 		t.Errorf("body %q", got.body)
 	}
-	if code, _, _ = w.run(`{"name":"fromstdin"}`, "git", "create-repository", "--body", "-"); code != 0 || f.last().body != `{"name":"fromstdin"}` {
+	if code, _, _ = w.run(`{"name":"fromstdin"}`, "git", "create-repository", "--yes", "--body", "-"); code != 0 || f.last().body != `{"name":"fromstdin"}` {
 		t.Errorf("stdin body: %d %q", code, f.last().body)
 	}
 	if code, _, errOut = w.run("", "git", "create-repository"); code != 2 || !strings.Contains(errOut, "needs a body") {
@@ -714,7 +714,7 @@ func TestARequiredIdempotencyKeyIsMadeAndShown(t *testing.T) {
 	f.contract = edit(t, f.contract, `"x-launchway-idempotency": "optional"`, `"x-launchway-idempotency": "required"`)
 	w := newWorld(t)
 	w.login(f)
-	code, _, errOut := w.run("", "git", "create-repository", "--name", "billing")
+	code, _, errOut := w.run("", "git", "create-repository", "--yes", "--name", "billing")
 	if code != 0 {
 		t.Fatalf("%d %q", code, errOut)
 	}
@@ -728,13 +728,13 @@ func TestAYesOrNoFlagTakesTrueOrFalseOrNothing(t *testing.T) {
 	f, w := newFake(t), newWorld(t)
 	w.login(f)
 	for args, want := range map[string]string{"--archived true": `{"archived":true}`, "--archived": `{"archived":true}`, "--archived false": `{"archived":false}`, "--archived=false": `{"archived":false}`} {
-		argv := append([]string{"git", "update-repository", "payments", "--if-match", "*"}, strings.Fields(args)...)
+		argv := append([]string{"git", "update-repository", "payments", "--yes", "--if-match", "*"}, strings.Fields(args)...)
 		w.run("", argv...)
 		if got := f.last(); got.body != want || got.method != "PATCH" || got.path != "/v1/organizations/acme/git/repositories/payments" {
 			t.Errorf("%s: sent %s %s %s, want %s", args, got.method, got.path, got.body, want)
 		}
 	}
-	if code, _, _ := w.run("", "git", "update-repository", "payments", "--if-match", "*", "--archived=maybe"); code != 2 {
+	if code, _, _ := w.run("", "git", "update-repository", "payments", "--yes", "--if-match", "*", "--archived=maybe"); code != 2 {
 		t.Errorf("a yes-or-no flag with another value: %d", code)
 	}
 }

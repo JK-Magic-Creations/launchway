@@ -29,7 +29,12 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 	if code = r.checkFlags(cmd, g); code != exitOK {
 		return code
 	}
+	// What the command would do is asked about before anything is sent, the read of the ETag included; a command that can be refused for
+	// its own input is refused for that first, so that no one is asked about a call that could not be made.
 	if g.fetchETag {
+		if code = r.confirm(cmd, g); code != exitOK {
+			return code
+		}
 		etag, ecode := r.fetchETag(ctx, s, cmd, in)
 		if ecode != exitOK {
 			return ecode
@@ -40,8 +45,10 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 	if err != nil {
 		return r.usageError(err)
 	}
-	if code = r.confirm(cmd, g); code != exitOK {
-		return code
+	if !g.fetchETag {
+		if code = r.confirm(cmd, g); code != exitOK {
+			return code
+		}
 	}
 	if cmd.IdempotencyRequired && req.Header.Get("Idempotency-Key") == "" {
 		key, kerr := freshKey()
@@ -198,7 +205,7 @@ func (r *runner) allPages(ctx context.Context, s *session, cmd faces.Command, re
 			r.log.Error("the items cannot be written", slog.Any("error", err))
 			return exitFailure
 		}
-		return r.say(string(faces.CleanJSON(out)))
+		return r.say(string(out))
 	}
 	body, err := faces.Joined(items)
 	if err != nil {
@@ -223,5 +230,5 @@ func (r *runner) lines(body []byte) int {
 	if next != "" {
 		defer r.log.Info("there are more: give --cursor to read the next page", slog.String("--cursor", next))
 	}
-	return r.say(string(faces.CleanJSON(out)))
+	return r.say(string(out))
 }

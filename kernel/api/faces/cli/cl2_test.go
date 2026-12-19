@@ -238,7 +238,9 @@ func TestFetchETagReadsFirstAndSaysSo(t *testing.T) {
 	var order []string
 	var matched string
 	f.answer = func(rw http.ResponseWriter, r *http.Request) {
-		order = append(order, r.Method)
+		if r.URL.Path != "/v1/openapi.json" && !strings.HasSuffix(r.URL.Path, "/whoami") {
+			order = append(order, r.Method+" "+r.URL.Path)
+		}
 		if r.Method == http.MethodGet {
 			rw.Header().Set("ETag", `"read-1"`)
 			f.reply(rw, 200, `{"id":"r1","name":"x","visibility":"private","default_branch":"main","git_server":"s","archived":false,"created_at":"x","updated_at":"y"}`)
@@ -250,7 +252,7 @@ func TestFetchETagReadsFirstAndSaysSo(t *testing.T) {
 	w.login(f)
 	area, verb := commandOf(t, "gitDeleteRepository")
 	code, _, errOut := w.run("", area, verb, "r1", "--yes", "--fetch-etag")
-	if code != 0 || strings.Join(order, ",") != "GET,DELETE" || matched != `"read-1"` || !strings.Contains(errOut, "read the ETag first") {
+	if code != 0 || strings.Join(order, ",") != "GET "+repos+"/r1,DELETE "+repos+"/r1" || matched != `"read-1"` || !strings.Contains(errOut, "read the ETag first") {
 		t.Errorf("exit %d, order %v, If-Match %q, err %q", code, order, matched, errOut)
 	}
 	if code, _, errOut = w.run("", area, verb, "r1", "--yes", "--fetch-etag", "--if-match", `"a"`); code != 2 || !strings.Contains(errOut, "cannot go together") {

@@ -90,7 +90,8 @@ func (c Command) Request(in Input) (Request, error) {
 	for _, f := range c.Flags {
 		raw, set := in.Flags[f.Name]
 		if !set {
-			if f.Required && f.Source != FromBody {
+			// The key and the ETag have their own inputs (--idempotency-key, --if-match): concurrency asks for them.
+			if f.Required && f.Source != FromBody && !c.concurrencyFlag(f) {
 				return Request{}, usageOf(UsageRequired, f.Source, f.Wire, "", "--%s is required", f.Name)
 			}
 			continue
@@ -140,10 +141,15 @@ func (c Command) concurrency(in Input, req *Request) error {
 			return usage("--if-match holds a control character")
 		}
 		req.Header.Set("If-Match", in.IfMatch)
-	case c.NeedsIfMatch:
+	case c.NeedsIfMatch && req.Header.Get("If-Match") == "":
 		return usage("%s changes something that has an ETag: give --if-match with the ETag you read%s", c.Name(), fetchHint(c))
 	}
 	return nil
+}
+
+// concurrencyFlag says whether the flag is the header of the key or of the ETag, which Input.IdempotencyKey and Input.IfMatch fill.
+func (Command) concurrencyFlag(f Flag) bool {
+	return f.Source == FromHeader && (strings.EqualFold(f.Wire, "If-Match") || strings.EqualFold(f.Wire, "Idempotency-Key"))
 }
 
 func fetchHint(c Command) string {
