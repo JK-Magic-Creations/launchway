@@ -5,6 +5,8 @@ package main
 
 import (
 	"context"
+	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -14,28 +16,61 @@ import (
 )
 
 func main() {
+	os.Exit(entry(os.Args[1:]))
+}
+
+// entry runs the command line on this machine until it ends or the user interrupts it, and returns the exit code.
+func entry(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	// A user with no home has no folder to keep a token in: the program then says so when a command needs one.
-	configDir, err := os.UserConfigDir()
+	defer stop()
+	return systemHost().run(ctx, args)
+}
+
+// host is what the program learns from the machine it runs on, kept apart so the program can be run in a test with other folders and
+// streams.
+type host struct {
+	stdin  io.Reader
+	stdout interface {
+		io.Writer
+		Stat() (fs.FileInfo, error)
+	}
+	stderr              io.Writer
+	configDir, cacheDir func() (string, error)
+	build               func() (*debug.BuildInfo, bool)
+}
+
+func systemHost() host {
+	return host{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, configDir: os.UserConfigDir, cacheDir: os.UserCacheDir, build: debug.ReadBuildInfo}
+}
+
+// run runs the command line args and returns the exit code.
+func (h host) run(ctx context.Context, args []string) int {
+	return cli.Run(ctx, cli.Env{
+		Stdin: h.stdin, Stdout: h.stdout, Stderr: h.stderr,
+		ConfigDir: folder(h.configDir), CacheDir: folder(h.cacheDir), Terminal: onTerminal(h.stdout.Stat), Version: versionOf(h.build),
+	}, args)
+}
+
+// folder is the user's folder, or none: a user with no home has no folder to keep a token in, and the program then says so when a
+// command needs one.
+func folder(find func() (string, error)) string {
+	dir, err := find()
 	if err != nil {
-		configDir = ""
+		return ""
 	}
-	cacheDir, err := os.UserCacheDir()
-	if err != nil {
-		cacheDir = ""
+	return dir
+}
+
+// versionOf is the version the build says it is, or dev for a build of a working copy.
+func versionOf(build func() (*debug.BuildInfo, bool)) string {
+	if info, ok := build(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
 	}
-	version := "dev"
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		version = info.Main.Version
-	}
-	terminal := false
-	if st, err := os.Stdout.Stat(); err == nil {
-		terminal = st.Mode()&os.ModeCharDevice != 0
-	}
-	code := cli.Run(ctx, cli.Env{
-		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
-		ConfigDir: configDir, CacheDir: cacheDir, Terminal: terminal, Version: version,
-	}, os.Args[1:])
-	stop()
-	os.Exit(code)
+	return "dev"
+}
+
+// onTerminal says the output is a character device, which is what a terminal is.
+func onTerminal(stat func() (fs.FileInfo, error)) bool {
+	st, err := stat()
+	return err == nil && st.Mode()&os.ModeCharDevice != 0
 }
