@@ -29,7 +29,7 @@ func TestAnEnvStoreNeverReadsTheStationsOwnVariables(t *testing.T) {
 	for _, n := range names {
 		all[n] = "test-only-not-a-secret"
 	}
-	r := EnvReader{Lookup: env(all)}
+	r := EnvReader{Prefix: "X_", Lookup: env(all)}
 	for _, n := range names {
 		if _, err := r.Read(t.Context(), n, ""); !errors.Is(err, ErrReaderNotFound) {
 			t.Errorf("%s was read: %v", n, err)
@@ -39,19 +39,44 @@ func TestAnEnvStoreNeverReadsTheStationsOwnVariables(t *testing.T) {
 	if _, err := prefixed.Read(t.Context(), "SERVER", ""); !errors.Is(err, ErrReaderNotFound) {
 		t.Errorf("a prefix does not make a reserved name readable: %v", err)
 	}
-	ok := EnvReader{Lookup: env(map[string]string{"HARBOR_PASSWORD": "test-only-not-a-secret"})}
+	ok := EnvReader{Prefix: "CI_", Lookup: env(map[string]string{"CI_HARBOR_PASSWORD": "test-only-not-a-secret"})}
 	if _, err := ok.Read(t.Context(), "HARBOR_PASSWORD", ""); err != nil {
 		t.Errorf("an ordinary name is read: %v", err)
 	}
 }
 
 func TestAnEnvStoreWithNoEnvironmentAndACanceledReadSayWhatTheyAre(t *testing.T) {
-	if _, err := (EnvReader{}).Read(t.Context(), "X", ""); !errors.Is(err, ErrReaderNotFound) {
+	if _, err := (EnvReader{Prefix: "CI_"}).Read(t.Context(), "X", ""); !errors.Is(err, ErrReaderNotFound) {
 		t.Fatalf("no lookup: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := (EnvReader{Lookup: env(map[string]string{"X": "test-only-not-a-secret"})}).Read(ctx, "X", ""); !errors.Is(err, context.Canceled) {
+	if _, err := (EnvReader{Prefix: "CI_", Lookup: env(map[string]string{"CI_X": "test-only-not-a-secret"})}).Read(ctx, "X", ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a canceled read: %v", err)
+	}
+}
+
+// Without a prefix a store would reach every variable: PATH, a cloud credential, the token of a Vault store. It reaches none.
+func TestAnEnvStoreWithNoPrefixReadsNothing(t *testing.T) {
+	r := EnvReader{Lookup: env(map[string]string{"HARBOR_PASSWORD": "test-only-not-a-secret", "PATH": "/bin"})}
+	for _, k := range []string{"HARBOR_PASSWORD", "PATH"} {
+		if _, err := r.Read(t.Context(), k, ""); !errors.Is(err, ErrReaderNotFound) {
+			t.Errorf("%s: %v", k, err)
+		}
+	}
+}
+
+// A prefix reaches only what starts with it; and a name that a Vault store logs in with is never read, even under a prefix that would.
+func TestAnEnvStoreNeverReadsTheVariableAVaultStoreLogsInWith(t *testing.T) {
+	vars := map[string]string{"CI_TOKEN": "test-only-not-a-secret", "PATH": "/bin", "CI_OTHER": "test-only-not-a-secret"}
+	r := EnvReader{Prefix: "CI_", Lookup: env(vars), Reserved: []string{"ci_token"}}
+	if _, err := r.Read(t.Context(), "TOKEN", ""); !errors.Is(err, ErrReaderNotFound) {
+		t.Errorf("a reserved name: %v", err)
+	}
+	if _, err := r.Read(t.Context(), "OTHER", ""); err != nil {
+		t.Errorf("a name that is not reserved: %v", err)
+	}
+	if _, err := r.Read(t.Context(), "../PATH", ""); !errors.Is(err, ErrReaderNotFound) {
+		t.Errorf("the prefix cannot be left: %v", err)
 	}
 }

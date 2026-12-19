@@ -156,6 +156,11 @@ func TestJoinningAgainIsAnIdempotentSuccess(t *testing.T) {
 	if err != nil || id.Station != f.station || !key.Equal(firstKey) {
 		t.Fatalf("the second join changed the identity or the key: %+v, %v", id, err)
 	}
+	// The same server written with a trailing slash is the same server.
+	code, errs = runWith(t, "join", "--state-dir", dir, "--server", server+"/", "--organization", "acme", "--join-code-file", gone)
+	if code != exitOK || !strings.Contains(errs, "already joined") {
+		t.Fatalf("a join with a trailing slash: exit %d, %q", code, errs)
+	}
 }
 
 // TestAStationThatJoinedAnotherOrganizationOrServerIsNotMoved: the same state directory, another Organization or another server, is a

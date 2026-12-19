@@ -3,6 +3,7 @@ package secrets
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -29,9 +30,14 @@ func reservedEnv(name string) bool {
 // EnvReader reads the Station program's own environment: the key is a variable's name, after Prefix. It never reads a step's
 // environment, takes no field, and says "not found" for a name that is not a variable's, one of the Station's own, or unset, so it
 // does not tell which of them it was.
+//
+// Prefix is required: a store reads only the variables whose names start with it, so a Station's PATH, its cloud credentials or the token
+// of a Vault store are out of reach unless an operator gives a store a prefix that deliberately reaches them. Reserved lists more names
+// that are never read, the variables the Station's other stores take their logins from.
 type EnvReader struct {
-	Prefix string
-	Lookup Lookup
+	Prefix   string
+	Lookup   Lookup
+	Reserved []string
 }
 
 // Read returns the value of the variable.
@@ -40,7 +46,7 @@ func (r EnvReader) Read(ctx context.Context, key, field string) (string, error) 
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if field != "" || r.Lookup == nil || !envName.MatchString(name) || reservedEnv(name) {
+	if r.Prefix == "" || field != "" || r.Lookup == nil || !envName.MatchString(name) || reservedEnv(name) || r.reserved(name) {
 		return "", ErrReaderNotFound
 	}
 	v, ok := r.Lookup(name)
@@ -48,4 +54,9 @@ func (r EnvReader) Read(ctx context.Context, key, field string) (string, error) 
 		return "", ErrReaderNotFound
 	}
 	return v, nil
+}
+
+// reserved says whether the name is one of the variables the Station's other stores log in with.
+func (r EnvReader) reserved(name string) bool {
+	return slices.ContainsFunc(r.Reserved, func(n string) bool { return strings.EqualFold(n, name) })
 }

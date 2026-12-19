@@ -203,7 +203,7 @@ func alreadyJoined(dir *state.Dir, log *slog.Logger, stderr io.Writer, server, o
 		return true, failed(stderr, err)
 	case rejoin:
 		return false, exitOK
-	case had.Server == server && had.Organization == organization:
+	case strings.TrimRight(had.Server, "/") == strings.TrimRight(server, "/") && had.Organization == organization:
 		log.Info("already joined", "station", had.Station.String(), "pool", had.Pool.String(), "organization", organization)
 		return true, say(stderr, exitOK, "station: already joined %s, in pool %s; nothing to do\n", organization, had.Pool)
 	}
