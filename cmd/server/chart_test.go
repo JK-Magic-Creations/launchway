@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -1202,7 +1203,7 @@ func everyAddress(rules []map[string]any) (found, allExcept bool) {
 		case map[string]any:
 			if cidr, ok := x["cidr"].(string); ok && strings.HasSuffix(cidr, "/0") {
 				found = true
-				if ex, _ := x["except"].([]any); len(ex) == 0 {
+				if ex, isList := x["except"].([]any); !isList || len(ex) == 0 {
 					allExcept = false
 				}
 			}
@@ -1245,38 +1246,43 @@ func stepPolicyProblems(p chartObject) []string {
 	return out
 }
 
+// stepObjectProblems check what a render puts in a namespace other than the release's: only the Station's Role and binding and the
+// namespace's rules, never in the release's own, and bound to an account of the release's namespace. seen counts those objects.
+func stepObjectProblems(r chartRender, seen *int) []string {
+	var out []string
+	for _, o := range r.objects {
+		if o.Metadata.Namespace == "" {
+			continue
+		}
+		*seen++
+		if o.Metadata.Namespace == releaseNamespace {
+			out = append(out, o.label()+" names the release's own namespace as the step namespace")
+		}
+		if !slices.Contains([]string{"Role", "RoleBinding", "NetworkPolicy", "CiliumNetworkPolicy"}, o.Kind) {
+			out = append(out, o.label()+" is in the step namespace, which holds the steps alone")
+		}
+		for _, sub := range o.Subjects {
+			if sub.Namespace != "" && sub.Namespace == o.Metadata.Namespace {
+				out = append(out, o.label()+" binds an account of the step namespace")
+			}
+		}
+	}
+	return out
+}
+
 // Step pods never run in the platform's namespace: where the Station's Role and its binding are, no workload and no Service is, and the
 // namespace has its own rules, of the same kind as the release's, that deny what a step must not reach: the database, the server's
 // internal ports, the Kubernetes API, another step.
 func TestChartStepsNeverRunWhereThePlatformRuns(t *testing.T) {
 	seen := 0
 	eachRender(t, func(r chartRender) []string {
-		var out []string
+		out := stepObjectProblems(r, &seen)
 		kinds := map[string]bool{}
-		for _, o := range r.objects {
-			if o.Metadata.Namespace == "" {
-				continue
-			}
-			seen++
-			if o.Metadata.Namespace == releaseNamespace {
-				out = append(out, o.label()+" names the release's own namespace as the step namespace")
-			}
-			if !slices.Contains([]string{"Role", "RoleBinding", "NetworkPolicy", "CiliumNetworkPolicy"}, o.Kind) {
-				out = append(out, o.label()+" is in the step namespace, which holds the steps alone")
-			}
-		}
-		for _, o := range r.of("RoleBinding") {
-			for _, sub := range o.Subjects {
-				if sub.Namespace != "" && sub.Namespace == o.Metadata.Namespace {
-					out = append(out, o.label()+" binds an account of the step namespace")
-				}
-			}
-		}
 		for _, p := range r.stepPolicies() {
 			out = append(out, stepPolicyProblems(p)...)
 			kinds[p.Kind] = true
 		}
-		if len(r.of("Role")) > 0 && len(r.stepPolicies()) == 0 && r.name != "dev-single" {
+		if len(r.of("Role")) > 0 && len(r.stepPolicies()) == 0 {
 			out = append(out, "the step namespace has no rules of its own")
 		}
 		for _, p := range r.networkPolicies() {
@@ -1294,7 +1300,12 @@ func TestChartStepsNeverRunWhereThePlatformRuns(t *testing.T) {
 // hookOf reads what a hook of a render says: its phases, and its weight (the order of hooks of a phase: the lowest first).
 func hookOf(o chartObject) (phases []string, weight int) {
 	phases = strings.Split(o.Metadata.Annotations["helm.sh/hook"], ",")
-	weight, _ = strconv.Atoi(o.Metadata.Annotations["helm.sh/hook-weight"])
+	if w := o.Metadata.Annotations["helm.sh/hook-weight"]; w != "" {
+		var err error
+		if weight, err = strconv.Atoi(w); err != nil {
+			weight = math.MaxInt // not a number: Helm reads it as 0, and a test that compares weights must not pass on it
+		}
+	}
 	return phases, weight
 }
 
@@ -1373,21 +1384,22 @@ func chartHash(t *testing.T) string {
 		t.Fatal(err)
 	}
 	slices.Sort(paths)
-	all := sha256.New()
+	var lines []string
 	for _, rel := range paths {
-		raw, rerr := os.ReadFile(filepath.Join(root, rel))
+		raw, rerr := fs.ReadFile(os.DirFS(root), strings.TrimPrefix(rel, "./"))
 		if rerr != nil {
 			t.Fatal(rerr)
 		}
-		fmt.Fprintf(all, "%x  %s\n", sha256.Sum256(raw), rel)
+		lines = append(lines, fmt.Sprintf("%x  %s\n", sha256.Sum256(raw), rel))
 	}
-	return hex.EncodeToString(all.Sum(nil))
+	sum := sha256.Sum256([]byte(strings.Join(lines, "")))
+	return hex.EncodeToString(sum[:])
 }
 
 // The renders the tests read are the renders of the chart as it is: a change to a template, a value or the schema that was not
 // rendered again fails here, in make check, which has no helm.
 func TestChartRendersAreOfTheChartAsItIs(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(testlib.Root(t), "cmd", "server", "testdata", "chart", "chart.sha256"))
+	raw, err := fs.ReadFile(os.DirFS(testlib.Root(t)), "cmd/server/testdata/chart/chart.sha256")
 	if err != nil {
 		t.Fatal("the hash of the chart is missing: run deploy/chart-tests/check.sh update")
 	}
@@ -1401,7 +1413,7 @@ func TestChartRendersAreOfTheChartAsItIs(t *testing.T) {
 func TestChartNamesNoDefaultImage(t *testing.T) {
 	root := testlib.Root(t)
 	for _, f := range []string{"deploy/chart/values.yaml", "deploy/chart/charts/station/values.yaml"} {
-		raw, err := os.ReadFile(filepath.Join(root, f))
+		raw, err := fs.ReadFile(os.DirFS(root), f)
 		if err != nil {
 			t.Fatal(err)
 		}
