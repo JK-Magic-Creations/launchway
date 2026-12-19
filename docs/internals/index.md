@@ -39,7 +39,7 @@ The packages that have no Internals page each hold one capability, described in 
 | `kernel/spawn` | Goroutines with a name and a panic handler. |
 | `kernel/invariant` | A state the code has made impossible. |
 | `kernel/module` | The files of a module's migrations. |
-| `kernel/access`, `events`, `keys`, `observe`, `storage` | A `doc.go` only; see [Concepts](../concepts/index.md#next) for the planned parts. |
+| `kernel/events`, `observe`, `storage` | A `doc.go` only; see [Concepts](../concepts/index.md#planned) for the planned parts. |
 
 ## How these pages are checked
 

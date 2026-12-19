@@ -172,7 +172,7 @@
     {
       "area": "Git hosting",
       "scope": "Clone and push over HTTPS. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Basic repository pages.",
-      "state": "In development. The repository record and its creation, reading, renaming, archiving, trash and restore are built, and so are the smart HTTP transport for clone, fetch and push with its limits and the refusal to delete the default branch. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. Push rules for force pushes and tags, repository pages and SSH are next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md)."
+      "state": "In development. The repository record and its creation, reading, renaming, archiving, trash and restore are built, and so is the smart HTTP transport for clone and fetch of public repositories, with its limits, when the Git listener is turned on. A push is refused until the transport accepts a credential. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. Push rules for force pushes and tags, repository pages and SSH are next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md)."
     },
     {
       "area": "Pipelines",
@@ -187,7 +187,7 @@
     {
       "area": "Device management",
       "scope": "Device records (slice D0); the role-server foundation (slices R0 to R3), with the device server skeleton (D1) as its integration deliverable; desktop agent enrollment on Linux, macOS and Windows laptops (D2).",
-      "state": "In development. The device records are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md)."
+      "state": "In development. The device records and the role-server records (servers, replicas and join codes, with a service and no route yet) are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md)."
     },
     {
       "area": "Kernel",
@@ -196,6 +196,10 @@
     }
   ],
   "changes": [
+    {
+      "date": "2026-12-19",
+      "text": "Role servers, replicas and join codes exist as records with a service in the kernel; no route serves them yet."
+    },
     {
       "date": "2026-12-19",
       "text": "The Station resolves secret references at the moment of use, with typed failure causes that carry no text from the store."

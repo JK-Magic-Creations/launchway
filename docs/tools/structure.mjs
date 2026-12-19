@@ -57,7 +57,7 @@ for (const f of pages(docs)) {
   }
 }
 // The status tables of the frame (the areas of concepts/index.md, "Now" of roadmap.md) say what the front matter of the page they link to says.
-const WORDS = { exists: 'Exists', 'in-development': 'In development', next: 'Next' }
+const WORDS = { exists: 'Built', 'in-development': 'Building', next: 'Planned' }
 for (const [file, heading] of [['concepts/index.md', '## Areas'], ['roadmap.md', '## Now']]) {
   let inside = false
   for (const line of readFileSync(join(docs, file), 'utf8').split('\n')) {

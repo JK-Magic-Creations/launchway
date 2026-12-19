@@ -20,8 +20,10 @@ const bad = (m) => problems.push(m)
 // ---- Read and validate status.json --------------------------------------------------------------------------
 const src = JSON.parse(readFileSync(join(docs, 'status.json'), 'utf8'))
 const STATUSES = { built: 'Built', building: 'Building', planned: 'Planned', decided: 'Decided' }
-const TABLE_WORD = { built: 'Exists', building: 'In development', planned: 'Next' } // the words the Concepts table uses
+const TABLE_WORD = { built: 'Built', building: 'Building', planned: 'Planned' } // the one set of words, here and on every page
 const FRONT = { built: 'exists', building: 'in-development', planned: 'next' } // the words of a page's `status:`
+// A count typed by hand: a number followed by a word that counts, or by a status word.
+const TYPED_COUNT = /\b\d+\s+(of\s+\d+|parts?|areas?|rows?|capabilit(?:y|ies)|built|building|planned)\b/i
 const DENY = /\b(rewrite|rewrote|rebuild|rebuilt|port|ported|porting)\b|https?:\/\/|\b\d{4}-\d{2}-\d{2}\b/i
 const only = (obj, keys, where) => { for (const k of Object.keys(obj)) if (!keys.includes(k)) bad(`status.json: ${where}: unknown field "${k}"`) }
 only(src, ['updated', 'scopeTo', 'parts', 'fourWeeks', 'changes'], 'top level')
@@ -30,16 +32,18 @@ const parts = src.parts ?? []
 const names = new Set()
 for (const p of parts) {
   only(p, ['name', 'page', 'status', 'sentence', 'provides'], `part "${p.name}"`)
+  for (const k of ['name', 'page', 'sentence']) if (typeof p[k] !== 'string' || p[k].trim() === '') bad(`status.json: a part has no ${k}: ${JSON.stringify(p.name ?? p)}`)
   if (!STATUSES[p.status] || p.status === 'decided') bad(`status.json: part "${p.name}": status must be built, building or planned`)
   if (names.has(p.name)) bad(`status.json: part "${p.name}" appears twice`)
   names.add(p.name)
   for (const k of ['sentence', 'provides']) {
     if (p[k] && DENY.test(p[k])) bad(`status.json: part "${p.name}": ${k} holds text that must not appear (${DENY.exec(p[k])[0]})`)
-    if (p[k] && /\b\d+\s+(of|parts|areas|rows|capabilities)\b/i.test(p[k])) bad(`status.json: part "${p.name}": ${k} holds a typed count`)
+    if (p[k] && TYPED_COUNT.test(p[k])) bad(`status.json: part "${p.name}": ${k} holds a typed count`)
   }
 }
 for (const f of src.fourWeeks ?? []) {
   only(f, ['area', 'scope', 'state'], `fourWeeks "${f.area}"`)
+  for (const k of ['area', 'scope', 'state']) if (typeof f[k] !== 'string' || f[k].trim() === '') bad(`status.json: a fourWeeks entry has no ${k}`)
   for (const k of ['scope', 'state']) if (DENY.test(f[k] ?? '')) bad(`status.json: fourWeeks "${f.area}": ${k} holds text that must not appear (${DENY.exec(f[k])[0]})`)
 }
 
@@ -48,12 +52,13 @@ for (const c of changes) {
   only(c, ['date', 'text'], 'a change')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date ?? '')) bad(`status.json: a change has no date: ${c.text}`)
   if (DENY.test(c.text ?? '')) bad(`status.json: a change holds text that must not appear (${DENY.exec(c.text)[0]}): ${c.text}`)
-  if (/\b\d+\s+(of|parts|areas|rows|capabilities)\b/i.test(c.text ?? '')) bad(`status.json: a change holds a typed count: ${c.text}`)
+  if (TYPED_COUNT.test(c.text ?? '')) bad(`status.json: a change holds a typed count: ${c.text}`)
 }
 if (changes.some((c, i) => i && c.date > changes[i - 1].date)) bad('status.json: changes must be newest first')
 if (changes.length && changes[0].date > src.updated) bad('status.json: a change is dated after "updated"')
 // --fresh: fail when "updated" is more than 7 days old. The weekly reset runs this; the ordinary check does not, so a quiet week breaks no merge.
-if (process.argv.includes('--fresh') && (Date.now() - Date.parse(src.updated)) / 86400000 > 7) bad(`status.json: "updated" is ${src.updated}, more than 7 days old; the Friday reset is due`)
+const ageDays = (Date.now() - Date.parse(src.updated)) / 86400000
+if (process.argv.includes('--fresh') && !(ageDays <= 7)) bad(`status.json: "updated" is ${src.updated}, more than 7 days old; the Friday reset is due`)
 
 // ---- Links, front matter and merged branches ----------------------------------------------------------------
 const front = (file) => {
@@ -88,10 +93,13 @@ if (hasReadme) {
   if (/https?:\/\//.test(readme.replace(/\]\([^)]*\)/g, ''))) bad('README.md: an outside address outside a link; the README loads nothing from another site')
 }
 const git = (...a) => { try { return execFileSync('git', a, { cwd: docs, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch { return null } }
-if (git('rev-parse', '--verify', '-q', 'main') !== null) {
+const mainRef = ['main', 'origin/main'].find((r) => git('rev-parse', '--verify', '-q', r) !== null)
+if (!mainRef) console.error('check-status: note: no main or origin/main ref in this checkout, so merged branches named in front matter were not checked (CI fetches full history)')
+else {
   for (const f of mdFiles(docs)) {
     const b = front(relative(docs, f)).branch
-    if (b && git('rev-parse', '--verify', '-q', b) !== null && git('rev-list', '--count', `main..${b}`) === '0') bad(`${relative(docs, f)}: front matter names branch ${b}, which is already merged into main; remove the line`)
+    const ref = b && [b, `origin/${b}`].find((r) => git('rev-parse', '--verify', '-q', r) !== null)
+    if (ref && git('rev-list', '--count', `${mainRef}..${ref}`) === '0') bad(`${relative(docs, f)}: front matter names branch ${b}, which is already merged into main; remove the line`)
   }
 }
 
@@ -123,9 +131,26 @@ const ledgerTable = () => ['| Area | Rows | Built | Building | Planned |', '|---
   ...areaCounts.map((c) => row([`[${c.title}](features/${c.f})`, c.rows, c.built, c.building, c.planned])),
   row(['**All areas**', `**${sum('rows')}**`, `**${sum('built')}**`, `**${sum('building')}**`, `**${sum('planned')}**`])].join('\n')
 
+// Every table of a ledger page has the same number of cells in every row as its header row.
+for (const f of featOrder) {
+  let width = 0
+  readFileSync(join(featDir, f), 'utf8').split('\n').forEach((l, i) => {
+    if (!l.startsWith('|')) { width = 0; return }
+    const cells = l.replace(/\\\|/g, '').split('|').length - 2
+    if (!width) width = cells
+    else if (cells !== width) bad(`reference/features/${f}:${i + 1}: a table row has ${cells} cells, its header has ${width}`)
+  })
+}
+// No page types a count of parts by status, in the generated pages or anywhere else.
+for (const f of mdFiles(docs)) {
+  const text = readFileSync(f, 'utf8').replace(/<!-- status:(\w+) -->[\s\S]*?<!-- \/status:\1 -->/g, '').replace(/```[\s\S]*?```/g, '')
+  const m = /\b\d+\s+(built|building|planned)\b|\b\d+ of \d+ (parts|areas)\b/i.exec(text)
+  if (m) bad(`${relative(docs, f)}: a count typed by hand ("${m[0]}")`)
+}
+
 const blocks = {
   'concepts/index.md': {
-    areas: () => ['### Foundations that exist', '', areaTable(of('built'), 'concepts/index.md'), '', '### In development', '', areaTable(of('building'), 'concepts/index.md'), '', '### Next', '', areaTable(of('planned'), 'concepts/index.md')].join('\n'),
+    areas: () => ['### Built', '', areaTable(of('built'), 'concepts/index.md'), '', '### Building', '', areaTable(of('building'), 'concepts/index.md'), '', '### Planned', '', areaTable(of('planned'), 'concepts/index.md')].join('\n'),
     counts: countsSentence,
   },
   'roadmap.md': {
@@ -155,7 +180,7 @@ for (const [file, bl] of Object.entries(blocks)) {
   for (const [name, fn] of Object.entries(bl)) next = patch(file, next, name, fn())
   // Outside the markers no count may be typed by hand.
   const outside = next.replace(/<!-- status:(\w+) -->[\s\S]*?<!-- \/status:\1 -->/g, '').replace(/^---[\s\S]*?\n---/, '').replace(/\d{4}-\d{2}-\d{2}/g, '')
-  const typed = /\b\d+\s+(of\s+\d+|parts|rows|capabilities|areas)\b/i.exec(outside)
+  const typed = TYPED_COUNT.exec(outside)
   if (typed) bad(`${file}: a count typed by hand ("${typed[0]}"); counts come from status.json and the ledger rows`)
   write(file, next, prev)
 }

@@ -103,7 +103,7 @@ const paths = [
           </li>
           <li class="lw-pulse" aria-hidden="true"></li>
         </ol>
-        <figcaption id="lw-flow-caption" class="lw-flow-note" aria-live="polite">
+        <figcaption id="lw-flow-caption" class="lw-flow-note">
           <template v-if="active >= 0"><strong>{{ stages[active].label }}, {{ stages[active].area }}.</strong> {{ stages[active].note }}</template>
           <template v-else>The path of a change. Each stage is a part of the platform and shows whether it is built. Hover or tab through the stages.</template>
         </figcaption>

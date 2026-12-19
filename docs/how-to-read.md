@@ -47,9 +47,9 @@ The status of a page is read from its front matter and shown at the top of the p
 
 | Status | Meaning | What may change |
 |---|---|---|
-| Exists | The code is on the main branch and the checks cover it. | Only by a reviewed change that keeps the page true. |
-| In development | The code is on a branch or being written. The page names the branch. | Names, limits and behavior, until the branch is merged. |
-| Next | Nothing, or only a small part, is built. The page states the problem, the fixed points of the design and the code it builds on. | Everything not stated as fixed. |
+| Built | The code is on the main branch and the checks cover it. | Only by a reviewed change that keeps the page true. |
+| Building | The code is partly on the main branch or being written. A page for code on an unmerged branch names the branch. | Names, limits and behavior, until the work is merged. |
+| Planned | Nothing, or only a small part, is built. The page states the problem, the fixed points of the design and the code it builds on. | Everything not stated as fixed. |
 
 The status of every area is in the table on [Concepts](concepts/index.md#areas) and in the [roadmap](roadmap.md); a check fails when either table disagrees with the front matter of the page it links to.
 
