@@ -167,12 +167,29 @@ func recoveryCodes(t *testing.T, s setup, r *running, cookies map[string]string)
 	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "lwc_") {
 		t.Errorf("a recovery code: exit %d, printed %d lines", code, len(lines))
 	}
-	ownerCodes(t, r, cookies, recovery)
+}
+
+// A person's recovery code starts with lwc_, as every code the host prints does, and is told from the code that makes the first
+// operator by its length alone: it carries the code's id, so its text is twice as long.
+func TestAPersonRecoveryCodeStartsWithLwc(t *testing.T) {
+	s := newSetup(t)
+	r := startOn(t, s, wiring{})
+	cookies := map[string]string{}
+	setupCode := hostCodeOf(t, s)
+	r.registerWith(cookies, setupCode)
+	recovery := func(extra ...string) (int, string) {
+		var out bytes.Buffer
+		code := run(t.Context(), t.Context(), append(append([]string{"recovery-code"}, s.hostArgs()...), extra...), &out, io.Discard, wiring{})
+		return code, out.String()
+	}
+	ownerCodes(t, r, cookies, recovery, setupCode)
+	r.stop()
+	<-r.done
 }
 
 // ownerCodes runs recovery-code for the Owner of an Organization named by its slug alone: refused while it has no Owner, and
 // with a member named too; once the first Owner has accepted, it prints one code.
-func ownerCodes(t *testing.T, r *running, cookies map[string]string, recovery func(...string) (int, string)) {
+func ownerCodes(t *testing.T, r *running, cookies map[string]string, recovery func(...string) (int, string), setupCode string) {
 	status, body := r.browse(cookies, "POST", "/v1/operator/organizations", map[string]string{"slug": "acme", "name": "Acme", "key": "create-acme-1"})
 	var created struct {
 		Invitation struct {
@@ -208,8 +225,12 @@ func ownerCodes(t *testing.T, r *running, cookies map[string]string, recovery fu
 		t.Errorf("-owner with -member: exit %d, printed %q", code, out)
 	}
 	code, out := recovery(owner...)
-	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "lwp_") {
-		t.Errorf("the Owner's recovery code: exit %d, printed %d lines", code, len(lines))
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "lwc_") || strings.HasPrefix(lines[0], "lwp_") {
+		t.Fatalf("the Owner's recovery code: exit %d, printed %d lines", code, len(lines))
+	}
+	if body, first := strings.ReplaceAll(strings.TrimPrefix(lines[0], "lwc_"), "-", ""), strings.ReplaceAll(strings.TrimPrefix(setupCode, "lwc_"), "-", ""); len(body) != 2*len(first) {
+		t.Errorf("a person's recovery code has %d characters after its prefix and a first-operator code %d", len(body), len(setup))
 	}
 }
 

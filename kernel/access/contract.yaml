@@ -781,7 +781,7 @@ paths:
             schema:
               $ref: "#/components/schemas/SetupCode"
             example:
-              code: lwp_agik-dmwd-2r7f-7cu3-bqos-4p2k-lmaa-caqd-aqcq-mbyi-befa-wdan-byhq
+              code: lwc_agik-dmwd-2r7f-7cu3-bqos-4p2k-lmaa-caqd-aqcq-mbyi-befa-wdan-byhq
       responses:
         "200":
           description: "The registration started."

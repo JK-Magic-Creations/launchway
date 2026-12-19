@@ -110,7 +110,7 @@ export function Recover() {
         <form onSubmit={submit} noValidate={true}>
           <SecretField
             label="Recovery code"
-            hint="It starts with lwp_. Dashes, spaces and capital letters do not matter."
+            hint="It starts with lwc_. Dashes, spaces and capital letters do not matter."
             handle={code}
             maxLength={longest}
             {...(missing ? { error: "Enter the code the host printed." } : {})}

@@ -135,7 +135,7 @@ func inCodeAlphabet(c byte) bool {
 
 // personCodePrefix starts a person's recovery code, which carries the code's id: a code is found by its id, so the tries of one
 // person's code never touch another's.
-const personCodePrefix = "lwp_"
+const personCodePrefix = "lwc_"
 
 // newPersonCode makes a person's recovery code for the row id: its secret and the text the host prints.
 func newPersonCode(id uuid.UUID) ([]byte, string, error) {

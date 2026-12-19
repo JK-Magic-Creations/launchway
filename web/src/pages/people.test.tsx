@@ -232,9 +232,9 @@ describe("recovering access with a host code", () => {
     await signedOutPerson("/recover");
     const sent = fakeServer(recovery);
     render(<Recover />);
-    typeCode("  lwp_abcd-efgh ");
+    typeCode("  lwc_abcd-efgh ");
     await waitFor(() => expect(window.location.pathname).toBe("/account"));
-    expect(sent[0]?.body).toEqual({ code: "lwp_abcd-efgh" });
+    expect(sent[0]?.body).toEqual({ code: "lwc_abcd-efgh" });
   });
 
   it("asks for a code before sending anything, and moves the focus to the box", async () => {
@@ -255,20 +255,20 @@ describe("recovering access with a host code", () => {
       "POST /v1/access/member/recovery/finish": problem(401, "unauthenticated"),
     });
     render(<Recover />);
-    typeCode("lwp_wrong");
+    typeCode("lwc_wrong");
     expect((await screen.findByRole("alert")).textContent).toContain("The code was not accepted");
-    expect((screen.getByLabelText("Recovery code") as HTMLInputElement).value).toBe("lwp_wrong");
+    expect((screen.getByLabelText("Recovery code") as HTMLInputElement).value).toBe("lwc_wrong");
     fireEvent.click(screen.getByRole("button", { name: "Register a new passkey" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("The registration was not accepted"));
     expect((screen.getByLabelText("Recovery code") as HTMLInputElement).value).toBe("");
-    expect(document.documentElement.outerHTML).not.toContain("lwp_wrong");
+    expect(document.documentElement.outerHTML).not.toContain("lwc_wrong");
   });
 
   it("says slowed tries are slowed, and that waiting does not void the code", async () => {
     await signedOutPerson("/recover");
     fakeServer({ "POST /v1/access/member/recovery/start": problem(429, "rate_limited", 10) });
     render(<Recover />);
-    typeCode("lwp_x");
+    typeCode("lwc_x");
     expect((await screen.findByRole("alert")).textContent).toContain("Waiting does not void the code");
   });
 
@@ -276,7 +276,7 @@ describe("recovering access with a host code", () => {
     await signedOutPerson("/recover");
     fakeServer({ ...recovery, "GET /v1/access/member/me": problem(401, "unauthenticated") });
     render(<Recover />);
-    typeCode("lwp_x");
+    typeCode("lwc_x");
     expect(await screen.findByRole("heading", { name: "This browser did not keep the session" })).toBeTruthy();
     expect((screen.getByLabelText("Recovery code") as HTMLInputElement).value).toBe("");
   });

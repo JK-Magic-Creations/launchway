@@ -170,12 +170,12 @@ describe("the person's ceremonies", () => {
       "POST /v1/access/member/recovery/start": { status: 200, body: creation },
       "POST /v1/access/member/recovery/finish": { status: 204 },
     });
-    await recoverMember("lwp_x", () => undefined);
+    await recoverMember("lwc_x", () => undefined);
     expect(sent.map((s) => s.route)).toEqual([
       "POST /v1/access/member/recovery/start",
       "POST /v1/access/member/recovery/finish",
     ]);
-    expect(sent[0]?.body).toEqual({ code: "lwp_x" });
+    expect(sent[0]?.body).toEqual({ code: "lwc_x" });
   });
 
   it("step up, and add a passkey, with the session's header and the ceremony's id", async () => {
