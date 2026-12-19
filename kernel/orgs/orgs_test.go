@@ -111,6 +111,14 @@ func (p *people) IssueFirstOwnerInvitation(_ context.Context, org uuid.UUID) (ac
 	return access.Invitation{Link: "lwi_" + org.String() + "-" + strconv.Itoa(int(n))}, nil
 }
 
+func (p *people) CreateHostOwner(_ context.Context, _ uuid.UUID, _ string) (uuid.UUID, error) {
+	if p.member.Load() {
+		return uuid.Nil, access.ErrHasMembers
+	}
+	p.member.Store(true)
+	return uuid.New(), nil
+}
+
 type world struct {
 	t       *testing.T
 	cell    *admin.Cell
@@ -219,6 +227,33 @@ func TestAnOperatorCreatesAnOrganizationOnceWithItsInvitation(t *testing.T) {
 	}
 	if n := len(w.trailKinds(first.Organization.ID())); n == 0 {
 		t.Error("the trail does not name the operator's creation")
+	}
+}
+
+// The host makes an Organization with its Owner in place of an invitation; the same slug run again goes on to the Owner the first run
+// did not make (the key is the slug's), and once the Owner exists a run is refused with the word of a member, not as a lost Owner.
+func TestTheHostCreatesAnOrganizationAndItsOwnerAndGoesOnWhereItStopped(t *testing.T) {
+	w := newWorld(t)
+	w.ids.member.Store(true)
+	if _, _, err := w.svc.CreateByHost(w.ctx, "acme", "Acme", "first run"); !errors.Is(err, access.ErrHasMembers) {
+		t.Fatalf("an Organization that has a member: %v", err)
+	}
+	w.ids.member.Store(false)
+	org, member, err := w.svc.CreateByHost(w.ctx, "acme", "Acme", "first run")
+	if err != nil || member == uuid.Nil || org.Slug() != "acme" {
+		t.Fatalf("the run that went on: %v, %v", org, err)
+	}
+	if _, _, err = w.svc.CreateByHost(w.ctx, "acme", "Acme", "again"); !errors.Is(err, access.ErrHasMembers) {
+		t.Errorf("a run after the Owner was made: %v", err)
+	}
+	if got := w.kinds(org)[orgs.KindCreated]; got != 1 {
+		t.Errorf("%d notices of the creation, want one", got)
+	}
+	if w.ids.issued.Load() != 0 {
+		t.Error("an invitation was issued for the host's Organization")
+	}
+	if _, _, err = w.svc.CreateByHost(w.ctx, "Not A Slug", "Acme", "bad"); err == nil {
+		t.Error("a bad slug was accepted")
 	}
 }
 

@@ -601,6 +601,7 @@ spec:
             - "-git-listen=0.0.0.0:8082"
             - "-git-root=/var/lib/launchway/git/root"
             - "-git-binary=/usr/bin/git"
+            - "-git-address-prefix=/git"
           lifecycle:
             # Before the signal, the pod keeps serving while the endpoints that still name it are updated.
             preStop:

@@ -52,6 +52,9 @@
 {{- if and $v.migrate.removing.run (ne $v.migrate.removing.rolledOutImage $v.images.server) -}}
 {{- fail (printf "migrate.removing.rolledOutImage must equal images.server (%q) for migrate.removing.run: name the server image that is fully rolled out, in the values file of this one upgrade" $v.images.server) -}}
 {{- end -}}
+{{- if and $v.git.enabled (not (regexMatch "^/[A-Za-z0-9._-]+$" $v.git.pathPrefix)) -}}
+{{- fail "git.pathPrefix must be one word after a slash (such as /git): the Git role takes it as -git-address-prefix" -}}
+{{- end -}}
 {{- /* The Git volume is for one pod. */ -}}
 {{- if or (ne (len $v.git.persistence.accessModes) 1) (not (has (first $v.git.persistence.accessModes) (list "ReadWriteOnce" "ReadWriteOncePod"))) -}}
 {{- fail "git.persistence.accessModes is ReadWriteOncePod or ReadWriteOnce: the Git storage root belongs to one pod, never ReadWriteMany" -}}

@@ -83,6 +83,9 @@ type Operation struct {
 	Records         []string
 	RecordsDeclared bool
 	RecordsReason   string
+	// RoleStanding (x-launchway-role-standing) is StandingLimited or StandingFull on a route a replica calls; ReplayGate
+	// (x-launchway-replay-gate) names the database gate that makes a replay of such a route that changes something do nothing.
+	RoleStanding, ReplayGate string
 }
 
 // The values of x-launchway-safety, from the least to the most harm. A decision is a call that settles what a person must settle:
@@ -271,6 +274,7 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 	op.Bearer = getBool(raw, bearerKey)
 	op.IssuesCredential = getBool(raw, issuesKey)
 	readMarks(&op, raw)
+	op.RoleStanding, op.ReplayGate = getString(raw, "x-launchway-role-standing"), getString(raw, "x-launchway-replay-gate")
 	if op.Scope == "organization" && op.Auth == "required" && op.Credential == "" {
 		op.Credential = CredentialPerson
 	}

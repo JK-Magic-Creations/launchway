@@ -16,6 +16,8 @@ type shapes struct {
 	// partIndexes are the indexes of partitioned tables, schema.index to schema.table. PostgreSQL gives every partition of the
 	// table, one made later included, an index of the same definition attached to it, so no file names those.
 	partIndexes map[string]string
+	// checks are the CHECKs that list the words of a column (see widen.go), schema.table.constraint to their list.
+	checks map[string]wordList
 }
 
 // colType is the type of a column: its name, and whether it carries a modifier (numeric(p, s)).
@@ -25,7 +27,7 @@ type colType struct {
 }
 
 func newShapes() shapes {
-	return shapes{pkeys: map[string][]string{}, types: map[string]colType{}, parentOf: map[string]string{}, partIndexes: map[string]string{}}
+	return shapes{pkeys: map[string][]string{}, types: map[string]colType{}, parentOf: map[string]string{}, partIndexes: map[string]string{}, checks: map[string]wordList{}}
 }
 
 // column records the type of a column and the constraints written with it.
@@ -42,6 +44,11 @@ func (s shapes) column(key string, def *pg.ColumnDef) {
 func (s shapes) constraint(key string, con *pg.Constraint, inline string) {
 	if con.GetContype() == pg.ConstrType_CONSTR_PRIMARY {
 		s.pkeys[key] = orInline(names(con.Keys), inline)
+	}
+	if con.GetContype() == pg.ConstrType_CONSTR_CHECK && con.Conname != "" {
+		if list, ok := wordsOf(con.RawExpr); ok {
+			s.checks[key+"."+con.Conname] = list
+		}
 	}
 }
 
@@ -85,6 +92,7 @@ func (s shapes) renameTable(from, to string) {
 		}
 	}
 	movePrefix(s.types, from, to)
+	forgetPrefix(s.checks, from)
 }
 
 // renameColumn moves what is known of a column to its new name.
@@ -111,5 +119,14 @@ func movePrefix[V any](m map[string]V, from, to string) {
 	}
 	for _, k := range keys {
 		moveKey(m, k, to+"."+strings.TrimPrefix(k, from+"."))
+	}
+}
+
+// forgetPrefix removes what is known of a table's columns or constraints, so nothing read of it is taken for the table that now has its name.
+func forgetPrefix[V any](m map[string]V, table string) {
+	for k := range m {
+		if strings.HasPrefix(k, table+".") {
+			delete(m, k)
+		}
 	}
 }

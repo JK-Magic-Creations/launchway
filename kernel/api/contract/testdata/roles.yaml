@@ -1,0 +1,65 @@
+tags:
+  - name: role-tests
+    description: A made-up route a role replica calls, that the tests of the lint use.
+x-launchway-permissions:
+  roles.replica.test:
+    description: "Lets a replica call the made-up route of the tests: held by replicas of role servers only, never by a role."
+    held: role
+    kind: test
+  test.manage:
+    description: "Lets a member call the made-up route of the tests for people."
+    held: organization
+    roles: [maintainer, owner]
+paths:
+  /v1/test-roles/work:
+    delete:
+      operationId: workTestReplica
+      summary: Do made-up work as a replica
+      description: A route outside any Organization that a replica calls with a request it signed, the shape of every replica route.
+      tags: [role-tests]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: role
+      x-launchway-permission: roles.replica.test
+      x-launchway-role-standing: full
+      x-launchway-replay-gate: test-gate
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the contract tests that writes no entry"
+      x-launchway-error-codes: [not_found]
+      responses:
+        "204":
+          description: The work is done.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/test-roles/people:
+    delete:
+      operationId: manageTestReplicas
+      summary: Do made-up work as a member
+      description: A route inside an Organization that a member calls, the shape of every route that manages role servers.
+      tags: [role-tests]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: test.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the contract tests that writes no entry"
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "204":
+          description: The work is done.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"

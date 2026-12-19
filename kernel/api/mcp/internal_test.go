@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,13 +84,15 @@ func TestAContractWhoseToolsCollideMakesNoTools(t *testing.T) {
 
 // The list asks once for each group of permission and safety, which holds only while the server's own Authorizer reads nothing but the
 // permission, the safety and the Organization of what it is asked. Reading the operation's id or method there would make the list show
-// tools the call refuses: such a change must make the Authorizer a PerOperationAuthorizer, and this test fails until it does.
+// tools the call refuses: such a change must make the Authorizer a PerOperationAuthorizer, and this test fails until it does. An access
+// part that declares DecidesPerOperation is asked about each tool, so what it reads of the operation is right for it.
 func TestTheServersOwnAuthorizerReadsNothingThatTheListGroupsAway(t *testing.T) {
 	fset := token.NewFileSet()
 	files, err := filepath.Glob("../../access/*.go")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no files of the access part: %v", err)
 	}
+	var parsed []*ast.File
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
@@ -98,6 +101,12 @@ func TestTheServersOwnAuthorizerReadsNothingThatTheListGroupsAway(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
+		parsed = append(parsed, f)
+	}
+	if slices.ContainsFunc(parsed, declaresPerOperation) {
+		return
+	}
+	for _, f := range parsed {
 		ast.Inspect(f, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok || (sel.Sel.Name != "OperationID" && sel.Sel.Name != "Method") {
@@ -109,4 +118,12 @@ func TestTheServersOwnAuthorizerReadsNothingThatTheListGroupsAway(t *testing.T) 
 			return true
 		})
 	}
+}
+
+// declaresPerOperation says whether a file declares a method DecidesPerOperation.
+func declaresPerOperation(f *ast.File) bool {
+	return slices.ContainsFunc(f.Decls, func(d ast.Decl) bool {
+		fn, isFunc := d.(*ast.FuncDecl)
+		return isFunc && fn.Recv != nil && fn.Name.Name == "DecidesPerOperation"
+	})
 }

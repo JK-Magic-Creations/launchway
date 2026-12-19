@@ -217,7 +217,7 @@ func (q *Queries) GetRoleJoinTarget(ctx context.Context, id uuid.UUID) (GetRoleJ
 
 const getRoleReplica = `-- name: GetRoleReplica :one
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at, rotated_at
 FROM kernel.role_replicas WHERE id = $1
 `
 
@@ -241,6 +241,10 @@ func (q *Queries) GetRoleReplica(ctx context.Context, id uuid.UUID) (KernelRoleR
 		&i.ConfirmedBy,
 		&i.RevokedAt,
 		&i.RevokeReason,
+		&i.PreviousPublicKey,
+		&i.PreviousKeyVersion,
+		&i.PreviousKeyUsedAt,
+		&i.RotatedAt,
 	)
 	return i, err
 }
@@ -447,7 +451,7 @@ func (q *Queries) ListPlatformRoleServers(ctx context.Context, arg ListPlatformR
 
 const listRoleReplicas = `-- name: ListRoleReplicas :many
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at, rotated_at
 FROM kernel.role_replicas WHERE server_id = $1 AND id > $2 ORDER BY id LIMIT $3::int4
 `
 
@@ -483,6 +487,10 @@ func (q *Queries) ListRoleReplicas(ctx context.Context, arg ListRoleReplicasPara
 			&i.ConfirmedBy,
 			&i.RevokedAt,
 			&i.RevokeReason,
+			&i.PreviousPublicKey,
+			&i.PreviousKeyVersion,
+			&i.PreviousKeyUsedAt,
+			&i.RotatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -496,7 +504,7 @@ func (q *Queries) ListRoleReplicas(ctx context.Context, arg ListRoleReplicasPara
 
 const lockRoleReplica = `-- name: LockRoleReplica :one
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at, rotated_at
 FROM kernel.role_replicas WHERE id = $1 FOR UPDATE
 `
 
@@ -521,6 +529,10 @@ func (q *Queries) LockRoleReplica(ctx context.Context, id uuid.UUID) (KernelRole
 		&i.ConfirmedBy,
 		&i.RevokedAt,
 		&i.RevokeReason,
+		&i.PreviousPublicKey,
+		&i.PreviousKeyVersion,
+		&i.PreviousKeyUsedAt,
+		&i.RotatedAt,
 	)
 	return i, err
 }
@@ -607,18 +619,29 @@ func (q *Queries) ReadRoleJoinCode(ctx context.Context, arg ReadRoleJoinCodePara
 
 const rejectPendingRoleReplicas = `-- name: RejectPendingRoleReplicas :execrows
 UPDATE kernel.role_replicas SET state = 'revoked', revoked_at = $1::timestamptz, revoke_reason = 'rejected', version = version + 1, updated_at = $1::timestamptz
-WHERE id IN (SELECT r.id FROM kernel.role_replicas r WHERE r.server_id = $2 AND r.state = 'pending' ORDER BY r.id LIMIT $3::int4 FOR UPDATE)
+WHERE id IN (
+    SELECT r.id FROM kernel.role_replicas r WHERE r.server_id = $2 AND r.state = 'pending'
+    ORDER BY (r.created_at < $3::timestamptz), r.id LIMIT $4::int4 FOR UPDATE
+)
 `
 
 type RejectPendingRoleReplicasParams struct {
-	Now      time.Time
-	ServerID uuid.UUID
-	RowLimit int32
+	Now           time.Time
+	ServerID      uuid.UUID
+	PendingBefore time.Time
+	RowLimit      int32
 }
 
-// Refuses a batch of the pending replicas of a server, in id order, at most the limit; how many were.
+// Refuses a batch of the pending replicas of a server, at most the limit; how many were. The ones that can still be confirmed come
+// first, then the ones that waited too long and are not swept yet, each in id order, so the live ones are always refused: they are
+// at most what a server may hold, and the expired ones that crowd the rest are refused after them.
 func (q *Queries) RejectPendingRoleReplicas(ctx context.Context, arg RejectPendingRoleReplicasParams) (int64, error) {
-	result, err := q.db.Exec(ctx, rejectPendingRoleReplicas, arg.Now, arg.ServerID, arg.RowLimit)
+	result, err := q.db.Exec(ctx, rejectPendingRoleReplicas,
+		arg.Now,
+		arg.ServerID,
+		arg.PendingBefore,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return 0, err
 	}

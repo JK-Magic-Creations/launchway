@@ -147,7 +147,8 @@ git:
     # One pod owns it: ReadWriteOncePod (the default: the cluster refuses a second pod, on any node) or ReadWriteOnce. ReadWriteMany is
     # refused. Fixed at install: a volume claim of a StatefulSet cannot change.
     accessModes: [ReadWriteOncePod]
-  # The path the Git transport is mounted at on the public address. A request for any other path is refused by the listener.
+  # The path the Git transport is mounted at on the public address: one word after a slash. The route sends it to the Git Service and
+  # the chart passes it to the role as -git-address-prefix, so the role answers at /git/<owner>/<name>.git and at the bare form.
   pathPrefix: /git
   resources:
     requests: {cpu: 250m, memory: 512Mi}

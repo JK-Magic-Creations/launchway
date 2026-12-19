@@ -1,0 +1,20 @@
+{
+  "trusted": ["10.0.0.0/8", "fd00::/8"],
+  "cases": [
+    {"name": "no proxy", "peer": "192.0.2.9:1234", "forwarded": [], "want": "192.0.2.9", "key": "192.0.2.9"},
+    {"name": "a header from a stranger is ignored", "peer": "192.0.2.9:1234", "forwarded": ["203.0.113.5"], "want": "192.0.2.9", "key": "192.0.2.9"},
+    {"name": "one proxy", "peer": "10.1.1.1:80", "forwarded": ["203.0.113.5"], "want": "203.0.113.5", "key": "203.0.113.5"},
+    {"name": "a chain through two proxies", "peer": "10.1.1.1:80", "forwarded": ["203.0.113.5, 10.2.2.2"], "want": "203.0.113.5", "key": "203.0.113.5"},
+    {"name": "a client that claims another address in front of the proxy's entry", "peer": "10.1.1.1:80", "forwarded": ["198.51.100.1, 203.0.113.5"], "want": "203.0.113.5", "key": "203.0.113.5"},
+    {"name": "two header lines are one chain", "peer": "10.1.1.1:80", "forwarded": ["198.51.100.1", "203.0.113.5"], "want": "203.0.113.5", "key": "203.0.113.5"},
+    {"name": "a hop that is not an address, last", "peer": "10.1.1.1:80", "forwarded": ["203.0.113.5, nonsense"], "want": "10.1.1.1", "key": "10.1.1.1"},
+    {"name": "a hop that is not an address behind a trusted hop ends the walk at the peer", "peer": "10.1.1.1:80", "forwarded": ["nonsense, 10.2.2.2"], "want": "10.1.1.1", "key": "10.1.1.1"},
+    {"name": "a hop that is not an address in front of a client address", "peer": "10.1.1.1:80", "forwarded": ["nonsense, 203.0.113.5"], "want": "203.0.113.5", "key": "203.0.113.5"},
+    {"name": "only proxies", "peer": "10.1.1.1:80", "forwarded": ["10.3.3.3"], "want": "10.1.1.1", "key": "10.1.1.1"},
+    {"name": "an IPv4 address in IPv6 form is IPv4", "peer": "[::ffff:192.0.2.9]:80", "forwarded": [], "want": "192.0.2.9", "key": "192.0.2.9"},
+    {"name": "a hop in IPv6 form of a client is IPv4", "peer": "10.1.1.1:80", "forwarded": ["::ffff:203.0.113.5"], "want": "203.0.113.5", "key": "203.0.113.5"},
+    {"name": "a trusted hop in IPv6 form of a proxy is skipped", "peer": "10.1.1.1:80", "forwarded": ["203.0.113.5, ::ffff:10.2.2.2"], "want": "203.0.113.5", "key": "203.0.113.5"},
+    {"name": "an IPv6 proxy", "peer": "[fd00::1]:80", "forwarded": ["2001:db8::7"], "want": "2001:db8::7", "key": "2001:db8::/64"},
+    {"name": "no port", "peer": "192.0.2.9", "forwarded": [], "want": "192.0.2.9", "key": "192.0.2.9"}
+  ]
+}

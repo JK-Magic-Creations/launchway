@@ -120,6 +120,9 @@ var (
 	ErrRoleLimit = errors.New("access: the role server holds as many records as it may")
 	// ErrRoleState: the move is not one the state table allows.
 	ErrRoleState = errors.New("access: the role server or replica is not in a state that allows this")
+	// ErrRoleEntriesOff: the installation has not been told that every instance reads an entry made in a replica's name, so a
+	// replica's own acts, which are recorded so, wait.
+	ErrRoleEntriesOff = errors.New("access: the installation does not record a replica's own acts yet")
 	// ErrRoleActor: the caller is not of a kind that may do this.
 	// ErrRoleFingerprint: the fingerprint given for a confirmation is not the one of the replica's key.
 	ErrRoleFingerprint = errors.New("access: the fingerprint is not the one of the replica's key")
@@ -149,7 +152,7 @@ func roleKinds() []string {
 	return []string{
 		string(KindRoleServerRegistered), string(KindRoleServerRevoked), string(KindRoleCodeIssued), string(KindRoleCodeVoided),
 		string(KindRoleReplicaJoined), string(KindRoleReplicaConfirmed), string(KindRoleReplicaRejected), string(KindRoleReplicaRevoked),
-		string(KindRolePendingRejected),
+		string(KindRolePendingRejected), string(KindRoleKeyRotated), string(KindRoleOldKeyUsed),
 	}
 }
 
@@ -167,6 +170,8 @@ func roleSpecs() []entry.Spec {
 		{Kind: KindRoleReplicaConfirmed, Explain: "A person confirmed the fingerprint of a replica's key: the replica is active.", Fields: []entry.Field{id("server"), id("replica"), count("key_version"), text("fingerprint")}},
 		{Kind: KindRoleReplicaRejected, Explain: "A person refused a pending replica: it is revoked and never active.", Fields: []entry.Field{id("server"), id("replica")}},
 		{Kind: KindRoleReplicaRevoked, Explain: "A replica was revoked: it is refused from now on.", Fields: []entry.Field{id("server"), id("replica")}},
+		{Kind: KindRoleKeyRotated, Explain: "A replica moved to a new key: the key it left is refused from now on.", Fields: []entry.Field{id("server"), id("replica"), count("key_version")}},
+		{Kind: KindRoleOldKeyUsed, Explain: "A call was signed with the key a replica left: it was refused; recorded the first time after each rotation.", Fields: []entry.Field{id("server"), id("replica"), count("key_version")}},
 		{Kind: KindRolePendingRejected, Explain: "Every pending replica of a role server was refused at once: how many.", Fields: []entry.Field{id("server"), count("replicas")}},
 	}
 }

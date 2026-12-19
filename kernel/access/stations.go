@@ -43,6 +43,8 @@ type StationLimits struct {
 	// ReplayMemory is how many assertion ids a server remembers to refuse a second use (default 1,048,576). A server whose memory is
 	// full of ids that have not yet expired refuses new assertions until one expires: it never forgets one early.
 	ReplayMemory int
+	// ReplayShare is how many of those one Station or one replica may hold (default 65,536): one that reaches it is refused alone.
+	ReplayShare int
 	// MaxLabels is the most labels a join code gives (default 32).
 	MaxLabels int
 }
@@ -51,7 +53,7 @@ type StationLimits struct {
 func DefaultStationLimits() StationLimits {
 	return StationLimits{
 		JoinCodeLife: time.Hour, MaxJoinCodeLife: 7 * 24 * time.Hour, MaxJoinUses: 1000,
-		AssertionLife: 60 * time.Second, MaxSkew: 2 * time.Minute, ReplayMemory: 1 << 20, MaxLabels: 32,
+		AssertionLife: 60 * time.Second, MaxSkew: 2 * time.Minute, ReplayMemory: 1 << 20, ReplayShare: 1 << 16, MaxLabels: 32,
 	}
 }
 
@@ -67,6 +69,9 @@ func (l StationLimits) withDefaults() StationLimits {
 	}
 	if l.ReplayMemory <= 0 {
 		l.ReplayMemory = d.ReplayMemory
+	}
+	if l.ReplayShare <= 0 {
+		l.ReplayShare = d.ReplayShare
 	}
 	if l.MaxLabels <= 0 || l.MaxLabels > d.MaxLabels {
 		l.MaxLabels = d.MaxLabels
@@ -111,35 +116,63 @@ var (
 
 var poolName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
-// replays remembers the ids of the assertions a server accepted, until they expire, to accept each once.
+// replays remembers the ids of the assertions a server accepted, until they expire, to accept each once. The memory is bounded as a
+// whole and for each principal (a Station or a replica): one that fills its own share is refused alone, and the others are served.
+// A server keeps one for each kind of credential, so one kind never uses the room of the other. A full memory never forgets an id
+// that is still accepted: it refuses.
 type replays struct {
-	mu   sync.Mutex
-	seen map[string]time.Time
-	max  int
+	mu    sync.Mutex
+	seen  map[string]replay
+	per   map[string]int
+	max   int
+	share int
 }
 
-func newReplays(limit int) *replays { return &replays{seen: map[string]time.Time{}, max: limit} }
+type replay struct {
+	until time.Time
+	owner string
+}
 
-// take says whether the id is new, and remembers it until until. A full memory first forgets the ids that expired; still full, it
-// refuses.
-func (r *replays) take(id string, until, now time.Time) bool {
+func newReplays(limit, share int) *replays {
+	return &replays{seen: map[string]replay{}, per: map[string]int{}, max: limit, share: min(max(share, 1), limit)}
+}
+
+// take says whether the id is new for the principal, and remembers it until until. A principal at its share, or a memory at its
+// limit, first forgets the ids that expired; still full, it refuses.
+func (r *replays) take(owner, id string, until, now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.seen[id]; ok {
+	key := owner + "/" + id
+	if _, ok := r.seen[key]; ok {
 		return false
 	}
-	if len(r.seen) >= r.max {
-		for k, t := range r.seen {
-			if !t.After(now) {
-				delete(r.seen, k)
-			}
+	if r.per[owner] >= r.share {
+		r.forget(now, owner)
+		if r.per[owner] >= r.share {
+			return false
 		}
+	}
+	if len(r.seen) >= r.max {
+		r.forget(now, "")
 		if len(r.seen) >= r.max {
 			return false
 		}
 	}
-	r.seen[id] = until
+	r.seen[key] = replay{until: until, owner: owner}
+	r.per[owner]++
 	return true
+}
+
+// forget drops the ids that expired: those of one principal, or all of them when owner is empty.
+func (r *replays) forget(now time.Time, owner string) {
+	for k, v := range r.seen {
+		if (owner == "" || v.owner == owner) && !v.until.After(now) {
+			delete(r.seen, k)
+			if r.per[v.owner]--; r.per[v.owner] <= 0 {
+				delete(r.per, v.owner)
+			}
+		}
+	}
 }
 
 // Pool is a pool of Stations.
@@ -516,8 +549,8 @@ func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
-	_, org, station, err := stationkey.Peek(token)
-	if err != nil {
+	c, org, station, err := stationkey.Peek(token)
+	if err != nil || c.Type != "" {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
 	row, found, err := s.readStation(ctx, org, station)
@@ -629,12 +662,25 @@ func (s *Service) RecheckStationStream(ctx context.Context, r *http.Request, who
 // assertion that was admitted stays spent if the request fails after: a retry signs a new assertion. Whatever is wrong, the same
 // api.ErrUnauthenticated.
 func (s *Service) CheckStationBody(ctx context.Context, r *http.Request, who api.Principal, body []byte) error {
+	if who.Kind == entry.ActorRole && who.Via == entry.ViaRole {
+		return s.checkRoleBody(ctx, r, who, body)
+	}
+	return s.checkStationBody(ctx, r, who, body)
+}
+
+// stationSigned says whether the assertion is a Station's own (no typ), for this principal and its Organization, and binds the body.
+func stationSigned(c stationkey.Claims, who api.Principal, org, station uuid.UUID, body []byte) bool {
+	return c.Type == "" && station == who.ID && org.String() == who.Organization && c.BindsBody(body)
+}
+
+// checkStationBody is CheckStationBody for a Station.
+func (s *Service) checkStationBody(ctx context.Context, r *http.Request, who api.Principal, body []byte) error {
 	token, ok := stationAssertion(r)
 	if !ok || who.Kind != entry.ActorStation || who.Via != entry.ViaStation {
 		return api.ErrUnauthenticated
 	}
 	c, org, station, err := stationkey.Peek(token)
-	if err != nil || station != who.ID || org.String() != who.Organization || !c.BindsBody(body) {
+	if err != nil || !stationSigned(c, who, org, station, body) {
 		return api.ErrUnauthenticated
 	}
 	if s.beforeAdmission != nil {
@@ -645,7 +691,7 @@ func (s *Service) CheckStationBody(ctx context.Context, r *http.Request, who api
 		return api.ErrUnauthenticated
 	}
 	// This server's memory costs nothing, so it is asked first: a request it has seen never reaches the database.
-	if !s.replays.take(station.String()+"/"+c.ID, stationkey.KeepUntil(c, s.assertionLimits()), s.clock.Now()) {
+	if !s.replays.take(station.String(), c.ID, stationkey.KeepUntil(c, s.assertionLimits()), s.clock.Now()) {
 		return api.ErrUnauthenticated
 	}
 	if sharedReplayGate(api.OperationID(ctx)) {

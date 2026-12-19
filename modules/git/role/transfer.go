@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -558,7 +559,7 @@ func (s *Server) bodyProblem(ctx context.Context, r *http.Request, c *call, err 
 	case c.gzip && isGzipFailure(err):
 		return OutcomeBadRequest, http.StatusBadRequest, "The request body is not valid gzip. Use a Git client."
 	case errors.Is(err, errRefName):
-		return OutcomeBadRequest, http.StatusBadRequest, "This push names a ref that is not a valid ref name, and nothing was changed. Refs are named refs/heads/<branch> or refs/tags/<tag>, by the rules of git check-ref-format."
+		return OutcomeBadRequest, http.StatusBadRequest, "This push names a ref that is not a valid ref name, " + refShown(err) + " and nothing was changed. A ref is named refs/ and then a path (refs/heads/<branch>, refs/tags/<tag>, refs/pull/<n>/head and so on), by the rules of git check-ref-format."
 	case errors.Is(err, errDuplicateRef):
 		return OutcomeBadRequest, http.StatusBadRequest, "This push names the same ref more than once, and nothing was changed. Push each ref once."
 	case errors.Is(err, errObjectID), errors.Is(err, errCapability):
@@ -639,4 +640,17 @@ func (s *Server) classify(ctx context.Context, r *http.Request, c *call, track *
 		return http.StatusBadRequest, OutcomeBadRequest, "Git could not process the request. Try again with a current Git client; if it keeps failing the repository may be damaged, and the server's log has the details."
 	}
 	return http.StatusInternalServerError, OutcomeError, "Something went wrong on the server while it ran Git. The server's log has the details."
+}
+
+// refShown names the ref a refused push was refused for, quoted and cut short so a hostile name cannot fill the answer.
+func refShown(err error) string {
+	var rn *refNameError
+	if !errors.As(err, &rn) {
+		return "which ref is not known:"
+	}
+	name := []rune(rn.ref)
+	if len(name) > 120 {
+		name = append(name[:120], '.', '.', '.')
+	}
+	return "which is " + strconv.Quote(string(name)) + ","
 }

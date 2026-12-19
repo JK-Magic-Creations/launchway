@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -195,5 +197,78 @@ func TestSaveRefusesANonKeyAndAWriteToAVanishedDirectory(t *testing.T) {
 	}
 	if err := d.Save(identity(), newKey(t)); err == nil {
 		t.Error("a write into a directory that is gone reported no error")
+	}
+}
+
+// The lock of the state directory: one writer, or many readers; a second writer or a reader beside a writer is refused, and the lock is
+// free again once let go.
+func TestTheStateDirectoryLockIsExclusiveForAWriterAndSharedForReaders(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlockA, err := d.TryLock(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlockB, err := d.TryLock(true)
+	if err != nil {
+		t.Fatalf("two readers: %v", err)
+	}
+	if _, err = d.TryLock(false); !errors.Is(err, ErrLocked) {
+		t.Fatalf("a writer beside readers: %v", err)
+	}
+	if err = errors.Join(unlockA(), unlockB()); err != nil {
+		t.Fatal(err)
+	}
+	unlockW, err := d.TryLock(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.TryLock(false); !errors.Is(err, ErrLocked) {
+		t.Fatalf("a second writer: %v", err)
+	}
+	if _, err = d.TryLock(true); !errors.Is(err, ErrLocked) {
+		t.Fatalf("a reader beside a writer: %v", err)
+	}
+	if err = unlockW(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.TryLock(false); err != nil {
+		t.Fatalf("after the writer let go: %v", err)
+	}
+}
+
+// Lock waits for the holder to let go, and gives up with ErrLocked when its context ends first, without keeping the lock it was given
+// after that.
+func TestWaitingForTheStateDirectoryLockEndsWithTheContext(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder, err := d.TryLock(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err = d.Lock(short, true); !errors.Is(err, ErrLocked) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a wait that ends with the context: %v", err)
+	}
+	if err = holder(); err != nil {
+		t.Fatal(err)
+	}
+	// The wait that gave up asked first and is still waiting on the lock; if it kept the lock it was given, one of these waits would end
+	// with its context instead of a lock. Each takes the lock and lets it go, so the abandoned one gets its turn among them.
+	long, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	for range 40 {
+		unlock, lerr := d.Lock(long, false)
+		if lerr != nil {
+			t.Fatalf("a wait that gave up keeps the lock: %v", lerr)
+		}
+		if err = unlock(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

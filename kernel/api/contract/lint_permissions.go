@@ -14,12 +14,13 @@ const (
 	issuesKey      = "x-launchway-issues-credential"
 )
 
-// The kinds of credential a route accepts: an operator's session, a person's, or a Station's signed request. A route accepts one
+// The kinds of credential a route accepts: an operator's session, a person's, a Station's signed request, or a role replica's. A route accepts one
 // kind only, so a credential of another kind is refused as no credential at all.
 const (
 	CredentialOperator = "operator"
 	CredentialPerson   = "person"
 	CredentialStation  = "station"
+	CredentialRole     = "role"
 )
 
 // Where a permission of the catalogue is held: in an Organization, by its members through their roles; in the installation, by its
@@ -28,6 +29,11 @@ const (
 	HeldInOrganization = "organization"
 	HeldInInstallation = "installation"
 	HeldByStations     = "station"
+	HeldByRoles        = "role"
+	// StandingLimited says a replica that is pending, or whose key ended within the grace, may call the route when the server allows
+	// it for that standing; StandingFull that only an active replica with a key within its life may.
+	StandingLimited = "limited"
+	StandingFull    = "full"
 )
 
 // RoleOwner is the built-in role that holds every permission of an Organization.
@@ -50,6 +56,9 @@ type Permission struct {
 	// Roles are the built-in roles that hold it, for one held in an Organization (Owner always among them); none for one held in
 	// the installation, which only operators hold, and none for one held by Stations.
 	Roles []string
+	// Kind is the kind of role server whose replicas hold a permission held by replicas: "any" for one every replica holds, else the
+	// role the permission is for.
+	Kind string
 }
 
 // Permissions returns the catalogue, by name.
@@ -58,7 +67,7 @@ func (d *Document) Permissions() []Permission {
 	out := make([]Permission, 0, len(all))
 	for _, name := range sortedKeys(all) {
 		e := getNode(all, name)
-		out = append(out, Permission{Name: name, Description: getString(e, "description"), Held: getString(e, "held"), Roles: getStrings(e, "roles")})
+		out = append(out, Permission{Name: name, Description: getString(e, "description"), Held: getString(e, "held"), Roles: getStrings(e, "roles"), Kind: getString(e, "kind")})
 	}
 	return out
 }
@@ -91,11 +100,11 @@ func (l *linter) catalogue() {
 // catalogueEntry checks one entry of the catalogue.
 func (l *linter) catalogueEntry(name string, e node) {
 	for _, k := range sortedKeys(e) {
-		if k != "description" && k != "held" && k != "roles" {
-			l.add("", "permissions", "permission %s has the key %s; an entry has description, held and roles", name, k)
+		if k != "description" && k != "held" && k != "roles" && k != "kind" {
+			l.add("", "permissions", "permission %s has the key %s; an entry has description, held, roles and, for one held by replicas, kind", name, k)
 		}
 	}
-	p := Permission{Name: name, Description: getString(e, "description"), Held: getString(e, "held"), Roles: getStrings(e, "roles")}
+	p := Permission{Name: name, Description: getString(e, "description"), Held: getString(e, "held"), Roles: getStrings(e, "roles"), Kind: getString(e, "kind")}
 	if !permissionGrammar().MatchString(name) {
 		l.add("", "permissions", "permission %s must be <resource>.<verb> in lower-case words", name)
 	}
@@ -127,8 +136,54 @@ func (l *linter) heldBy(name string, p Permission, e node) {
 		if len(getList(e, "roles")) != 0 {
 			l.add("", "permissions", "permission %s is held by Stations, so no role of an Organization holds it", name)
 		}
+	case HeldByRoles:
+		if len(getList(e, "roles")) != 0 {
+			l.add("", "permissions", "permission %s is held by replicas of role servers, so no role of an Organization holds it", name)
+		}
+		l.replicaKind(name, p)
 	default:
-		l.add("", "permissions", "permission %s is held in the %s, in the %s or by Stations (%s)", name, HeldInOrganization, HeldInInstallation, HeldByStations)
+		l.add("", "permissions", "permission %s is held in the %s, in the %s, by Stations (%s) or by replicas of role servers (%s)", name, HeldInOrganization, HeldInInstallation, HeldByStations, HeldByRoles)
+	}
+}
+
+// The permissions held by replicas of role servers: PermissionReplica for the operations every replica calls, and a permission of the
+// name PermissionReplica + "." + kind for those of the replicas of one kind of role server, so a replica of one kind never passes the
+// route of another.
+const (
+	PermissionReplica = "roles.replica"
+	// KindAny is the kind of the permission every replica holds.
+	KindAny = "any"
+)
+
+// replicaKind holds a permission held by replicas to its name and its kind: the kind says whom it is for, and the name carries it.
+func (l *linter) replicaKind(name string, p Permission) {
+	kind, isKind := strings.CutPrefix(name, PermissionReplica+".")
+	switch {
+	case name == PermissionReplica && p.Kind != KindAny:
+		l.add("", "permissions", "permission %s is held by every replica and says kind: %s", name, KindAny)
+	case name != PermissionReplica && !isKind:
+		l.add("", "permissions", "a permission held by replicas of role servers is named %s or %s.<kind>", PermissionReplica, PermissionReplica)
+	case isKind && p.Kind != kind:
+		l.add("", "permissions", "permission %s is for the replicas of one kind of role server and says kind: %s", name, kind)
+	}
+}
+
+// role holds a route a replica calls to what the server needs to judge it: how far a replica that is pending or whose key ended may
+// call it (x-launchway-role-standing: limited or full, so a new route is never reached by a limited replica by being left out), and,
+// for one that changes anything, the gate that makes a replay of it do nothing (x-launchway-replay-gate: the name of what refuses a
+// second effect in the database), unless the route takes an idempotency key the server stores.
+func (l *linter) role(id string, op Operation) {
+	if op.Credential != CredentialRole {
+		if op.RoleStanding != "" || op.ReplayGate != "" {
+			l.add(id, "role", "x-launchway-role-standing and x-launchway-replay-gate are for a route a replica calls")
+		}
+		return
+	}
+	if op.RoleStanding != StandingLimited && op.RoleStanding != StandingFull {
+		l.add(id, "role", "a route a replica calls says x-launchway-role-standing: %s or %s", StandingLimited, StandingFull)
+	}
+	if !op.Safe() && op.Idempotency != "required" && op.ReplayGate == "" {
+		l.add(id, "role", "a route a replica calls that changes something names x-launchway-replay-gate, the database gate that makes a replay of it do nothing, or requires an idempotency key")
 	}
 }
 
@@ -145,10 +200,11 @@ func (l *linter) credential(id string, op Operation) {
 	case op.Scope == "organization" && op.Credential != CredentialPerson && op.Credential != CredentialStation:
 		l.add(id, "credential", "a route inside an Organization accepts a %s's credential, or a %s's when it says %s: %s", CredentialPerson, CredentialStation, acceptsKey, CredentialStation)
 	case op.Scope == "organization":
-	case op.Credential != CredentialOperator && op.Credential != CredentialPerson:
-		l.add(id, "credential", "a route outside any Organization that needs authentication says %s: %s or %s", acceptsKey, CredentialOperator, CredentialPerson)
+	case op.Credential != CredentialOperator && op.Credential != CredentialPerson && op.Credential != CredentialRole:
+		l.add(id, "credential", "a route outside any Organization that needs authentication says %s: %s, %s or %s", acceptsKey, CredentialOperator, CredentialPerson, CredentialRole)
 	}
 	l.held(id, op)
+	l.role(id, op)
 }
 
 // bearer holds x-launchway-bearer to where a bearer token may be used: it is the value true, on a route that needs authentication
@@ -205,6 +261,8 @@ func (l *linter) held(id string, op Operation) {
 		want = HeldInOrganization
 	case op.Credential == CredentialOperator:
 		want = HeldInInstallation
+	case op.Credential == CredentialRole:
+		want = HeldByRoles
 	}
 	if want == "" {
 		if op.Permission != "" {

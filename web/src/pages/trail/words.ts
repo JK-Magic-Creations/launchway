@@ -10,6 +10,7 @@ export const actorWords: Readonly<Record<Schemas["AuditActor"]["kind"], string>>
   system: "the platform",
   operator: "an operator",
   vendor: "the vendor",
+  role: "a role server's replica",
 };
 
 /** The kinds of party that act on the installation, in words. */

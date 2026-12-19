@@ -181,6 +181,8 @@ func KernelTriggers() []string {
 		"O CREATE TRIGGER jobs_counted_on_delete AFTER DELETE ON kernel.jobs REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_deleted()",
 		"O CREATE TRIGGER jobs_counted_on_insert AFTER INSERT ON kernel.jobs REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_inserted()",
 		"O CREATE TRIGGER jobs_counted_on_update AFTER UPDATE ON kernel.jobs REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION kernel.job_counts_updated()",
+		"O CREATE TRIGGER members_host_owner_only BEFORE INSERT OR DELETE OR UPDATE ON kernel.members FOR EACH ROW EXECUTE FUNCTION kernel.host_members_owner_only()",
+		"O CREATE TRIGGER memberships_host_owner_only BEFORE INSERT OR DELETE OR UPDATE ON kernel.memberships FOR EACH ROW EXECUTE FUNCTION kernel.host_memberships_owner_only()",
 		row("memberships_recorded", all, "memberships", "refuse_unrecorded"),
 		row("module_settings_recorded", all, "module_settings", "refuse_unrecorded"),
 		row("operator_passkeys_recorded", all, "operator_passkeys", "refuse_unrecorded"),
@@ -194,6 +196,7 @@ func KernelTriggers() []string {
 		row("record_entries_erasable", "DELETE", "record_entries", "ledger_erasable"),
 		row("record_private_erasable", "DELETE", "record_private", "ledger_erasable"),
 		row("reserved_slugs_recorded", all, "reserved_slugs", "refuse_unrecorded"),
+		"O CREATE TRIGGER tokens_host_owner_only BEFORE INSERT OR DELETE OR UPDATE ON kernel.tokens FOR EACH ROW EXECUTE FUNCTION kernel.host_tokens_owner_only()",
 		"O " + RecordMark,
 	}
 }

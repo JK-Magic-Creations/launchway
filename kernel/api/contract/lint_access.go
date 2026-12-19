@@ -93,7 +93,7 @@ const CSRFHeader = "X-Launchway-CSRF"
 // unrefused. A route outside any Organization that accepts a bearer token (x-launchway-bearer) declares it optional too: only a
 // session cookie needs the header, and a bearer token is sent by no browser of another site on its own.
 func (l *linter) csrf(id string, op Operation) {
-	if op.Auth != "required" || op.Safe() || op.Credential == CredentialStation {
+	if op.Auth != "required" || op.Safe() || op.Credential == CredentialStation || op.Credential == CredentialRole {
 		return
 	}
 	p, ok := op.Param("header", CSRFHeader)

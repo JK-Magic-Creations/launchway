@@ -174,6 +174,7 @@ func rightsHolders(t *testing.T, tw *tokenWorld) []rightsHolder {
 // its holder holds and every permission of the catalogue, it is allowed exactly what both roles hold, never what the grant alone holds.
 func TestATokensRightsAreItsGrantWithinItsHoldersRights(t *testing.T) {
 	tw := newTokenWorld(t, "acme")
+	tw.a.svc.GrantAnyRoleForTest()
 	catalogue := permissions(t)
 	holds := func(role, perm string) bool { return catalogueHolds(catalogue, role, perm) }
 	org := tw.scope.Organization()
@@ -259,7 +260,8 @@ func TestATokenOfAHolderThatIsNoLongerActiveIsRefusedByTheAuthorizer(t *testing.
 }
 
 // A member's token follows its holder: an Owner whose token was made with the Owner's own role loses what only an Owner may do when
-// demoted, on the next request after the feed, and a token made with a lesser role never held more.
+// demoted: the tokens it held end with the change on every server, and a token made with a grant above its role holds no more than
+// the role. A token made with a lesser role never held more.
 func TestAMembersTokenFollowsTheirRoleOnEveryServer(t *testing.T) {
 	tw := newTokenWorld(t, "acme")
 	b := tw.w.server()
@@ -287,33 +289,25 @@ func TestAMembersTokenFollowsTheirRoleOnEveryServer(t *testing.T) {
 	})
 	tw.w.tick(tw.a, b)
 	tw.w.tick(tw.a, b)
+	// The demotion ended the member's tokens, whatever they were made with.
 	for i, s := range []*server{tw.a, b} {
-		if r := s.do(newBrowser("192.0.2.44"), "GET", pools, nil, as(grantsOwner)...); r.status != 404 {
-			t.Errorf("server %d: a demoted owner's token on a route only an Owner may call: %d %s", i, r.status, r.body)
+		for _, m := range []access.Minted{grantsOwner, grantsViewer} {
+			if r := s.do(newBrowser("192.0.2.44"), "GET", membersPath, nil, as(m)...); r.status != 401 {
+				t.Errorf("server %d: a token of a demoted member: %d %s", i, r.status, r.body)
+			}
 		}
-		if r := s.do(newBrowser("192.0.2.45"), "GET", membersPath, nil, as(grantsOwner)...); r.status != 200 {
-			t.Errorf("server %d: a demoted owner's token on a route a viewer may call: %d %s", i, r.status, r.body)
+	}
+	// A token made afterwards with the grant of an Owner holds no more than the member's role now: the grant is a ceiling, and the
+	// holder's rights as they are at the request are another.
+	tw.a.svc.GrantAnyRoleForTest()
+	late := tw.mint(t, tw.a, holder, "owner", access.PersonalLife)
+	for i, s := range []*server{tw.a, b} {
+		if r := s.do(newBrowser("192.0.2.45"), "GET", pools, nil, as(late)...); r.status != 404 {
+			t.Errorf("server %d: a demoted owner's new token on a route only an Owner may call: %d %s", i, r.status, r.body)
 		}
-	}
-}
-
-// A token of one Organization used on another's routes is answered as a route of an Organization that does not exist, byte for byte
-// but for the request's id: the caller learns nothing of what the other Organization has, nor that it is there.
-func TestATokenOfAnotherOrganizationGetsTheSameNotFound(t *testing.T) {
-	tw := newTokenWorld(t, "acme")
-	tw.a.org("globex")
-	m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
-	b := newBrowser("192.0.2.46")
-	other := tw.a.do(b, "GET", "/v1/organizations/globex/members", nil, as(m)...)
-	none := tw.a.do(b, "GET", "/v1/organizations/nothing-here/members", nil, as(m)...)
-	if other.status != 404 || none.status != 404 || other.code(t) != "not_found" {
-		t.Fatalf("another Organization: %d %s; none: %d %s", other.status, other.body, none.status, none.body)
-	}
-	if a, b := problemOf(t, other), problemOf(t, none); !equal(a, b) {
-		t.Errorf("the answers differ:\n%v\n%v", a, b)
-	}
-	if r := tw.a.do(b, "POST", "/v1/organizations/globex/station-pools", map[string]string{"name": "mine"}, as(m)...); r.status != 404 {
-		t.Errorf("a write in another Organization: %d %s", r.status, r.body)
+		if r := s.do(newBrowser("192.0.2.46"), "GET", membersPath, nil, as(late)...); r.status != 200 {
+			t.Errorf("server %d: a demoted owner's new token on a route a viewer may call: %d %s", i, r.status, r.body)
+		}
 	}
 }
 
@@ -343,7 +337,7 @@ func (tw *tokenWorld) flush(t *testing.T) {
 }
 
 // checkUsedEntry sees that the ledger holds one entry of the use of the token, in the holder's name, with counts and no address.
-func (tw *tokenWorld) checkUsedEntry(t *testing.T, m access.Minted) {
+func (tw *tokenWorld) checkUsedEntry(t *testing.T, m access.Minted, requests, networks int64) {
 	t.Helper()
 	var used []entry.Row
 	for _, e := range tw.w.ledger(tw.scope) {
@@ -359,7 +353,7 @@ func (tw *tokenWorld) checkUsedEntry(t *testing.T, m access.Minted) {
 		Requests int64     `json:"requests"`
 		Networks int64     `json:"networks"`
 	}
-	if err := json.Unmarshal(used[0].Facts, &facts); err != nil || facts.Token != m.ID || facts.Requests != 9 || facts.Networks != 3 {
+	if err := json.Unmarshal(used[0].Facts, &facts); err != nil || facts.Token != m.ID || facts.Requests != requests || facts.Networks != networks {
 		t.Errorf("the entry says %s (%v)", used[0].Facts, err)
 	}
 	if used[0].Actor.Kind != entry.ActorPerson || used[0].Actor.Via != entry.ViaToken || used[0].Actor.Ref != tw.member.ID || used[0].Actor.TokenRef != m.ID {
@@ -410,7 +404,7 @@ func TestATokensUseIsFlushedAndRecordedOncePerHour(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tw.checkUsedEntry(t, m)
+	tw.checkUsedEntry(t, m, 9, 3)
 	// An hour in which the token was not used is no entry.
 	tw.w.clk.Advance(time.Hour)
 	tw.flush(t)

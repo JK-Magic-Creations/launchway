@@ -220,6 +220,21 @@ func (q *Queries) MissingLogins(ctx context.Context, logins []string) ([]string,
 	return items, nil
 }
 
+const ownsKernelSchema = `-- name: OwnsKernelSchema :one
+SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_namespace n JOIN pg_catalog.pg_roles r ON r.oid = n.nspowner
+    WHERE n.nspname = 'kernel' AND r.rolname = session_user
+)::boolean AS owns
+`
+
+// Whether the session's login owns the schema of the kernel: the login that migrated it.
+func (q *Queries) OwnsKernelSchema(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, ownsKernelSchema)
+	var owns bool
+	err := row.Scan(&owns)
+	return owns, err
+}
+
 const partitionCount = `-- name: PartitionCount :one
 SELECT count(*)::bigint
 FROM pg_catalog.pg_class t

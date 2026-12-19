@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in git access and integr
 
 # Feature ledger: Git access and integration
 
-**In short.** 20 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 21 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -30,8 +30,9 @@ question: "Which capabilities does the platform specify in git access and integr
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Personal API tokens with mandatory expiry, role cap, Project patterns, repository list, read or write access and source address ranges, shown once, recording the last address used and who minted them | Tokens are made, checked and revoked in the kernel with a bounded life; no operation makes one, and project patterns, repository lists and address ranges are not built | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Building |
-| Tokens created only from a browser session | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
+| Personal API tokens with mandatory expiry and a role ceiling, shown once, made only from a browser session with a recent passkey, listed and revoked by their holder, recording when each was last used and who made it | Tokens are judged by the same rules as people | [API tokens](../../architecture/access/tokens.md) | Building |
+| Personal API tokens with Project patterns, repository list, read or write access and source address ranges, and the last address used shown to their holder | Tokens are judged by the same rules as people and are shown with their scope | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
+| Tokens created only from a browser session | - | [API tokens](../../architecture/access/tokens.md) | Building |
 | Repository-limited tokens bound by repository identity that lose a deleted repository | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
 | Repository credential: a repository administrator mints a read or write credential for that repository | Names never collide or get cut short | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
 | A Flight gets a run token for a repository only when whoever started it can read that repository | Run tokens judged by the same rules as people | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |

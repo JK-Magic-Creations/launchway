@@ -3243,6 +3243,18 @@ type KernelRoleJoinCode struct {
 	IssuedBy uuid.UUID
 }
 
+// class=operational; about=how often the key a replica left was used since, counted at most once a minute
+type KernelRoleOldKeyUse struct {
+	// class=operational
+	ReplicaID uuid.UUID
+	// class=operational; note=the version of the key that was left, so a count of an earlier rotation starts again
+	KeyVersion int32
+	// class=operational
+	Uses int32
+	// class=operational
+	LastUsedAt time.Time
+}
+
 // class=operational; about=the replicas enrolled for each role server
 type KernelRoleReplica struct {
 	// class=operational
@@ -3275,6 +3287,22 @@ type KernelRoleReplica struct {
 	RevokedAt *time.Time
 	// class=operational
 	RevokeReason pgtype.Text
+	// class=operational; note=the public key before the last rotation, so a use of it is seen: it proves a signature and lets nobody in
+	PreviousPublicKey []byte
+	// class=operational
+	PreviousKeyVersion pgtype.Int4
+	// class=operational; note=when a use of the previous key was first seen and recorded, once for each rotation
+	PreviousKeyUsedAt *time.Time
+	// class=operational; note=when the key was last rotated: a call of the previous key signed before it is the replica own, and one signed after it is not
+	RotatedAt *time.Time
+}
+
+// class=operational; about=when each replica of a role server was last seen
+type KernelRoleSeen struct {
+	// class=operational
+	ReplicaID uuid.UUID
+	// class=operational
+	SeenAt time.Time
 }
 
 // class=operational; about=the role servers registered with this control plane, for the installation or for one Organization

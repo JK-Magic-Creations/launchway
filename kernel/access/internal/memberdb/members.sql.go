@@ -217,6 +217,57 @@ func (q *Queries) ListOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID,
 	return items, nil
 }
 
+const lockMember = `-- name: LockMember :one
+SELECT id, role, state FROM kernel.members WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
+`
+
+type LockMemberParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type LockMemberRow struct {
+	ID    uuid.UUID
+	Role  string
+	State string
+}
+
+// A member of the Organization, locked against a change until the end of the transaction (FOR NO KEY UPDATE): a token made for the
+// member is written while the lock is held, so a removal or a change of role that comes beside it waits for the token and ends it,
+// and two tokens made for the member at once are made one after the other, which keeps the count of live tokens exact. It does not
+// conflict with the key share lock a foreign key takes. Lock order: a change of role takes the owners' rows, then the member's row;
+// a mint takes only the member's row and nothing after it that a change of role holds, so the two cannot wait for each other.
+func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMemberRow, error) {
+	row := q.db.QueryRow(ctx, lockMember, arg.OrgID, arg.ID)
+	var i LockMemberRow
+	err := row.Scan(&i.ID, &i.Role, &i.State)
+	return i, err
+}
+
+const lockMemberExclusive = `-- name: LockMemberExclusive :one
+SELECT id, role, state FROM kernel.members WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockMemberExclusiveParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type LockMemberExclusiveRow struct {
+	ID    uuid.UUID
+	Role  string
+	State string
+}
+
+// A member of the Organization, locked against any other lock on the row until the end of the transaction (FOR UPDATE): two commands
+// of the host that look at the member's tokens and then make one run one after the other.
+func (q *Queries) LockMemberExclusive(ctx context.Context, arg LockMemberExclusiveParams) (LockMemberExclusiveRow, error) {
+	row := q.db.QueryRow(ctx, lockMemberExclusive, arg.OrgID, arg.ID)
+	var i LockMemberExclusiveRow
+	err := row.Scan(&i.ID, &i.Role, &i.State)
+	return i, err
+}
+
 const lockOwners = `-- name: LockOwners :many
 SELECT id FROM kernel.members WHERE org_id = $1 AND role = 'owner' ORDER BY id FOR UPDATE
 `

@@ -609,8 +609,8 @@ func ListMembers(ctx context.Context, tx tenancy.Tx, org, after uuid.UUID, limit
 
 // ChangeRole gives a member of the Organization the transaction is bound to another role, in that transaction, and records it in
 // the Organization's ledger in the caller's name. Changes of roles in one Organization run one after the other, so the last Owner
-// is never given another role (ErrLastOwner). Every server drops what it knew of the member's rights through the feed. It says
-// whether anything changed.
+// is never given another role (ErrLastOwner). Every server drops what it knew of the member's rights through the feed, and the
+// member's API tokens end in the same transaction when the new role holds less than the old one. It says whether anything changed.
 func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member uuid.UUID, role string) (bool, error) {
 	if role != RoleOwner && role != RoleViewer {
 		return false, ErrRole
@@ -644,6 +644,13 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 		return false, err
 	}
 	s.cache.dropMember(memberKey{org: org, member: member})
+	// A token's use is its grant within the member's role as it is, so a promotion widens none; a role that holds less than the old
+	// one ends the member's tokens, which were made under rights the member no longer has.
+	if !s.roleWithin(row.Role, role) {
+		if _, err = s.EndHolderTokens(ctx, tx, scope, TokenHolder{Kind: HolderMember, ID: member}, RevokedRoleChanged); err != nil {
+			return false, err
+		}
+	}
 	return true, s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindMemberRoleChanged, Target: memberRef(member), Facts: map[string]any{"from": row.Role, "to": role}})
 }
 

@@ -10,6 +10,7 @@ package orgs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 
@@ -84,6 +85,7 @@ type Config struct {
 // began; and name the Owners. *access.Service is it.
 type People interface {
 	IssueFirstOwnerInvitation(ctx context.Context, org uuid.UUID) (access.Invitation, error)
+	CreateHostOwner(ctx context.Context, org uuid.UUID, reason string) (uuid.UUID, error)
 	Notify(ctx context.Context, tx tenancy.Tx, n access.Notice) error
 	DeliverNotices(ctx context.Context) error
 	OrganizationGoneIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID) error
@@ -122,25 +124,10 @@ type Created struct {
 // failed attempt left undone, and issues the invitation again (the earlier link stops working), unless the Organization has a
 // member.
 func (s *Service) Create(ctx context.Context, by uuid.UUID, slug, name, key string) (Created, error) {
-	if err := profile.ValidateName(name); err != nil {
-		return Created{}, err
-	}
-	org, err := s.cell.Create(ctx, admin.CreateParams{Slug: slug, Key: key, By: by, Also: func(ctx context.Context, tx tenancy.Tx, org tenancy.Organization) error {
-		return s.access.Notify(ctx, tx, access.Notice{Org: org.ID(), Kind: KindCreated, Target: orgRef(org), Facts: map[string]any{"slug": org.Slug()}})
-	}})
+	org, err := s.make(ctx, by, slug, name, key)
 	if err != nil {
 		return Created{}, err
 	}
-	scope := admin.OrgScope(org)
-	if err = s.keys.Provision(ctx, scope); err != nil {
-		return Created{}, err
-	}
-	if err = admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		return s.profiles.SetName(ctx, tx, scope, name)
-	}); err != nil {
-		return Created{}, err
-	}
-	s.deliver(ctx)
 	inv, err := s.access.IssueFirstOwnerInvitation(ctx, org.ID())
 	if errors.Is(err, access.ErrHasMembers) {
 		return Created{Organization: org}, nil
@@ -149,6 +136,60 @@ func (s *Service) Create(ctx context.Context, by uuid.UUID, slug, name, key stri
 		return Created{}, err
 	}
 	return Created{Organization: org, Invitation: inv}, nil
+}
+
+// hostPrincipal is who the cell's idempotency key of the host's creation belongs to: the host's own command, which is one caller whoever
+// runs it.
+func hostPrincipal() uuid.UUID {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("launchway.host.create-organization"))
+}
+
+// CreateByHost makes an Organization for the host's own command, by the very steps Create takes, and its first Owner as a person
+// with no sign-in method (access.CreateHostOwner), in place of an invitation that only a browser can accept. It returns the
+// Organization and the Owner's member id. The reason is kept in the installation's trail. A slug that is taken or reserved is
+// refused as Create refuses it. The creation is under a key of the slug, so a command that stopped between the Organization and its
+// Owner is run again with the same slug and goes on from where it stopped: it finds the Organization it made and, when that has no
+// member, makes the Owner (the key is remembered for CreateKeyTTL; after that the slug is taken, and the host asks an operator for
+// the Owner's invitation). A second run after the Owner was made is refused (access.ErrHasMembers).
+func (s *Service) CreateByHost(ctx context.Context, slug, name, reason string) (tenancy.Organization, uuid.UUID, error) {
+	ctx = access.HostContext(ctx)
+	org, err := s.make(ctx, hostPrincipal(), slug, name, "host-create:"+slug)
+	if err != nil {
+		return tenancy.Organization{}, uuid.Nil, err
+	}
+	member, err := s.access.CreateHostOwner(ctx, org.ID(), reason)
+	if errors.Is(err, access.ErrHasMembers) {
+		return tenancy.Organization{}, uuid.Nil, fmt.Errorf("the Organization %s has a member already: %w", slug, err)
+	}
+	if err != nil {
+		return tenancy.Organization{}, uuid.Nil, fmt.Errorf("the Organization %s was made and its Owner was not (run the command again with the same slug): %w", slug, err)
+	}
+	return org, member, nil
+}
+
+// make is the steps both ways of creating an Organization share: its row, recorded in the trail, with the notice of its creation
+// for its own ledger in the same transaction; then its keys and its name.
+func (s *Service) make(ctx context.Context, by uuid.UUID, slug, name, key string) (tenancy.Organization, error) {
+	if err := profile.ValidateName(name); err != nil {
+		return tenancy.Organization{}, err
+	}
+	org, err := s.cell.Create(ctx, admin.CreateParams{Slug: slug, Key: key, By: by, Also: func(ctx context.Context, tx tenancy.Tx, org tenancy.Organization) error {
+		return s.access.Notify(ctx, tx, access.Notice{Org: org.ID(), Kind: KindCreated, Target: orgRef(org), Facts: map[string]any{"slug": org.Slug()}})
+	}})
+	if err != nil {
+		return tenancy.Organization{}, err
+	}
+	scope := admin.OrgScope(org)
+	if err = s.keys.Provision(ctx, scope); err != nil {
+		return tenancy.Organization{}, err
+	}
+	if err = admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return s.profiles.SetName(ctx, tx, scope, name)
+	}); err != nil {
+		return tenancy.Organization{}, err
+	}
+	s.deliver(ctx)
+	return org, nil
 }
 
 // List returns a page of the Organizations, in the order they were made, after the id given; state, when not empty, keeps one.

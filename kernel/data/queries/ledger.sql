@@ -47,6 +47,13 @@ SELECT
     )::boolean AS reaches_privileged_role
 FROM session s;
 
+-- name: OwnsKernelSchema :one
+-- Whether the session's login owns the schema of the kernel: the login that migrated it.
+SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_namespace n JOIN pg_catalog.pg_roles r ON r.oid = n.nspowner
+    WHERE n.nspname = 'kernel' AND r.rolname = session_user
+)::boolean AS owns;
+
 -- name: InvalidIndexes :many
 -- The invalid indexes of one schema: what a failed concurrent build leaves behind. They cost writes and serve no query.
 SELECT c.relname::text AS index_name

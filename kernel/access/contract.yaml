@@ -21,6 +21,22 @@ x-launchway-permissions:
   stations.work:
     description: "Lets a Station claim, renew, finish and hand back the work of its own pool and Organization, and rotate its own key: held by Stations only, and no role holds it."
     held: station
+  tokens.manage:
+    description: "Lets a member make, list and revoke their own API tokens in this Organization."
+    held: organization
+    roles: [viewer, reporter, developer, maintainer, owner, people_admin, billing, auditor]
+  service_accounts.read:
+    description: "Lets a member list the service accounts and agents of the Organization and their tokens."
+    held: organization
+    roles: [maintainer, owner, auditor]
+  service_accounts.manage:
+    description: "Lets a member make and disable service accounts and agents, and make and revoke their tokens."
+    held: organization
+    roles: [owner]
+  roles.replica:
+    description: "Lets a replica of a role server read its own state and rotate its own key, with the signed call it enrolled the key for: held by replicas of role servers only, and no role holds it."
+    held: role
+    kind: any
   installation.read:
     description: "Lets an operator read the state of the installation: its cell and how many operators it has."
     held: installation
@@ -3193,6 +3209,108 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/role/self:
+    get:
+      operationId: getRoleSelf
+      summary: Read the calling replica
+      description: "Tells the calling replica its own state, its server's role and state, the version of its key, when the key ends and the last instant it may still be rotated. It works while the replica is pending and while its key is past its end within the rotation grace of fourteen days; a replica that is revoked is refused, like any call with a credential that is not accepted, as is a call signed with a key the replica has left (one signed after the rotation is recorded: the first as an entry, and each later one counted, at most once a minute). It holds nothing of any other replica."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: role
+      x-launchway-permission: roles.replica
+      x-launchway-role-standing: limited
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request: it lives a minute, and a server accepts it once, for about five minutes in all."
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        "200":
+          description: "The replica as it is now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleSelf"
+              example:
+                replica: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02
+                server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                role: devices
+                state: active
+                server_state: ready
+                key_version: 1
+                key_expires_at: "2026-04-02T03:04:05Z"
+                rotate_until: "2026-04-16T03:04:05Z"
+                versions: [core 1.0, devices 1.0]
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/role/key:
+    put:
+      operationId: rotateRoleKey
+      summary: Move the calling replica to a new key
+      description: "Moves the calling replica to a new public key. The request is signed by the current key and its token names the new key; the Role-Key-Proof header carries the new key's signature over that token, so each key vouches for the other. The key version grows by one, the key's life starts again, and a call signed under the old key is refused from the moment this commits, on every server; a use of the old key signed after this is recorded: the first as an entry, and each later one counted, at most once a minute. Only an active replica may rotate, while its key is current or within fourteen days after its end; after that it joins again with a new code. A pending replica is refused as not in a state that allows it. The token binds the request's body, which is empty, so the proof cannot be in it. A token that names no new key, or a proof that does not fit, is refused as a credential that is not accepted."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: role
+      x-launchway-permission: roles.replica
+      x-launchway-role-standing: limited
+      x-launchway-replay-gate: key-version
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_replica.key_rotated]
+      x-launchway-error-codes: [forbidden, conflict]
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request: it lives a minute, and a server accepts it once, for about five minutes in all."
+          schema:
+            type: string
+            maxLength: 2048
+        - name: Role-Key-Proof
+          in: header
+          required: true
+          description: "The new key's signature, in base64url without padding, over the token of the Authorization header."
+          schema:
+            type: string
+            maxLength: 256
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "200":
+          description: "The replica is on the new key."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleKeyVersion"
+              example:
+                key_version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /v1/role-servers/join:
     post:
       operationId: joinRole
@@ -3241,6 +3359,468 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /v1/organizations/{organization}/tokens:
+    post:
+      operationId: createPersonalToken
+      summary: Make a personal API token
+      description: "Makes an API token for the caller, with a role that holds no right the caller's own role lacks and a life of expires_in_days (90 by default, 365 at most). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a passkey assertion of the last five minutes and a session: a token never makes a token."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-issues-credential: true
+      x-launchway-permission: tokens.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.token.issued]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPersonalToken"
+            example:
+              name: laptop
+              role: developer
+              expires_in_days: 90
+      responses:
+        "201":
+          description: "The token was made."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedToken"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                token: lwp_abcd
+                name: laptop
+                role: developer
+                expires_at: "2026-04-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    get:
+      operationId: listMyTokens
+      summary: List the caller's API tokens
+      description: "Returns a page of the API tokens the caller holds in this Organization, live or ended, in the order of their ids. A token is never shown again: only its name, role, state and times."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: tokens.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 200
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: "The most tokens a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: sort
+          in: query
+          required: false
+          description: "The order of the list."
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: "A page of tokens."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                    name: laptop
+                    role: developer
+                    state: live
+                    created_at: "2026-01-02T03:04:05Z"
+                    expires_at: "2026-04-02T03:04:05Z"
+                    last_used_at: "2026-01-03T03:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/tokens/{token}/revoke:
+    post:
+      operationId: revokeMyToken
+      summary: Revoke one of the caller's API tokens
+      description: "Revokes a token the caller holds: every server refuses it within two seconds. A token of another member, or one that is not there, is not found. Revoking a token that is revoked already changes nothing."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: tokens.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [access.token.revoked]
+      x-launchway-error-codes: [not_found, organization_suspended, idempotency_key_reuse]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Token"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "204":
+          description: "The token is revoked."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/service-accounts:
+    post:
+      operationId: createServiceAccount
+      summary: Make a service account or an agent
+      description: "Makes a service account (a program) or an agent (an AI that works on its own). Its role is the most any of its tokens can hold: one of viewer, reporter, developer, maintainer, billing and auditor, and no more than the caller's own. It holds no token until one is made for it."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: service_accounts.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.service_account.created]
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewServiceAccount"
+            example:
+              name: deployer
+              kind: service
+              role: developer
+      responses:
+        "201":
+          description: "The account was made."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceAccountInfo"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+                name: deployer
+                kind: service
+                role: developer
+                state: active
+                created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    get:
+      operationId: listServiceAccounts
+      summary: List the service accounts of an Organization
+      description: "Returns a page of the service accounts and agents of the Organization, disabled ones too, in the order of their ids."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: service_accounts.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 200
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: "The most accounts a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: sort
+          in: query
+          required: false
+          description: "The order of the list."
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: "A page of accounts."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceAccountPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+                    name: deployer
+                    kind: service
+                    role: developer
+                    state: active
+                    created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/service-accounts/{account}/disable:
+    post:
+      operationId: disableServiceAccount
+      summary: Disable a service account
+      description: "Disables the account and ends every token it holds, in one step: every server refuses them within two seconds. Disabling an account that is disabled already changes nothing."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: service_accounts.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [access.service_account.disabled, access.token.revoked]
+      x-launchway-error-codes: [not_found, organization_suspended, idempotency_key_reuse]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Account"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "204":
+          description: "The account is disabled."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/service-accounts/{account}/tokens:
+    post:
+      operationId: createServiceAccountToken
+      summary: Make an API token for a service account
+      description: "Makes an API token for an active service account, with a role no more than the account's (the account's own by default) and a life of expires_in_days (the most the account's kind allows by default: 90 days for a service, 30 for an agent). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a passkey assertion of the last five minutes and a session: a token never makes a token."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-issues-credential: true
+      x-launchway-permission: service_accounts.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.token.issued]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [not_found, unprocessable, organization_suspended, idempotency_key_reuse, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Account"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewServiceAccountToken"
+            example:
+              name: nightly-deploy
+              role: developer
+              expires_in_days: 30
+      responses:
+        "201":
+          description: "The token was made."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedToken"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                token: lws_abcd
+                name: laptop
+                role: developer
+                expires_at: "2026-04-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    get:
+      operationId: listServiceAccountTokens
+      summary: List the API tokens of a service account
+      description: "Returns a page of the tokens the account holds, live or ended, in the order of their ids."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: service_accounts.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 200
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Account"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: "The most tokens a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: sort
+          in: query
+          required: false
+          description: "The order of the list."
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: "A page of tokens."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                    name: laptop
+                    role: developer
+                    state: live
+                    created_at: "2026-01-02T03:04:05Z"
+                    expires_at: "2026-04-02T03:04:05Z"
+                    last_used_at: "2026-01-03T03:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/service-accounts/{account}/tokens/{token}/revoke:
+    post:
+      operationId: revokeServiceAccountToken
+      summary: Revoke a token of a service account
+      description: "Revokes a token the account holds: every server refuses it within two seconds. A token of another account, or one that is not there, is not found. Revoking a token that is revoked already changes nothing."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: service_accounts.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [access.token.revoked]
+      x-launchway-error-codes: [not_found, organization_suspended, idempotency_key_reuse]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Account"
+        - $ref: "#/components/parameters/Token"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "204":
+          description: "The token is revoked."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
 components:
   parameters:
     CeremonyCookie:
@@ -3348,6 +3928,22 @@ components:
       in: path
       required: true
       description: "The id of a join code of a role server."
+      schema:
+        type: string
+        format: uuid
+    Token:
+      name: token
+      in: path
+      required: true
+      description: "The id of an API token."
+      schema:
+        type: string
+        format: uuid
+    Account:
+      name: account
+      in: path
+      required: true
+      description: "The id of a service account."
       schema:
         type: string
         format: uuid
@@ -3643,7 +4239,7 @@ components:
         id: {type: string, format: uuid, description: "The member."}
         role: {type: string, description: "Its role.", enum: [owner, viewer]}
         state: {type: string, description: "Its state.", enum: [active]}
-        origin: {type: string, description: "How it became a member.", enum: [first_owner]}
+        origin: {type: string, description: "How it became a member: by the invitation of its Organization's first Owner, or made by the host's command.", enum: [first_owner, host]}
         joined_at: {type: string, format: date-time, description: "When it became a member."}
     MemberPage:
       type: object
@@ -3960,3 +4556,122 @@ components:
       required: [rejected]
       properties:
         rejected: {type: integer, description: "The number refused.", minimum: 0, maximum: 256}
+    NewPersonalToken:
+      type: object
+      description: "A personal API token to make."
+      additionalProperties: false
+      required: [name, role]
+      properties:
+        name: {type: string, description: "What the token is called, so its maker can tell it from their others.", minLength: 1, maxLength: 60}
+        role: {type: string, description: "The most the token may do: a built-in role that holds no right the caller's own role lacks.", enum: [viewer, reporter, developer, maintainer, owner, people_admin, billing, auditor]}
+        expires_in_days: {type: integer, description: "How long the token lives, in days; 90 when left out.", minimum: 1, maximum: 365}
+    NewServiceAccountToken:
+      type: object
+      description: "An API token to make for a service account."
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, description: "What the token is called.", minLength: 1, maxLength: 60}
+        role: {type: string, description: "The most the token may do: no more than the account's role, which is the default. Owner and people_admin are refused as unprocessable.", enum: [viewer, reporter, developer, maintainer, owner, people_admin, billing, auditor]}
+        expires_in_days: {type: integer, description: "How long the token lives, in days; the most the account's kind allows when left out (90 for a service, 30 for an agent).", minimum: 1, maximum: 90}
+    CreatedToken:
+      type: object
+      description: "An API token that was made. The token itself is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it."
+      additionalProperties: false
+      required: [id, name, role, expires_at]
+      properties:
+        id: {type: string, format: uuid, description: "The token's id, as the lists show it."}
+        token: {type: string, description: "The token. It is shown once and the server cannot show it again; a retry's answer leaves it out.", maxLength: 128}
+        name: {type: string, description: "What the token is called.", maxLength: 60}
+        role: {type: string, description: "The most the token may do.", maxLength: 40}
+        expires_at: {type: string, format: date-time, description: "When the token stops working."}
+        note: {type: string, description: "Said in place of the token to a retry under the same Idempotency-Key.", maxLength: 256}
+    TokenInfo:
+      type: object
+      description: "An API token in a list: never its text."
+      additionalProperties: false
+      required: [id, name, role, state, created_at, expires_at]
+      properties:
+        id: {type: string, format: uuid, description: "The token's id."}
+        name: {type: string, description: "What the token is called.", maxLength: 60}
+        role: {type: string, description: "The most the token may do.", maxLength: 40}
+        state: {type: string, description: "Whether the token still works.", enum: [live, expired, revoked]}
+        created_at: {type: string, format: date-time, description: "When it was made."}
+        expires_at: {type: string, format: date-time, description: "When it stops working."}
+        last_used_at: {type: string, format: date-time, description: "When a request last used it, to the hour; left out if none has."}
+        revoked_at: {type: string, format: date-time, description: "When it was revoked; left out if it was not."}
+        revoke_reason: {type: string, description: "Why it ended early; left out if it did not.", enum: [revoked, holder_disabled, replaced, role_changed]}
+    TokenPage:
+      type: object
+      description: "A page of API tokens."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The tokens, in the order of their ids."
+          maxItems: 200
+          items: {$ref: "#/components/schemas/TokenInfo"}
+        next_cursor:
+          type: string
+          description: "The cursor of the next page; left out on the last."
+          maxLength: 1024
+    NewServiceAccount:
+      type: object
+      description: "A service account to make."
+      additionalProperties: false
+      required: [name, kind, role]
+      properties:
+        name: {type: string, description: "The account's name: lower-case letters, digits and dashes, starting with a letter, unique in the Organization.", pattern: "^[a-z][a-z0-9-]{0,39}$", maxLength: 40}
+        kind: {type: string, description: "A service (a program) or an agent (an AI that works on its own; its tokens live 30 days at most).", enum: [service, agent]}
+        role: {type: string, description: "The most any token of the account can hold: not owner and not people_admin, which are refused as unprocessable.", enum: [viewer, reporter, developer, maintainer, owner, people_admin, billing, auditor]}
+    ServiceAccountInfo:
+      type: object
+      description: "A service account."
+      additionalProperties: false
+      required: [id, name, kind, role, state, created_at]
+      properties:
+        id: {type: string, format: uuid, description: "The account's id."}
+        name: {type: string, description: "Its name.", maxLength: 40}
+        kind: {type: string, description: "A service or an agent.", enum: [service, agent]}
+        role: {type: string, description: "The most any of its tokens can hold.", enum: [viewer, reporter, developer, maintainer, billing, auditor]}
+        state: {type: string, description: "Whether it can hold working tokens.", enum: [active, disabled]}
+        created_at: {type: string, format: date-time, description: "When it was made."}
+        disabled_at: {type: string, format: date-time, description: "When it was disabled; left out if it is active."}
+    ServiceAccountPage:
+      type: object
+      description: "A page of service accounts."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The accounts, in the order of their ids."
+          maxItems: 200
+          items: {$ref: "#/components/schemas/ServiceAccountInfo"}
+        next_cursor:
+          type: string
+          description: "The cursor of the next page; left out on the last."
+          maxLength: 1024
+    RoleSelf:
+      type: object
+      description: "A replica as it reads itself."
+      additionalProperties: false
+      required: [replica, server, role, state, server_state, key_version, key_expires_at, rotate_until, versions]
+      properties:
+        replica: {type: string, format: uuid, description: "The replica's id."}
+        server: {type: string, format: uuid, description: "The id of the replica's server."}
+        role: {type: string, description: "The role the server runs."}
+        state: {type: string, enum: [pending, active, revoked], description: "The replica's state: pending until a person confirms its key."}
+        server_state: {type: string, enum: [pending, ready, revoked], description: "The server's state."}
+        key_version: {type: integer, description: "The version of the replica's key.", minimum: 1}
+        key_expires_at: {type: string, format: date-time, description: "When the key's life ends."}
+        rotate_until: {type: string, format: date-time, description: "The last instant the replica may still rotate its key: fourteen days after the end of its life."}
+        versions: {type: array, description: "The protocol versions the replica advertised when it joined.", maxItems: 8, items: {type: string, maxLength: 60}}
+    RoleKeyVersion:
+      type: object
+      description: "The version of the key a replica moved to."
+      additionalProperties: false
+      required: [key_version]
+      properties:
+        key_version: {type: integer, description: "The new version of the key.", minimum: 2}

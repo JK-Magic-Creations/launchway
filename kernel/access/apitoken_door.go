@@ -10,19 +10,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 )
 
-// bearerText is the token in an Authorization header of the form "Bearer <token>": the scheme with its first letter in either case,
+// bearerText is the token in an Authorization header of the form "Bearer <token>": the scheme in any case (RFC 7235),
 // one space, and a token of letters, digits and underscores, which is all the alphabet of a token and its prefix.
 func bearerText(header string) (string, bool) {
-	text, ok := strings.CutPrefix(header, "Bearer ")
-	if !ok {
-		text, ok = strings.CutPrefix(header, "bearer ")
-	}
+	text, ok := cutScheme(header, "Bearer")
 	if !ok || text == "" {
 		return "", false
 	}
@@ -51,6 +47,12 @@ func (s *Service) authenticateBearer(ctx context.Context, r *http.Request) (api.
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
+	return s.tokenCaller(ctx, text)
+}
+
+// tokenCaller is the caller a token's text names: the holder, by the token, in the Organization the token belongs to. Every refusal
+// is api.ErrUnauthenticated, whatever the reason, and the text is neither logged nor kept.
+func (s *Service) tokenCaller(ctx context.Context, text string) (api.Principal, error) {
 	e, err := s.verifyToken(ctx, text)
 	switch {
 	case errors.Is(err, errTokenRefused):

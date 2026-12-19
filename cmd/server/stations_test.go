@@ -41,10 +41,12 @@ import (
 type peopleAndStations struct{ ids *access.Service }
 
 func (p peopleAndStations) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
-	if api.Credential(ctx) == api.CredentialStation {
+	if api.Credential(ctx) == api.CredentialStation || api.Credential(ctx) == api.CredentialRole {
 		return p.ids.Authenticate(ctx, r)
 	}
-	return bearer{}.Authenticate(ctx, r)
+	who, err := bearer{}.Authenticate(ctx, r)
+	who.AuthTime = time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC)
+	return who, err
 }
 
 func (p peopleAndStations) RecheckStationStream(ctx context.Context, r *http.Request, who api.Principal) error {
@@ -62,7 +64,7 @@ type stationsOrRoles struct {
 }
 
 func (s stationsOrRoles) Authorize(ctx context.Context, req api.AuthzRequest) error {
-	if req.Principal.Kind == "station" {
+	if req.Principal.Kind == "station" || req.Principal.Kind == "role" {
 		return s.ids.Authorize(ctx, req)
 	}
 	return s.roles.Authorize(ctx, req)
@@ -78,6 +80,8 @@ type stationWorld struct {
 	queues []*stations.Queue
 	// waiting are the registries of Stations that wait, one for each server.
 	waiting []*stations.Waiters
+	// ids are the identity parts of the servers, one for each.
+	ids []*access.Service
 }
 
 // waitersOf is the registry of Stations waiting on a server.
@@ -129,17 +133,27 @@ func startStations(t *testing.T, n int) (*stationWorld, []*running) {
 // startStationsEvery is startStations with the period of the queue's two jobs given (zero is the default).
 func startStationsEvery(t *testing.T, n int, itemsEvery time.Duration) (*stationWorld, []*running) {
 	t.Helper()
+	return startStationsRoles(t, n, itemsEvery, func(int) bool { return true })
+}
+
+// startStationsRoles is startStationsEvery with the flag that lets a server record a replica's own acts set or not, by the server's
+// number.
+func startStationsRoles(t *testing.T, n int, itemsEvery time.Duration, roleEntries func(server int) bool) (*stationWorld, []*running) {
+	t.Helper()
 	s := newSetup(t)
 	w := &stationWorld{t: t, setup: s, clk: clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))}
 	w.scopes = organizations(t, s, w.clk, "acme", "globex")
 	var asked []string
 	var servers []*running
-	for range n {
+	for i := range n {
 		wire := wiring{
 			clock:      w.clk,
 			itemsEvery: itemsEvery,
 			hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
-				roles := holds{asked: &asked, byCaller: map[string][]string{alice: {"stations.manage", "stations.read", "ping.write", "audit.read"}}}
+				w.mu.Lock()
+				w.ids = append(w.ids, ids)
+				w.mu.Unlock()
+				roles := holds{asked: &asked, byCaller: map[string][]string{alice: {"stations.manage", "stations.read", "ping.write", "audit.read", "roles.manage", "roles.read"}}}
 				return peopleAndStations{ids}, stationsOrRoles{ids: ids, roles: roles}
 			},
 			composed: func(p *parts) {
@@ -149,7 +163,12 @@ func startStationsEvery(t *testing.T, n int, itemsEvery time.Duration) (*station
 				w.waiting = append(w.waiting, p.stations.waiters)
 			},
 		}
-		servers = append(servers, startOn(t, s, wire))
+		own := s
+		own.args = slices.Clone(s.args)
+		if roleEntries(i) {
+			own.args = append(own.args, "-role-entries-enabled")
+		}
+		servers = append(servers, startOn(t, own, wire))
 	}
 	return w, servers
 }
@@ -209,6 +228,10 @@ type program struct {
 	org, id, pool uuid.UUID
 	version       int
 	slug          string
+	// scheme is the word before the token in the Authorization header: "Station " when it is empty, "Role " for a replica.
+	scheme string
+	// typ is the typ claim of its assertions: "role" for a replica, none for a Station.
+	typ string
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
@@ -259,6 +282,9 @@ func (p *program) claims(method, path, rawQuery, idem string, body []byte) map[s
 	}
 	if idem != "" {
 		c["ik"] = idem
+	}
+	if p.typ != "" {
+		c["typ"] = p.typ
 	}
 	return c
 }
@@ -323,7 +349,7 @@ func (p *program) exchange(r *running, token, method, target string, body any, h
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Station "+token)
+	req.Header.Set("Authorization", p.word()+token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -770,4 +796,12 @@ func TestAClaimSentToTheOtherServerAgainIsRefused(t *testing.T) {
 		r.stop()
 		<-r.done
 	}
+}
+
+// word is what the program writes before its token.
+func (p *program) word() string {
+	if p.scheme != "" {
+		return p.scheme
+	}
+	return "Station "
 }

@@ -504,9 +504,11 @@ func (o roleOps) void(ctx context.Context, code uuid.UUID) error {
 // over the code), the role it does and the versions it speaks. One use of the code is taken under its row's lock, the proof is
 // verified, the role must be the server's, and the replica is recorded pending. Whatever is wrong (the text, the proof, the code, its
 // secret, its uses, its time, the role, the server's state, the replica's bounds) it is refused the same way, after the same
-// comparison; each address has CodeTriesFree tries, then one each CodeAddressEvery. The answers are the same; the time is not
-// promised to be: a code id that exists costs more work than one that does not (it is looked up, and its owner's transaction opened),
-// which tells only that the id exists. What protects the code is its secret of 32 random bytes, which no timing reveals.
+// comparison; each address has CodeTriesFree tries, then one each CodeAddressEvery. The answers are the same; the time is not promised
+// to be, and two things show in it. A code id that exists costs more work than one that does not, which tells only that the id
+// exists. An Organization that is suspended is refused before the secret is compared, so it answers faster than an active one with a
+// wrong secret: someone who holds a code's id and its server's id, but not its secret, can learn from the time whether the Organization
+// is suspended. What protects the code is its secret of 32 random bytes, which no timing reveals.
 func (s *Service) JoinRole(ctx context.Context, address, code, publicKey, proof, role string, versions []string) (RoleJoined, error) {
 	if !s.roleJoinTries.take(address, s.clock.Now()) {
 		s.refuse(ctx, "role_join")
@@ -811,7 +813,7 @@ func (o roleOps) rejectPending(ctx context.Context, server uuid.UUID) (int64, er
 		if _, err := lockedServer(ctx, q, owner, server); err != nil {
 			return nil, err
 		}
-		n, err := q.RejectPendingRoleReplicas(ctx, roledb.RejectPendingRoleReplicasParams{ServerID: server, Now: s.clock.Now(), RowLimit: MaxRoleReplicas})
+		n, err := q.RejectPendingRoleReplicas(ctx, roledb.RejectPendingRoleReplicasParams{ServerID: server, Now: s.clock.Now(), PendingBefore: s.clock.Now().Add(-RolePendingLife), RowLimit: MaxRoleReplicas})
 		if err != nil {
 			return nil, err
 		}

@@ -85,6 +85,32 @@ func TestOpenEraseOpensOnlyTheEraseLogin(t *testing.T) {
 	}
 }
 
+// OpenOwner opens a pool on the owner login only: every other login is refused (the application, read and erase logins, and a
+// superuser), and an owner login in a database whose kernel schema it does not own (here, one with no kernel schema yet) too. The
+// application's own pool refuses the owner login, so the server can never be started on it.
+func TestOpenOwnerOpensOnlyTheLoginThatOwnsTheKernel(t *testing.T) {
+	app := testlib.DatabaseURL(t, fixture.Source())
+	for name, url := range map[string]string{
+		"the application": app, "the read login": testlib.ReadURL(t, app), "the erase login": testlib.EraseURL(t, app),
+		"a superuser": testlib.NeedPostgres(t),
+	} {
+		if _, err := data.OpenOwner(t.Context(), data.Config{URL: url}, testlib.OwnerLogin); !errors.Is(err, data.ErrNotOwner) {
+			t.Errorf("%s as the owner login: %v", name, err)
+		}
+	}
+	if _, err := data.OpenOwner(t.Context(), data.Config{URL: testlib.OwnerURL(t, testlib.EmptyDatabaseURL(t))}, testlib.OwnerLogin); !errors.Is(err, data.ErrNotSchemaOwner) {
+		t.Errorf("the owner login in a database with no kernel schema: %v", err)
+	}
+	pool, err := data.OpenOwner(t.Context(), data.Config{URL: testlib.OwnerURL(t, app)}, testlib.OwnerLogin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err = data.Open(t.Context(), data.Config{URL: testlib.OwnerURL(t, app)}); !errors.Is(err, data.ErrLoginTooPowerful) {
+		t.Errorf("the server's pool on the owner login: %v", err)
+	}
+}
+
 // The erase login named as such but holding more than it may is refused by the application login's check: here, a login that
 // may also TRUNCATE a table.
 func TestOpenEraseHoldsTheEraseLoginToTheCheck(t *testing.T) {

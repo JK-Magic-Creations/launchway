@@ -174,7 +174,36 @@ func BoundOrganization(ctx context.Context, tx DBTX) (string, error) {
 // Open connects a Pool, checks that the database answers and that the login is one the application may run as
 // (CheckApplicationLogin): it refuses to start under a login that owns tables, is a superuser or can run DDL.
 func Open(ctx context.Context, cfg Config) (*Pool, error) {
-	return open(ctx, cfg, false, func(ctx context.Context, db DBTX) error { return CheckApplicationLogin(ctx, db) })
+	return open(ctx, cfg, false, false, func(ctx context.Context, db DBTX) error { return CheckApplicationLogin(ctx, db) })
+}
+
+// ErrNotSchemaOwner means a pool for the host's owner-only commands was opened on a login that does not own the kernel's schema.
+var ErrNotSchemaOwner = errors.New("data: the pool for the host's owner-only commands runs only as the login that owns the kernel's schema")
+
+// OpenOwner connects a Pool as the owner login, named by owner, for the few host commands that make what the application login
+// must never make (the token of the host's command for an Organization's Owner: the database refuses a token made by the host
+// to any other login). It refuses a session on any other login (ErrNotOwner), an owner login that is a superuser, bypasses row
+// security, replicates or reaches a role that does (ErrOwnerTooPowerful), and a login that does not own the schema of the kernel
+// (ErrNotSchemaOwner). Row security still applies to it: its transactions are bound to one Organization as any are. The server
+// never opens it: Open refuses this login.
+func OpenOwner(ctx context.Context, cfg Config, owner string) (*Pool, error) {
+	return open(ctx, cfg, false, true, func(ctx context.Context, db DBTX) error { return requireSchemaOwner(ctx, db, owner) })
+}
+
+// requireSchemaOwner holds a session to the owner login's checks and to owning the kernel's schema.
+func requireSchemaOwner(ctx context.Context, db DBTX, owner string) error {
+	q := dbq.New(db)
+	if err := requireOwner(ctx, q, owner); err != nil {
+		return err
+	}
+	owns, err := q.OwnsKernelSchema(ctx)
+	if err != nil {
+		return classify(ctx, err)
+	}
+	if !owns {
+		return fmt.Errorf("%w: %s", ErrNotSchemaOwner, owner)
+	}
+	return nil
 }
 
 // OpenErase connects a Pool as the erase login, named by erase: the login that deletes the ledger of an Organization that is
@@ -182,7 +211,7 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 // the read login included (ErrNotErase), and an erase login that fails the application login's check (ErrLoginTooPowerful).
 // Erase tells such a pool apart.
 func OpenErase(ctx context.Context, cfg Config, erase string) (*Pool, error) {
-	return open(ctx, cfg, true, func(ctx context.Context, db DBTX) error { return requireErase(ctx, db, erase) })
+	return open(ctx, cfg, true, false, func(ctx context.Context, db DBTX) error { return requireErase(ctx, db, erase) })
 }
 
 // requireErase refuses a session that is not the erase login, then holds it to the check of the application login.
@@ -198,12 +227,12 @@ func requireErase(ctx context.Context, db DBTX, erase string) error {
 }
 
 // open checks that the database answers and holds the login to check, then connects a Pool.
-func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Context, db DBTX) error) (*Pool, error) {
+func open(ctx context.Context, cfg Config, erase, owner bool, check func(ctx context.Context, db DBTX) error) (*Pool, error) {
 	pc, err := cfg.poolConfig()
 	if err != nil {
 		return nil, err
 	}
-	longest, err := startupChecks(ctx, pc.ConnConfig, startupBudget(cfg), check)
+	longest, err := startupChecks(ctx, pc.ConnConfig, startupBudget(cfg), owner, check)
 	if err != nil {
 		return nil, classify(ctx, err)
 	}
@@ -228,7 +257,7 @@ func startupBudget(cfg Config) time.Duration { return max(minStartupBudget, cfg.
 // startupChecks runs the checks of the database and the login on one connection of its own, opened with the start-up budget as
 // its statement timeout, so that no statement of the start (the connection's setup and the ping included) runs under the
 // application's timeout. The connection is closed afterwards; the pool's connections never carry the budget.
-func startupChecks(ctx context.Context, base *pgx.ConnConfig, budget time.Duration, check func(ctx context.Context, db DBTX) error) (longest time.Duration, err error) {
+func startupChecks(ctx context.Context, base *pgx.ConnConfig, budget time.Duration, owner bool, check func(ctx context.Context, db DBTX) error) (longest time.Duration, err error) {
 	cc := base.Copy()
 	params := make(map[string]string, len(cc.RuntimeParams)+1)
 	maps.Copy(params, cc.RuntimeParams)
@@ -245,6 +274,11 @@ func startupChecks(ctx context.Context, base *pgx.ConnConfig, budget time.Durati
 	}()
 	if err = conn.Ping(ctx); err != nil {
 		return 0, fmt.Errorf("data: database does not answer: %w", err)
+	}
+	if owner {
+		// The owner login stores no transaction limit of its own (the setup stores it on the logins the server connects as), so its
+		// transactions take the longest the pool allows.
+		return LongestTransaction, check(ctx, conn)
 	}
 	longest, lerr := checkLongestTransaction(ctx, conn)
 	if err = errors.Join(check(ctx, conn), lerr); err != nil {

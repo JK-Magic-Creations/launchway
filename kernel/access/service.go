@@ -110,8 +110,12 @@ type Config struct {
 	// them work on it. Waiters, when set, is where a claim that finds nothing waits (stations.Waiters); without it a claim does not
 	// wait.
 	Stations StationLimits
-	Queue    *stations.Queue
-	Waiters  *stations.Waiters
+	// RoleEntries says that every instance of the installation is on a build that reads an entry whose actor is a replica of a role
+	// server (the trail answers an older build with an error for it). Until it is set a replica's rotation is refused and nothing is
+	// recorded in a replica's name. The flag goes away when the installation records the build of each live instance.
+	RoleEntries bool
+	Queue       *stations.Queue
+	Waiters     *stations.Waiters
 	// Jobs, when set, starts the Organization's schedule of the sweep of the claims a server remembers (SweepKind) when its first
 	// Station joins: the job queue implements it (jobs.Queue). Without it the claims of a Station are removed by its next claim only.
 	Jobs SweepSubscriber
@@ -171,18 +175,28 @@ type Service struct {
 	// stationLimits are the settings of the Stations, joinTries slows the joins of Stations address by address, replays remembers
 	// the ids of the Stations' assertions this server accepted, and queue is the queue of station items.
 	stationLimits StationLimits
+	// roleEntries is Config.RoleEntries.
+	roleEntries   bool
 	joinTries     *addressTries
 	roleJoinTries *addressTries
 	replays       *replays
-	queue         *stations.Queue
-	waiters       *stations.Waiters
-	jobs          SweepSubscriber
+	// roleReplays is the memory of the replicas' assertions, apart from the Stations'.
+	roleReplays *replays
+	// roleSeen remembers when this server stored the time each replica was seen, and roleOldKey when it counted a use of the key a
+	// replica left.
+	roleSeen, roleOldKey roleSeen
+	queue                *stations.Queue
+	waiters              *stations.Waiters
+	jobs                 SweepSubscriber
 	// beforeAdmission is a test's: told, with the stage, after an assertion was verified ("verified") and again just before its
 	// record is made in the database ("recording"): the gaps in which time passes.
 	beforeAdmission func(stage string)
 	// tokenCrypt is a test's: told "seal" or "open" at each use of an Organization's key for an API token's verifier; an error it
 	// returns is the use's.
 	tokenCrypt func(use string) error
+	// grantAnyRole, set only by a test, makes MintToken skip the check of the grant against the holder's role, to make the token that
+	// the Authorizer's own clamp is tested with.
+	grantAnyRole bool
 }
 
 // columns are the sealed columns of the identity part.
@@ -230,7 +244,9 @@ func New(cfg Config) (*Service, error) {
 		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	s.stationLimits = cfg.Stations.withDefaults()
-	s.joinTries, s.roleJoinTries, s.replays, s.queue, s.waiters = newAddressTries(), newAddressTries(), newReplays(s.stationLimits.ReplayMemory), cfg.Queue, cfg.Waiters
+	s.roleEntries = cfg.RoleEntries
+	s.joinTries, s.roleJoinTries, s.queue, s.waiters = newAddressTries(), newAddressTries(), cfg.Queue, cfg.Waiters
+	s.replays, s.roleReplays = newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare), newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare)
 	s.jobs = cfg.Jobs
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {

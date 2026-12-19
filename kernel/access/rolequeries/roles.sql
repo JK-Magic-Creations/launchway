@@ -80,9 +80,14 @@ SELECT count(*)::int8 AS n FROM (
 ) AS bounded;
 
 -- name: RejectPendingRoleReplicas :execrows
--- Refuses a batch of the pending replicas of a server, in id order, at most the limit; how many were.
+-- Refuses a batch of the pending replicas of a server, at most the limit; how many were. The ones that can still be confirmed come
+-- first, then the ones that waited too long and are not swept yet, each in id order, so the live ones are always refused: they are
+-- at most what a server may hold, and the expired ones that crowd the rest are refused after them.
 UPDATE kernel.role_replicas SET state = 'revoked', revoked_at = @now::timestamptz, revoke_reason = 'rejected', version = version + 1, updated_at = @now::timestamptz
-WHERE id IN (SELECT r.id FROM kernel.role_replicas r WHERE r.server_id = @server_id AND r.state = 'pending' ORDER BY r.id LIMIT @row_limit::int4 FOR UPDATE);
+WHERE id IN (
+    SELECT r.id FROM kernel.role_replicas r WHERE r.server_id = @server_id AND r.state = 'pending'
+    ORDER BY (r.created_at < @pending_before::timestamptz), r.id LIMIT @row_limit::int4 FOR UPDATE
+);
 
 -- name: SweepPendingRoleReplicas :execrows
 -- Removes a batch of the replicas that joined before the time given and were never confirmed or refused, skipping a row another
@@ -99,20 +104,20 @@ VALUES (@id, @server_id, @public_key, @key_expires_at, @versions::text[], @now::
 -- name: GetRoleReplica :one
 -- A replica by its id.
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at, rotated_at
 FROM kernel.role_replicas WHERE id = @id;
 
 -- name: LockRoleReplica :one
 -- A replica by its id, locked for the rest of the transaction: no other statement of the transaction locks a row of its server
 -- after it, so the order of the locks of a replica and its server is the same everywhere.
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at, rotated_at
 FROM kernel.role_replicas WHERE id = @id FOR UPDATE;
 
 -- name: ListRoleReplicas :many
 -- The replicas of a server after a replica id, at most the limit, in id order.
 SELECT id, server_id, public_key, key_version, key_expires_at, state, versions, version, created_at, updated_at,
-       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason
+       confirmed_at, confirmed_by_kind, confirmed_by, revoked_at, revoke_reason, previous_public_key, previous_key_version, previous_key_used_at, rotated_at
 FROM kernel.role_replicas WHERE server_id = @server_id AND id > @after ORDER BY id LIMIT @row_limit::int4;
 
 -- name: ConfirmRoleReplica :execrows

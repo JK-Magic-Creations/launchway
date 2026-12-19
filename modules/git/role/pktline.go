@@ -99,6 +99,17 @@ func malformed(reason error, detail string) error {
 	return fmt.Errorf("%w: %w: %s", errMalformed, reason, detail)
 }
 
+// refNameError is a push that names a ref which is not valid. It is errMalformed and errRefName, and it holds the name so the
+// refusal can say which ref it is: a push is never refused without saying which ref.
+type refNameError struct{ ref string }
+
+func (*refNameError) Error() string {
+	return errMalformed.Error() + ": " + errRefName.Error()
+}
+
+// Is makes the error both errMalformed and errRefName.
+func (*refNameError) Is(target error) bool { return target == errMalformed || target == errRefName }
+
 // maxCapabilities is the most capabilities a push may list.
 const maxCapabilities = 32
 
@@ -212,7 +223,7 @@ func (f objectFormat) parseCommand(line string) (RefUpdate, error) {
 		return RefUpdate{}, malformed(errObjectID, "")
 	}
 	if !strings.HasPrefix(u.Ref, "refs/") || !validRefName(u.Ref) {
-		return RefUpdate{}, malformed(errRefName, "")
+		return RefUpdate{}, &refNameError{ref: u.Ref}
 	}
 	return u, nil
 }

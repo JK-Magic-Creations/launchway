@@ -223,10 +223,17 @@ func readServiceRole(ctx context.Context, tx tenancy.Tx, org, account uuid.UUID)
 //   - An API token (Via token) may call the routes of its own Organization whose permission both its grant (the role it was made with)
 //     and its holder's role now hold: a member's token the member's current role, a service account's token the account's, which
 //     must still be active. Never a route outside an Organization.
+//   - A replica of a role server, by a request it signed, may call the routes outside any Organization that name a permission of
+//     replicas: roles.replica for the routes every replica calls and roles.replica.<kind> for those of its server's kind. A
+//     replica that is pending may read itself and nothing else, and one whose key ended within the grace may read itself and rotate;
+//     every other route needs an active replica with a key within its life.
 //   - Nothing else is allowed. A member's role is read from the database, or from memory while the feed is fresh; when neither
 //     can answer, the request is refused as unavailable, never allowed.
 func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	p := req.Principal
+	if role, err := s.authorizeRole(ctx, p, req); role {
+		return err
+	}
 	if p.TokenRef == uuid.Nil {
 		return api.ErrDenied
 	}
@@ -328,3 +335,7 @@ func (c *cache) dropMember(k memberKey) {
 	defer c.mu.Unlock()
 	c.rights.dropMember(k)
 }
+
+// DecidesPerOperation says that the server's own Authorizer reads the operation's id: a replica of limited standing is limited by an
+// allow-list of operations, so the list of tools is asked about each tool, not about each group of permission and safety.
+func (*Service) DecidesPerOperation() bool { return true }

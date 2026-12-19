@@ -243,3 +243,11 @@ DELETE FROM kernel.person_codes WHERE created_at < now() - make_interval(secs =>
 -- name: SweepPersonSessions :execrows
 -- Removes the sessions of people that ended or expired a day ago or more.
 DELETE FROM kernel.person_sessions WHERE coalesce(ended_at, expires_at) < now() - make_interval(secs => 86400);
+
+-- name: CountMemberKeys :one
+-- How many passkeys the person of a member has, counted to at most row_limit: whether the member can sign in with one.
+SELECT count(*)::int8 FROM (
+    SELECT 1 FROM kernel.memberships m JOIN kernel.person_passkeys p ON p.person_id = m.person_id
+    WHERE m.organization_id = @organization_id AND m.member_id = @member_id
+    LIMIT @row_limit::int8
+) found;

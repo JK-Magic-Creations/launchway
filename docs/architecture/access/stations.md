@@ -168,6 +168,7 @@ This version runs no work: it has no executor, so an item it claims is handed ba
 | `MaxJoinUses` | 1,000 | The most Stations one code may join. |
 | `AssertionLife`, `MaxSkew` | 60 seconds, 2 minutes | The longest an assertion is valid; how far a Station's clock may be off. |
 | `ReplayMemory` | 1,048,576 | Assertion ids a server remembers; full of live ids, it refuses new assertions. |
+| `ReplayShare` | 65,536 | Assertion ids one Station or one replica may have in that memory; one that reaches it is refused alone. A server keeps one memory for Stations and one for replicas. |
 | `Lease`, `MaxClaim`, `MaxAttempts` | 90 seconds, 32, 3 | A claim's lease; the most items one claim takes; the claims an item may have. |
 | `Retention`, `SweepBatch`, `SeenEvery` | 7 days, 500, 1 minute | How long a finished item is kept; the most removed a run; how often the time seen is written. |
 | `MaxWait`, `Hops`, `Scan`, `SweepEvery` | 30 seconds, 3, 64, 2 seconds | The waiting registry. |

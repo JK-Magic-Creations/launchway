@@ -141,6 +141,8 @@ func (s *Service) Register(r *api.Registry) error {
 		s.registerPeople(r),
 		s.registerStations(r),
 		s.registerRoles(r),
+
+		s.registerTokens(r),
 	)
 }
 

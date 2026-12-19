@@ -24,7 +24,7 @@ export interface Schemas {
   /** Who acted, by opaque ids, never by name. A person's id stays the same after the person is erased, and names no one. */
   readonly AuditActor: {
     /** What kind of party acted. */
-    readonly kind: "person" | "service" | "station" | "agent" | "system" | "operator" | "vendor";
+    readonly kind: "person" | "service" | "station" | "agent" | "system" | "operator" | "vendor" | "role";
     /** The person an agent or a service acted for, when there was one. */
     readonly on_behalf_of?: string;
     /** The id of the principal; left out for the system. */
@@ -132,6 +132,21 @@ export interface Schemas {
   readonly CreatedOrganization: {
     readonly invitation?: Schemas["InvitationLink"];
     readonly organization: Schemas["OrganizationInfo"];
+  };
+  /** An API token that was made. The token itself is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it. */
+  readonly CreatedToken: {
+    /** What the token is called. */
+    readonly name: string;
+    /** When the token stops working. */
+    readonly expires_at: string;
+    /** The token's id, as the lists show it. */
+    readonly id: string;
+    /** Said in place of the token to a retry under the same Idempotency-Key. */
+    readonly note?: string;
+    /** The most the token may do. */
+    readonly role: string;
+    /** The token. It is shown once and the server cannot show it again; a retry's answer leaves it out. */
+    readonly token?: string;
   };
   /** The options of a passkey registration, in the JSON form of WebAuthn, for navigator.credentials.create. */
   readonly CreationOptions: {
@@ -831,8 +846,8 @@ export interface Schemas {
     readonly id: string;
     /** When it became a member. */
     readonly joined_at: string;
-    /** How it became a member. */
-    readonly origin: "first_owner";
+    /** How it became a member: by the invitation of its Organization's first Owner, or made by the host's command. */
+    readonly origin: "first_owner" | "host";
     /** Its role. */
     readonly role: "owner" | "viewer";
     /** Its state. */
@@ -874,12 +889,63 @@ export interface Schemas {
     /** Its slug: lower-case words joined by dashes, never changed. */
     readonly slug: string;
   };
+  /** A personal API token to make. */
+  readonly NewPersonalToken: {
+    /** What the token is called, so its maker can tell it from their others. */
+    readonly name: string;
+    /** How long the token lives, in days; 90 when left out. */
+    readonly expires_in_days?: number;
+    /** The most the token may do: a built-in role that holds no right the caller's own role lacks. */
+    readonly role:
+      | "viewer"
+      | "reporter"
+      | "developer"
+      | "maintainer"
+      | "owner"
+      | "people_admin"
+      | "billing"
+      | "auditor";
+  };
   /** What is sent to make a Project. */
   readonly NewProject: {
     /** The name, in the grammar of a slug: lower-case letters, digits and dashes, starting with a letter or a digit. */
     readonly name: string;
     /** The id of the Project to make it below; left out, it is made at the top. */
     readonly parent?: string;
+  };
+  /** A service account to make. */
+  readonly NewServiceAccount: {
+    /** The account's name: lower-case letters, digits and dashes, starting with a letter, unique in the Organization. */
+    readonly name: string;
+    /** A service (a program) or an agent (an AI that works on its own; its tokens live 30 days at most). */
+    readonly kind: "service" | "agent";
+    /** The most any token of the account can hold: not owner and not people_admin, which are refused as unprocessable. */
+    readonly role:
+      | "viewer"
+      | "reporter"
+      | "developer"
+      | "maintainer"
+      | "owner"
+      | "people_admin"
+      | "billing"
+      | "auditor";
+  };
+  /** An API token to make for a service account. */
+  readonly NewServiceAccountToken: {
+    /** What the token is called. */
+    readonly name: string;
+    /** How long the token lives, in days; the most the account's kind allows when left out (90 for a service, 30 for an agent). */
+    readonly expires_in_days?: number;
+    /** The most the token may do: no more than the account's role, which is the default. Owner and people_admin are refused as unprocessable. */
+    readonly role?:
+      | "viewer"
+      | "reporter"
+      | "developer"
+      | "maintainer"
+      | "owner"
+      | "people_admin"
+      | "billing"
+      | "auditor";
   };
   /** No fields. */
   readonly OrgEmpty: Record<string, never>;
@@ -1203,6 +1269,11 @@ export interface Schemas {
     /** Pending: a person confirms the fingerprint before it is served. */
     readonly state: "pending";
   };
+  /** The version of the key a replica moved to. */
+  readonly RoleKeyVersion: {
+    /** The new version of the key. */
+    readonly key_version: number;
+  };
   /** A replica of a role server: never its key, only the fingerprint of it. */
   readonly RoleReplica: {
     /** When it was confirmed; left out while it is not. */
@@ -1253,6 +1324,27 @@ export interface Schemas {
     /** The number refused. */
     readonly rejected: number;
   };
+  /** A replica as it reads itself. */
+  readonly RoleSelf: {
+    /** When the key's life ends. */
+    readonly key_expires_at: string;
+    /** The version of the replica's key. */
+    readonly key_version: number;
+    /** The replica's id. */
+    readonly replica: string;
+    /** The role the server runs. */
+    readonly role: string;
+    /** The last instant the replica may still rotate its key: fourteen days after the end of its life. */
+    readonly rotate_until: string;
+    /** The id of the replica's server. */
+    readonly server: string;
+    /** The server's state. */
+    readonly server_state: "pending" | "ready" | "revoked";
+    /** The replica's state: pending until a person confirms its key. */
+    readonly state: "pending" | "active" | "revoked";
+    /** The protocol versions the replica advertised when it joined. */
+    readonly versions: readonly string[];
+  };
   /** A role server as the control plane records it. */
   readonly RoleServer: {
     /** Its name. */
@@ -1302,6 +1394,30 @@ export interface Schemas {
     readonly key: string;
     /** The store the secret is kept in, lower-case letters, digits, dash and underscore. */
     readonly store: string;
+  };
+  /** A service account. */
+  readonly ServiceAccountInfo: {
+    /** Its name. */
+    readonly name: string;
+    /** When it was made. */
+    readonly created_at: string;
+    /** When it was disabled; left out if it is active. */
+    readonly disabled_at?: string;
+    /** The account's id. */
+    readonly id: string;
+    /** A service or an agent. */
+    readonly kind: "service" | "agent";
+    /** The most any of its tokens can hold. */
+    readonly role: "viewer" | "reporter" | "developer" | "maintainer" | "billing" | "auditor";
+    /** Whether it can hold working tokens. */
+    readonly state: "active" | "disabled";
+  };
+  /** A page of service accounts. */
+  readonly ServiceAccountPage: {
+    /** The accounts, in the order of their ids. */
+    readonly items: readonly Schemas["ServiceAccountInfo"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
   };
   /** A session, never its secret. */
   readonly SessionInfo: {
@@ -1507,6 +1623,34 @@ export interface Schemas {
   readonly StepReason: {
     /** The reason, from a closed list. */
     readonly reason: "billing" | "abuse" | "security" | "legal" | "owner_request" | "maintenance" | "resolved";
+  };
+  /** An API token in a list: never its text. */
+  readonly TokenInfo: {
+    /** What the token is called. */
+    readonly name: string;
+    /** When it was made. */
+    readonly created_at: string;
+    /** When it stops working. */
+    readonly expires_at: string;
+    /** The token's id. */
+    readonly id: string;
+    /** When a request last used it, to the hour; left out if none has. */
+    readonly last_used_at?: string;
+    /** Why it ended early; left out if it did not. */
+    readonly revoke_reason?: "revoked" | "holder_disabled" | "replaced" | "role_changed";
+    /** When it was revoked; left out if it was not. */
+    readonly revoked_at?: string;
+    /** The most the token may do. */
+    readonly role: string;
+    /** Whether the token still works. */
+    readonly state: "live" | "expired" | "revoked";
+  };
+  /** A page of API tokens. */
+  readonly TokenPage: {
+    /** The tokens, in the order of their ids. */
+    readonly items: readonly Schemas["TokenInfo"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
   };
   /** One place where a request did not fit the contract. */
   readonly Violation: {
@@ -3593,6 +3737,116 @@ export interface Operations {
     readonly body: Schemas["Empty"];
     readonly result: Schemas["RoleServer"];
   };
+  /** List the service accounts of an Organization */
+  readonly listServiceAccounts: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most accounts a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["ServiceAccountPage"];
+  };
+  /** Make a service account or an agent */
+  readonly createServiceAccount: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["NewServiceAccount"];
+    readonly result: Schemas["ServiceAccountInfo"];
+  };
+  /** Disable a service account */
+  readonly disableServiceAccount: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a service account. */
+      readonly account: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: undefined;
+  };
+  /** List the API tokens of a service account */
+  readonly listServiceAccountTokens: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a service account. */
+      readonly account: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most tokens a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["TokenPage"];
+  };
+  /** Make an API token for a service account */
+  readonly createServiceAccountToken: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a service account. */
+      readonly account: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["NewServiceAccountToken"];
+    readonly result: Schemas["CreatedToken"];
+  };
+  /** Revoke a token of a service account */
+  readonly revokeServiceAccountToken: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a service account. */
+      readonly account: string;
+      /** The id of an API token. */
+      readonly token: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: undefined;
+  };
   /** Claim work as a Station, waiting for it */
   readonly claimStationItems: {
     readonly path: {
@@ -3815,6 +4069,58 @@ export interface Operations {
     readonly body: undefined;
     readonly result: undefined;
   };
+  /** List the caller's API tokens */
+  readonly listMyTokens: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most tokens a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["TokenPage"];
+  };
+  /** Make a personal API token */
+  readonly createPersonalToken: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["NewPersonalToken"];
+    readonly result: Schemas["CreatedToken"];
+  };
+  /** Revoke one of the caller's API tokens */
+  readonly revokeMyToken: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of an API token. */
+      readonly token: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: undefined;
+  };
   /** Open a stream that says hello and counts */
   readonly watch: {
     readonly path: {
@@ -3863,6 +4169,30 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: Schemas["RoleJoin"];
     readonly result: Schemas["RoleJoined"];
+  };
+  /** Move the calling replica to a new key */
+  readonly rotateRoleKey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request: it lives a minute, and a server accepts it once, for about five minutes in all. */
+      readonly Authorization: string;
+      /** The new key's signature, in base64url without padding, over the token of the Authorization header. */
+      readonly "Role-Key-Proof": string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleKeyVersion"];
+  };
+  /** Read the calling replica */
+  readonly getRoleSelf: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request: it lives a minute, and a server accepts it once, for about five minutes in all. */
+      readonly Authorization: string;
+    };
+    readonly body: undefined;
+    readonly result: Schemas["RoleSelf"];
   };
   /** Join a pool of Stations with a join code */
   readonly joinStation: {
@@ -5394,6 +5724,72 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  listServiceAccounts: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/service-accounts",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  createServiceAccount: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/service-accounts",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  disableServiceAccount: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/service-accounts/{account}/disable",
+    pathParams: ["organization", "account"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "none",
+    status: 204,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  listServiceAccountTokens: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/service-accounts/{account}/tokens",
+    pathParams: ["organization", "account"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  createServiceAccountToken: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/service-accounts/{account}/tokens",
+    pathParams: ["organization", "account"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  revokeServiceAccountToken: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/service-accounts/{account}/tokens/{token}/revoke",
+    pathParams: ["organization", "account", "token"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "none",
+    status: 204,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   claimStationItems: {
     method: "GET",
     path: "/v1/organizations/{organization}/station-claims",
@@ -5548,6 +5944,39 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  listMyTokens: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/tokens",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  createPersonalToken: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/tokens",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  revokeMyToken: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/tokens/{token}/revoke",
+    pathParams: ["organization", "token"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "none",
+    status: 204,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   watch: {
     method: "GET",
     path: "/v1/organizations/{organization}/watch",
@@ -5602,6 +6031,28 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 10000,
+  },
+  rotateRoleKey: {
+    method: "PUT",
+    path: "/v1/role/key",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["Authorization", "Role-Key-Proof"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getRoleSelf: {
+    method: "GET",
+    path: "/v1/role/self",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["Authorization"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
   },
   joinStation: {
     method: "POST",

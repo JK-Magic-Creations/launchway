@@ -138,7 +138,7 @@ The server's user does not own a new volume, so the pod sets `fsGroup`, and Kube
 
 - `git.replicas` accepts only 1. The schema refuses 2.
 - An upgrade or a restart replaces the pod, so Git stops for up to the stop time (75 seconds) while the API pods go on serving. No second pod ever mounts the volume.
-- The path of the Git transport on the public address is `git.pathPrefix` (`/git`). The ingress and the HTTPRoute send it to the Git Service and everything else to the API.
+- The path of the Git transport on the public address is `git.pathPrefix` (`/git`, one word after a slash). The ingress and the HTTPRoute send it to the Git Service and everything else to the API, and the chart passes it to the Git role as `-git-address-prefix`, so the role answers at `/git/<owner>/<name>.git` as well as at the bare `/<owner>/<name>.git`; a route of your own needs no rewrite.
 - The listener does not see your TLS, so authenticated Git over a proxy that ends TLS waits for the server to read the forwarded protocol from trusted proxies. Anonymous clone and fetch of public repositories work.
 - SSH is planned. With `git.ssh.enabled: true` the chart renders a Service that maps port 22 to the container port 2222, and the traffic rule for it; the server has no SSH listener, so a connection is refused until one exists.
 

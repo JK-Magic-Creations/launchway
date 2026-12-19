@@ -65,7 +65,12 @@ const (
 	RevokedByMaker     = "revoked"
 	RevokedHolderGone  = "holder_disabled"
 	RevokedByReplacing = "replaced"
+	// RevokedRoleChanged: the holder's role changed to one that holds less than the one it had.
+	RevokedRoleChanged = "role_changed"
 )
+
+// MaxLiveTokens is the most live tokens (neither expired nor revoked) one holder may have at once.
+const MaxLiveTokens = 100
 
 // The kinds of the entries about API tokens, in an Organization's ledger.
 const (
@@ -101,6 +106,8 @@ var (
 	ErrHolder = errors.New("access: the holder of the token does not exist or is not active")
 	// ErrTokenRequest: the name of a token, its maker or the reason it ended is not valid.
 	ErrTokenRequest = errors.New("access: the request for a token is not valid")
+	// ErrTokenLimit: the holder has the most live tokens it may have.
+	ErrTokenLimit = errors.New("access: the holder has the most live tokens")
 	// errTokenRefused: a text that is no token, or one whose secret, expiry or state is not good; answered the same whichever.
 	errTokenRefused = errors.New("access: refused")
 )
@@ -291,19 +298,16 @@ func (s *Service) MintToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	if s.rec == nil {
 		return Minted{}, ErrConfig
 	}
-	if !slices.Contains(contract.BuiltInRoles(), n.Role) {
+	if !slices.Contains(contract.BuiltInRoles(), n.Role) || n.Holder.Kind == HolderService && !slices.Contains(ServiceRoles(), n.Role) {
 		return Minted{}, ErrTokenRole
 	}
 	if !validNewToken(n) {
 		return Minted{}, ErrTokenRequest
 	}
 	org := scope.Organization().ID()
-	longest, prefix, err := holderBounds(ctx, tx, org, n.Holder)
+	_, prefix, err := s.mintBounds(ctx, tx, org, n)
 	if err != nil {
 		return Minted{}, err
-	}
-	if n.Life < MinTokenLife || n.Life > longest {
-		return Minted{}, ErrLife
 	}
 	id, secret, _, err := newToken()
 	if err != nil {
@@ -338,6 +342,30 @@ func (s *Service) MintToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	return Minted{ID: id, Text: text, ExpiresAt: expires}, nil
 }
 
+// mintBounds takes the holder's lock and holds the token to what the holder is under it: its role (the grant is no more than the
+// role the holder has now, not the one the caller saw), the live tokens it has, and the life its tokens may have. It says the longest
+// life and the prefix of the text.
+func (s *Service) mintBounds(ctx context.Context, tx tenancy.Tx, org uuid.UUID, n NewToken) (time.Duration, string, error) {
+	longest, prefix, held, err := holderBounds(ctx, tx, org, n.Holder)
+	if err != nil {
+		return 0, "", err
+	}
+	if !s.grantAnyRole && !s.roleWithin(n.Role, held) {
+		return 0, "", ErrTokenRole
+	}
+	live, err := tokendb.New(tx).CountLiveHolderAuths(ctx, tokendb.CountLiveHolderAuthsParams{OrgID: org, HolderKind: n.Holder.Kind, HolderID: n.Holder.ID, Now: s.clock.Now(), RowLimit: MaxLiveTokens})
+	if err != nil {
+		return 0, "", err
+	}
+	if live >= MaxLiveTokens {
+		return 0, "", ErrTokenLimit
+	}
+	if n.Life < MinTokenLife || n.Life > longest {
+		return 0, "", ErrLife
+	}
+	return longest, prefix, nil
+}
+
 // issuedEntry is the ledger entry of a token that was made: ids and the grant, never the text.
 func issuedEntry(id uuid.UUID, n NewToken, prefix string, expires time.Time) entry.Entry {
 	return entry.Entry{Kind: KindTokenIssued, Target: entry.Ref{Kind: "api_token", ID: id}, Facts: map[string]any{
@@ -346,30 +374,37 @@ func issuedEntry(id uuid.UUID, n NewToken, prefix string, expires time.Time) ent
 	}}
 }
 
-// holderBounds checks the holder is active in the Organization and says the longest life its tokens may have and the prefix of
-// their texts.
-func holderBounds(ctx context.Context, tx tenancy.Tx, org uuid.UUID, h TokenHolder) (time.Duration, string, error) {
+// ServiceRoles are the roles a service account or an agent, and so a token of one, can hold: every built-in role but Owner and the one
+// that manages people. A program never holds the right to give rights to people.
+func ServiceRoles() []string {
+	return []string{"viewer", "reporter", "developer", "maintainer", "billing", "auditor"}
+}
+
+// holderBounds checks the holder is active in the Organization and says the longest life its tokens may have, the prefix of
+// their texts and the holder's role as it is under the lock. It locks the holder's row against a change until the end of the transaction (FOR SHARE), so a removal, a change of
+// role or a disabling that runs beside a mint waits for the token to be written and then ends it: no token outlives its holder.
+func holderBounds(ctx context.Context, tx tenancy.Tx, org uuid.UUID, h TokenHolder) (time.Duration, string, string, error) {
 	switch h.Kind {
 	case HolderMember:
-		row, err := memberdb.New(tx).GetMember(ctx, memberdb.GetMemberParams{OrgID: org, ID: h.ID})
+		row, err := memberdb.New(tx).LockMember(ctx, memberdb.LockMemberParams{OrgID: org, ID: h.ID})
 		if tenancy.IsNoRows(err) || err == nil && row.State != "active" {
-			return 0, "", ErrHolder
+			return 0, "", "", ErrHolder
 		}
-		return PersonalMaxLife, PrefixPersonal, err
+		return PersonalMaxLife, PrefixPersonal, row.Role, err
 	case HolderService:
-		row, err := tokendb.New(tx).GetServiceAccount(ctx, tokendb.GetServiceAccountParams{OrgID: org, ID: h.ID})
+		row, err := tokendb.New(tx).LockServiceAccount(ctx, tokendb.LockServiceAccountParams{OrgID: org, ID: h.ID})
 		if tenancy.IsNoRows(err) || err == nil && row.State != "active" {
-			return 0, "", ErrHolder
+			return 0, "", "", ErrHolder
 		}
 		if err != nil {
-			return 0, "", err
+			return 0, "", "", err
 		}
 		if row.Kind == "agent" {
-			return AgentLife, PrefixService, nil
+			return AgentLife, PrefixService, row.Role, nil
 		}
-		return ServiceLife, PrefixService, nil
+		return ServiceLife, PrefixService, row.Role, nil
 	}
-	return 0, "", ErrHolder
+	return 0, "", "", ErrHolder
 }
 
 // RevokeToken revokes a token of the Organization in the transaction given: from the commit on, every server refuses it within two
@@ -439,7 +474,7 @@ func (s *Service) EndHolderTokens(ctx context.Context, tx tenancy.Tx, scope tena
 }
 
 func validRevokeReason(reason string) bool {
-	return reason == RevokedByMaker || reason == RevokedHolderGone || reason == RevokedByReplacing
+	return reason == RevokedByMaker || reason == RevokedHolderGone || reason == RevokedByReplacing || reason == RevokedRoleChanged
 }
 
 // writeTokenFeed writes a row of the tokens' feed in the caller's transaction.

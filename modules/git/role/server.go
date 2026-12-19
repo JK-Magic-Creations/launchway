@@ -50,11 +50,10 @@ type Config struct {
 	Pacer  wait.Pacer
 	Logger *slog.Logger
 	Limits Limits
-	// TrustedProxies are the valid, masked networks of the proxies in front of the server. The slice is copied and checked when the
-	// server is made. Only a request whose socket peer is in one of them
-	// has its X-Forwarded-For read, to find the client's address; every other request is the peer's address, whatever it claims.
-	// The default is none, and a client's address is then always the socket's.
-	TrustedProxies []netip.Prefix
+	// Network says who a request came from and whether it came over TLS. The server's wiring gives the rule it reads the proxies in
+	// front of it by (kernel/forwarded). Nil is no proxy at all: the client is the socket's peer, and a request is secure only when
+	// its own connection is TLS.
+	Network Network
 	// Realm is the name shown in the request to sign in. Default "Git".
 	Realm string
 }
@@ -88,7 +87,7 @@ type Server struct {
 	log           *slog.Logger
 	limits        Limits
 	realm         string
-	trusted       []netip.Prefix
+	network       Network
 	slots         *limiter
 	requests      activity
 	callbacks     activity
@@ -104,17 +103,14 @@ func NewServer(c Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	trusted := append([]netip.Prefix(nil), c.TrustedProxies...)
-	for _, p := range trusted {
-		if !p.IsValid() || p != p.Masked() {
-			return nil, fmt.Errorf("role: trusted proxy %q is not a valid masked network", p)
-		}
+	if c.Network == nil {
+		c.Network = socketNetwork{}
 	}
 	if c.AuditContext == nil {
 		c.AuditContext = c.Context
 	}
 	s := &Server{pushes: make(chan *pushJob), stopped: c.Context.Done(), auditLife: c.AuditContext, noticeTimeout: notifyTimeout, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
-		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, trusted: trusted, slots: newLimiter(limits, c.Clock)}
+		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock)}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
 	}
@@ -176,6 +172,8 @@ type call struct {
 	push PushState
 	// client is the address the request came from, as the server believes it (see TrustedProxies).
 	client netip.Addr
+	// secure says the request came over TLS, itself or through a trusted proxy that ended it (see Network).
+	secure bool
 	// gzip says the request's body is gzip, which changes what a failure to read it means.
 	gzip bool
 	// sideband says a push asked for side-band-64k, which changes how an error is sent to it.
@@ -329,7 +327,8 @@ func (s *Server) refuse(w http.ResponseWriter, c *call, outcome Outcome, status 
 	h.Set("Content-Type", "text/plain; charset=utf-8")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "no-store")
-	if status == http.StatusUnauthorized {
+	if status == http.StatusUnauthorized && c.secure {
+		// Basic is asked for only on a secure request: a client that answers a challenge on a plain one sends its password in the clear.
 		h.Set("WWW-Authenticate", `Basic realm="`+s.realm+`", charset="UTF-8"`)
 	}
 	w.WriteHeader(status)
@@ -372,7 +371,8 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 	}
 	total := s.totalTime(c)
 	s.bindRequest(r, c, total)
-	c.client = clientAddress(r, s.trusted)
+	c.client = s.network.Client(r)
+	c.secure = s.network.Secure(r)
 	if !s.rateAllowed(w, c, "address "+addressKey(c.client)) {
 		return
 	}
@@ -613,7 +613,7 @@ func (s *Server) screen(w *respWriter, r *http.Request, c *call) (protocol strin
 // authorize puts the request to the Authorizer, within the request's time, and answers when it does not allow it.
 func (s *Server) authorize(w *respWriter, r *http.Request, c *call) bool {
 	req := c.req
-	access := Access{Organization: req.org, Repository: req.repo, Operation: req.op(), Header: r.Header, RemoteAddr: r.RemoteAddr, Secure: r.TLS != nil}
+	access := Access{Organization: req.org, Repository: req.repo, Operation: req.op(), Header: r.Header, RemoteAddr: r.RemoteAddr, Secure: c.secure}
 	if c.client.IsValid() {
 		access.ClientAddr = c.client.String()
 	}
@@ -663,8 +663,21 @@ func (s *Server) applyDecision(c *call, decision Decision) Decision {
 	return decision
 }
 
-// authFailed answers an Authorizer that failed, with no detail in the answer.
+// RateLimited is what an Authorizer returns when the caller's own limit is used: the request is answered 429 with Retry-After,
+// not as a failure to check access.
+type RateLimited struct{ RetryAfter time.Duration }
+
+func (RateLimited) Error() string { return "role: the caller is over its limit" }
+
+// authFailed answers an Authorizer that failed, with no detail in the answer; one that says the caller is over its limit
+// (RateLimited) is answered 429 with Retry-After.
 func (s *Server) authFailed(w http.ResponseWriter, c *call, err error) {
+	var limited RateLimited
+	if errors.As(err, &limited) {
+		w.Header().Set("Retry-After", fmt.Sprint(int(limited.RetryAfter.Seconds())+1))
+		s.refuse(w, c, OutcomeLimited, http.StatusTooManyRequests, "This credential is making requests faster than allowed. Slow down and try again in a moment.")
+		return
+	}
 	s.log.Error("deciding who may use a repository", "error", err)
 	s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "Access to this repository could not be checked just now. Try again in a minute.")
 }

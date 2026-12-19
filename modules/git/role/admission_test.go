@@ -223,7 +223,7 @@ func TestACallerPastItsRateIsRefusedWithAHintAndOthersAreNot(t *testing.T) {
 	h := newHarness(t, func(c *Config) {
 		c.Limits.RatePerCaller, c.Limits.RateBurst = 1, 2
 		c.Authorizer = auth
-		c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+		c.Network = behind(t)
 	})
 	org, repo := newID(t), newID(t)
 	h.repository(org, repo, "main", policy{public: true})
@@ -258,7 +258,7 @@ func TestAnAnonymousCallerIsKeyedOnTheSocketPeerAndAForwardedAddressIsReadOnlyFr
 			c.Limits.RatePerCaller, c.Limits.RateBurst = 1, 2
 			c.Authorizer = &anonymous{countingAuth: auth}
 			if trusted {
-				c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+				c.Network = behind(t)
 			}
 		})
 		org, repo := newID(t), newID(t)
@@ -291,52 +291,35 @@ func (a *anonymous) Authorize(ctx context.Context, acc Access) (Decision, error)
 	return Decision{Verdict: Allow}, err
 }
 
-func TestTheClientAddressIsReadOnlyThroughTrustedProxiesFromTheRightHand(t *testing.T) {
-	trusted := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")}
-	for name, tc := range map[string]struct {
-		peer, forwarded string
-		want            string
-	}{
-		"no proxy":                     {"192.0.2.9:1234", "", "192.0.2.9"},
-		"a header from a stranger":     {"192.0.2.9:1234", "203.0.113.5", "192.0.2.9"},
-		"one proxy":                    {"10.1.1.1:80", "203.0.113.5", "203.0.113.5"},
-		"a chain through two proxies":  {"10.1.1.1:80", "203.0.113.5, 10.2.2.2", "203.0.113.5"},
-		"a client that claims another": {"10.1.1.1:80", "198.51.100.1, 203.0.113.5", "203.0.113.5"},
-		"a hop that is not an address": {"10.1.1.1:80", "203.0.113.5, nonsense", "10.1.1.1"},
-		"only proxies":                 {"10.1.1.1:80", "10.3.3.3", "10.1.1.1"},
-		"an IPv4 address in IPv6 form": {"[::ffff:192.0.2.9]:80", "", "192.0.2.9"},
-		"an IPv6 proxy":                {"[fd00::1]:80", "2001:db8::7", "2001:db8::7"},
-		"no port":                      {"192.0.2.9", "", "192.0.2.9"},
-	} {
-		r := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
-		r.RemoteAddr = tc.peer
-		if tc.forwarded != "" {
-			r.Header.Set("X-Forwarded-For", tc.forwarded)
-		}
-		if got := clientAddress(r, trusted).String(); got != tc.want {
-			t.Errorf("%s: the client is %s, want %s", name, got, tc.want)
+// proxied is a Network for the role's tests: the request's peer is the proxy, and the proxy's word is taken whole, the last value of
+// X-Forwarded-For as the client and the last of X-Forwarded-Proto as the protocol. The rule that decides whom to believe is the
+// kernel's (kernel/forwarded) and has its own tests; here the role is tested for what it does with the answer, which a module may
+// not take from the kernel's package.
+type proxied struct{ trusted bool }
+
+func (p proxied) Client(r *http.Request) netip.Addr {
+	if v := r.Header.Values("X-Forwarded-For"); p.trusted && len(v) > 0 {
+		if a, err := netip.ParseAddr(strings.TrimSpace(v[len(v)-1])); err == nil {
+			return a
 		}
 	}
+	return socketNetwork{}.Client(r)
+}
+
+func (p proxied) Secure(r *http.Request) bool {
+	v := strings.Split(strings.Join(r.Header.Values("X-Forwarded-Proto"), ","), ",")
+	return r.TLS != nil || p.trusted && strings.EqualFold(strings.TrimSpace(v[len(v)-1]), "https")
+}
+
+// behind is the Network of a server that trusts its proxy.
+func behind(*testing.T) Network { return proxied{trusted: true} }
+
+func TestACallerIsKeyedByItsAddressOrItsIPv6Network(t *testing.T) {
 	if got := addressKey(netip.MustParseAddr("2001:db8:1:2:3:4:5:6")); got != "2001:db8:1:2::/64" {
 		t.Errorf("an IPv6 client is keyed by %s, want its /64", got)
 	}
 	if got := addressKey(netip.MustParseAddr("192.0.2.9")); got != "192.0.2.9" {
 		t.Errorf("an IPv4 client is keyed by %s", got)
-	}
-}
-
-func TestTrustedProxiesAreCopiedAndValidatedWhenTheServerIsMade(t *testing.T) {
-	proxies := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	h := newHarness(t, func(c *Config) { c.TrustedProxies = proxies })
-	proxies[0] = netip.MustParsePrefix("10.0.0.0/8")
-	if got := h.srv.trusted[0]; got != netip.MustParsePrefix("127.0.0.0/8") {
-		t.Fatalf("the caller changed the server's proxies to %s after construction", got)
-	}
-	for _, p := range []netip.Prefix{{}, netip.MustParsePrefix("127.0.0.1/8")} {
-		_, err := NewServer(Config{Storage: h.storage, Authorizer: h.auth, Clock: machineClock{}, Context: t.Context(), TrustedProxies: []netip.Prefix{p}})
-		if err == nil {
-			t.Errorf("trusted proxy %q was accepted; want an invalid or unmasked network refused", p)
-		}
 	}
 }
 

@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
@@ -93,7 +95,7 @@ var (
 	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
 		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url -web-dir dir " +
 		"-web-headers-file file (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | " +
-		"server database-script ... | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags]")
+		"server database-script ... | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
 )
 
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
@@ -249,6 +251,12 @@ func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiri
 	if len(args) > 0 && (args[0] == "setup-code" || args[0] == "recovery-code") {
 		return hostCode(ctx, args[0], args[1:], out, errOut, w)
 	}
+	if len(args) > 0 && args[0] == "owner-token" {
+		return ownerToken(ctx, args[1:], out, errOut, w)
+	}
+	if len(args) > 0 && args[0] == "create-organization" {
+		return createOrganization(ctx, args[1:], out, errOut, w)
+	}
 	a, err := configure(args)
 	if err != nil {
 		return fail(errOut, "server: will not start", err)
@@ -372,7 +380,10 @@ func parseProxies(list string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%q is not a network in CIDR form: %w", part, err)
 		}
-		out = append(out, p)
+		if err = forwarded.Check(p); err != nil {
+			return nil, fmt.Errorf("%q: %w", strings.TrimSpace(part), err)
+		}
+		out = append(out, p.Masked())
 	}
 	return out, nil
 }
@@ -533,7 +544,7 @@ func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs,
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, waiters: sp.waiters, jobs: sweeps})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -721,7 +732,9 @@ type auxiliary struct {
 func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, p *parts, authz api.Authorizer,
 	ready []api.ReadyCheck, schema *schemaWatch, watch *records.SearchWatch, w wiring,
 ) (auxiliary, error) {
-	stopGit, err := startGit(base, log, clk, a.more.git, w.gitRunner, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes()))
+	gitLaunch := a.more.git
+	gitLaunch.trusted = a.trusted
+	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted))
 	if err != nil {
 		return auxiliary{}, err
 	}

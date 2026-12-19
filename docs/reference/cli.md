@@ -55,10 +55,17 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
+| `access create-service-account` | `createServiceAccount` | Make a service account or an agent | `service_accounts.manage` |
 | `access create-station-pool` | `createStationPool` | Make a pool of Stations | `stations.manage` |
+| `access disable-service-account <account>` | `disableServiceAccount` | Disable a service account | `service_accounts.manage` |
 | `access list-members` | `listMembers` | List the members of an Organization | `member.read` |
+| `access list-my-tokens` | `listMyTokens` | List the caller's API tokens | `tokens.manage` |
+| `access list-service-account-tokens <account>` | `listServiceAccountTokens` | List the API tokens of a service account | `service_accounts.read` |
+| `access list-service-accounts` | `listServiceAccounts` | List the service accounts of an Organization | `service_accounts.read` |
 | `access list-station-pools` | `listStationPools` | List the pools of Stations of an Organization | `stations.read` |
 | `access list-stations <pool>` | `listStations` | List the Stations of a pool | `stations.read` |
+| `access revoke-my-token <token>` | `revokeMyToken` | Revoke one of the caller's API tokens | `tokens.manage` |
+| `access revoke-service-account-token <account> <token>` | `revokeServiceAccountToken` | Revoke a token of a service account | `service_accounts.manage` |
 | `access revoke-station <station>` | `revokeStation` | Revoke a Station | `stations.manage` |
 
 ### audit
@@ -114,6 +121,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
 | `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
 | `git restore-repository <repository-id>` | `gitRestoreRepository` | Restore a repository from the trash | `git.admin` |
+| `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
 
 ### ping
@@ -162,7 +170,9 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `confirmRoleReplica` | the route does not take a bearer token |
 | `createInstallationRoleServer` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `createOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `createPersonalToken` | the route does not take a bearer token |
 | `createRoleServer` | the route does not take a bearer token |
+| `createServiceAccountToken` | the route does not take a bearer token |
 | `finishInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `finishMemberRecovery` | open route: it needs no credential and is not an operation of a signed-in caller |
@@ -185,10 +195,10 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `getOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `getReadiness` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `getRoleReplica` | the route does not take a bearer token |
+| `getRoleSelf` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `getRoleServer` | the route does not take a bearer token |
 | `gitPurgeRepository` | the route does not take a bearer token |
 | `gitReconcileDisk` | the route does not take a bearer token |
-| `gitSetRepositoryVisibility` | the route does not take a bearer token |
 | `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `issueRoleJoinCode` | the route does not take a bearer token |
 | `issueStationJoinCode` | the route does not take a bearer token |
@@ -231,6 +241,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `revokeOperatorSession` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `revokeRoleReplica` | the route does not take a bearer token |
 | `revokeRoleServer` | the route does not take a bearer token |
+| `rotateRoleKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `rotateStationKey` | route of a Station, which signs its own requests |
 | `signOutMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |

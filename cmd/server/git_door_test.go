@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,6 +22,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 
 	"github.com/google/uuid"
 
@@ -211,7 +214,7 @@ func (w *gitDoorWorld) serverWith(t *testing.T, wrap func(*role.Server) (http.Ha
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gitRoutes(door, w.clk, slog.New(slog.DiscardHandler))
+	return gitRoutes(door, w.clk, slog.New(slog.DiscardHandler), mustNetwork(t, nil))
 }
 
 func (w *gitDoorWorld) handler(t *testing.T) http.Handler {
@@ -721,7 +724,7 @@ func TestAnonymousReceiveIsRefusedBeforeGitRuns(t *testing.T) {
 	}
 }
 
-var gitDoorPrincipal = api.Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), Kind: entry.ActorPerson, Via: entry.ViaToken}
+var gitDoorPrincipal = api.Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), Kind: entry.ActorPerson, Via: entry.ViaToken, TokenRef: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")}
 
 type gitDoorAuthn struct{}
 
@@ -832,19 +835,35 @@ func TestAReaderWithoutPushPermissionIsToldTheyMayReadButNotWrite(t *testing.T) 
 	}
 }
 
-func TestAReceiveIsRefusedByDefaultEvenForAPrincipalWhoMayPush(t *testing.T) {
+// A door with no authenticator knows no caller but the anonymous one, so it refuses every receive, whatever its Authorizer would say;
+// with an authenticator, receive is decided for each request by the Authorizer alone (the reader's push above is refused by it).
+func TestAReceiveIsRefusedByADoorWithNoAuthenticatorWhateverTheAuthorizerSays(t *testing.T) {
 	w := newGitDoorWorld(t)
 	w.create(t, "open", gitmodule.Public)
-	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
+	h := w.server(t, nil, pushPermission{}, nil)
 	header := map[string]string{"Authorization": "test-only-not-a-secret"}
 	status, body := transportRequest(t, h, http.MethodGet, host+"/acme/open/info/refs?service=git-receive-pack", "", header)
-	if status != http.StatusNotFound || !strings.Contains(body, "Repository not found") || w.runner.runs.Load() != 0 {
-		t.Fatalf("a default-refused receive advertisement answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	if status != http.StatusUnauthorized || w.runner.runs.Load() != 0 {
+		t.Fatalf("a receive advertisement at a door with no authenticator answered %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
 	header["Content-Type"] = "application/x-git-receive-pack-request"
 	status, body = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
-	if status != http.StatusOK || !strings.Contains(body, "ERR Repository not found") || w.runner.runs.Load() != 0 {
-		t.Fatalf("a default-refused receive answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	if status != http.StatusUnauthorized && !strings.Contains(body, "ERR") || w.runner.runs.Load() != 0 {
+		t.Fatalf("a receive at a door with no authenticator answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+// A door whose wiring switches receive off refuses it for a caller that holds the right, and runs nothing; the same caller's push is
+// taken when the wiring leaves it on (TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef).
+func TestAReceiveIsRefusedWhenTheWiringSwitchesPushOffEvenForACallerWithTheRight(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	off := func(cfg *api.TransportConfig) { cfg.PushEnabled = false }
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, off)
+	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"),
+		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
+	if status == http.StatusOK && !strings.Contains(body, "ERR") || w.runner.runs.Load() != 0 || len(pushEntries(w.rec.Entries())) != 0 {
+		t.Fatalf("a push with push switched off answered %d %q after %d runs", status, body, w.runner.runs.Load())
 	}
 }
 
@@ -864,7 +883,7 @@ func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) 
 		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
 		return err
 	})
-	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
 	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if status != http.StatusOK {
@@ -873,6 +892,9 @@ func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) 
 	entries := pushEntries(w.rec.Entries())
 	if len(entries) != 1 || entries[0].OrgID != w.scope.Organization().ID() || entries[0].Target.ID != made.ID || entries[0].Actor.Ref != gitDoorPrincipal.ID {
 		t.Fatalf("the push entries are %+v", entries)
+	}
+	if got := entries[0].Actor; got.Kind != entry.ActorPerson || got.Via != entry.ViaToken || got.TokenRef != gitDoorPrincipal.TokenRef {
+		t.Fatalf("the push is recorded as the act of %+v, want the person by the token", got)
 	}
 	facts := entryFacts(t, entries[0])
 	if decodePushRef(t, facts) != "refs/heads/main" || facts["old"] != strings.Repeat("0", 40) || facts["new"] != strings.Repeat("1", 40) {
@@ -970,7 +992,7 @@ func TestTheOuterWrapperChecksTheEscapedPathBeforeItsDecodedPrefix(t *testing.T)
 	h := gitRoutes(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusOK)
-	}), gitDoorClock{}, slog.New(slog.DiscardHandler))
+	}), gitDoorClock{}, slog.New(slog.DiscardHandler), mustNetwork(t, nil))
 	for _, target := range []string{host + "/%2F/acme/open/info/refs", host + "/%2e%2e/acme/open/info/refs", host + "/%252e%252e/open/info/refs"} {
 		status, _ := transportRequest(t, h, http.MethodGet, target, "", nil)
 		if status != http.StatusBadRequest {
@@ -1051,10 +1073,16 @@ func startTestListener(t *testing.T, w *gitDoorWorld, root string, runner role.R
 
 func socketResponse(t *testing.T, conn net.Conn, method, target string) *http.Response {
 	t.Helper()
+	return socketResponseWith(t, conn, method, target, "")
+}
+
+// socketResponseWith is socketResponse with extra header lines, each ending in a carriage return and a line feed.
+func socketResponseWith(t *testing.T, conn net.Conn, method, target, headers string) *http.Response {
+	t.Helper()
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: transport.test\r\n\r\n", method, target); err != nil {
+	if _, err := fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: transport.test\r\n%s\r\n", method, target, headers); err != nil {
 		t.Fatal(err)
 	}
 	req, err := http.NewRequestWithContext(t.Context(), method, "http://transport.test"+target, nil)
@@ -1176,4 +1204,41 @@ type doorQueue struct{}
 
 func (doorQueue) EnqueueFor(context.Context, *work.Unit, string, any, ...jobs.Option) (jobs.JobID, error) {
 	return jobs.JobID{}, nil
+}
+
+// Basic credentials are refused on a request that is not secure, and a request a trusted proxy carried over TLS is secure: the
+// ingress ends TLS, so the proxy's word counts only from the networks the operator listed.
+func TestBasicCredentialsPassWhenATrustedProxyEndedTLSAndOnlyThen(t *testing.T) {
+	reached := 0
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached++; w.WriteHeader(http.StatusOK) })
+	trusted := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")} // the address httptest gives a request
+	stranger := []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}
+	basic := map[string]string{"Authorization": "Basic dXNlcjpwYXNz", "X-Forwarded-Proto": "https"}
+	target := host + "/acme/open.git/info/refs?service=git-upload-pack"
+	for name, tc := range map[string]struct {
+		trusted []netip.Prefix
+		header  map[string]string
+		status  int
+	}{
+		"a trusted proxy says https":         {trusted, basic, http.StatusOK},
+		"the same word from a stranger":      {stranger, basic, http.StatusBadRequest},
+		"no proxy is trusted":                {nil, basic, http.StatusBadRequest},
+		"a trusted proxy says http":          {trusted, map[string]string{"Authorization": "Basic dXNlcjpwYXNz", "X-Forwarded-Proto": "http"}, http.StatusBadRequest},
+		"a trusted proxy and no credentials": {trusted, map[string]string{"X-Forwarded-Proto": "http"}, http.StatusOK},
+	} {
+		before := reached
+		status, _ := transportRequest(t, gitRoutes(inner, gitDoorClock{}, slog.New(slog.DiscardHandler), mustNetwork(t, tc.trusted)), http.MethodGet, target, "", tc.header)
+		if status != tc.status || (status == http.StatusOK) != (reached == before+1) {
+			t.Errorf("%s: answered %d (reached %d), want %d", name, status, reached-before, tc.status)
+		}
+	}
+}
+
+func mustNetwork(t *testing.T, proxies []netip.Prefix) forwarded.Network {
+	t.Helper()
+	n, err := forwarded.New(proxies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
