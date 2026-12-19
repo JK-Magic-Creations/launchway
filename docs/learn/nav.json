@@ -601,6 +601,10 @@
           "title": "Using the API explorer"
         },
         {
+          "slug": "reference/mcp",
+          "title": "Tools endpoint (MCP)"
+        },
+        {
           "slug": "reference/operator-access",
           "title": "Operator access reference"
         },
