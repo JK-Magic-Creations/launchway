@@ -3460,7 +3460,7 @@ type KernelTokenUse struct {
 	// class=operational
 	UsesHour int64
 	// class=operational
-	HourStart time.Time
+	HourAt time.Time
 	// class=personal; enc=sealed; purpose=showing where a token was last used; retention=row-lifetime; note=the network address the last request came from, sealed under the Organization key with the row id as the row
 	LastAddrSealed crypt.Sealed
 }

@@ -14,13 +14,13 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
-const endHolderTokens = `-- name: EndHolderTokens :many
+const endHolderAuths = `-- name: EndHolderAuths :many
 UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = $2::text
 WHERE org_id = $3 AND holder_kind = $4 AND holder_id = $5 AND revoked_at IS NULL
 RETURNING id, scheme
 `
 
-type EndHolderTokensParams struct {
+type EndHolderAuthsParams struct {
 	Now        time.Time
 	Reason     string
 	OrgID      uuid.UUID
@@ -28,14 +28,14 @@ type EndHolderTokensParams struct {
 	HolderID   uuid.UUID
 }
 
-type EndHolderTokensRow struct {
+type EndHolderAuthsRow struct {
 	ID     uuid.UUID
 	Scheme string
 }
 
 // Revokes every token a member or a service account of the Organization holds that is not yet revoked, and names them.
-func (q *Queries) EndHolderTokens(ctx context.Context, arg EndHolderTokensParams) ([]EndHolderTokensRow, error) {
-	rows, err := q.db.Query(ctx, endHolderTokens,
+func (q *Queries) EndHolderAuths(ctx context.Context, arg EndHolderAuthsParams) ([]EndHolderAuthsRow, error) {
+	rows, err := q.db.Query(ctx, endHolderAuths,
 		arg.Now,
 		arg.Reason,
 		arg.OrgID,
@@ -46,9 +46,9 @@ func (q *Queries) EndHolderTokens(ctx context.Context, arg EndHolderTokensParams
 		return nil, err
 	}
 	defer rows.Close()
-	items := []EndHolderTokensRow{}
+	items := []EndHolderAuthsRow{}
 	for rows.Next() {
-		var i EndHolderTokensRow
+		var i EndHolderAuthsRow
 		if err := rows.Scan(&i.ID, &i.Scheme); err != nil {
 			return nil, err
 		}
@@ -58,6 +58,44 @@ func (q *Queries) EndHolderTokens(ctx context.Context, arg EndHolderTokensParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const getAuth = `-- name: GetAuth :one
+SELECT id, holder_kind, holder_id, scheme, role, verifier_sealed, expires_at, revoked_at FROM kernel.tokens WHERE org_id = $1 AND id = $2
+`
+
+type GetAuthParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GetAuthRow struct {
+	ID             uuid.UUID
+	HolderKind     string
+	HolderID       uuid.UUID
+	Scheme         string
+	Role           string
+	VerifierSealed crypt.Sealed
+	ExpiresAt      time.Time
+	RevokedAt      *time.Time
+}
+
+// A token of the Organization by the id its text carries: the holder, grant and sealed verifier every request that carries it is
+// judged on.
+func (q *Queries) GetAuth(ctx context.Context, arg GetAuthParams) (GetAuthRow, error) {
+	row := q.db.QueryRow(ctx, getAuth, arg.OrgID, arg.ID)
+	var i GetAuthRow
+	err := row.Scan(
+		&i.ID,
+		&i.HolderKind,
+		&i.HolderID,
+		&i.Scheme,
+		&i.Role,
+		&i.VerifierSealed,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+	)
+	return i, err
 }
 
 const getServiceAccount = `-- name: GetServiceAccount :one
@@ -95,42 +133,43 @@ func (q *Queries) GetServiceAccount(ctx context.Context, arg GetServiceAccountPa
 	return i, err
 }
 
-const getToken = `-- name: GetToken :one
-SELECT id, holder_kind, holder_id, scheme, role, verifier_sealed, expires_at, revoked_at FROM kernel.tokens WHERE org_id = $1 AND id = $2
+const insertAuth = `-- name: InsertAuth :exec
+INSERT INTO kernel.tokens (org_id, id, holder_kind, holder_id, scheme, name, role, verifier_sealed, created_at, expires_at, created_by_kind, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10, $11, $12)
 `
 
-type GetTokenParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-}
-
-type GetTokenRow struct {
+type InsertAuthParams struct {
+	OrgID          uuid.UUID
 	ID             uuid.UUID
 	HolderKind     string
 	HolderID       uuid.UUID
 	Scheme         string
+	Name           string
 	Role           string
 	VerifierSealed crypt.Sealed
+	Now            time.Time
 	ExpiresAt      time.Time
-	RevokedAt      *time.Time
+	CreatedByKind  string
+	CreatedBy      *uuid.UUID
 }
 
-// A token of the Organization by the id its text carries: the holder, grant and sealed verifier every request that carries it is
-// judged on.
-func (q *Queries) GetToken(ctx context.Context, arg GetTokenParams) (GetTokenRow, error) {
-	row := q.db.QueryRow(ctx, getToken, arg.OrgID, arg.ID)
-	var i GetTokenRow
-	err := row.Scan(
-		&i.ID,
-		&i.HolderKind,
-		&i.HolderID,
-		&i.Scheme,
-		&i.Role,
-		&i.VerifierSealed,
-		&i.ExpiresAt,
-		&i.RevokedAt,
+// A new API token of the Organization: only the sealed verifier of its secret is kept.
+func (q *Queries) InsertAuth(ctx context.Context, arg InsertAuthParams) error {
+	_, err := q.db.Exec(ctx, insertAuth,
+		arg.OrgID,
+		arg.ID,
+		arg.HolderKind,
+		arg.HolderID,
+		arg.Scheme,
+		arg.Name,
+		arg.Role,
+		arg.VerifierSealed,
+		arg.Now,
+		arg.ExpiresAt,
+		arg.CreatedByKind,
+		arg.CreatedBy,
 	)
-	return i, err
+	return err
 }
 
 const insertServiceAccount = `-- name: InsertServiceAccount :exec
@@ -160,73 +199,34 @@ func (q *Queries) InsertServiceAccount(ctx context.Context, arg InsertServiceAcc
 	return err
 }
 
-const insertToken = `-- name: InsertToken :exec
-INSERT INTO kernel.tokens (org_id, id, holder_kind, holder_id, scheme, name, role, verifier_sealed, created_at, expires_at, created_by_kind, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10, $11, $12)
-`
-
-type InsertTokenParams struct {
-	OrgID          uuid.UUID
-	ID             uuid.UUID
-	HolderKind     string
-	HolderID       uuid.UUID
-	Scheme         string
-	Name           string
-	Role           string
-	VerifierSealed crypt.Sealed
-	Now            time.Time
-	ExpiresAt      time.Time
-	CreatedByKind  string
-	CreatedBy      *uuid.UUID
-}
-
-// A new API token of the Organization: only the sealed verifier of its secret is kept.
-func (q *Queries) InsertToken(ctx context.Context, arg InsertTokenParams) error {
-	_, err := q.db.Exec(ctx, insertToken,
-		arg.OrgID,
-		arg.ID,
-		arg.HolderKind,
-		arg.HolderID,
-		arg.Scheme,
-		arg.Name,
-		arg.Role,
-		arg.VerifierSealed,
-		arg.Now,
-		arg.ExpiresAt,
-		arg.CreatedByKind,
-		arg.CreatedBy,
-	)
-	return err
-}
-
-const revokeToken = `-- name: RevokeToken :one
+const revokeAuth = `-- name: RevokeAuth :one
 UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = $2::text
 WHERE org_id = $3 AND id = $4 AND revoked_at IS NULL
 RETURNING holder_kind, holder_id, scheme
 `
 
-type RevokeTokenParams struct {
+type RevokeAuthParams struct {
 	Now    time.Time
 	Reason string
 	OrgID  uuid.UUID
 	ID     uuid.UUID
 }
 
-type RevokeTokenRow struct {
+type RevokeAuthRow struct {
 	HolderKind string
 	HolderID   uuid.UUID
 	Scheme     string
 }
 
 // Revokes a token of the Organization that is not yet revoked, and says whose it was; no row when it is revoked already or not there.
-func (q *Queries) RevokeToken(ctx context.Context, arg RevokeTokenParams) (RevokeTokenRow, error) {
-	row := q.db.QueryRow(ctx, revokeToken,
+func (q *Queries) RevokeAuth(ctx context.Context, arg RevokeAuthParams) (RevokeAuthRow, error) {
+	row := q.db.QueryRow(ctx, revokeAuth,
 		arg.Now,
 		arg.Reason,
 		arg.OrgID,
 		arg.ID,
 	)
-	var i RevokeTokenRow
+	var i RevokeAuthRow
 	err := row.Scan(&i.HolderKind, &i.HolderID, &i.Scheme)
 	return i, err
 }

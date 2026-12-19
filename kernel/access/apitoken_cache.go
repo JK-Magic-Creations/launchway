@@ -161,7 +161,7 @@ func (s *Service) token(ctx context.Context, p parsedToken) (tokenEntry, error) 
 	readAt := s.clock.Now()
 	var e tokenEntry
 	err := s.door.Org(ctx, p.org, true, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
-		row, err := tokendb.New(tx).GetToken(ctx, tokendb.GetTokenParams{OrgID: p.org, ID: p.id})
+		row, err := tokendb.New(tx).GetAuth(ctx, tokendb.GetAuthParams{OrgID: p.org, ID: p.id})
 		if tenancy.IsNoRows(err) {
 			if _, serr := s.sealToken(ctx, tx, scope, p.id, s.dummyVerifier); serr != nil {
 				return serr
@@ -210,9 +210,9 @@ func (s *Service) openToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 // readTokenFeed reads the tokens' feed from the key on, at most feedPages pages; full says rows were left.
 func readTokenFeed(ctx context.Context, q *accessdb.Queries, afterTxid int64) ([]feedRow, bool, error) {
 	var out []feedRow
-	after := accessdb.ReadTokenFeedParams{AfterTxid: afterTxid, AfterID: lastID(), RowLimit: feedPage}
+	after := accessdb.ReadAuthFeedParams{AfterTxid: afterTxid, AfterID: lastID(), RowLimit: feedPage}
 	for range feedPages {
-		page, err := q.ReadTokenFeed(ctx, after)
+		page, err := q.ReadAuthFeed(ctx, after)
 		if err != nil {
 			return nil, false, err
 		}

@@ -127,14 +127,14 @@ func base62Digit(c byte) (int, bool) {
 }
 
 // base62Char is the character of a value below 62.
-func base62Char(v int) byte {
+func base62Char(v byte) byte {
 	switch {
 	case v < 10:
-		return byte('0' + v)
+		return '0' + v
 	case v < 36:
-		return byte('A' + v - 10)
+		return 'A' + v - 10
 	}
-	return byte('a' + v - 36)
+	return 'a' + v - 36
 }
 
 // base62Encode writes the big-endian number raw as exactly width characters, padded on the left with zeros. It reports false when the
@@ -146,9 +146,9 @@ func base62Encode(raw []byte, width int) ([]byte, bool) {
 		rem := 0
 		for j := range n {
 			cur := rem<<8 | int(n[j])
-			n[j], rem = byte(cur/62), cur%62
+			n[j], rem = byte(cur/62&0xff), cur%62
 		}
-		out[i] = base62Char(rem)
+		out[i] = base62Char(byte(rem & 0xff))
 	}
 	for _, b := range n {
 		if b != 0 {
@@ -170,7 +170,7 @@ func base62Decode(text string, size int) ([]byte, bool) {
 		carry := d
 		for j := size - 1; j >= 0; j-- {
 			cur := int(n[j])*62 + carry
-			n[j], carry = byte(cur), cur>>8
+			n[j], carry = byte(cur&0xff), cur>>8
 		}
 		if carry != 0 {
 			return nil, false
@@ -262,6 +262,19 @@ type Minted struct {
 // scheme is the value the prefix is kept as in a row.
 func scheme(prefix string) string { return prefix[:apiPrefixChars-1] }
 
+// validNewToken is whether the name and the maker of a new token are well formed: a name of 1 to MaxTokenName characters, and a
+// member as maker exactly when an id is given.
+func validNewToken(n NewToken) bool {
+	l := utf8.RuneCountInString(n.Name)
+	if l < 1 || l > MaxTokenName || !utf8.ValidString(n.Name) {
+		return false
+	}
+	if n.CreatedByKind != MadeByMember && n.CreatedByKind != MadeByHost {
+		return false
+	}
+	return (n.CreatedByKind == MadeByMember) == (n.CreatedBy != uuid.Nil)
+}
+
 // MintToken makes an API token for a holder of the Organization in the transaction given, and records it in the Organization's
 // ledger. The role must be a built-in role; that it is no more than the holder may hold is for the caller to check, since the
 // holder's rights are kept elsewhere. A holder that is not an active member or service account is ErrHolder.
@@ -272,12 +285,11 @@ func (s *Service) MintToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	if !slices.Contains(contract.BuiltInRoles(), n.Role) {
 		return Minted{}, ErrTokenRole
 	}
-	if l := utf8.RuneCountInString(n.Name); l < 1 || l > MaxTokenName || !utf8.ValidString(n.Name) || n.CreatedByKind != MadeByMember && n.CreatedByKind != MadeByHost ||
-		(n.CreatedByKind == MadeByMember) != (n.CreatedBy != uuid.Nil) {
+	if !validNewToken(n) {
 		return Minted{}, ErrTokenRequest
 	}
 	org := scope.Organization().ID()
-	longest, prefix, err := s.holderBounds(ctx, tx, org, n.Holder)
+	longest, prefix, err := holderBounds(ctx, tx, org, n.Holder)
 	if err != nil {
 		return Minted{}, err
 	}
@@ -303,26 +315,31 @@ func (s *Service) MintToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	if n.CreatedBy != uuid.Nil {
 		by = &n.CreatedBy
 	}
-	err = tokendb.New(tx).InsertToken(ctx, tokendb.InsertTokenParams{
+	err = tokendb.New(tx).InsertAuth(ctx, tokendb.InsertAuthParams{
 		OrgID: org, ID: id, HolderKind: n.Holder.Kind, HolderID: n.Holder.ID, Scheme: scheme(prefix), Name: n.Name, Role: n.Role,
 		VerifierSealed: sealed, Now: now, ExpiresAt: expires, CreatedByKind: n.CreatedByKind, CreatedBy: by,
 	})
 	if err != nil {
 		return Minted{}, err
 	}
-	err = s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindTokenIssued, Target: entry.Ref{Kind: "api_token", ID: id}, Facts: map[string]any{
-		"token": id, "holder_kind": n.Holder.Kind, "holder": n.Holder.ID, "role": n.Role, "prefix": scheme(prefix),
-		"expires_at": expires, "created_by_kind": n.CreatedByKind,
-	}})
+	err = s.rec.Record(ctx, tx, scope, issuedEntry(id, n, prefix, expires))
 	if err != nil {
 		return Minted{}, err
 	}
 	return Minted{ID: id, Text: text, ExpiresAt: expires}, nil
 }
 
+// issuedEntry is the ledger entry of a token that was made: ids and the grant, never the text.
+func issuedEntry(id uuid.UUID, n NewToken, prefix string, expires time.Time) entry.Entry {
+	return entry.Entry{Kind: KindTokenIssued, Target: entry.Ref{Kind: "api_token", ID: id}, Facts: map[string]any{
+		"token": id, "holder_kind": n.Holder.Kind, "holder": n.Holder.ID, "role": n.Role, "prefix": scheme(prefix),
+		"expires_at": expires, "created_by_kind": n.CreatedByKind,
+	}}
+}
+
 // holderBounds checks the holder is active in the Organization and says the longest life its tokens may have and the prefix of
 // their texts.
-func (s *Service) holderBounds(ctx context.Context, tx tenancy.Tx, org uuid.UUID, h TokenHolder) (time.Duration, string, error) {
+func holderBounds(ctx context.Context, tx tenancy.Tx, org uuid.UUID, h TokenHolder) (time.Duration, string, error) {
 	switch h.Kind {
 	case HolderMember:
 		row, err := memberdb.New(tx).GetMember(ctx, memberdb.GetMemberParams{OrgID: org, ID: h.ID})
@@ -358,9 +375,9 @@ func (s *Service) RevokeToken(ctx context.Context, tx tenancy.Tx, scope tenancy.
 	}
 	org := scope.Organization().ID()
 	q := tokendb.New(tx)
-	row, err := q.RevokeToken(ctx, tokendb.RevokeTokenParams{OrgID: org, ID: id, Now: s.clock.Now(), Reason: reason})
+	row, err := q.RevokeAuth(ctx, tokendb.RevokeAuthParams{OrgID: org, ID: id, Now: s.clock.Now(), Reason: reason})
 	if tenancy.IsNoRows(err) {
-		if _, gerr := q.GetToken(ctx, tokendb.GetTokenParams{OrgID: org, ID: id}); tenancy.IsNoRows(gerr) {
+		if _, gerr := q.GetAuth(ctx, tokendb.GetAuthParams{OrgID: org, ID: id}); tenancy.IsNoRows(gerr) {
 			return ErrNotFound
 		} else if gerr != nil {
 			return gerr
@@ -370,7 +387,7 @@ func (s *Service) RevokeToken(ctx context.Context, tx tenancy.Tx, scope tenancy.
 	if err != nil {
 		return err
 	}
-	if err = writeTokenFeed(ctx, tx, accessdb.InsertTokenFeedRowParams{Kind: feedTokenEnded, OrganizationID: org, TokenID: &id}); err != nil {
+	if err = writeTokenFeed(ctx, tx, accessdb.InsertAuthFeedRowParams{Kind: feedTokenEnded, OrganizationID: org, TokenID: &id}); err != nil {
 		return err
 	}
 	s.cache.dropToken(id)
@@ -390,11 +407,11 @@ func (s *Service) EndHolderTokens(ctx context.Context, tx tenancy.Tx, scope tena
 		return 0, ErrTokenRequest
 	}
 	org := scope.Organization().ID()
-	ended, err := tokendb.New(tx).EndHolderTokens(ctx, tokendb.EndHolderTokensParams{OrgID: org, HolderKind: h.Kind, HolderID: h.ID, Now: s.clock.Now(), Reason: reason})
+	ended, err := tokendb.New(tx).EndHolderAuths(ctx, tokendb.EndHolderAuthsParams{OrgID: org, HolderKind: h.Kind, HolderID: h.ID, Now: s.clock.Now(), Reason: reason})
 	if err != nil {
 		return 0, err
 	}
-	if err = writeTokenFeed(ctx, tx, accessdb.InsertTokenFeedRowParams{Kind: feedHolderChanged, OrganizationID: org, HolderID: &h.ID}); err != nil {
+	if err = writeTokenFeed(ctx, tx, accessdb.InsertAuthFeedRowParams{Kind: feedHolderChanged, OrganizationID: org, HolderID: &h.ID}); err != nil {
 		return 0, err
 	}
 	s.cache.dropHolder(org, h.ID)
@@ -414,11 +431,11 @@ func validRevokeReason(reason string) bool {
 }
 
 // writeTokenFeed writes a row of the tokens' feed in the caller's transaction.
-func writeTokenFeed(ctx context.Context, tx tenancy.Tx, p accessdb.InsertTokenFeedRowParams) error {
+func writeTokenFeed(ctx context.Context, tx tenancy.Tx, p accessdb.InsertAuthFeedRowParams) error {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return err
 	}
 	p.ID = id
-	return accessdb.New(tx).InsertTokenFeedRow(ctx, p)
+	return accessdb.New(tx).InsertAuthFeedRow(ctx, p)
 }

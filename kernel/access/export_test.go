@@ -394,7 +394,7 @@ type TokenRow struct {
 
 // TokenRowForTest reads the row of a token from a transaction of the Organization.
 func TokenRowForTest(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) (TokenRow, error) {
-	r, err := tokendb.New(tx).GetToken(ctx, tokendb.GetTokenParams{OrgID: org, ID: id})
+	r, err := tokendb.New(tx).GetAuth(ctx, tokendb.GetAuthParams{OrgID: org, ID: id})
 	if err != nil {
 		return TokenRow{}, err
 	}
@@ -404,7 +404,7 @@ func TokenRowForTest(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) (Tok
 // RevokeTokenUnfedForTest revokes a token and writes no row of the feed, as a writer that bypassed the identity part would.
 func (s *Service) RevokeTokenUnfedForTest(ctx context.Context, org, id uuid.UUID) error {
 	return s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
-		_, err := tokendb.New(tx).RevokeToken(ctx, tokendb.RevokeTokenParams{OrgID: org, ID: id, Now: s.clock.Now(), Reason: RevokedByMaker})
+		_, err := tokendb.New(tx).RevokeAuth(ctx, tokendb.RevokeAuthParams{OrgID: org, ID: id, Now: s.clock.Now(), Reason: RevokedByMaker})
 		return err
 	})
 }

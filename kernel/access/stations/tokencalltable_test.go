@@ -14,26 +14,26 @@ import (
 // tokenCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb.
 func tokenCalls() call.Table[tokendb.Queries] {
 	return call.Table[tokendb.Queries]{
-		Names: []string{"EndHolderTokens", "GetServiceAccount", "GetToken", "InsertServiceAccount", "InsertToken", "RevokeToken"},
+		Names: []string{"EndHolderAuths", "GetServiceAccount", "GetAuth", "InsertServiceAccount", "InsertAuth", "RevokeAuth"},
 		Calls: []call.Call[tokendb.Queries]{
-			{Name: "EndHolderTokens", Run: runEndHolderTokens},
+			{Name: "EndHolderAuths", Run: runEndHolderTokens},
+			{Name: "GetAuth", Run: runGetToken},
 			{Name: "GetServiceAccount", Run: runGetServiceAccount},
-			{Name: "GetToken", Run: runGetToken},
+			{Name: "InsertAuth", Run: runInsertAuth, Unsupported: []string{"tokendb.InsertAuthParams"}},
 			{Name: "InsertServiceAccount", Run: runInsertServiceAccount},
-			{Name: "InsertToken", Run: runInsertToken, Unsupported: []string{"tokendb.InsertTokenParams"}},
-			{Name: "RevokeToken", Run: runRevokeToken},
+			{Name: "RevokeAuth", Run: runRevokeToken},
 		},
 	}
 }
 
 func runEndHolderTokens(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := maketokendbEndHolderTokensParams(v)
-	call.Tune(tune, "EndHolderTokens", &a1)
-	collecttokendbEndHolderTokensParams(&out.Given, a1)
-	r0, err := qr.EndHolderTokens(ctx, a1)
+	a1 := maketokendbEndHolderAuthsParams(v)
+	call.Tune(tune, "EndHolderAuths", &a1)
+	collecttokendbEndHolderAuthsParams(&out.Given, a1)
+	r0, err := qr.EndHolderAuths(ctx, a1)
 	out.Err = err
-	call.Each(&out.Returned, r0, collecttokendbEndHolderTokensRow)
+	call.Each(&out.Returned, r0, collecttokendbEndHolderAuthsRow)
 	return out
 }
 
@@ -50,12 +50,12 @@ func runGetServiceAccount(ctx context.Context, qr *tokendb.Queries, v call.Value
 
 func runGetToken(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := maketokendbGetTokenParams(v)
-	call.Tune(tune, "GetToken", &a1)
-	collecttokendbGetTokenParams(&out.Given, a1)
-	r0, err := qr.GetToken(ctx, a1)
+	a1 := maketokendbGetAuthParams(v)
+	call.Tune(tune, "GetAuth", &a1)
+	collecttokendbGetAuthParams(&out.Given, a1)
+	r0, err := qr.GetAuth(ctx, a1)
 	out.Err = err
-	collecttokendbGetTokenRow(&out.Returned, r0)
+	collecttokendbGetAuthRow(&out.Returned, r0)
 	return out
 }
 
@@ -68,29 +68,29 @@ func runInsertServiceAccount(ctx context.Context, qr *tokendb.Queries, v call.Va
 	return out
 }
 
-func runInsertToken(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runInsertAuth(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	// The sealed verifier is the one field the suite cannot make; the test's Tune gives it, and every other field is made here.
-	a1 := tokendb.InsertTokenParams{OrgID: v.OrgID(), ID: v.ID(), HolderKind: v.Text(), HolderID: v.ID(), Scheme: v.Text(), Name: v.Text(), Role: v.Text(), CreatedByKind: v.Text()}
-	call.Tune(tune, "InsertToken", &a1)
-	collecttokendbInsertTokenParams(&out.Given, a1)
-	out.Err = qr.InsertToken(ctx, a1)
+	a1 := tokendb.InsertAuthParams{OrgID: v.OrgID(), ID: v.ID(), HolderKind: v.Text(), HolderID: v.ID(), Scheme: v.Text(), Name: v.Text(), Role: v.Text(), CreatedByKind: v.Text()}
+	call.Tune(tune, "InsertAuth", &a1)
+	collecttokendbInsertAuthParams(&out.Given, a1)
+	out.Err = qr.InsertAuth(ctx, a1)
 	return out
 }
 
 func runRevokeToken(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := maketokendbRevokeTokenParams(v)
-	call.Tune(tune, "RevokeToken", &a1)
-	collecttokendbRevokeTokenParams(&out.Given, a1)
-	r0, err := qr.RevokeToken(ctx, a1)
+	a1 := maketokendbRevokeAuthParams(v)
+	call.Tune(tune, "RevokeAuth", &a1)
+	collecttokendbRevokeAuthParams(&out.Given, a1)
+	r0, err := qr.RevokeAuth(ctx, a1)
 	out.Err = err
-	collecttokendbRevokeTokenRow(&out.Returned, r0)
+	collecttokendbRevokeAuthRow(&out.Returned, r0)
 	return out
 }
 
-func maketokendbEndHolderTokensParams(v call.Values) tokendb.EndHolderTokensParams {
-	var out tokendb.EndHolderTokensParams
+func maketokendbEndHolderAuthsParams(v call.Values) tokendb.EndHolderAuthsParams {
+	var out tokendb.EndHolderAuthsParams
 	out.Reason = v.Text()
 	out.OrgID = v.OrgID()
 	out.HolderKind = v.Text()
@@ -98,14 +98,14 @@ func maketokendbEndHolderTokensParams(v call.Values) tokendb.EndHolderTokensPara
 	return out
 }
 
-func collecttokendbEndHolderTokensParams(dst *[]string, v tokendb.EndHolderTokensParams) {
+func collecttokendbEndHolderAuthsParams(dst *[]string, v tokendb.EndHolderAuthsParams) {
 	call.Text(dst, v.Reason)
 	call.ID(dst, v.OrgID)
 	call.Text(dst, v.HolderKind)
 	call.ID(dst, v.HolderID)
 }
 
-func collecttokendbEndHolderTokensRow(dst *[]string, v tokendb.EndHolderTokensRow) {
+func collecttokendbEndHolderAuthsRow(dst *[]string, v tokendb.EndHolderAuthsRow) {
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Scheme)
 }
@@ -130,19 +130,19 @@ func collecttokendbGetServiceAccountRow(dst *[]string, v tokendb.GetServiceAccou
 	call.Text(dst, v.State)
 }
 
-func maketokendbGetTokenParams(v call.Values) tokendb.GetTokenParams {
-	var out tokendb.GetTokenParams
+func maketokendbGetAuthParams(v call.Values) tokendb.GetAuthParams {
+	var out tokendb.GetAuthParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out
 }
 
-func collecttokendbGetTokenParams(dst *[]string, v tokendb.GetTokenParams) {
+func collecttokendbGetAuthParams(dst *[]string, v tokendb.GetAuthParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
 
-func collecttokendbGetTokenRow(dst *[]string, v tokendb.GetTokenRow) {
+func collecttokendbGetAuthRow(dst *[]string, v tokendb.GetAuthRow) {
 	call.ID(dst, v.ID)
 	call.Text(dst, v.HolderKind)
 	call.ID(dst, v.HolderID)
@@ -168,7 +168,7 @@ func collecttokendbInsertServiceAccountParams(dst *[]string, v tokendb.InsertSer
 	call.Text(dst, v.Role)
 }
 
-func collecttokendbInsertTokenParams(dst *[]string, v tokendb.InsertTokenParams) {
+func collecttokendbInsertAuthParams(dst *[]string, v tokendb.InsertAuthParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.HolderKind)
@@ -180,21 +180,21 @@ func collecttokendbInsertTokenParams(dst *[]string, v tokendb.InsertTokenParams)
 	call.IDPtr(dst, v.CreatedBy)
 }
 
-func maketokendbRevokeTokenParams(v call.Values) tokendb.RevokeTokenParams {
-	var out tokendb.RevokeTokenParams
+func maketokendbRevokeAuthParams(v call.Values) tokendb.RevokeAuthParams {
+	var out tokendb.RevokeAuthParams
 	out.Reason = v.Text()
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out
 }
 
-func collecttokendbRevokeTokenParams(dst *[]string, v tokendb.RevokeTokenParams) {
+func collecttokendbRevokeAuthParams(dst *[]string, v tokendb.RevokeAuthParams) {
 	call.Text(dst, v.Reason)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
 
-func collecttokendbRevokeTokenRow(dst *[]string, v tokendb.RevokeTokenRow) {
+func collecttokendbRevokeAuthRow(dst *[]string, v tokendb.RevokeAuthRow) {
 	call.Text(dst, v.HolderKind)
 	call.ID(dst, v.HolderID)
 	call.Text(dst, v.Scheme)

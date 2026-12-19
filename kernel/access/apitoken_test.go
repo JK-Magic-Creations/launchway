@@ -79,43 +79,57 @@ func (tw *tokenWorld) revoke(t *testing.T, s *server, id uuid.UUID) {
 	})
 }
 
+// everyChangedCharacterIsRefused changes each character of a token's text to each other character of the alphabet and wants every
+// result refused.
+func everyChangedCharacterIsRefused(t *testing.T, text string) {
+	t.Helper()
+	const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+	for i := range len(text) {
+		for j := range len(alphabet) {
+			if alphabet[j] == text[i] {
+				continue
+			}
+			if got, read := access.ParseAPIToken(text[:i] + string(alphabet[j]) + text[i+1:]); read {
+				t.Fatalf("character %d changed to %c still reads as %+v", i, alphabet[j], got)
+			}
+		}
+	}
+}
+
 // A token's text reads back as the Organization, token and secret it was made from; a changed character, anywhere and to anything
 // in the alphabet, is no token; and a text that reads (its checksum made again) with another secret is refused by the comparison.
 func TestATokenRoundTripsAndOneChangedCharacterIsRefused(t *testing.T) {
 	tw := newTokenWorld(t, "acme")
 	m := tw.mint(t, tw.a, tw.member, "viewer", access.PersonalLife)
-	p, ok := access.ParseAPIToken(m.Text)
-	if !ok || p.Org != tw.org || p.ID != m.ID || len(p.Secret) != 32 || p.Prefix != access.PrefixPersonal || len(m.Text) != 98 {
-		t.Fatalf("%q reads as %+v %v", m.Text, p, ok)
+	p, read := access.ParseAPIToken(m.Text)
+	if !read || p.Org != tw.org || p.ID != m.ID || len(p.Secret) != 32 || p.Prefix != access.PrefixPersonal || len(m.Text) != 98 {
+		t.Fatalf("%q reads as %+v %v", m.Text, p, read)
 	}
-	if again, ok := access.APITokenText(p); !ok || again != m.Text {
-		t.Fatalf("the text did not come back: %q %v", again, ok)
+	if again, made := access.APITokenText(p); !made || again != m.Text {
+		t.Fatalf("the text did not come back: %q %v", again, made)
 	}
-	const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-	for i := range len(m.Text) {
-		for j := range len(alphabet) {
-			if alphabet[j] == m.Text[i] {
-				continue
-			}
-			if got, ok := access.ParseAPIToken(m.Text[:i] + string(alphabet[j]) + m.Text[i+1:]); ok {
-				t.Fatalf("character %d changed to %c still reads as %+v", i, alphabet[j], got)
-			}
-		}
-	}
+	everyChangedCharacterIsRefused(t, m.Text)
 	if _, err := tw.a.svc.VerifyTokenForTest(t.Context(), m.Text); err != nil {
 		t.Fatalf("the token itself: %v", err)
 	}
 	other := p
 	other.Secret = bytes.Repeat([]byte{7}, 32)
-	forged, ok := access.APITokenText(other)
-	if !ok {
+	forged, made := access.APITokenText(other)
+	if !made {
 		t.Fatal("no text")
 	}
 	if _, err := tw.a.svc.VerifyTokenForTest(t.Context(), forged); !errors.Is(err, access.ErrTokenRefused) {
 		t.Fatalf("a text with another secret: %v", err)
 	}
-	for _, bad := range []string{"", "lwp_", strings.Repeat("a", 98), "lwc_" + m.Text[4:], "lwh_" + m.Text[4:], m.Text + "0", m.Text[:97]} {
-		if _, ok := access.ParseAPIToken(bad); ok {
+	textsThatAreNoToken(t, m.Text, p)
+}
+
+// textsThatAreNoToken wants a text cut, lengthened, given another prefix, or made from an Organization id that is not of version 7, a
+// nil token id, to read as no token.
+func textsThatAreNoToken(t *testing.T, text string, p access.ParsedToken) {
+	t.Helper()
+	for _, bad := range []string{"", "lwp_", strings.Repeat("a", 98), "lwc_" + text[4:], "lwh_" + text[4:], text + "0", text[:97]} {
+		if _, read := access.ParseAPIToken(bad); read {
 			t.Errorf("%q reads as a token", bad)
 		}
 	}
@@ -127,8 +141,8 @@ func TestATokenRoundTripsAndOneChangedCharacterIsRefused(t *testing.T) {
 	} {
 		bad := p
 		mutate(&bad)
-		if text, made := access.APITokenText(bad); made {
-			if _, ok := access.ParseAPIToken(text); ok {
+		if made, ok := access.APITokenText(bad); ok {
+			if _, read := access.ParseAPIToken(made); read {
 				t.Errorf("%s reads as a token", name)
 			}
 		}
@@ -211,7 +225,9 @@ func TestATokensSecretReachesNoRowLogOrLedger(t *testing.T) {
 	wrong.Secret = bytes.Repeat([]byte{9}, 32)
 	wrongText, _ := access.APITokenText(wrong)
 	for _, text := range []string{m.Text, wrongText, "lwp_" + strings.Repeat("x", 94)} {
-		_, _ = tw.a.svc.VerifyTokenForTest(t.Context(), text)
+		if _, err := tw.a.svc.VerifyTokenForTest(t.Context(), text); err != nil && !errors.Is(err, access.ErrTokenRefused) {
+			t.Fatal(err)
+		}
 	}
 	tw.revoke(t, tw.a, m.ID)
 	var row access.TokenRow
@@ -222,6 +238,21 @@ func TestATokensSecretReachesNoRowLogOrLedger(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	tw.noSecretIn(t, m, wrongText, p, row)
+	kinds := tw.w.ledgerKinds(tw.scope)
+	if kinds[access.KindTokenIssued] != 1 || kinds[access.KindTokenRevoked] != 1 {
+		t.Fatalf("the ledger holds %v", kinds)
+	}
+	for _, e := range tw.w.ledger(tw.scope) {
+		if e.Kind == access.KindTokenIssued && (e.Actor.Kind != entry.ActorPerson || !strings.Contains(string(e.Facts), `"prefix":"lwp"`) || !strings.Contains(string(e.Facts), m.ID.String())) {
+			t.Errorf("the issue is recorded as %s by %v", e.Facts, e.Actor)
+		}
+	}
+}
+
+// noSecretIn wants no spelling of a token's secret in the ledger, the log or the row.
+func (tw *tokenWorld) noSecretIn(t *testing.T, m access.Minted, wrongText string, p access.ParsedToken, row access.TokenRow) {
+	t.Helper()
 	body := m.Text[4 : len(m.Text)-6]
 	var texts []string
 	for _, e := range tw.w.ledger(tw.scope) {
@@ -231,15 +262,6 @@ func TestATokensSecretReachesNoRowLogOrLedger(t *testing.T) {
 	for _, secret := range []string{m.Text, body, wrongText, string(p.Secret), b64(p.Secret), strings.ToLower(m.Text[4:])} {
 		if contains(secret, texts...) || bytes.Contains(row.Sealed, []byte(secret)) {
 			t.Errorf("a secret of %d characters reached a row, the ledger or the log", len(secret))
-		}
-	}
-	kinds := tw.w.ledgerKinds(tw.scope)
-	if kinds[access.KindTokenIssued] != 1 || kinds[access.KindTokenRevoked] != 1 {
-		t.Fatalf("the ledger holds %v", kinds)
-	}
-	for _, e := range tw.w.ledger(tw.scope) {
-		if e.Kind == access.KindTokenIssued && (e.Actor.Kind != entry.ActorPerson || !strings.Contains(string(e.Facts), `"prefix":"lwp"`) || !strings.Contains(string(e.Facts), m.ID.String())) {
-			t.Errorf("the issue is recorded as %s by %v", e.Facts, e.Actor)
 		}
 	}
 }
@@ -276,7 +298,7 @@ func TestAMissingTokenIdAndAWrongSecretDoTheSameWork(t *testing.T) {
 		t.Errorf("an Organization that does not exist used a key: %v", noOrgUse)
 	}
 	for name, err := range map[string]error{"a wrong secret": wrongErr, "a missing id": missingErr, "no Organization": noOrgErr} {
-		if err != access.ErrTokenRefused {
+		if !errors.Is(err, access.ErrTokenRefused) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

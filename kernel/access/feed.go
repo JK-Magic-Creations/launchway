@@ -242,20 +242,25 @@ func (c *cache) applyRowLocked(r feedRow, at mark) {
 		delete(c.sessions, *r.session)
 		c.ended[*r.session] = at
 	case (r.kind == feedOperator || r.kind == feedPerson) && r.holder != nil:
-		for id, e := range c.sessions {
-			if e.operator == *r.holder {
-				delete(c.sessions, id)
-			}
-		}
-		if prev, ok := c.endedOps[*r.holder]; !ok || at.txid > prev.txid {
-			c.endedOps[*r.holder] = at
-		}
+		c.dropOperatorLocked(*r.holder, at)
 	case r.kind == feedOrganization && r.org != nil:
 		c.dropOrgLocked(*r.org, at)
 	case r.kind == feedMember && r.org != nil && r.member != nil:
 		c.rights.dropMember(memberKey{org: *r.org, member: *r.member})
 	case r.kind == feedTokenEnded || r.kind == feedHolderChanged:
 		c.applyTokenRowLocked(r, at)
+	}
+}
+
+// dropOperatorLocked drops the sessions of an operator or a person the feed said changed, and remembers it.
+func (c *cache) dropOperatorLocked(holder uuid.UUID, at mark) {
+	for id, e := range c.sessions {
+		if e.operator == holder {
+			delete(c.sessions, id)
+		}
+	}
+	if prev, ok := c.endedOps[holder]; !ok || at.txid > prev.txid {
+		c.endedOps[holder] = at
 	}
 }
 
@@ -499,7 +504,7 @@ func (s *Service) sweepRows(ctx context.Context) error {
 	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := accessdb.New(tx)
 		for _, f := range []func(context.Context) (int64, error){
-			q.SweepFeed, q.SweepCeremonies, q.SweepCodes, q.SweepSessions, q.SweepPersonFeed, q.SweepTokenFeed, q.SweepPersonCeremonies, q.SweepPersonCodes, q.SweepPersonSessions,
+			q.SweepFeed, q.SweepCeremonies, q.SweepCodes, q.SweepSessions, q.SweepPersonFeed, q.SweepAuthFeed, q.SweepPersonCeremonies, q.SweepPersonCodes, q.SweepPersonSessions,
 		} {
 			if _, err := f(ctx); err != nil {
 				return err

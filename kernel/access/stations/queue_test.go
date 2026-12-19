@@ -139,7 +139,7 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 			if err := q.InsertServiceAccount(ctx, tokendb.InsertServiceAccountParams{OrgID: org, ID: uuid.New(), Kind: "service", Name: "account-" + tag, Role: "developer", Now: wallStart}); err != nil {
 				return err
 			}
-			return q.InsertToken(ctx, tokendb.InsertTokenParams{
+			return q.InsertAuth(ctx, tokendb.InsertAuthParams{
 				OrgID: org, ID: uuid.New(), HolderKind: "member", HolderID: uuid.New(), Scheme: "lwp", Name: "token-" + tag, Role: "viewer",
 				VerifierSealed: crypttest.Envelope(), Now: wallStart, ExpiresAt: wallStart.Add(time.Hour), CreatedByKind: "host",
 			})
@@ -148,12 +148,12 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 			switch p := params.(type) {
 			case *tokendb.InsertServiceAccountParams:
 				p.Kind, p.Name, p.Role = "service", "probe", "developer"
-			case *tokendb.InsertTokenParams:
+			case *tokendb.InsertAuthParams:
 				p.HolderKind, p.Scheme, p.Name, p.Role, p.CreatedByKind, p.CreatedBy = "member", "lwp", "probe", "viewer", "host", nil
 				p.VerifierSealed, p.Now, p.ExpiresAt = crypttest.Envelope(), wallStart, wallStart.Add(time.Hour)
-			case *tokendb.RevokeTokenParams:
+			case *tokendb.RevokeAuthParams:
 				p.Reason, p.Now = "revoked", wallStart
-			case *tokendb.EndHolderTokensParams:
+			case *tokendb.EndHolderAuthsParams:
 				p.Reason, p.HolderKind, p.Now = "revoked", "member", wallStart
 			}
 		},

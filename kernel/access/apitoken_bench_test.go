@@ -2,6 +2,7 @@ package access_test
 
 import (
 	"bytes"
+	"errors"
 	"math"
 	"testing"
 	"time"
@@ -31,7 +32,7 @@ func BenchmarkATokenLookupTakesAsLongForAMissingIdAsForAWrongSecret(b *testing.B
 		at := time.Now()
 		_, err := tw.a.svc.VerifyTokenForTest(b.Context(), text)
 		took[name] = append(took[name], float64(time.Since(at).Microseconds()))
-		if err != access.ErrTokenRefused {
+		if !errors.Is(err, access.ErrTokenRefused) {
 			b.Fatalf("%s: %v", name, err)
 		}
 	}

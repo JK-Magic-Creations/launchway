@@ -225,6 +225,13 @@ func ownerCodes(t *testing.T, r *running, cookies map[string]string, recovery fu
 		t.Errorf("-owner with -member: exit %d, printed %q", code, out)
 	}
 	code, out := recovery(owner...)
+	wantPersonCode(t, code, out, setupCode)
+}
+
+// wantPersonCode wants the output of recovery-code to be one line that starts with lwc_ and carries twice the characters of a
+// first-operator code, since it carries its own id.
+func wantPersonCode(t *testing.T, code int, out, setupCode string) {
+	t.Helper()
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "lwc_") || strings.HasPrefix(lines[0], "lwp_") {
 		t.Fatalf("the Owner's recovery code: exit %d, printed %d lines", code, len(lines))
