@@ -207,7 +207,7 @@ judge-go-e2e: tools
 # Needs Podman or Docker. Not part of `test`: it is run on purpose, here and where a container can run.
 openbao-test:
 	@mkdir -p bin
-	LAUNCHWAY_TEST_OPENBAO="$$(sh scripts/ci/test-openbao.sh ensure)" go test -tags runtime -run RealOpenBao -timeout $(GO_TEST_TIMEOUT) -count=1 -race ./cmd/server; status=$$?; sh scripts/ci/test-openbao.sh down; exit $$status
+	LAUNCHWAY_TEST_OPENBAO="$$(sh scripts/ci/test-openbao.sh ensure)" go test -timeout $(GO_TEST_TIMEOUT) -tags runtime -run RealOpenBao -count=1 -race ./cmd/server; status=$$?; sh scripts/ci/test-openbao.sh down; exit $$status
 
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
