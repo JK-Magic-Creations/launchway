@@ -6,6 +6,7 @@ package stations_test
 
 import (
 	"context"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
@@ -14,16 +15,55 @@ import (
 // tokenCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb.
 func tokenCalls() call.Table[tokendb.Queries] {
 	return call.Table[tokendb.Queries]{
-		Names: []string{"EndHolderAuths", "GetServiceAccount", "GetAuth", "InsertServiceAccount", "InsertAuth", "RevokeAuth"},
+		Names: []string{"DisableServiceAccount", "EndHolderAuths", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertAuth", "RevokeAuth", "UpsertAuthUse"},
 		Calls: []call.Call[tokendb.Queries]{
+			{Name: "DisableServiceAccount", Run: runDisableServiceAccount},
 			{Name: "EndHolderAuths", Run: runEndHolderTokens},
 			{Name: "GetAuth", Run: runGetToken},
+			{Name: "GetAuthUse", Run: runGetAuthUse},
 			{Name: "GetServiceAccount", Run: runGetServiceAccount},
 			{Name: "InsertAuth", Run: runInsertAuth, Unsupported: []string{"tokendb.InsertAuthParams"}},
 			{Name: "InsertServiceAccount", Run: runInsertServiceAccount},
 			{Name: "RevokeAuth", Run: runRevokeToken},
+			{Name: "UpsertAuthUse", Run: runUpsertAuthUse, Unsupported: []string{"tokendb.UpsertAuthUseParams"}},
 		},
 	}
+}
+
+func runDisableServiceAccount(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.DisableServiceAccountParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "DisableServiceAccount", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.DisableServiceAccount(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0)
+	return out
+}
+
+func runGetAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.GetAuthUseParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "GetAuthUse", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.GetAuthUse(ctx, a1)
+	out.Err = err
+	call.Text(&out.Returned, r0.UsedAt.UTC().Format(time.RFC3339Nano))
+	call.Text(&out.Returned, r0.HourAt.UTC().Format(time.RFC3339Nano))
+	return out
+}
+
+func runUpsertAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	// The sealed address is the one field the suite cannot make; the test's Tune gives it, and the ids are made here.
+	a1 := tokendb.UpsertAuthUseParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "UpsertAuthUse", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	out.Err = qr.UpsertAuthUse(ctx, a1)
+	return out
 }
 
 func runEndHolderTokens(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {

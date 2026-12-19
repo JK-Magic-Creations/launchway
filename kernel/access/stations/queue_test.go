@@ -130,18 +130,25 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 
 // The API tokens' tables are behind the wall alike.
 func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
+	tokens := map[uuid.UUID]uuid.UUID{} // the token seeded for each Organization
 	wall.Run(t, wall.Module[tokendb.Queries]{
 		Name:   "kernel",
-		Tables: []string{"service_accounts", "tokens"},
+		Tables: []string{"service_accounts", "tokens", "token_use"},
 		New:    func(tx tenancy.Tx) *tokendb.Queries { return tokendb.New(tx) },
 		Calls:  tokenCalls(),
 		Seed: func(ctx context.Context, q *tokendb.Queries, org uuid.UUID, tag string) error {
 			if err := q.InsertServiceAccount(ctx, tokendb.InsertServiceAccountParams{OrgID: org, ID: uuid.New(), Kind: "service", Name: "account-" + tag, Role: "developer", Now: wallStart}); err != nil {
 				return err
 			}
-			return q.InsertAuth(ctx, tokendb.InsertAuthParams{
-				OrgID: org, ID: uuid.New(), HolderKind: "member", HolderID: uuid.New(), Scheme: "lwp", Name: "token-" + tag, Role: "viewer",
+			tokens[org] = uuid.New()
+			if err := q.InsertAuth(ctx, tokendb.InsertAuthParams{
+				OrgID: org, ID: tokens[org], HolderKind: "member", HolderID: uuid.New(), Scheme: "lwp", Name: "token-" + tag, Role: "viewer",
 				VerifierSealed: crypttest.Envelope(), Now: wallStart, ExpiresAt: wallStart.Add(time.Hour), CreatedByKind: "host",
+			}); err != nil {
+				return err
+			}
+			return q.UpsertAuthUse(ctx, tokendb.UpsertAuthUseParams{
+				OrgID: org, ID: tokens[org], UsedAt: wallStart, Uses: 1, HourAt: wallStart.Truncate(time.Hour), LastAddrSealed: crypttest.Envelope(),
 			})
 		},
 		Tune: func(_ string, params any) {
@@ -153,6 +160,10 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 				p.VerifierSealed, p.Now, p.ExpiresAt = crypttest.Envelope(), wallStart, wallStart.Add(time.Hour)
 			case *tokendb.RevokeAuthParams:
 				p.Reason, p.Now = "revoked", wallStart
+			case *tokendb.DisableServiceAccountParams:
+				p.Now = wallStart
+			case *tokendb.UpsertAuthUseParams:
+				p.ID, p.UsedAt, p.Uses, p.HourAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, 1, wallStart.Truncate(time.Hour), crypttest.Envelope()
 			case *tokendb.EndHolderAuthsParams:
 				p.Reason, p.HolderKind, p.Now = "revoked", "member", wallStart
 			}
