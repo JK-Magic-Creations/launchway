@@ -119,7 +119,7 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 		step.Env = append(step.Env, e.Name+"="+e.Value)
 	}
 	for _, s := range work.Secrets {
-		value, ok := h.secret(ctx, w, s, run)
+		value, ok := secret(ctx, w, s, run)
 		if !ok || !envName.MatchString(s.Name) {
 			return agent.Step{}, stepSecretUnavailable
 		}
@@ -133,7 +133,7 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 }
 
 // secret resolves one reference of the step through the Station's layer, as a value of its environment.
-func (h *StepHandler) secret(ctx context.Context, w agent.Work, s secretWork, run secrets.Request) (string, bool) {
+func secret(ctx context.Context, w agent.Work, s secretWork, run secrets.Request) (string, bool) {
 	if w.Secrets == nil {
 		return "", false
 	}

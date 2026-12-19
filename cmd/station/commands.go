@@ -311,25 +311,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	dir, err := c.openState()
-	if err != nil {
-		return failed(stderr, err)
-	}
-	id, key, err := loadIdentity(dir)
-	if err != nil {
-		return failed(stderr, err)
-	}
-	ca, err := c.caPEM()
-	if err != nil {
-		return failed(stderr, err)
-	}
-	cl, err := stationClient(id, key, ca, clk)
-	if err != nil {
-		return failed(stderr, err)
-	}
-	a, err := agent.New(agent.Config{
-		Server: cl, Client: cl, Secrets: layer, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
-	})
+	a, id, err := c.newAgent(layer, maxItems, grace, log, clk)
 	if err != nil {
 		return failed(stderr, err)
 	}
@@ -347,6 +329,30 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	}
 	log.Info("stopped")
 	return exitOK
+}
+
+// newAgent opens the Station's identity and makes the agent that runs under it.
+func (c common) newAgent(layer *secrets.Layer, maxItems int, grace time.Duration, log *slog.Logger, clk clock.Clock) (*agent.Agent, state.Identity, error) {
+	dir, err := c.openState()
+	if err != nil {
+		return nil, state.Identity{}, err
+	}
+	id, key, err := loadIdentity(dir)
+	if err != nil {
+		return nil, state.Identity{}, err
+	}
+	ca, err := c.caPEM()
+	if err != nil {
+		return nil, state.Identity{}, err
+	}
+	cl, err := stationClient(id, key, ca, clk)
+	if err != nil {
+		return nil, state.Identity{}, err
+	}
+	a, err := agent.New(agent.Config{
+		Server: cl, Client: cl, Secrets: layer, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
+	})
+	return a, id, err
 }
 
 // runFlagFault says what is wrong with the flags of run, or "" when nothing is.

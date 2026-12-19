@@ -748,29 +748,32 @@ func TestAClaimUnderAHigherFenceCancelsTheFencedOutAttemptWhichWritesNothing(t *
 	}
 }
 
+// Whether the agent sees the handler's end before it decides is a race by design: the item is left to its lease or finished as failed, never handed
+// back, so the scenario is run many times and no run may hand it back.
 func TestAnItemWhoseWorkBeganIsNotHandedBackWhenTheProgramStops(t *testing.T) {
-	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
-	srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
-	lines := &logLines{}
-	a := newAgent(t, srv, clk, Config{Log: slog.New(lines)})
-	ran := make(chan struct{})
-	a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
-		close(ran)
-		<-ctx.Done()
-		return Result{Started: true}, ctx.Err()
-	}))
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := runAgent(ctx, a)
-	<-ran
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	until(t, "the decision on the item", func() bool {
-		return lines.has("left to its lease") || lines.has("item handed back")
-	})
-	if _, f, rel := srv.counts(); f != 0 || rel != 0 || !lines.has("work had begun") {
-		t.Fatalf("finished %d times, handed back %d times", f, rel)
+	for range 100 {
+		clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+		srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+		lines := &logLines{}
+		a := newAgent(t, srv, clk, Config{Log: slog.New(lines)})
+		ran := make(chan struct{})
+		a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
+			close(ran)
+			<-ctx.Done()
+			return Result{Started: true}, ctx.Err()
+		}))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := runAgent(ctx, a)
+		<-ran
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		until(t, "the decision on the item", func() bool {
+			return lines.has("left to its lease") || lines.has("item handed back")
+		})
+		if _, _, rel := srv.counts(); rel != 0 {
+			t.Fatalf("an item whose work began was handed back %d times", rel)
+		}
 	}
 }

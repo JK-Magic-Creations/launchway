@@ -323,15 +323,7 @@ func TestAStepIsClonedAtTheCommitRunAndReportedWithItsDigest(t *testing.T) {
 	if sent.Fence != 5 || sent.Outcome != "succeeded" || sent.Code != "ok" || sent.ImageDigest != goodDigest {
 		t.Fatalf("the report was %+v", sent)
 	}
-	if len(r.g.sources) != 1 || r.g.sources[0].Ref != commitID || r.g.sources[0].Auth.Credential != "vault:git/robot" {
-		t.Fatalf("the clone was %+v", r.g.sources)
-	}
-	if len(r.e.steps) != 1 || r.e.steps[0].Commands[0] != "echo hi" || r.e.steps[0].Timeout != time.Minute || !strings.Contains(r.e.steps[0].Image, goodDigest) {
-		t.Fatalf("the step was %+v", r.e.steps)
-	}
-	if _, serr := os.Stat(filepath.Join(r.dirs.ws, w.Item.String())); !errors.Is(serr, os.ErrNotExist) {
-		t.Fatalf("the workspace stays after the result: %v", serr)
-	}
+	checkRun(t, r, w)
 }
 
 func TestAStepThatExitsNonZeroIsAScriptExitWithItsStatus(t *testing.T) {
@@ -484,8 +476,22 @@ func TestAResultTheServerRefusesIsAnError(t *testing.T) {
 	}
 }
 
-func TestTheStepHandlerStopsWhatItRuns(t *testing.T) {
+func TestTheStepHandlerStopsWhatItRuns(_ *testing.T) {
 	var _ agent.Stopper = (*StepHandler)(nil)
 	var _ agent.Handler = (*StepHandler)(nil)
 	var _ agent.Handler = (*PlanHandler)(nil)
+}
+
+// checkRun holds what a step's run left behind: the clone at the commit, the step the executor was given, and no workspace.
+func checkRun(t *testing.T, r *rig, w agent.Work) {
+	t.Helper()
+	if len(r.g.sources) != 1 || r.g.sources[0].Ref != commitID || r.g.sources[0].Auth.Credential != "vault:git/robot" {
+		t.Fatalf("the clone was %+v", r.g.sources)
+	}
+	if len(r.e.steps) != 1 || r.e.steps[0].Commands[0] != "echo hi" || r.e.steps[0].Timeout != time.Minute || !strings.Contains(r.e.steps[0].Image, goodDigest) {
+		t.Fatalf("the step was %+v", r.e.steps)
+	}
+	if _, serr := os.Stat(filepath.Join(r.dirs.ws, w.Item.String())); !errors.Is(serr, os.ErrNotExist) {
+		t.Fatalf("the workspace stays after the result: %v", serr)
+	}
 }

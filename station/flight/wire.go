@@ -34,12 +34,12 @@ type planResult struct {
 
 // The codes of a plan result.
 const (
-	planRead              = "read"
-	planNoRef             = "no_ref"
-	planNoFile            = "no_file"
-	planFileTooLarge      = "file_too_large"
-	planCredentialRefused = "credential_refused"
-	planGitFailed         = "git_failed"
+	planRead         = "read"
+	planNoRef        = "no_ref"
+	planNoFile       = "no_file"
+	planFileTooLarge = "file_too_large"
+	planDenied       = "credential_refused"
+	planGitFailed    = "git_failed"
 )
 
 type checkoutWork struct {

@@ -45,7 +45,7 @@ func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, e
 func (h *PlanHandler) read(ctx context.Context, work planWork) planResult {
 	auth, err := authOf(work.Credential, work.RepositoryURL, secrets.Request{Repository: repositoryName(work.RepositoryURL)})
 	if err != nil {
-		return planFailed(planCredentialRefused)
+		return planFailed(planDenied)
 	}
 	var buf bytes.Buffer
 	got, err := h.Git.FetchFileRef(ctx, git.Source{URL: work.RepositoryURL, Ref: work.Ref, Auth: auth}, work.DefinitionPath, &buf)
@@ -67,7 +67,7 @@ func planCodeOf(err error) string {
 	case errors.Is(err, git.ErrTooLarge):
 		return planFileTooLarge
 	case credentialRefused(err):
-		return planCredentialRefused
+		return planDenied
 	}
 	return planGitFailed
 }
