@@ -62,10 +62,12 @@ type state struct {
 	triggers map[string]bool
 	// shape is what the rules for older tables read of the tables: keys, column types, length bounds and partitions.
 	shape shapes
+	// owed are the constraints a widening added NOT VALID that no later file has validated yet, schema.table.name to the file.
+	owed map[string]string
 }
 
 func newState() *state {
-	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}, lastAdded: map[string]colInfo{}, functions: map[string]bool{}, triggers: map[string]bool{}, shape: newShapes()}
+	return &state{tables: map[string]bool{}, proofs: map[string]string{}, validated: map[string]bool{}, partitioned: map[string]bool{}, lastAdded: map[string]colInfo{}, functions: map[string]bool{}, triggers: map[string]bool{}, shape: newShapes(), owed: map[string]string{}}
 }
 
 // fileCheck is one migration file as the rules read it.
@@ -89,6 +91,9 @@ type fileCheck struct {
 	// pending are the constraints, as schema.table.name, this file adds NOT VALID to a table an earlier file made: the file may not
 	// validate them, because VALIDATE CONSTRAINT in the transaction that adds the constraint holds the table's lock through the scan.
 	pending map[string]bool
+	// widenDrop and widenAdd are the constraints, as schema.table.name, that a file drops and adds as one widening of a CHECK that
+	// lists words (widen.go).
+	widenDrop, widenAdd map[string]bool
 	// functions are the functions this file makes or replaces.
 	functions map[string]bool
 	// triggers are the names of the triggers this file creates.
@@ -107,7 +112,7 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		}
 		st := states[m.Source]
 		fc := &fileCheck{m: m, where: m.Source + "/" + m.File(), sql: m.SQL, schema: m.Source, rules: rules, st: st,
-			fresh: map[string]bool{}, partitioned: map[string]bool{}, attached: map[string]bool{}, pending: map[string]bool{}, added: map[string]colInfo{}, functions: map[string]bool{}, triggers: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
+			fresh: map[string]bool{}, partitioned: map[string]bool{}, attached: map[string]bool{}, pending: map[string]bool{}, widenDrop: map[string]bool{}, widenAdd: map[string]bool{}, added: map[string]colInfo{}, functions: map[string]bool{}, triggers: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
 		out = append(out, fc.run()...)
 		for t := range fc.fresh {
 			st.tables[t] = true
@@ -116,6 +121,11 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		st.lastAdded = fc.added
 		maps.Copy(st.functions, fc.functions)
 		maps.Copy(st.triggers, fc.triggers)
+	}
+	for _, st := range states {
+		for name, file := range st.owed {
+			out = append(out, Finding{Rule: RuleConstraintNotValid, Where: file, Message: name + " was added NOT VALID to widen a CHECK and no later file validates it: VALIDATE CONSTRAINT in a later file"})
+		}
 	}
 	return out
 }
@@ -144,6 +154,7 @@ func (fc *fileCheck) run() []Finding {
 		return fc.out
 	}
 	fc.longNames()
+	fc.widenings(tree)
 	switch {
 	case fc.m.Partitioned:
 		fc.checkPartitionedShape(tree)
@@ -535,18 +546,9 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 	fresh := fc.fresh[key]
 	switch cmd.Subtype {
 	case pg.AlterTableType_AT_ValidateConstraint:
-		fc.removal()
-		if fc.pending[key+"."+cmd.Name] {
-			fc.add(RuleConstraintNotValid, raw, "%s is validated in the file that adds it NOT VALID: the scan then runs under the lock the file holds on %s until it commits. VALIDATE CONSTRAINT in a later file", cmd.Name, key)
-		}
-		fc.validate(key, cmd.Name)
+		fc.validateConstraint(raw, key, cmd)
 	case pg.AlterTableType_AT_AddConstraint:
-		if con := cmd.Def.GetConstraint(); con != nil && con.SkipValidation && !fresh {
-			fc.pending[key+"."+con.Conname] = true
-		}
-		fc.st.shape.constraint(key, cmd.Def.GetConstraint(), "")
-		fc.constraint(raw, key, cmd.Def.GetConstraint(), fresh)
-		fc.tightens(raw, key, cmd.Def.GetConstraint(), fresh, "")
+		fc.addConstraint(raw, key, cmd.Def.GetConstraint(), fresh)
 	case pg.AlterTableType_AT_AddColumn:
 		fc.addsInRemoving(raw, "a new column")
 		if cmd.MissingOk {
@@ -566,13 +568,45 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 	case pg.AlterTableType_AT_AlterColumnType:
 		fc.add(RuleAlterType, raw, "changing the type of %s.%s rewrites the table under a lock: add a new column, fill it in batches, switch, and drop the old one in a contract file", key, cmd.Name)
 	case pg.AlterTableType_AT_DropColumn, pg.AlterTableType_AT_DropConstraint:
-		fc.st.shape.dropped(key, cmd)
-		if !fc.removal() {
-			fc.add(RuleDrop, raw, "a DROP breaks the older build that is still running during a rollout: drop it in a later file named NNNN_contract_name.sql, after no build uses it")
-		}
+		fc.dropped(raw, key, cmd)
 	default:
 		fc.add(RuleAlterAction, raw, "this change to a table is not one a migration makes (row-level security comes from kernel.wall, partitions are made with their parent, owners, schemas, storage and triggers are not a migration's to change)")
 	}
+}
+
+// validateConstraint judges VALIDATE CONSTRAINT: a removing file's, never in the file that adds the constraint NOT VALID, and it
+// settles the debt of a widening.
+func (fc *fileCheck) validateConstraint(raw *pg.RawStmt, key string, cmd *pg.AlterTableCmd) {
+	fc.removal()
+	if fc.pending[key+"."+cmd.Name] {
+		fc.add(RuleConstraintNotValid, raw, "%s is validated in the file that adds it NOT VALID: the scan then runs under the lock the file holds on %s until it commits. VALIDATE CONSTRAINT in a later file", cmd.Name, key)
+	}
+	delete(fc.st.owed, key+"."+cmd.Name)
+	fc.validate(key, cmd.Name)
+}
+
+// addConstraint judges ADD CONSTRAINT: the half of a widening is owed its validation, any other constraint that tightens a table the
+// older build writes is judged by the rules for it.
+func (fc *fileCheck) addConstraint(raw *pg.RawStmt, key string, con *pg.Constraint, fresh bool) {
+	if con != nil && con.SkipValidation && !fresh {
+		fc.pending[key+"."+con.Conname] = true
+	}
+	fc.st.shape.constraint(key, con, "")
+	fc.constraint(raw, key, con, fresh)
+	if name := key + "." + con.GetConname(); fc.widenAdd[name] {
+		fc.st.owed[name] = fc.where
+	} else {
+		fc.tightens(raw, key, con, fresh, "")
+	}
+}
+
+// dropped judges DROP COLUMN and DROP CONSTRAINT: a removing file's, except the drop that is half of a widening.
+func (fc *fileCheck) dropped(raw *pg.RawStmt, key string, cmd *pg.AlterTableCmd) {
+	fc.st.shape.dropped(key, cmd)
+	if fc.removal() || cmd.Subtype == pg.AlterTableType_AT_DropConstraint && fc.widenDrop[key+"."+cmd.Name] {
+		return
+	}
+	fc.add(RuleDrop, raw, "a DROP breaks the older build that is still running during a rollout: drop it in a later file named NNNN_contract_name.sql, after no build uses it")
 }
 
 // dropNotNull refuses taking NOT NULL away in an expanding file: an older build reads the column into a value that cannot be NULL.
