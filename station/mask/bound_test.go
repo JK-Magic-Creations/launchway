@@ -19,14 +19,11 @@ func (c *countWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TestTheTextAStreamHoldsIsBoundedOn100MiBOfAdversarialInput streams 100 MiB (10 MiB under the race detector), in five kinds of text built to make the matcher hold as
+// TestTheTextAStreamHoldsIsBoundedOnAdversarialInput streams 25 MiB (100 MiB takes 21 s plain but 5 min under the race detector, so the test is sized for the gate; the bound does not depend on length), in five kinds of text built to make the matcher hold as
 // much as it can, through a Writer whose longest pattern is the largest a step may have, and checks that the text and the ranges held
 // never pass the bound the package states, and that the output is what it should be.
-func TestTheTextAStreamHoldsIsBoundedOn100MiBOfAdversarialInput(t *testing.T) {
-	if testing.Short() {
-		t.Skip("streams 100 MiB")
-	}
-	const total = streamBytes
+func TestTheTextAStreamHoldsIsBoundedOnAdversarialInput(t *testing.T) {
+	const total = 25 << 20
 	longestRun := strings.Repeat("a", MaxValueBytes)
 	almost := strings.Repeat("a", MaxValueBytes-1) + "b"
 	for _, tc := range []struct {
