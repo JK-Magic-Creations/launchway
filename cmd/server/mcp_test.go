@@ -86,3 +86,9 @@ func TestTheToolsEndpointRefusesACookieAnotherOrganizationAndAGet(t *testing.T) 
 	r.stop()
 	<-r.done
 }
+
+// is reports that v is the boolean want, and not that it is absent or another thing.
+func is(v any, want bool) bool {
+	b, ok := v.(bool)
+	return ok && b == want
+}
