@@ -106,6 +106,28 @@ func refused(stderr io.Writer) int {
 	return say(stderr, exitRefused, "station: the server no longer accepts this Station: it was revoked or its key was moved. Join again with a new join code.\n")
 }
 
+// lockWait is how long a command waits for another that holds the state directory: a join or a key rotation in progress.
+const lockWait = 30 * time.Second
+
+// lockState takes the lock of the state directory, waiting up to lockWait for another command to let it go, and says in one line what
+// it was waiting for when it gives up. exclusive is for the commands that write the identity; run takes it shared, only while it
+// reads the identity, so it waits for a join in progress and does not start on a half-made identity.
+func lockState(dir *state.Dir, exclusive bool) (unlock func() error, err error) {
+	ctx, stop := signalled()
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, lockWait)
+	defer cancel()
+	for {
+		unlock, err = dir.TryLock(!exclusive)
+		if !errors.Is(err, state.ErrLocked) {
+			return unlock, err
+		}
+		if werr := wait.For(ctx, "the state directory to be free", 50*time.Millisecond); werr != nil {
+			return nil, errors.New("another station command (a join or a key rotation) holds the state directory: try again when it ends")
+		}
+	}
+}
+
 // join makes the Station's key, joins a pool with a join code and keeps the identity the server gave. It is safe to run again: a
 // Station that has already joined this server and Organization does nothing and succeeds, without reading the join code or reaching
 // the server, so a start script or an init container may run it at every start, on every replica (each with a state directory of its
@@ -138,6 +160,15 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 	if err != nil {
 		return failed(stderr, err)
 	}
+	unlock, err := lockState(dir, true)
+	if err != nil {
+		return failed(stderr, err)
+	}
+	defer func() {
+		if uerr := unlock(); uerr != nil {
+			log.Warn("the state directory's lock was not released cleanly", "error", uerr)
+		}
+	}()
 	if done, code := alreadyJoined(dir, log, stderr, server, organization, rejoin); done {
 		return code
 	}
@@ -283,7 +314,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	id, key, err := dir.Load()
+	id, key, err := loadIdentity(dir)
 	if err != nil {
 		return failed(stderr, err)
 	}
@@ -367,6 +398,17 @@ func runUntilStopped(a *agent.Agent, log *slog.Logger) error {
 	return task.Wait(root)
 }
 
+// loadIdentity reads the identity under the shared lock of the state directory, so it waits for a join in progress (up to lockWait) and
+// never reads a half-made identity. The lock is let go as soon as the identity is read: a Station that runs does not hold it.
+func loadIdentity(dir *state.Dir) (state.Identity, ed25519.PrivateKey, error) {
+	unlock, err := lockState(dir, false)
+	if err != nil {
+		return state.Identity{}, nil, err
+	}
+	id, key, lerr := dir.Load()
+	return id, key, errors.Join(lerr, unlock())
+}
+
 // rotateKey moves the Station to a new key, and keeps the new key and the version the server answered.
 func rotateKey(args []string, stderr io.Writer, clk clock.Clock) int {
 	var c common
@@ -382,6 +424,15 @@ func rotateKey(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
+	unlock, err := lockState(dir, true)
+	if err != nil {
+		return failed(stderr, err)
+	}
+	defer func() {
+		if uerr := unlock(); uerr != nil {
+			slog.New(observe.Scrub(slog.NewTextHandler(stderr, nil))).Warn("the state directory's lock was not released cleanly", "error", uerr)
+		}
+	}()
 	id, key, err := dir.Load()
 	if err != nil {
 		return failed(stderr, err)
