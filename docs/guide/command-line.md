@@ -65,7 +65,16 @@ The `launchway` program runs the operations of a server as commands. It does not
 
    The exit code tells the script what happened: 0 success, 1 the server refused, 2 the command line did not fit, 3 the server or the network failed, 4 not found. A refusal prints the problem's code, its title and its request id on standard error, which is what support asks for.
 
+   A token file is accepted in two shapes. A plain file must belong to you and be closed to the group and to others (mode 0600). A symbolic link is followed, because that is how a Kubernetes Secret volume holds its files; the file it leads to must be a plain file that belongs to you or to root and that the group and others cannot write. It may be readable by them, because a Secret volume is mounted with mode 0644 unless told otherwise, so mount it with `defaultMode: 0400` to keep other users of the pod from reading it. A file that anyone but its owner can write is always refused. The credentials file made by `auth login` is stricter: it must be a plain file of mode 0600 that you own, in a folder of mode 0700 that you own, inside a folder that the group and others cannot write.
+
 7. Switch or leave. `launchway auth status` lists the profiles (one for each server and Organization) and marks the current one, `auth switch NAME` changes it, and `auth logout` forgets one. Logging out removes the saved token from the machine; it does not revoke it at the server.
+
+## What the program refuses to do
+
+- It sends the token only to the server you named. The address of each request is built from that server and the path of the operation, and the request is dropped, with nothing sent, when the result would have another scheme, host or port, a user, a query or a fragment. An operation whose path is not a plain `/v1/` path (no `@`, backslash, `?`, `#`, `//` or `..`) gets no command.
+- It follows no redirect, so a redirect to another port of the same host cannot carry the token.
+- It writes no control character to your terminal. Escape sequences, the one-character escapes of U+0080 to U+009F, DEL and the characters that turn text around are replaced by spaces in help, tables and messages, and written as `\uXXXX` escapes in JSON output, whoever wrote the text.
+- It gives a command name to nobody when two operations would take it, so a name never changes meaning when a server grows. Areas named `auth`, `help` and `version` are the program's own, and an operation in such an area has no command. The reference lists these under "Operations with no command".
 
 ## What the gates check
 
@@ -76,6 +85,8 @@ The `launchway` program runs the operations of a server as commands. It does not
 | `TestATokenIsNeverAcceptedAsAnArgument` | An argument that has the shape of a credential: it is refused before any request is made. | `kernel/api/faces/cli/cli_test.go` |
 | `TestTheCredentialsFileMustBePrivate` | A credentials file or folder that others can read. | `kernel/api/faces/cli/cli_test.go` |
 | `TestNoTokenInDebugOutput` | A token in `--debug` lines, in errors or in answers: all output passes through the scrubber the server's logs use. | `kernel/api/faces/cli/cli_test.go` |
+| `TestAPathThatChangesTheHostIsRefusedBeforeAnythingIsSent`, `TestNoRedirectIsFollowed` | A request to another host or port than the server named, and a followed redirect. | `kernel/api/faces/cli/conn_internal_test.go`, `kernel/api/faces/cli/cli_test.go` |
+| `TestEscapesFromTheContractAndFromAnswersNeverReachTheTerminal` | An escape sequence or turn-around character in help, a table, a message or a JSON answer. | `kernel/api/faces/cli/cli_test.go` |
 | `TestEveryEligibleOperationHasExactlyOneCommand` | An operation a token can reach that has no command, or two operations with one command name. | `kernel/api/faces/faces_test.go` |
 | `TestTheCLIReferenceIsWrittenFromTheContract` | A command table that differs from the contract. | `kernel/api/faces/reference_test.go` |
 

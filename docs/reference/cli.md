@@ -19,7 +19,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 |---|---|---|
 | `--org SLUG` | The Organization for `{organization}`; the profile's when left out. | `kernel/api/faces/cli/run.go` |
 | `--profile NAME` | The profile to use; the current one when left out. | `kernel/api/faces/cli/run.go` |
-| `--token-file FILE` | A file that holds a token, mode 0600, used with `--server`. | `kernel/api/faces/cli/creds.go` |
+| `--token-file FILE` | A file that holds a token, used with `--server`: a plain file of mode 0600 that you own, or a link to a file of yours or root's that others cannot write (a Kubernetes Secret volume; mount it with `defaultMode: 0400`). | `kernel/api/faces/cli/creds.go` |
 | `--server URL` | The server's address; only with `--token-file` or `auth login`. | `kernel/api/faces/cli/command.go` |
 | `--output`, `-o` | `table`, `json` or `yaml`; a table on a terminal, JSON otherwise. | `kernel/api/faces/cli/command.go` |
 | `--columns a,b` | The columns of a table, by property name. | `kernel/api/faces/output.go` |
