@@ -1,4 +1,12 @@
-package storageid
+// The proof that a root directory a part keeps its data on is the one the database recorded. A root is written by the part (a Git
+// server's repositories, a blob placement's objects) and lives outside the database, so an empty volume mounted by mistake, a root
+// restored from an old copy, or the root of another server would pass for "no data yet". The proof has two halves: a marker in the
+// root (an id, the kind, the holder, the time, a format version, written with its file and directory flushed and never rewritten
+// except by an operator's adopt), and a row of kernel.storage_roots with the same id. It is small and generic: the root is reached
+// through the StorageRoot interface (the bytes of a marker, and whether anything is stored), so a Git storage and a blob placement
+// can use the same table. It sits in this package because only the data layer may run a transaction bound to no Organization.
+
+package data
 
 import (
 	"context"
@@ -11,30 +19,29 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
 )
 
-// FormatVersion is the version of the marker's content.
-const FormatVersion = 1
+// StorageMarkerVersion is the version of the marker's content.
+const StorageMarkerVersion = 1
 
 // The refusals of Verify. Each says what the operator is looking at; none is a guess.
 var (
 	// ErrForeignRoot: the root's marker is another root's (another id, kind or holder), or the root has none and the database
 	// recorded one, so the root is empty, new or from elsewhere.
-	ErrForeignRoot = errors.New("storageid: the root is not the one the database recorded for this holder")
+	ErrForeignRoot = errors.New("data: the root is not the one the database recorded for this holder")
 	// ErrDatabaseBehind: the root has a marker and holds data, and the database has no record of it: the database was restored from
 	// before the root was claimed, or belongs to another installation.
-	ErrDatabaseBehind = errors.New("storageid: the root holds data the database has no record of")
+	ErrDatabaseBehind = errors.New("data: the root holds data the database has no record of")
 	// ErrEmptyRoot: the marker and the record agree and data was put on the root, but the root holds none now: a marker copied
 	// alone, or a volume that lost its data.
-	ErrEmptyRoot = errors.New("storageid: the root is empty but data was kept on it")
-	// ErrMarker: the marker is not one this version reads.
-	ErrMarker = errors.New("storageid: the marker is not readable")
+	ErrEmptyRoot = errors.New("data: the root is empty but data was kept on it")
+	// ErrStorageMarker: the marker is not one this version reads.
+	ErrStorageMarker = errors.New("data: the marker is not readable")
 )
 
-// Root is the directory a holder keeps its data on, as Verify needs it.
-type Root interface {
+// StorageRoot is the directory a holder keeps its data on, as Verify needs it.
+type StorageRoot interface {
 	// ReadMarker returns the marker's bytes, and false when there is none.
 	ReadMarker() ([]byte, bool, error)
 	// WriteMarker writes the marker, flushing the file and its directory, and refuses to replace one that exists.
@@ -45,8 +52,8 @@ type Root interface {
 	Occupied() (bool, error)
 }
 
-// Marker is what the root holds of its own identity.
-type Marker struct {
+// StorageMarker is what the root holds of its own identity.
+type StorageMarker struct {
 	Version int       `json:"version"`
 	ID      uuid.UUID `json:"id"`
 	Kind    string    `json:"kind"`
@@ -55,22 +62,22 @@ type Marker struct {
 }
 
 // Encode is the bytes of a marker.
-func (m Marker) Encode() ([]byte, error) { return json.Marshal(m) }
+func (m StorageMarker) Encode() ([]byte, error) { return json.Marshal(m) }
 
-// Decode reads a marker, and refuses one of another format version or with no id.
-func Decode(b []byte) (Marker, error) {
-	var m Marker
+// DecodeStorageMarker reads a marker, and refuses one of another format version or with no id.
+func DecodeStorageMarker(b []byte) (StorageMarker, error) {
+	var m StorageMarker
 	if err := json.Unmarshal(b, &m); err != nil {
-		return Marker{}, fmt.Errorf("%w: %w", ErrMarker, err)
+		return StorageMarker{}, fmt.Errorf("%w: %w", ErrStorageMarker, err)
 	}
-	if m.Version != FormatVersion || m.ID == uuid.Nil || m.Kind == "" || m.Holder == "" {
-		return Marker{}, fmt.Errorf("%w: version %d, id %s", ErrMarker, m.Version, m.ID)
+	if m.Version != StorageMarkerVersion || m.ID == uuid.Nil || m.Kind == "" || m.Holder == "" {
+		return StorageMarker{}, fmt.Errorf("%w: version %d, id %s", ErrStorageMarker, m.Version, m.ID)
 	}
 	return m, nil
 }
 
-// Record is a row of kernel.storage_roots.
-type Record struct {
+// StorageRecord is a row of kernel.storage_roots.
+type StorageRecord struct {
 	ID        uuid.UUID
 	Kind      string
 	Holder    string
@@ -79,22 +86,22 @@ type Record struct {
 	AdoptedAt *time.Time
 }
 
-// Store reads and writes the records of the roots, through any handle of the database.
-type Store struct{ q *dbq.Queries }
+// StorageRoots reads and writes the records of the roots, through any handle of the database.
+type StorageRoots struct{ q *dbq.Queries }
 
 // New makes a store over a transaction or a pool's connection.
-func New(db data.DBTX) *Store { return &Store{q: dbq.New(db)} }
+func NewStorageRoots(db DBTX) *StorageRoots { return &StorageRoots{q: dbq.New(db)} }
 
 // Find returns the record of a holder, and false when it has none.
-func (s *Store) Find(ctx context.Context, kind, holder string) (Record, bool, error) {
+func (s *StorageRoots) Find(ctx context.Context, kind, holder string) (StorageRecord, bool, error) {
 	row, err := s.q.StorageRoot(ctx, dbq.StorageRootParams{Kind: kind, Holder: holder})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Record{}, false, nil
+		return StorageRecord{}, false, nil
 	}
 	if err != nil {
-		return Record{}, false, err
+		return StorageRecord{}, false, err
 	}
-	r := Record{ID: row.ID, Kind: row.Kind, Holder: row.Holder, InUse: row.InUse, CreatedAt: row.CreatedAt}
+	r := StorageRecord{ID: row.ID, Kind: row.Kind, Holder: row.Holder, InUse: row.InUse, CreatedAt: row.CreatedAt}
 	if row.AdoptedAt.Valid {
 		t := row.AdoptedAt.Time
 		r.AdoptedAt = &t
@@ -103,7 +110,7 @@ func (s *Store) Find(ctx context.Context, kind, holder string) (Record, bool, er
 }
 
 // MarkInUse says data was put on the root of a holder. It is repeatable and does nothing once it holds.
-func (s *Store) MarkInUse(ctx context.Context, kind, holder string) error {
+func (s *StorageRoots) MarkInUse(ctx context.Context, kind, holder string) error {
 	return s.q.MarkStorageRootInUse(ctx, dbq.MarkStorageRootInUseParams{Kind: kind, Holder: holder})
 }
 
@@ -117,7 +124,7 @@ func (s *Store) MarkInUse(ctx context.Context, kind, holder string) error {
 //	yes     yes     other id/kind/holder ErrForeignRoot
 //	yes     yes     same, in use, empty ErrEmptyRoot
 //	yes     yes     same                use it
-func (s *Store) Verify(ctx context.Context, root Root, kind, holder string, now time.Time) error {
+func (s *StorageRoots) Verify(ctx context.Context, root StorageRoot, kind, holder string, now time.Time) error {
 	rec, hasRecord, err := s.Find(ctx, kind, holder)
 	if err != nil {
 		return err
@@ -126,9 +133,9 @@ func (s *Store) Verify(ctx context.Context, root Root, kind, holder string, now 
 	if err != nil {
 		return err
 	}
-	var marker Marker
+	var marker StorageMarker
 	if hasMarker {
-		if marker, err = Decode(raw); err != nil {
+		if marker, err = DecodeStorageMarker(raw); err != nil {
 			return err
 		}
 	}
@@ -155,12 +162,12 @@ func (s *Store) Verify(ctx context.Context, root Root, kind, holder string, now 
 
 // claim makes the id of a root nobody has claimed: the marker is written first and flushed, then the record, so a record always
 // has a marker behind it.
-func (s *Store) claim(ctx context.Context, root Root, kind, holder string, now time.Time) error {
+func (s *StorageRoots) claim(ctx context.Context, root StorageRoot, kind, holder string, now time.Time) error {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return err
 	}
-	b, err := Marker{Version: FormatVersion, ID: id, Kind: kind, Holder: holder, Created: now.UTC()}.Encode()
+	b, err := StorageMarker{Version: StorageMarkerVersion, ID: id, Kind: kind, Holder: holder, Created: now.UTC()}.Encode()
 	if err != nil {
 		return err
 	}
@@ -182,7 +189,7 @@ func (s *Store) claim(ctx context.Context, root Root, kind, holder string, now t
 }
 
 // recordMarker records the id of a marker the database has no record of, when the root holds nothing yet.
-func (s *Store) recordMarker(ctx context.Context, root Root, m Marker, kind, holder string) error {
+func (s *StorageRoots) recordMarker(ctx context.Context, root StorageRoot, m StorageMarker, kind, holder string) error {
 	if m.Kind != kind || m.Holder != holder {
 		return fmt.Errorf("%w: the marker is of %s of %s", ErrForeignRoot, m.Kind, m.Holder)
 	}
@@ -206,19 +213,19 @@ func (s *Store) recordMarker(ctx context.Context, root Root, m Marker, kind, hol
 	return nil
 }
 
-// Direction is which side an operator trusts when the database and the root disagree.
-type Direction int
+// StorageDirection is which side an operator trusts when the database and the root disagree.
+type StorageDirection int
 
 // The two ways, never guessed.
 const (
-	// TrustRoot writes the root's id into the database.
-	TrustRoot Direction = iota + 1
-	// TrustDatabase writes the database's id into the root's marker.
-	TrustDatabase
+	// TrustStorageRoot writes the root's id into the database.
+	TrustStorageRoot StorageDirection = iota + 1
+	// TrustStorageDatabase writes the database's id into the root's marker.
+	TrustStorageDatabase
 )
 
-// Adopted is what an adopt did, for the trail: both ids before and after.
-type Adopted struct {
+// StorageAdopted is what an adopt did, for the trail: both ids before and after.
+type StorageAdopted struct {
 	Kind, Holder   string
 	DatabaseBefore uuid.UUID
 	RootBefore     uuid.UUID
@@ -227,15 +234,15 @@ type Adopted struct {
 	InUseAfter     bool
 }
 
-// ErrAdopt is wrapped by a refusal of an adopt: both sides hold data that disagree, or there is nothing to trust.
-var ErrAdopt = errors.New("storageid: the adopt is refused")
+// ErrStorageAdopt is wrapped by a refusal of an adopt: both sides hold data that disagree, or there is nothing to trust.
+var ErrStorageAdopt = errors.New("data: the adopt is refused")
 
 // Adopt makes the database and a root agree, in the direction the operator names. verified is the operator's written reason for
 // adopting when both the record and the marker exist and the root holds data: without it the two sides disagreeing is not mended
 // by guessing which is right. rootIsEmpty says the operator checked the root holds nothing on purpose, so an empty root is no
 // longer a fault.
-func (s *Store) Adopt(ctx context.Context, root Root, kind, holder string, dir Direction, verified string, rootIsEmpty bool, now time.Time) (Adopted, error) {
-	out := Adopted{Kind: kind, Holder: holder}
+func (s *StorageRoots) Adopt(ctx context.Context, root StorageRoot, kind, holder string, dir StorageDirection, verified string, rootIsEmpty bool, now time.Time) (StorageAdopted, error) {
+	out := StorageAdopted{Kind: kind, Holder: holder}
 	st, err := s.survey(ctx, root, kind, holder)
 	if err != nil {
 		return out, err
@@ -247,27 +254,27 @@ func (s *Store) Adopt(ctx context.Context, root Root, kind, holder string, dir D
 		out.DatabaseBefore = st.rec.ID
 	}
 	if st.hasRecord && st.hasMarker && st.rec.ID != st.marker.ID && st.occupied && verified == "" {
-		return out, fmt.Errorf("%w: the database recorded %s, the root's marker says %s and the root holds data; say why with -i-have-verified", ErrAdopt, st.rec.ID, st.marker.ID)
+		return out, fmt.Errorf("%w: the database recorded %s, the root's marker says %s and the root holds data; say why with -i-have-verified", ErrStorageAdopt, st.rec.ID, st.marker.ID)
 	}
 	switch dir {
-	case TrustRoot:
+	case TrustStorageRoot:
 		return s.trustRoot(ctx, st, kind, holder, rootIsEmpty, now, out)
-	case TrustDatabase:
+	case TrustStorageDatabase:
 		return s.trustDatabase(ctx, root, st, kind, holder, rootIsEmpty, now, out)
 	default:
-		return out, fmt.Errorf("%w: no direction", ErrAdopt)
+		return out, fmt.Errorf("%w: no direction", ErrStorageAdopt)
 	}
 }
 
 // survey is what the database and the root say of one holder's root.
 type survey struct {
-	rec                  Record
-	marker               Marker
+	rec                  StorageRecord
+	marker               StorageMarker
 	hasRecord, hasMarker bool
 	occupied             bool
 }
 
-func (s *Store) survey(ctx context.Context, root Root, kind, holder string) (survey, error) {
+func (s *StorageRoots) survey(ctx context.Context, root StorageRoot, kind, holder string) (survey, error) {
 	var st survey
 	var err error
 	if st.rec, st.hasRecord, err = s.Find(ctx, kind, holder); err != nil {
@@ -278,7 +285,7 @@ func (s *Store) survey(ctx context.Context, root Root, kind, holder string) (sur
 		return st, err
 	}
 	if st.hasMarker = hasMarker; hasMarker {
-		if st.marker, err = Decode(raw); err != nil {
+		if st.marker, err = DecodeStorageMarker(raw); err != nil {
 			return st, err
 		}
 	}
@@ -287,9 +294,9 @@ func (s *Store) survey(ctx context.Context, root Root, kind, holder string) (sur
 }
 
 // trustRoot writes the root's id into the database.
-func (s *Store) trustRoot(ctx context.Context, st survey, kind, holder string, rootIsEmpty bool, now time.Time, out Adopted) (Adopted, error) {
+func (s *StorageRoots) trustRoot(ctx context.Context, st survey, kind, holder string, rootIsEmpty bool, now time.Time, out StorageAdopted) (StorageAdopted, error) {
 	if !st.hasMarker {
-		return out, fmt.Errorf("%w: the root has no marker to trust", ErrAdopt)
+		return out, fmt.Errorf("%w: the root has no marker to trust", ErrStorageAdopt)
 	}
 	if !st.hasRecord {
 		if _, err := s.q.ClaimStorageRoot(ctx, dbq.ClaimStorageRootParams{ID: st.marker.ID, Kind: kind, Holder: holder, At: now}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -305,11 +312,11 @@ func (s *Store) trustRoot(ctx context.Context, st survey, kind, holder string, r
 }
 
 // trustDatabase writes the database's id into the root's marker.
-func (s *Store) trustDatabase(ctx context.Context, root Root, st survey, kind, holder string, rootIsEmpty bool, now time.Time, out Adopted) (Adopted, error) {
+func (s *StorageRoots) trustDatabase(ctx context.Context, root StorageRoot, st survey, kind, holder string, rootIsEmpty bool, now time.Time, out StorageAdopted) (StorageAdopted, error) {
 	if !st.hasRecord {
-		return out, fmt.Errorf("%w: the database has no record to trust", ErrAdopt)
+		return out, fmt.Errorf("%w: the database has no record to trust", ErrStorageAdopt)
 	}
-	b, err := Marker{Version: FormatVersion, ID: st.rec.ID, Kind: kind, Holder: holder, Created: now.UTC()}.Encode()
+	b, err := StorageMarker{Version: StorageMarkerVersion, ID: st.rec.ID, Kind: kind, Holder: holder, Created: now.UTC()}.Encode()
 	if err != nil {
 		return out, err
 	}
@@ -328,7 +335,43 @@ func (s *Store) trustDatabase(ctx context.Context, root Root, st survey, kind, h
 	return out, nil
 }
 
-func (s *Store) adopted(ctx context.Context, id uuid.UUID, inUse bool, kind, holder string, now time.Time) error {
+func (s *StorageRoots) adopted(ctx context.Context, id uuid.UUID, inUse bool, kind, holder string, now time.Time) error {
 	_, err := s.q.AdoptStorageRoot(ctx, dbq.AdoptStorageRootParams{ID: id, InUse: inUse, At: pgtype.Timestamptz{Time: now, Valid: true}, Kind: kind, Holder: holder})
 	return err
+}
+
+// VerifyStorageRoot is the start check of a holder: in a transaction of its own, bound to no Organization (the roots belong to the
+// installation), it makes the claim of a first start or refuses a root that is not the one recorded. See StorageRoots.Verify.
+func VerifyStorageRoot(ctx context.Context, pool *Pool, root StorageRoot, kind, holder string, now time.Time) error {
+	return pool.InTx(ctx, TxOptions{Unbound: true}, func(ctx context.Context, tx DBTX) error {
+		return NewStorageRoots(tx).Verify(ctx, root, kind, holder, now)
+	})
+}
+
+// MarkStorageRootInUse records that data was put on the root of a holder. See StorageRoots.MarkInUse.
+func MarkStorageRootInUse(ctx context.Context, pool *Pool, kind, holder string) error {
+	return pool.InTx(ctx, TxOptions{Unbound: true}, func(ctx context.Context, tx DBTX) error {
+		return NewStorageRoots(tx).MarkInUse(ctx, kind, holder)
+	})
+}
+
+// AdoptStorageRoot makes the database and a root agree, as the operator's command says. See StorageRoots.Adopt.
+func AdoptStorageRoot(ctx context.Context, pool *Pool, root StorageRoot, kind, holder string, dir StorageDirection, verified string, rootIsEmpty bool, now time.Time) (StorageAdopted, error) {
+	var done StorageAdopted
+	err := pool.InTx(ctx, TxOptions{Unbound: true}, func(ctx context.Context, tx DBTX) (err error) {
+		done, err = NewStorageRoots(tx).Adopt(ctx, root, kind, holder, dir, verified, rootIsEmpty, now)
+		return err
+	})
+	return done, err
+}
+
+// FindStorageRoot is the record of the root of a holder, and whether there is one. See StorageRoots.Find.
+func FindStorageRoot(ctx context.Context, pool *Pool, kind, holder string) (StorageRecord, bool, error) {
+	var rec StorageRecord
+	var ok bool
+	err := pool.InTx(ctx, TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx DBTX) (err error) {
+		rec, ok, err = NewStorageRoots(tx).Find(ctx, kind, holder)
+		return err
+	})
+	return rec, ok, err
 }

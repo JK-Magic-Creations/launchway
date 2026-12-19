@@ -14,7 +14,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data/storageid"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
@@ -46,10 +45,8 @@ func (g gitArgs) checkHolder() error {
 }
 
 // verifyGitRoot is the start check: the claim on the first start of a holder, and the refusal of a root that is not the recorded one.
-func verifyGitRoot(ctx context.Context, pool *data.Pool, root storageid.Root, holder string, clk clock.Clock) error {
-	return pool.InTx(ctx, data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
-		return storageid.New(tx).Verify(ctx, root, gitRootKind, holder, clk.Now())
-	})
+func verifyGitRoot(ctx context.Context, pool *data.Pool, root data.StorageRoot, holder string, clk clock.Clock) error {
+	return data.VerifyStorageRoot(ctx, pool, root, gitRootKind, holder, clk.Now())
 }
 
 // markedDisk is the disk of the Git module that says to the database, once a repository has been put on it, that the root is in
@@ -69,9 +66,7 @@ func (d *markedDisk) Ensure(ctx context.Context, org, repo uuid.UUID, defaultBra
 	if d.marked.Load() {
 		return nil
 	}
-	if err := d.pool.InTx(ctx, data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
-		return storageid.New(tx).MarkInUse(ctx, gitRootKind, d.holder)
-	}); err != nil {
+	if err := data.MarkStorageRootInUse(ctx, d.pool, gitRootKind, d.holder); err != nil {
 		return fmt.Errorf("record that the Git root is in use: %w", err)
 	}
 	d.marked.Store(true)
@@ -103,9 +98,9 @@ func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w w
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || urlFile == "" || root == "" || trustRoot == trustDatabase || strings.TrimSpace(holder) == "" {
 		return fail(errOut, "server: storage-adopt", errAdoptUsage)
 	}
-	dir := storageid.TrustRoot
+	dir := data.TrustStorageRoot
 	if trustDatabase {
-		dir = storageid.TrustDatabase
+		dir = data.TrustStorageDatabase
 	}
 	clk := w.clock
 	if clk == nil {
@@ -130,11 +125,7 @@ func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w w
 			slog.New(slog.NewTextHandler(errOut, nil)).Error("server: storage-adopt: close the root", slog.Any("error", cerr))
 		}
 	}()
-	var done storageid.Adopted
-	err = pool.InTx(ctx, data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) (err error) {
-		done, err = storageid.New(tx).Adopt(ctx, storage, gitRootKind, holder, dir, verified, empty, clk.Now())
-		return err
-	})
+	done, err := data.AdoptStorageRoot(ctx, pool, storage, gitRootKind, holder, dir, verified, empty, clk.Now())
 	if err != nil {
 		return fail(errOut, "server: storage-adopt", err)
 	}

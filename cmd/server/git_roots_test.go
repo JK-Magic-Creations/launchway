@@ -15,7 +15,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data/storageid"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
@@ -34,14 +33,10 @@ func startRoot(t *testing.T, pool *data.Pool, root, holder string) error {
 	return stop(grace)
 }
 
-func recordOf(t *testing.T, pool *data.Pool, holder string) storageid.Record {
+func recordOf(t *testing.T, pool *data.Pool, holder string) data.StorageRecord {
 	t.Helper()
-	var rec storageid.Record
-	var ok bool
-	if err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) (err error) {
-		rec, ok, err = storageid.New(tx).Find(ctx, gitRootKind, holder)
-		return err
-	}); err != nil || !ok {
+	rec, ok, err := data.FindStorageRoot(t.Context(), pool, gitRootKind, holder)
+	if err != nil || !ok {
 		t.Fatalf("the record of %s: %v %v", holder, ok, err)
 	}
 	return rec
@@ -59,14 +54,14 @@ func TestTheGitRootIsClaimedAtTheFirstStartAndAnotherRootInItsPlaceIsRefused(t *
 	if err != nil {
 		t.Fatalf("the root has no marker: %v", err)
 	}
-	m, err := storageid.Decode(b)
+	m, err := data.DecodeStorageMarker(b)
 	if err != nil || m.Holder != defaultGitHolder || m.Kind != gitRootKind || m.ID != recordOf(t, pool, defaultGitHolder).ID {
 		t.Fatalf("the marker %q (%v) against the record", b, err)
 	}
 	if err = startRoot(t, pool, first, ""); err != nil {
 		t.Errorf("the same root again: %v", err)
 	}
-	if err = startRoot(t, pool, second, ""); !errors.Is(err, storageid.ErrForeignRoot) {
+	if err = startRoot(t, pool, second, ""); !errors.Is(err, data.ErrForeignRoot) {
 		t.Errorf("an empty root in the place of the claimed one: %v, want ErrForeignRoot", err)
 	}
 	if _, err = os.Stat(filepath.Join(second, ".storage-id")); err == nil {
@@ -172,7 +167,7 @@ func TestARestoredDatabaseIsToldWhichRootIsRightByTheOperator(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(restored.Close)
-	if err = startRoot(t, restored, root, ""); !errors.Is(err, storageid.ErrDatabaseBehind) {
+	if err = startRoot(t, restored, root, ""); !errors.Is(err, data.ErrDatabaseBehind) {
 		t.Fatalf("a root with repositories and a database that never heard of it: %v, want ErrDatabaseBehind", err)
 	}
 	if code, text := adopt(t, restoredURL, root, "-trust-root"); code != 0 {
