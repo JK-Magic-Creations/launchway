@@ -14,12 +14,13 @@ const (
 	issuesKey      = "x-launchway-issues-credential"
 )
 
-// The kinds of credential a route accepts: an operator's session, a person's, or a Station's signed request. A route accepts one
+// The kinds of credential a route accepts: an operator's session, a person's, a Station's signed request, or a role replica's. A route accepts one
 // kind only, so a credential of another kind is refused as no credential at all.
 const (
 	CredentialOperator = "operator"
 	CredentialPerson   = "person"
 	CredentialStation  = "station"
+	CredentialRole     = "role"
 )
 
 // Where a permission of the catalogue is held: in an Organization, by its members through their roles; in the installation, by its
@@ -28,6 +29,7 @@ const (
 	HeldInOrganization = "organization"
 	HeldInInstallation = "installation"
 	HeldByStations     = "station"
+	HeldByRoles        = "role"
 )
 
 // RoleOwner is the built-in role that holds every permission of an Organization.
@@ -127,8 +129,12 @@ func (l *linter) heldBy(name string, p Permission, e node) {
 		if len(getList(e, "roles")) != 0 {
 			l.add("", "permissions", "permission %s is held by Stations, so no role of an Organization holds it", name)
 		}
+	case HeldByRoles:
+		if len(getList(e, "roles")) != 0 {
+			l.add("", "permissions", "permission %s is held by replicas of role servers, so no role of an Organization holds it", name)
+		}
 	default:
-		l.add("", "permissions", "permission %s is held in the %s, in the %s or by Stations (%s)", name, HeldInOrganization, HeldInInstallation, HeldByStations)
+		l.add("", "permissions", "permission %s is held in the %s, in the %s, by Stations (%s) or by replicas of role servers (%s)", name, HeldInOrganization, HeldInInstallation, HeldByStations, HeldByRoles)
 	}
 }
 
@@ -145,8 +151,8 @@ func (l *linter) credential(id string, op Operation) {
 	case op.Scope == "organization" && op.Credential != CredentialPerson && op.Credential != CredentialStation:
 		l.add(id, "credential", "a route inside an Organization accepts a %s's credential, or a %s's when it says %s: %s", CredentialPerson, CredentialStation, acceptsKey, CredentialStation)
 	case op.Scope == "organization":
-	case op.Credential != CredentialOperator && op.Credential != CredentialPerson:
-		l.add(id, "credential", "a route outside any Organization that needs authentication says %s: %s or %s", acceptsKey, CredentialOperator, CredentialPerson)
+	case op.Credential != CredentialOperator && op.Credential != CredentialPerson && op.Credential != CredentialRole:
+		l.add(id, "credential", "a route outside any Organization that needs authentication says %s: %s, %s or %s", acceptsKey, CredentialOperator, CredentialPerson, CredentialRole)
 	}
 	l.held(id, op)
 }
@@ -205,6 +211,8 @@ func (l *linter) held(id string, op Operation) {
 		want = HeldInOrganization
 	case op.Credential == CredentialOperator:
 		want = HeldInInstallation
+	case op.Credential == CredentialRole:
+		want = HeldByRoles
 	}
 	if want == "" {
 		if op.Permission != "" {

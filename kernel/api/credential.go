@@ -11,6 +11,7 @@ const (
 	CredentialOperator = contract.CredentialOperator
 	CredentialPerson   = contract.CredentialPerson
 	CredentialStation  = contract.CredentialStation
+	CredentialRole     = contract.CredentialRole
 )
 
 type credentialKey struct{}

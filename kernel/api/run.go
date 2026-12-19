@@ -396,7 +396,7 @@ func (p *pipe) readBody(_ context.Context) *Error {
 // counted like any, and no handler runs.
 func (p *pipe) bindBody(ctx context.Context) *Error {
 	bc, ok := p.s.cfg.Authenticator.(StationBodyChecker)
-	if !ok || p.rt.op.Credential != CredentialStation || p.rt.op.Auth != "required" {
+	if !ok || (p.rt.op.Credential != CredentialStation && p.rt.op.Credential != CredentialRole) || p.rt.op.Auth != "required" {
 		return nil
 	}
 	err := bc.CheckStationBody(withOperation(ctx, p.rt.op.ID), p.r, p.principal, p.body)
