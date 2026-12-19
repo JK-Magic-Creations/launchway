@@ -8,7 +8,7 @@ if [ "$#" -gt 0 ]; then
 	exec shellcheck --norc -x -S style "$@"
 fi
 scripts() {
-	find . \( -path ./.git -o -path ./.cache -o -path ./bin \) -prune -o \
+	find . \( -path ./.git -o -path ./.cache -o -path ./bin -o -path ./docs/node_modules -o -path ./web/node_modules \) -prune -o \
 		-type f \( -path './scripts/*' -o -name '*.sh' \) "$@"
 }
 count=$(scripts -print | wc -l)
