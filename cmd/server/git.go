@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -221,7 +222,7 @@ func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger) http.H
 			refuse(http.StatusBadRequest, "The Git transport address is not canonical; no character needs escaping.")
 			return
 		}
-		if r.TLS == nil && hasBasic(r.Header.Get("Authorization")) {
+		if r.TLS == nil && slices.ContainsFunc(r.Header.Values("Authorization"), hasBasic) {
 			refuse(http.StatusBadRequest, "Basic credentials are refused over plain HTTP. Send the request over HTTPS.")
 			return
 		}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -87,12 +88,23 @@ type TransportConfig struct {
 	Organizations Organizations
 	Authenticator TransportAuthenticator
 	Authorizer    Authorizer
-	Recorder      entry.Recorder
-	Logger        *slog.Logger
-	Units         *work.Checker
-	Clock         clock.Clock
-	DecideTimeout time.Duration
-	RecordTimeout time.Duration
+	// Permissions are, for each operation, the permissions Decide may ask through its authorize function, the one it asks first and
+	// then those it asks when that is denied. The Authorizer is asked before the decide unit opens (the first, and the rest only
+	// while the one before was denied), so a request holds one database connection at a time; a permission that is not listed for
+	// the operation is denied.
+	Permissions map[string][]string
+	// Limiter, when set, gives every API token its own limit on this transport (RateKey with a Token): a request over it is refused
+	// before any Organization is read, and spends nothing of its holder's. A transport without one is not limited by token.
+	Limiter RateLimiter
+	// TrustedProxies are the networks of the proxies in front of this transport: the address of a request is the one the nearest
+	// of them names in X-Forwarded-For, as the API door counts it, and the address the use of a token is noted from.
+	TrustedProxies []netip.Prefix
+	Recorder       entry.Recorder
+	Logger         *slog.Logger
+	Units          *work.Checker
+	Clock          clock.Clock
+	DecideTimeout  time.Duration
+	RecordTimeout  time.Duration
 	// Prefixes are the address prefixes the door accepts, each "" (the bare form, /{org}/{name}.git) or "/word". With none, the door
 	// accepts the form of the module's own path. A word that begins a prefix must be one no Organization can hold (Reserved says),
 	// or the door is not made: otherwise an Organization could take the word and its repositories would be shadowed.
@@ -221,6 +233,10 @@ func (d *transportDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if len(r.Header.Values("Authorization")) > 1 {
+		d.refuse(w, "Send one Authorization header.", http.StatusBadRequest)
+		return
+	}
 	if len(r.Header.Values("Cookie")) != 0 {
 		d.refuse(w, "Cookies are not accepted on this transport. Use an Authorization header without a session cookie.", http.StatusForbidden)
 		return
@@ -242,12 +258,12 @@ func (d *transportDoor) resolve(ctx context.Context, r *http.Request, a transpor
 	// Sample before the first authorization input is read. A slow commit or after-commit hook must not extend the decision.
 	call.StartBy = d.cfg.Clock.Now().Add(d.cfg.DecideTimeout)
 	who, err := d.authenticate(ctx, r)
+	if !who.IsZero() {
+		call.Caller = who.ID.String()
+	}
 	if err != nil {
 		call.Err = err
 		return call
-	}
-	if !who.IsZero() {
-		call.Caller = who.ID.String()
 	}
 	// A receive is refused for every principal, including one holding git.push, until the wiring enables push. The refusal is
 	// the missing-repository answer, so a disabled receive does not say that the repository exists.
@@ -268,6 +284,18 @@ func (d *transportDoor) resolve(ctx context.Context, r *http.Request, a transpor
 	}
 	d.decide(ctx, r, &call, org, a, who)
 	return call
+}
+
+// tokenLimit is RateLimited when the caller's token has used its limit on this transport, and nil for any other caller or a
+// transport with no limiter.
+func (d *transportDoor) tokenLimit(ctx context.Context, who Principal) error {
+	if d.cfg.Limiter == nil || who.Via != entry.ViaToken || who.TokenRef == uuid.Nil {
+		return nil
+	}
+	if verdict := d.cfg.Limiter.Allow(ctx, RateKey{Token: who.TokenRef.String()}); !verdict.Allowed {
+		return RateLimited{RetryAfter: verdict.RetryAfter}
+	}
+	return nil
 }
 
 // refuse answers before the role owns the request. Closing HTTP/1 and expiring its read deadline keep an unread or slow body
@@ -394,7 +422,7 @@ func (d *transportDoor) authenticate(ctx context.Context, r *http.Request) (Prin
 	if d.cfg.Authenticator == nil {
 		return Principal{}, nil
 	}
-	who, err := d.cfg.Authenticator.AuthenticateTransport(ctx, r.Header.Get("Authorization"))
+	who, err := d.cfg.Authenticator.AuthenticateTransport(withAddress(ctx, addressOf(r, d.cfg.TrustedProxies)), r.Header.Get("Authorization"))
 	if errors.Is(err, ErrUnauthenticated) {
 		return Principal{}, nil
 	}
@@ -404,21 +432,26 @@ func (d *transportDoor) authenticate(ctx context.Context, r *http.Request) (Prin
 	if !who.IsZero() && !who.valid() {
 		return Principal{}, errors.New("api: the transport authenticator returned an invalid principal")
 	}
-	return who, nil
+	return who, d.tokenLimit(ctx, who)
 }
 
 // decide runs the whole module decision in a read-only unit and returns only after that unit and its transaction have ended.
 // The stream therefore holds no database transaction or unit.
-func (d *transportDoor) decide(ctx context.Context, r *http.Request, call *TransportCall, org tenancy.Organization, a transportAddress, who Principal) {
+func (d *transportDoor) decide(request context.Context, r *http.Request, call *TransportCall, org tenancy.Organization, a transportAddress, who Principal) {
 	caller := transportCaller(who, a.operation, r.Method)
-	err := door.Org(ctx, d.cfg.Organizations.Scope(org), true, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, caller,
+	held := d.askAuthorizer(request, r, org, who, a.operation)
+	err := door.Org(request, d.cfg.Organizations.Scope(org), true, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, caller,
 		func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
-			authorize := func(ctx context.Context, permission string) error {
+			authorize := func(_ context.Context, permission string) error {
 				// Public fetch is the only anonymous operation. This does not depend on an Authorizer rejecting the zero principal.
 				if who.IsZero() {
 					return ErrDenied
 				}
-				return d.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: r.Method, Permission: permission, Safety: transportSafety(r.Method), Organization: org})
+				err, listed := held[permission]
+				if !listed {
+					return ErrDenied
+				}
+				return err
 			}
 			repository, version, allowed, err := d.cfg.Decide(ctx, u, a.name, a.operation, authorize)
 			if err == nil && allowed && repository == uuid.Nil {
@@ -470,4 +503,23 @@ func transportSafety(method string) string {
 		return contract.SafetyRead
 	}
 	return contract.SafetyChange
+}
+
+// askAuthorizer asks the Authorizer, before the decide unit opens, whether the caller holds each permission the module may ask. The
+// one that reads a grant and a role opens a transaction of its own, which must not be opened inside the unit's: a request would
+// then hold two connections, and as many requests as the pool has connections would wait on each other. Asked first, a request
+// holds one at a time. An anonymous caller is asked nothing.
+func (d *transportDoor) askAuthorizer(request context.Context, r *http.Request, org tenancy.Organization, who Principal, operation string) map[string]error {
+	if who.IsZero() {
+		return nil
+	}
+	held := make(map[string]error, 2)
+	for _, permission := range d.cfg.Permissions[operation] {
+		err := d.cfg.Authorizer.Authorize(request, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: r.Method, Permission: permission, Safety: transportSafety(r.Method), Organization: org})
+		held[permission] = err
+		if err == nil {
+			break
+		}
+	}
+	return held
 }

@@ -663,8 +663,21 @@ func (s *Server) applyDecision(c *call, decision Decision) Decision {
 	return decision
 }
 
-// authFailed answers an Authorizer that failed, with no detail in the answer.
+// RateLimited is what an Authorizer returns when the caller's own limit is used: the request is answered 429 with Retry-After,
+// not as a failure to check access.
+type RateLimited struct{ RetryAfter time.Duration }
+
+func (RateLimited) Error() string { return "role: the caller is over its limit" }
+
+// authFailed answers an Authorizer that failed, with no detail in the answer; one that says the caller is over its limit
+// (RateLimited) is answered 429 with Retry-After.
 func (s *Server) authFailed(w http.ResponseWriter, c *call, err error) {
+	var limited RateLimited
+	if errors.As(err, &limited) {
+		w.Header().Set("Retry-After", fmt.Sprint(int(limited.RetryAfter.Seconds())+1))
+		s.refuse(w, c, OutcomeLimited, http.StatusTooManyRequests, "This credential is making requests faster than allowed. Slow down and try again in a moment.")
+		return
+	}
 	s.log.Error("deciding who may use a repository", "error", err)
 	s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "Access to this repository could not be checked just now. Try again in a minute.")
 }

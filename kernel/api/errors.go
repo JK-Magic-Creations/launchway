@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -69,6 +70,18 @@ var errAuthenticatorPrincipal = errors.New("api: the authenticator returned a pr
 
 // ErrDenied is what an Authorizer returns when the caller may not do what it asked.
 var ErrDenied = errors.New("api: not allowed")
+
+// ErrRateLimited is what a transport gives its backend, as a RateLimited, when the caller's token has used its limit: the backend
+// answers that the caller is going too fast and says when to try again.
+var ErrRateLimited = errors.New("api: too many requests")
+
+// RateLimited is ErrRateLimited with the time the limiter says until a request of the token is likely to be allowed.
+type RateLimited struct{ RetryAfter time.Duration }
+
+func (RateLimited) Error() string { return ErrRateLimited.Error() }
+
+// Is says a RateLimited is ErrRateLimited.
+func (RateLimited) Is(target error) bool { return target == ErrRateLimited }
 
 // notFound is the one answer for a route, an Organization or an object that is not there or that the caller may not know about.
 func notFound() *Error {

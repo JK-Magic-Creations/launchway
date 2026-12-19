@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -284,5 +285,21 @@ func TestTheOperationsAndRefUpdatesSayWhatTheyAre(t *testing.T) {
 	}
 	if got := sizeText(1500); got != "1500 bytes" {
 		t.Errorf("sizeText = %q", got)
+	}
+}
+
+// A push that names a ref that is not valid is refused naming that ref, so the person pushing sees which one it was, and a name cut
+// at the end of the answer cannot be made long enough to fill it.
+func TestAPushRefusedForARefNamesThatRef(t *testing.T) {
+	z, a := strings.Repeat("0", 40), strings.Repeat("a", 40)
+	for name, ref := range map[string]string{"a short one": "refs/heads/a..b", "a long one": "refs/heads/" + strings.Repeat("x", 400) + "..y"} {
+		_, err := readPushRequest(strings.NewReader(commandPacket(z, a, ref, "report-status")+"0000"), 1<<20, formatSHA1)
+		shown := refShown(err)
+		if name == "a short one" && !strings.Contains(shown, strconv.Quote(ref)) {
+			t.Errorf("%s: the refusal is %q and does not name %q", name, shown, ref)
+		}
+		if len(shown) > 200 {
+			t.Errorf("%s: the refusal names the ref in %d bytes", name, len(shown))
+		}
 	}
 }

@@ -14287,7 +14287,7 @@ x-launchway-permissions:
     roles:
       - owner
   git.push:
-    description: Lets a member push to the Organization's repositories over the Git transport. No credential carries it yet, so no push is accepted until one does.
+    description: Lets a member push to the Organization's repositories over the Git transport. An API token of a member who holds it carries it; a caller who does not is refused as if the repository were not there.
     held: organization
     roles:
       - owner

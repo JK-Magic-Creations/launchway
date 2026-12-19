@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -16,12 +17,14 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
-// gitDoorFactory joins the started module's declaration to the role's raw handler. Production has no transport credential yet:
-// nil authentication is the anonymous principal, while Authorizer remains ready for the header-only credential seam.
-func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.Logger, prefixes []string) func(*role.Server) (http.Handler, error) {
+// gitDoorFactory joins the started module's declaration to the role's raw handler. The transport's one credential is an API token,
+// sent as a Bearer credential or as the password of a Basic one, which the identity part checks; every token has a limit of its own
+// on this transport. A receive is decided for each request by the Authorizer (git.push), which only a caller holding the right passes.
+func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.Logger, prefixes []string, trusted []netip.Prefix) func(*role.Server) (http.Handler, error) {
 	parts := gitDoorParts{started: p.started, cell: p.cell, rec: p.rec, units: p.units, log: log, prefixes: prefixes}
+	limiter := api.NewTokenBucket(clk, api.DefaultBuckets())
 	return func(srv *role.Server) (http.Handler, error) {
-		return makeGitDoor(parts, nil, authz, clk, srv)
+		return tuneGitDoor(parts, p.access, authz, clk, srv, func(c *api.TransportConfig) { c.Limiter, c.TrustedProxies = limiter, trusted })
 	}
 }
 
@@ -48,8 +51,11 @@ func tuneGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Aut
 	}
 	cfg := api.TransportConfig{
 		Module: gitmodule.Name, Path: path, Routes: routes, ValidateName: validate, Decide: decide, Record: record, Backend: roleTransport{srv: srv},
-		Organizations: api.CellOrganizations(p.cell), Authenticator: authn, Authorizer: authz, Recorder: p.rec, Logger: p.log, Units: p.units, Clock: clk,
-		Prefixes: p.prefixes, Reserved: admin.CannotBeSlug,
+		Organizations: api.CellOrganizations(p.cell), Authenticator: authn, Authorizer: authz, Permissions: map[string][]string{api.TransportFetch: {"git.read"}, api.TransportReceive: {"git.push", "git.read"}}, Recorder: p.rec, Logger: p.log, Units: p.units, Clock: clk,
+		// A receive is decided for each request by the Authorizer (git.push) whenever there is an authenticator to know who asks: a
+		// door with none has only anonymous callers, and none of them may push.
+		PushEnabled: authn != nil,
+		Prefixes:    p.prefixes, Reserved: admin.CannotBeSlug,
 	}
 	if tune != nil {
 		tune(&cfg)
@@ -88,6 +94,10 @@ func (gitAuthorizer) Authorize(ctx context.Context, a role.Access) (role.Decisio
 	}
 	if operation != call.Operation || a.Organization != provisionalOrg || a.Repository != provisionalRepo {
 		return role.Decision{}, errors.New("server: the transport route and door decision disagree")
+	}
+	var limited api.RateLimited
+	if errors.As(call.Err, &limited) {
+		return role.Decision{}, role.RateLimited{RetryAfter: limited.RetryAfter}
 	}
 	if call.Err != nil {
 		return role.Decision{}, call.Err

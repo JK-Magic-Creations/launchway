@@ -16,12 +16,26 @@ import (
 // header is ignored whole, so a client cannot choose its own address. An IPv6 address counts as its /64, the smallest network a
 // single customer is given, so that rotating through the addresses of one network does not escape the limit.
 func (s *Server) clientAddress(r *http.Request) string {
+	return addressOf(r, s.cfg.TrustedProxies)
+}
+
+// addressOf is the network address a request is counted against: the peer's, or, when the peer is one of the trusted proxies, the
+// nearest client the proxies' X-Forwarded-For names that is not one; an address of IPv6 is its /64.
+func addressOf(r *http.Request, trustedProxies []netip.Prefix) string {
+	trusted := func(a netip.Addr) bool {
+		for _, p := range trustedProxies {
+			if p.Contains(a) {
+				return true
+			}
+		}
+		return false
+	}
 	peer := parseAddr(r.RemoteAddr)
 	if !peer.IsValid() {
 		return "unknown"
 	}
 	addr := peer
-	if s.trusted(peer) {
+	if trusted(peer) {
 		hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 		for i := len(hops) - 1; i >= 0; i-- {
 			hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
@@ -29,7 +43,7 @@ func (s *Server) clientAddress(r *http.Request) string {
 				break
 			}
 			addr = hop.Unmap()
-			if !s.trusted(addr) {
+			if !trusted(addr) {
 				break
 			}
 		}
@@ -40,15 +54,6 @@ func (s *Server) clientAddress(r *http.Request) string {
 		}
 	}
 	return addr.String()
-}
-
-func (s *Server) trusted(a netip.Addr) bool {
-	for _, p := range s.cfg.TrustedProxies {
-		if p.Contains(a) {
-			return true
-		}
-	}
-	return false
 }
 
 func parseAddr(hostport string) netip.Addr {

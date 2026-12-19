@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 // answer is what a caller sees of a request: the status, the challenge and the body.
@@ -115,6 +117,24 @@ func TestCloningAMissingRepositoryIsRefusedExactlyAsADeniedOneIs(t *testing.T) {
 	na, nb := norm(strings.ReplaceAll(a, private.String(), "ID"), org.String()), norm(strings.ReplaceAll(b, missing.String(), "ID"), org.String())
 	if strings.ReplaceAll(na, h.http.URL, "URL") != strings.ReplaceAll(nb, h.http.URL, "URL") {
 		t.Fatalf("what git printed differs:\n%s\n--- and ---\n%s", a, b)
+	}
+}
+
+// An Authorizer that says the caller is over its own limit is answered 429 with Retry-After (rounded up to a whole second), where one
+// that fails is answered 503 without a word of why; neither runs Git.
+func TestAnAuthorizerThatSaysTheCallerIsOverItsLimitIsAnswered429WithRetryAfter(t *testing.T) {
+	h := newHarness(t)
+	org, repo := newID(t), newID(t)
+	h.repository(org, repo, "main", policy{public: true})
+	h.auth.err = fmt.Errorf("the door: %w", RateLimited{RetryAfter: 1500 * time.Millisecond})
+	status, header, body := h.raw(t, "GET", h.url(org, repo)+"/info/refs?service=git-upload-pack", nil, nil)
+	if status != http.StatusTooManyRequests || header.Get("Retry-After") != "2" || !strings.Contains(body, "Slow down") {
+		t.Fatalf("a caller over its limit was answered %d %q %q", status, header.Get("Retry-After"), body)
+	}
+	for _, p := range h.runner.processes() {
+		if len(p.Args) > 0 && strings.Contains(strings.Join(p.Args, " "), "upload-pack") {
+			t.Fatal("git was run for a caller over its limit")
+		}
 	}
 }
 

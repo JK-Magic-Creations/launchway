@@ -337,7 +337,7 @@ func (tw *tokenWorld) flush(t *testing.T) {
 }
 
 // checkUsedEntry sees that the ledger holds one entry of the use of the token, in the holder's name, with counts and no address.
-func (tw *tokenWorld) checkUsedEntry(t *testing.T, m access.Minted) {
+func (tw *tokenWorld) checkUsedEntry(t *testing.T, m access.Minted, requests, networks int64) {
 	t.Helper()
 	var used []entry.Row
 	for _, e := range tw.w.ledger(tw.scope) {
@@ -353,7 +353,7 @@ func (tw *tokenWorld) checkUsedEntry(t *testing.T, m access.Minted) {
 		Requests int64     `json:"requests"`
 		Networks int64     `json:"networks"`
 	}
-	if err := json.Unmarshal(used[0].Facts, &facts); err != nil || facts.Token != m.ID || facts.Requests != 9 || facts.Networks != 3 {
+	if err := json.Unmarshal(used[0].Facts, &facts); err != nil || facts.Token != m.ID || facts.Requests != requests || facts.Networks != networks {
 		t.Errorf("the entry says %s (%v)", used[0].Facts, err)
 	}
 	if used[0].Actor.Kind != entry.ActorPerson || used[0].Actor.Via != entry.ViaToken || used[0].Actor.Ref != tw.member.ID || used[0].Actor.TokenRef != m.ID {
@@ -404,7 +404,7 @@ func TestATokensUseIsFlushedAndRecordedOncePerHour(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tw.checkUsedEntry(t, m)
+	tw.checkUsedEntry(t, m, 9, 3)
 	// An hour in which the token was not used is no entry.
 	tw.w.clk.Advance(time.Hour)
 	tw.flush(t)

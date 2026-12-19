@@ -721,7 +721,7 @@ func TestAnonymousReceiveIsRefusedBeforeGitRuns(t *testing.T) {
 	}
 }
 
-var gitDoorPrincipal = api.Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), Kind: entry.ActorPerson, Via: entry.ViaToken}
+var gitDoorPrincipal = api.Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), Kind: entry.ActorPerson, Via: entry.ViaToken, TokenRef: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")}
 
 type gitDoorAuthn struct{}
 
@@ -832,19 +832,35 @@ func TestAReaderWithoutPushPermissionIsToldTheyMayReadButNotWrite(t *testing.T) 
 	}
 }
 
-func TestAReceiveIsRefusedByDefaultEvenForAPrincipalWhoMayPush(t *testing.T) {
+// A door with no authenticator knows no caller but the anonymous one, so it refuses every receive, whatever its Authorizer would say;
+// with an authenticator, receive is decided for each request by the Authorizer alone (the reader's push above is refused by it).
+func TestAReceiveIsRefusedByADoorWithNoAuthenticatorWhateverTheAuthorizerSays(t *testing.T) {
 	w := newGitDoorWorld(t)
 	w.create(t, "open", gitmodule.Public)
-	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
+	h := w.server(t, nil, pushPermission{}, nil)
 	header := map[string]string{"Authorization": "test-only-not-a-secret"}
 	status, body := transportRequest(t, h, http.MethodGet, host+"/acme/open/info/refs?service=git-receive-pack", "", header)
-	if status != http.StatusNotFound || !strings.Contains(body, "Repository not found") || w.runner.runs.Load() != 0 {
-		t.Fatalf("a default-refused receive advertisement answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	if status != http.StatusUnauthorized || w.runner.runs.Load() != 0 {
+		t.Fatalf("a receive advertisement at a door with no authenticator answered %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
 	header["Content-Type"] = "application/x-git-receive-pack-request"
 	status, body = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
-	if status != http.StatusOK || !strings.Contains(body, "ERR Repository not found") || w.runner.runs.Load() != 0 {
-		t.Fatalf("a default-refused receive answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	if status != http.StatusUnauthorized && !strings.Contains(body, "ERR") || w.runner.runs.Load() != 0 {
+		t.Fatalf("a receive at a door with no authenticator answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+}
+
+// A door whose wiring switches receive off refuses it for a caller that holds the right, and runs nothing; the same caller's push is
+// taken when the wiring leaves it on (TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef).
+func TestAReceiveIsRefusedWhenTheWiringSwitchesPushOffEvenForACallerWithTheRight(t *testing.T) {
+	w := newGitDoorWorld(t)
+	w.create(t, "open", gitmodule.Public)
+	off := func(cfg *api.TransportConfig) { cfg.PushEnabled = false }
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, off)
+	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"),
+		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
+	if status == http.StatusOK && !strings.Contains(body, "ERR") || w.runner.runs.Load() != 0 || len(pushEntries(w.rec.Entries())) != 0 {
+		t.Fatalf("a push with push switched off answered %d %q after %d runs", status, body, w.runner.runs.Load())
 	}
 }
 
@@ -864,7 +880,7 @@ func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) 
 		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
 		return err
 	})
-	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
+	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
 	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if status != http.StatusOK {
@@ -873,6 +889,9 @@ func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) 
 	entries := pushEntries(w.rec.Entries())
 	if len(entries) != 1 || entries[0].OrgID != w.scope.Organization().ID() || entries[0].Target.ID != made.ID || entries[0].Actor.Ref != gitDoorPrincipal.ID {
 		t.Fatalf("the push entries are %+v", entries)
+	}
+	if got := entries[0].Actor; got.Kind != entry.ActorPerson || got.Via != entry.ViaToken || got.TokenRef != gitDoorPrincipal.TokenRef {
+		t.Fatalf("the push is recorded as the act of %+v, want the person by the token", got)
 	}
 	facts := entryFacts(t, entries[0])
 	if decodePushRef(t, facts) != "refs/heads/main" || facts["old"] != strings.Repeat("0", 40) || facts["new"] != strings.Repeat("1", 40) {

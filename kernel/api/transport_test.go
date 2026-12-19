@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -60,7 +61,7 @@ func newTransportWorld(t *testing.T) *transportWorld {
 
 func (w *transportWorld) config(backend api.TransportBackend) api.TransportConfig {
 	return api.TransportConfig{Module: "example", Path: "/git/{org}/{name}", Routes: []string{"info/refs", "git-upload-pack", "git-receive-pack"},
-		ValidateName: func(string) error { return nil }, Backend: backend, Organizations: api.CellOrganizations(w.cell), Recorder: w.rec, Units: w.units, Clock: clock.NewFake(time.Unix(1_700_000_000, 0)), Reserved: func(word string) bool { return word == "git" },
+		ValidateName: func(string) error { return nil }, Backend: backend, Permissions: map[string][]string{api.TransportFetch: {"git.read"}, api.TransportReceive: {"git.push", "git.read"}}, Organizations: api.CellOrganizations(w.cell), Recorder: w.rec, Units: w.units, Clock: clock.NewFake(time.Unix(1_700_000_000, 0)), Reserved: func(word string) bool { return word == "git" },
 		Decide: func(context.Context, *work.Unit, string, string, func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
 			return uuid.Nil, 0, false, nil
 		}}
@@ -311,5 +312,198 @@ func TestADoorWithAPrefixAnOrganizationMayHoldIsNotMade(t *testing.T) {
 		if _, err := api.NewTransport(cfg); !errors.Is(err, api.ErrTransportPrefix) {
 			t.Errorf("%s: %v, want a refusal of the prefix", name, err)
 		}
+	}
+}
+
+// A token has a limit of its own on the transport: once it has used its burst a request of it is refused before any Organization is
+// read, with an error the backend can tell; another token and an anonymous caller are not held by it.
+func TestATokenHasALimitOfItsOwnOnTheTransport(t *testing.T) {
+	w := newTransportWorld(t)
+	busy := api.Principal{ID: uuid.New(), Kind: entry.ActorPerson, Via: entry.ViaToken, TokenRef: uuid.New()}
+	other := api.Principal{ID: busy.ID, Kind: entry.ActorPerson, Via: entry.ViaToken, TokenRef: uuid.New()}
+	var errs []error
+	cfg := w.config(transportBackendFunc(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {
+		call = call.Resolve(t.Context())
+		errs = append(errs, call.Err)
+		out.WriteHeader(http.StatusOK)
+	}))
+	cfg.Limiter = api.NewTokenBucket(cfg.Clock, api.BucketConfig{Token: api.Bucket{PerSecond: 1, Burst: 2}, MaxKeys: 100})
+	cfg.Authenticator = transportAuthnFunc(func(_ context.Context, header string) (api.Principal, error) {
+		switch header {
+		case "busy":
+			return busy, nil
+		case "other":
+			return other, nil
+		}
+		return api.Principal{}, nil
+	})
+	handler, err := api.NewTransport(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(header string) {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/git/acme/open/info/refs?service=git-upload-pack", nil)
+		req.Header.Set("Authorization", header)
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	for _, header := range []string{"busy", "busy", "busy", "other", "", "", ""} {
+		send(header)
+	}
+	if len(errs) != 7 {
+		t.Fatalf("%d requests reached the backend", len(errs))
+	}
+	for i, want := range []bool{false, false, true, false, false, false, false} {
+		if got := errors.Is(errs[i], api.ErrRateLimited); got != want {
+			t.Errorf("request %d: rate limited %v, want %v (%v)", i, got, want, errs[i])
+		}
+	}
+}
+
+// The Authorizer is asked outside the decision's unit: one that reads a grant opens a transaction of its own, which inside the unit's
+// is refused. A caller whose Authorizer does so is allowed or refused as it answers, never failed.
+func TestTheTransportAsksItsAuthorizerOutsideTheDecideUnit(t *testing.T) {
+	w := newTransportWorld(t)
+	principal := api.Principal{ID: uuid.New(), Kind: entry.ActorPerson, Via: entry.ViaToken, TokenRef: uuid.New()}
+	var asked int
+	var inDecide bool
+	cfg := w.config(transportBackendFunc(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {
+		call = call.Resolve(t.Context())
+		if call.Err != nil || !call.Allowed {
+			t.Errorf("the decision: allowed %v, error %v", call.Allowed, call.Err)
+		}
+		out.WriteHeader(http.StatusOK)
+	}))
+	cfg.Authenticator = transportAuthnFunc(func(context.Context, string) (api.Principal, error) { return principal, nil })
+	cfg.Authorizer = transportAuthzFunc(func(ctx context.Context, _ api.AuthzRequest) error {
+		asked++
+		if inDecide {
+			t.Error("the Authorizer was asked while the decide unit held its connection")
+		}
+		return wall.InOrg(ctx, w.scope, tenancy.Options{ReadOnly: true}, func(context.Context, tenancy.Tx) error { return nil })
+	})
+	cfg.Decide = func(ctx context.Context, _ *work.Unit, _ string, _ string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+		inDecide = true
+		defer func() { inDecide = false }()
+		if err := authorize(ctx, "git.read"); err != nil {
+			return uuid.Nil, 0, false, err
+		}
+		if err := authorize(ctx, "git.admin"); !errors.Is(err, api.ErrDenied) {
+			t.Errorf("a permission the transport was not told of: %v", err)
+		}
+		return uuid.New(), 1, true, nil
+	}
+	handler, err := api.NewTransport(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/git/acme/open/info/refs?service=git-upload-pack", nil)
+	req.Header.Set("Authorization", "test-only-not-a-secret")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusOK || asked != 1 {
+		t.Errorf("the transport answered %d after asking the Authorizer %d times (once, for the one permission the fetch asks first)", res.Code, asked)
+	}
+}
+
+// transportHandler is a transport that answers 200 to every request it is let serve, with the authenticator and Authorizer given.
+func transportHandler(t *testing.T, w *transportWorld, authn api.TransportAuthenticator, authz api.Authorizer, tune func(*api.TransportConfig)) http.Handler {
+	t.Helper()
+	cfg := w.config(transportBackendFunc(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {
+		call.Resolve(t.Context())
+		out.WriteHeader(http.StatusOK)
+	}))
+	cfg.Authenticator, cfg.Authorizer = authn, authz
+	cfg.Decide = func(ctx context.Context, _ *work.Unit, _ string, _ string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+		if err := authorize(ctx, "git.read"); err != nil {
+			return uuid.Nil, 0, false, err
+		}
+		return uuid.New(), 1, true, nil
+	}
+	if tune != nil {
+		tune(&cfg)
+	}
+	handler, err := api.NewTransport(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return handler
+}
+
+func transportGet(handler http.Handler, remote string, header http.Header) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/git/acme/open/info/refs?service=git-upload-pack", nil)
+	req.RemoteAddr = remote
+	for name, values := range header {
+		req.Header[name] = values
+	}
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	return res
+}
+
+// The authenticator is told the address the request is counted against, as the API door tells its own, so the use of a token over
+// this transport is noted from where it came: the peer's, or, from a peer the server trusts, the client the proxy names.
+func TestTheTransportTellsItsAuthenticatorWhereTheRequestCameFrom(t *testing.T) {
+	w := newTransportWorld(t)
+	var got string
+	authn := transportAuthnFunc(func(ctx context.Context, _ string) (api.Principal, error) {
+		got = api.RequestAddress(ctx)
+		return api.Principal{}, nil
+	})
+	tune := func(cfg *api.TransportConfig) {
+		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	}
+	handler := transportHandler(t, w, authn, api.DenyAll(), tune)
+	for name, c := range map[string]struct {
+		remote, forwarded, want string
+	}{
+		"the peer":                         {"198.51.100.4:5000", "", "198.51.100.4"},
+		"a peer that is not trusted":       {"198.51.100.4:5000", "203.0.113.9", "198.51.100.4"},
+		"the client a trusted proxy names": {"192.0.2.7:5000", "203.0.113.9", "203.0.113.9"},
+	} {
+		header := http.Header{"Authorization": {"test-only-not-a-secret"}}
+		if c.forwarded != "" {
+			header.Set("X-Forwarded-For", c.forwarded)
+		}
+		got = ""
+		transportGet(handler, c.remote, header)
+		if got != c.want {
+			t.Errorf("%s: the authenticator was told %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// A request with more than one Authorization header is refused before any credential is read, as the API door refuses it: which of
+// them is the credential is not for the server to guess.
+func TestTheTransportRefusesMoreThanOneAuthorizationHeader(t *testing.T) {
+	w := newTransportWorld(t)
+	asked := 0
+	authn := transportAuthnFunc(func(context.Context, string) (api.Principal, error) {
+		asked++
+		return api.Principal{}, nil
+	})
+	handler := transportHandler(t, w, authn, api.DenyAll(), nil)
+	res := transportGet(handler, "198.51.100.4:5000", http.Header{"Authorization": {"one", "two"}})
+	if res.Code != http.StatusBadRequest || asked != 0 {
+		t.Errorf("two Authorization headers: %d after %d credential checks", res.Code, asked)
+	}
+	if res = transportGet(handler, "198.51.100.4:5000", http.Header{"Authorization": {"one"}}); res.Code == http.StatusBadRequest || asked != 1 {
+		t.Errorf("one Authorization header: %d after %d credential checks", res.Code, asked)
+	}
+}
+
+// An anonymous caller is never put to the Authorizer: only a caller who has authenticated is asked.
+func TestTheTransportNeverAsksItsAuthorizerAboutAnAnonymousCaller(t *testing.T) {
+	w := newTransportWorld(t)
+	asked := 0
+	authz := transportAuthzFunc(func(context.Context, api.AuthzRequest) error {
+		asked++
+		return nil
+	})
+	authn := transportAuthnFunc(func(context.Context, string) (api.Principal, error) { return api.Principal{}, nil })
+	handler := transportHandler(t, w, authn, authz, nil)
+	transportGet(handler, "198.51.100.4:5000", http.Header{})
+	transportGet(handler, "198.51.100.4:5000", http.Header{"Authorization": {"test-only-not-a-secret"}})
+	if asked != 0 {
+		t.Errorf("the Authorizer was asked %d times about an anonymous caller", asked)
 	}
 }
