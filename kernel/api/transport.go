@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -98,7 +98,7 @@ type TransportConfig struct {
 	Limiter RateLimiter
 	// TrustedProxies are the networks of the proxies in front of this transport: the address of a request is the one the nearest
 	// of them names in X-Forwarded-For, as the API door counts it, and the address the use of a token is noted from.
-	TrustedProxies []netip.Prefix
+	TrustedProxies forwarded.Network
 	Recorder       entry.Recorder
 	Logger         *slog.Logger
 	Units          *work.Checker
@@ -422,7 +422,7 @@ func (d *transportDoor) authenticate(ctx context.Context, r *http.Request) (Prin
 	if d.cfg.Authenticator == nil {
 		return Principal{}, nil
 	}
-	who, err := d.cfg.Authenticator.AuthenticateTransport(withAddress(ctx, addressOf(r, d.cfg.TrustedProxies)), r.Header.Get("Authorization"))
+	who, err := d.cfg.Authenticator.AuthenticateTransport(withAddress(ctx, addressOfPeer(d.cfg.TrustedProxies.Client(r))), r.Header.Get("Authorization"))
 	if errors.Is(err, ErrUnauthenticated) {
 		return Principal{}, nil
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"io"
 	stdlog "log"
 	"log/slog"
@@ -378,33 +379,13 @@ func parseProxies(list string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%q is not a network in CIDR form: %w", part, err)
 		}
-		if err = checkProxy(p); err != nil {
+		if err = forwarded.Check(p); err != nil {
 			return nil, fmt.Errorf("%q: %w", strings.TrimSpace(part), err)
 		}
 		out = append(out, p.Masked())
 	}
 	return out, nil
 }
-
-// checkProxy refuses a network that is too wide to be a list of proxies: one that holds a large part of the Internet makes every
-// client a proxy, and a proxy's word about the client's address and protocol is believed.
-func checkProxy(p netip.Prefix) error {
-	switch {
-	case p.Addr().Is4In6():
-		return errors.New("an IPv4 address written in IPv6 form never matches a peer, which is read as IPv4: write the network as IPv4")
-	case p.Addr().Is4() && p.Bits() < minProxyBits4:
-		return fmt.Errorf("a network wider than a /%d is not a list of proxies: it would make every client a proxy", minProxyBits4)
-	case p.Addr().Is6() && p.Bits() < minProxyBits6:
-		return fmt.Errorf("a network wider than a /%d is not a list of proxies: it would make every client a proxy", minProxyBits6)
-	}
-	return nil
-}
-
-// The widest network the list of trusted proxies may hold: a /8 of IPv4 (a private network) or a /16 of IPv6.
-const (
-	minProxyBits4 = 8
-	minProxyBits6 = 16
-)
 
 // participants are the parts that take part in the deletion of an Organization, in the order they erase: the key service first,
 // because destroying an Organization's keys is what makes the rest of what it kept unreadable, then the blob store's bytes, then the identity part's people. The

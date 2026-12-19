@@ -2,11 +2,10 @@ package role
 
 import (
 	"context"
-	"encoding/json"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -225,7 +224,7 @@ func TestACallerPastItsRateIsRefusedWithAHintAndOthersAreNot(t *testing.T) {
 	h := newHarness(t, func(c *Config) {
 		c.Limits.RatePerCaller, c.Limits.RateBurst = 1, 2
 		c.Authorizer = auth
-		c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+		c.Network = behind(t, "127.0.0.0/8")
 	})
 	org, repo := newID(t), newID(t)
 	h.repository(org, repo, "main", policy{public: true})
@@ -260,7 +259,7 @@ func TestAnAnonymousCallerIsKeyedOnTheSocketPeerAndAForwardedAddressIsReadOnlyFr
 			c.Limits.RatePerCaller, c.Limits.RateBurst = 1, 2
 			c.Authorizer = &anonymous{countingAuth: auth}
 			if trusted {
-				c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+				c.Network = behind(t, "127.0.0.1/32")
 			}
 		})
 		org, repo := newID(t), newID(t)
@@ -293,55 +292,26 @@ func (a *anonymous) Authorize(ctx context.Context, acc Access) (Decision, error)
 	return Decision{Verdict: Allow}, err
 }
 
-func TestTheClientAddressIsReadOnlyThroughTrustedProxiesFromTheRightHand(t *testing.T) {
-	// The table is the one the API's tests read (kernel/api/testdata/forwarded.json): the two places that read X-Forwarded-For
-	// answer alike.
-	raw, err := os.ReadFile("../../../kernel/api/testdata/forwarded.json")
+// behind is the Network of a server behind the proxies of these networks, as the server's wiring makes it.
+func behind(t *testing.T, networks ...string) Network {
+	t.Helper()
+	var prefixes []netip.Prefix
+	for _, n := range networks {
+		prefixes = append(prefixes, netip.MustParsePrefix(n))
+	}
+	n, err := forwarded.New(prefixes)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var table struct {
-		Trusted []netip.Prefix `json:"trusted"`
-		Cases   []struct {
-			Name      string   `json:"name"`
-			Peer      string   `json:"peer"`
-			Forwarded []string `json:"forwarded"`
-			Want      string   `json:"want"`
-		} `json:"cases"`
-	}
-	if err = json.Unmarshal(raw, &table); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range table.Cases {
-		r := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
-		r.RemoteAddr = tc.Peer
-		for _, h := range tc.Forwarded {
-			r.Header.Add("X-Forwarded-For", h)
-		}
-		if got := clientAddress(r, table.Trusted).String(); got != tc.Want {
-			t.Errorf("%s: the client is %s, want %s", tc.Name, got, tc.Want)
-		}
-	}
+	return n
+}
+
+func TestACallerIsKeyedByItsAddressOrItsIPv6Network(t *testing.T) {
 	if got := addressKey(netip.MustParseAddr("2001:db8:1:2:3:4:5:6")); got != "2001:db8:1:2::/64" {
 		t.Errorf("an IPv6 client is keyed by %s, want its /64", got)
 	}
 	if got := addressKey(netip.MustParseAddr("192.0.2.9")); got != "192.0.2.9" {
 		t.Errorf("an IPv4 client is keyed by %s", got)
-	}
-}
-
-func TestTrustedProxiesAreCopiedAndValidatedWhenTheServerIsMade(t *testing.T) {
-	proxies := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	h := newHarness(t, func(c *Config) { c.TrustedProxies = proxies })
-	proxies[0] = netip.MustParsePrefix("10.0.0.0/8")
-	if got := h.srv.trusted[0]; got != netip.MustParsePrefix("127.0.0.0/8") {
-		t.Fatalf("the caller changed the server's proxies to %s after construction", got)
-	}
-	for _, p := range []netip.Prefix{{}, netip.MustParsePrefix("127.0.0.1/8")} {
-		_, err := NewServer(Config{Storage: h.storage, Authorizer: h.auth, Clock: machineClock{}, Context: t.Context(), TrustedProxies: []netip.Prefix{p}})
-		if err == nil {
-			t.Errorf("trusted proxy %q was accepted; want an invalid or unmasked network refused", p)
-		}
 	}
 }
 

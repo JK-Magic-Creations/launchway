@@ -3,10 +3,8 @@ package api
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"net"
 	"net/http"
 	"net/netip"
-	"strings"
 	"sync"
 )
 
@@ -16,38 +14,13 @@ import (
 // header is ignored whole, so a client cannot choose its own address. An IPv6 address counts as its /64, the smallest network a
 // single customer is given, so that rotating through the addresses of one network does not escape the limit.
 func (s *Server) clientAddress(r *http.Request) string {
-	return addressOf(r, s.cfg.TrustedProxies)
+	return addressOfPeer(s.network.Client(r))
 }
 
-// addressOf is the network address a request is counted against: the peer's, or, when the peer is one of the trusted proxies, the
-// nearest client the proxies' X-Forwarded-For names that is not one; an address of IPv6 is its /64.
-func addressOf(r *http.Request, trustedProxies []netip.Prefix) string {
-	trusted := func(a netip.Addr) bool {
-		for _, p := range trustedProxies {
-			if p.Contains(a) {
-				return true
-			}
-		}
-		return false
-	}
-	peer := parseAddr(r.RemoteAddr)
-	if !peer.IsValid() {
+// addressOfPeer is the key an address is counted under: "unknown" for none, an IPv6 address as its /64, any other as itself.
+func addressOfPeer(addr netip.Addr) string {
+	if !addr.IsValid() {
 		return "unknown"
-	}
-	addr := peer
-	if trusted(peer) {
-		hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-		for i := len(hops) - 1; i >= 0; i-- {
-			hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
-			if err != nil {
-				addr = peer // a hop that is not an address ends what can be believed: the peer itself is the client
-				break
-			}
-			addr = hop.Unmap()
-			if !trusted(addr) {
-				break
-			}
-		}
 	}
 	if addr.Is6() {
 		if p, err := addr.Prefix(64); err == nil {
@@ -55,18 +28,6 @@ func addressOf(r *http.Request, trustedProxies []netip.Prefix) string {
 		}
 	}
 	return addr.String()
-}
-
-func parseAddr(hostport string) netip.Addr {
-	host, _, err := net.SplitHostPort(hostport)
-	if err != nil {
-		host = hostport
-	}
-	a, err := netip.ParseAddr(host)
-	if err != nil {
-		return netip.Addr{}
-	}
-	return a.Unmap()
 }
 
 // flight counts the requests being served, so that the server sheds work it cannot do instead of queueing it: past the cap of

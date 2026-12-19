@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"io"
 	"log/slog"
 	"net"
@@ -212,7 +213,7 @@ func (w *gitDoorWorld) serverWith(t *testing.T, wrap func(*role.Server) (http.Ha
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gitRoutes(door, w.clk, slog.New(slog.DiscardHandler), nil)
+	return gitRoutes(door, w.clk, slog.New(slog.DiscardHandler), mustNetwork(t, nil))
 }
 
 func (w *gitDoorWorld) handler(t *testing.T) http.Handler {
@@ -990,7 +991,7 @@ func TestTheOuterWrapperChecksTheEscapedPathBeforeItsDecodedPrefix(t *testing.T)
 	h := gitRoutes(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusOK)
-	}), gitDoorClock{}, slog.New(slog.DiscardHandler), nil)
+	}), gitDoorClock{}, slog.New(slog.DiscardHandler), mustNetwork(t, nil))
 	for _, target := range []string{host + "/%2F/acme/open/info/refs", host + "/%2e%2e/acme/open/info/refs", host + "/%252e%252e/open/info/refs"} {
 		status, _ := transportRequest(t, h, http.MethodGet, target, "", nil)
 		if status != http.StatusBadRequest {
@@ -1225,9 +1226,18 @@ func TestBasicCredentialsPassWhenATrustedProxyEndedTLSAndOnlyThen(t *testing.T) 
 		"a trusted proxy and no credentials": {trusted, map[string]string{"X-Forwarded-Proto": "http"}, http.StatusOK},
 	} {
 		before := reached
-		status, _ := transportRequest(t, gitRoutes(inner, gitDoorClock{}, slog.New(slog.DiscardHandler), tc.trusted), http.MethodGet, target, "", tc.header)
+		status, _ := transportRequest(t, gitRoutes(inner, gitDoorClock{}, slog.New(slog.DiscardHandler), mustNetwork(t, tc.trusted)), http.MethodGet, target, "", tc.header)
 		if status != tc.status || (status == http.StatusOK) != (reached == before+1) {
 			t.Errorf("%s: answered %d (reached %d), want %d", name, status, reached-before, tc.status)
 		}
 	}
+}
+
+func mustNetwork(t *testing.T, proxies []netip.Prefix) forwarded.Network {
+	t.Helper()
+	n, err := forwarded.New(proxies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

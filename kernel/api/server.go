@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"log/slog"
 	"net"
 	"net/http"
@@ -140,8 +141,10 @@ type route struct {
 // Server serves the contract over HTTP. Make one with NewServer and hand it to an http.Server (Serve does) or call it as an
 // http.Handler.
 type Server struct {
-	cfg Config
-	doc *contract.Document
+	// network is Config.TrustedProxies, read by the one rule the Git transport reads too (kernel/forwarded).
+	network forwarded.Network
+	cfg     Config
+	doc     *contract.Document
 	// version names the contract that runs, for the caches of what is made from it.
 	version func() string
 	routes  map[int][]*route
@@ -207,8 +210,12 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
+	network, err := forwarded.New(cfg.TrustedProxies)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
 	life, stop := context.WithCancel(ctx)
-	s := &Server{cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), answerCol: answerCol, version: versionOf(doc)}
+	s := &Server{network: network, cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), answerCol: answerCol, version: versionOf(doc)}
 	s.grace = graceWaiter(life, cfg)
 	// The limits of the connection itself. The time to write is set for each request (a stream sets it for each write), because
 	// a limit for the whole server would cut the streams; the time to read is set again for each route class.

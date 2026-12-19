@@ -50,11 +50,10 @@ type Config struct {
 	Pacer  wait.Pacer
 	Logger *slog.Logger
 	Limits Limits
-	// TrustedProxies are the valid, masked networks of the proxies in front of the server. The slice is copied and checked when the
-	// server is made. Only a request whose socket peer is in one of them
-	// has its X-Forwarded-For read, to find the client's address; every other request is the peer's address, whatever it claims.
-	// The default is none, and a client's address is then always the socket's.
-	TrustedProxies []netip.Prefix
+	// Network says who a request came from and whether it came over TLS. The server's wiring gives the rule it reads the proxies in
+	// front of it by (kernel/forwarded). Nil is no proxy at all: the client is the socket's peer, and a request is secure only when
+	// its own connection is TLS.
+	Network Network
 	// Realm is the name shown in the request to sign in. Default "Git".
 	Realm string
 }
@@ -88,7 +87,7 @@ type Server struct {
 	log           *slog.Logger
 	limits        Limits
 	realm         string
-	trusted       []netip.Prefix
+	network       Network
 	slots         *limiter
 	requests      activity
 	callbacks     activity
@@ -104,17 +103,14 @@ func NewServer(c Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	trusted := append([]netip.Prefix(nil), c.TrustedProxies...)
-	for _, p := range trusted {
-		if !p.IsValid() || p != p.Masked() {
-			return nil, fmt.Errorf("role: trusted proxy %q is not a valid masked network", p)
-		}
+	if c.Network == nil {
+		c.Network = socketNetwork{}
 	}
 	if c.AuditContext == nil {
 		c.AuditContext = c.Context
 	}
 	s := &Server{pushes: make(chan *pushJob), stopped: c.Context.Done(), auditLife: c.AuditContext, noticeTimeout: notifyTimeout, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
-		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, trusted: trusted, slots: newLimiter(limits, c.Clock)}
+		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock)}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
 	}
@@ -176,7 +172,7 @@ type call struct {
 	push PushState
 	// client is the address the request came from, as the server believes it (see TrustedProxies).
 	client netip.Addr
-	// secure says the request came over TLS, itself or through a trusted proxy that ended it (see SecureRequest).
+	// secure says the request came over TLS, itself or through a trusted proxy that ended it (see Network).
 	secure bool
 	// gzip says the request's body is gzip, which changes what a failure to read it means.
 	gzip bool
@@ -375,8 +371,8 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 	}
 	total := s.totalTime(c)
 	s.bindRequest(r, c, total)
-	c.client = clientAddress(r, s.trusted)
-	c.secure = SecureRequest(r, s.trusted)
+	c.client = s.network.Client(r)
+	c.secure = s.network.Secure(r)
 	if !s.rateAllowed(w, c, "address "+addressKey(c.client)) {
 		return
 	}

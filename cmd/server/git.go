@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"log/slog"
 	"net"
 	"net/http"
@@ -132,6 +133,10 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	if g.listen == "" {
 		return func(context.Context) error { return nil }, nil
 	}
+	network, err := forwarded.New(g.trusted)
+	if err != nil {
+		return nil, fmt.Errorf("the Git transport: %w", err)
+	}
 	// The transport's own life ends when it is stopped: the role's Wait returns once that context ends and its work has exited.
 	life, endLife := context.WithCancel(base)
 	storage, err := role.NewStorage(life, g.root, g.binary, runner, g.storageOptions(clk)...)
@@ -149,7 +154,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	audit, endAudit := context.WithCancel(base)
 	// The storage root is held by this process until the transport has stopped; a second process on the volume is refused at open.
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(storage),
-		Context: life, AuditContext: audit, Clock: clk, Logger: log, TrustedProxies: g.trusted, Observer: gitObserver{log: log}})
+		Context: life, AuditContext: audit, Clock: clk, Logger: log, Network: network, Observer: gitObserver{log: log}})
 	if err != nil {
 		endLife()
 		endAudit()
@@ -166,7 +171,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	if err != nil {
 		return nil, rollback(fmt.Errorf("the Git transport door: %w", err))
 	}
-	hs := &http.Server{Handler: gitRoutes(handler, clk, log, g.trusted), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
+	hs := &http.Server{Handler: gitRoutes(handler, clk, log, network), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
 	srv.ConfigureHTTP(hs)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(life, "tcp", g.listen)
@@ -210,9 +215,9 @@ const gitHeaderTimeout = 20 * time.Second
 // gitRoutes serves the door-wrapped transport at the bare address /{organization}/{repository}.git, as the whole of the Git host: the
 // door answers a path that is not an address, and no path is redirected, so an address that is not the one the server writes is
 // answered as it is, never sent somewhere else. Basic credentials are refused
-// when the request did not come over TLS, itself or through a trusted proxy that ended it (role.SecureRequest), because the
+// when the request did not come over TLS, itself or through a trusted proxy that ended it (forwarded.Network), because the
 // transport's server does not terminate TLS itself.
-func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger, trusted []netip.Prefix) http.Handler {
+func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger, network role.Network) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		refuse := func(status int, message string) {
 			w.Header().Set("Connection", "close")
@@ -227,7 +232,7 @@ func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger, truste
 			refuse(http.StatusBadRequest, "The Git transport address is not canonical; no character needs escaping.")
 			return
 		}
-		if !role.SecureRequest(r, trusted) && slices.ContainsFunc(r.Header.Values("Authorization"), hasBasic) {
+		if !network.Secure(r) && slices.ContainsFunc(r.Header.Values("Authorization"), hasBasic) {
 			refuse(http.StatusBadRequest, "Basic credentials are refused over plain HTTP. Send the request over HTTPS.")
 			return
 		}

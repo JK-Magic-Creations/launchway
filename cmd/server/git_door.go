@@ -9,6 +9,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -24,7 +25,11 @@ func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.L
 	parts := gitDoorParts{started: p.started, cell: p.cell, rec: p.rec, units: p.units, log: log, prefixes: prefixes}
 	limiter := api.NewTokenBucket(clk, api.DefaultBuckets())
 	return func(srv *role.Server) (http.Handler, error) {
-		return tuneGitDoor(parts, p.access, authz, clk, srv, func(c *api.TransportConfig) { c.Limiter, c.TrustedProxies = limiter, trusted })
+		network, err := forwarded.New(trusted)
+		if err != nil {
+			return nil, err
+		}
+		return tuneGitDoor(parts, p.access, authz, clk, srv, func(c *api.TransportConfig) { c.Limiter, c.TrustedProxies = limiter, network })
 	}
 }
 
