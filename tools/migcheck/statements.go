@@ -765,6 +765,12 @@ func (fc *fileCheck) rename(raw *pg.RawStmt, s *pg.RenameStmt) {
 		fc.own(raw, s.Relation)
 	}
 	if s.RenameType != pg.ObjectType_OBJECT_COLUMN && s.RenameType != pg.ObjectType_OBJECT_TABLE {
+		if s.RenameType == pg.ObjectType_OBJECT_TABCONSTRAINT && s.Relation != nil {
+			// The rename is refused, and the model forgets both names, so nothing read of the old one is taken for the new.
+			table := s.Relation.Schemaname + "." + s.Relation.Relname + "."
+			delete(fc.st.shape.checks, table+s.Subname)
+			delete(fc.st.shape.checks, table+s.Newname)
+		}
 		fc.add(RuleNotAllowed, raw, "rename of this kind of object is not allowed in a migration")
 		return
 	}
