@@ -68,69 +68,83 @@ func isNibble(c byte) bool { _, ok := nibble(c); return ok }
 
 // refViews returns, for each way of reading text, the runs of bytes it reads: bytes of different runs are never joined.
 func refViews(text string) [][][]refByte {
-	var views [][][]refByte
 	plain := make([]refByte, len(text))
 	for i := range text {
 		plain[i] = refByte{text[i], i, i + 1}
 	}
-	views = append(views, [][]refByte{plain})
+	views := [][][]refByte{{plain}}
 	for phase := range 4 {
-		var v [][]refByte
-		for _, run := range refRuns(text, isSextet) {
-			var out []refByte
-			for k := phase + 1; k < len(run); k++ {
-				prev, here := run[k-1], run[k]
-				a, _ := sextet(text[prev])
-				b, _ := sextet(text[here])
-				var by byte
-				switch (k - phase) % 4 {
-				case 1:
-					by = a<<2 | b>>4
-				case 2:
-					by = (a&0x0f)<<4 | b>>2
-				case 3:
-					by = (a&0x03)<<6 | b
-				default:
-					continue
-				}
-				out = append(out, refByte{by, prev, here + 1})
-			}
-			v = append(v, out)
-		}
-		views = append(views, v)
+		views = append(views, refBase64(text, phase))
 	}
 	for phase := range 2 {
-		var v [][]refByte
-		for _, run := range refRuns(text, isNibble) {
-			var out []refByte
-			for k := phase + 1; k < len(run); k += 2 {
-				a, _ := nibble(text[run[k-1]])
-				b, _ := nibble(text[run[k]])
-				out = append(out, refByte{a<<4 | b, run[k-1], run[k] + 1})
-			}
-			v = append(v, out)
-		}
-		views = append(views, v)
+		views = append(views, refHex(text, phase))
 	}
 	for plus := range 2 {
-		var out []refByte
-		for i := 0; i < len(text); i++ {
-			if text[i] == '%' && i+2 < len(text) && isNibble(text[i+1]) && isNibble(text[i+2]) {
-				a, _ := nibble(text[i+1])
-				b, _ := nibble(text[i+2])
-				out = append(out, refByte{a<<4 | b, i, i + 3})
-				i += 2
-				continue
-			}
-			c := text[i]
-			if c == '+' && plus == 1 {
-				c = ' '
-			}
-			out = append(out, refByte{c, i, i + 1})
-		}
-		views = append(views, [][]refByte{out})
+		views = append(views, [][]refByte{refPercent(text, plus == 1)})
 	}
 	return views
+}
+
+// refBase64 reads each run of text as base64 from the character phase on.
+func refBase64(text string, phase int) [][]refByte {
+	var v [][]refByte
+	for _, run := range refRuns(text, isSextet) {
+		var out []refByte
+		for k := phase + 1; k < len(run); k++ {
+			prev, here := run[k-1], run[k]
+			a, _ := sextet(text[prev])
+			b, _ := sextet(text[here])
+			var by byte
+			switch (k - phase) % 4 {
+			case 1:
+				by = a<<2 | b>>4
+			case 2:
+				by = (a&0x0f)<<4 | b>>2
+			case 3:
+				by = (a&0x03)<<6 | b
+			default:
+				continue
+			}
+			out = append(out, refByte{by, prev, here + 1})
+		}
+		v = append(v, out)
+	}
+	return v
+}
+
+// refHex reads each run of text as hex pairs from the character phase on.
+func refHex(text string, phase int) [][]refByte {
+	var v [][]refByte
+	for _, run := range refRuns(text, isNibble) {
+		var out []refByte
+		for k := phase + 1; k < len(run); k += 2 {
+			a, _ := nibble(text[run[k-1]])
+			b, _ := nibble(text[run[k]])
+			out = append(out, refByte{a<<4 | b, run[k-1], run[k] + 1})
+		}
+		v = append(v, out)
+	}
+	return v
+}
+
+// refPercent reads text with percent escapes undone, and + as a space if plus.
+func refPercent(text string, plus bool) []refByte {
+	var out []refByte
+	for i := 0; i < len(text); i++ {
+		if text[i] == '%' && i+2 < len(text) && isNibble(text[i+1]) && isNibble(text[i+2]) {
+			a, _ := nibble(text[i+1])
+			b, _ := nibble(text[i+2])
+			out = append(out, refByte{a<<4 | b, i, i + 3})
+			i += 2
+			continue
+		}
+		c := text[i]
+		if c == '+' && plus {
+			c = ' '
+		}
+		out = append(out, refByte{c, i, i + 1})
+	}
+	return out
 }
 
 // reference is what the text should come out as with the patterns hidden.

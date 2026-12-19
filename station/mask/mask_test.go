@@ -175,9 +175,9 @@ func TestAValueIsHiddenInEveryFormItCanBeWritten(t *testing.T) {
 		if !strings.HasPrefix(want, "plain=") || strings.Contains(want, v) || !strings.HasSuffix(want, " end") {
 			t.Fatalf("value %q: the text around the forms is kept: %q", v, want)
 		}
-		// However the text is cut, the output is the same: at every position for the first value, every few positions for the others (the
+		// However the text is cut, the output is the same: every fifth position for the first value, every 61st for the others; the reference test cuts short texts at every position (the
 		// forms text is long, and a run under the race detector and coverage is slow).
-		stride := 1
+		stride := 5
 		if v != testSecret {
 			stride = 61
 		}

@@ -804,7 +804,9 @@ func TestTheLogOfAContainerStepHidesItsSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(logged), secret) || !strings.Contains(string(logged), "out ***\nerr ***\n") {
+	// Each stream has a masking writer of its own and holds back the end of its last line, so the lines of the two streams may come out
+	// in another order than they were written.
+	if strings.Contains(string(logged), secret) || strings.Count(string(logged), "***\n") != 2 || !strings.Contains(string(logged), "out ") || !strings.Contains(string(logged), "err ") {
 		t.Fatalf("log %q: want the secret masked on both streams", logged)
 	}
 }

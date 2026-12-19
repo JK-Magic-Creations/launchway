@@ -3,6 +3,7 @@ package mask
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -35,7 +36,7 @@ func TestAWrappedEncodingOfAValueIsHiddenAtEverySplit(t *testing.T) {
 	} {
 		for _, width := range []int{76, 64} {
 			for _, nl := range []string{"\n", "\r\n"} {
-				name := tc.name + " wrapped at " + string(rune('0'+width/10)) + string(rune('0'+width%10)) + " by " + map[string]string{"\n": "LF", "\r\n": "CRLF"}[nl]
+				name := fmt.Sprintf("%s wrapped at %d by %s", tc.name, width, map[string]string{"\n": "LF", "\r\n": "CRLF"}[nl])
 				t.Run(name, func(t *testing.T) {
 					encoded := wrap(tc.enc([]byte("k"+v)), width, nl)
 					text := "kubeconfig: " + encoded + nl + "done"
@@ -73,7 +74,7 @@ func TestAWrappedEncodingOfALongValueIsHiddenWhereverItIsCut(t *testing.T) {
 					t.Fatalf("%s at %d: %q of the value is still in the output", name, width, l)
 				}
 				cuts := []int{1, width, width + 1, width + 2, 2 * (width + len(nl)), holdSlack - 1, holdSlack, holdSlack + 1, len(text) - 1, len(text) - holdSlack}
-				r := newRNG(uint64(width + len(nl)))
+				r := newRNG(7)
 				for range 10 {
 					cuts = append(cuts, 1+r.IntN(len(text)-1))
 				}

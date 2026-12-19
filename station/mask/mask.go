@@ -57,10 +57,10 @@ var (
 	// ErrTooManyValues means a step has more than MaxValues values.
 	ErrTooManyValues = errors.New("mask: more values than a step may have")
 	// ErrTooMuchSecret means the values are larger than MaxValueBytes each or MaxTotalBytes in all.
+	ErrTooMuchSecret = errors.New("mask: the values are larger than a step may have")
 	// ErrLateMatch is what a Writer returns, and all it does from then on, if it finds a value that began before bytes it had already
 	// written. That means its hold was wrong; nothing more is written, so no more of the value goes out.
-	ErrLateMatch     = errors.New("mask: a value was found after part of it was written")
-	ErrTooMuchSecret = errors.New("mask: the values are larger than a step may have")
+	ErrLateMatch = errors.New("mask: a value was found after part of it was written")
 )
 
 // Maskable says whether a Masker would hide v: it has at least MinMask characters, no NUL byte and at most MaxValueBytes bytes.
