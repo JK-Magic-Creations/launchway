@@ -47,8 +47,12 @@ var (
 	// ErrSubmoduleHost is returned for a submodule of a pinned source whose host and port are not pinned.
 	ErrSubmoduleHost = errors.New("git: a submodule of a pinned source must be on a pinned host and port")
 	// ErrCredentialPath is returned for an address with a credential whose path is not plain: it holds a "." or ".." segment, an empty
-	// segment, a backslash, or a percent-encoded slash, backslash or dot.
+	// segment (one trailing slash is dropped first), a backslash, a NUL, or a percent-encoded slash, backslash, dot or percent. Other
+	// percent-encoded characters, such as %20, are accepted.
 	ErrCredentialPath = errors.New("git: the address of a credentialed source must have a plain path")
+	// ErrSubmoduleScope is returned for a submodule on the credential's own host whose path is outside the prefix the credential was
+	// keyed to: git would send it no header, so the checkout is refused instead of going on without one.
+	ErrSubmoduleScope = errors.New("git: a submodule on the credential's host must be under the path prefix the credential is limited to")
 	// ErrProgram is returned by New for a git program that is not an absolute path.
 	ErrProgram = errors.New("git: the git program must be an absolute path")
 	// ErrScheme is returned for a clone address whose scheme is not http or https (a local path and a file:// address have their own

@@ -31,6 +31,10 @@ type session struct {
 	auth bool
 	// pins are the host pins of the source; a submodule of a pinned source must be on one of them.
 	pins []pin
+	// credHost and credPrefix are where a credential was keyed: the origin's host and port, and the path prefix of the entry that
+	// matched ("" for the whole host). They are set only for a source with a credential.
+	credHost   pin
+	credPrefix string
 	// allowHTTP says the source opted in to plain http, for the origin and for its submodules.
 	allowHTTP bool
 	// submoduleHosts are the hosts a submodule may be on: the origin's host and port, and the source's allow-list. A source made for a
@@ -78,9 +82,10 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	allow, secrets := "", []string(nil)
 	if src.Auth.Credential != "" {
 		var credCfg []string
-		if allow, credCfg, secrets, err = c.credentialSettings(ctx, src.Auth, u); err != nil {
+		if allow, s.credPrefix, credCfg, secrets, err = c.credentialSettings(ctx, src.Auth, u); err != nil {
 			return nil, err
 		}
+		s.credHost, _ = hostPort(u)
 		cfg = append(cfg, credCfg...)
 	}
 	for _, p := range src.Pin {
@@ -107,24 +112,24 @@ func submoduleHostList(u *url.URL, extra []string) ([]pin, error) {
 
 // credentialSettings checks that the credential may go to the address, resolves it, and returns the protocols git is allowed (only
 // https, set in the environment: the environment list also overrides protocol.file.allow, so anonymous sources do not use it), the
-// config entries that carry the header, and the values to mask.
-func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) (allow string, cfg, secrets []string, err error) {
+// path prefix the header is keyed to, the config entries that carry the header, and the values to mask.
+func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) (allow, prefix string, cfg, secrets []string, err error) {
 	if u.Host == "" {
-		return "", nil, nil, ErrURL
+		return "", "", nil, nil, ErrURL
 	}
 	// The hosts are checked before the value is read: a host that is not on the credential's list never causes the value to be
 	// resolved.
 	scope, err := c.checkCredentialHost(ctx, auth.Credential, u)
 	if err != nil {
-		return "", nil, nil, err
+		return "", "", nil, nil, err
 	}
 	header, secrets, err := c.credential(ctx, auth)
 	if err != nil {
-		return "", nil, nil, err
+		return "", "", nil, nil, err
 	}
 	// The header is scoped to the entry's address, prefix included, so git itself sends it only under that prefix: a submodule on the
 	// same host outside the prefix gets none.
-	return "https", []string{"http.https://" + u.Host + scope + "/.extraHeader", header}, secrets, nil
+	return "https", scope, []string{"http.https://" + u.Host + scope + "/.extraHeader", header}, secrets, nil
 }
 
 // lookup returns the resolver of a credential reference, "scheme:name", and the name.
@@ -163,6 +168,8 @@ func (c *Client) checkCredentialHost(ctx context.Context, ref string, u *url.URL
 		if !ok || h != want || (prefix != "" && path != prefix && !strings.HasPrefix(path, prefix+"/")) {
 			continue
 		}
+		// The longest prefix wins and keys the header. With "host/team" and "host/team/app" both listed, the header is keyed to
+		// "/team/app", so a submodule at "/team/lib" gets no credential: stricter, and it fails closed.
 		if !found || len(prefix) > len(best) {
 			best, found = prefix, true
 		}
@@ -174,23 +181,31 @@ func (c *Client) checkCredentialHost(ctx context.Context, ref string, u *url.URL
 }
 
 // plainPath returns the path of an address that a credential is to be sent to, as "/a/b" or "" for none. An address with a ".." or "."
-// segment, an empty segment (a double or trailing slash), a backslash, a NUL, or a percent-encoded slash, backslash or dot is refused
-// and not normalized: two readers could take its path differently.
+// segment, an empty segment (a double slash, or more than one trailing slash), a backslash, a NUL, or a percent-encoded slash,
+// backslash, dot or percent is refused and not normalized: two readers could take its path differently. Other percent-encoded
+// characters, such as %20, are accepted.
 func plainPath(u *url.URL) (string, error) {
 	lower := strings.ToLower(u.EscapedPath())
 	if strings.ContainsAny(u.Path, "\\\x00") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") || strings.Contains(lower, "%2e") {
 		return "", ErrCredentialPath
 	}
-	if u.Path == "" || u.Path == "/" {
+	// Exactly one trailing slash is dropped, so a clone address that ends in a slash has the path without it; a second is an empty
+	// segment and is refused below.
+	p := u.Path
+	if len(p) > 1 {
+		p = strings.TrimSuffix(p, "/")
+	}
+	if p == "" || p == "/" {
 		return "", nil
 	}
-	if !plainSegments(strings.TrimPrefix(u.Path, "/")) || !strings.HasPrefix(u.Path, "/") {
+	if !strings.HasPrefix(p, "/") || !plainSegments(strings.TrimPrefix(p, "/")) {
 		return "", ErrCredentialPath
 	}
-	return u.Path, nil
+	return p, nil
 }
 
-// plainSegments reports whether every "/"-separated segment is not empty, ".", ".." and has no percent sign.
+// plainSegments reports whether every "/"-separated segment of a decoded path is not empty, ".", "..", and has no percent sign (a
+// decoded percent sign comes from an encoded %25).
 func plainSegments(p string) bool {
 	for _, seg := range strings.Split(p, "/") {
 		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, "%") {
@@ -389,6 +404,26 @@ func (s *session) checkSubmoduleURL(raw string) error {
 	}
 	if !isLocal(u) && !s.submoduleAllowed(u) {
 		return ErrSubmoduleHost
+	}
+	return s.checkCredentialScope(u)
+}
+
+// checkCredentialScope holds a submodule on the credential's own host and port to the rules of the origin's address: its path must be
+// plain, and it must lie inside the prefix the header was keyed to. Git sends the header by its own matching, so a submodule outside
+// the prefix would go without it; this refuses it plainly instead, and refuses a path that git and a server could read differently.
+func (s *session) checkCredentialScope(u *url.URL) error {
+	if !s.auth {
+		return nil
+	}
+	if at, _ := hostPort(u); at != s.credHost {
+		return nil
+	}
+	path, err := plainPath(u)
+	if err != nil {
+		return err
+	}
+	if s.credPrefix != "" && path != s.credPrefix && !strings.HasPrefix(path, s.credPrefix+"/") {
+		return fmt.Errorf("%w: %q is not under %q", ErrSubmoduleScope, path, s.credPrefix)
 	}
 	return nil
 }

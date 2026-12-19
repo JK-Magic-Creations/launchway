@@ -514,7 +514,10 @@ func TestACredentialIsBoundToAPathPrefix(t *testing.T) {
 		{"a backslash", base + `/team/app\x.git`, ErrCredentialPath},
 		{"a double slash", base + "//team/app/x.git", ErrCredentialPath},
 		{"a double slash inside", base + "/team//app/x.git", ErrCredentialPath},
-		{"a trailing slash", base + "/team/app/", ErrCredentialPath},
+		{"one trailing slash", base + "/team/app/", nil},
+		{"two trailing slashes", base + "/team/app//", ErrCredentialPath},
+		{"an encoded percent", base + "/team/app/a%25b.git", ErrCredentialPath},
+		{"an encoded space", base + "/team/app/my%20app.git", nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -689,5 +692,69 @@ func TestTheGitProgramMustBeAnAbsolutePath(t *testing.T) {
 	_, err = New(context.Background(), Config{Runner: execRunner{}, Program: "./bin/git", Scratch: t.TempDir()})
 	if !errors.Is(err, ErrProgram) {
 		t.Fatalf("a program under the working directory is refused: %v", err)
+	}
+}
+
+// TestASubmoduleOnTheCredentialsHostKeepsTheCredentialsScope: a submodule on the origin's host is held to the rules of the origin's
+// address. Its path must be plain, and it must be under the prefix the header is keyed to. Each refusal comes before any command and
+// does not read the value again.
+func TestASubmoduleOnTheCredentialsHostKeepsTheCredentialsScope(t *testing.T) {
+	const base = "https://" + testHost
+	cases := []struct {
+		name string
+		sub  string
+		want error
+	}{
+		{"an encoded slash that climbs", base + "/team/app/x%2F..%2F..%2Fevil.git", ErrCredentialPath},
+		{"an encoded dot", base + "/team/app/%2e%2e/evil.git", ErrCredentialPath},
+		{"a dot-dot segment", base + "/team/app/../evil.git", ErrCredentialPath},
+		{"a sibling repository outside the prefix", base + "/team/other.git", ErrSubmoduleScope},
+		{"a relative ../other.git resolved by git against the origin", base + "/team/other.git", ErrSubmoduleScope},
+		{"the same string prefix", base + "/team/app-evil/x.git", ErrSubmoduleScope},
+		{"under the prefix", base + "/team/app/lib.git", nil},
+		{"the prefix itself", base + "/team/app", nil},
+		{"another host on the list", "https://libs.example.invalid/x/lib.git", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := storeFor(testHost + "/team/app")
+			r := credentialRunner(t)
+			c := newClient(t, r, map[string]Resolver{"inline": store})
+			s, err := c.session(context.Background(), Source{URL: base + "/team/app/repo.git",
+				Auth: Auth{Credential: "inline:deploy"}, SubmoduleHosts: []string{"libs.example.invalid"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			readsBefore := store.reads
+			err = s.checkSubmoduleURL(tc.sub)
+			if tc.want == nil {
+				if err != nil {
+					t.Fatalf("accepted: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("refused with %v, want %v", err, tc.want)
+			}
+			if store.reads != readsBefore || len(r.calls()) != 0 {
+				t.Fatalf("the value was read again or a command ran: reads %d to %d, commands %d", readsBefore, store.reads, len(r.calls()))
+			}
+		})
+	}
+}
+
+// TestASubmoduleUnderThePrefixIsUnderTheHeadersKey: the key the header is given is the entry's prefix, so git itself sends it to a
+// submodule under the prefix and to nothing outside.
+func TestASubmoduleUnderThePrefixIsUnderTheHeadersKey(t *testing.T) {
+	c := newClient(t, credentialRunner(t), map[string]Resolver{"inline": storeFor(testHost + "/team/app")})
+	s, err := c.session(context.Background(), Source{URL: "https://" + testHost + "/team/app/repo.git", Auth: Auth{Credential: "inline:deploy"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := configValue(s.env, "http.https://"+testHost+"/team/app/.extraHeader"); !ok {
+		t.Fatal("the header is keyed to the prefix")
+	}
+	if err := s.checkSubmoduleURL("https://" + testHost + "/team/app/lib.git"); err != nil {
+		t.Fatalf("a submodule under the key is accepted: %v", err)
 	}
 }
