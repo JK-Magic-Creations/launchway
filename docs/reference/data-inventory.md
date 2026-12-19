@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-81 tables and 763 columns.
+84 tables and 800 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 11 |
+| secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 727 |
+| operational | 763 |
 | public | 2 |
 
 ## Tables
@@ -94,6 +94,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.record_private` | personal | the private fields of an entry, sealed, in a row that can be erased without the entry |
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
 | `kernel.resources` | operational | which Project each resource of a module lives in, and who may read it beyond its grants |
+| `kernel.role_join_codes` | secret | join code verifiers for replicas of one server |
+| `kernel.role_replicas` | operational | the replicas enrolled for each role server |
+| `kernel.role_servers` | operational | the role servers registered with this control plane, for the installation or for one Organization |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
 | `kernel.service_accounts` | operational | the service accounts and agents of an Organization, the principals that hold API tokens and are no members |
 | `kernel.sessions` | secret | the sessions of the operators |
@@ -748,6 +751,43 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.resources` | `visibility` | operational | clear | - | - | - |
 | `kernel.resources` | `created_at` | operational | clear | - | - | - |
 | `kernel.resources` | `updated_at` | operational | clear | - | - | - |
+| `kernel.role_join_codes` | `id` | operational | clear | - | - | the id the code text carries: a code is found by it, never by its secret |
+| `kernel.role_join_codes` | `server_id` | operational | clear | - | - | - |
+| `kernel.role_join_codes` | `verifier_sealed` | secret | sealed | checking the secret of a join code | `row-lifetime` | the SHA-256 of the secret, sealed under the installation key for a platform-run server or the owning Organization key for a customer-run one, with the row id as the row |
+| `kernel.role_join_codes` | `uses` | operational | clear | - | - | how many replicas the code may enroll |
+| `kernel.role_join_codes` | `uses_left` | operational | clear | - | - | - |
+| `kernel.role_join_codes` | `created_at` | operational | clear | - | - | - |
+| `kernel.role_join_codes` | `expires_at` | operational | clear | - | - | - |
+| `kernel.role_join_codes` | `voided_at` | operational | clear | - | - | - |
+| `kernel.role_join_codes` | `issued_by_kind` | operational | clear | - | - | the kind of actor that issued the code: a person, a service or an agent of the owning Organization, or the operator of the installation |
+| `kernel.role_join_codes` | `issued_by` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `id` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `server_id` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `public_key` | operational | clear | - | - | the public key from which the confirmation fingerprint is derived |
+| `kernel.role_replicas` | `key_version` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `key_expires_at` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `state` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `versions` | operational | clear | - | - | the protocol versions the replica advertised at join, each a role name and a major and minor number |
+| `kernel.role_replicas` | `version` | operational | clear | - | - | the number of changes of the row, so a change is made only to the row that was read |
+| `kernel.role_replicas` | `created_at` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `updated_at` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `confirmed_at` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `confirmed_by_kind` | operational | clear | - | - | person for a member of the owning Organization and operator for the operator of the installation |
+| `kernel.role_replicas` | `confirmed_by` | operational | clear | - | - | the member or operator who confirmed the fingerprint of the key |
+| `kernel.role_replicas` | `revoked_at` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `revoke_reason` | operational | clear | - | - | - |
+| `kernel.role_servers` | `id` | operational | clear | - | - | - |
+| `kernel.role_servers` | `role` | operational | clear | - | - | the name of the role the server does, such as devices |
+| `kernel.role_servers` | `name` | operational | clear | - | - | a short address, not a display name |
+| `kernel.role_servers` | `run_by` | operational | clear | - | - | platform for a server the operator runs and customer for one an Organization runs |
+| `kernel.role_servers` | `owner_org_id` | operational | clear | - | - | the Organization that owns a customer-run server and none for a platform-run one, a plain id with no foreign key so the record outlives the Organization until its erasure is verified |
+| `kernel.role_servers` | `state` | operational | clear | - | - | enrollment readiness, not reachability |
+| `kernel.role_servers` | `grant_version` | operational | clear | - | - | the counter for invalidating older grants |
+| `kernel.role_servers` | `version` | operational | clear | - | - | the number of changes of the row, so a change is made only to the row that was read |
+| `kernel.role_servers` | `created_at` | operational | clear | - | - | - |
+| `kernel.role_servers` | `updated_at` | operational | clear | - | - | - |
+| `kernel.role_servers` | `revoked_at` | operational | clear | - | - | - |
+| `kernel.role_servers` | `revoke_reason` | operational | clear | - | - | revoked by a person with the right, or the end of the owning Organization |
 | `kernel.schema_migrations` | `id` | operational | clear | - | - | - |
 | `kernel.schema_migrations` | `source` | operational | clear | - | - | - |
 | `kernel.schema_migrations` | `version` | operational | clear | - | - | - |

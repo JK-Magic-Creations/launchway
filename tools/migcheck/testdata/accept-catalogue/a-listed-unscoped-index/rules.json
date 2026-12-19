@@ -116,6 +116,18 @@
     {
       "table": "kernel.org_notices",
       "reason": "the notices for the ledgers of the Organizations"
+    },
+    {
+      "table": "kernel.role_servers",
+      "reason": "the role servers of the installation"
+    },
+    {
+      "table": "kernel.role_replicas",
+      "reason": "the replicas of the role servers"
+    },
+    {
+      "table": "kernel.role_join_codes",
+      "reason": "the join codes of the role servers"
     }
   ],
   "unscoped_indexes": [

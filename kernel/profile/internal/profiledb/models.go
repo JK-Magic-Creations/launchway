@@ -3219,6 +3219,92 @@ type KernelResource struct {
 	UpdatedAt time.Time
 }
 
+// class=secret; about=join code verifiers for replicas of one server
+type KernelRoleJoinCode struct {
+	// class=operational; note=the id the code text carries: a code is found by it, never by its secret
+	ID uuid.UUID
+	// class=operational
+	ServerID uuid.UUID
+	// class=secret; enc=sealed; purpose=checking the secret of a join code; retention=row-lifetime; note=the SHA-256 of the secret, sealed under the installation key for a platform-run server or the owning Organization key for a customer-run one, with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational; note=how many replicas the code may enroll
+	Uses int32
+	// class=operational
+	UsesLeft int32
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	VoidedAt pgtype.Timestamptz
+	// class=operational; note=the kind of actor that issued the code: a person, a service or an agent of the owning Organization, or the operator of the installation
+	IssuedByKind string
+	// class=operational
+	IssuedBy uuid.UUID
+}
+
+// class=operational; about=the replicas enrolled for each role server
+type KernelRoleReplica struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ServerID uuid.UUID
+	// class=operational; note=the public key from which the confirmation fingerprint is derived
+	PublicKey []byte
+	// class=operational
+	KeyVersion int32
+	// class=operational
+	KeyExpiresAt time.Time
+	// class=operational
+	State string
+	// class=operational; note=the protocol versions the replica advertised at join, each a role name and a major and minor number
+	Versions []string
+	// class=operational; note=the number of changes of the row, so a change is made only to the row that was read
+	Version int64
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
+	// class=operational
+	ConfirmedAt pgtype.Timestamptz
+	// class=operational; note=person for a member of the owning Organization and operator for the operator of the installation
+	ConfirmedByKind pgtype.Text
+	// class=operational; note=the member or operator who confirmed the fingerprint of the key
+	ConfirmedBy pgtype.UUID
+	// class=operational
+	RevokedAt pgtype.Timestamptz
+	// class=operational
+	RevokeReason pgtype.Text
+}
+
+// class=operational; about=the role servers registered with this control plane, for the installation or for one Organization
+type KernelRoleServer struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the name of the role the server does, such as devices
+	Role string
+	// class=operational; note=a short address, not a display name
+	Name string
+	// class=operational; note=platform for a server the operator runs and customer for one an Organization runs
+	RunBy string
+	// class=operational; note=the Organization that owns a customer-run server and none for a platform-run one, a plain id with no foreign key so the record outlives the Organization until its erasure is verified
+	OwnerOrgID pgtype.UUID
+	// class=operational; note=enrollment readiness, not reachability
+	State string
+	// class=operational; note=the counter for invalidating older grants
+	GrantVersion int64
+	// class=operational; note=the number of changes of the row, so a change is made only to the row that was read
+	Version int64
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
+	// class=operational
+	RevokedAt pgtype.Timestamptz
+	// class=operational; note=revoked by a person with the right, or the end of the owning Organization
+	RevokeReason pgtype.Text
+}
+
 // class=operational; about=the ledger of the migrations that have been applied, with a checksum of each file
 type KernelSchemaMigration struct {
 	// class=operational
