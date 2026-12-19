@@ -39,9 +39,6 @@ func CheckSealedDeclarations(files []data.Migration, declared []SealedDeclared) 
 	return out
 }
 
-// KernelSchema is the schema of the kernel's own tables: the sealed columns there are the kernel's, sealed by its own parts.
-const KernelSchema = "kernel"
-
 // CheckSealedUndeclared reads the other direction: every column of a table outside the kernel's schema that is class secret with
 // enc=sealed, or is named *_sealed, must be one a manifest declares. A module that kept sealed values in a column it did not declare
 // would seal them without the forms the kernel gives, and the declaration is what the kernel's checks start from.
@@ -53,7 +50,7 @@ func CheckSealedUndeclared(files []data.Migration, declared []SealedDeclared) []
 	}
 	var out []Finding
 	for _, t := range m.Tables {
-		if t.Schema == KernelSchema {
+		if t.Schema == data.KernelName {
 			continue
 		}
 		for _, c := range t.Columns {

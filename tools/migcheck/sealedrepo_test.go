@@ -57,7 +57,7 @@ func TestEverySealedColumnAServedModuleDeclaresIsASealedSecretInItsMigrations(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := data.Load(sources...)
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -339,15 +339,15 @@ func TestAKeyServiceThatCannotBeReachedIsRetryableAndAMalformedValueIsNot(t *tes
 		t.Errorf("a key service that is down: %v, want ErrKeyUnavailable", err)
 	}
 	down.Store(false)
-	if plain, err := u.open(u.a, coldForms, hookTable, hookColumn, row, stored); err != nil || string(plain) != "test-only-not-a-secret" {
-		t.Errorf("the key service back: %q, %v", plain, err)
+	if plain, oerr := u.open(u.a, coldForms, hookTable, hookColumn, row, stored); oerr != nil || string(plain) != "test-only-not-a-secret" {
+		t.Errorf("the key service back: %q, %v", plain, oerr)
 	}
 	if _, err = u.open(u.a, forms, hookTable, hookColumn, row, []byte("not a sealed value")); !errors.Is(err, sealer.ErrCannotOpen) {
 		t.Errorf("a malformed value: %v, want ErrCannotOpen", err)
 	}
 	if err = u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
-		_, err := forms.SealIn(ctx, wu, hookTable, hookColumn, uuid.Nil, []byte("x"))
-		return err
+		_, serr := forms.SealIn(ctx, wu, hookTable, hookColumn, uuid.Nil, []byte("x"))
+		return serr
 	}); !errors.Is(err, sealer.ErrInvalid) {
 		t.Errorf("a nil row: %v, want ErrInvalid", err)
 	}
