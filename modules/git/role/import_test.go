@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,7 +144,9 @@ func TestImportIsRepeatableAndRefusesARepositoryThatHasOtherRefs(t *testing.T) {
 	s := newImportStorage(t)
 	src := newSource(t, s)
 	org, repo, path := target(t, s)
-	in := func() ImportInput { return ImportInput{Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))} }
+	in := func() ImportInput {
+		return ImportInput{Head: "refs/heads/main", Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}
+	}
 	if _, err := s.Import(t.Context(), org, repo, in()); err != nil {
 		t.Fatal(err)
 	}
@@ -194,11 +198,11 @@ func TestImportRefusesWhatTheRepositoryCannotHold(t *testing.T) {
 		in   ImportInput
 		want error
 	}{
-		"an object that is not there":  {ImportInput{Refs: []ImportRef{{"refs/heads/main", strings.Repeat("a", 40)}}}, ErrImportMissing},
-		"a branch that is a blob":      {ImportInput{Refs: []ImportRef{{"refs/heads/main", src.blob}}, Pack: bytes.NewReader(pack)}, ErrImportMissing},
-		"a pack cut short":             {ImportInput{Refs: src.refs(), Pack: bytes.NewReader(pack[:len(pack)/2])}, ErrImportPack},
-		"a pack that is not one":       {ImportInput{Refs: src.refs(), Pack: strings.NewReader("not a pack")}, ErrImportPack},
-		"a pack longer than the bound": {ImportInput{Refs: src.refs(), Pack: bytes.NewReader(pack), MaxPack: 16}, ErrImportTooLarge},
+		"an object that is not there":  {ImportInput{Head: "refs/heads/main", Refs: []ImportRef{{"refs/heads/main", strings.Repeat("a", 40)}}}, ErrImportMissing},
+		"a branch that is a blob":      {ImportInput{Head: "refs/heads/main", Refs: []ImportRef{{"refs/heads/main", src.blob}}, Pack: bytes.NewReader(pack)}, ErrImportMissing},
+		"a pack cut short":             {ImportInput{Head: "refs/heads/main", Refs: src.refs(), Pack: bytes.NewReader(pack[:len(pack)/2])}, ErrImportPack},
+		"a pack that is not one":       {ImportInput{Head: "refs/heads/main", Refs: src.refs(), Pack: strings.NewReader("not a pack")}, ErrImportPack},
+		"a pack longer than the bound": {ImportInput{Head: "refs/heads/main", Refs: src.refs(), Pack: bytes.NewReader(pack), MaxPack: 16}, ErrImportTooLarge},
 	} {
 		org, repo, path := target(t, s)
 		if _, err := s.Import(t.Context(), org, repo, c.in); !errors.Is(err, c.want) {
@@ -223,7 +227,7 @@ func TestImportTakesItsRefsAwayWhenTheRepositoryFailsGitsCheck(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, strings.Repeat("c", 38)), []byte("this is not an object"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); !errors.Is(err, ErrImportFsck) {
+	if _, err := s.Import(t.Context(), org, repo, ImportInput{Head: "refs/heads/main", Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); !errors.Is(err, ErrImportFsck) {
 		t.Fatalf("a repository that fails Git's check: %v, want ErrImportFsck", err)
 	}
 	if got := refsOf(t, s, path); got != "" {
@@ -246,7 +250,7 @@ func TestImportAsksGitToFlushEverythingItWrites(t *testing.T) {
 	})
 	src := newSource(t, s)
 	org, repo, _ := target(t, s)
-	if _, err = s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); err != nil {
+	if _, err = s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Head: "refs/heads/main", Pack: bytes.NewReader(src.pack(t))}); err != nil {
 		t.Fatal(err)
 	}
 	flushed := map[string]bool{}
@@ -258,7 +262,7 @@ func TestImportAsksGitToFlushEverythingItWrites(t *testing.T) {
 			}
 		}
 	}
-	for _, w := range []string{"index-pack", "update-ref"} {
+	for _, w := range []string{"index-pack", "update-ref", "symbolic-ref"} {
 		if !flushed[w] {
 			t.Errorf("git %s was not told to flush what it writes", w)
 		}
@@ -299,10 +303,201 @@ func TestImportFailsWhenTheRefsOnDiskAreNotTheRefsGiven(t *testing.T) {
 	})
 	src := newSource(t, s)
 	org, repo, path := target(t, s)
-	if _, err = s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); !errors.Is(err, ErrImportMismatch) {
+	if _, err = s.Import(t.Context(), org, repo, ImportInput{Head: "refs/heads/main", Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); !errors.Is(err, ErrImportMismatch) {
 		t.Fatalf("refs that differ from the refs given: %v, want ErrImportMismatch", err)
 	}
 	if got := refsOf(t, s, path); got != "" {
 		t.Errorf("the refs stayed after the mismatch: %s", got)
+	}
+}
+
+// hookRunner runs every command and calls after with the Git command line once it has run, so a test can act at an exact step of an
+// import, as a request arriving at that moment would.
+type hookRunner struct {
+	inner Runner
+	after func(args string) error
+}
+
+func (h hookRunner) Run(ctx context.Context, p Process) error {
+	if err := h.inner.Run(ctx, p); err != nil {
+		return err
+	}
+	return h.after(strings.Join(p.Args, " "))
+}
+
+func newHookStorage(t *testing.T, after func(args string) error) *Storage {
+	t.Helper()
+	bin := testlib.NeedTool(t, "git")
+	s, err := NewStorage(t.Context(), storageRoot(t), bin, hookRunner{inner: execRunner{binary: bin}, after: after})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cerr := s.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
+	return s
+}
+
+// A branch someone else wrote while the import ran is not the import's to take away: the import fails, takes away the refs it wrote,
+// and the other ref stays.
+func TestImportTakesAwayOnlyTheRefsItWrote(t *testing.T) {
+	var s *Storage
+	var path string
+	var other string
+	s = newHookStorage(t, func(args string) error {
+		if strings.Contains(args, "update-ref --stdin") && path != "" && other == "" {
+			other = "x"
+			var errOut bytes.Buffer
+			cmd := gitCommand{repo: path, gitDir: path, args: []string{"update-ref", "refs/heads/pushed", "refs/heads/main"}}
+			p := s.git.process(cmd, nil, nil, &errOut)
+			if err := (execRunner{binary: p.Path}).Run(context.Background(), p); err != nil {
+				return fmt.Errorf("%w: %s", err, errOut.String())
+			}
+		}
+		return nil
+	})
+	src := newSource(t, s)
+	org, repo, p := target(t, s)
+	path = p
+	if _, err := s.Import(t.Context(), org, repo, ImportInput{Head: "refs/heads/main", Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); !errors.Is(err, ErrImportMismatch) {
+		t.Fatalf("a ref added during the import: %v, want ErrImportMismatch", err)
+	}
+	got := refsOf(t, s, path)
+	if !strings.Contains(got, "refs/heads/pushed") {
+		t.Errorf("the ref someone else wrote was taken away: %q", got)
+	}
+	if strings.Contains(got, "refs/tags/v1") || strings.Contains(got, "refs/pull/7/head") {
+		t.Errorf("a ref the import wrote stayed: %q", got)
+	}
+}
+
+// The repository is the import's alone while it runs: a request that arrives then waits (is told to try again), and an import does
+// not start while a request holds the repository.
+func TestImportHoldsTheRepositoryAlone(t *testing.T) {
+	var s *Storage
+	var org, repo uuid.UUID
+	var during error
+	s = newHookStorage(t, func(args string) error {
+		if strings.Contains(args, "update-ref --stdin") && during == nil {
+			l, err := s.acquire(org, repo)
+			if err == nil {
+				l.release()
+			}
+			during = err
+			if err == nil {
+				during = errors.New("acquired")
+			}
+		}
+		return nil
+	})
+	src := newSource(t, s)
+	org, repo, _ = target(t, s)
+	if _, err := s.Import(t.Context(), org, repo, ImportInput{Head: "refs/heads/main", Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(during, ErrImportBusy) {
+		t.Errorf("a request during the import: %v, want ErrImportBusy", during)
+	}
+	// After it, the repository serves again.
+	l, err := s.acquire(org, repo)
+	if err != nil {
+		t.Fatalf("after the import: %v", err)
+	}
+	// And a request in flight keeps an import from starting.
+	if _, err = s.Import(t.Context(), org, repo, ImportInput{Head: "refs/heads/main", Refs: src.refs()}); !errors.Is(err, ErrImportBusy) {
+		t.Errorf("an import while a request holds the repository: %v, want ErrImportBusy", err)
+	}
+	l.release()
+	if _, err = s.Import(t.Context(), org, repo, ImportInput{Head: "refs/heads/main", Refs: src.refs()}); err != nil {
+		t.Errorf("the same import once the request is over: %v", err)
+	}
+}
+
+// A repository that already has a ref of its own is refused and keeps it, and what the import wrote before is not left behind.
+func TestImportIntoARepositoryWithARefKeepsIt(t *testing.T) {
+	s := newImportStorage(t)
+	src := newSource(t, s)
+	org, repo, path := target(t, s)
+	id := []string{"-c", "user.name=t", "-c", "user.email=t@example.invalid"}
+	tree := gitIn(t, s, path, "", "mktree")
+	own := gitIn(t, s, path, "", append(id, "commit-tree", tree, "-m", "own")...)
+	gitIn(t, s, path, "", "update-ref", "refs/heads/own", own)
+	if _, err := s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Head: "refs/heads/main", Pack: bytes.NewReader(src.pack(t))}); !errors.Is(err, ErrImportNotEmpty) {
+		t.Fatalf("a repository with a ref of its own: %v, want ErrImportNotEmpty", err)
+	}
+	if got := refsOf(t, s, path); got != "refs/heads/own "+own {
+		t.Errorf("refs after the refused import: %q", got)
+	}
+}
+
+// A HEAD that is not given must be a branch that is imported; a given one is read back.
+func TestImportChecksHead(t *testing.T) {
+	s := newImportStorage(t)
+	src := newSource(t, s)
+	org, repo, path := target(t, s) // HEAD is refs/heads/trunk, which the source does not have
+	if _, err := s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); !errors.Is(err, ErrImportInput) {
+		t.Fatalf("no head, and HEAD names a branch that is not imported: %v, want ErrImportInput", err)
+	}
+	if got := refsOf(t, s, path); got != "" {
+		t.Errorf("refs written by a refused import: %s", got)
+	}
+	if _, err := s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Head: "refs/heads/main", Pack: bytes.NewReader(src.pack(t))}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A pack bound at the largest number does not wrap around.
+func TestImportTakesAPackBoundAtTheLargestNumber(t *testing.T) {
+	s := newImportStorage(t)
+	src := newSource(t, s)
+	org, repo, _ := target(t, s)
+	if _, err := s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Head: "refs/heads/main", Pack: bytes.NewReader(src.pack(t)), MaxPack: math.MaxInt64}); err != nil {
+		t.Fatalf("a pack with the bound at the largest number: %v", err)
+	}
+}
+
+// A pack that fails leaves no pack file and no temporary one behind.
+func TestImportLeavesNoPackWhenItFails(t *testing.T) {
+	s := newImportStorage(t)
+	src := newSource(t, s)
+	org, repo, path := target(t, s)
+	pack := src.pack(t)
+	pack = pack[:len(pack)-30] // cut short
+	if _, err := s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Head: "refs/heads/main", Pack: bytes.NewReader(pack)}); !errors.Is(err, ErrImportPack) {
+		t.Fatalf("a cut pack: %v, want ErrImportPack", err)
+	}
+	left, err := filepath.Glob(filepath.Join(path, "objects", "pack", "*"))
+	if err != nil || len(left) != 0 {
+		t.Errorf("files left in objects/pack: %v", left)
+	}
+	// Too large: the same.
+	if _, err = s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Head: "refs/heads/main", Pack: bytes.NewReader(src.pack(t)), MaxPack: 50}); !errors.Is(err, ErrImportTooLarge) {
+		t.Fatalf("a pack over the bound: %v, want ErrImportTooLarge", err)
+	}
+	if left, err = filepath.Glob(filepath.Join(path, "objects", "pack", "*")); err != nil || len(left) != 0 {
+		t.Errorf("files left in objects/pack after the too large pack: %v", left)
+	}
+}
+
+// A lightweight tag may point at a blob or a tree.
+func TestImportTakesALightweightTagAtABlobOrATree(t *testing.T) {
+	s := newImportStorage(t)
+	src := newSource(t, s)
+	tree := gitIn(t, s, src.path, "", "rev-parse", src.next+"^{tree}")
+	org, repo, path := target(t, s)
+	var out, errOut bytes.Buffer
+	cmd := gitCommand{repo: src.path, gitDir: src.path, args: []string{"pack-objects", "--revs", "--stdout"}}
+	p := s.git.process(cmd, strings.NewReader("refs/heads/main\n"+src.blob+"\n"+tree+"\n"), &out, &errOut)
+	if err := s.git.runner.Run(t.Context(), p); err != nil {
+		t.Fatalf("pack-objects: %v: %s", err, errOut.String())
+	}
+	refs := append(src.refs()[:1:1], ImportRef{"refs/tags/blob", src.blob}, ImportRef{"refs/tags/tree", tree})
+	if _, err := s.Import(t.Context(), org, repo, ImportInput{Refs: refs, Head: "refs/heads/main", Pack: bytes.NewReader(out.Bytes())}); err != nil {
+		t.Fatalf("lightweight tags at a blob and a tree: %v", err)
+	}
+	if got := refsOf(t, s, path); !strings.Contains(got, "refs/tags/blob "+src.blob) || !strings.Contains(got, "refs/tags/tree "+tree) {
+		t.Errorf("refs: %s", got)
 	}
 }

@@ -554,6 +554,8 @@ type leaseGroup struct {
 	gone chan struct{}
 	refs int
 	dead bool
+	// importing is set while an import holds the repository alone: no other lease is taken on it until the import is over.
+	importing bool
 	// drained is closed once the group is dead and the last lease on it is given back.
 	drained chan struct{}
 }
@@ -569,6 +571,8 @@ type lease struct {
 	path   string
 	state  repoState
 	closed sync.Once
+	// exclusive says this lease is the only one on the repository, taken for an import (beginImport).
+	exclusive bool
 }
 
 // acquire checks a repository and takes a lease on it. The lease is registered before the check, so that a Delete after the check
@@ -585,6 +589,10 @@ func (s *Storage) acquire(org, repo uuid.UUID) (*lease, error) {
 		s.mu.Unlock()
 		return nil, ErrNotFound
 	}
+	if g != nil && g.importing {
+		s.mu.Unlock()
+		return nil, ErrImportBusy
+	}
 	if g == nil {
 		g = &leaseGroup{gone: make(chan struct{}), drained: make(chan struct{})}
 		s.leases[key] = g
@@ -597,6 +605,23 @@ func (s *Storage) acquire(org, repo uuid.UUID) (*lease, error) {
 		return nil, err
 	}
 	return l, nil
+}
+
+// beginImport makes the lease the only one on the repository, for the length of an import: it fails, with nothing changed, when
+// another lease is held (a push or a fetch in flight, another import), and until the lease is released every other acquire fails, so
+// nothing writes to the repository while the import writes, proves and takes away.
+func (l *lease) beginImport() error {
+	s := l.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if l.group.dead {
+		return ErrNotFound
+	}
+	if l.group.refs != 1 || l.group.importing {
+		return ErrImportBusy
+	}
+	l.group.importing, l.exclusive = true, true
+	return nil
 }
 
 // gone is closed when the repository is deleted.
@@ -626,6 +651,9 @@ func (l *lease) release() {
 		s, g := l.s, l.group
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if l.exclusive {
+			g.importing = false
+		}
 		g.refs--
 		if g.refs > 0 {
 			return

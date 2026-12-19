@@ -75,10 +75,10 @@ func (d *markedDisk) Ensure(ctx context.Context, org, repo uuid.UUID, defaultBra
 
 // Import is the import of a repository (the module's Importer) on the disk under the mark: what it writes is data on the root, so the
 // root is marked in use once it has written it.
-func (d *markedDisk) Import(ctx context.Context, org, repo uuid.UUID, in gitmodule.ImportRequest) (gitmodule.ImportProof, error) {
+func (d *markedDisk) Import(ctx context.Context, org, repo uuid.UUID, in gitmodule.ImportRequest) (gitmodule.ImportReport, error) {
 	imp, ok := d.Disk.(gitmodule.Importer)
 	if !ok {
-		return gitmodule.ImportProof{}, gitmodule.ErrImportUnsupported
+		return gitmodule.ImportReport{}, gitmodule.ErrImportUnsupported
 	}
 	proof, err := imp.Import(ctx, org, repo, in)
 	if err != nil {
@@ -97,13 +97,13 @@ func (d *markedDisk) Import(ctx context.Context, org, repo uuid.UUID, in gitmodu
 // module's request into the role's and the role's report into the module's.
 type importingDisk struct{ *role.Storage }
 
-func (d importingDisk) Import(ctx context.Context, org, repo uuid.UUID, in gitmodule.ImportRequest) (gitmodule.ImportProof, error) {
+func (d importingDisk) Import(ctx context.Context, org, repo uuid.UUID, in gitmodule.ImportRequest) (gitmodule.ImportReport, error) {
 	refs := make([]role.ImportRef, len(in.Refs))
 	for i, r := range in.Refs {
 		refs[i] = role.ImportRef{Name: r.Name, ID: r.ID}
 	}
 	rep, err := d.Storage.Import(ctx, org, repo, role.ImportInput{Refs: refs, Head: in.Head, Pack: in.Pack, MaxPack: in.MaxPack})
-	return gitmodule.ImportProof{Refs: rep.Refs, Compared: rep.Compared, PackBytes: rep.PackBytes, Resumed: rep.Resumed}, err
+	return gitmodule.ImportReport{Refs: rep.Refs, Compared: rep.Compared, PackBytes: rep.PackBytes, Resumed: rep.Resumed}, err
 }
 
 // errAdoptUsage: the command line of storage-adopt.

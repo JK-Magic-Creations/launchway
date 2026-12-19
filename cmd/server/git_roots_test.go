@@ -206,8 +206,8 @@ type importDisk struct {
 	err error
 }
 
-func (d importDisk) Import(context.Context, uuid.UUID, uuid.UUID, gitmodule.ImportRequest) (gitmodule.ImportProof, error) {
-	return gitmodule.ImportProof{Refs: 2, Compared: 2}, d.err
+func (d importDisk) Import(context.Context, uuid.UUID, uuid.UUID, gitmodule.ImportRequest) (gitmodule.ImportReport, error) {
+	return gitmodule.ImportReport{Refs: 2, Compared: 2}, d.err
 }
 
 // What an import writes is data on the root: the root is marked in use once the import has written, not before, and a disk that

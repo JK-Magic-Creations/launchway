@@ -574,6 +574,11 @@ func (s *Server) unservable(w http.ResponseWriter, c *call, err error) {
 		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
 		return
 	}
+	if errors.Is(err, ErrImportBusy) {
+		w.Header().Set("Retry-After", "30")
+		s.refuse(w, c, OutcomeBusy, http.StatusServiceUnavailable, "This repository is being imported and cannot be served until the import is over. Try again in a minute.")
+		return
+	}
 	s.log.Error("opening a repository", "organization", c.req.org, "repository", c.req.repo, "error", err)
 	s.refuse(w, c, OutcomeError, http.StatusInternalServerError, "This repository cannot be served right now. The server's log has the details.")
 }

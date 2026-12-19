@@ -66,11 +66,16 @@ type importDisk struct {
 	nothingDisk
 	org, repo uuid.UUID
 	got       git.ImportRequest
+	// short, when set, is a report that compared fewer refs than it has.
+	short bool
 }
 
-func (d *importDisk) Import(_ context.Context, org, repo uuid.UUID, in git.ImportRequest) (git.ImportProof, error) {
+func (d *importDisk) Import(_ context.Context, org, repo uuid.UUID, in git.ImportRequest) (git.ImportReport, error) {
 	d.org, d.repo, d.got = org, repo, in
-	return git.ImportProof{Refs: len(in.Refs), Compared: len(in.Refs)}, nil
+	if d.short {
+		return git.ImportReport{Refs: len(in.Refs), Compared: len(in.Refs) - 1}, nil
+	}
+	return git.ImportReport{Refs: len(in.Refs), Compared: len(in.Refs)}, nil
 }
 
 // The link passes an import to a disk that imports, and says plainly when the disk does not or is not there yet.
@@ -149,24 +154,56 @@ func TestAnImportIsWrittenThenItsProofRecorded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	req := git.ImportRequest{Refs: []git.ImportedRef{{Name: "refs/heads/main", ID: strings.Repeat("b", 40)}}}
+	req := git.ImportRequest{Refs: []git.ImportedRef{{Name: "refs/heads/dev", ID: strings.Repeat("b", 40)}}, Head: "refs/heads/dev"}
 	proof, err := w.h.ImportToDisk(t.Context(), git.ImportTarget{Organization: tg.Organization, Repository: live.ID}, req)
-	if err != nil || d.repo != live.ID || proof.Refs != 1 {
+	if err != nil || d.repo != live.ID {
 		t.Fatalf("the write: %+v %v", proof, err)
 	}
 	record := func(p git.ImportProof) error {
 		return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.h.RecordImport(ctx, u, live.ID, p) })
 	}
-	if err = record(git.ImportProof{Refs: 3, Compared: 2}); !errors.Is(err, git.ErrImportUnproved) {
-		t.Errorf("a proof with a ref uncompared: %v, want ErrImportUnproved", err)
-	}
+	refuseWrongProofs(t, w, record, proof, d, live.ID, tg, req)
 	if err = record(proof); err != nil {
 		t.Fatal(err)
+	}
+	if err = w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		r, _, ferr := w.h.Find(ctx, u, "live")
+		if ferr == nil && r.DefaultBranch != "dev" {
+			ferr = fmt.Errorf("the default branch is %q, want dev", r.DefaultBranch)
+		}
+		return ferr
+	}); err != nil {
+		t.Error(err)
+	}
+	if k := w.kinds(); k[len(k)-2] != git.KindDefaultBranchChanged {
+		t.Errorf("the entries do not show the default branch change: %v", k)
 	}
 	if f := w.facts(t); fmt.Sprint(f["refs"], f["compared"]) != "1 1" {
 		t.Errorf("the entry: %v", f)
 	}
 	if k := w.kinds(); k[len(k)-1] != git.KindImported {
 		t.Errorf("entries %v", k)
+	}
+}
+
+// refuseWrongProofs checks that an empty proof, the proof of another repository and a proof with a ref uncompared are all refused.
+func refuseWrongProofs(t *testing.T, w *world, record func(git.ImportProof) error, proof git.ImportProof, d *importDisk, live uuid.UUID, tg git.ImportTarget, req git.ImportRequest) {
+	t.Helper()
+	err := record(git.ImportProof{})
+	if !errors.Is(err, git.ErrImportUnproved) {
+		t.Errorf("an empty proof: %v, want ErrImportUnproved", err)
+	}
+	other := w.mustCreate(t, w.a, "other")
+	if err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.h.RecordImport(ctx, u, other.ID, proof) }); !errors.Is(err, git.ErrImportUnproved) {
+		t.Errorf("the proof of one repository for another: %v, want ErrImportUnproved", err)
+	}
+	d.short = true
+	short, err := w.h.ImportToDisk(t.Context(), git.ImportTarget{Organization: tg.Organization, Repository: live}, req)
+	d.short = false
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = record(short); !errors.Is(err, git.ErrImportUnproved) {
+		t.Errorf("a proof with a ref uncompared: %v, want ErrImportUnproved", err)
 	}
 }

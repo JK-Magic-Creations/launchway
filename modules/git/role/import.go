@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -32,6 +35,9 @@ var (
 	ErrImportMissing = errors.New("role: a ref points at an object that is not there or is of the wrong kind")
 	// ErrImportMismatch is the refs on disk after the write differing from the refs given. The refs the import wrote are taken away.
 	ErrImportMismatch = errors.New("role: the refs on disk are not the refs given")
+	// ErrImportBusy is an import into a repository that something else holds (a push, a fetch, another import), or a request for a
+	// repository an import holds. Nothing was changed; the caller tries again.
+	ErrImportBusy = errors.New("role: the repository is in use or being imported")
 	// ErrImportFsck is a repository that Git's check of its objects does not pass. The refs the import wrote are taken away.
 	ErrImportFsck = errors.New("role: the repository does not pass Git's check")
 )
@@ -96,6 +102,9 @@ func (s *Storage) Import(ctx context.Context, org, repo uuid.UUID, in ImportInpu
 		return rep, err
 	}
 	defer l.release()
+	if err = l.beginImport(); err != nil {
+		return rep, err
+	}
 	if err = l.verify(); err != nil {
 		return rep, err
 	}
@@ -153,6 +162,9 @@ func (w importWork) run(in ImportInput) (ImportReport, error) {
 	for _, r := range in.Refs {
 		want[r.Name] = r.ID
 	}
+	if err := w.checkHead(in, want); err != nil {
+		return rep, err
+	}
 	have, err := w.refs()
 	if err != nil {
 		return rep, err
@@ -177,8 +189,46 @@ func (w importWork) run(in ImportInput) (ImportReport, error) {
 		if err = w.run1(nil, nil, nil, "symbolic-ref", "HEAD", in.Head); err != nil {
 			return rep, fmt.Errorf("role: point HEAD at %s: %w", in.Head, err)
 		}
+		if got, herr := w.head(); herr != nil || got != in.Head {
+			return rep, fmt.Errorf("%w: HEAD is %q after it was set to %q: %w", ErrImportMismatch, got, in.Head, herr)
+		}
 	}
 	return rep, nil
+}
+
+// head reads the branch HEAD points at.
+func (w importWork) head() (string, error) {
+	var out bytes.Buffer
+	if err := w.run1(nil, &boundedBuffer{buf: &out, max: 4096}, nil, "symbolic-ref", "HEAD"); err != nil {
+		return "", fmt.Errorf("role: read HEAD: %w", err)
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// checkHead refuses, before anything is written, an import that would leave HEAD on a branch that does not exist: when no head is
+// given, the branch HEAD already names must be one of the branches imported (or there must be no branch imported at all).
+func (w importWork) checkHead(in ImportInput, want map[string]string) error {
+	if in.Head != "" {
+		return nil
+	}
+	branches := false
+	for name := range want {
+		if strings.HasPrefix(name, "refs/heads/") {
+			branches = true
+			break
+		}
+	}
+	if !branches {
+		return nil
+	}
+	cur, err := w.head()
+	if err != nil {
+		return err
+	}
+	if _, ok := want[cur]; !ok {
+		return fmt.Errorf("%w: no head is given and HEAD names %q, which is not one of the branches imported", ErrImportInput, cur)
+	}
+	return nil
 }
 
 // write indexes the pack, checks the objects the refs name, and writes the refs.
@@ -189,21 +239,56 @@ func (w importWork) write(in ImportInput) (int64, error) {
 		if limit <= 0 {
 			limit = DefaultImportPack
 		}
-		counted := &countingReader{r: io.LimitReader(in.Pack, limit+1)}
+		read := limit
+		if read < math.MaxInt64 {
+			read++ // one byte past the bound, to know the pack is longer than it
+		}
+		before := w.packFiles()
+		counted := &countingReader{r: io.LimitReader(in.Pack, read)}
 		var stderr bytes.Buffer
 		err := w.run1(counted, nil, &stderr, "index-pack", "--stdin", "--strict")
 		n = counted.n
 		switch {
 		case n > limit:
-			return n, ErrImportTooLarge
+			return n, errors.Join(ErrImportTooLarge, w.removeNewPackFiles(before))
 		case err != nil:
-			return n, fmt.Errorf("%w: %w: %s", ErrImportPack, err, firstLine(stderr.String()))
+			return n, errors.Join(fmt.Errorf("%w: %w: %s", ErrImportPack, err, firstLine(stderr.String())), w.removeNewPackFiles(before))
 		}
-	}
-	if err := w.checkObjects(in.Refs); err != nil {
+		if err = w.checkObjects(in.Refs); err != nil {
+			return n, errors.Join(err, w.removeNewPackFiles(before))
+		}
+	} else if err := w.checkObjects(in.Refs); err != nil {
 		return n, err
 	}
 	return n, w.transaction("create", in.Refs)
+}
+
+// packFiles lists the files of the repository's pack directory.
+func (w importWork) packFiles() map[string]bool {
+	out := map[string]bool{}
+	entries, err := os.ReadDir(filepath.Join(w.path, "objects", "pack"))
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		out[e.Name()] = true
+	}
+	return out
+}
+
+// removeNewPackFiles removes what this attempt left in the pack directory: its pack and index, and any tmp_pack_* file of a pack that
+// was cut short. The repository is the import's alone (beginImport), so a file that was not there before is the attempt's.
+func (w importWork) removeNewPackFiles(before map[string]bool) error {
+	dir := filepath.Join(w.path, "objects", "pack")
+	var errs []error
+	for name := range w.packFiles() {
+		if !before[name] {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // checkObjects looks for the object of every ref and checks its kind.
@@ -268,15 +353,19 @@ func (w importWork) prove(want map[string]string) (int, error) {
 	return len(have), nil
 }
 
-// takeAway removes the refs an import wrote, in one transaction.
+// takeAway removes the refs the import wrote, and only those, in one transaction: a ref is deleted only under the id the import gave
+// it, so a ref that someone else wrote or changed is neither listed nor deleted, and one that changes between the read and the
+// transaction fails the transaction instead of being lost.
 func (w importWork) takeAway(want map[string]string) error {
-	refs := make([]ImportRef, 0, len(want))
 	have, err := w.refs()
 	if err != nil {
 		return err
 	}
-	for name, id := range have {
-		refs = append(refs, ImportRef{Name: name, ID: id})
+	var refs []ImportRef
+	for name, id := range want {
+		if have[name] == id {
+			refs = append(refs, ImportRef{Name: name, ID: id})
+		}
 	}
 	if len(refs) == 0 {
 		return nil
