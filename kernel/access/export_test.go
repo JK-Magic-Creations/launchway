@@ -722,3 +722,17 @@ func LiveOwnerTokensForTest(ctx context.Context, tx tenancy.Tx, org, member uuid
 	})
 	return int(n), err
 }
+
+// RoleKeyRef is the reference of a replica's key version, as the principal of its signed call carries it.
+func RoleKeyRef(replica uuid.UUID, version int32) uuid.UUID { return roleKeyRef(replica, version) }
+
+// RoleSeenMemory is the memory of the replicas whose seen time this server stored, and Due the question it is asked before every call.
+type RoleSeenMemory struct{ m roleSeen }
+
+func (r *RoleSeenMemory) Due(id uuid.UUID, now time.Time) bool { return r.m.due(id, now) }
+
+// Holds is how many replicas the memory remembers.
+func (r *RoleSeenMemory) Holds() int { return len(r.m.last) }
+
+// RoleSeenLimit is the most replicas the memory holds before it forgets them all.
+const RoleSeenLimit = roleSeenMemory

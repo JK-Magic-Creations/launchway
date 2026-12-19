@@ -41,10 +41,12 @@ import (
 type peopleAndStations struct{ ids *access.Service }
 
 func (p peopleAndStations) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
-	if api.Credential(ctx) == api.CredentialStation {
+	if api.Credential(ctx) == api.CredentialStation || api.Credential(ctx) == api.CredentialRole {
 		return p.ids.Authenticate(ctx, r)
 	}
-	return bearer{}.Authenticate(ctx, r)
+	who, err := bearer{}.Authenticate(ctx, r)
+	who.AuthTime = time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC)
+	return who, err
 }
 
 func (p peopleAndStations) RecheckStationStream(ctx context.Context, r *http.Request, who api.Principal) error {
@@ -62,7 +64,7 @@ type stationsOrRoles struct {
 }
 
 func (s stationsOrRoles) Authorize(ctx context.Context, req api.AuthzRequest) error {
-	if req.Principal.Kind == "station" {
+	if req.Principal.Kind == "station" || req.Principal.Kind == "role" {
 		return s.ids.Authorize(ctx, req)
 	}
 	return s.roles.Authorize(ctx, req)
@@ -78,6 +80,8 @@ type stationWorld struct {
 	queues []*stations.Queue
 	// waiting are the registries of Stations that wait, one for each server.
 	waiting []*stations.Waiters
+	// ids are the identity parts of the servers, one for each.
+	ids []*access.Service
 }
 
 // waitersOf is the registry of Stations waiting on a server.
@@ -139,7 +143,10 @@ func startStationsEvery(t *testing.T, n int, itemsEvery time.Duration) (*station
 			clock:      w.clk,
 			itemsEvery: itemsEvery,
 			hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
-				roles := holds{asked: &asked, byCaller: map[string][]string{alice: {"stations.manage", "stations.read", "ping.write", "audit.read"}}}
+				w.mu.Lock()
+				w.ids = append(w.ids, ids)
+				w.mu.Unlock()
+				roles := holds{asked: &asked, byCaller: map[string][]string{alice: {"stations.manage", "stations.read", "ping.write", "audit.read", "roles.manage", "roles.read"}}}
 				return peopleAndStations{ids}, stationsOrRoles{ids: ids, roles: roles}
 			},
 			composed: func(p *parts) {
@@ -209,6 +216,8 @@ type program struct {
 	org, id, pool uuid.UUID
 	version       int
 	slug          string
+	// scheme is the word before the token in the Authorization header: "Station " when it is empty, "Role " for a replica.
+	scheme string
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
@@ -323,7 +332,7 @@ func (p *program) exchange(r *running, token, method, target string, body any, h
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Station "+token)
+	req.Header.Set("Authorization", p.word()+token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -770,4 +779,12 @@ func TestAClaimSentToTheOtherServerAgainIsRefused(t *testing.T) {
 		r.stop()
 		<-r.done
 	}
+}
+
+// word is what the program writes before its token.
+func (p *program) word() string {
+	if p.scheme != "" {
+		return p.scheme
+	}
+	return "Station "
 }
