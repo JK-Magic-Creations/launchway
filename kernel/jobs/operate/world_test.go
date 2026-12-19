@@ -157,8 +157,14 @@ func newWorldIn(t *testing.T, size wall.Pool, register func(w *world), tune func
 	w := &world{t: t, clock: clock.NewFake(start), reg: NewRegistry(), obs: newCounter(), size: size, keys: crypttest.New(t)}
 	size.Participants = []tenancy.Participant{w.keys.Participant()}
 	w.cell, w.url = wall.NewCellWith(t, size, wall.SourceOf(example.Name, example.Migrations()))
+	// The start-up check works in Go between the statements of its transaction, which a loaded machine may stall: an idle limit a
+	// test cuts short is for the queue's transactions, so the check reads the same database through a cell on the default limit.
+	checked := w.cell
+	if size.IdleInTx != 0 {
+		checked, _ = wall.NewCellWith(t, wall.Pool{Database: w.url, Participants: size.Participants}, wall.SourceOf(example.Name, example.Migrations()))
+	}
 	// The jobs server's own tests write notes and record nothing: the notes are bookkeeping here, and every run is still checked.
-	w.units = wall.Checker(t, w.cell, work.Bookkeeping{Table: "example.notes", Reason: "the notes the jobs server's tests write"})
+	w.units = wall.Checker(t, checked, work.Bookkeeping{Table: "example.notes", Reason: "the notes the jobs server's tests write"})
 	if register != nil {
 		register(w)
 	}

@@ -50,7 +50,8 @@ func TestAHandlerIdleInItsTransactionPastThePoolsLimitFailsWithBackOffAndAttempt
 }
 
 // handlerIdleInItsTransaction is the test above over one transport: the database's reason reaches the job's record
-// on a Unix socket as on TCP.
+// on a Unix socket as on TCP. The idle limit is cut for the queue's pool only: the world makes its start-up check on the
+// pool's default (newWorldIn).
 func handlerIdleInItsTransaction(t *testing.T, transport testlib.Transport) {
 	var runs atomic.Int64
 	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond, Transport: transport}, func(w *world) {
