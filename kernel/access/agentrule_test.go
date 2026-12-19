@@ -46,10 +46,10 @@ func newDecisionWorld(t *testing.T, rule bool) *decisionWorld {
 			return err
 		})
 		var m access.Minted
-		new := access.NewToken{Holder: access.TokenHolder{Kind: access.HolderService, ID: id}, Name: name, Role: "maintainer", Life: access.AgentLife, CreatedByKind: access.MadeByMember, CreatedBy: maker}
+		making := access.NewToken{Holder: access.TokenHolder{Kind: access.HolderService, ID: id}, Name: name, Role: "maintainer", Life: access.AgentLife, CreatedByKind: access.MadeByMember, CreatedBy: maker}
 		err := wall.InOrg(asMemberOf(t), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 			var err error
-			m, err = s.svc.MintToken(ctx, tx, f.scope, new)
+			m, err = s.svc.MintToken(ctx, tx, f.scope, making)
 			return err
 		})
 		if err != nil {

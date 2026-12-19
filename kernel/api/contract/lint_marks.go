@@ -70,6 +70,12 @@ func (l *linter) safety(id string, op Operation, raw node) {
 		l.add(id, "safety", "%s is one of %s", safetyKey, strings.Join(Safeties(), ", "))
 		return
 	}
+	l.safetyFitsMethod(id, op, text)
+	l.safetyFitsKind(id, op, text)
+}
+
+// safetyFitsMethod holds a safety to the method: a read is a safe method, and a safe method is a read except the named exceptions.
+func (l *linter) safetyFitsMethod(id string, op Operation, text string) {
 	read := text == SafetyRead
 	_, claims := SafeMethodExceptions()[op.ID]
 	switch {
@@ -79,6 +85,12 @@ func (l *linter) safety(id string, op Operation, raw node) {
 		l.add(id, "safety", "%s is read only on a route that does not change anything (GET or HEAD); %s changes things", safetyKey, op.Method)
 	case !read && op.Safe() && !claims:
 		l.add(id, "safety", "a %s route only reads, so %s is read", op.Method, safetyKey)
+	}
+}
+
+// safetyFitsKind holds a safety to what the operation is: a deletion or a purge, a step of a ceremony, an issuer of a credential.
+func (l *linter) safetyFitsKind(id string, op Operation, text string) {
+	switch {
 	case (op.Method == "DELETE" || strings.Contains(strings.ToLower(op.ID), "purge")) && text != SafetyDestructive && text != SafetyDecision:
 		l.add(id, "safety", "a deletion or a purge is %s or %s, not %s", SafetyDestructive, SafetyDecision, text)
 	case op.Ceremony != "" && text != SafetyChange:
