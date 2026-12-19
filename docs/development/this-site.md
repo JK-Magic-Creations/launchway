@@ -77,3 +77,7 @@ A page on code that is not on `main` is not held to the tree by the quoted-ident
 - Each diagram has a caption that states a claim, and its SVG pair is committed.
 - A page that describes work on a branch has `status: in-development` and names the branch. A page whose code is merged names no branch, and `npm run check:status` refuses a branch that is already merged.
 - The status of each part lives in `docs/status.json` and nowhere else. The Concepts table, the roadmap's Now and four-week tables and counts, and the feature ledger's counts are generated from it and from the ledger rows: change the file, run `npm run status`, and commit the result. A count typed by hand, a stale table or a page whose front matter disagrees with the file fails `npm run check:status`.
+
+## Local installs
+
+`make docs` installs the site's packages into `docs/node_modules`, runs the whole check, and removes the install again, whether the check passed or failed. A preview install you made yourself with `npm ci` is removed the same way when you run it. The gates read the whole tree on purpose, with no exclusion for installed packages, so an install left in the tree would fail them. Install again for a preview, and remove it before you run the gates.

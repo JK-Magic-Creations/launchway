@@ -243,11 +243,13 @@ lint-shell: $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
 
 # Relative links and anchors in the Markdown, spelling, and the whole documentation site: its status file, build, links,
 # outside loads and spelling (npm run check in docs/). The packages are the ones pinned in docs/package-lock.json, installed
-# without running their install scripts, from the registry the lock file names (the one the publish workflow uses).
+# without running their install scripts, from the registry the lock file names (the one the publish workflow uses), and removed
+# again afterward whatever the result, so no gate that reads the whole tree ever sees them (docs/tools/site-check.sh).
 docs: $(STAMPS)/misspell-$(MISSPELL_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
+	rm -rf docs/node_modules
 	$(TOOLBIN)/doccheck .
 	sh scripts/quality/spell.sh
-	cd docs && npm ci --ignore-scripts --no-audit --no-fund && npm run check
+	sh docs/tools/site-check.sh
 
 vulncheck: $(STAMPS)/govulncheck-$(GOVULNCHECK_VERSION)-$(GOTOOLCHAIN)
 	sh scripts/security/vulncheck.sh
