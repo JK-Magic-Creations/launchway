@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countFlightHoldings = `-- name: CountFlightHoldings :one
@@ -217,6 +218,57 @@ type FailStepAttemptParams struct {
 // An attempt that has not ended, ended failed with the code that says why. No row when it had ended.
 func (q *Queries) FailStepAttempt(ctx context.Context, arg FailStepAttemptParams) (PipelinesStepAttempt, error) {
 	row := q.db.QueryRow(ctx, failStepAttempt, arg.Cause, arg.OrgID, arg.ID)
+	var i PipelinesStepAttempt
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.FlightID,
+		&i.Step,
+		&i.Attempt,
+		&i.Status,
+		&i.Needs,
+		&i.ItemID,
+		&i.ImageReference,
+		&i.ExitCode,
+		&i.Cause,
+		&i.SkipKind,
+		&i.LogObjectID,
+		&i.StationID,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const finishStepAttempt = `-- name: FinishStepAttempt :one
+UPDATE pipelines.step_attempts
+SET status = $1, exit_code = $2::int, image_reference = $3, cause = $4,
+    finished_at = now()
+WHERE org_id = $5 AND id = $6 AND status IN ('queued', 'claimed', 'running')
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at
+`
+
+type FinishStepAttemptParams struct {
+	Status         string
+	ExitCode       pgtype.Int4
+	ImageReference *string
+	Cause          *string
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+}
+
+// An attempt that has not ended, ended in the status given with the exit code, the image digest and the cause a Station reported. No
+// row when it had ended (a cancel reached it first).
+func (q *Queries) FinishStepAttempt(ctx context.Context, arg FinishStepAttemptParams) (PipelinesStepAttempt, error) {
+	row := q.db.QueryRow(ctx, finishStepAttempt,
+		arg.Status,
+		arg.ExitCode,
+		arg.ImageReference,
+		arg.Cause,
+		arg.OrgID,
+		arg.ID,
+	)
 	var i PipelinesStepAttempt
 	err := row.Scan(
 		&i.OrgID,
@@ -871,6 +923,86 @@ type SkipStepAttemptParams struct {
 // not pending.
 func (q *Queries) SkipStepAttempt(ctx context.Context, arg SkipStepAttemptParams) (PipelinesStepAttempt, error) {
 	row := q.db.QueryRow(ctx, skipStepAttempt, arg.SkipKind, arg.OrgID, arg.ID)
+	var i PipelinesStepAttempt
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.FlightID,
+		&i.Step,
+		&i.Attempt,
+		&i.Status,
+		&i.Needs,
+		&i.ItemID,
+		&i.ImageReference,
+		&i.ExitCode,
+		&i.Cause,
+		&i.SkipKind,
+		&i.LogObjectID,
+		&i.StationID,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const startFlight = `-- name: StartFlight :one
+UPDATE pipelines.flights SET status = 'running', wait_reason = NULL, started_at = now(), version = version + 1
+WHERE org_id = $1 AND id = $2 AND status = 'queued'
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems
+`
+
+type StartFlightParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A queued Flight whose first step began: running from now, and waiting for nothing. No row when it is not queued.
+func (q *Queries) StartFlight(ctx context.Context, arg StartFlightParams) (PipelinesFlight, error) {
+	row := q.db.QueryRow(ctx, startFlight, arg.OrgID, arg.ID)
+	var i PipelinesFlight
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Number,
+		&i.Status,
+		&i.WaitReason,
+		&i.Ref,
+		&i.Revision,
+		&i.DefinitionID,
+		&i.StartedByKind,
+		&i.StartedBy,
+		&i.IsCancelRequested,
+		&i.CancelReason,
+		&i.DeadlineAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.RefKind,
+		&i.Cause,
+		&i.Problems,
+	)
+	return i, err
+}
+
+const startStepAttempt = `-- name: StartStepAttempt :one
+UPDATE pipelines.step_attempts SET status = 'running', station_id = $1, started_at = now()
+WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'claimed')
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at
+`
+
+type StartStepAttemptParams struct {
+	StationID *uuid.UUID
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+}
+
+// A queued or claimed attempt, taken by the Station that read it: running from now, with the Station that holds it. No row when the
+// attempt had ended or is running already.
+func (q *Queries) StartStepAttempt(ctx context.Context, arg StartStepAttemptParams) (PipelinesStepAttempt, error) {
+	row := q.db.QueryRow(ctx, startStepAttempt, arg.StationID, arg.OrgID, arg.ID)
 	var i PipelinesStepAttempt
 	err := row.Scan(
 		&i.OrgID,

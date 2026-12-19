@@ -6,7 +6,6 @@ import (
 	"regexp"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
@@ -209,7 +208,7 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	if in.ExitCode != nil {
 		code := clampInt32(int64(*in.ExitCode))
-		params.ExitCode = pgtype.Int4{Int32: code, Valid: true}
+		params.ExitCode.Int32, params.ExitCode.Valid = code, true
 	}
 	if _, err = pipelinesdb.New(u.Tx()).FinishStepAttempt(ctx, params); err != nil {
 		if tenancy.IsNoRows(err) {

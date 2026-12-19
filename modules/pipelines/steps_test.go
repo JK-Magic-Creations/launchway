@@ -89,10 +89,7 @@ func TestAStepItemIsReadAsWorkAndMarksTheAttemptAndTheFlightRunning(t *testing.T
 	w := newFlightWorld(t)
 	f := w.planFlight(t, "payments", diamond)
 	h := w.take(t)
-	if h.work.Step != "a" || h.work.Commit != testCommit || h.work.Run != "make a" || h.work.Image.Ref != "registry.example/tool:1" || h.work.Attempt != 1 ||
-		h.work.Credential == nil || h.work.Credential.Store != "vault" || !h.work.Checkout.Enabled || h.work.FlightID != f.ID {
-		t.Fatalf("the work: %+v", h.work)
-	}
+	checkStepWork(t, h.work, f.ID)
 	got := w.flightOf(t, f.ID)
 	steps := w.stepsOf(t, f.ID)
 	if got.Status != flight.Running || got.StartedAt == nil || got.WaitReason != "" || steps["a"].Status != flight.StepRunning || steps["a"].StationID != w.station.ID || steps["a"].StartedAt == nil {
@@ -106,6 +103,16 @@ func TestAStepItemIsReadAsWorkAndMarksTheAttemptAndTheFlightRunning(t *testing.T
 		return err
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func checkStepWork(t *testing.T, w pipelines.StepWork, flightID uuid.UUID) {
+	t.Helper()
+	if w.Step != "a" || w.Commit != testCommit || w.Run != "make a" || w.Image.Ref != "registry.example/tool:1" || w.Attempt != 1 || w.FlightID != flightID {
+		t.Fatalf("the work: %+v", w)
+	}
+	if w.Credential == nil || w.Credential.Store != "vault" || !w.Checkout.Enabled {
+		t.Fatalf("the credential and the clone: %+v", w)
 	}
 }
 
@@ -377,7 +384,7 @@ func TestTwoLostStepsAtOnceSettleTheFlight(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				errs <- w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.StepLost(ctx, u, raw) })
+				errs <- w.lose(t, raw)
 			}()
 		}
 	}
@@ -393,4 +400,10 @@ func TestTwoLostStepsAtOnceSettleTheFlight(t *testing.T) {
 			t.Fatalf("the Flight %+v and c %+v", got, w.stepsOf(t, f.ID)["c"])
 		}
 	}
+}
+
+// lose runs the lost job of a step item in a unit of its own.
+func (w *flightWorld) lose(t *testing.T, raw []byte) error {
+	t.Helper()
+	return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.StepLost(ctx, u, raw) })
 }
