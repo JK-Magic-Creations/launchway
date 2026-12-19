@@ -664,9 +664,9 @@ func (p *watched) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
 	}
 	var held holdings
 	err = e.InOrg(ctx, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		row, err := pipelinesdb.New(tx).CountFlightHoldings(ctx, e.Organization())
+		row, countErr := pipelinesdb.New(tx).CountFlightHoldings(ctx, e.Organization())
 		held = holdings{row.Definitions, row.Flights, row.StepAttempts, row.FlightCounters}
-		return err
+		return countErr
 	})
 	p.mu.Lock()
 	defer p.mu.Unlock()
