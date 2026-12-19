@@ -645,3 +645,18 @@ func TestARequiredIdempotencyKeyIsMadeAndShown(t *testing.T) {
 		t.Errorf("key %q, message %q", key, errOut)
 	}
 }
+
+func TestAYesOrNoFlagTakesTrueOrFalseOrNothing(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	for args, want := range map[string]string{"--archived true": `{"archived":true}`, "--archived": `{"archived":true}`, "--archived false": `{"archived":false}`, "--archived=false": `{"archived":false}`} {
+		argv := append([]string{"git", "update-repository", "payments", "--if-match", "*"}, strings.Fields(args)...)
+		w.run("", argv...)
+		if got := f.last(); got.body != want || got.method != "PATCH" || got.path != "/v1/organizations/acme/git/repositories/payments" {
+			t.Errorf("%s: sent %s %s %s, want %s", args, got.method, got.path, got.body, want)
+		}
+	}
+	if code, _, _ := w.run("", "git", "update-repository", "payments", "--if-match", "*", "--archived=maybe"); code != 2 {
+		t.Errorf("a yes-or-no flag with another value: %d", code)
+	}
+}
