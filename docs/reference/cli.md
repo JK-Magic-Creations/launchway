@@ -121,6 +121,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
 | `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
 | `git restore-repository <repository-id>` | `gitRestoreRepository` | Restore a repository from the trash | `git.admin` |
+| `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
 
 ### ping
@@ -194,10 +195,10 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `getOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `getReadiness` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `getRoleReplica` | the route does not take a bearer token |
+| `getRoleSelf` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `getRoleServer` | the route does not take a bearer token |
 | `gitPurgeRepository` | the route does not take a bearer token |
 | `gitReconcileDisk` | the route does not take a bearer token |
-| `gitSetRepositoryVisibility` | the route does not take a bearer token |
 | `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `issueRoleJoinCode` | the route does not take a bearer token |
 | `issueStationJoinCode` | the route does not take a bearer token |
@@ -240,6 +241,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `revokeOperatorSession` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `revokeRoleReplica` | the route does not take a bearer token |
 | `revokeRoleServer` | the route does not take a bearer token |
+| `rotateRoleKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `rotateStationKey` | route of a Station, which signs its own requests |
 | `signOutMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |

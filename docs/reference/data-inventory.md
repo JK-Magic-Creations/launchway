@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-88 tables and 846 columns.
+90 tables and 856 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 809 |
+| operational | 819 |
 | public | 2 |
 
 ## Tables
@@ -95,7 +95,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
 | `kernel.resources` | operational | which Project each resource of a module lives in, and who may read it beyond its grants |
 | `kernel.role_join_codes` | secret | join code verifiers for replicas of one server |
+| `kernel.role_old_key_uses` | operational | how often the key a replica left was used since, counted at most once a minute |
 | `kernel.role_replicas` | operational | the replicas enrolled for each role server |
+| `kernel.role_seen` | operational | when each replica of a role server was last seen |
 | `kernel.role_servers` | operational | the role servers registered with this control plane, for the installation or for one Organization |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
 | `kernel.service_accounts` | operational | the service accounts and agents of an Organization, the principals that hold API tokens and are no members |
@@ -765,6 +767,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.role_join_codes` | `voided_at` | operational | clear | - | - | - |
 | `kernel.role_join_codes` | `issued_by_kind` | operational | clear | - | - | the kind of actor that issued the code: a person, a service or an agent of the owning Organization, the operator of the installation or the system, for a server that runs in the same process |
 | `kernel.role_join_codes` | `issued_by` | operational | clear | - | - | - |
+| `kernel.role_old_key_uses` | `replica_id` | operational | clear | - | - | - |
+| `kernel.role_old_key_uses` | `key_version` | operational | clear | - | - | the version of the key that was left, so a count of an earlier rotation starts again |
+| `kernel.role_old_key_uses` | `uses` | operational | clear | - | - | - |
+| `kernel.role_old_key_uses` | `last_used_at` | operational | clear | - | - | - |
 | `kernel.role_replicas` | `id` | operational | clear | - | - | - |
 | `kernel.role_replicas` | `server_id` | operational | clear | - | - | - |
 | `kernel.role_replicas` | `public_key` | operational | clear | - | - | the public key from which the confirmation fingerprint is derived |
@@ -780,6 +786,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.role_replicas` | `confirmed_by` | operational | clear | - | - | the member or operator who confirmed the fingerprint of the key |
 | `kernel.role_replicas` | `revoked_at` | operational | clear | - | - | - |
 | `kernel.role_replicas` | `revoke_reason` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `previous_public_key` | operational | clear | - | - | the public key before the last rotation, so a use of it is seen: it proves a signature and lets nobody in |
+| `kernel.role_replicas` | `previous_key_version` | operational | clear | - | - | - |
+| `kernel.role_replicas` | `previous_key_used_at` | operational | clear | - | - | when a use of the previous key was first seen and recorded, once for each rotation |
+| `kernel.role_replicas` | `rotated_at` | operational | clear | - | - | when the key was last rotated: a call of the previous key signed before it is the replica own, and one signed after it is not |
+| `kernel.role_seen` | `replica_id` | operational | clear | - | - | - |
+| `kernel.role_seen` | `seen_at` | operational | clear | - | - | - |
 | `kernel.role_servers` | `id` | operational | clear | - | - | - |
 | `kernel.role_servers` | `role` | operational | clear | - | - | the name of the role the server does, such as devices |
 | `kernel.role_servers` | `name` | operational | clear | - | - | a short address, not a display name |
