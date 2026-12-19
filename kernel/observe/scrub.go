@@ -2,6 +2,8 @@ package observe
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -13,8 +15,10 @@ import (
 const Redacted = "[redacted]"
 
 // hiddenShape is the shape of the text of a credential the platform makes: "lw", a letter for its kind, an underscore and what
-// follows (an API token, a person's recovery code, an invitation). Anything that has it is a secret, wherever it was written.
-const hiddenShape = `lw[a-z]_[A-Za-z0-9_-]{8,}`
+// follows (an API token, a person's recovery code, an invitation), in either case. A host or recovery code ("lwc_") is typed, so it
+// is also read with the spaces, tabs and dashes between its groups of four: up to 96 characters of it, which holds the longest.
+// Anything that has the shape is a secret, wherever it was written.
+const hiddenShape = `(?i)(?:lwc_(?:[ \t-]?[a-z0-9_]){8,96}|lw[a-z]_[a-z0-9_-]{8,})`
 
 // secretName says whether an attribute of the name given carries a credential whatever its value: it is one of the names of the headers that hold one.
 func secretName(name string) bool {
@@ -94,13 +98,9 @@ func (s *scrubber) attr(a slog.Attr) slog.Attr {
 			return slog.Any(a.Key, clean)
 		case error:
 			return slog.Any(a.Key, hiddenError{err: t, re: s.re})
-		case interface{ String() string }:
-			if nilPointer(t) {
-				break
-			}
-			if text := t.String(); s.re.MatchString(text) {
-				return slog.String(a.Key, s.re.ReplaceAllString(text, Redacted))
-			}
+		}
+		if text, found := s.printed(v.Any()); found {
+			return slog.String(a.Key, text)
 		}
 	}
 	return slog.Attr{Key: a.Key, Value: v}
@@ -143,4 +143,23 @@ func (e hiddenError) Unwrap() error { return e.err }
 func nilPointer(v any) bool {
 	r := reflect.ValueOf(v)
 	return r.Kind() == reflect.Pointer && r.IsNil()
+}
+
+// printed is the text of a value that holds a credential, as the value is written (its JSON when it marshals itself, else its text
+// with the field names), with the credential hidden; and false when the value holds none, so the handler writes it as it would
+// without Scrub, a structure as a structure.
+func (s *scrubber) printed(v any) (string, bool) {
+	if nilPointer(v) {
+		return "", false
+	}
+	text := fmt.Sprintf("%+v", v)
+	if m, ok := v.(json.Marshaler); ok {
+		if b, err := m.MarshalJSON(); err == nil {
+			text += " " + string(b)
+		}
+	}
+	if !s.re.MatchString(text) {
+		return "", false
+	}
+	return s.re.ReplaceAllString(text, Redacted), true
 }

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	stdlog "log"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -307,7 +308,7 @@ func configure(args []string) (serveArgs, error) {
 }
 
 func fail(errOut io.Writer, msg string, err error) int {
-	slog.New(slog.NewTextHandler(errOut, nil)).Error(msg, slog.Any("error", err))
+	slog.New(observe.Scrub(slog.NewTextHandler(errOut, nil))).Error(msg, slog.Any("error", err))
 	return 1
 }
 
@@ -906,4 +907,10 @@ func listenAndServe(ctx, base context.Context, log *slog.Logger, srv *api.Server
 		return err
 	}
 	return task.Wait(grace)
+}
+
+// serverErrorLog is the logger an http.Server writes its own complaints to (a connection it could not read, a handler that wrote twice):
+// the structured log, at the error level, so that they too pass the handler that hides credentials.
+func serverErrorLog(log *slog.Logger) *stdlog.Logger {
+	return slog.NewLogLogger(log.Handler(), slog.LevelError)
 }

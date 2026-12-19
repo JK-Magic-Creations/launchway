@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 )
 
@@ -65,5 +67,18 @@ func TestEachTokenHasItsOwnRateBucket(t *testing.T) {
 	}
 	if got := w.do("GET", whoamiPath, "alice:one", ""); got.header.Get("RateLimit-Limit") != "120" {
 		t.Errorf("the headers of the token's own limit: %v", got.header)
+	}
+}
+
+// The server's own http.Server writes its complaints to the structured log, so a handler that hides a credential hides it from them
+// too: a line it writes through the server's error log with a token in it shows none.
+func TestTheHTTPServersOwnComplaintsGoThroughTheLogHandler(t *testing.T) {
+	var out strings.Builder
+	w := newWorld(t, options{tweak: func(_ *world, cfg *api.Config) {
+		cfg.Logger = slog.New(observe.Scrub(slog.NewTextHandler(&out, nil)))
+	}})
+	w.srv.ErrorLogForTest().Printf("http: could not read from a connection that sent lwp_0123456789abcdefABCDEF")
+	if got := out.String(); got == "" || strings.Contains(got, "0123456789") {
+		t.Errorf("the server's complaint: %q", got)
 	}
 }

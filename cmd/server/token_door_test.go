@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
 )
 
 // stepUpPath is a path that serves the operation, with every parameter of its path filled in.
@@ -102,5 +104,20 @@ func TestTheLogNeverShowsAToken(t *testing.T) {
 	<-r.done
 	if logged := logs.String(); logged == "" || strings.Contains(logged, token) || strings.Contains(logged, token[4:]) {
 		t.Errorf("the log of %d bytes holds a token or none of the server's lines", len(logged))
+	}
+}
+
+// A failure the command line reports, and a complaint of an http.Server, are written through the handler that hides credentials: an
+// error that quotes a token shows none, in the line of fail and in a line of the error log of the servers the program starts.
+func TestTheCommandsOwnFailureAndTheServersComplaintsHideATokenToo(t *testing.T) {
+	const token = "lwp" + "_0123456789abcdefABCDEF"
+	var errOut strings.Builder
+	if code := fail(&errOut, "the server did not start", fmt.Errorf("refused %s", token)); code != 1 || strings.Contains(errOut.String(), "0123456789") || errOut.Len() == 0 {
+		t.Errorf("fail wrote %q (%d)", errOut.String(), code)
+	}
+	var logged strings.Builder
+	serverErrorLog(slog.New(observe.Scrub(slog.NewTextHandler(&logged, nil)))).Printf("http: %s", token)
+	if logged.Len() == 0 || strings.Contains(logged.String(), "0123456789") {
+		t.Errorf("a server's complaint was written as %q", logged.String())
 	}
 }

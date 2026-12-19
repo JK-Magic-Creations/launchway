@@ -138,7 +138,7 @@ func startProbe(ctx context.Context, log *slog.Logger, addr string, p probePort,
 	if err != nil {
 		return nil, fmt.Errorf("listen on the probe port: %w", err)
 	}
-	srv := &http.Server{Handler: p, ReadHeaderTimeout: probeTimeout, WriteTimeout: 2 * probeTimeout, IdleTimeout: time.Minute}
+	srv := &http.Server{Handler: p, ReadHeaderTimeout: probeTimeout, WriteTimeout: 2 * probeTimeout, IdleTimeout: time.Minute, ErrorLog: serverErrorLog(log)}
 	task := spawn.Go(ctx, "probe", func(context.Context) error { return srv.Serve(ln) })
 	log.LogAttrs(ctx, slog.LevelInfo, "the probe port is listening", slog.String("address", ln.Addr().String()))
 	if listening != nil {

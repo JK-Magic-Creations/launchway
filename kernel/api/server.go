@@ -193,7 +193,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	s.grace = graceWaiter(life, cfg)
 	// The limits of the connection itself. The time to write is set for each request (a stream sets it for each write), because
 	// a limit for the whole server would cut the streams; the time to read is set again for each route class.
-	s.srv = &http.Server{Handler: s, ReadHeaderTimeout: readHeaderTimeout, ReadTimeout: readTimeout, IdleTimeout: idleTimeout, MaxHeaderBytes: 16 << 10}
+	s.srv = &http.Server{Handler: s, ReadHeaderTimeout: readHeaderTimeout, ReadTimeout: readTimeout, IdleTimeout: idleTimeout, MaxHeaderBytes: 16 << 10, ErrorLog: slog.NewLogLogger(cfg.Logger.Handler(), slog.LevelError)}
 	if err = s.buildRoutes(reg); err != nil {
 		stop()
 		return nil, err

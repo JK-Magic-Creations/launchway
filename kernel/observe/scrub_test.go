@@ -77,3 +77,39 @@ func TestScrubWritesANilPointerThatPrintsItself(t *testing.T) {
 		t.Errorf("the line was not written: %q", out.String())
 	}
 }
+
+type holder struct {
+	Name  string
+	Token string
+}
+
+type marshals struct{}
+
+func (marshals) MarshalJSON() ([]byte, error) {
+	return []byte(`{"code":"lwc_agik-dmwd-3fz2-aaaa-bbbb"}`), nil
+}
+
+// A credential is hidden however it is spelled and wherever a value holds it: a recovery or host code typed in capitals, with spaces
+// or tabs between its groups; and a value of any kind that holds one (a struct, a slice, a map of any, a value that marshals itself).
+func TestScrubHidesACodeInEverySpellingAndInEveryKindOfValue(t *testing.T) {
+	var out bytes.Buffer
+	log := slog.New(observe.Scrub(slog.NewJSONHandler(&out, nil)))
+	log.Info("typed LWC_AGIK-DMWD-3FZ2-AAAA-BBBB and lwc_agik dmwd 3fz2 aaaa bbbb and lwc_agik\tdmwd\t3fz2\taaaa\tbbbb",
+		"upper", "LWP_0123456789ABCDEFabcdef",
+		"struct", holder{Name: "x", Token: "lws" + "_0123456789abcdefABCDEF"},
+		"pointer", &holder{Name: "y", Token: "lwp" + "_0123456789abcdefABCDEF"},
+		"slice", []string{"fine", "lwp_0123456789abcdefABCDEF"},
+		"any", map[string]any{"deep": []any{"lwi_0123456789abcdefABCDEF"}},
+		"marshaler", marshals{},
+		"plain", holder{Name: "z", Token: "nothing"},
+	)
+	line := out.String()
+	for _, hidden := range []string{"AGIK", "agik", "dmwd", "DMWD", "0123456789", "bbbb", "BBBB"} {
+		if strings.Contains(line, hidden) {
+			t.Errorf("the line holds %q: %s", hidden, line)
+		}
+	}
+	if !strings.Contains(line, `"plain":{"Name":"z","Token":"nothing"}`) {
+		t.Errorf("what holds no credential was changed: %s", line)
+	}
+}

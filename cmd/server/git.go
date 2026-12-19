@@ -75,7 +75,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	if err != nil {
 		return nil, rollback(fmt.Errorf("the Git transport door: %w", err))
 	}
-	hs := &http.Server{Handler: gitRoutes(handler, clk, log), ReadHeaderTimeout: gitHeaderTimeout}
+	hs := &http.Server{Handler: gitRoutes(handler, clk, log), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
 	srv.ConfigureHTTP(hs)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(life, "tcp", g.listen)

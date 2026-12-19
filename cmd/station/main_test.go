@@ -101,3 +101,23 @@ func TestTheLogFormatIsTextOrJSON(t *testing.T) {
 		}
 	}
 }
+
+// The Station's log, in either format, and the line that reports a failed command hide a credential an error quotes.
+func TestTheStationsLogHidesACredentialAnErrorQuotes(t *testing.T) {
+	const token = "lwj" + "_0123456789abcdefABCDEF"
+	for _, format := range []string{"text", "json"} {
+		var errs bytes.Buffer
+		log, err := (common{logFormat: format}).logger(&errs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log.Error("a step failed", "error", errors.New("join with "+token))
+		if errs.Len() == 0 || strings.Contains(errs.String(), "0123456789") {
+			t.Errorf("%s: the log says %q", format, errs.String())
+		}
+	}
+	var errs bytes.Buffer
+	if code := failed(&errs, errors.New("the code "+token+" was refused")); code != exitFailed || errs.Len() == 0 || strings.Contains(errs.String(), "0123456789") {
+		t.Errorf("failed wrote %q (%d)", errs.String(), code)
+	}
+}

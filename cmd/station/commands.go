@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
@@ -52,9 +53,9 @@ func parse(name string, fs *flag.FlagSet, args []string, stderr io.Writer) int {
 func (c common) logger(stderr io.Writer) (*slog.Logger, error) {
 	switch c.logFormat {
 	case "text":
-		return slog.New(slog.NewTextHandler(stderr, nil)), nil
+		return slog.New(observe.Scrub(slog.NewTextHandler(stderr, nil))), nil
 	case "json":
-		return slog.New(slog.NewJSONHandler(stderr, nil)), nil
+		return slog.New(observe.Scrub(slog.NewJSONHandler(stderr, nil))), nil
 	default:
 		return nil, fmt.Errorf("--log-format is text or json, not %q", c.logFormat)
 	}
@@ -95,7 +96,7 @@ var errJoinCodeOpen = errors.New("the join code file is readable by others: make
 
 // failed writes one line for an error, through the structured logger, and returns the exit code for it.
 func failed(stderr io.Writer, err error) int {
-	slog.New(slog.NewTextHandler(stderr, nil)).Error("the command failed", "error", err)
+	slog.New(observe.Scrub(slog.NewTextHandler(stderr, nil))).Error("the command failed", "error", err)
 	return exitFailed
 }
 
