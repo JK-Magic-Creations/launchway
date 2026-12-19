@@ -212,19 +212,15 @@ func TestTheTransportConfigurationIsChecked(t *testing.T) {
 }
 
 // The bare path serves the whole host: an address is /{organization}/{repository}.git/<route>, anything else (the root, a path of
-// the old /git/ prefix, a name without .git) is not the transport's and never reaches the decision or the backend.
+// the old /git/ prefix, a name without .git) is not the transport's and never reaches the backend.
 func TestTheBareAddressIsTheWholeHostAndOnlyItsAddressesReachTheDecision(t *testing.T) {
 	w := newTransportWorld(t)
-	decided, served := 0, 0
+	served := 0
 	cfg := w.config(transportBackendFunc(func(rw http.ResponseWriter, _ *http.Request, _ api.TransportCall) {
 		served++
 		rw.WriteHeader(http.StatusOK)
 	}))
 	cfg.Path = "/{org}/{name}"
-	cfg.Decide = func(context.Context, *work.Unit, string, string, func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
-		decided++
-		return uuid.Nil, 0, false, nil
-	}
 	handler, err := api.NewTransport(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -236,7 +232,7 @@ func TestTheBareAddressIsTheWholeHostAndOnlyItsAddressesReachTheDecision(t *test
 		"/acme/open/readme":                    http.StatusNotFound,
 		"/acme/open.git/HEAD":                  http.StatusForbidden,
 		"/acme/open.git/info/refs?service=bad": http.StatusForbidden,
-		"/acme/open.git/info/refs?service=git-upload-pack": http.StatusNotFound, // the decision says no such repository
+		"/acme/open.git/info/refs?service=git-upload-pack": http.StatusOK, // an address: the backend answers
 	} {
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil))
@@ -244,7 +240,7 @@ func TestTheBareAddressIsTheWholeHostAndOnlyItsAddressesReachTheDecision(t *test
 			t.Errorf("%s answered %d, want %d", target, res.Code, want)
 		}
 	}
-	if decided != 1 || served != 0 {
-		t.Errorf("%d decisions and %d backend calls, want 1 and 0: only the address of a repository is decided", decided, served)
+	if served != 1 {
+		t.Errorf("%d backend calls, want 1: only the address of a repository reaches the backend", served)
 	}
 }

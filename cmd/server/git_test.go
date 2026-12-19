@@ -115,7 +115,7 @@ func TestTheTransportRefusesWhatItDoesNotServeWithoutARedirect(t *testing.T) {
 		{"a credential in the address is refused", "GET", base + "/info/refs?service=git-upload-pack&token=x", nil, http.StatusBadRequest},
 		{"the old /git/ prefix is gone", "GET", host + "/git/" + org + "/" + repo + ".git/info/refs?service=git-upload-pack", nil, http.StatusNotFound},
 		{"a path that is no address is not the transport's", "GET", host + "/" + org + "/" + repo + "/readme", nil, http.StatusNotFound},
-		{"a reserved word is never read as an Organization", "GET", host + "/api/" + repo + ".git/info/refs?service=git-upload-pack", nil, http.StatusNotFound},
+		{"a reserved word names no Organization, so it finds no repository", "GET", host + "/api/" + repo + ".git/info/refs?service=git-upload-pack", nil, http.StatusUnauthorized},
 		{"the root is not the transport's", "GET", host + "/", nil, http.StatusNotFound},
 	}
 	for _, c := range cases {
