@@ -226,7 +226,7 @@ func (r *run) claims() error {
 			continue
 		}
 		attempt = 0
-		started, reason := r.begin(claimed, r.a.cfg.Clock.Now())
+		started, reason := r.begin(r.hard, claimed, r.a.cfg.Clock.Now())
 		// A round that started nothing would claim the same items again at once, so only such a round waits; one that started any item
 		// continues, however many of its items were handed back.
 		if started == 0 && reason != "" && r.stopCtx.Err() == nil && !r.pause(reason, unknownPause) {
@@ -259,10 +259,10 @@ func ended(ctx context.Context) bool {
 	}
 }
 
-// begin takes the items a claim gave: each is handed back when the loop is stopping, when its kind has no handler or when its earlier
+// begin takes the items a claim gave, each running under the context hard: each is handed back when the loop is stopping, when its kind has no handler or when its earlier
 // attempt still runs here, and otherwise started in its own task. It returns how many items it started and, when it handed back an
 // item for a reason the next claim would meet again, that reason.
-func (r *run) begin(claimed []client.Item, claimedAt time.Time) (int, string) {
+func (r *run) begin(hard context.Context, claimed []client.Item, claimedAt time.Time) (int, string) {
 	started, reason := 0, ""
 	for _, it := range claimed {
 		if r.stopCtx.Err() != nil {
@@ -276,7 +276,7 @@ func (r *run) begin(claimed []client.Item, claimedAt time.Time) (int, string) {
 			reason = "a kind of work this Station does not run"
 			continue
 		}
-		switch r.start(it, claimedAt) {
+		switch r.start(hard, it, claimedAt) {
 		case startedItem:
 			started++
 		case busyItem:
@@ -320,7 +320,7 @@ const (
 // back does not count the claim, so the attempt is not lost. A claim under a higher fence than the running attempt's means the
 // server has fenced that attempt out, so it is cancelled and writes nothing: an old handler that ignores its context cannot make the
 // item cycle for ever.
-func (r *run) start(it client.Item, claimedAt time.Time) started {
+func (r *run) start(hard context.Context, it client.Item, claimedAt time.Time) started {
 	select {
 	case r.sem <- struct{}{}:
 	case <-r.stopCtx.Done():
@@ -341,7 +341,7 @@ func (r *run) start(it client.Item, claimedAt time.Time) started {
 		r.handBack(it)
 		return busyItem
 	}
-	tctx, cancel := context.WithCancel(r.hard)
+	tctx, cancel := context.WithCancel(hard)
 	l := &live{fence: it.Fence, cancel: cancel}
 	l.task = spawn.Go(tctx, name, func(c context.Context) error {
 		defer r.done(it.Item, l)

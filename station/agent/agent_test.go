@@ -627,14 +627,14 @@ func TestTheTaskOfARunningAttemptIsNotOverwrittenByAClaimOfTheSameItem(t *testin
 	defer hardCancel()
 	r := &run{a: a, root: ctx, hard: hard, hardCancel: hardCancel, stopCtx: ctx, stopCancel: cancel,
 		sem: make(chan struct{}, 2), freed: make(chan struct{}, 1), tasks: map[uuid.UUID]*live{}}
-	if r.start(it, clk.Now()) != startedItem {
+	if r.start(hard, it, clk.Now()) != startedItem {
 		t.Fatal("the first start was refused")
 	}
 	<-running
 	r.mu.Lock()
 	before := r.tasks[it.Item]
 	r.mu.Unlock()
-	if r.start(it, clk.Now()) == startedItem {
+	if r.start(hard, it, clk.Now()) == startedItem {
 		t.Fatal("a second start of a running item was accepted")
 	}
 	r.mu.Lock()
