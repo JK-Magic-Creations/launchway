@@ -2,6 +2,7 @@ package role
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -244,9 +245,56 @@ func TestImportAsksGitToFlushEverythingItWrites(t *testing.T) {
 	if _, err = s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); err != nil {
 		t.Fatal(err)
 	}
+	flushed := map[string]bool{}
 	for _, p := range rr.processes() {
-		if len(p.Args) > 0 && strings.Contains(strings.Join(p.Args, " "), "update-ref --stdin") && !strings.Contains(strings.Join(p.Args, " "), "core.fsync=all") {
-			t.Errorf("a command that writes was not told to flush: %v", p.Args)
+		line := strings.Join(p.Args, " ")
+		for _, w := range []string{"index-pack", "update-ref", "symbolic-ref"} {
+			if strings.Contains(line, " "+w+" ") && strings.Contains(line, "core.fsync=all") {
+				flushed[w] = true
+			}
 		}
+	}
+	for _, w := range []string{"index-pack", "update-ref"} {
+		if !flushed[w] {
+			t.Errorf("git %s was not told to flush what it writes", w)
+		}
+	}
+}
+
+// dropRunner runs every command, and after the transaction that writes the refs takes one of them away, as a disk that lost a write
+// would: what is on disk is then not what was given.
+type dropRunner struct {
+	inner Runner
+	ref   string
+}
+
+func (d dropRunner) Run(ctx context.Context, p Process) error {
+	if err := d.inner.Run(ctx, p); err != nil {
+		return err
+	}
+	if strings.Contains(strings.Join(p.Args, " "), "update-ref --stdin") && p.Stdin != nil {
+		q := p
+		q.Args = append(append([]string{}, p.Args[:len(p.Args)-2]...), "update-ref", "-d", d.ref)
+		q.Stdin, q.Stdout = nil, nil
+		return d.inner.Run(ctx, q)
+	}
+	return nil
+}
+
+// Refs on disk that are not the refs given are an import that failed, and the refs it wrote are taken away.
+func TestImportFailsWhenTheRefsOnDiskAreNotTheRefsGiven(t *testing.T) {
+	bin := testlib.NeedTool(t, "git")
+	s, err := NewStorage(t.Context(), storageRoot(t), bin, dropRunner{inner: execRunner{binary: bin}, ref: "refs/tags/v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	src := newSource(t, s)
+	org, repo, path := target(t, s)
+	if _, err = s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); !errors.Is(err, ErrImportMismatch) {
+		t.Fatalf("refs that differ from the refs given: %v, want ErrImportMismatch", err)
+	}
+	if got := refsOf(t, s, path); got != "" {
+		t.Errorf("the refs stayed after the mismatch: %s", got)
 	}
 }
