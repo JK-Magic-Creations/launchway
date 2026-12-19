@@ -230,37 +230,76 @@ func checkName(h *tar.Header) error {
 	return nil
 }
 
-// checkLinks walks the tree below dir after an extraction and refuses it if any link, followed through any chain of links, leaves it. Each
-// link is statted through an os.Root of dir: an escape is an error, and so is any other failure except that the target does not exist, as
-// a link may be left pointing at nothing inside the tree.
-func checkLinks(dir string) (err error) {
+// checkLinks walks the tree below dir after an extraction and refuses it if any link, followed through any chain of links, leaves it. It is
+// the check that decides: the text of a target cannot say where a link leads once other links are in the tree. Each link is statted
+// through an os.Root of dir. A link that resolves is kept. An escape is refused, as os.Root refuses every step above its root even where
+// the path would come back in, and so is any other failure, a cycle of links included. A link to nothing is kept only when its target has
+// no ".." element: one that climbs through a name that is missing now would leave the tree if that name later became a link.
+func checkLinks(ctx context.Context, dir string) (err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	return fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, werr error) error {
+	fsys := root.FS()
+	return fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
 		}
 		if d.Type()&fs.ModeSymlink == 0 {
 			return nil
 		}
-		if _, serr := root.Stat(name); serr != nil && !errors.Is(serr, fs.ErrNotExist) {
-			return fmt.Errorf("kubernetes: the link %q leaves the workspace: %w", name, serr)
+		_, serr := root.Stat(name)
+		switch {
+		case serr == nil:
+			return nil
+		case errors.Is(serr, fs.ErrNotExist):
+			target, lerr := fs.ReadLink(fsys, name)
+			if lerr != nil {
+				return lerr
+			}
+			if hasDotDot(target) {
+				return fmt.Errorf("kubernetes: the link %q points at nothing and climbs", name)
+			}
+			return nil
+		default:
+			return fmt.Errorf("kubernetes: the link %q leaves the workspace or is not resolvable: %w", name, serr)
 		}
-		return nil
 	})
 }
 
+// extraction is the state of one extraction: the os.Root it writes through, the directories already made or checked, and the number of
+// lookups made for them.
+type extraction struct {
+	root   *os.Root
+	known  map[string]struct{}
+	lstats int
+}
+
+func newExtraction(root *os.Root) *extraction {
+	return &extraction{root: root, known: map[string]struct{}{}}
+}
+
 // extractTar extracts the tar stream below dir, which exists and is empty. The extraction is made through an os.Root of dir, and stops with
-// ErrWorkspaceTooLarge when the stream passes one of the limits: its bytes, the bytes of its files, or its entries.
+// ErrWorkspaceTooLarge when the stream passes one of the limits: its bytes, the bytes of its files, or its entries. When the stream has
+// ended, every link of the tree is checked.
 func extractTar(ctx context.Context, dir string, r io.Reader, lim copyLimits) (err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+	if err := newExtraction(root).run(ctx, r, lim); err != nil {
+		return err
+	}
+	return checkLinks(ctx, dir)
+}
+
+// run extracts the stream.
+func (x *extraction) run(ctx context.Context, r io.Reader, lim copyLimits) error {
 	tr := tar.NewReader(&capReader{r: r, max: lim.archive})
 	var extracted int64
 	entries := 0
@@ -270,7 +309,7 @@ func extractTar(ctx context.Context, dir string, r io.Reader, lim copyLimits) (e
 		}
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return checkLinks(dir)
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("kubernetes: reading the workspace: %w", err)
@@ -288,16 +327,18 @@ func extractTar(ctx context.Context, dir string, r io.Reader, lim copyLimits) (e
 				return fmt.Errorf("%w: its files are more than %d bytes", ErrWorkspaceTooLarge, lim.extracted)
 			}
 		}
-		if err := extractEntry(ctx, root, h, tr); err != nil {
+		if err := x.entry(ctx, h, tr); err != nil {
 			return err
 		}
 	}
 }
 
-// extractEntry extracts one entry below root. A name must be a path inside root, and no entry may be written through a symbolic link: the
-// parents of an entry are made as directories, and an existing parent that is a link is an error. A symbolic link must be relative and have no
-// ".." element, and a hard link is refused.
-func extractEntry(ctx context.Context, root *os.Root, h *tar.Header, r io.Reader) error {
+// entry extracts one entry. A name must be a path inside the root, and no entry may be written through a symbolic link: the parents of an
+// entry are made as directories, and an existing parent that is a link is an error. A symbolic link must be relative, and must not leave
+// the tree by its text, resolved from its own directory; where it leads once all the links are in is checked by checkLinks at the end. A hard
+// link is refused.
+func (x *extraction) entry(ctx context.Context, h *tar.Header, r io.Reader) error {
+	root := x.root
 	name := path.Clean(h.Name)
 	if name == "." {
 		return nil
@@ -305,7 +346,7 @@ func extractEntry(ctx context.Context, root *os.Root, h *tar.Header, r io.Reader
 	if !fs.ValidPath(name) {
 		return fmt.Errorf("kubernetes: %q is not a path in the workspace", h.Name)
 	}
-	if err := makeDirs(ctx, root, path.Dir(name)); err != nil {
+	if err := x.makeDirs(ctx, path.Dir(name)); err != nil {
 		return err
 	}
 	switch h.Typeflag {
@@ -313,9 +354,11 @@ func extractEntry(ctx context.Context, root *os.Root, h *tar.Header, r io.Reader
 		if err := root.Mkdir(name, h.FileInfo().Mode().Perm()|0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return err
 		}
+		x.lstats++
 		if fi, err := root.Lstat(name); err != nil || !fi.IsDir() {
 			return fmt.Errorf("kubernetes: %q is not a directory in the workspace", h.Name)
 		}
+		x.known[name] = struct{}{}
 		return nil
 	case tar.TypeReg:
 		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, h.FileInfo().Mode().Perm()|0o600)
@@ -325,16 +368,20 @@ func extractEntry(ctx context.Context, root *os.Root, h *tar.Header, r io.Reader
 		_, err = io.CopyN(f, r, h.Size)
 		return errors.Join(err, f.Close())
 	case tar.TypeSymlink:
-		// A target that is absolute, or has a ".." element, is refused. Text alone cannot say where a ".." leads once other links are in the
-		// tree (x -> . and then y -> x/.. reaches the parent), so no target may climb: every accepted link then only descends, and
-		// checkLinks confirms it on the finished tree.
-		if path.IsAbs(h.Linkname) || hasDotDot(h.Linkname) {
+		if path.IsAbs(h.Linkname) || climbsOut(name, h.Linkname) {
 			return fmt.Errorf("kubernetes: the link %q points outside the workspace", h.Name)
 		}
 		return root.Symlink(h.Linkname, name)
 	default:
 		return fmt.Errorf("kubernetes: %q is of a type the workspace does not take", h.Name)
 	}
+}
+
+// climbsOut says whether a link at name, with the target given, leads above the root by its text alone: the target is joined to the link's
+// directory and cleaned. Links already in the tree are not read here.
+func climbsOut(name, target string) bool {
+	t := path.Join(path.Dir(name), target)
+	return t == ".." || strings.HasPrefix(t, "../")
 }
 
 // hasDotDot says whether a link target has a ".." element.
@@ -347,34 +394,44 @@ func hasDotDot(target string) bool {
 	return false
 }
 
-// makeDirs makes the directories of dir below root, one by one. A part that exists and is not a directory, a symbolic link included, is an
-// error: nothing is written through it.
-func makeDirs(ctx context.Context, root *os.Root, dir string) error {
+// makeDirs makes the directories of dir below the root, one by one. A part that exists and is not a directory, a symbolic link included, is
+// an error: nothing is written through it. A directory that was made or checked in this extraction is not looked up again, so the work for
+// the entries below one deep directory does not grow with its depth: nothing in an extraction removes a directory or replaces it, as a
+// link or a file cannot be made over a name that is taken.
+func (x *extraction) makeDirs(ctx context.Context, dir string) error {
 	if dir == "." {
 		return nil
 	}
-	cur := ""
-	for _, part := range strings.Split(dir, "/") {
+	if _, ok := x.known[dir]; ok {
+		return nil
+	}
+	for start := 0; start <= len(dir); {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if cur == "" {
-			cur = part
-		} else {
-			cur = cur + "/" + part
+		end := len(dir)
+		if i := strings.IndexByte(dir[start:], '/'); i >= 0 {
+			end = start + i
 		}
-		fi, err := root.Lstat(cur)
+		cur, part := dir[:end], dir[start:end]
+		start = end + 1
+		if _, ok := x.known[cur]; ok {
+			continue
+		}
+		x.lstats++
+		fi, err := x.root.Lstat(cur)
 		switch {
 		case err == nil && fi.IsDir():
 		case err == nil:
 			return fmt.Errorf("kubernetes: %q is not a directory in the workspace", part)
 		case errors.Is(err, fs.ErrNotExist):
-			if merr := root.Mkdir(cur, 0o700); merr != nil {
+			if merr := x.root.Mkdir(cur, 0o700); merr != nil {
 				return merr
 			}
 		default:
 			return err
 		}
+		x.known[cur] = struct{}{}
 	}
 	return nil
 }

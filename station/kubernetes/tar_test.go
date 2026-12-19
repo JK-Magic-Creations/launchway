@@ -65,35 +65,41 @@ func TestAnAbsoluteLinkIsRefusedAndAnEscapingOneCannotBeWrittenThrough(t *testin
 }
 
 // TestALinkThatLeavesTheWorkspaceIsRefusedWhateverItsPath checks that a link is judged from its own directory: one that climbs out of the
-// workspace from a subdirectory is refused, and one that stays inside is kept.
+// workspace from a subdirectory is refused, and one that climbs inside it is kept.
 func TestALinkThatLeavesTheWorkspaceIsRefusedWhateverItsPath(t *testing.T) {
 	out := tarOf(t, &tar.Header{Name: "a/b/up", Typeflag: tar.TypeSymlink, Linkname: "../../../x"})
 	if err := extractTar(t.Context(), t.TempDir(), out, roomy); err == nil {
 		t.Error("a link in a subdirectory that climbs out of the workspace was accepted")
 	}
-	in := tarOf(t, &tar.Header{Name: "a/b/in", Typeflag: tar.TypeSymlink, Linkname: "c/d"})
+	in := tarOf(t,
+		&tar.Header{Name: "a/c", Typeflag: tar.TypeReg, Size: 4, Mode: 0o600},
+		&tar.Header{Name: "a/b/in", Typeflag: tar.TypeSymlink, Linkname: "../c"},
+	)
 	dir := t.TempDir()
 	if err := extractTar(t.Context(), dir, in, roomy); err != nil {
 		t.Fatalf("a link that stays inside the workspace was refused: %v", err)
 	}
-	if target, err := os.Readlink(filepath.Join(dir, "a", "b", "in")); err != nil || target != "c/d" {
+	if target, err := os.Readlink(filepath.Join(dir, "a", "b", "in")); err != nil || target != "../c" {
 		t.Errorf("the link is %q (%v): want it kept as it was", target, err)
 	}
 }
 
-// TestALinkThatClimbsIsRefusedHoweverItIsWritten checks that a link target with a ".." element is refused wherever the element stands, and
-// that a name that only contains two dots is not one.
-func TestALinkThatClimbsIsRefusedHoweverItIsWritten(t *testing.T) {
-	for _, target := range []string{"..", "../c", "a/../c", "a/..", "./..", "a/b/../../.."} {
-		stream := tarOf(t, &tar.Header{Name: "a/b/in", Typeflag: tar.TypeSymlink, Linkname: target})
+// TestALinkThatClimbsByItsTextIsRefused checks the text rule: a target that is absolute, or that joined to the link's directory leads above
+// the root, is refused wherever it is written.
+func TestALinkThatClimbsByItsTextIsRefused(t *testing.T) {
+	cases := []struct{ name, target string }{
+		{"in", ".."}, {"a/b/in", "../../.."}, {"a/b", "../../etc"}, {"a/in", "x/../../.."}, {"in", "/etc/passwd"}, {"a/b/in", "/"},
+	}
+	for _, c := range cases {
+		stream := tarOf(t, link(c.name, c.target))
 		if err := extractTar(t.Context(), t.TempDir(), stream, roomy); err == nil {
-			t.Errorf("the target %q was accepted", target)
+			t.Errorf("the link %q -> %q was accepted", c.name, c.target)
 		}
 	}
-	for _, target := range []string{"..x", "x..", "a..b", ".hidden"} {
-		stream := tarOf(t, &tar.Header{Name: "in", Typeflag: tar.TypeSymlink, Linkname: target})
+	for _, c := range []struct{ name, target string }{{"in", "..x"}, {"in", "x.."}, {"in", ".hidden"}} {
+		stream := tarOf(t, link(c.name, c.target))
 		if err := extractTar(t.Context(), t.TempDir(), stream, roomy); err != nil {
-			t.Errorf("the target %q was refused: %v", target, err)
+			t.Errorf("the link %q -> %q was refused: %v", c.name, c.target, err)
 		}
 	}
 }
@@ -112,15 +118,27 @@ func link(name, target string) *tar.Header {
 	return &tar.Header{Name: name, Typeflag: tar.TypeSymlink, Linkname: target}
 }
 
-// TestALinkChainThatLeavesTheWorkspaceIsRefused is the chain that text alone passes: x points at the workspace itself, and y at the
-// parent of x, which is the parent of the workspace. A longer chain, and one through a subdirectory, are refused too, and nothing is
-// published.
+func regular(name string) *tar.Header {
+	return &tar.Header{Name: name, Typeflag: tar.TypeReg, Size: 4, Mode: 0o600}
+}
+
+func directory(name string) *tar.Header {
+	return &tar.Header{Name: name, Typeflag: tar.TypeDir, Mode: 0o700}
+}
+
+// TestALinkChainThatLeavesTheWorkspaceIsRefused is the chain that text alone passes: x points at the workspace itself, and y at the parent
+// of x, which is the parent of the workspace. The pair in both orders, a longer chain, one through a subdirectory, a chain of climbing links
+// that ends outside, and a link to nothing that climbs are refused, and nothing is published.
 func TestALinkChainThatLeavesTheWorkspaceIsRefused(t *testing.T) {
 	chains := map[string][]*tar.Header{
-		"the pair":        {link("x", "."), link("y", "x/..")},
-		"a long chain":    {link("a", "."), link("b", "a/.."), link("c", "b/.."), link("d", "c/.."), link("e", "d/..")},
-		"in a directory":  {{Name: "d/", Typeflag: tar.TypeDir, Mode: 0o700}, link("d/x", ".."), link("y", "d/x")},
-		"the other order": {link("y", "x/.."), link("x", ".")},
+		"the pair":         {link("x", "."), link("y", "x/..")},
+		"the other order":  {link("y", "x/.."), link("x", ".")},
+		"a long chain":     {link("a", "."), link("b", "a/.."), link("c", "b/.."), link("d", "c/.."), link("e", "d/..")},
+		"in a directory":   {directory("d/"), link("d/x", ".."), link("y", "d/x/..")},
+		"climbing links":   {directory("a/"), directory("a/b/"), link("a/b/l1", "../.."), link("a/m", "b/l1/.."), link("n", "a/m")},
+		"dangling climbs":  {link("y", "m/../x/../q")},
+		"a cycle":          {link("p", "q"), link("q", "p")},
+		"a link in a link": {link("x", "."), link("y", "x/x/x/x/.."), link("z", "y")},
 	}
 	for name, entries := range chains {
 		t.Run(name, func(t *testing.T) {
@@ -141,15 +159,41 @@ func TestALinkChainThatLeavesTheWorkspaceIsRefused(t *testing.T) {
 	}
 }
 
-// TestCheckLinksRefusesAnyLinkThatLeavesTheTree checks the walk of the finished tree on its own, with links the extraction would not have
-// let through: a chain whose last link climbs, an absolute link, and a loop. A link to nothing inside the tree is kept.
+// TestLinksThatStayInTheWorkspaceAreKept checks what real trees hold: the links of a package manager, which climb out of their own
+// directory and stay in the tree, and links to nothing that do not climb.
+func TestLinksThatStayInTheWorkspaceAreKept(t *testing.T) {
+	cases := map[string][]*tar.Header{
+		"a bin link": {
+			directory("node_modules/"), directory("node_modules/.bin/"), directory("node_modules/tool/"), directory("node_modules/tool/bin/"),
+			regular("node_modules/tool/bin/tool.js"), link("node_modules/.bin/tool", "../tool/bin/tool.js"),
+		},
+		"a store link": {
+			directory("node_modules/a/node_modules/"), directory("node_modules/.pnpm/b@1/node_modules/b/"),
+			link("node_modules/a/node_modules/b", "../../.pnpm/b@1/node_modules/b"),
+		},
+		"a dangling link":        {link("latest", "builds/none")},
+		"a link to its own root": {link("self", ".")},
+		"a link to a link":       {regular("f"), link("one", "f"), link("two", "one")},
+	}
+	for name, entries := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := extractTar(t.Context(), t.TempDir(), tarOf(t, entries...), roomy); err != nil {
+				t.Fatalf("a tree whose links stay inside it was refused: %v", err)
+			}
+		})
+	}
+}
+
+// TestCheckLinksRefusesAnyLinkThatLeavesTheTree checks the walk of the finished tree on its own, with links built in the directory: an
+// absolute link, a loop, a chain whose last link climbs, and a link to nothing that climbs. A link to nothing that stays down is kept.
 func TestCheckLinksRefusesAnyLinkThatLeavesTheTree(t *testing.T) {
 	bad := map[string][][2]string{
-		"the pair":  {{"x", "."}, {"y", "x/.."}},
-		"absolute":  {{"abs", "/etc/passwd"}},
-		"a loop":    {{"p", "q"}, {"q", "p"}},
-		"up":        {{"up", ".."}},
-		"through a": {{"d", "."}, {"e", "d/d/d/.."}},
+		"the pair":        {{"x", "."}, {"y", "x/.."}},
+		"absolute":        {{"abs", "/etc/passwd"}},
+		"a loop":          {{"p", "q"}, {"q", "p"}},
+		"up":              {{"up", ".."}},
+		"through a":       {{"d", "."}, {"e", "d/d/d/.."}},
+		"dangling climbs": {{"y", "m/../x/../q"}},
 	}
 	for name, links := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -159,7 +203,7 @@ func TestCheckLinksRefusesAnyLinkThatLeavesTheTree(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := checkLinks(dir); err == nil {
+			if err := checkLinks(t.Context(), dir); err == nil {
 				t.Error("a tree with a link that leaves it was accepted")
 			}
 		})
@@ -173,8 +217,39 @@ func TestCheckLinksRefusesAnyLinkThatLeavesTheTree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "target"), []byte("t"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkLinks(dir); err != nil {
+	if err := checkLinks(t.Context(), dir); err != nil {
 		t.Errorf("links that stay inside the tree were refused: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := checkLinks(ctx, dir); !errors.Is(err, context.Canceled) {
+		t.Errorf("the walk with a canceled context: %v", err)
+	}
+}
+
+// TestEntriesUnderOneDeepDirectoryAreNotLookedUpAgain checks that the directories of a name are looked up once per extraction: 2000 files
+// under one directory 200 levels deep cost the lookups of the 200 levels, not 200 for each file.
+func TestEntriesUnderOneDeepDirectoryAreNotLookedUpAgain(t *testing.T) {
+	deep := strings.TrimSuffix(dirName(200, 2), "/")
+	var entries []*tar.Header
+	for i := range 2000 {
+		entries = append(entries, regular(deep+"/f"+strconv.Itoa(i)))
+	}
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	x := newExtraction(root)
+	if err := x.run(t.Context(), tarOf(t, entries...), copyLimits{archive: 1 << 30, extracted: 1 << 30, entries: 5000}); err != nil {
+		t.Fatal(err)
+	}
+	if x.lstats > 250 {
+		t.Errorf("%d lookups for 2000 entries under one directory 200 levels deep, want about 200", x.lstats)
 	}
 }
 
@@ -275,7 +350,7 @@ func TestAnExtractionThatIsCanceledStopsAtOnce(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := makeDirs(ctx, root, "a/b/c"); !errors.Is(err, context.Canceled) {
+	if err := newExtraction(root).makeDirs(ctx, "a/b/c"); !errors.Is(err, context.Canceled) {
 		t.Errorf("makeDirs with a canceled context: %v", err)
 	}
 	if _, err := root.Lstat("a"); err == nil {

@@ -244,8 +244,12 @@ func (e *Executor) upload(ctx context.Context, pod, dir string, entries []tarEnt
 	return nil
 }
 
-// sendWorkspace copies the Station's workspace into the pod's, through the helper container, as a tar stream.
+// sendWorkspace copies the Station's workspace into the pod's, through the helper container, as a tar stream. A workspace that a copy back
+// left missing, by a stop between its two renames, is repaired first, so the step starts from the last whole tree.
 func (e *Executor) sendWorkspace(ctx context.Context, pod, workspace string) error {
+	if err := sweepTree(workspace); err != nil {
+		return err
+	}
 	pr, pw := io.Pipe()
 	writer := spawn.Go(ctx, "send the workspace", func(context.Context) error {
 		if err := writeTree(pw, workspace); err != nil {

@@ -638,3 +638,39 @@ func TestACanceledCopyBackLeavesNoStagingDirectory(t *testing.T) {
 	}
 	onlyTheWorkspace(t, ws, parent)
 }
+
+// TestACopyInRepairsAWorkspaceALostCopyBackLeftMissing checks that a workspace missing beside a set-aside tree, as a copy back that stopped
+// between its renames leaves it, is put back before its files are sent to the pod.
+func TestACopyInRepairsAWorkspaceALostCopyBackLeftMissing(t *testing.T) {
+	parent := t.TempDir()
+	ws := filepath.Join(parent, "ws")
+	aside := filepath.Join(parent, "ws.old-1")
+	if err := os.Mkdir(aside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(aside, "last"), []byte("last"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(parent, "ws.out-2"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), newFakeHost(t), nil)
+	var sent []byte
+	e.exec = func(_ context.Context, _, _ string, _ []string, stdin io.Reader, _, _ io.Writer) error {
+		var err error
+		sent, err = io.ReadAll(stdin)
+		return err
+	}
+	if err := e.sendWorkspace(t.Context(), "pod", ws); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readUnder(ws, "last"); err != nil || string(got) != "last" {
+		t.Errorf("the workspace was not restored: %q (%v)", got, err)
+	}
+	if !bytes.Contains(sent, []byte("last")) {
+		t.Error("the restored files were not sent to the pod")
+	}
+	if n := entriesOf(t, parent); n != 1 {
+		t.Errorf("%d entries beside the workspace, want only the workspace", n)
+	}
+}
