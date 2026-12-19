@@ -39,8 +39,10 @@ func TestAStoreFileWritableByOthersIsRefused(t *testing.T) {
 
 func TestACeilingFileWritableByOthersIsRefused(t *testing.T) {
 	const body = `{"rules":[{"stores":["*"],"keys":["*"],"uses":["env"]}]}`
-	if _, err := LoadCeiling(writeConfig(t, 0o666, body)); !errors.Is(err, ErrConfig) {
-		t.Fatalf("a ceiling others can write is refused, got %v", err)
+	for _, mode := range []os.FileMode{0o620, 0o602, 0o666} {
+		if _, err := LoadCeiling(writeConfig(t, mode, body)); !errors.Is(err, ErrConfig) {
+			t.Fatalf("mode %o: a ceiling others can write is refused, got %v", mode, err)
+		}
 	}
 	if _, err := LoadCeiling(writeConfig(t, 0o644, body)); err != nil {
 		t.Fatalf("a file only the owner can write is read: %v", err)
