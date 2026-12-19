@@ -567,3 +567,23 @@ func (s *Service) DisableServiceAccountWithoutItsTokensForTest(ctx context.Conte
 	_, err := tokendb.New(tx).DisableServiceAccount(ctx, tokendb.DisableServiceAccountParams{OrgID: scope.Organization().ID(), ID: id, Now: s.clock.Now()})
 	return err
 }
+
+// TokenUse is a row of the use of a token as the database holds it.
+type TokenUse struct {
+	UsedAt   time.Time
+	UsesHour int64
+	HourAt   time.Time
+}
+
+// TokenUseForTest reads what the database holds of the use of a token, from a transaction of the Organization.
+func TokenUseForTest(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) (TokenUse, error) {
+	r, err := tokendb.New(tx).GetTokenUse(ctx, tokendb.GetTokenUseParams{OrgID: org, ID: id})
+	return TokenUse{UsedAt: r.UsedAt, UsesHour: r.UsesHour, HourAt: r.HourAt}, err
+}
+
+// UsedTokensForTest is how many tokens this server holds the use of in memory.
+func (s *Service) UsedTokensForTest() int {
+	s.uses.mu.Lock()
+	defer s.uses.mu.Unlock()
+	return len(s.uses.byID)
+}

@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
@@ -283,5 +285,160 @@ func TestAMembersTokenFollowsTheirRoleOnEveryServer(t *testing.T) {
 		if r := s.do(newBrowser("192.0.2.45"), "GET", membersPath, nil, as(grantsOwner)...); r.status != 200 {
 			t.Errorf("server %d: a demoted owner's token on a route a viewer may call: %d %s", i, r.status, r.body)
 		}
+	}
+}
+
+// A token of one Organization used on another's routes is answered as a route of an Organization that does not exist, byte for byte
+// but for the request's id: the caller learns nothing of what the other Organization has, nor that it is there.
+func TestATokenOfAnotherOrganizationGetsTheSameNotFound(t *testing.T) {
+	tw := newTokenWorld(t, "acme")
+	tw.a.org("globex")
+	m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
+	b := newBrowser("192.0.2.46")
+	other := tw.a.do(b, "GET", "/v1/organizations/globex/members", nil, as(m)...)
+	none := tw.a.do(b, "GET", "/v1/organizations/nothing-here/members", nil, as(m)...)
+	if other.status != 404 || none.status != 404 || other.code(t) != "not_found" {
+		t.Fatalf("another Organization: %d %s; none: %d %s", other.status, other.body, none.status, none.body)
+	}
+	if a, b := problemOf(t, other), problemOf(t, none); !equal(a, b) {
+		t.Errorf("the answers differ:\n%v\n%v", a, b)
+	}
+	if r := tw.a.do(b, "POST", "/v1/organizations/globex/station-pools", map[string]string{"name": "mine"}, as(m)...); r.status != 404 {
+		t.Errorf("a write in another Organization: %d %s", r.status, r.body)
+	}
+}
+
+// useOf reads what the database holds of a token's use; ok is false when no row is there.
+func (tw *tokenWorld) useOf(t *testing.T, id uuid.UUID) (use access.TokenUse, ok bool) {
+	t.Helper()
+	err := wall.InOrg(t.Context(), tw.scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		use, err = access.TokenUseForTest(ctx, tx, tw.org, id)
+		return err
+	})
+	if tenancy.IsNoRows(err) {
+		return use, false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return use, true
+}
+
+// A token's use is bookkeeping: each server counts it in memory and writes it once a minute (when it was last used, how many requests
+// in the hour), with no entry for any request; when the hour has closed, one entry says how many requests and from how many networks,
+// as counts, and the same hour is never recorded twice. An IPv6 address counts as its /64.
+func TestATokensUseIsFlushedAndRecordedOncePerHour(t *testing.T) {
+	tw := newTokenWorld(t, "acme")
+	m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
+	hour := time.Date(2026, 5, 6, 7, 0, 0, 0, time.UTC)
+	use := func(address string, n int) {
+		for range n {
+			if r := tw.a.do(newBrowser(address), "GET", membersPath, nil, as(m)...); r.status != 200 {
+				t.Fatalf("%s: %d %s", address, r.status, r.body)
+			}
+		}
+	}
+	use("192.0.2.50", 3)
+	use("192.0.2.51", 2)
+	use("[2001:db8:0:1::5]", 1)
+	use("[2001:db8:0:1::9]", 1)
+	if _, ok := tw.useOf(t, m.ID); ok {
+		t.Fatal("a use is in the database before the server wrote it")
+	}
+	if err := tw.a.svc.FlushTokenUse(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := tw.useOf(t, m.ID)
+	if !ok || got.UsesHour != 7 || !got.HourAt.Equal(hour) || !got.UsedAt.Equal(tw.w.clk.Now()) {
+		t.Fatalf("after the first write: %+v %v", got, ok)
+	}
+	use("192.0.2.50", 2)
+	if err := tw.a.svc.FlushTokenUse(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = tw.useOf(t, m.ID); got.UsesHour != 9 {
+		t.Errorf("the second write of the same hour: %+v", got)
+	}
+	if n := tw.w.ledgerKinds(tw.scope)[access.KindTokenUsed]; n != 0 {
+		t.Fatalf("%d entries before the hour closed: one for a request, or one for a write", n)
+	}
+	tw.w.clk.Advance(time.Hour)
+	for range 2 {
+		if err := tw.a.svc.FlushTokenUse(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var used []entry.Row
+	for _, e := range tw.w.ledger(tw.scope) {
+		if e.Kind == access.KindTokenUsed {
+			used = append(used, e)
+		}
+	}
+	if len(used) != 1 {
+		t.Fatalf("%d entries for one closed hour, flushed twice", len(used))
+	}
+	var facts struct {
+		Token    uuid.UUID `json:"token"`
+		Requests int64     `json:"requests"`
+		Networks int64     `json:"networks"`
+	}
+	if err := json.Unmarshal(used[0].Facts, &facts); err != nil || facts.Token != m.ID || facts.Requests != 9 || facts.Networks != 3 {
+		t.Errorf("the entry says %s (%v)", used[0].Facts, err)
+	}
+	if used[0].Actor.Kind != entry.ActorPerson || used[0].Actor.Via != entry.ViaToken || used[0].Actor.Ref != tw.member.ID || used[0].Actor.TokenRef != m.ID {
+		t.Errorf("the entry is in the name of %+v", used[0].Actor)
+	}
+	if strings.Contains(string(used[0].Facts), "192.0.2") || strings.Contains(string(used[0].Facts), "2001") {
+		t.Errorf("an address reached the ledger: %s", used[0].Facts)
+	}
+	// An hour in which the token was not used is no entry.
+	tw.w.clk.Advance(time.Hour)
+	if err := tw.a.svc.FlushTokenUse(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := tw.w.ledgerKinds(tw.scope)[access.KindTokenUsed]; n != 1 {
+		t.Errorf("%d entries after an hour of no use", n)
+	}
+	if n := tw.a.svc.UsedTokensForTest(); n != 0 {
+		t.Errorf("%d tokens are still held in memory with nothing to write", n)
+	}
+}
+
+// A read of a token that began before an Organization's end reached a server, and finishes after, cannot put the token back in the
+// memory: the Organization's end the feed told the server is remembered, and the token the read brings is not kept.
+func TestAReadThatFinishesAfterAnOrganizationsEndCannotKeepItsToken(t *testing.T) {
+	tw := newTokenWorld(t, "acme")
+	b := tw.w.server()
+	b.run()
+	tw.w.tick(b)
+	m := tw.mint(t, tw.a, tw.member, "viewer", access.PersonalLife)
+	opened, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var once sync.Once
+	b.svc.CountTokenCryptForTest(func(use string) {
+		if use == "open" {
+			once.Do(func() { close(opened) })
+			<-release
+		}
+	})
+	go func() {
+		_, err := b.svc.VerifyTokenForTest(t.Context(), m.Text)
+		done <- err
+	}()
+	<-opened
+	if _, err := tw.w.cell.BeginDeletionAlso(t.Context(), tw.org, func(ctx context.Context, tx tenancy.Tx, o tenancy.Organization) error {
+		return tw.a.svc.OrganizationGoneIn(ctx, tx, o.ID())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		tw.w.tick(b)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Logf("the read that was under way: %v", err)
+	}
+	if b.svc.TokenCachedForTest(m.ID) {
+		t.Error("a read that began before the Organization's end was applied kept its token")
 	}
 }
