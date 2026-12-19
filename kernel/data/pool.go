@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -196,24 +197,19 @@ func requireErase(ctx context.Context, db DBTX, erase string) error {
 	return CheckApplicationLogin(ctx, db)
 }
 
-// open connects a Pool, checks that the database answers and holds the login to check.
+// open checks that the database answers and holds the login to check, then connects a Pool.
 func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Context, db DBTX) error) (*Pool, error) {
 	pc, err := cfg.poolConfig()
 	if err != nil {
 		return nil, err
 	}
+	longest, err := startupChecks(ctx, pc.ConnConfig, startupBudget(cfg), check)
+	if err != nil {
+		return nil, classify(ctx, err)
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, pc)
 	if err != nil {
 		return nil, classify(ctx, fmt.Errorf("data: open pool: %w", err))
-	}
-	if err = pool.Ping(ctx); err != nil {
-		pool.Close()
-		return nil, classify(ctx, fmt.Errorf("data: database does not answer: %w", err))
-	}
-	longest, err := startupChecks(ctx, pool, check)
-	if err != nil {
-		pool.Close()
-		return nil, classify(ctx, err)
 	}
 	l := cfg.limits()
 	l.longest = longest
@@ -221,28 +217,37 @@ func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Co
 	return &Pool{pool: pool, erase: erase, limits: l, idle: orDefault(cfg.IdleInTxTimeout, DefaultIdleInTxTimeout), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
 }
 
-// startupBudget is the statement timeout of the start-up checks. The checks are catalog queries whose time grows with the
-// server's load, so they run under their own fixed budget and not under the one configured for the application's statements.
-const startupBudget = DefaultStatementTimeout
+// minStartupBudget is the least statement timeout of the start-up checks.
+const minStartupBudget = DefaultStatementTimeout
 
-// startupChecks runs the checks of the login in one transaction that sets the statement timeout to startupBudget for the
-// transaction only (the setting is transaction-local, so no application statement is affected: every transaction of the pool
-// still sets the configured timeout for itself). The transaction ends by rolling back: the checks only read.
-func startupChecks(ctx context.Context, pool *pgxpool.Pool, check func(ctx context.Context, db DBTX) error) (longest time.Duration, err error) {
-	tx, err := pool.Begin(ctx)
+// startupBudget is the statement timeout of the start-up checks: the configured timeout of the application's statements when
+// that is longer than the least, and the least otherwise. The checks are catalog queries whose time grows with the load of the
+// server, so a short timeout meant for application statements must not decide whether the application starts.
+func startupBudget(cfg Config) time.Duration { return max(minStartupBudget, cfg.StatementTimeout) }
+
+// startupChecks runs the checks of the database and the login on one connection of its own, opened with the start-up budget as
+// its statement timeout, so that no statement of the start (the connection's setup and the ping included) runs under the
+// application's timeout. The connection is closed afterwards; the pool's connections never carry the budget.
+func startupChecks(ctx context.Context, base *pgx.ConnConfig, budget time.Duration, check func(ctx context.Context, db DBTX) error) (longest time.Duration, err error) {
+	cc := base.Copy()
+	params := make(map[string]string, len(cc.RuntimeParams)+1)
+	maps.Copy(params, cc.RuntimeParams)
+	params["statement_timeout"] = strconv.FormatInt(budget.Milliseconds(), 10)
+	cc.RuntimeParams = params
+	conn, err := pgx.ConnectConfig(ctx, cc)
 	if err != nil {
-		return 0, fmt.Errorf("data: begin the start-up checks: %w", err)
+		return 0, fmt.Errorf("data: database does not answer: %w", err)
 	}
 	defer func() {
-		if rerr := tx.Rollback(ctx); rerr != nil && !errors.Is(rerr, pgx.ErrTxClosed) {
-			err = errors.Join(err, fmt.Errorf("data: end the start-up checks: %w", rerr))
+		if cerr := conn.Close(ctx); cerr != nil {
+			err = errors.Join(err, fmt.Errorf("data: close the start-up connection: %w", cerr))
 		}
 	}()
-	if _, err = tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", strconv.FormatInt(startupBudget.Milliseconds(), 10)); err != nil {
-		return 0, fmt.Errorf("data: set the budget of the start-up checks: %w", err)
+	if err = conn.Ping(ctx); err != nil {
+		return 0, fmt.Errorf("data: database does not answer: %w", err)
 	}
-	longest, lerr := checkLongestTransaction(ctx, tx)
-	if err = errors.Join(check(ctx, tx), lerr); err != nil {
+	longest, lerr := checkLongestTransaction(ctx, conn)
+	if err = errors.Join(check(ctx, conn), lerr); err != nil {
 		return 0, err
 	}
 	return longest, nil
