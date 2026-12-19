@@ -33,7 +33,9 @@ var (
 // reserved are the names a module cannot take: the kernel's own parts, its database schema and the database's own.
 func reserved() []string {
 	return []string{"api", "blob", "crypt", "data", "jobs", "kernel", "module", "profile", "public", "records", "tenancy", "work",
-		"admin", "spawn", "proc", "information_schema", "pg_catalog", "pg_toast", "sqlc", "core"}
+		"admin", "spawn", "proc", "information_schema", "pg_catalog", "pg_toast", "sqlc", "core",
+		// The owners of the kernel's own kinds of job and of entry: a module of the same name could enqueue or record as them.
+		"access", "orgs", "organization", "projects", "trail", "stations", "operator", "keys", "events", "observe", "storage", "expression"}
 }
 
 // Set is the modules of a server, checked and in the order they start: a module after every module it needs, and modules that

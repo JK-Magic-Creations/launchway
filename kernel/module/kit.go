@@ -35,6 +35,7 @@ type Kit struct {
 	declare   Manifest
 	api       *api.Registry
 	jobs      *jobs.Registry
+	queue     *jobs.Units
 	places    *projects.Units
 	clock     clock.Clock
 	logger    *slog.Logger
@@ -116,6 +117,37 @@ func (k *Kit) declared(kind string, long bool) error {
 	return nil
 }
 
+// Jobs is how the module enqueues its own jobs: in the transaction of its unit of work, for the unit's Organization, claimed
+// only when the unit commits and gone if it does not. It enqueues only the kinds the module's manifest declares (Manifest.Jobs);
+// any other kind, another module's or a kernel part's or one the module made up, is refused with jobs.ErrInvalid. The queue runs
+// once the server is up: enqueue from a handler or a job, not from Start (jobs.ErrNoQueue). Nil when the server gave no queue.
+func (k *Kit) Jobs() *Jobs {
+	if k.queue == nil {
+		return nil
+	}
+	kinds := make(map[string]bool, len(k.declare.Jobs))
+	for _, j := range k.declare.Jobs {
+		kinds[j.Kind] = true
+	}
+	return &Jobs{module: k.name, kinds: kinds, queue: k.queue}
+}
+
+// Jobs enqueues the jobs of one module's declared kinds. A module is given it by Kit.Jobs and holds no other way to the queue.
+type Jobs struct {
+	module string
+	kinds  map[string]bool
+	queue  *jobs.Units
+}
+
+// EnqueueFor adds a job of kind to the queue of the unit's Organization, in the unit's transaction (see jobs.Units.EnqueueFor).
+// The kind must be one the module declared, and the unit must be the module's own.
+func (j *Jobs) EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error) {
+	if !j.kinds[kind] || u.Module() != j.module {
+		return jobs.JobID{}, fmt.Errorf("%w: kind %q is not a job kind module %q declared", jobs.ErrInvalid, kind, j.module)
+	}
+	return j.queue.EnqueueFor(ctx, u, kind, payload, opts...)
+}
+
 // Health binds a health check the module declared. A check that fails makes the server not ready.
 func (k *Kit) Health(name string, check func(ctx context.Context) error) error {
 	switch {
@@ -150,7 +182,10 @@ func (k *Kit) Logger() *slog.Logger { return k.logger }
 // Deps are what the kernel gives the set of modules when they start.
 type Deps struct {
 	// Jobs is the registry of kinds of the server's job queue.
-	Jobs  *jobs.Registry
+	Jobs *jobs.Registry
+	// Queue is the module's way to enqueue its own jobs (Kit.Jobs); it may be a queue the server makes after the modules start
+	// (jobs.Late). Nil gives a module no way to enqueue, and Kit.Jobs is then nil.
+	Queue *jobs.Units
 	Clock clock.Clock
 	// Logger is the server's logger.
 	Logger *slog.Logger
@@ -205,7 +240,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 			places = d.Projects
 		}
 		k := &Kit{
-			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, clock: d.Clock, places: places,
+			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, queue: d.Queue, clock: d.Clock, places: places,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 			settings: s.Settings(man.Name), stations: d.Stations,
 		}

@@ -78,6 +78,8 @@ func (l *lateBlob) set(svc *blob.Service) {
 type forward struct {
 	mu sync.Mutex
 	q  *jobs.Queue
+	// late is the queue as the modules are given it: they start before the queue exists.
+	late *jobs.Late
 }
 
 func (f *forward) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error) {
@@ -90,10 +92,21 @@ func (f *forward) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	return q.Enqueue(ctx, tx, scope, kind, payload, opts...)
 }
 
-func (f *forward) set(q *jobs.Queue) {
+// queueUp gives the blob part and the modules the queue once it is made, and checks the stores the blob part holds.
+func queueUp(ctx context.Context, log *slog.Logger, f *forward, l *lateBlob, q *jobs.Queue, svc *blob.Service) error {
+	if err := f.set(q); err != nil {
+		return err
+	}
+	l.set(svc)
+	return checkStores(ctx, log, svc)
+}
+
+// set gives the blob part and the modules the queue, once it is made.
+func (f *forward) set(q *jobs.Queue) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.q = q
+	f.mu.Unlock()
+	return f.late.Set(q)
 }
 
 // checkKeys wraps a fresh key under ref and unwraps it: the key service has the key the server wraps new keys with, and answers.

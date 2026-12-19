@@ -457,7 +457,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	fwd := &forward{}
+	fwd := &forward{late: &jobs.Late{}}
 	svc, err := blob.New(&blob.Config{Stores: stores, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk})
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
@@ -474,7 +474,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units})
+	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units})
 	if err != nil {
 		return nil, err
 	}
@@ -482,9 +482,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the job queue: %w", err)
 	}
-	fwd.set(jobs.QueueOf(queue))
-	late.set(svc)
-	if err = checkStores(ctx, log, svc); err != nil {
+	if err = queueUp(ctx, log, fwd, late, jobs.QueueOf(queue), svc); err != nil {
 		return nil, err
 	}
 	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue))

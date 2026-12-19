@@ -17,11 +17,12 @@ The tables list the exported identifiers of `kernel/module` (in `kernel/module/m
 
 | Identifier | Kind | Meaning |
 |---|---|---|
-| `Deps` | struct | What the kernel gives `Set.Start`: `Jobs`, `Clock`, `Logger`, `StartBudget` |
+| `Deps` | struct | What the kernel gives `Set.Start`: `Jobs`, `Queue`, `Clock`, `Logger`, `StartBudget` |
 | `ErrManifest` | error | A manifest, or the set, that `Load` refuses |
 | `ErrStart` | error | A module that did not start, or bound what it did not declare |
 | `JobKind` | struct | A declared kind of job: `Kind`, `Explain`, `Long` |
-| `Kit` | struct | What a module's `Start` binds through: `API`, `Job`, `JobLong`, `Health`, `Clock`, `Logger` |
+| `Jobs` | struct | The enqueuer `Kit.Jobs` returns: `EnqueueFor(ctx, u, kind, payload, opts...)`, for the kinds the manifest declares only |
+| `Kit` | struct | What a module's `Start` binds through: `API`, `Job`, `JobLong`, `Jobs` (enqueue the jobs of the module's declared kinds in its unit of work), `Health`, `Clock`, `Logger` |
 | `Load` | function | `Load(mods ...Module) (*Set, error)`: checks the manifests and fixes the order |
 | `Manifest` | struct | `Name`, `Explain`, `Needs`, `Migrations`, `Contract`, `Records`, `Jobs`, `Blobs`, `Settings`, `Bookkeeping`, `Participant`, `Health` |
 | `Migrations` | struct | The migration files of a module: `FS`, `Dir` |

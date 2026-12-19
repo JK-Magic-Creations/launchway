@@ -2,8 +2,10 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
@@ -180,21 +182,62 @@ func (q *Queue) Unsubscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 // and does nothing else. A module is handed Units, never the Queue, whose other forms take a transaction and a Scope and are the
 // kernel's: every exported method of a type a module can reach is on its surface (rule module-surface, and the test that walks
 // what a module reaches).
-type Units struct{ q *Queue }
+type Units struct {
+	q    *Queue
+	late *Late
+}
 
 // Units is the queue as a module uses it.
 func (q *Queue) Units() *Units { return &Units{q: q} }
 
+// ErrNoQueue means a module enqueued before the server made its job queue (a module's Start runs before it): enqueue from a
+// handler or a unit of work, never from Start.
+var ErrNoQueue = errors.New("jobs: the job queue is not running yet")
+
+// Late is the queue of a server that gives the modules their Units before the queue exists: the queue needs the registry the
+// modules fill when they start, so it is made after them. The server makes a Late, gives the modules its Units, and Sets the queue
+// once it is made.
+type Late struct{ q atomic.Pointer[Queue] }
+
+// Units is the queue as a module uses it, which enqueues once Set has been called.
+func (l *Late) Units() *Units { return &Units{late: l} }
+
+// ErrQueueSet means a Late was given a queue twice, or none: it has one queue for the life of the server.
+var ErrQueueSet = errors.New("jobs: the queue is nil or was already set")
+
+// Set gives the Late its queue, once.
+func (l *Late) Set(q *Queue) error {
+	if q == nil || !l.q.CompareAndSwap(nil, q) {
+		return ErrQueueSet
+	}
+	return nil
+}
+
+func (j *Units) queue() (*Queue, error) {
+	q := j.q
+	if q == nil && j.late != nil {
+		q = j.late.q.Load()
+	}
+	if q == nil {
+		return nil, ErrNoQueue
+	}
+	return q, nil
+}
+
 // EnqueueFor adds a job of kind to the queue of the unit's Organization, in the unit's transaction: it is claimed only when the
-// unit's work commits. A unit enqueues only its own module's kinds (ErrInvalid otherwise), so a module cannot start another's
-// work.
+// unit's work commits. A unit enqueues only kinds that start with its own module's name (ErrInvalid otherwise). That is all this
+// form checks: a module is given module.Jobs (Kit.Jobs), which also holds it to the kinds its manifest declares.
 func (j *Units) EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...Option) (JobID, error) {
 	if !strings.HasPrefix(kind, u.Module()+".") {
 		return JobID{}, fmt.Errorf("%w: kind %q is not of module %q", ErrInvalid, kind, u.Module())
+	}
+	q, err := j.queue()
+	if err != nil {
+		return JobID{}, err
 	}
 	ctx, k, err := work.KernelOf(ctx, u)
 	if err != nil {
 		return JobID{}, err
 	}
-	return j.q.q.Enqueue(ctx, k.Tx, k.Scope, kind, payload, opts...)
+	return q.q.Enqueue(ctx, k.Tx, k.Scope, kind, payload, opts...)
 }
