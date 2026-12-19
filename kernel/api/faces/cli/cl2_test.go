@@ -38,22 +38,25 @@ func (f *fake) operations() []seen {
 
 const repos = "/v1/organizations/acme/git/repositories"
 
-// pages answers the list of repositories in three pages of one, by cursor; with forever it never ends.
+// pages answers the list of repositories in three pages of one, by cursor; with forever it never ends. The bodies are fixed ahead, so
+// what is written is never made from the request.
 func pages(forever bool) func(w http.ResponseWriter, r *http.Request) {
-	next := map[string]string{"": "c2", "c2": "c3", "c3": ""}
+	item := func(id string) string {
+		return `{"id":"` + id + `","name":"repo-` + id + `","visibility":"private","default_branch":"main","git_server":"s","archived":false,"created_at":"x","updated_at":"y"}`
+	}
+	bodies := map[string]string{
+		"":   `{"items":[` + item("one") + `],"next_cursor":"c2"}`,
+		"c2": `{"items":[` + item("two") + `],"next_cursor":"c3"}`,
+		"c3": `{"items":[` + item("three") + `]}`,
+	}
+	endless := `{"items":[` + item("more") + `],"next_cursor":"more"}`
 	return func(w http.ResponseWriter, r *http.Request) {
-		cursor := r.URL.Query().Get("cursor")
-		after := next[cursor]
-		if forever {
-			after = "more"
-		}
-		item := `{"id":"` + cursor + `","name":"repo-` + cursor + `","visibility":"private","default_branch":"main","git_server":"s","archived":false,"created_at":"x","updated_at":"y"}`
-		body := `{"items":[` + item + `]`
-		if after != "" {
-			body += `,"next_cursor":"` + after + `"`
+		body, known := bodies[r.URL.Query().Get("cursor")]
+		if forever || !known {
+			body = endless
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if _, err := w.Write([]byte(body + `}`)); err != nil {
+		if _, err := w.Write([]byte(body)); err != nil {
 			panic(err)
 		}
 	}
@@ -129,6 +132,16 @@ func TestAllOnACommandThatIsNotAListIsAUsageError(t *testing.T) {
 	}
 }
 
+// at is the object under a key of a decoded document.
+func at(t *testing.T, from map[string]any, key string) map[string]any {
+	t.Helper()
+	got, ok := from[key].(map[string]any)
+	if !ok {
+		t.Fatalf("the contract has no object at %s", key)
+	}
+	return got
+}
+
 // requiring makes the key of the echo operation required, as the contract of a server can say.
 func requiring(t *testing.T, contract []byte) []byte {
 	t.Helper()
@@ -136,8 +149,8 @@ func requiring(t *testing.T, contract []byte) []byte {
 	if err := json.Unmarshal(contract, &doc); err != nil {
 		t.Fatal(err)
 	}
-	path := doc["paths"].(map[string]any)["/v1/organizations/{organization}/echo"].(map[string]any)["post"].(map[string]any)
-	path["x-launchway-idempotency"] = "required"
+	post := at(t, at(t, at(t, doc, "paths"), "/v1/organizations/{organization}/echo"), "post")
+	post["x-launchway-idempotency"] = "required"
 	out, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)

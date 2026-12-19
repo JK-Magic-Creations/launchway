@@ -29,17 +29,9 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 	if code = r.checkFlags(cmd, g); code != exitOK {
 		return code
 	}
-	// What the command would do is asked about before anything is sent, the read of the ETag included; a command that can be refused for
-	// its own input is refused for that first, so that no one is asked about a call that could not be made.
-	if g.fetchETag {
-		if code = r.confirm(cmd, g); code != exitOK {
-			return code
-		}
-		etag, ecode := r.fetchETag(ctx, s, cmd, in)
-		if ecode != exitOK {
-			return ecode
-		}
-		in.IfMatch = etag
+	in, code = r.withETag(ctx, s, cmd, in, g)
+	if code != exitOK {
+		return code
 	}
 	req, err := cmd.Request(in)
 	if err != nil {
@@ -50,14 +42,8 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 			return code
 		}
 	}
-	if cmd.IdempotencyRequired && req.Header.Get("Idempotency-Key") == "" {
-		key, kerr := freshKey()
-		if kerr != nil {
-			r.log.Error("no key could be made", slog.Any("error", kerr))
-			return exitFailure
-		}
-		req.Header.Set("Idempotency-Key", key)
-		r.log.Info("this operation needs an idempotency key; to send it again after a lost answer, give", slog.String("--idempotency-key", key))
+	if code = r.ensureKey(cmd, req); code != exitOK {
+		return code
 	}
 	if g.all {
 		return r.allPages(ctx, s, cmd, req, format, g)
@@ -74,6 +60,40 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 		return r.lines(res.body)
 	}
 	return r.print(cmd, res, format, g.columns)
+}
+
+// withETag reads the ETag first when --fetch-etag asks, and puts it in the input. What the command would do is asked about before anything
+// is sent, the read included; a command that can be refused for its own input is refused for that first, so that no one is asked about a
+// call that could not be made.
+func (r *runner) withETag(ctx context.Context, s *session, cmd faces.Command, in faces.Input, g globals) (faces.Input, int) {
+	if !g.fetchETag {
+		return in, exitOK
+	}
+	if code := r.confirm(cmd, g); code != exitOK {
+		return in, code
+	}
+	etag, code := r.fetchETag(ctx, s, cmd, in)
+	if code != exitOK {
+		return in, code
+	}
+	in.IfMatch = etag
+	return in, exitOK
+}
+
+// ensureKey makes an idempotency key for an operation that requires one when none was given, and says what it is, so the same call can
+// be sent again after a lost answer.
+func (r *runner) ensureKey(cmd faces.Command, req faces.Request) int {
+	if !cmd.IdempotencyRequired || req.Header.Get("Idempotency-Key") != "" {
+		return exitOK
+	}
+	key, err := freshKey()
+	if err != nil {
+		r.log.Error("no key could be made", slog.Any("error", err))
+		return exitFailure
+	}
+	req.Header.Set("Idempotency-Key", key)
+	r.log.Info("this operation needs an idempotency key; to send it again after a lost answer, give", slog.String("--idempotency-key", key))
+	return exitOK
 }
 
 // format is the output format asked for, or the default for where the output goes.

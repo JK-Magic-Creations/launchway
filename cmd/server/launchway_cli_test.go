@@ -91,6 +91,15 @@ func TestTheCommandLinePagesRetriesFetchesETagsAndConfirmsOnTheRealServer(t *tes
 			t.Fatalf("create %s: %d %s", name, code, errOut)
 		}
 	}
+	pagesAndRetry(t, c)
+	etagsAndConfirmation(t, r, c)
+	r.stop()
+	<-r.done
+}
+
+// pagesAndRetry checks the lists and the key: a retry with one key is the first answer, and every page is read up to the bound.
+func pagesAndRetry(t *testing.T, c runCLI) {
+	t.Helper()
 	// The same key again is the first answer, not a second repository.
 	code, again, errOut := c.run("", "git", "create-repository", "--yes", "--name", "alpha", "--idempotency-key", "make-alpha-0001", "-o", "json")
 	if code != 0 || !strings.Contains(again, `"alpha"`) {
@@ -113,7 +122,14 @@ func TestTheCommandLinePagesRetriesFetchesETagsAndConfirmsOnTheRealServer(t *tes
 	if code != 0 || strings.Count(out, `"visibility"`) != 2 || !strings.Contains(errOut, "--max-pages") {
 		t.Errorf("a bound of two pages: %d %q %s", code, out, errOut)
 	}
+}
+
+// etagsAndConfirmation checks the ETag read first and the question before a removal.
+func etagsAndConfirmation(t *testing.T, r *running, c runCLI) {
+	t.Helper()
 	// An update that needs an ETag is refused without one, and goes through with the one read for it.
+	var code int
+	var errOut string
 	if code, _, errOut = c.run("", "git", "update-repository", "alpha", "--yes", "--archived", "true"); code != 2 || !strings.Contains(errOut, "--fetch-etag") {
 		t.Errorf("an update with no ETag: %d %q", code, errOut)
 	}
@@ -136,6 +152,4 @@ func TestTheCommandLinePagesRetriesFetchesETagsAndConfirmsOnTheRealServer(t *tes
 	if status, _, _ := r.call("GET", repos+"/bravo", maintainer, ""); status != 404 {
 		t.Errorf("bravo after its removal: %d", status)
 	}
-	r.stop()
-	<-r.done
 }

@@ -25,11 +25,17 @@ func TestTheKeyAndTheETagGoOutAsHeadersOrAreRefused(t *testing.T) {
 	if _, err = list.Request(faces.Input{Organization: "acme", IdempotencyKey: "my-key-0001"}); err == nil || !strings.Contains(err.Error(), "takes no idempotency key") {
 		t.Errorf("a key for a read: %v", err)
 	}
-	if _, err = list.Request(faces.Input{Organization: "acme", IfMatch: `"v1"`}); err == nil || !strings.Contains(err.Error(), "takes no --if-match") {
+}
+
+// An ETag goes out as If-Match where the operation is an update, is required there, and is refused where there is nothing to match; the
+// read that gets one is the same address.
+func TestAnETagIsRequiredForAnUpdateAndRefusedForARead(t *testing.T) {
+	list := command(t, "gitListRepositories")
+	if _, err := list.Request(faces.Input{Organization: "acme", IfMatch: `"v1"`}); err == nil || !strings.Contains(err.Error(), "takes no --if-match") {
 		t.Errorf("an ETag for a read: %v", err)
 	}
 	update := command(t, "gitUpdateRepository")
-	_, err = update.Request(faces.Input{Organization: "acme", Args: []string{"r1"}, Flags: map[string]string{"archived": "true"}})
+	_, err := update.Request(faces.Input{Organization: "acme", Args: []string{"r1"}, Flags: map[string]string{"archived": "true"}})
 	if err == nil || !strings.Contains(err.Error(), "--if-match") || !strings.Contains(err.Error(), "--fetch-etag") {
 		t.Errorf("an update with no ETag: %v", err)
 	}
