@@ -1,0 +1,216 @@
+package jobs_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// signalWorld is two modules: "sender" declares a signal and "recv" subscribes to it with a job.
+type signalWorld struct {
+	kit   *module.Kit
+	got   chan module.SignalBody
+	orgs  chan string
+	a, b  tenancy.Scope
+	units worktest.Units
+	queue *jobs.Queue
+	op    *operate.Queue
+}
+
+func signalModules(w *signalWorld) []module.Module {
+	sender := plain{man: module.Manifest{Name: "sender", Explain: "Sends.", Signals: []module.SignalKind{{Kind: "sender.happened", Explain: "Something happened."}}}}
+	sender.start = func(_ context.Context, kit *module.Kit) error { w.kit = kit; return nil }
+	recv := plain{man: module.Manifest{Name: "recv", Explain: "Receives.", Needs: []string{"sender"},
+		Jobs:          []module.JobKind{{Kind: "recv.on-happened", Explain: "Handles it."}},
+		Subscriptions: []module.Subscription{{Signal: "sender.happened", Job: "recv.on-happened"}}}}
+	recv.start = func(_ context.Context, kit *module.Kit) error {
+		return kit.Job("recv.on-happened", func(_ context.Context, u *work.Unit, raw []byte) error {
+			var body module.SignalBody
+			if err := json.Unmarshal(raw, &body); err != nil {
+				return err
+			}
+			w.got <- body
+			w.orgs <- u.Organization().String()
+			return nil
+		}, jobs.KindOptions{})
+	}
+	return []module.Module{sender, recv}
+}
+
+func newSignalWorld(t *testing.T) *signalWorld {
+	t.Helper()
+	keys := crypttest.New(t)
+	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{keys.Participant()}})
+	w := &signalWorld{got: make(chan module.SignalBody, 8), orgs: make(chan string, 8)}
+	w.a, w.b = wall.NewOrganization(t, cell, "sig-a"), wall.NewOrganization(t, cell, "sig-b")
+	crypttest.Provision(t, keys, w.a)
+	crypttest.Provision(t, keys, w.b)
+	set, err := module.Load(signalModules(w)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := &jobs.Late{}
+	reg := operate.NewRegistry()
+	d := moduletest.Deps()
+	d.Jobs, d.Queue = jobs.RegistryOf(reg), late.Units()
+	if _, err = set.Start(t.Context(), d); err != nil {
+		t.Fatal(err)
+	}
+	op, err := operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Crypt: keys, Recorder: recordtest.Memory(), Units: wall.Checker(t, cell),
+		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.op, w.queue = op, jobs.QueueOf(op)
+	if err = late.Set(w.queue); err != nil {
+		t.Fatal(err)
+	}
+	w.units = worktest.Units{Module: "sender", Recorder: recordtest.Memory(), Checker: wall.Checker(t, cell)}
+	return w
+}
+
+func (w *signalWorld) pending(t *testing.T, scope tenancy.Scope) int {
+	return pendingJobs(t, w.queue, scope)
+}
+
+func (w *signalWorld) send(t *testing.T, scope tenancy.Scope, id uuid.UUID, payload any) error {
+	t.Helper()
+	return w.units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
+		return w.kit.Signals().Send(ctx, u, "sender.happened", id, payload)
+	})
+}
+
+// A signal queues the subscriber's job in the sender's unit, for the unit's Organization only, and the handler runs with the id
+// and the payload.
+func TestASignalRunsTheSubscribersJobInTheSendersOrganization(t *testing.T) {
+	w := newSignalWorld(t)
+	id := uuid.New()
+	if err := w.send(t, w.a, id, map[string]string{"ref": "main"}); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := w.pending(t, w.a), w.pending(t, w.b); a != 1 || b != 0 {
+		t.Fatalf("pending in the sender's Organization %d (want 1), in the other %d (want 0)", a, b)
+	}
+	runner, err := w.op.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := <-w.got
+	if org := <-w.orgs; org != w.a.Organization().ID().String() {
+		t.Errorf("the handler ran for %s", org)
+	}
+	if err = runner.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if body.ID != id || body.Signal != "sender.happened" || body.Version != 1 || !strings.Contains(string(body.Payload), `"ref":"main"`) {
+		t.Errorf("the body: %+v %s", body, body.Payload)
+	}
+}
+
+// The job goes with the unit: a unit that fails after it sent leaves nothing queued.
+func TestASignalIsRolledBackWithItsUnit(t *testing.T) {
+	w := newSignalWorld(t)
+	err := w.units.Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		if err := w.kit.Signals().Send(ctx, u, "sender.happened", uuid.New(), "x"); err != nil {
+			return err
+		}
+		return errRollBack
+	})
+	if !errors.Is(err, errRollBack) || w.pending(t, w.a) != 0 {
+		t.Errorf("the unit %v, pending %d", err, w.pending(t, w.a))
+	}
+}
+
+// The one signal sent twice while its job waits is queued once: delivery is at least once, and a retry of the sender adds none.
+func TestTheSameSignalSentTwiceIsQueuedOnce(t *testing.T) {
+	w := newSignalWorld(t)
+	id := uuid.New()
+	for range 2 {
+		if err := w.send(t, w.a, id, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.send(t, w.a, uuid.New(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.pending(t, w.a); n != 2 {
+		t.Errorf("%d jobs for two signals", n)
+	}
+}
+
+// A module sends only the signals it declared, from its own unit, with an id and a payload under the limit.
+func TestASignalIsSentOnlyAsDeclared(t *testing.T) {
+	w := newSignalWorld(t)
+	other := worktest.Units{Module: "recv", Recorder: recordtest.Memory(), Checker: w.units.Checker}
+	err := w.units.Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		s := w.kit.Signals()
+		for name, got := range map[string]error{
+			"undeclared": s.Send(ctx, u, "sender.ghost", uuid.New(), "x"),
+			"no id":      s.Send(ctx, u, "sender.happened", uuid.Nil, "x"),
+			"too large":  s.Send(ctx, u, "sender.happened", uuid.New(), strings.Repeat("x", module.MaxSignalPayload)),
+		} {
+			if !errors.Is(got, module.ErrSignal) {
+				t.Errorf("%s: %v", name, got)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = other.Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		if sendErr := w.kit.Signals().Send(ctx, u, "sender.happened", uuid.New(), "x"); !errors.Is(sendErr, module.ErrSignal) {
+			t.Errorf("another module's unit: %v", sendErr)
+		}
+		return nil
+	})
+	if err != nil || w.pending(t, w.a) != 0 {
+		t.Errorf("err %v, pending %d", err, w.pending(t, w.a))
+	}
+}
+
+// The set is refused when a subscription names no signal, or the subscriber does not need the sender.
+func TestASubscriptionMustNameADeclaredSignalOfAModuleItNeeds(t *testing.T) {
+	w := &signalWorld{}
+	mods := signalModules(w)
+	bad := func(edit func(m *module.Manifest)) error {
+		list := []module.Module{mods[0], mods[1]}
+		man := mods[1].Manifest()
+		man.Subscriptions = slices.Clone(man.Subscriptions)
+		edit(&man)
+		original, ok := mods[1].(plain)
+		if !ok {
+			t.Fatal("the subscriber is not the plain module")
+		}
+		list[1] = plain{man: man, start: original.start}
+		_, err := module.Load(list...)
+		return err
+	}
+	if err := bad(func(m *module.Manifest) { m.Subscriptions[0].Signal = "sender.ghost" }); !errors.Is(err, module.ErrManifest) {
+		t.Errorf("an undeclared signal: %v", err)
+	}
+	if err := bad(func(m *module.Manifest) { m.Needs = nil }); !errors.Is(err, module.ErrManifest) {
+		t.Errorf("a sender that is not needed: %v", err)
+	}
+	if err := bad(func(m *module.Manifest) { m.Subscriptions[0].Job = "recv.nothing" }); !errors.Is(err, module.ErrManifest) {
+		t.Errorf("a job that is not declared: %v", err)
+	}
+}
