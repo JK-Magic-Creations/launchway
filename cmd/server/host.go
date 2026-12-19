@@ -12,6 +12,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
@@ -100,7 +101,7 @@ func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason, not
 	if clk == nil {
 		clk = clock.Real()
 	}
-	log := slog.New(slog.NewJSONHandler(errOut, nil))
+	log := slog.New(observe.Scrub(slog.NewJSONHandler(errOut, nil)))
 	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-host-code"})
 	if err != nil {
 		return "", fmt.Errorf("open the database: %w", err)

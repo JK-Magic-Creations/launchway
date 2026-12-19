@@ -25,6 +25,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/orgs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/profile"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
@@ -246,7 +247,7 @@ func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiri
 	if err != nil {
 		return fail(errOut, "server: will not start", err)
 	}
-	log := slog.New(slog.NewJSONHandler(errOut, nil))
+	log := slog.New(observe.Scrub(slog.NewJSONHandler(errOut, nil)))
 	if err = serve(ctx, base, log, a, w, out); err != nil {
 		return fail(errOut, "server: stopped", err)
 	}
