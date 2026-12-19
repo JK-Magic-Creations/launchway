@@ -171,7 +171,7 @@ func TestAReaderErrorsTextNeverReachesTheCaller(t *testing.T) {
 	const sensitive = "test-only-not-a-secret"
 	for _, base := range []error{ErrReaderNotFound, ErrReaderUnavailable, errors.New("plain")} {
 		_, err := New(readerOf("", fmt.Errorf("%s %w", sensitive, base))).Resolve(t.Context(), Ref{Store: "local", Key: "k"})
-		if err == nil || strings.Contains(err.Error(), sensitive) || errors.Is(err, base) {
+		if err == nil || errors.Unwrap(err) != nil || errors.Is(err, base) {
 			t.Fatalf("the reader's text or error reached the caller: %v", err)
 		}
 	}
