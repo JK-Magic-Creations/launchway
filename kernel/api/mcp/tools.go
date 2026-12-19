@@ -50,7 +50,7 @@ type ToolsError struct {
 func (e *ToolsError) Error() string { return ErrTools.Error() + ": " + e.Reason }
 
 // Unwrap makes errors.Is(err, ErrTools) true.
-func (e *ToolsError) Unwrap() error { return ErrTools }
+func (*ToolsError) Unwrap() error { return ErrTools }
 
 // reserved are the names of the inputs the endpoint adds to a tool, which no input of an operation may take.
 func reserved() []string { return []string{inputBody, inputConfirm, inputKey, inputMatch} }
