@@ -5,11 +5,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"net/netip"
 	"strings"
 	"testing"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 )
 
 // answer is what a caller sees of a request: the status, the challenge and the body.
@@ -172,13 +169,7 @@ func TestTheAuthorizerIsAskedWhatTheRequestDoesAndNotMoreThanOnce(t *testing.T) 
 }
 
 // trustLoopback trusts the proxy the test's own connection comes from.
-func trustLoopback(c *Config) {
-	n, err := forwarded.New([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")})
-	if err != nil {
-		panic(err)
-	}
-	c.Network = n
-}
+func trustLoopback(c *Config) { c.Network = proxied{trusted: true} }
 
 // Basic is asked for on a secure request and never on a plain one: TLS ended by a trusted proxy counts as secure when the proxy says
 // so, a client that writes the header itself does not, and the Authorizer is told which it was.

@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
-
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
@@ -225,7 +223,7 @@ func TestACallerPastItsRateIsRefusedWithAHintAndOthersAreNot(t *testing.T) {
 	h := newHarness(t, func(c *Config) {
 		c.Limits.RatePerCaller, c.Limits.RateBurst = 1, 2
 		c.Authorizer = auth
-		c.Network = behind(t, "127.0.0.0/8")
+		c.Network = behind(t)
 	})
 	org, repo := newID(t), newID(t)
 	h.repository(org, repo, "main", policy{public: true})
@@ -260,7 +258,7 @@ func TestAnAnonymousCallerIsKeyedOnTheSocketPeerAndAForwardedAddressIsReadOnlyFr
 			c.Limits.RatePerCaller, c.Limits.RateBurst = 1, 2
 			c.Authorizer = &anonymous{countingAuth: auth}
 			if trusted {
-				c.Network = behind(t, "127.0.0.1/32")
+				c.Network = behind(t)
 			}
 		})
 		org, repo := newID(t), newID(t)
@@ -293,19 +291,28 @@ func (a *anonymous) Authorize(ctx context.Context, acc Access) (Decision, error)
 	return Decision{Verdict: Allow}, err
 }
 
-// behind is the Network of a server behind the proxies of these networks, as the server's wiring makes it.
-func behind(t *testing.T, networks ...string) Network {
-	t.Helper()
-	var prefixes []netip.Prefix
-	for _, n := range networks {
-		prefixes = append(prefixes, netip.MustParsePrefix(n))
+// proxied is a Network for the role's tests: the request's peer is the proxy, and the proxy's word is taken whole, the last value of
+// X-Forwarded-For as the client and the last of X-Forwarded-Proto as the protocol. The rule that decides whom to believe is the
+// kernel's (kernel/forwarded) and has its own tests; here the role is tested for what it does with the answer, which a module may
+// not take from the kernel's package.
+type proxied struct{ trusted bool }
+
+func (p proxied) Client(r *http.Request) netip.Addr {
+	if v := r.Header.Values("X-Forwarded-For"); p.trusted && len(v) > 0 {
+		if a, err := netip.ParseAddr(strings.TrimSpace(v[len(v)-1])); err == nil {
+			return a
+		}
 	}
-	n, err := forwarded.New(prefixes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
+	return socketNetwork{}.Client(r)
 }
+
+func (p proxied) Secure(r *http.Request) bool {
+	v := strings.Split(strings.Join(r.Header.Values("X-Forwarded-Proto"), ","), ",")
+	return r.TLS != nil || p.trusted && strings.EqualFold(strings.TrimSpace(v[len(v)-1]), "https")
+}
+
+// behind is the Network of a server that trusts its proxy.
+func behind(*testing.T) Network { return proxied{trusted: true} }
 
 func TestACallerIsKeyedByItsAddressOrItsIPv6Network(t *testing.T) {
 	if got := addressKey(netip.MustParseAddr("2001:db8:1:2:3:4:5:6")); got != "2001:db8:1:2::/64" {
