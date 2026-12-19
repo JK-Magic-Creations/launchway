@@ -26,6 +26,9 @@ paths:
       x-launchway-replay-gate: test-gate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the contract tests that writes no entry"
       x-launchway-error-codes: [not_found]
       responses:
         "204":
@@ -46,6 +49,9 @@ paths:
       x-launchway-permission: test.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the contract tests that writes no entry"
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"

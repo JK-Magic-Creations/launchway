@@ -149,7 +149,7 @@ func newGitTokenWorld(t *testing.T) *gitTokenWorld {
 // repository makes a repository of the Organization acme, in the module's tables and on the Git server's disk.
 func (w *gitTokenWorld) repository(t *testing.T, name string, visibility gitmodule.Visibility) {
 	t.Helper()
-	body := fmt.Sprintf(`{"name":%q,"visibility":%q}`, name, string(visibility))
+	body := fmt.Sprintf(`{"name":%q}`, name)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, w.base+"/v1/organizations/acme/git/repositories", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -168,6 +168,9 @@ func (w *gitTokenWorld) repository(t *testing.T, name string, visibility gitmodu
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("a repository made with the Owner's token: %d %s", res.StatusCode, raw)
 	}
+	if visibility != gitmodule.Private {
+		w.setVisibility(t, name, res.Header.Get("ETag"), visibility)
+	}
 	// The server's own job makes the repository on its disk: the transport answers the repository once it is there.
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -182,6 +185,31 @@ func (w *gitTokenWorld) repository(t *testing.T, name string, visibility gitmodu
 	}
 	if !ready {
 		t.Fatalf("the repository %s was not on the server's disk in 30 seconds", name)
+	}
+}
+
+// setVisibility sets the visibility of a repository of acme with the Owner's token: a repository is made private, and its visibility is
+// set afterward by its own operation.
+func (w *gitTokenWorld) setVisibility(t *testing.T, name, etag string, visibility gitmodule.Visibility) {
+	t.Helper()
+	body := fmt.Sprintf(`{"visibility":%q}`, string(visibility))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, w.base+"/v1/organizations/acme/git/repositories/"+name+"/visibility", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+w.owner.Text)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", etag)
+	res, err := w.client.Do(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, rerr := io.ReadAll(res.Body)
+	if cerr := res.Body.Close(); rerr != nil || cerr != nil {
+		t.Fatal(errors.Join(rerr, cerr))
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("the visibility of %s set with the Owner's token: %d %s", name, res.StatusCode, raw)
 	}
 }
 
