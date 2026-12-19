@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 )
 
@@ -46,11 +47,15 @@ type gitRoles struct {
 func startGitRoles(t *testing.T) gitRoles {
 	t.Helper()
 	asked := new([]string)
-	r := start(t, wiring{authenticator: bearer{}, authorizer: holds{asked: asked, byCaller: map[string][]string{
+	// The platform's Git server keeps its repositories on disk, so the server runs with the transport on: it refuses a repository
+	// it could not keep.
+	ctx, stop := context.WithCancel(t.Context())
+	s := prepared(t, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", testlib.NeedTool(t, "git"))
+	r := launch(ctx, t, s, wiring{gitRunner: versionRunner{}, clock: gitDoorClock{}, authenticator: bearer{}, authorizer: holds{asked: asked, byCaller: map[string][]string{
 		viewer:     {"git.read"},
 		developer:  {"git.read", "git.create"},
 		maintainer: {"git.read", "git.create", "git.admin"},
-	}}})
+	}}}, stop)
 	g := gitRoles{running: r, asked: asked}
 	if status := g.create(developer, "payments"); status != 201 {
 		t.Fatalf("a developer makes a repository: %d", status)
