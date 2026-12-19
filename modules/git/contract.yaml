@@ -366,6 +366,8 @@ paths:
       x-launchway-permission: git.visibility
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
+      x-launchway-safety: decision
+      x-launchway-records: [git.repository_visibility_changed]
       x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
