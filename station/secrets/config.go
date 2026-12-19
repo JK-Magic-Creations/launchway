@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,10 +45,11 @@ type ceilingFile struct {
 	} `json:"rules"`
 }
 
-// readConfig reads a store or ceiling file once. The file must be a regular file that neither the group nor others can write, and
-// not larger than a megabyte, and its JSON must have no field this package does not know. A fault is an ErrConfig that names the file
-// and not what it holds.
-func readConfig(path string, into any) (err error) {
+// readConfig reads a store or ceiling file once. The file must be a regular file that neither the group nor others can write (and, for
+// a file that holds secrets, neither read), owned by uid, the Station's user, or by root, in a directory that neither the group nor
+// others can write, and not larger than a megabyte; its JSON must have no field this package does not know. A fault is an ErrConfig
+// that names the file and not what it holds.
+func readConfig(path string, into any, private bool, uid int) (err error) {
 	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return fmt.Errorf("%w: %s: cannot be opened", ErrConfig, path)
@@ -59,11 +61,11 @@ func readConfig(path string, into any) (err error) {
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("%w: %s: not a regular file", ErrConfig, path)
+	if err != nil {
+		return fmt.Errorf("%w: %s: cannot be examined", ErrConfig, path)
 	}
-	if info.Mode().Perm()&0o022 != 0 {
-		return fmt.Errorf("%w: %s: writable by the group or others", ErrConfig, path)
+	if err = checkFile(path, info, private, uid); err != nil {
+		return err
 	}
 	b, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
 	if err != nil || len(b) > maxConfigBytes {
@@ -72,21 +74,26 @@ func readConfig(path string, into any) (err error) {
 	defer clear(b)
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(into); err != nil {
+	if err = dec.Decode(into); err != nil {
 		return fmt.Errorf("%w: %s: not the expected JSON", ErrConfig, path)
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+	if _, err = dec.Token(); !errors.Is(err, io.EOF) {
 		return fmt.Errorf("%w: %s: text after the JSON", ErrConfig, path)
 	}
 	return nil
 }
 
-// LoadStores reads the Station's store file and opens its readers by name. A kind is "file" (dir: a directory of files, one per key)
+// LoadStores reads the Station's store file and opens its readers by name. The file may be read only by its owner. A kind is "file" (dir: a directory of files, one per key)
 // or "inline" (values: the secrets themselves, in the file, which is why the file must not be writable by others). Other kinds arrive
 // with their readers and are refused until then.
 func LoadStores(path string) (map[string]Reader, error) {
+	return loadStores(path, os.Getuid())
+}
+
+// loadStores is LoadStores for the Station's user uid, which a test can make differ from the owner of its files.
+func loadStores(path string, uid int) (map[string]Reader, error) {
 	var sf storeFile
-	if err := readConfig(path, &sf); err != nil {
+	if err := readConfig(path, &sf, true, uid); err != nil {
 		return nil, err
 	}
 	stores := make(map[string]Reader, len(sf.Stores))
@@ -117,8 +124,13 @@ func LoadStores(path string) (map[string]Reader, error) {
 
 // LoadCeiling reads the Station's ceiling file.
 func LoadCeiling(path string) (Ceiling, error) {
+	return loadCeiling(path, os.Getuid())
+}
+
+// loadCeiling is LoadCeiling for the Station's user uid.
+func loadCeiling(path string, uid int) (Ceiling, error) {
 	var cf ceilingFile
-	if err := readConfig(path, &cf); err != nil {
+	if err := readConfig(path, &cf, false, uid); err != nil {
 		return Ceiling{}, err
 	}
 	rules := make([]Rule, 0, len(cf.Rules))
@@ -130,4 +142,26 @@ func LoadCeiling(path string) (Ceiling, error) {
 		return Ceiling{}, fmt.Errorf("%w: %s: %w", ErrConfig, path, err)
 	}
 	return c, nil
+}
+
+// checkFile refuses a configuration file whose kind, mode, owner or directory could let another user read what it holds or change what
+// it says.
+func checkFile(path string, info fs.FileInfo, private bool, uid int) error {
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s: not a regular file", ErrConfig, path)
+	}
+	perm := info.Mode().Perm()
+	if perm&0o022 != 0 {
+		return fmt.Errorf("%w: %s: writable by the group or others", ErrConfig, path)
+	}
+	if private && perm&0o077 != 0 {
+		return fmt.Errorf("%w: %s: readable by the group or others", ErrConfig, path)
+	}
+	if owner, known := ownerOf(info); !known || (owner != 0 && int64(owner) != int64(uid)) {
+		return fmt.Errorf("%w: %s: not owned by this Station's user or by root", ErrConfig, path)
+	}
+	if dir, err := os.Stat(filepath.Dir(path)); err != nil || dir.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%w: %s: in a directory the group or others can write", ErrConfig, path)
+	}
+	return nil
 }

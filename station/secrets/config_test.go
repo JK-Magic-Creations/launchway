@@ -21,31 +21,81 @@ func writeConfig(t *testing.T, mode os.FileMode, body string) string {
 	return p
 }
 
-func TestAStoreFileWritableByOthersIsRefused(t *testing.T) {
-	const body = `{"stores":[{"name":"inline","kind":"inline","values":{"deploy":"test-only-not-a-secret"}}]}`
-	for _, mode := range []os.FileMode{0o620, 0o602, 0o666} {
-		if _, err := LoadStores(writeConfig(t, mode, body)); !errors.Is(err, ErrConfig) {
-			t.Errorf("mode %o: a file others can write is refused, got %v", mode, err)
+const storeBody = `{"stores":[{"name":"inline","kind":"inline","values":{"deploy":"test-only-not-a-secret"}}]}`
+
+func TestAStoreFileOthersCanReadOrWriteIsRefused(t *testing.T) {
+	for _, mode := range []os.FileMode{0o640, 0o604, 0o644, 0o620, 0o602, 0o666, 0o660} {
+		if _, err := LoadStores(writeConfig(t, mode, storeBody)); !errors.Is(err, ErrConfig) {
+			t.Errorf("mode %o: a store file anyone but its owner can read or write is refused, got %v", mode, err)
 		}
 	}
-	stores, err := LoadStores(writeConfig(t, 0o600, body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v, err := stores["inline"].Read(t.Context(), "deploy", ""); err != nil || v != "test-only-not-a-secret" {
-		t.Fatalf("a private file is read: %q, %v", v, err)
+	for _, mode := range []os.FileMode{0o600, 0o400} {
+		stores, err := LoadStores(writeConfig(t, mode, storeBody))
+		if err != nil {
+			t.Fatalf("mode %o: %v", mode, err)
+		}
+		if v, err := stores["inline"].Read(t.Context(), "deploy", ""); err != nil || v != "test-only-not-a-secret" {
+			t.Fatalf("a private file is read: %q, %v", v, err)
+		}
 	}
 }
 
-func TestACeilingFileWritableByOthersIsRefused(t *testing.T) {
+func TestACeilingFileOthersCanWriteIsRefusedButOthersMayReadIt(t *testing.T) {
 	const body = `{"rules":[{"stores":["*"],"keys":["*"],"uses":["env"]}]}`
 	for _, mode := range []os.FileMode{0o620, 0o602, 0o666} {
 		if _, err := LoadCeiling(writeConfig(t, mode, body)); !errors.Is(err, ErrConfig) {
 			t.Fatalf("mode %o: a ceiling others can write is refused, got %v", mode, err)
 		}
 	}
-	if _, err := LoadCeiling(writeConfig(t, 0o644, body)); err != nil {
-		t.Fatalf("a file only the owner can write is read: %v", err)
+	for _, mode := range []os.FileMode{0o600, 0o640, 0o644} {
+		if _, err := LoadCeiling(writeConfig(t, mode, body)); err != nil {
+			t.Fatalf("mode %o: a ceiling that others may read is read: %v", mode, err)
+		}
+	}
+}
+
+func TestAConfigFileOfAnotherUserIsRefusedUnlessRootOwnsIt(t *testing.T) {
+	p := writeConfig(t, 0o600, storeBody)
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, known := ownerOf(info)
+	if !known {
+		t.Fatal("this system tells who owns a file")
+	}
+	if _, ownErr := loadStores(p, int(owner)); ownErr != nil {
+		t.Fatalf("a file of the Station's own user is read: %v", ownErr)
+	}
+	// Another user id makes the file's owner a stranger, unless the owner is root, whose files are always accepted.
+	_, err = loadStores(p, int(owner)+1)
+	if owner == 0 {
+		if err != nil {
+			t.Fatalf("a file of root is read: %v", err)
+		}
+		return
+	}
+	if !errors.Is(err, ErrConfig) {
+		t.Fatalf("a file of another user is refused, got %v", err)
+	}
+	if _, err := loadCeiling(writeConfig(t, 0o600, `{"rules":[]}`), int(owner)+1); !errors.Is(err, ErrConfig) {
+		t.Fatalf("a ceiling of another user is refused too, got %v", err)
+	}
+}
+
+func TestAConfigFileInADirectoryOthersCanWriteIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		mode os.FileMode
+		ok   bool
+	}{{0o700, true}, {0o750, true}, {0o755, true}, {0o770, false}, {0o775, false}, {0o757, false}, {0o777, false}} {
+		p := writeConfig(t, 0o600, storeBody)
+		if err := os.Chmod(filepath.Dir(p), tc.mode); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadStores(p)
+		if (err == nil) != tc.ok {
+			t.Errorf("directory %o: expected ok=%v, got %v", tc.mode, tc.ok, err)
+		}
 	}
 }
 
@@ -109,7 +159,7 @@ func TestAFileStoreFromAFileIsReadThroughTheLayer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := NewLayer(stores, AllowAll()).Resolve(t.Context(), Request{Ref: keys.SecretRef{Store: "files", Key: "token"}, Use: UseEnv})
+	g, err := NewLayer(stores, wideCeiling(t)).Resolve(t.Context(), Request{Ref: keys.SecretRef{Store: "files", Key: "token"}, Use: UseEnv})
 	if err != nil || g.Value != "test-only-not-a-secret" {
 		t.Fatalf("the file store reads the file through the layer: %v", err)
 	}

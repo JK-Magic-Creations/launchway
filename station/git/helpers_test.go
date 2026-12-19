@@ -138,7 +138,7 @@ func (v versioned) Run(ctx context.Context, c Command) error {
 // allowed them; the refusal is tested with a client made without AllowLocal.
 func newClient(t *testing.T, r Runner, stores map[string]secrets.Reader) *Client {
 	t.Helper()
-	c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: testGit, Scratch: t.TempDir(), Secrets: secrets.NewLayer(stores, secrets.AllowAll()), AllowLocal: true})
+	c, err := New(context.Background(), Config{Runner: versioned{next: r}, Program: testGit, Scratch: t.TempDir(), Secrets: secrets.NewLayer(stores, wideCeiling(t)), AllowLocal: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,4 +159,14 @@ func mustRead(t *testing.T, p string) string {
 // so the tests that check depth clone through this address, as a remote is cloned.
 func fileURL(p string) string {
 	return "file://" + p
+}
+
+// wideCeiling is a ceiling that allows every store, key, use and destination, for the tests that are about the credential's own list.
+func wideCeiling(t *testing.T) secrets.Ceiling {
+	t.Helper()
+	c, err := secrets.NewCeiling([]secrets.Rule{{Stores: []string{"*"}, Keys: []string{"*"}, Uses: []secrets.Use{secrets.UseGit}, Hosts: []string{"*"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

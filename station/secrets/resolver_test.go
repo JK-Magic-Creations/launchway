@@ -75,6 +75,7 @@ func TestResolveRefusesEmptyAndUnmaskableValues(t *testing.T) {
 		{"empty", "", ErrEmptyValue},
 		{"too few runes even with enough bytes", strings.Repeat("界", mask.MinMask-1), ErrTooShort},
 		{"line feed", "test-only\nnot-a-secret", ErrMultiLine},
+		{"NUL byte", "test-only\x00not-a-secret", ErrNulByte},
 		{"carriage return", "test-only\rnot-a-secret", ErrMultiLine},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -212,7 +213,7 @@ func TestASlowReaderIsCutAtItsDeadline(t *testing.T) {
 }
 
 func TestTheResolverAndTheMaskerAgreeOnWhatCanBeMasked(t *testing.T) {
-	for _, v := range []string{"abc", "abcd", "界界界界", "界界界", "a\nbcdef", "a\rbcdef", strings.Repeat("x", 100)} {
+	for _, v := range []string{"abc", "abcd", "界界界界", "界界界", "a\nbcdef", "a\rbcdef", "ab\x00cdef", strings.Repeat("x", 100)} {
 		_, err := New(readerOf(v, nil)).Resolve(t.Context(), keys.SecretRef{Store: "local", Key: "k"})
 		if (err == nil) != mask.Maskable(v) {
 			t.Fatalf("the resolver and the masker disagree on %q", v)

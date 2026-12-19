@@ -42,6 +42,8 @@ const (
 	ErrTooLarge Refusal = "secrets: the secret is larger than the Station accepts"
 	// ErrTooShort means the value has fewer characters than the masker hides, so it could not be hidden in output.
 	ErrTooShort Refusal = "secrets: the secret is too short to be hidden in output"
+	// ErrNulByte means the value has a NUL byte, which no process can take in an environment or a header.
+	ErrNulByte Refusal = "secrets: the secret has a NUL byte"
 	// ErrMultiLine means the value has a line break, which the masker cannot yet hide.
 	ErrMultiLine Refusal = "secrets: the secret has more than one line"
 )
@@ -116,6 +118,9 @@ func (r *Resolver) Resolve(ctx context.Context, ref keys.SecretRef) (string, err
 	case len(value) > MaxValueBytes:
 		return "", ErrTooLarge
 	case !mask.Maskable(value):
+		if strings.Contains(value, "\x00") {
+			return "", ErrNulByte
+		}
 		if strings.ContainsAny(value, "\r\n") {
 			return "", ErrMultiLine
 		}

@@ -50,7 +50,7 @@ func TestFileReaderStopsAtTheValueBound(t *testing.T) {
 	if err != nil || len(v) != MaxValueBytes+1 {
 		t.Fatalf("the reader stops one byte past the bound: %d bytes, %v", len(v), err)
 	}
-	layer := NewLayer(map[string]Reader{"f": FileReader{Dir: dir}}, AllowAll())
+	layer := NewLayer(map[string]Reader{"f": FileReader{Dir: dir}}, wideCeiling(t))
 	if _, err := layer.Resolve(t.Context(), gitRequest("f", "big", "h.example.invalid", "", "h.example.invalid")); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("the layer refuses it as too large: %v", err)
 	}

@@ -49,7 +49,7 @@ type Rule struct {
 }
 
 // Ceiling is what a Station will ever read, whatever the platform says. A request must be allowed by some rule. A Ceiling is made by
-// NewCeiling or AllowAll and is not changed after.
+// NewCeiling and is not changed after. The zero Ceiling allows nothing.
 type Ceiling struct {
 	rules []Rule
 }
@@ -83,12 +83,6 @@ func NewCeiling(rules []Rule) (Ceiling, error) {
 		}
 	}
 	return Ceiling{rules: slices.Clone(rules)}, nil
-}
-
-// AllowAll is the ceiling of a Station whose owner set none: every configured store and key, every use, and any destination the
-// credential's own list holds. The Station's store file still decides what exists.
-func AllowAll() Ceiling {
-	return Ceiling{rules: []Rule{{Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{UseEnv, UseGit, UseRegistry}, Hosts: []string{"*"}}}}
 }
 
 // allows reports whether some rule allows the request and returns the longest path prefix the rules that do limit the destination to.
@@ -171,9 +165,8 @@ func (l *Layer) Resolve(ctx context.Context, req Request) (Grant, error) {
 	if req.Use.sent() && (req.Host == "" || req.Port == "") {
 		return Grant{}, ErrNoDestination
 	}
-	if l.resolver.stores[req.Ref.Store] == nil {
-		return Grant{}, ErrUnknownStore
-	}
+	// The ceiling comes before the check that the store exists, so a caller whose request the ceiling refuses learns nothing about
+	// which stores this Station has.
 	scope, ok := l.ceiling.allows(req)
 	if !ok {
 		return Grant{}, ErrNotAllowed
@@ -186,6 +179,9 @@ func (l *Layer) Resolve(ctx context.Context, req Request) (Grant, error) {
 		if len(own) > len(scope) {
 			scope = own
 		}
+	}
+	if l.resolver.stores[req.Ref.Store] == nil {
+		return Grant{}, ErrUnknownStore
 	}
 	value, err := l.resolver.Resolve(ctx, req.Ref)
 	if err != nil {

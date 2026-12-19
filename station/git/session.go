@@ -151,7 +151,7 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 // reference is a name and not a secret.
 func credentialError(err error, ref string) error {
 	switch {
-	case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrEmptyValue), errors.Is(err, secrets.ErrMultiLine), errors.Is(err, secrets.ErrInvalidReference):
+	case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrEmptyValue), errors.Is(err, secrets.ErrMultiLine), errors.Is(err, secrets.ErrNulByte), errors.Is(err, secrets.ErrInvalidReference):
 		return fmt.Errorf("%w: %q", ErrNoCredential, ref)
 	case errors.Is(err, secrets.ErrTooShort):
 		return fmt.Errorf("%w: %q", ErrShortCredential, ref)

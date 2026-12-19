@@ -296,14 +296,16 @@ func runFlagFault(maxItems int, storesFile, ceilingFile string) string {
 		return "--max-items is from 1 to 32"
 	case ceilingFile != "" && storesFile == "":
 		return "--ceiling needs --secret-stores"
+	case storesFile != "" && ceilingFile == "":
+		return "--secret-stores needs --ceiling: a Station with stores and no ceiling would read whatever the server asks for"
 	}
 	return ""
 }
 
 // openSecrets reads the store file and the ceiling file once, at start, and makes the Station's store layer. Neither file is read
-// again: a change needs a restart. With no store file there is no layer. With a store file and no ceiling file the ceiling allows every
-// store, key and use the store file holds, and a credential still goes only where its own list allows. The log names how many stores
-// and rules were read, never a name of a key or a value.
+// again: a change needs a restart. With no store file there is no layer. A store file needs a ceiling file: the ceiling is the
+// Station's own limit, so a server that is wrong or hostile cannot widen what the Station reads or where a credential goes. The log
+// names how many stores were read, never a name of a key or a value.
 func openSecrets(storesFile, ceilingFile string, log *slog.Logger) (*secrets.Layer, error) {
 	if storesFile == "" {
 		return nil, nil
@@ -312,13 +314,11 @@ func openSecrets(storesFile, ceilingFile string, log *slog.Logger) (*secrets.Lay
 	if err != nil {
 		return nil, err
 	}
-	ceiling := secrets.AllowAll()
-	if ceilingFile != "" {
-		if ceiling, err = secrets.LoadCeiling(ceilingFile); err != nil {
-			return nil, err
-		}
+	ceiling, err := secrets.LoadCeiling(ceilingFile)
+	if err != nil {
+		return nil, err
 	}
-	log.Info("secret stores read", "stores", len(stores), "ceiling_file", ceilingFile != "")
+	log.Info("secret stores and ceiling read", "stores", len(stores))
 	return secrets.NewLayer(stores, ceiling), nil
 }
 

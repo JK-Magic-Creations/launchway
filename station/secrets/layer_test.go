@@ -3,6 +3,7 @@ package secrets
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
@@ -18,6 +19,12 @@ func (s *spyReader) Read(context.Context, string, string) (string, error) {
 
 func gitRequest(store, key, host, path string, entry ...string) Request {
 	return Request{Ref: keys.SecretRef{Store: store, Key: key}, Use: UseGit, Host: host, Port: "443", Path: path, Hosts: entry}
+}
+
+// wideCeiling is a ceiling that allows every store, key, use and destination, for the tests that are about something else.
+func wideCeiling(t *testing.T) Ceiling {
+	t.Helper()
+	return mustCeiling(t, Rule{Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{UseEnv, UseGit, UseRegistry}, Hosts: []string{"*"}})
 }
 
 func mustCeiling(t *testing.T, rules ...Rule) Ceiling {
@@ -37,7 +44,7 @@ func TestARefusedRequestReadsNothing(t *testing.T) {
 		want error
 	}{
 		{"no store", gitRequest("", "deploy-a", "git.example.invalid", "/acme/x", "git.example.invalid"), ErrInvalidReference},
-		{"a store that is not configured", gitRequest("other", "deploy-a", "git.example.invalid", "/acme/x", "git.example.invalid"), ErrUnknownStore},
+		{"a store the ceiling does not name", gitRequest("other", "deploy-a", "git.example.invalid", "/acme/x", "git.example.invalid"), ErrNotAllowed},
 		{"a key outside the ceiling", gitRequest("files", "admin", "git.example.invalid", "/acme/x", "git.example.invalid"), ErrNotAllowed},
 		{"a key below a slash", gitRequest("files", "deploy-a/b", "git.example.invalid", "/acme/x", "git.example.invalid"), ErrNotAllowed},
 		{"a use the ceiling lacks", Request{Ref: keys.SecretRef{Store: "files", Key: "deploy-a"}, Use: UseRegistry, Host: "git.example.invalid", Port: "443", Hosts: []string{"git.example.invalid"}}, ErrNotAllowed},
@@ -62,23 +69,65 @@ func TestARefusedRequestReadsNothing(t *testing.T) {
 	}
 }
 
+// oneKeyReader holds exactly one key, so a test can tell a refusal that says nothing about the key from an answer that does.
+type oneKeyReader struct {
+	key   string
+	reads int
+}
+
+func (r *oneKeyReader) Read(_ context.Context, key, _ string) (string, error) {
+	r.reads++
+	if key != r.key {
+		return "", ErrReaderNotFound
+	}
+	return "test-only-not-a-secret", nil
+}
+
 func TestTheCeilingRefusesAKeyThePlatformAllowed(t *testing.T) {
-	spy := &spyReader{}
-	layer := NewLayer(map[string]Reader{"files": spy}, mustCeiling(t, Rule{Stores: []string{"files"}, Keys: []string{"ci/*"}, Uses: []Use{UseEnv}}))
+	reader := &oneKeyReader{key: "prod/token"}
+	layer := NewLayer(map[string]Reader{"files": reader}, mustCeiling(t, Rule{Stores: []string{"files"}, Keys: []string{"ci/*"}, Uses: []Use{UseEnv}}))
 	env := func(key string) Request {
 		return Request{Ref: keys.SecretRef{Store: "files", Key: key}, Use: UseEnv}
 	}
-	if _, err := layer.Resolve(t.Context(), env("ci/token")); err != nil {
-		t.Fatalf("a key the ceiling lists is read: %v", err)
-	}
-	// The same answer for a key that exists and one that does not: the refusal says nothing about the secret.
-	for _, key := range []string{"prod/token", "ci/deep/token", "missing"} {
-		if _, err := layer.Resolve(t.Context(), env(key)); !errors.Is(err, ErrNotAllowed) {
+	// "prod/token" is the one key the store holds and "prod/missing" is not there: the ceiling gives the same answer for both, so the
+	// answer says nothing about what exists. Neither reaches the reader.
+	for _, key := range []string{"prod/token", "prod/missing", "ci/deep/token"} {
+		if _, err := layer.Resolve(t.Context(), env(key)); !slices.Contains([]error{ErrNotAllowed}, err) { // the exact refusal, not one that wraps it
 			t.Fatalf("%q must be refused by the ceiling alone, got %v", key, err)
 		}
 	}
-	if spy.reads != 1 {
-		t.Fatalf("only the allowed key was read, got %d reads", spy.reads)
+	if reader.reads != 0 {
+		t.Fatalf("a refused request reached the reader %d times", reader.reads)
+	}
+	// A key the ceiling allows is read, and a missing one then says so.
+	if _, err := layer.Resolve(t.Context(), env("ci/token")); !errors.Is(err, ErrNotFound) || reader.reads != 1 {
+		t.Fatalf("an allowed key is asked for: %v, reads %d", err, reader.reads)
+	}
+}
+
+func TestTheCeilingComesBeforeTheCheckThatAStoreExists(t *testing.T) {
+	reader := &oneKeyReader{key: "k"}
+	layer := NewLayer(map[string]Reader{"files": reader}, mustCeiling(t, Rule{Stores: []string{"files", "absent"}, Keys: []string{"*"}, Uses: []Use{UseEnv}}))
+	req := func(store string) Request { return Request{Ref: keys.SecretRef{Store: store, Key: "k"}, Use: UseEnv} }
+	// A store the ceiling does not name looks the same whether or not this Station has it.
+	for _, store := range []string{"files-two", "other"} {
+		if _, err := layer.Resolve(t.Context(), req(store)); !errors.Is(err, ErrNotAllowed) {
+			t.Fatalf("%q: %v", store, err)
+		}
+	}
+	if _, err := layer.Resolve(t.Context(), req("absent")); !errors.Is(err, ErrUnknownStore) || reader.reads != 0 {
+		t.Fatalf("a store the ceiling names and the Station lacks is unknown: %v", err)
+	}
+}
+
+func TestACredentialCannotBeAskedForAsAnEnvironmentValueToSkipTheDestinationCheck(t *testing.T) {
+	reader := &oneKeyReader{key: "deploy"}
+	layer := NewLayer(map[string]Reader{"files": reader}, mustCeiling(t, Rule{Stores: []string{"files"}, Keys: []string{"deploy"}, Uses: []Use{UseGit}, Hosts: []string{"git.example.invalid"}}))
+	for _, use := range []Use{UseEnv, UseRegistry} {
+		_, err := layer.Resolve(t.Context(), Request{Ref: keys.SecretRef{Store: "files", Key: "deploy"}, Use: use, Host: "git.example.invalid", Port: "443", Hosts: []string{"git.example.invalid"}})
+		if !errors.Is(err, ErrNotAllowed) || reader.reads != 0 {
+			t.Fatalf("use %s is not the use the ceiling gave the key: %v, reads %d", use, err, reader.reads)
+		}
 	}
 }
 
@@ -113,9 +162,9 @@ func TestACredentialGoesOnlyWhereBothListsAllow(t *testing.T) {
 	}
 }
 
-func TestAllowAllStillHoldsTheEntrysList(t *testing.T) {
+func TestAWideCeilingStillHoldsTheEntrysList(t *testing.T) {
 	spy := &spyReader{}
-	layer := NewLayer(map[string]Reader{"files": spy}, AllowAll())
+	layer := NewLayer(map[string]Reader{"files": spy}, wideCeiling(t))
 	if _, err := layer.Resolve(t.Context(), gitRequest("files", "k", "git.example.invalid", "/a", "git.example.invalid")); err != nil {
 		t.Fatalf("the entry's own list allows it: %v", err)
 	}
@@ -126,13 +175,15 @@ func TestAllowAllStillHoldsTheEntrysList(t *testing.T) {
 
 func TestACeilingRuleThatIsIncompleteIsRefused(t *testing.T) {
 	for name, r := range map[string]Rule{
-		"no stores":              {Keys: []string{"*"}, Uses: []Use{UseEnv}},
-		"no keys":                {Stores: []string{"*"}, Uses: []Use{UseEnv}},
-		"no use":                 {Stores: []string{"*"}, Keys: []string{"*"}},
-		"a use that is not one":  {Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{"x"}},
-		"git without hosts":      {Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{UseGit}},
-		"a host that is no host": {Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{UseGit}, Hosts: []string{"a b"}},
-		"a glob that is broken":  {Stores: []string{"["}, Keys: []string{"*"}, Uses: []Use{UseEnv}},
+		"no stores":                 {Keys: []string{"*"}, Uses: []Use{UseEnv}},
+		"no keys":                   {Stores: []string{"*"}, Uses: []Use{UseEnv}},
+		"no use":                    {Stores: []string{"*"}, Keys: []string{"*"}},
+		"a use that is not one":     {Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{"x"}},
+		"git without hosts":         {Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{UseGit}},
+		"a host that is no host":    {Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{UseGit}, Hosts: []string{"a b"}},
+		"a glob that is broken":     {Stores: []string{"["}, Keys: []string{"*"}, Uses: []Use{UseEnv}},
+		"a wildcard host name":      {Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{UseGit}, Hosts: []string{"*.example.invalid"}},
+		"a host with an underscore": {Stores: []string{"*"}, Keys: []string{"*"}, Uses: []Use{UseGit}, Hosts: []string{"a_b.example.invalid"}},
 	} {
 		if _, err := NewCeiling([]Rule{r}); !errors.Is(err, ErrBadRule) {
 			t.Errorf("%s: expected ErrBadRule, got %v", name, err)

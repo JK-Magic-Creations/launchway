@@ -1,25 +1,80 @@
 package secrets
 
 import (
-	"net"
+	"strconv"
 	"strings"
 )
 
 // DefaultPort is the port of a list entry that names none: the port of https.
 const DefaultPort = "443"
 
-// ParseHostPort reads a list entry, "host" or "host:port", with defaultPort for a host alone. The host is lower-cased. An entry with
-// a space, a control character, a slash or an at sign is refused.
+// ParseHostPort reads a list entry, "host" or "host:port", with defaultPort for a host alone. The host is lower-cased and is either a
+// name of letters, digits, hyphens and dots (no empty label) or an IPv6 address in brackets. A wildcard, a space, a slash, an at sign
+// or any other character is refused, as is an unbracketed IPv6 address, a port that is not a number from 1 to 65535 and an empty host.
 func ParseHostPort(entry, defaultPort string) (host, port string, ok bool) {
-	entry = strings.ToLower(strings.TrimSpace(entry))
-	host, port, err := net.SplitHostPort(entry)
-	if err != nil {
-		host, port = strings.Trim(entry, "[]"), defaultPort
-	}
-	if host == "" || port == "" || strings.ContainsAny(entry, " \t\r\n\x00/@") {
+	host, port, ok = splitHostPort(strings.ToLower(strings.TrimSpace(entry)), defaultPort)
+	return host, port, ok && validPort(port)
+}
+
+// splitHostPort splits an entry into a checked host and the port text, which is defaultPort when the entry names none.
+func splitHostPort(entry, defaultPort string) (host, port string, ok bool) {
+	if inside, rest, found := strings.Cut(strings.TrimPrefix(entry, "["), "]"); strings.HasPrefix(entry, "[") {
+		if !found || !isIPv6(inside) {
+			return "", "", false
+		}
+		switch {
+		case rest == "":
+			return inside, defaultPort, true
+		case strings.HasPrefix(rest, ":"):
+			return inside, rest[1:], true
+		}
 		return "", "", false
 	}
-	return host, port, true
+	name, after, hasPort := strings.Cut(entry, ":")
+	if !isHostName(name) {
+		return "", "", false
+	}
+	if hasPort {
+		return name, after, true
+	}
+	return name, defaultPort, true
+}
+
+// isHostName reports whether s is a name of non-empty labels of letters, digits and hyphens.
+func isHostName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for label := range strings.SplitSeq(s, ".") {
+		if label == "" {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// isIPv6 reports whether s, the inside of brackets, is made only of what an IPv6 address is made of and has a colon.
+func isIPv6(s string) bool {
+	if !strings.Contains(s, ":") {
+		return false
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'f') && (r < '0' || r > '9') && r != ':' && r != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+// validPort reports whether s is a decimal port from 1 to 65535.
+func validPort(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 1 && n <= 65535 && strconv.Itoa(n) == s
 }
 
 // PlainSegments reports whether every "/"-separated segment of a decoded path is not empty, ".", "..", and has no percent sign (a

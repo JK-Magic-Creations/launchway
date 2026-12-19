@@ -153,7 +153,7 @@ func TestAFourCharacterCredentialIsAccepted(t *testing.T) {
 }
 
 func TestAClearCredentialRefusalRunsNoCommand(t *testing.T) {
-	inline := map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret, "two": "a\nb", "empty": "", "short": "abc"})}
+	inline := map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret, "two": "a\nb", "nul": "ab\x00cd", "empty": "", "short": "abc"})}
 	cases := []struct {
 		name      string
 		url       string
@@ -170,6 +170,7 @@ func TestAClearCredentialRefusalRunsNoCommand(t *testing.T) {
 		{"no scheme", "https://git.example.invalid/a.git", "deploy", inline, ErrNoCredential},
 		{"no name", "https://git.example.invalid/a.git", "inline:", inline, ErrNoCredential},
 		{"two lines", "https://git.example.invalid/a.git", "inline:two", inline, ErrNoCredential},
+		{"a NUL byte", "https://git.example.invalid/a.git", "inline:nul", inline, ErrNoCredential},
 		{"empty value", "https://git.example.invalid/a.git", "inline:empty", inline, ErrNoCredential},
 		{"missing value", "https://git.example.invalid/a.git", "inline:none", inline, ErrNoCredential},
 		{"value shorter than the mask", "https://git.example.invalid/a.git", "inline:short", inline, ErrShortCredential},

@@ -16,10 +16,10 @@ import (
 // without hiding much (the old product's secrets.MinMaskLen).
 const MinMask = 4
 
-// Maskable says whether a Masker would hide v: it has at least MinMask characters and no line break. Whoever hands a value to a Masker
+// Maskable says whether a Masker would hide v: it has at least MinMask characters and no line break or NUL byte. Whoever hands a value to a Masker
 // asks this rather than keeping a copy of the rule.
 func Maskable(v string) bool {
-	return utf8.RuneCountInString(v) >= MinMask && !strings.ContainsAny(v, "\r\n")
+	return utf8.RuneCountInString(v) >= MinMask && !strings.ContainsAny(v, "\r\n\x00")
 }
 
 // Masker replaces values in text with ***, longest first, so that where two values overlap the longer one is hidden whole.

@@ -527,7 +527,11 @@ func TestAHandlerThatEndedBeforeTheProgramStoppedIsFinishedWithItsResult(t *test
 func TestAHandlerIsGivenTheStationsStoreLayerAndNothingElseToReadSecretsWith(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
 	srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
-	layer := secrets.NewLayer(nil, secrets.AllowAll())
+	ceiling, err := secrets.NewCeiling([]secrets.Rule{{Stores: []string{"*"}, Keys: []string{"*"}, Uses: []secrets.Use{secrets.UseEnv}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	layer := secrets.NewLayer(nil, ceiling)
 	a := newAgent(t, srv, clk, Config{Secrets: layer})
 	got := make(chan *secrets.Layer, 1)
 	a.Register("test.step", handle(func(_ context.Context, w Work) (Result, error) {

@@ -73,7 +73,7 @@ The program makes a new key, the server accepts it in place of the old one, and 
 
 **Status**: built as the Station's one store layer (`station/secrets`) and read at start by `station run`. No item kind uses it yet, so for now it is checked at start and handed to each handler, not exercised by a run.
 
-Every secret a Station reads, a Git credential or a step's secret, goes through one layer that checks the request before any store is asked. Two files, both read once at start, set it up. Each must be a regular file that neither the group nor others can write, at most 1 MiB; a change needs a restart.
+Every secret a Station reads, a Git credential or a step's secret, goes through one layer that checks the request before any store is asked. Two files, both read once at start, set it up, and a Station that is given stores must be given a ceiling: with no ceiling it refuses to start, so a server that is wrong or hostile can never widen what the Station reads. Each file must be a regular file of at most 1 MiB, owned by the Station's user or by root, in a directory that neither the group nor others can write, and neither the group nor others may write it. The store file may also not be read by the group or others (mode 0600 or 0400), because it can hold values; the ceiling holds none and may be readable. A change needs a restart.
 
 The **store file** (`--secret-stores`) names the stores:
 
@@ -95,9 +95,9 @@ The **ceiling file** (`--ceiling`) says what this Station will ever read, whatev
 ]}
 ```
 
-A store or key is a glob where `*` does not cross a slash. A `use` is `env` (a step's environment variable), `git` or `registry`. A rule for `git` or `registry` lists the destinations the credential may be sent to, each a host, a `host:port` or either followed by a path prefix; `*` means anywhere. Without a ceiling file every configured store and key is allowed, and a credential still goes only where its own list allows.
+A store or key is a glob where `*` does not cross a slash. A `use` is `env` (a step's environment variable), `git` or `registry`. A rule for `git` or `registry` lists the destinations the credential may be sent to, each a host, a `host:port` or either followed by a path prefix; `*` means anywhere. A rule lists the uses it allows, so a key allowed for `git` cannot be asked for as an `env` value to skip the destination check. A host in a list is a name of letters, digits, hyphens and dots, or a bracketed IPv6 address, with an optional port; a wildcard such as `*.example.com` is refused at start. The store of a refused request is never named: a request the ceiling refuses is answered the same whether or not that store or key exists.
 
-A credential is sent only where **both** lists agree: the ceiling's and the list the server holds for that credential. The header is scoped to the narrower path prefix of the two, so Git itself sends it only under that prefix. A request that the stores, the ceiling or the lists refuse is refused before any store is read, and the answer is the same whether or not the secret exists. A store that is down is told apart from a secret that is missing: the first may be tried again, the second fails the step. A value is at most 64 KiB, at least four characters and on one line (multi-line values, such as a private key, are planned with the masking work); each is hidden in everything a step writes.
+A credential is sent only where **both** lists agree: the ceiling's and the list the server holds for that credential. The header is scoped to the narrower path prefix of the two, so Git itself sends it only under that prefix. A request that the stores, the ceiling or the lists refuse is refused before any store is read, and the answer is the same whether or not the secret exists. A store that is down is told apart from a secret that is missing: the first may be tried again, the second fails the step. A value is at most 64 KiB, at least four characters, on one line and without a NUL byte (multi-line values, such as a private key, are planned with the masking work); each is hidden in everything a step writes.
 
 ## Running steps in containers
 
@@ -163,7 +163,7 @@ A file that another person can read, or a directory another person can enter, is
 | `--max-items N` | `run` | How many items run at once, from 1 to 32. Default 1. |
 | `--grace DURATION` | `run` | How long running work may go on after a stop. Default 30s. |
 | `--secret-stores PATH` | `run` | The store file: the stores this Station reads secrets from. |
-| `--ceiling PATH` | `run` | The ceiling file: what this Station will ever read. Needs `--secret-stores`. |
+| `--ceiling PATH` | `run` | The ceiling file: what this Station will ever read. Required with `--secret-stores`, and needs it. |
 | `--ca-file PATH` | all but `version` | A PEM file of a private certificate authority. |
 | `--log-format text\|json` | all but `version` | The format of the log on standard error. Default text. |
 

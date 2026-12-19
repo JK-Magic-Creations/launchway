@@ -53,3 +53,21 @@ func TestMatchPicksTheMostSpecificPrefixAtASegmentBoundary(t *testing.T) {
 		t.Error("a path outside the only prefix is not covered")
 	}
 }
+
+func TestAHostEntryIsANameOrABracketedAddress(t *testing.T) {
+	for _, bad := range []string{"*.example.invalid", "*", "a_b.example.invalid", "a..b", ".a", "a.", "::1", "[::1", "[zz]", "[::1]x", "[::1]:", "a.example.invalid:0", "a.example.invalid:65536", "a.example.invalid:abc", "a.example.invalid:", "a.example.invalid:80:80", "a.example.invalid:080", "[example]", "a b", "ex%61mple.invalid"} {
+		if _, ok := ParseEntry(bad); ok {
+			t.Errorf("%q must be refused", bad)
+		}
+	}
+	for good, want := range map[string]Entry{
+		"a-b.example.invalid:65535": {Host: "a-b.example.invalid", Port: "65535"},
+		"[::1]":                     {Host: "::1", Port: "443"},
+		"[2001:DB8::1]:8443/x":      {Host: "2001:db8::1", Port: "8443", Prefix: "/x"},
+		"10.0.0.1":                  {Host: "10.0.0.1", Port: "443"},
+	} {
+		if got, ok := ParseEntry(good); !ok || got != want {
+			t.Errorf("%q: got %+v %v, want %+v", good, got, ok, want)
+		}
+	}
+}
