@@ -1273,3 +1273,25 @@ func TestAnExpiredPendingReplicaTakesNoPlace(t *testing.T) {
 		t.Fatalf("a replica was refused although every other one waited more than a day: %v", err)
 	}
 }
+
+// A server that holds as many replicas as it may, and as many more that waited too long and are not swept yet, has its live pending
+// replicas refused first by one request to refuse them all: the ones that crowd the batch are the old ones.
+func TestRefusingEveryPendingReplicaRefusesTheLiveOnesFirst(t *testing.T) {
+	r := newRoleRig(t)
+	srv := r.server(uuid.Nil, "devices", "east")
+	for range access.MaxRoleReplicas / access.MaxRoleCodes {
+		code := r.code(srv, access.MaxRoleCodes)
+		for range access.MaxRoleCodes {
+			r.joined(srv, code)
+		}
+	}
+	r.w.clk.Advance(access.RolePendingLife + time.Minute)
+	live := r.joined(srv, r.code(srv, 1))
+	n, err := r.s.svc.RejectPendingRoleReplicas(r.oper, uuid.Nil, srv.ID)
+	if err != nil || n != access.MaxRoleReplicas {
+		t.Fatalf("refused %d, %v, want %d", n, err, access.MaxRoleReplicas)
+	}
+	if got, gerr := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, live.Replica); gerr != nil || got.State != access.RoleReplicaRevoked {
+		t.Fatalf("the replica that joined a moment ago after the refusal: %+v, %v", got, gerr)
+	}
+}

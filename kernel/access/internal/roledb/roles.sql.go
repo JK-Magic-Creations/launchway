@@ -607,18 +607,29 @@ func (q *Queries) ReadRoleJoinCode(ctx context.Context, arg ReadRoleJoinCodePara
 
 const rejectPendingRoleReplicas = `-- name: RejectPendingRoleReplicas :execrows
 UPDATE kernel.role_replicas SET state = 'revoked', revoked_at = $1::timestamptz, revoke_reason = 'rejected', version = version + 1, updated_at = $1::timestamptz
-WHERE id IN (SELECT r.id FROM kernel.role_replicas r WHERE r.server_id = $2 AND r.state = 'pending' ORDER BY r.id LIMIT $3::int4 FOR UPDATE)
+WHERE id IN (
+    SELECT r.id FROM kernel.role_replicas r WHERE r.server_id = $2 AND r.state = 'pending'
+    ORDER BY (r.created_at < $3::timestamptz), r.id LIMIT $4::int4 FOR UPDATE
+)
 `
 
 type RejectPendingRoleReplicasParams struct {
-	Now      time.Time
-	ServerID uuid.UUID
-	RowLimit int32
+	Now           time.Time
+	ServerID      uuid.UUID
+	PendingBefore time.Time
+	RowLimit      int32
 }
 
-// Refuses a batch of the pending replicas of a server, in id order, at most the limit; how many were.
+// Refuses a batch of the pending replicas of a server, at most the limit; how many were. The ones that can still be confirmed come
+// first, then the ones that waited too long and are not swept yet, each in id order, so the live ones are always refused: they are
+// at most what a server may hold, and the expired ones that crowd the rest are refused after them.
 func (q *Queries) RejectPendingRoleReplicas(ctx context.Context, arg RejectPendingRoleReplicasParams) (int64, error) {
-	result, err := q.db.Exec(ctx, rejectPendingRoleReplicas, arg.Now, arg.ServerID, arg.RowLimit)
+	result, err := q.db.Exec(ctx, rejectPendingRoleReplicas,
+		arg.Now,
+		arg.ServerID,
+		arg.PendingBefore,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return 0, err
 	}
