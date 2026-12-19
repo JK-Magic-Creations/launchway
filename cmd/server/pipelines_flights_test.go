@@ -120,7 +120,15 @@ func TestAFlightIsStartedThroughTheAPIAndWaitsForAStation(t *testing.T) {
 	if code != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.plan" || claimed[0].Subject.String() != started.ID {
 		t.Fatalf("the Station claimed %d %+v, want the plan item of the Flight", code, claimed)
 	}
-	status, text, _ = f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID, viewer, "")
+	f.readBack(started)
+	f.r.stop()
+	<-f.r.done
+}
+
+// readBack reads a started Flight by its id, in the list of its pipeline and in the list of its steps, which is empty.
+func (f flightsWorld) readBack(started flightOf) {
+	t := f.t
+	status, text, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID, viewer, "")
 	if read := f.decode(text); status != 200 || read.ID != started.ID || read.Status != "queued" || read.PipelineID != started.PipelineID {
 		t.Errorf("read: %d %s", status, text)
 	}
@@ -132,8 +140,6 @@ func TestAFlightIsStartedThroughTheAPIAndWaitsForAStation(t *testing.T) {
 	if status != 200 || !strings.Contains(strings.ReplaceAll(text, " ", ""), `"items":[]`) {
 		t.Errorf("steps: %d %s", status, text)
 	}
-	f.r.stop()
-	<-f.r.done
 }
 
 // A retried start with the same key answers the first Flight and makes no second; another key makes the next one; a start with no key is
@@ -204,6 +210,18 @@ func TestTheRealServerRefusesAFlightStartToACallerWithoutPipelinesRun(t *testing
 	if started.Number != 1 {
 		t.Errorf("the refusals took numbers: the first Flight is number %d", started.Number)
 	}
+	f.otherOrganizationSeesNothing(started)
+	if status, text, _ = f.r.call("GET", pipelinesPath+"/payments/flights", viewer, ""); status != 200 || !strings.Contains(text, started.ID) {
+		t.Errorf("a viewer's list of the Flights: %d %s", status, text)
+	}
+	f.askedFor()
+	f.r.stop()
+	<-f.r.done
+}
+
+// otherOrganizationSeesNothing says a Flight of acme, and its steps, answer in globex as a Flight that is not there does.
+func (f flightsWorld) otherOrganizationSeesNothing(started flightOf) {
+	t := f.t
 	foreign, foreignBody, _ := f.r.call("GET", "/v1/organizations/globex/flights/"+started.ID, alice, "")
 	absent, absentBody, _ := f.r.call("GET", "/v1/organizations/globex/flights/"+uuid.NewString(), alice, "")
 	check(t, foreign, []byte(foreignBody), 404, "a Flight of another Organization")
@@ -211,16 +229,16 @@ func TestTheRealServerRefusesAFlightStartToACallerWithoutPipelinesRun(t *testing
 	foreign, foreignBody, _ = f.r.call("GET", "/v1/organizations/globex/flights/"+started.ID+"/steps", alice, "")
 	absent, absentBody, _ = f.r.call("GET", "/v1/organizations/globex/flights/"+uuid.NewString()+"/steps", alice, "")
 	sameProblem(t, "the steps of a Flight of another Organization", foreign, []byte(foreignBody), absent, []byte(absentBody))
-	if status, text, _ = f.r.call("GET", pipelinesPath+"/payments/flights", viewer, ""); status != 200 || !strings.Contains(text, started.ID) {
-		t.Errorf("a viewer's list of the Flights: %d %s", status, text)
-	}
+}
+
+// askedFor says the authorizer was asked for the permission each Flight operation needs.
+func (f flightsWorld) askedFor() {
+	t := f.t
 	for _, want := range []string{"pipelinesStartFlight pipelines.run", "pipelinesGetFlight pipelines.read", "pipelinesListFlights pipelines.read", "pipelinesListFlightSteps pipelines.read"} {
 		if !slices.Contains(*f.asked, want) {
 			t.Errorf("the authorizer was never asked %q", want)
 		}
 	}
-	f.r.stop()
-	<-f.r.done
 }
 
 // The role table of the served contract gives the permission to start a Flight to a developer and above and never to a viewer, who

@@ -54,6 +54,10 @@ func TestTheStateMachineAllowsOnlyItsTransitions(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A final status leaves through no move and is not open; every other status is open.
+func TestAFinalFlightLeavesThroughNoMove(t *testing.T) {
 	for _, s := range flight.Statuses() {
 		if s.Final() == s.Open() {
 			t.Errorf("%s is final and open together or neither", s)
@@ -66,6 +70,10 @@ func TestTheStateMachineAllowsOnlyItsTransitions(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A status the machine does not know is refused as a start and as an end.
+func TestAnUnknownFlightStatusIsRefused(t *testing.T) {
 	if _, err := flight.Move("paused", flight.Running); !errors.Is(err, flight.ErrIllegal) {
 		t.Errorf("an unknown status: %v", err)
 	}

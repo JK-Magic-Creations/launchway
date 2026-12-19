@@ -136,6 +136,14 @@ func TestAStartedFlightWaitsForItsDefinitionWithAReason(t *testing.T) {
 	if f.StartedByKind != entry.ActorPerson || f.StartedBy != person || f.CancelRequested {
 		t.Errorf("who started it: %+v", f)
 	}
+}
+
+// The plan work queued with a Flight is claimed by a Station of the pool, with the Flight as its subject, and the Flight reads back as it
+// was started.
+func TestTheStartOfAFlightQueuesItsPlanWork(t *testing.T) {
+	w := newFlightWorld(t)
+	w.pipeline(t, w.a, "payments")
+	f := w.mustStart(t, w.a, "payments", "")
 	item, _ := w.fix.ClaimQueued(t, w.station)
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
 		st, err := w.fix.Units().StateIn(ctx, u, item)

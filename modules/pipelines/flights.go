@@ -42,10 +42,10 @@ const (
 )
 
 // KindFlightStarted is the kind of entry of a Flight that was started; TargetFlight is the kind of its target.
-const (
-	KindFlightStarted entry.Kind = "pipelines.flight_started"
-	TargetFlight                 = "pipelines.flight"
-)
+const KindFlightStarted entry.Kind = "pipelines.flight_started"
+
+// TargetFlight is the kind of the target of the entry of a Flight.
+const TargetFlight = "pipelines.flight"
 
 // KindPlanItem is the kind of Station work that reads the definition of a Flight at its ref. The Station reports it to the module's own
 // route, which finishes it.
@@ -212,22 +212,9 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	if !mayStart(by.Kind) {
 		return Flight{}, refuse(ErrInvalid, "only a person, a service account or an agent starts a Flight")
 	}
-	found, err := f.records.Find(ctx, u, pipeline)
+	row, pool, err := f.live(ctx, u, pipeline)
 	if err != nil {
 		return Flight{}, err
-	}
-	q, org := pipelinesdb.New(u.Tx()), u.Organization()
-	// The pipeline is held while the Flight is made, so a pipeline moved to the trash or archived meanwhile waits for this start.
-	row, err := q.LockLiveShared(ctx, pipelinesdb.LockLiveSharedParams{OrgID: org, ID: found.ID})
-	if tenancy.IsNoRows(err) || err == nil && row.IsArchived {
-		return Flight{}, ErrNotFound
-	}
-	if err != nil {
-		return Flight{}, err
-	}
-	pool := poolOf(row.PoolID)
-	if pool == uuid.Nil {
-		return Flight{}, refuse(ErrNoPool, "the pipeline names no pool of Stations: name one in the pipeline before starting a Flight")
 	}
 	if ref == "" {
 		ref = row.DefaultBranch
@@ -235,41 +222,17 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	if err = validRef(ref); err != nil {
 		return Flight{}, err
 	}
-	hours, err := f.records.settings.Int(ctx, u, SettingMaxFlightHours)
+	hours, number, err := f.admit(ctx, u, row.ID)
 	if err != nil {
 		return Flight{}, err
-	}
-	most, err := f.records.settings.Int(ctx, u, SettingMaxOpenFlights)
-	if err != nil {
-		return Flight{}, err
-	}
-	// The number is taken first: the counter row is locked until this unit ends, so the count of open Flights below is of a pipeline
-	// no other start is changing, and two starts at once cannot both take the last place.
-	counter, err := uuid.NewV7()
-	if err != nil {
-		return Flight{}, err
-	}
-	number, err := q.TakeFlightNumber(ctx, pipelinesdb.TakeFlightNumberParams{OrgID: org, ID: counter, PipelineID: row.ID})
-	if tenancy.IsNoRows(err) {
-		return Flight{}, ErrNotFound
-	}
-	if err != nil {
-		return Flight{}, err
-	}
-	open, err := q.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: org, PipelineID: row.ID, Most: clampInt32(most)})
-	if err != nil {
-		return Flight{}, err
-	}
-	if open >= most {
-		return Flight{}, refuse(ErrFlightLimit, fmt.Sprintf("the pipeline already holds its limit of %d Flights that have not ended", most))
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return Flight{}, err
 	}
 	wait := flight.WaitDefinitionPending
-	inserted, err := q.InsertFlight(ctx, pipelinesdb.InsertFlightParams{
-		OrgID: org, ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
+	inserted, err := pipelinesdb.New(u.Tx()).InsertFlight(ctx, pipelinesdb.InsertFlightParams{
+		OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
 		DeadlineAt: u.Now().Add(time.Duration(hours) * time.Hour),
 	})
 	if tenancy.IsNoRows(err) {
@@ -288,6 +251,60 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 		"flight": id, "pipeline": row.ID, "number": number, "ref": ref,
 	}})
 	return fromFlightRow(inserted), err
+}
+
+// live finds the live pipeline of the name and holds it while the Flight is made, so a pipeline moved to the trash or archived meanwhile
+// waits for this start. It answers the pipeline's row and its pool; a pipeline with no pool is ErrNoPool.
+func (f *Flights) live(ctx context.Context, u *work.Unit, pipeline string) (pipelinesdb.PipelinesPipeline, uuid.UUID, error) {
+	found, err := f.records.Find(ctx, u, pipeline)
+	if err != nil {
+		return pipelinesdb.PipelinesPipeline{}, uuid.Nil, err
+	}
+	row, err := pipelinesdb.New(u.Tx()).LockLiveShared(ctx, pipelinesdb.LockLiveSharedParams{OrgID: u.Organization(), ID: found.ID})
+	if tenancy.IsNoRows(err) || err == nil && row.IsArchived {
+		return row, uuid.Nil, ErrNotFound
+	}
+	if err != nil {
+		return row, uuid.Nil, err
+	}
+	pool := poolOf(row.PoolID)
+	if pool == uuid.Nil {
+		return row, pool, refuse(ErrNoPool, "the pipeline names no pool of Stations: name one in the pipeline before starting a Flight")
+	}
+	return row, pool, nil
+}
+
+// admit takes the next number of the pipeline's Flights and refuses a start over the limit of open Flights. It answers the hours a
+// Flight may last and the number. The number is taken first: the counter row is locked until the unit ends, so the count of open Flights
+// is of a pipeline no other start is changing, and two starts at once cannot both take the last place.
+func (f *Flights) admit(ctx context.Context, u *work.Unit, pipeline uuid.UUID) (hours, number int64, err error) {
+	if hours, err = f.records.settings.Int(ctx, u, SettingMaxFlightHours); err != nil {
+		return 0, 0, err
+	}
+	most, err := f.records.settings.Int(ctx, u, SettingMaxOpenFlights)
+	if err != nil {
+		return 0, 0, err
+	}
+	q, org := pipelinesdb.New(u.Tx()), u.Organization()
+	counter, err := uuid.NewV7()
+	if err != nil {
+		return 0, 0, err
+	}
+	number, err = q.TakeFlightNumber(ctx, pipelinesdb.TakeFlightNumberParams{OrgID: org, ID: counter, PipelineID: pipeline})
+	if tenancy.IsNoRows(err) {
+		return 0, 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	open, err := q.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: org, PipelineID: pipeline, Most: clampInt32(most)})
+	if err != nil {
+		return 0, 0, err
+	}
+	if open >= most {
+		return 0, 0, refuse(ErrFlightLimit, fmt.Sprintf("the pipeline already holds its limit of %d Flights that have not ended", most))
+	}
+	return hours, number, nil
 }
 
 // clampInt32 holds a setting, which its declaration bounds far below the limit, to the size of a statement's argument.
