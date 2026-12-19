@@ -151,6 +151,16 @@ Built for the Git server is its transport core: it keeps repositories on disk by
 
 Refs and the pack manifest are rows in a database ledger; packs are immutable objects in blob storage; each server keeps a disposable cache it rebuilds from the ledger. Any server can take any push (GIT-9). Housekeeping consolidates packs, collects retired ones after a grace period, verifies packs and runs a consistency check on a schedule, and evicts caches by least recent use. A store marker refuses to host on the wrong store. Reachability bitmaps, commit graphs and bundle addresses for large clones are part of the scale design. The design keeps SHA-256 object format support in view, so repositories can move to it when clients do.
 
+### Import
+
+An import brings a whole repository onto the platform's own disk from outside, for example the move from an earlier system. It is written by the server and not by a push, so refs that a push may not carry (`refs/pull/*`, `refs/imported/*`, `refs/notes/*`) arrive with the rest. It is built as three steps, because a pack can be gigabytes and a unit of work is short. `ImportTarget` runs in a unit and names the live repository that receives it. `ImportToDisk` writes it with no transaction open. `RecordImport` runs in a second unit and records a `git.repository_imported` entry, and it refuses a proof in which any ref was left uncompared.
+
+The disk writes in a fixed order. The input is checked before anything is touched: at most a million refs, each name valid and under `refs/heads/`, `refs/tags/`, `refs/pull/`, `refs/imported/` or `refs/notes/`, no ref twice, each object id valid for the repository's hash, and a head that is one of the imported branches. The pack goes through Git's own indexer with its strict check, under a bound (8 GiB unless the caller sets one). Every ref's object is looked for, and a branch, a pull request head or a note ref must point at a commit. The refs are written in one Git transaction, the refs on disk are read back and compared with the refs given, and Git's full check of the repository runs. A mismatch or a failed check takes the written refs away again in one transaction, so the repository is as it was and the import can be tried again. Every command that writes is told to flush its files before it answers, because the imported data is in no other copy.
+
+An import into a repository that already holds exactly the refs given only proves them again, which is what a retry after a crash needs. Other refs already there refuse the import and change nothing. The root is marked in use once an import has written.
+
+Built: the disk operation, the module's three steps, and the proof record. Not built: the reader that takes packs and refs from the earlier system and drives these steps, a ledger of refs against which a later start compares the disk, and an import onto a Git server the customer runs.
+
 ### Push path
 
 1. **Connect.** Smart HTTP or SSH. The plain-HTTP "dumb" protocol is refused. A token in a URL is refused. Basic authentication over plain HTTP is refused except on loopback.

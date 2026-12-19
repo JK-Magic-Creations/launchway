@@ -96,9 +96,9 @@ func bindDisk(log *slog.Logger, storage *role.Storage, disk *gitmodule.DiskLink,
 		return fmt.Errorf("erase what a crash left in the storage: %w", err)
 	}
 	if pool != nil {
-		return disk.Set(&markedDisk{Disk: storage, pool: pool, holder: holder})
+		return disk.Set(&markedDisk{Disk: importingDisk{storage}, pool: pool, holder: holder})
 	}
-	return disk.Set(storage)
+	return disk.Set(importingDisk{storage})
 }
 
 func (g *gitArgs) register(fs *flag.FlagSet) {

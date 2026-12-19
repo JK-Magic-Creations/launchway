@@ -199,3 +199,61 @@ func readMarker(dir string) ([]byte, error) {
 	b, rerr := root.ReadFile(".storage-id")
 	return b, errors.Join(rerr, root.Close())
 }
+
+// importDisk is a disk that imports and says what it was given.
+type importDisk struct {
+	fakeDisk
+	err error
+}
+
+func (d importDisk) Import(context.Context, uuid.UUID, uuid.UUID, gitmodule.ImportRequest) (gitmodule.ImportProof, error) {
+	return gitmodule.ImportProof{Refs: 2, Compared: 2}, d.err
+}
+
+// What an import writes is data on the root: the root is marked in use once the import has written, not before, and a disk that
+// does not import is said to.
+func TestAnImportMarksTheRootInUseOnlyAfterItWrote(t *testing.T) {
+	pool := testlib.DataPool(t)
+	if err := startRoot(t, pool, privateRoot(t), ""); err != nil {
+		t.Fatal(err)
+	}
+	failing := &markedDisk{Disk: importDisk{err: errors.New("no space")}, pool: pool, holder: defaultGitHolder}
+	if _, err := failing.Import(t.Context(), uuid.New(), uuid.New(), gitmodule.ImportRequest{}); err == nil || recordOf(t, pool, defaultGitHolder).InUse {
+		t.Fatalf("an import that failed marked the root in use: %v", err)
+	}
+	if _, err := (&markedDisk{Disk: fakeDisk{}, pool: pool, holder: defaultGitHolder}).Import(t.Context(), uuid.New(), uuid.New(), gitmodule.ImportRequest{}); !errors.Is(err, gitmodule.ErrImportUnsupported) {
+		t.Errorf("a disk that does not import: %v", err)
+	}
+	ok := &markedDisk{Disk: importDisk{}, pool: pool, holder: defaultGitHolder}
+	proof, err := ok.Import(t.Context(), uuid.New(), uuid.New(), gitmodule.ImportRequest{})
+	if err != nil || proof.Refs != 2 || !recordOf(t, pool, defaultGitHolder).InUse {
+		t.Fatalf("an import: %+v %v, in use %v", proof, err, recordOf(t, pool, defaultGitHolder).InUse)
+	}
+}
+
+// The server's disk turns the module's request into the role's: a ref the role will not write comes back refused, an empty import of a
+// repository on the real storage is proved.
+func TestTheServersDiskImportsThroughTheRole(t *testing.T) {
+	root := privateRoot(t)
+	storage, err := role.NewStorage(t.Context(), root, testlib.NeedTool(t, "git"), gitRunner{clk: gitDoorClock{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = storage.Close() })
+	disk, org, repo := importingDisk{storage}, uuid.New(), uuid.New()
+	if err = disk.Ensure(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	bad := gitmodule.ImportRequest{Refs: []gitmodule.ImportedRef{{Name: "refs/changes/1", ID: strings.Repeat("a", 40)}}}
+	if _, err = disk.Import(t.Context(), org, repo, bad); !errors.Is(err, role.ErrImportInput) {
+		t.Errorf("a ref the role will not write: %v, want role.ErrImportInput", err)
+	}
+	absent := gitmodule.ImportRequest{Refs: []gitmodule.ImportedRef{{Name: "refs/heads/main", ID: strings.Repeat("a", 40)}}}
+	if _, err = disk.Import(t.Context(), org, repo, absent); !errors.Is(err, role.ErrImportMissing) {
+		t.Errorf("a valid ref to an object that is not there: %v, want role.ErrImportMissing", err)
+	}
+	proof, err := disk.Import(t.Context(), org, repo, gitmodule.ImportRequest{})
+	if err != nil || proof.Refs != 0 || proof.Resumed {
+		t.Errorf("an empty import: %+v %v", proof, err)
+	}
+}
