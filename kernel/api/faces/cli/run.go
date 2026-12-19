@@ -35,11 +35,16 @@ type globals struct {
 	output, outputShort, columns    string
 	body                            string
 	debug, allowHTTP, help          bool
+	// idempotencyKey and ifMatch are the two headers a caller controls; fetchETag reads the ETag first; yes answers the question a
+	// destructive or decision command asks; all follows the cursors of a list, up to maxPages.
+	idempotencyKey, ifMatch string
+	fetchETag, yes, all     bool
+	maxPages                int
 }
 
 // valued are the global flags that take a value, which the first look at a command line must skip over to find the words.
 func valued() []string {
-	return []string{"server", "org", "profile", "token-file", "output", "o", "columns", "body"}
+	return []string{"server", "org", "profile", "token-file", "output", "o", "columns", "body", "idempotency-key", "if-match", "max-pages"}
 }
 
 // runner is one run of the program.
@@ -158,8 +163,14 @@ func globalFlags(fs *flag.FlagSet, g *globals) {
 	fs.StringVar(&g.org, "org", "", "the Organization's slug; the profile's when left out")
 	fs.StringVar(&g.profile, "profile", "", "the profile to use; the current one when left out")
 	fs.StringVar(&g.tokenFile, "token-file", "", "a file that holds a token, readable by its owner only")
-	fs.StringVar(&g.output, "output", "", "table, json or yaml")
-	fs.StringVar(&g.outputShort, "o", "", "table, json or yaml")
+	fs.StringVar(&g.output, "output", "", "table, json, jsonl (one item a line, for a list) or yaml")
+	fs.StringVar(&g.outputShort, "o", "", "table, json, jsonl or yaml")
+	fs.StringVar(&g.idempotencyKey, "idempotency-key", "", "the key to send again after a lost answer, so the change is made once")
+	fs.StringVar(&g.ifMatch, "if-match", "", "the ETag of what an update changes, as a read gave it")
+	fs.BoolVar(&g.fetchETag, "fetch-etag", false, "read the ETag first and send it with the update")
+	fs.BoolVar(&g.yes, "yes", false, "run a command that removes something or settles a decision without asking")
+	fs.BoolVar(&g.all, "all", false, "follow the cursors of a list and give every item")
+	fs.IntVar(&g.maxPages, "max-pages", defaultMaxPages, "the most pages --all reads")
 	fs.StringVar(&g.columns, "columns", "", "the columns of a table, separated by commas")
 	fs.StringVar(&g.body, "body", "", "the request body as JSON, from a file or - for standard input")
 	fs.BoolVar(&g.debug, "debug", false, "print each request and answer, with the credential hidden")

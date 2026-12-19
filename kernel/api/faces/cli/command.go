@@ -131,7 +131,7 @@ func (r *runner) command(ctx context.Context, area, verb string, rest []string) 
 	if g.help {
 		return r.say(cmd.Help())
 	}
-	in := faces.Input{Organization: s.org, Args: args, Flags: given}
+	in := faces.Input{Organization: s.org, Args: args, Flags: given, IdempotencyKey: g.idempotencyKey, IfMatch: g.ifMatch}
 	if g.body != "" {
 		if in.Body, err = r.readBody(g.body); err != nil {
 			r.log.Error("the body cannot be read", slog.Any("error", err))
@@ -144,7 +144,7 @@ func (r *runner) command(ctx context.Context, area, verb string, rest []string) 
 // globalsOnly keeps the global flags of a command line and the values they take, for the first look, which cannot know the flags of a
 // command it has not found yet.
 func globalsOnly(args []string) []string {
-	names := append(valued(), "debug", "allow-http", "help", "h")
+	names := append(valued(), "debug", "allow-http", "help", "h", "fetch-etag", "yes", "all")
 	var out []string
 	for i := 0; i < len(args); i++ {
 		if !strings.HasPrefix(args[i], "-") || args[i] == "-" {
@@ -161,47 +161,6 @@ func globalsOnly(args []string) []string {
 		}
 	}
 	return out
-}
-
-// execute makes the request of a command, sends it and prints the answer.
-func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in faces.Input, g globals) int {
-	format := g.output
-	if g.outputShort != "" {
-		format = g.outputShort
-	}
-	switch format {
-	case "table", "json", "yaml":
-	case "":
-		format = "json"
-		if r.env.Terminal {
-			format = "table"
-		}
-	default:
-		r.log.Error("--output takes table, json or yaml")
-		return exitUsage
-	}
-	req, err := cmd.Request(in)
-	if err != nil {
-		return r.usageError(err)
-	}
-	if cmd.IdempotencyRequired && req.Header.Get("Idempotency-Key") == "" {
-		key, kerr := freshKey()
-		if kerr != nil {
-			r.log.Error("no key could be made", slog.Any("error", kerr))
-			return exitFailure
-		}
-		req.Header.Set("Idempotency-Key", key)
-		r.log.Info("this operation needs an idempotency key; to send it again after a lost answer, give", slog.String("--idempotency-key", key))
-	}
-	res, err := s.conn.send(ctx, req)
-	if err != nil {
-		r.log.Error("the request failed", slog.Any("error", err))
-		return exitFailure
-	}
-	if res.status < 200 || res.status > 299 {
-		return r.refusal(res)
-	}
-	return r.print(cmd, res, format, g.columns)
 }
 
 // refusal prints the server's problem: its code, its title and its request id, and returns the exit code of its status.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -63,6 +64,16 @@ type Command struct {
 	BodyExample any
 	// IdempotencyRequired says the operation refuses a request with no Idempotency-Key.
 	IdempotencyRequired bool
+	// Idempotency is "none", "optional" or "required": what the operation says of an Idempotency-Key.
+	Idempotency string
+	// NeedsIfMatch says the operation is an update that needs the ETag of what it changes (If-Match).
+	NeedsIfMatch bool
+	// HasReader says the same address answers a GET, so the ETag can be read first (ReadRequest).
+	HasReader bool
+	// Safety is the operation's safety mark: read, change, destructive or decision.
+	Safety string
+	// List says the answer is a page of items with a cursor for the next one.
+	List bool
 
 	cols columns
 	// rivals are the routes of the same method that a path of this command could be taken for: their segments, with the parameters of
@@ -296,7 +307,13 @@ func successIsEvents(op contract.Operation) bool {
 }
 
 func makeCommand(doc *contract.Document, op contract.Operation, area string, texts map[string]string) Command {
-	c := Command{Area: area, Verb: verbOf(area, op.ID), Operation: op, IdempotencyRequired: op.Idempotency == "required"}
+	c := Command{Area: area, Verb: verbOf(area, op.ID), Operation: op, IdempotencyRequired: op.Idempotency == "required",
+		Idempotency: op.Idempotency, NeedsIfMatch: op.Concurrency == "etag", Safety: op.Safety}
+	for _, other := range doc.Operations() {
+		if other.Path == op.Path && other.Method == http.MethodGet && other.ID != op.ID {
+			c.HasReader = true
+		}
+	}
 	for _, seg := range strings.Split(op.Path, "/") {
 		name, ok := strings.CutSuffix(strings.TrimPrefix(seg, "{"), "}")
 		if !ok || name == seg {
@@ -326,12 +343,14 @@ func makeCommand(doc *contract.Document, op contract.Operation, area string, tex
 	c.Flags = nameFlags(c.Flags)
 	c.cols = columnsOf(doc, op)
 	c.rivals = rivalsOf(doc, op)
+	c.List = c.cols.list && op.List != nil
 	return c
 }
 
 // reserved are the names of the flags every command has, which an operation's own flag may not take.
 func reserved() []string {
-	return []string{"help", "org", "server", "profile", "token-file", "output", "columns", "body", "debug", "allow-http", "yes", "o"}
+	return []string{"help", "org", "server", "profile", "token-file", "output", "columns", "body", "debug", "allow-http", "yes", "o",
+		"idempotency-key", "if-match", "fetch-etag", "all", "max-pages"}
 }
 
 // nameFlags gives every flag a name no other flag and no global flag has: a flag that would take a taken name is prefixed by where it

@@ -63,6 +63,9 @@ type Input struct {
 	Flags map[string]string
 	// Body is the JSON from --body; nil when none was given.
 	Body []byte
+	// IdempotencyKey is the key to send again after a lost answer; empty when none was given. IfMatch is the ETag of what an update
+	// changes, as the server gave it; empty when none was given.
+	IdempotencyKey, IfMatch string
 }
 
 // Request is the HTTP request a command makes, without the server's address and without any credential.
@@ -111,7 +114,55 @@ func (c Command) Request(in Input) (Request, error) {
 	if err != nil {
 		return Request{}, err
 	}
+	if err = c.concurrency(in, &req); err != nil {
+		return Request{}, err
+	}
 	return req, nil
+}
+
+// concurrency sets the two headers a caller controls, and refuses the ones the operation does not take. A key is optional or required
+// where the operation says so (the program makes a fresh one for a required key); an ETag is required where the operation is an update.
+func (c Command) concurrency(in Input, req *Request) error {
+	if in.IdempotencyKey != "" {
+		if c.Idempotency == "none" || c.Idempotency == "" {
+			return usage("%s takes no idempotency key", c.Name())
+		}
+		if bad(in.IdempotencyKey) {
+			return usage("--idempotency-key is empty or holds a slash, a backslash or a control character")
+		}
+		req.Header.Set("Idempotency-Key", in.IdempotencyKey)
+	}
+	switch {
+	case in.IfMatch != "" && !c.NeedsIfMatch:
+		return usage("%s takes no --if-match: it is not an update of something with an ETag", c.Name())
+	case in.IfMatch != "":
+		if strings.ContainsFunc(in.IfMatch, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+			return usage("--if-match holds a control character")
+		}
+		req.Header.Set("If-Match", in.IfMatch)
+	case c.NeedsIfMatch:
+		return usage("%s changes something that has an ETag: give --if-match with the ETag you read%s", c.Name(), fetchHint(c))
+	}
+	return nil
+}
+
+func fetchHint(c Command) string {
+	if c.HasReader {
+		return ", or --fetch-etag to read it first"
+	}
+	return ""
+}
+
+// ReadRequest is the GET of what an update changes, whose ETag the update needs. It is the same address with the same arguments.
+func (c Command) ReadRequest(in Input) (Request, error) {
+	if !c.HasReader {
+		return Request{}, usage("%s has nothing to read the ETag from: give --if-match", c.Name())
+	}
+	path, err := c.path(in)
+	if err != nil {
+		return Request{}, err
+	}
+	return Request{Method: http.MethodGet, Path: path, Query: url.Values{}, Header: http.Header{}}, nil
 }
 
 func (c Command) path(in Input) (string, error) {
