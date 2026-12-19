@@ -90,10 +90,11 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	if _, err := fmt.Fprintf(logf, "image %s\n", s.Image); err != nil {
 		return Result{}, err
 	}
-	// Both streams go to the log through one masking writer, so a secret the step prints is never written unmasked.
-	masked := masker.Writer(logf)
-	run, runErr := h.Exec.Run(ctx, masked, masked, s)
-	flushErr := masked.Flush()
+	// Each stream goes to the log through a masking writer of its own, over the one matcher: a secret the step prints whole on a stream is
+	// hidden whatever the other stream writes in between. A secret split between the two streams is not found.
+	stdout, stderr := masker.Writer(logf), masker.Writer(logf)
+	run, runErr := h.Exec.Run(ctx, stdout, stderr, s)
+	flushErr := errors.Join(stdout.Flush(), stderr.Flush())
 	cleanErr := h.Exec.Cleanup(ctx, s)
 	if err := errors.Join(runErr, flushErr, cleanErr); err != nil {
 		return Result{Digest: digest}, err

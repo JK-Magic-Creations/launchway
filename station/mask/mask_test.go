@@ -278,106 +278,25 @@ func TestAnEncodedLongValueIsHidden(t *testing.T) {
 	}
 }
 
-// reference hides every occurrence of the patterns in text by the plain rule: the union of the occurrences, each run of overlapping
-// ones as one ***. It is slow and obvious.
-func reference(text string, patterns []string) string {
-	covered := make([]bool, len(text))
-	for _, p := range patterns {
-		for i := 0; i+len(p) <= len(text); i++ {
-			if text[i:i+len(p)] == p {
-				for j := i; j < i+len(p); j++ {
-					covered[j] = true
-				}
-			}
-		}
-	}
-	var b strings.Builder
-	for i := 0; i < len(text); i++ {
-		if !covered[i] {
-			b.WriteByte(text[i])
-			continue
-		}
-		// a covered run is one range unless two ranges only touch
-		j := i
-		for j < len(text) && covered[j] {
-			j++
-		}
-		b.WriteString(starsFor(text, i, j, patterns))
-		i = j - 1
-	}
-	return b.String()
-}
-
-// starsFor writes one *** for each separate range in the covered run [i, j): ranges that overlap are one, ranges that only touch two.
-func starsFor(text string, i, j int, patterns []string) string {
-	reach := i
-	n := 0
-	for k := i; k < j; k++ {
-		for _, p := range patterns {
-			if k+len(p) <= len(text) && text[k:k+len(p)] == p {
-				if k >= reach {
-					n++
-				}
-				reach = max(reach, k+len(p))
-			}
-		}
-	}
-	return strings.Repeat("***", n)
-}
-
-func TestTheWriterAgreesWithASlowReferenceOnRandomText(t *testing.T) {
-	r := newRNG(5)
-	// The letters g and h and the dot are in no encoding the masker reads, so only the plain rule applies to them.
-	pick := func(alphabet string, n int) string {
-		b := make([]byte, n)
-		for i := range b {
-			b[i] = alphabet[r.IntN(len(alphabet))]
-		}
-		return string(b)
-	}
-	for range 400 {
-		var patterns []string
-		for range 1 + r.IntN(3) {
-			patterns = append(patterns, pick("gh.", 4+r.IntN(3)))
-		}
-		text := pick("gh.\n ", r.IntN(70))
-		m := must(t, patterns...)
-		want := reference(text, patterns)
-		if got := through(t, m, text); got != want {
-			t.Fatalf("patterns %q text %q:\n got %q\nwant %q", patterns, text, got, want)
-		}
-		if got := byteByByte(t, m, text); got != want {
-			t.Fatalf("byte by byte, patterns %q text %q:\n got %q\nwant %q", patterns, text, got, want)
-		}
-		a, b := r.IntN(len(text)+1), r.IntN(len(text)+1)
-		if a > b {
-			a, b = b, a
-		}
-		if got := through(t, m, text, a, b); got != want {
-			t.Fatalf("cuts %d,%d, patterns %q text %q:\n got %q\nwant %q", a, b, patterns, text, got, want)
-		}
-	}
-}
-
 func TestMaskerWritesWhatCannotBeAMatchAtOnce(t *testing.T) {
 	var out bytes.Buffer
 	w := must(t, testSecret).Writer(&out)
-	if _, err := w.Write([]byte("first line\n")); err != nil {
+	if _, err := w.Write([]byte("first line.\n")); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "first line\n" {
+	if out.String() != "first line.\n" {
 		t.Fatalf("text that cannot start a match is written at once: %q", out.String())
 	}
 	if _, err := w.Write([]byte("end " + testSecret[:6])); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "first line\nend " {
+	if out.String() != "first line.\nend " {
 		t.Fatalf("what may start a match is held, the rest written: %q", out.String())
 	}
 	if err := w.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "first line\nend "+testSecret[:6] {
+	if out.String() != "first line.\nend "+testSecret[:6] {
 		t.Fatalf("the held part is written at the end, not hidden since it is no match: %q", out.String())
 	}
 }

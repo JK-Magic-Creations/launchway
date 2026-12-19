@@ -1,6 +1,8 @@
 package mask
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"strings"
 	"testing"
 )
@@ -29,17 +31,22 @@ func TestTheTextAStreamHoldsIsBoundedOnAdversarialInput(t *testing.T) {
 	const quarter = MaxValueBytes / 4
 	for _, tc := range []struct {
 		name   string
-		n      int // the length of the value
-		stream int // bytes of text
-		unit   string
-		almost bool // the value is one byte off, so it never completes
+		n      int                       // the length of the value
+		stream int                       // bytes of text
+		unit   func(value string) string // the text the stream repeats
+		almost bool                      // the value is one byte off, so it never completes
 	}{
-		{"the value itself, over and over, as one long chain of matches", quarter, 10 * quarter, "a", false},
-		{"almost the value, which never completes", quarter, 10 * quarter, "a", true},
-		{"the value as percent escapes", quarter, 10 * quarter, "%61", false},
-		{"the value as base64", quarter, 10 * quarter, "YWFh", false},
-		{"the value as hex", quarter, 10 * quarter, "61", false},
-		{"the longest value as percent escapes", MaxValueBytes, 26 * quarter, "%61", false},
+		{"the value itself, over and over, as one long chain of matches", quarter, 10 * quarter, constUnit("a"), false},
+		{"almost the value, which never completes", quarter, 10 * quarter, constUnit("a"), true},
+		{"the value as percent escapes", quarter, 10 * quarter, constUnit("%61"), false},
+		{"the value as base64", quarter, 10 * quarter, constUnit("YWFh"), false},
+		{"the value as hex", quarter, 10 * quarter, constUnit("61"), false},
+		{"the value as hex, on lines of four", quarter, 10 * quarter, wrapped(hexOf, minSegment, "\r\n"), false},
+		{"almost the value as hex, on lines of four", quarter, 10 * quarter, wrapped(hexOf, minSegment, "\r\n"), true},
+		{"the value as base64, on lines of 76", quarter, 10 * quarter, wrapped(b64Of, 76, "\n"), false},
+		{"the value as base64, on lines of four", quarter, 10 * quarter, wrapped(b64Of, minSegment, "\r\n"), false},
+		{"the longest value as percent escapes", MaxValueBytes, 26 * quarter, constUnit("%61"), false},
+		{"the longest value as hex, on lines of four", MaxValueBytes, 26 * quarter, wrapped(hexOf, minSegment, "\r\n"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value := strings.Repeat("a", tc.n)
@@ -50,7 +57,8 @@ func TestTheTextAStreamHoldsIsBoundedOnAdversarialInput(t *testing.T) {
 			bound := holdBound(m.a.longest)
 			sink := &countWriter{}
 			w := m.Writer(sink)
-			block := []byte(strings.Repeat(tc.unit, (16<<10)/len(tc.unit)))
+			unit := tc.unit(strings.Repeat("a", tc.n))
+			block := []byte(strings.Repeat(unit, max(1, (16<<10)/len(unit))))
 			for written := 0; written < tc.stream; written += len(block) {
 				if _, err := w.Write(block); err != nil {
 					t.Fatal(err)
@@ -71,14 +79,25 @@ func TestTheTextAStreamHoldsIsBoundedOnAdversarialInput(t *testing.T) {
 			if w.peakPend > bound/MinMask+2 {
 				t.Fatalf("held %d ranges", w.peakPend)
 			}
-			if !tc.almost && sink.n > 16 {
-				t.Fatalf("the text is all the value, but %d bytes came out", sink.n)
+			if !tc.almost && sink.n*50 > w.pos {
+				t.Fatalf("the text is all the value, but %d of %d bytes came out", sink.n, w.pos)
 			}
 			if tc.almost && sink.n != w.pos {
 				t.Fatalf("text that is not the value is written whole: %d of %d bytes", sink.n, w.pos)
 			}
 		})
 	}
+}
+
+// constUnit is a stream that repeats one small piece of text, which stands for a byte of the value.
+func constUnit(piece string) func(string) string { return func(string) string { return piece } }
+
+func hexOf(value string) string { return hex.EncodeToString([]byte(value)) }
+func b64Of(value string) string { return base64.StdEncoding.EncodeToString([]byte(value)) }
+
+// wrapped is the value in a form, on lines of the width.
+func wrapped(form func(string) string, width int, nl string) func(string) string {
+	return func(value string) string { return wrap(form(value), width, nl) + nl }
 }
 
 // TestOneHugeWriteIsReleasedAsItGoes: a single write of many times the bound, which the caller holds, does not make the stream hold it too.

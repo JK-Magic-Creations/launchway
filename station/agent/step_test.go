@@ -22,10 +22,12 @@ import (
 // fakeExecutor runs no container. Pull gives digest; Run records the step, writes output and gives the outcome and error it was
 // given. Run returns when it is cancelled, with exit 137, when block is set.
 type fakeExecutor struct {
-	mu       sync.Mutex
-	digest   string
-	output   string
-	errOut   string
+	mu     sync.Mutex
+	digest string
+	output string
+	errOut string
+	// script, if set, is what Run writes in place of output and errOut: it writes to the two streams in the order it likes.
+	script   func(stdout, stderr io.Writer) error
 	outcome  Outcome
 	runErr   error
 	block    bool
@@ -53,6 +55,12 @@ func (f *fakeExecutor) Run(ctx context.Context, stdout, stderr io.Writer, s Step
 	f.mu.Lock()
 	f.steps = append(f.steps, s)
 	f.mu.Unlock()
+	if f.script != nil {
+		if err := f.script(stdout, stderr); err != nil {
+			return Outcome{}, err
+		}
+		return f.outcome, nil
+	}
 	if _, err := io.WriteString(stdout, f.output); err != nil {
 		return Outcome{}, err
 	}
@@ -168,13 +176,49 @@ func TestTheLogHidesTheStepsSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(logged), secret) || !strings.Contains(string(logged), "out ***\nerr ***\n") {
+	// Each stream has its own writer, and one holds back the last characters of a line (which a wrapped encoding could go on from) until
+	// the stream ends, so the two streams' lines need not come out in the order they were written.
+	if strings.Contains(string(logged), secret) || strings.Count(string(logged), "***\n") != 2 || !strings.Contains(string(logged), "out ") || !strings.Contains(string(logged), "err ") {
 		t.Fatalf("log = %q: want the secret masked on both streams", logged)
 	}
 	ex.mu.Lock()
 	defer ex.mu.Unlock()
 	if len(ex.steps) != 1 || ex.steps[0].Env[0] != "TOKEN="+secret {
 		t.Fatalf("the step ran with env %v: want the secret in it", ex.steps)
+	}
+}
+
+// TestASecretPrintedWholeOnOneStreamIsHiddenWhateverTheOtherWritesBetween: the two streams have a masking writer each, so output on one
+// stream in the middle of a secret on the other does not stop the secret being found.
+func TestASecretPrintedWholeOnOneStreamIsHiddenWhateverTheOtherWritesBetween(t *testing.T) {
+	const secret = "test-only-not-a-secret"
+	ex := newFakeExecutor()
+	ex.script = func(stdout, stderr io.Writer) error {
+		for i := 1; i < len(secret); i++ {
+			if _, err := io.WriteString(stdout, secret[i-1:i]); err != nil {
+				return err
+			}
+			if _, err := io.WriteString(stderr, "#"); err != nil {
+				return err
+			}
+		}
+		_, err := io.WriteString(stdout, secret[len(secret)-1:]+"\n")
+		return err
+	}
+	h := stepHandler(t, ex)
+	h.Plan = func(Work) (Step, error) {
+		return Step{Image: "docker.io/library/alpine:3.20", Commands: []string{"true"}, Secrets: []string{secret}}, nil
+	}
+	w := work()
+	if _, err := h.Handle(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := os.ReadFile(filepath.Join(h.LogDir, w.Item.String()+".log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(logged), "test-only") || !strings.Contains(string(logged), "***") || strings.Count(string(logged), "#") != len(secret)-1 {
+		t.Fatalf("log = %q: want the secret hidden and the other stream's text kept", logged)
 	}
 }
 

@@ -1,8 +1,13 @@
 // Package mask hides secret values in the text a program writes. A Masker finds each value in a stream, whatever the write boundaries,
 // and a Writer replaces it with ***. A value is found as it is, and also when the stream carries it in base64 (the standard and the
-// URL-safe alphabet, padded or not, wherever in a group it starts), as hex (either case) or with percent escapes. A value of several
-// lines is hidden as each of its lines, so a private key printed line by line is hidden, and a line of the value that is shorter than
-// MinMask is left alone, since hiding it would hide ordinary text.
+// URL-safe alphabet, padded or not, wherever in a group it starts, and wrapped over lines of four or more characters by LF, CR or
+// CRLF), as hex (either case, wrapped the same way) or with percent escapes. A value of several lines is hidden as each of its lines,
+// taken without indentation or trailing space, so a private key printed line by line is hidden; a line that is shorter than MinMask
+// once trimmed is left alone, since hiding it would hide ordinary text.
+//
+// What is not hidden: a part of a value (a prefix or a suffix) printed alone; a line of a multi-line value under MinMask; a value with
+// its characters escaped for JSON or a shell; hex with separators; a value encoded twice or in any other way (hashed, compressed); and
+// a value split between two streams, since each stream has its own Writer.
 //
 // # Limits
 //
@@ -12,11 +17,13 @@
 // # Memory
 //
 // The matcher is built once for a Masker and shared by its streams: 17 bytes for each byte of the values' distinct lines, so 17.3 MiB
-// (measured) for the 1 MiB the limits allow, if no two values share a start; building it needs about three times that for a moment, and a few hundred bytes for an ordinary secret. Each stream, on top of that, keeps back only
-// the bytes that could still be the start of a match: with L the length of the longest pattern, the text held is at most 3L+8+holdSlack
-// bytes (the 3L is a pattern written as percent escapes, the largest form), each of the two percent views remembers 16 bytes for each of L, and a
-// pending range costs 16 bytes. For the largest value, 64 KiB, that is at most 0.7 MiB of text and ranges and 2 MiB of remembered
-// positions. The test of the Writer streams several times the bound of the worst text and checks the bound.
+// (measured) for the 1 MiB the limits allow, if no two values share a start; building it needs about three times that for a moment, and
+// a few hundred bytes for an ordinary secret. Each stream, on top of that, keeps back only the bytes that could still be the start of a
+// match. With L the length of the longest pattern: the text held is at most 3L+16+holdSlack bytes (3L is the widest form: a pattern
+// written as percent escapes, or as hex wrapped on lines of four); each of the seven decoding views remembers where its last L+1 bytes
+// began, 8 bytes each, which is 56 bytes for each byte of L; and a pending range costs 16 bytes, at most one for each four bytes held.
+// For the largest value, 64 KiB, that is 0.2 MiB of text, 3.5 MiB of positions and up to 0.8 MiB of ranges: under 4.7 MiB for a stream.
+// The tests stream several times the bound of the worst text, in each form and wrapped, and check it.
 package mask
 
 import (
@@ -50,6 +57,9 @@ var (
 	// ErrTooManyValues means a step has more than MaxValues values.
 	ErrTooManyValues = errors.New("mask: more values than a step may have")
 	// ErrTooMuchSecret means the values are larger than MaxValueBytes each or MaxTotalBytes in all.
+	// ErrLateMatch is what a Writer returns, and all it does from then on, if it finds a value that began before bytes it had already
+	// written. That means its hold was wrong; nothing more is written, so no more of the value goes out.
+	ErrLateMatch     = errors.New("mask: a value was found after part of it was written")
 	ErrTooMuchSecret = errors.New("mask: the values are larger than a step may have")
 )
 
@@ -99,7 +109,9 @@ func patternsOf(v string) []string {
 	}
 	var out []string
 	for _, line := range strings.FieldsFunc(v, func(r rune) bool { return r == '\r' || r == '\n' }) {
-		if utf8.RuneCountInString(line) >= MinMask {
+		// A line is looked for without its indentation or trailing space, so a line of spaces, or a closing brace and the like, does not
+		// hide ordinary text, and a real line is hidden whether or not the program printed its indentation.
+		if line = strings.TrimSpace(line); utf8.RuneCountInString(line) >= MinMask {
 			out = append(out, line)
 		}
 	}
@@ -111,7 +123,7 @@ func patternsOf(v string) []string {
 
 // holdBound is the most bytes of text a stream may hold for a longest pattern of the given length: a pattern written as percent escapes
 // is three bytes for each of its own, and text is released in steps of holdSlack.
-func holdBound(longest int) int { return 3*longest + 8 + holdSlack }
+func holdBound(longest int) int { return 3*longest + 16 + holdSlack }
 
 // Mask returns s with every value hidden.
 func (m *Masker) Mask(s string) string {
@@ -207,7 +219,11 @@ func (mw *Writer) safe() int64 {
 // cover records that [s, e) is to be hidden, joining it to any pending range it overlaps, and drops the bytes of the range that are
 // still held: they will never be written.
 func (mw *Writer) cover(s, e int64) {
-	s = max(s, mw.base)
+	if s < mw.base || e <= s {
+		// A match that began before bytes already written means the hold was wrong, and part of a value has gone out. Stop writing, and say so.
+		mw.fail(ErrLateMatch)
+		return
+	}
 	lo := len(mw.pend)
 	for lo > 0 && mw.pend[lo-1].e > s {
 		lo--
@@ -234,6 +250,13 @@ func (mw *Writer) cover(s, e int64) {
 	}
 	mw.pend = slices.Replace(mw.pend, lo, hi, span{ns, ne})
 	mw.peakPend = max(mw.peakPend, len(mw.pend))
+}
+
+// fail ends the stream's output with err, if it has not already ended with another.
+func (mw *Writer) fail(err error) {
+	if mw.err == nil {
+		mw.err = err
+	}
 }
 
 // release writes everything before position upTo that can be written: bytes no pending range covers, and the stars of each range that

@@ -234,7 +234,7 @@ func TestTheResolverAndTheMaskerAgreeOnWhatCanBeMasked(t *testing.T) {
 		lines := strings.FieldsFunc(v, func(r rune) bool { return r == '\r' || r == '\n' })
 		hidden := out == "***" || (len(lines) > 1 && !strings.Contains(out, v))
 		for _, line := range lines {
-			if utf8.RuneCountInString(line) >= mask.MinMask && strings.Contains(out, line) {
+			if line = strings.TrimSpace(line); utf8.RuneCountInString(line) >= mask.MinMask && strings.Contains(out, line) {
 				hidden = false
 			}
 		}
