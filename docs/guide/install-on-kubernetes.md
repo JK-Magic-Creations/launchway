@@ -1,8 +1,7 @@
 ---
 title: "Install on Kubernetes"
 level: how-to
-status: in-development
-branch: ch1
+status: exists
 question: "How do I install the server, its Git role and a Station on a Kubernetes cluster with the Helm chart?"
 ---
 
@@ -25,7 +24,7 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 | Git transport on its own listener | Built, with a limit | Anonymous clone and fetch work. Authenticated Git over a proxy that ends TLS is planned: the listener refuses Basic credentials on a request that did not arrive over TLS |
 | SSH for Git | Planned | The values render the Service port map (22 to 2222) when `git.ssh.enabled` is true, and nothing listens behind it |
 | Station: join, run, key rotation | Built | `station join` and `station run` |
-| Station secret stores and ceiling (`--secret-stores`, `--ceiling`) | In development on a branch | Rendered when `station.secretStores.enabled` is true; a Station built before they land refuses the flags |
+| Station secret stores and ceiling (`--secret-stores`, `--ceiling`) | Built | Rendered when `station.secretStores.enabled` is true |
 | Station Kubernetes executor | Built as a package, not started by `station run` | The Role it needs renders when `station.executor.kubernetes.enabled` is true |
 | First Owner token from a host command | Planned | Operators sign in with a passkey until it exists |
 | `/metrics`, backup and restore jobs, support bundle | Planned | The chart has no resources for them |
@@ -162,7 +161,7 @@ Each replica is a pod with a volume of its own for its identity and private key,
 
 A Station refuses a server address that is not `https`. Its traffic rule lets it reach the addresses in `networkPolicy.serverPeers` and DNS, and nothing reaches it.
 
-**The files the Station reads.** The program refuses a join code file or a store file that the group or others can read, a file another user owns, and a configuration directory that the group or others can write (`station/secrets` on the branch `v11`). A secret volume is readable by its group, and an `emptyDir` is writable by it. The chart therefore copies the files in a step that runs as the Station's user: it makes `/run/station/cfg` with mode 0700 in a memory volume, copies the store file and the ceiling into it with mode 0600, and the Station mounts that memory read-only. The test `TestChartTheStationsFilesSatisfyItsRules` runs the rendered step and checks the modes it makes.
+**The files the Station reads.** The program refuses a join code file or a store file that the group or others can read, a file another user owns, and a configuration directory that the group or others can write. A secret volume is readable by its group, and an `emptyDir` is writable by it. The chart therefore copies the files in a step that runs as the Station's user: it makes `/run/station/cfg` with mode 0700 in a memory volume, copies the store file and the ceiling into it with mode 0600, and the Station mounts that memory read-only. The test `TestChartTheStationsFilesSatisfyItsRules` runs the rendered step and checks the modes it makes.
 
 **The step namespace.** The Kubernetes executor makes a pod for each step. Where it may make pods matters: a Station that can create pods in the namespace the platform runs in could mount any Secret there (the owner login, the keyring) into a pod of its own. So `station.executor.kubernetes.namespace` has no default and must name a namespace for steps alone. The chart refuses, by the schema and by the templates, an empty name, a namespace of the cluster (`kube-system`, `kube-public`, `kube-node-lease`, `default`, and any name that starts with `kube-`), the release's own namespace, and any namespace in `executor.kubernetes.forbiddenNamespaces`. Installed with the launchway chart, the release's own namespace is refused automatically; installed alone, the chart cannot know where the platform runs, so list the platform's namespace and every namespace that holds secrets in `forbiddenNamespaces`.
 

@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in command line, MCP ser
 
 # Feature ledger: Command line, MCP server and skills
 
-**In short.** 22 capabilities in this area. Rows for the command line and for the safety marks of operations are on branches and are being built; the rest is planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 23 capabilities in this area. The command line, the safety marks of operations and the tools endpoint are built; the streams, the skills, the standard-input server and the rest are planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -15,13 +15,14 @@ question: "Which capabilities does the platform specify in command line, MCP ser
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| The launchway command has one command for each operation that a token can reach, made from the contract the server serves | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Building |
-| Sign in with a token kept in a private file; a token is never an argument, never in an address and never printed | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Building |
-| Output as a table, JSON or YAML, with exit codes that tell a refusal, a bad command line, a server failure and a missing thing apart | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Building |
-| The server must be reached over HTTPS, except for the local machine, and the contract is cached for use when the server cannot be reached | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Building |
-| Lists with paging, and streams of logs and events that follow | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
+| The launchway command has one command for each operation that a token can reach, made from the contract the server serves | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| Sign in with a token kept in a private file; a token is never an argument, never in an address and never printed | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| Output as a table, JSON or YAML, with exit codes that tell a refusal, a bad command line, a server failure and a missing thing apart | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| The server must be reached over HTTPS, except for the local machine, and the contract is cached for use when the server cannot be reached | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| Lists with paging, a flag to read every page, and a line-by-line output for lists | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| Streams of logs and events that follow | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
 | Upload and download of bytes such as artifacts and bundles | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
-| Safe repeats by idempotency keys, and refusal of a stale change by entity tags | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
+| Safe repeats by idempotency keys, and refusal of a stale change by entity tags | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
 | Shell completion, and tokens held in the key store of the operating system | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
 | Sign in as a person with a browser and a device code | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
 | Operator commands for installing, checking and upgrading a server | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |
@@ -31,9 +32,9 @@ question: "Which capabilities does the platform specify in command line, MCP ser
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Every operation in the contract carries a safety mark: read, change, destructive or decision | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Building |
-| A caller driven by an agent is refused every operation marked as a decision | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Building |
-| The server serves the operations that agents may use to agent clients over the MCP protocol | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
+| Every operation in the contract carries a safety mark: read, change, destructive or decision | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| A caller driven by an agent is refused every operation marked as a decision | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| The server serves the operations that agents may use to agent clients over the MCP protocol | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
 | The same operations are served over standard input and output by the launchway command, and an install command sets up a client | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
 | Each tool states whether it reads, changes or destroys, and text that came from a user is marked as untrusted | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
 | Agent clients sign in with an authorization flow, and each is limited by its own rate and size limits | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |

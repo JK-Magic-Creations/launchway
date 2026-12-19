@@ -21,7 +21,7 @@ question: "Which capabilities does the platform specify in vault and secret conn
 | An agent cannot change a binding | - | [Vault](../../architecture/vault/index.md) | Planned |
 | Every use of an entry is recorded with the Flight and the step, and never with the value | - | [Vault](../../architecture/vault/index.md) | Planned |
 | Variables that are not secret are set at the Organization, Project and repository levels, and each shows where its value comes from | - | [Pipeline definition: Variables and outputs](../../architecture/pipelines/definition.md#variables-and-outputs) | Planned |
-| Masking covers multi-line values and the base64, URL and hex forms of a value | - | [Vault](../../architecture/vault/index.md) | Planned |
+| Masking covers multi-line values and the base64, URL and hex forms of a value | A one-pass matcher on the Station, bounded in memory | [Vault](../../architecture/vault/index.md) | Built |
 
 ### The platform store
 

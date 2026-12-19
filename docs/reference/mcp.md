@@ -1,8 +1,7 @@
 ---
 title: "Tools endpoint (MCP)"
 level: reference
-status: in-development
-branch: mc1
+status: exists
 question: "What does the endpoint that serves the operations of an Organization as tools speak, refuse and never decide?"
 ---
 

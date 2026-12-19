@@ -7,10 +7,10 @@ question: "How will people, scripts and agents use every operation of the platfo
 
 # Command line, MCP server and skills
 
-**In short.** Every operation will be reachable from the web application, a command line and an MCP server, with the same permission check. Each operation carries a safety mark, and an agent will be refused every decision. Skills will teach an agent which operations to use.
+**In short.** Every operation is meant to be reachable from the web application, a command line and an MCP server, with the same permission check. Each operation carries a safety mark, and an agent is refused every decision. The command line and the tools endpoint are built; skills that teach an agent which operations to use are planned.
 
 ::: warning Building
-The command line and the safety marks are on branches and are not on the main branch. The MCP endpoint, the skills and the parity check are planned.
+The command line, the safety marks and the tools endpoint of the MCP server are built. Streams that follow, file transfer, the skills, the MCP server over standard input and the parity check are planned.
 :::
 
 **Up:** [Product model](../product-model.md)  

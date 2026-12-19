@@ -4,7 +4,7 @@
 
 **Git hosting, pipelines and delivery in one platform, with every Organization walled off and every action on the record.**
 
-Launchway is being built as one platform for Git hosting, pipelines and delivery. What works today is the foundation: Organizations walled off from each other in the database, an entry ledger and audit trail, people and operators who sign in with passkeys, Projects, sealed blob storage, a Station program that joins and claims work, and the first part of Git hosting. [Where it stands](#where-it-stands) says exactly which parts are built, and [What you can run today](#what-you-can-run-today) says what to try.
+Launchway is being built as one platform for Git hosting, pipelines and delivery. What works today is the foundation and the first parts of the platform: Organizations walled off from each other in the database, an entry ledger and audit trail, people and operators who sign in with passkeys, Projects, sealed blob storage, a Station program that joins and claims work, the first part of Git hosting and of pipelines, a command line, and a tools endpoint for agents. [Where it stands](#where-it-stands) says exactly which parts are built, and [What you can run today](#what-you-can-run-today) says what to try.
 
 The platform is designed to keep your code, build, test and scan it, and deliver it to on-premises servers or to one cloud or several, and to hold your images, packages and secret references, manage the phones and laptops your people use, and record how everything depends on everything else in one software graph. Those parts are planned or partly built. It is designed to run as a hosted service, as the parts you choose to run yourself, or all of it yourself, with the same product and every feature free. One developer is meant to start with no setup, and an enterprise to add rules, approvals and audits on top of the same pipeline file, never a different format.
 
@@ -35,7 +35,7 @@ Only a Station touches your systems, and it opens every connection itself.
 Launchway is built in the open, foundation first. A part is **Built** when it is on the main branch and covered by the checks, **Building** when it is partly built, and **Planned** when it is specified and not built. A page never describes a planned part as working.
 
 <!-- status:counts -->
-Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. Updated 2026-12-19.
+Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned. Updated 2026-12-19.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -62,29 +62,50 @@ Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. 
 | [Storage placement](docs/concepts/next/storage-placement.md) | Building | One interface for stored bytes, with a placement chosen per Organization. |
 | [Records](docs/concepts/next/records.md) | Building | One record store seen as a dependency graph, an inventory and a change ledger. |
 | [Identity and access](docs/concepts/next/identity-and-access.md) | Building | People, Stations and automated agents under one permission system. |
-| [Pipelines](docs/concepts/next/pipelines.md) | Building | Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches. |
-| [Git hosting](docs/concepts/next/git-hosting.md) | Building | Built-in repositories and pull requests, or a connection to an outside Git host. |
+| [Pipelines](docs/concepts/next/pipelines.md) | Building | Pipelines are records of a Project; a person can start a Flight by hand and read it; running steps end to end, Clearances and Launches are not yet built. |
+| [Git hosting](docs/concepts/next/git-hosting.md) | Building | Built-in repositories with clone and fetch over HTTPS; push, pull requests, SSH and outside-host connections are not yet built. |
 | [Shared library and extensions](docs/concepts/next/library.md) | Planned | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 | [Machines and images](docs/concepts/next/machines.md) | Planned | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
 | [Device management](docs/concepts/next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
-| [Vault and secrets](docs/concepts/next/vault.md) | Building | A secret resolver exists on the main branch; wiring it into steps and the fuller masker are being built, and entries, bindings and connectors are planned. |
+| [Vault and secrets](docs/concepts/next/vault.md) | Building | A Station resolves a secret reference at the moment of use and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned. |
 | [Registry and packages](docs/concepts/next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval. |
 | [Delivery](docs/concepts/next/delivery.md) | Planned | A Flight will end in a recorded Launch of an environment, verified, with Clearances, and undone by the same record when it fails. |
 | [Work tracking and dashboards](docs/concepts/next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |
-| [Install and operations](docs/concepts/next/operations.md) | Planned | One program for a small installation, role servers for a large one, with backups proven by a restore drill and upgrades from the previous version. |
-| [Command line, MCP server and skills](docs/concepts/next/interfaces.md) | Building | Every operation will be reachable by the command line and the MCP server with the same permission check; the command line is on a branch. |
+| [Install and operations](docs/concepts/next/operations.md) | Building | A Helm chart installs the server, the Git role and a Station; backups proven by a restore drill, upgrades and support bundles are planned. |
+| [Command line, MCP server and skills](docs/concepts/next/interfaces.md) | Building | One command for each operation of the contract, a tools endpoint for agents, and a safety mark that keeps decisions with people; skills and streams are planned. |
 <!-- /status:areas -->
 
 The [feature ledger](docs/reference/feature-ledger.md) lists every capability row by row with its status. This table is generated from `docs/status.json`; do not edit it by hand.
 
 ## What you can run today
 
-- **The server** (`cmd/server`) serves the programming interface under `/v1`, the web application, and an API explorer. It needs PostgreSQL 17 with four logins, a blob store and a few secrets, and runs on Kubernetes from the Helm chart in `deploy/chart`. The steps are in [Run the server](docs/reference/run-the-server.md).
+- **The server** (`cmd/server`) serves the programming interface under `/v1`, the web application, and an API explorer. It needs PostgreSQL 17 with four logins, a blob store and a few secrets. It runs on Kubernetes from the Helm chart in `deploy/chart`, which also installs the Git role and a Station; see [Install on Kubernetes](docs/guide/install-on-kubernetes.md) and [Run the server](docs/reference/run-the-server.md).
 - **People and Organizations.** An operator signs in with a passkey after a one-time code printed on the host, creates Organizations and invites their first Owner. Projects, an entry ledger and an audit trail record what happens.
-- **The Station** (`cmd/station`) joins a pool with a join code, signs its own requests, claims work, renews its lease and reports the result. See [Run a Station](docs/guide/run-a-station.md).
-- **Git hosting** holds repository records. With the Git listener on (`-git-listen`), it serves clone and fetch of public repositories over HTTPS with its limits. Push and private fetch wait for a credential.
+- **Git hosting, first part.** Create, read, rename, archive, delete and restore repositories, and set their visibility. With the Git listener on (`-git-listen`), clone and fetch of public repositories work over HTTPS at `/{organization}/{name}.git`, with limits.
+- **Headless access.** The `launchway` command (`cmd/launchway`) makes one command of each operation a token can reach, from the contract the server serves, with table, JSON and YAML output, paging, idempotency keys, ETags and confirmation of destructive commands. A tools endpoint serves the same operations to an agent that holds a token over the Model Context Protocol, and never offers a decision as a tool.
+- **Pipelines, first part.** A pipeline is a record of a Project with a checked pipeline file, and a person can start a Flight by hand, read it and list its steps.
+- **The Station** (`cmd/station`) joins a pool with a join code, signs its own requests, claims work, renews its lease and finishes it. It has a container executor and a masker that hides secrets from its output, which `station run` does not yet start, so it hands each pipeline item back. See [Run a Station](docs/guide/run-a-station.md).
 
-Pipelines do not yet run from end to end. Push waits for a credential, and SSH, pull requests and most ref rules are not built. The [roadmap](docs/roadmap.md) says what is scheduled next.
+### Try it from a terminal
+
+```text
+go build -o launchway ./cmd/launchway
+launchway auth login --server "$SERVER" --org acme --token-stdin < token-file
+launchway help
+launchway git list-repositories --output table
+launchway git create-repository --name payments --visibility private
+```
+
+A server needs a token for this, and no operation makes one yet: a token is made by the server's tests and tools today. The [command-line guide](docs/guide/command-line.md) explains each step and its limits.
+
+### Not yet
+
+- **Push.** Git push, and fetch of a private repository, wait for a credential on the Git transport. SSH for Git is not built.
+- **Pipelines from a push.** A Station does not yet run a Flight's steps from end to end, and a push starts no Flight.
+- **Pull requests, push rules, the shared library, the registry, delivery, the software graph, device agents, AI features, compliance evidence and multi-cloud delivery** are planned, not built.
+- **A released binary.** You build the programs from source.
+
+The [roadmap](docs/roadmap.md) gives the order, and the [feature ledger](docs/reference/feature-ledger.md) says row by row what is built.
 
 ## Developing Launchway
 

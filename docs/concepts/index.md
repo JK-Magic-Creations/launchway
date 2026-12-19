@@ -16,7 +16,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 The Status column says **Built** (on the main branch and covered by the checks), **Building** (partly built or being written) or **Planned** (specified, not built). The same word is shown at the top of each page.
 
 <!-- status:counts -->
-Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. Updated 2026-12-19.
+Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned. Updated 2026-12-19.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -50,11 +50,12 @@ Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. 
 | [Storage placement](next/storage-placement.md) | Building | One interface for stored bytes, with a placement chosen per Organization. |
 | [Records](next/records.md) | Building | One record store seen as a dependency graph, an inventory and a change ledger. |
 | [Identity and access](next/identity-and-access.md) | Building | People, Stations and automated agents under one permission system. |
-| [Pipelines](next/pipelines.md) | Building | Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches. |
-| [Git hosting](next/git-hosting.md) | Building | Built-in repositories and pull requests, or a connection to an outside Git host. |
+| [Pipelines](next/pipelines.md) | Building | Pipelines are records of a Project; a person can start a Flight by hand and read it; running steps end to end, Clearances and Launches are not yet built. |
+| [Git hosting](next/git-hosting.md) | Building | Built-in repositories with clone and fetch over HTTPS; push, pull requests, SSH and outside-host connections are not yet built. |
 | [Device management](next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
-| [Vault and secrets](next/vault.md) | Building | A secret resolver exists on the main branch; wiring it into steps and the fuller masker are being built, and entries, bindings and connectors are planned. |
-| [Command line, MCP server and skills](next/interfaces.md) | Building | Every operation will be reachable by the command line and the MCP server with the same permission check; the command line is on a branch. |
+| [Vault and secrets](next/vault.md) | Building | A Station resolves a secret reference at the moment of use and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned. |
+| [Install and operations](next/operations.md) | Building | A Helm chart installs the server, the Git role and a Station; backups proven by a restore drill, upgrades and support bundles are planned. |
+| [Command line, MCP server and skills](next/interfaces.md) | Building | One command for each operation of the contract, a tools endpoint for agents, and a safety mark that keeps decisions with people; skills and streams are planned. |
 
 ### Planned
 
@@ -65,7 +66,6 @@ Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. 
 | [Registry and packages](next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval. |
 | [Delivery](next/delivery.md) | Planned | A Flight will end in a recorded Launch of an environment, verified, with Clearances, and undone by the same record when it fails. |
 | [Work tracking and dashboards](next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |
-| [Install and operations](next/operations.md) | Planned | One program for a small installation, role servers for a large one, with backups proven by a restore drill and upgrades from the previous version. |
 <!-- /status:areas -->
 
 Every capability of the areas still being built or planned is listed on the [feature ledger](../reference/feature-ledger.md); the design questions that were open are decided, and recorded on [decisions](../open-decisions.md).

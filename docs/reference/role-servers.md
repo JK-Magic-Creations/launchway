@@ -1,8 +1,7 @@
 ---
 title: "Role server operations"
 level: reference
-status: in-development
-branch: r0b
+status: exists
 question: "Which operations enroll, confirm and revoke the replicas of a role server, who may call each, and what do they answer?"
 ---
 

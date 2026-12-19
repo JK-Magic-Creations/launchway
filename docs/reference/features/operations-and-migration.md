@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in install, operations a
 
 # Feature ledger: Install, operations and migration
 
-**In short.** 12 capabilities in this area. Every row is planned: the chart in the repository is a placeholder. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 12 capabilities in this area. The chart, its network policies and readiness with draining are built; the upgrade path, support and offline bundles, backup and metrics, and the migration tooling are planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -15,8 +15,8 @@ question: "Which capabilities does the platform specify in install, operations a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| A Helm chart installs the server, the Git listener and a Station, with one login for each database role and a migrate job | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |
-| Network policies are installed with the chart, with each part allowed only what it needs | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |
+| A Helm chart installs the server, the Git listener and a Station, with one login for each database role and a migrate job | Chart at deploy/chart with a chart of its own for the Station; no secret as a value, every image by digest | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Built |
+| Network policies are installed with the chart, with each part allowed only what it needs | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Built |
 | Upgrade from the previous version without downtime, with the order of steps checked | - | [Server roles: Versions and compatibility](../../architecture/server-roles.md#versions-and-compatibility) | Planned |
 | A support bundle gathers logs and settings with secrets removed | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |
 | An offline bundle installs and upgrades a site with no outside access | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |
@@ -27,7 +27,7 @@ question: "Which capabilities does the platform specify in install, operations a
 |---|---|---|---|
 | Backup and restore of the database and the blob store together, proven by a restore drill | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |
 | Metrics in a standard scrape format and alert rules for the parts of the platform | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |
-| Readiness and draining, so a server leaves a rotation before it stops | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |
+| Readiness and draining, so a server leaves a rotation before it stops | A readiness check that looks at the database, and a drain period before the server stops | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Built |
 
 ### Migration tooling
 

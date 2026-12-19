@@ -30,7 +30,7 @@ question: "Which capabilities does the platform specify in git access and integr
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Personal API tokens with mandatory expiry, role cap, Project patterns, repository list, read or write access and source address ranges, shown once, recording the last address used and who minted them | Tokens are judged by the same rules as people and are shown with their scope | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
+| Personal API tokens with mandatory expiry, role cap, Project patterns, repository list, read or write access and source address ranges, shown once, recording the last address used and who minted them | Tokens are made, checked and revoked in the kernel with a bounded life; no operation makes one, and project patterns, repository lists and address ranges are not built | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Building |
 | Tokens created only from a browser session | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
 | Repository-limited tokens bound by repository identity that lose a deleted repository | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
 | Repository credential: a repository administrator mints a read or write credential for that repository | Names never collide or get cut short | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
