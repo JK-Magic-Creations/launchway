@@ -7,9 +7,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
 
 // maxConfigBytes bounds a store or ceiling file.
@@ -27,12 +33,32 @@ var storeName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 
 // storeFile is the JSON of a Station's store file.
 type storeFile struct {
-	Stores []struct {
-		Name   string            `json:"name"`
-		Kind   string            `json:"kind"`
-		Dir    string            `json:"dir"`
-		Values map[string]string `json:"values"`
-	} `json:"stores"`
+	Stores []storeEntry `json:"stores"`
+}
+
+// storeEntry is one store of the store file. The fields after Values are those of the kinds env and vault; a field a kind does not take
+// is refused.
+type storeEntry struct {
+	Name   string            `json:"name"`
+	Kind   string            `json:"kind"`
+	Dir    string            `json:"dir"`
+	Values map[string]string `json:"values"`
+	// env: a prefix that is put before every key.
+	Prefix string `json:"prefix"`
+	// vault
+	Address       string   `json:"address"`
+	Mount         string   `json:"mount"`
+	KVVersion     int      `json:"kv_version"`
+	Namespace     string   `json:"namespace"`
+	CAFile        string   `json:"ca_file"`
+	AllowNetworks []string `json:"allow_networks"`
+	TokenFile     string   `json:"token_file"`
+	TokenEnv      string   `json:"token_env"`
+	Role          string   `json:"role"`
+	JWTFile       string   `json:"jwt_file"`
+	RoleIDFile    string   `json:"role_id_file"`
+	SecretIDFile  string   `json:"secret_id_file"`
+	AuthPath      string   `json:"auth_path"`
 }
 
 // ceilingFile is the JSON of a Station's ceiling file.
@@ -42,6 +68,10 @@ type ceilingFile struct {
 		Keys   []string `json:"keys"`
 		Uses   []Use    `json:"uses"`
 		Hosts  []string `json:"hosts"`
+		// Repositories, Branches and Events limit who reads: see Rule.
+		Repositories []string `json:"repositories"`
+		Branches     []string `json:"branches"`
+		Events       []string `json:"events"`
 	} `json:"rules"`
 }
 
@@ -83,15 +113,22 @@ func readConfig(path string, into any, private bool, uid int) (err error) {
 	return nil
 }
 
-// LoadStores reads the Station's store file and opens its readers by name. The file may be read only by its owner. A kind is "file" (dir: a directory of files, one per key)
-// or "inline" (values: the secrets themselves, in the file, which is why the file must not be writable by others). Other kinds arrive
-// with their readers and are refused until then.
-func LoadStores(path string) (map[string]Reader, error) {
-	return loadStores(path, os.Getuid())
+// StoreOptions is what the Station program gives the readers it opens: the lookup of its own environment (the one place that reads it),
+// the clock, and the certificate authority files and networks that Vault stores name are read by the loader itself.
+type StoreOptions struct {
+	Lookup Lookup
+	Clock  clock.Clock
+}
+
+// LoadStores reads the Station's store file and opens its readers by name. The file may be read only by its owner. A kind is "file"
+// (dir: a directory of files, one per key), "inline" (values: the secrets themselves, in the file, which is why the file must not be
+// writable by others), "env" (the Station program's own environment, with an optional prefix) or "vault" (HashiCorp Vault or OpenBao).
+func LoadStores(path string, opts StoreOptions) (map[string]Reader, error) {
+	return loadStores(path, os.Getuid(), opts)
 }
 
 // loadStores is LoadStores for the Station's user uid, which a test can make differ from the owner of its files.
-func loadStores(path string, uid int) (map[string]Reader, error) {
+func loadStores(path string, uid int, opts StoreOptions) (map[string]Reader, error) {
 	var sf storeFile
 	if err := readConfig(path, &sf, true, uid); err != nil {
 		return nil, err
@@ -104,22 +141,92 @@ func loadStores(path string, uid int) (map[string]Reader, error) {
 		if _, dup := stores[s.Name]; dup {
 			return nil, fmt.Errorf("%w: %s: store %q is listed twice", ErrConfig, path, s.Name)
 		}
-		switch s.Kind {
-		case "file":
-			if s.Dir == "" || len(s.Values) != 0 {
-				return nil, fmt.Errorf("%w: %s: store %q of kind file needs dir and no values", ErrConfig, path, s.Name)
-			}
-			stores[s.Name] = FileReader{Dir: s.Dir}
-		case "inline":
-			if s.Dir != "" || len(s.Values) == 0 {
-				return nil, fmt.Errorf("%w: %s: store %q of kind inline needs values and no dir", ErrConfig, path, s.Name)
-			}
-			stores[s.Name] = InlineReader{Values: s.Values}
-		default:
-			return nil, fmt.Errorf("%w: %s: store %q has a kind this Station cannot read", ErrConfig, path, s.Name)
+		r, err := openStore(s, opts)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s: store %q: %s", ErrConfig, path, s.Name, err)
 		}
+		stores[s.Name] = r
 	}
 	return stores, nil
+}
+
+// openStore opens the reader of one store, and refuses a field the kind does not take. The text of a refusal names a field and never a
+// value.
+func openStore(s storeEntry, opts StoreOptions) (Reader, error) {
+	if bad := fieldsOutsideKind(s); bad != "" {
+		return nil, fmt.Errorf("%s does not apply to a store of kind %s", bad, s.Kind)
+	}
+	switch s.Kind {
+	case "file":
+		if s.Dir == "" {
+			return nil, errors.New("a store of kind file needs dir")
+		}
+		return FileReader{Dir: s.Dir}, nil
+	case "inline":
+		if len(s.Values) == 0 {
+			return nil, errors.New("a store of kind inline needs values")
+		}
+		return InlineReader{Values: s.Values}, nil
+	case "env":
+		if opts.Lookup == nil {
+			return nil, errors.New("this Station has no environment to read")
+		}
+		return EnvReader{Prefix: s.Prefix, Lookup: opts.Lookup}, nil
+	case "vault":
+		return openVault(s, opts)
+	}
+	return nil, errors.New("a kind this Station cannot read")
+}
+
+// fieldsOutsideKind names the first field set that the store's kind does not take, or "".
+func fieldsOutsideKind(s storeEntry) string {
+	set := map[string]bool{
+		"dir": s.Dir != "", "values": len(s.Values) != 0, "prefix": s.Prefix != "",
+		"address": s.Address != "", "mount": s.Mount != "", "kv_version": s.KVVersion != 0, "namespace": s.Namespace != "", "ca_file": s.CAFile != "",
+		"allow_networks": len(s.AllowNetworks) != 0, "token_file": s.TokenFile != "", "token_env": s.TokenEnv != "", "role": s.Role != "",
+		"jwt_file": s.JWTFile != "", "role_id_file": s.RoleIDFile != "", "secret_id_file": s.SecretIDFile != "", "auth_path": s.AuthPath != "",
+	}
+	takes := map[string][]string{
+		"file":   {"dir"},
+		"inline": {"values"},
+		"env":    {"prefix"},
+		"vault": {"address", "mount", "kv_version", "namespace", "ca_file", "allow_networks", "token_file", "token_env", "role", "jwt_file",
+			"role_id_file", "secret_id_file", "auth_path"},
+	}
+	for _, name := range slices.Sorted(maps.Keys(set)) {
+		if set[name] && !slices.Contains(takes[s.Kind], name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// openVault makes the Vault reader of a store: its HTTP client has the Station's egress guard, which refuses private, loopback and
+// link-local addresses unless the store names the networks it may reach (allow_networks), and the certificate authority it names.
+func openVault(s storeEntry, opts StoreOptions) (Reader, error) {
+	var hopts []httpclient.Option
+	if s.CAFile != "" {
+		pem, err := os.ReadFile(filepath.Clean(s.CAFile))
+		if err != nil {
+			return nil, errors.New("ca_file cannot be read")
+		}
+		hopts = append(hopts, httpclient.WithExtraRoots(pem))
+	}
+	for _, n := range s.AllowNetworks {
+		prefix, err := netip.ParsePrefix(n)
+		if err != nil {
+			return nil, errors.New("allow_networks holds an entry that is not a network such as 10.0.0.0/8")
+		}
+		hopts = append(hopts, httpclient.WithAllowedRange(httpclient.Range{Name: "store " + s.Name, Prefix: prefix}))
+	}
+	client, err := httpclient.New(vaultTimeout, hopts...)
+	if err != nil {
+		return nil, errors.New("the HTTP client cannot be made")
+	}
+	return NewVaultReader(VaultConfig{
+		Address: s.Address, Mount: s.Mount, KVVersion: s.KVVersion, Namespace: s.Namespace, Client: client, Lookup: opts.Lookup, Clock: opts.Clock,
+		Login: VaultLogin{TokenFile: s.TokenFile, TokenEnv: s.TokenEnv, Role: s.Role, JWTFile: s.JWTFile, RoleIDFile: s.RoleIDFile, SecretIDFile: s.SecretIDFile, AuthPath: s.AuthPath},
+	})
 }
 
 // LoadCeiling reads the Station's ceiling file.
@@ -135,7 +242,7 @@ func loadCeiling(path string, uid int) (Ceiling, error) {
 	}
 	rules := make([]Rule, 0, len(cf.Rules))
 	for _, r := range cf.Rules {
-		rules = append(rules, Rule{Stores: r.Stores, Keys: r.Keys, Uses: r.Uses, Hosts: r.Hosts})
+		rules = append(rules, Rule{Stores: r.Stores, Keys: r.Keys, Uses: r.Uses, Hosts: r.Hosts, Repositories: r.Repositories, Branches: r.Branches, Events: r.Events})
 	}
 	c, err := NewCeiling(rules)
 	if err != nil {

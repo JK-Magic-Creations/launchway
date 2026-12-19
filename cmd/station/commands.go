@@ -302,7 +302,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	layer, err := openSecrets(storesFile, ceilingFile, log)
+	layer, err := openSecrets(storesFile, ceilingFile, log, clk)
 	if err != nil {
 		return failed(stderr, err)
 	}
@@ -356,11 +356,11 @@ func runFlagFault(maxItems int, storesFile, ceilingFile string) string {
 // again: a change needs a restart. With no store file there is no layer. A store file needs a ceiling file: the ceiling is the
 // Station's own limit, so a server that is wrong or hostile cannot widen what the Station reads or where a credential goes. The log
 // names how many stores were read, never a name of a key or a value.
-func openSecrets(storesFile, ceilingFile string, log *slog.Logger) (*secrets.Layer, error) {
+func openSecrets(storesFile, ceilingFile string, log *slog.Logger, clk clock.Clock) (*secrets.Layer, error) {
 	if storesFile == "" {
 		return nil, nil
 	}
-	stores, err := secrets.LoadStores(storesFile)
+	stores, err := secrets.LoadStores(storesFile, secrets.StoreOptions{Lookup: lookupEnv, Clock: clk})
 	if err != nil {
 		return nil, err
 	}

@@ -32,6 +32,8 @@ const (
 	ErrInvalidUse Refusal = "secrets: the use is not env, git or registry"
 	// ErrNoDestination means a secret that is sent somewhere was asked for without the address it goes to.
 	ErrNoDestination Refusal = "secrets: a credential is asked for without the address it goes to"
+	// ErrBadLimit means a rule's limits by Repository, branch or event are not usable.
+	ErrBadLimit Refusal = "secrets: a limit by branch or event needs events [push], branches and repositories; patterns must parse and not be empty"
 	// ErrNotAllowed means the Station's ceiling does not allow the store, key, use and destination. It says nothing about whether the
 	// secret exists.
 	ErrNotAllowed Refusal = "secrets: this Station's ceiling does not allow that"
@@ -42,11 +44,23 @@ const (
 // Rule is one line of a ceiling: the stores and keys (globs where * stops at a slash) a Station will read, for which uses, and for a
 // use that is sent somewhere, the destinations it may go to. A destination entry is host, host:port or either with a path prefix,
 // and "*" means anywhere.
+//
+// A rule may also limit who reads: Repositories, Branches and Events. A rule with Repositories applies only to a request whose
+// Repository matches one of the globs. A rule with Branches or Events is for one kind of run only: its Events must be exactly
+// EventPush, and it must name Branches and Repositories, since every other event can run code or take inputs that were never on the
+// branch while the branch still names it. A request with no Repository, branch or event never matches a rule that limits by it: the
+// limit fails closed.
 type Rule struct {
 	Stores, Keys []string
 	Uses         []Use
 	Hosts        []string
+	Repositories []string
+	Branches     []string
+	Events       []string
 }
+
+// EventPush is the one event a rule limited by branch may name: a push of commits to a branch that is already reviewed.
+const EventPush = "push"
 
 // Ceiling is what a Station will ever read, whatever the platform says. A request must be allowed by some rule. A Ceiling is made by
 // NewCeiling and is not changed after. The zero Ceiling allows nothing.
@@ -81,14 +95,45 @@ func NewCeiling(rules []Rule) (Ceiling, error) {
 				return Ceiling{}, ErrBadRule
 			}
 		}
+		if !limitsHold(r) {
+			return Ceiling{}, ErrBadLimit
+		}
 	}
 	return Ceiling{rules: slices.Clone(rules)}, nil
+}
+
+// limitsHold checks the limits of a rule by Repository, branch and event.
+func limitsHold(r Rule) bool {
+	for _, g := range slices.Concat(r.Repositories, r.Branches) {
+		if g == "" {
+			return false
+		}
+		if _, err := path.Match(g, ""); err != nil {
+			return false
+		}
+	}
+	if len(r.Branches) == 0 && len(r.Events) == 0 {
+		return true
+	}
+	return len(r.Events) > 0 && !slices.ContainsFunc(r.Events, func(e string) bool { return e != EventPush }) && len(r.Branches) > 0 && len(r.Repositories) > 0
+}
+
+// limitedBy says whether the request is of a kind the rule's limits allow. A limit the request cannot answer (no Repository, no
+// branch, no event) is not met.
+func limitedBy(r Rule, req Request) bool {
+	if len(r.Repositories) > 0 && !matchesAny(r.Repositories, req.Repository) {
+		return false
+	}
+	if len(r.Branches) == 0 && len(r.Events) == 0 {
+		return true
+	}
+	return req.Branch != "" && req.Event != "" && matchesAny(r.Branches, req.Branch) && slices.Contains(r.Events, req.Event)
 }
 
 // allows reports whether some rule allows the request and returns the longest path prefix the rules that do limit the destination to.
 func (c Ceiling) allows(req Request) (prefix string, ok bool) {
 	for _, r := range c.rules {
-		if !matchesAny(r.Stores, req.Ref.Store) || !matchesAny(r.Keys, req.Ref.Key) || !slices.Contains(r.Uses, req.Use) {
+		if !matchesAny(r.Stores, req.Ref.Store) || !matchesAny(r.Keys, req.Ref.Key) || !slices.Contains(r.Uses, req.Use) || !limitedBy(r, req) {
 			continue
 		}
 		if !req.Use.sent() {
@@ -128,6 +173,11 @@ type Request struct {
 	Port  string
 	Path  string
 	Hosts []string
+	// Repository, Branch and Event say which run asks: the rules that limit by them look here. A caller with no run behind it (the
+	// Station's own start-up) leaves them empty and so is refused by every limited rule.
+	Repository string
+	Branch     string
+	Event      string
 }
 
 // Grant is a secret and where it is scoped: the path prefix of the narrowest list entry that allowed the address, "" for the whole
