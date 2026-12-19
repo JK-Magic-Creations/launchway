@@ -37,3 +37,9 @@ func Queued(ctx context.Context, operator uuid.UUID) context.Context {
 func Enrollment(ctx context.Context) context.Context {
 	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaCell})
 }
+
+// Token is the context of what the identity part records for an API token's holder without any request of its own: the count of what a
+// token did in an hour. The ledger names the holder (a member, a service account or an agent) by its id and the token by its own.
+func Token(ctx context.Context, kind entry.ActorKind, holder, token uuid.UUID) context.Context {
+	return entry.WithActor(ctx, entry.Actor{Kind: kind, Ref: holder, Via: entry.ViaToken, TokenRef: token})
+}

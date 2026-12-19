@@ -61,7 +61,9 @@ func (q *Queries) EndHolderAuths(ctx context.Context, arg EndHolderAuthsParams) 
 }
 
 const getAuth = `-- name: GetAuth :one
-SELECT id, holder_kind, holder_id, scheme, role, verifier_sealed, expires_at, revoked_at FROM kernel.tokens WHERE org_id = $1 AND id = $2
+SELECT t.id, t.holder_kind, t.holder_id, t.scheme, t.role, t.verifier_sealed, t.expires_at, t.revoked_at,
+       COALESCE((SELECT a.kind FROM kernel.service_accounts a WHERE a.org_id = t.org_id AND a.id = t.holder_id), '')::text AS account_kind
+FROM kernel.tokens t WHERE t.org_id = $1 AND t.id = $2
 `
 
 type GetAuthParams struct {
@@ -78,10 +80,11 @@ type GetAuthRow struct {
 	VerifierSealed crypt.Sealed
 	ExpiresAt      time.Time
 	RevokedAt      *time.Time
+	AccountKind    string
 }
 
 // A token of the Organization by the id its text carries: the holder, grant and sealed verifier every request that carries it is
-// judged on.
+// judged on, and, for a service account's token, the kind of the account (service or agent), which names the caller in the ledger.
 func (q *Queries) GetAuth(ctx context.Context, arg GetAuthParams) (GetAuthRow, error) {
 	row := q.db.QueryRow(ctx, getAuth, arg.OrgID, arg.ID)
 	var i GetAuthRow
@@ -94,6 +97,7 @@ func (q *Queries) GetAuth(ctx context.Context, arg GetAuthParams) (GetAuthRow, e
 		&i.VerifierSealed,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.AccountKind,
 	)
 	return i, err
 }
@@ -130,6 +134,29 @@ func (q *Queries) GetServiceAccount(ctx context.Context, arg GetServiceAccountPa
 		&i.CreatedAt,
 		&i.DisabledAt,
 	)
+	return i, err
+}
+
+const getTokenUse = `-- name: GetTokenUse :one
+SELECT used_at, uses_hour, hour_at FROM kernel.token_use WHERE org_id = $1 AND id = $2
+`
+
+type GetTokenUseParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GetTokenUseRow struct {
+	UsedAt   time.Time
+	UsesHour int64
+	HourAt   time.Time
+}
+
+// When a token was last used, and how often in its current hour.
+func (q *Queries) GetTokenUse(ctx context.Context, arg GetTokenUseParams) (GetTokenUseRow, error) {
+	row := q.db.QueryRow(ctx, getTokenUse, arg.OrgID, arg.ID)
+	var i GetTokenUseRow
+	err := row.Scan(&i.UsedAt, &i.UsesHour, &i.HourAt)
 	return i, err
 }
 
@@ -229,4 +256,42 @@ func (q *Queries) RevokeAuth(ctx context.Context, arg RevokeAuthParams) (RevokeA
 	var i RevokeAuthRow
 	err := row.Scan(&i.HolderKind, &i.HolderID, &i.Scheme)
 	return i, err
+}
+
+const upsertTokenUse = `-- name: UpsertTokenUse :exec
+INSERT INTO kernel.token_use (org_id, id, used_at, uses_hour, hour_at, last_addr_sealed)
+SELECT t.org_id, t.id, $1::timestamptz, $2::bigint, $3::timestamptz, $4::bytea
+FROM kernel.tokens t WHERE t.org_id = $5 AND t.id = $6
+ON CONFLICT (org_id, id) DO UPDATE SET
+    used_at = GREATEST(kernel.token_use.used_at, excluded.used_at),
+    uses_hour = CASE
+        WHEN kernel.token_use.hour_at = excluded.hour_at THEN kernel.token_use.uses_hour + excluded.uses_hour
+        WHEN kernel.token_use.hour_at < excluded.hour_at THEN excluded.uses_hour
+        ELSE kernel.token_use.uses_hour END,
+    hour_at = GREATEST(kernel.token_use.hour_at, excluded.hour_at),
+    last_addr_sealed = CASE WHEN excluded.used_at >= kernel.token_use.used_at THEN excluded.last_addr_sealed ELSE kernel.token_use.last_addr_sealed END
+`
+
+type UpsertTokenUseParams struct {
+	UsedAt         time.Time
+	Uses           int64
+	HourAt         time.Time
+	LastAddrSealed []byte
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+}
+
+// What a server noted of the use of a token since it last wrote: when it was last used, from where, and how many requests were
+// made in the hour the count is for (added to what another server wrote for the same hour, replacing the count of an earlier
+// hour). No row is made for a token that is not there.
+func (q *Queries) UpsertTokenUse(ctx context.Context, arg UpsertTokenUseParams) error {
+	_, err := q.db.Exec(ctx, upsertTokenUse,
+		arg.UsedAt,
+		arg.Uses,
+		arg.HourAt,
+		arg.LastAddrSealed,
+		arg.OrgID,
+		arg.ID,
+	)
+	return err
 }

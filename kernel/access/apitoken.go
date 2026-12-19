@@ -71,6 +71,7 @@ const (
 const (
 	KindTokenIssued  entry.Kind = "access.token.issued"
 	KindTokenRevoked entry.Kind = "access.token.revoked"
+	KindTokenUsed    entry.Kind = "access.token.used"
 )
 
 // tokenSpecs are the kinds of the entries about API tokens. No entry holds a token's text, secret or verifier.
@@ -83,6 +84,9 @@ func tokenSpecs() []entry.Spec {
 		}},
 		{Kind: KindTokenRevoked, Explain: "An API token ended before its expiry: revoked by its maker, or ended with its holder.", Fields: []entry.Field{
 			id("token"), text("holder_kind"), id("holder"), text("reason"),
+		}},
+		{Kind: KindTokenUsed, Explain: "What a server counted of the use of an API token in one hour: how many requests were made with it and from how many networks; counts only, never an address.", Fields: []entry.Field{
+			id("token"), {Name: "hour", Type: entry.FieldTime}, {Name: "requests", Type: entry.FieldInt}, {Name: "networks", Type: entry.FieldInt},
 		}},
 	}
 }

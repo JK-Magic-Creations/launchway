@@ -14,8 +14,10 @@ VALUES (@org_id, @id, @holder_kind, @holder_id, @scheme, @name, @role, @verifier
 
 -- name: GetAuth :one
 -- A token of the Organization by the id its text carries: the holder, grant and sealed verifier every request that carries it is
--- judged on.
-SELECT id, holder_kind, holder_id, scheme, role, verifier_sealed, expires_at, revoked_at FROM kernel.tokens WHERE org_id = @org_id AND id = @id;
+-- judged on, and, for a service account's token, the kind of the account (service or agent), which names the caller in the ledger.
+SELECT t.id, t.holder_kind, t.holder_id, t.scheme, t.role, t.verifier_sealed, t.expires_at, t.revoked_at,
+       COALESCE((SELECT a.kind FROM kernel.service_accounts a WHERE a.org_id = t.org_id AND a.id = t.holder_id), '')::text AS account_kind
+FROM kernel.tokens t WHERE t.org_id = @org_id AND t.id = @id;
 
 -- name: RevokeAuth :one
 -- Revokes a token of the Organization that is not yet revoked, and says whose it was; no row when it is revoked already or not there.
@@ -28,3 +30,23 @@ RETURNING holder_kind, holder_id, scheme;
 UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = @reason::text
 WHERE org_id = @org_id AND holder_kind = @holder_kind AND holder_id = @holder_id AND revoked_at IS NULL
 RETURNING id, scheme;
+
+-- name: UpsertTokenUse :exec
+-- What a server noted of the use of a token since it last wrote: when it was last used, from where, and how many requests were
+-- made in the hour the count is for (added to what another server wrote for the same hour, replacing the count of an earlier
+-- hour). No row is made for a token that is not there.
+INSERT INTO kernel.token_use (org_id, id, used_at, uses_hour, hour_at, last_addr_sealed)
+SELECT t.org_id, t.id, @used_at::timestamptz, @uses::bigint, @hour_at::timestamptz, @last_addr_sealed::bytea
+FROM kernel.tokens t WHERE t.org_id = @org_id AND t.id = @id
+ON CONFLICT (org_id, id) DO UPDATE SET
+    used_at = GREATEST(kernel.token_use.used_at, excluded.used_at),
+    uses_hour = CASE
+        WHEN kernel.token_use.hour_at = excluded.hour_at THEN kernel.token_use.uses_hour + excluded.uses_hour
+        WHEN kernel.token_use.hour_at < excluded.hour_at THEN excluded.uses_hour
+        ELSE kernel.token_use.uses_hour END,
+    hour_at = GREATEST(kernel.token_use.hour_at, excluded.hour_at),
+    last_addr_sealed = CASE WHEN excluded.used_at >= kernel.token_use.used_at THEN excluded.last_addr_sealed ELSE kernel.token_use.last_addr_sealed END;
+
+-- name: GetTokenUse :one
+-- When a token was last used, and how often in its current hour.
+SELECT used_at, uses_hour, hour_at FROM kernel.token_use WHERE org_id = @org_id AND id = @id;

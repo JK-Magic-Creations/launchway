@@ -23,10 +23,14 @@ var ErrBusy = errors.New("access: the session could not be checked now")
 // request is the caller's only through a valid one. A request whose method can change something must also come from the
 // installation's own pages: its Origin is the installation's origin and it carries the CSRF header (with the SameSite=Strict
 // cookie, the three defences against a request forged by another site). Any refusal is api.ErrUnauthenticated, the same whatever
-// the reason and whichever cookies were sent.
+// the reason and whichever cookies were sent. A request with an Authorization header (not a Station's, which signs its own) is a
+// program's: it is served only on a route that accepts a bearer token, and only with that header alone (authenticateBearer).
 func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
 	if api.Credential(ctx) == api.CredentialStation {
 		return s.authenticateStation(ctx, r)
+	}
+	if len(r.Header.Values("Authorization")) != 0 {
+		return s.authenticateBearer(ctx, r)
 	}
 	person := api.Credential(ctx) == api.CredentialPerson
 	name := SessionCookie

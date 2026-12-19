@@ -28,6 +28,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -89,6 +90,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.create
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -150,6 +152,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -190,6 +193,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
@@ -249,6 +253,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
@@ -296,6 +301,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
@@ -355,6 +361,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
@@ -414,6 +421,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -474,6 +482,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
@@ -533,6 +542,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.purge
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag

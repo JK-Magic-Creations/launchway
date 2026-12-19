@@ -51,6 +51,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: audit.read
@@ -191,6 +192,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: audit.read
@@ -241,6 +243,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: audit.export
@@ -279,6 +282,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-permission: audit.read

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -21,8 +22,12 @@ const RightsBudget = 4 << 20
 // rightSize is what one kept right costs, counted generously: the key, the role, the times and the list's links.
 const rightSize = 192
 
-// memberKey names a member of an Organization.
-type memberKey struct{ org, member uuid.UUID }
+// memberKey names a holder of rights in an Organization: a member, or (service set) one of its service accounts, which holds a role
+// of its own. A member's id and a service account's are never the same, but the kind keeps the two apart without relying on it.
+type memberKey struct {
+	org, member uuid.UUID
+	service     bool
+}
 
 // right is the role a member held when it was read, and when the server read it.
 type right struct {
@@ -137,7 +142,17 @@ var errNotMember = errors.New("access: not a member")
 // roleOf finds the role of a member of an Organization: in memory while it is trusted and young, else in the database through the
 // capped reads.
 func (s *Service) roleOf(ctx context.Context, org, member uuid.UUID) (string, error) {
-	k := memberKey{org: org, member: member}
+	return s.holderRole(ctx, memberKey{org: org, member: member})
+}
+
+// serviceRoleOf finds the role of an active service account of an Organization, as roleOf does for a member.
+func (s *Service) serviceRoleOf(ctx context.Context, org, account uuid.UUID) (string, error) {
+	return s.holderRole(ctx, memberKey{org: org, member: account, service: true})
+}
+
+// holderRole is the role of the member or the service account the key names, if it is active.
+func (s *Service) holderRole(ctx context.Context, k memberKey) (string, error) {
+	org, member := k.org, k.member
 	if role, ok := s.cache.role(k); ok {
 		return role, nil
 	}
@@ -149,18 +164,13 @@ func (s *Service) roleOf(ctx context.Context, org, member uuid.UUID) (string, er
 	epoch := s.cache.rightsEpoch()
 	readAt := s.clock.Now()
 	var role string
-	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
-		row, err := memberdb.New(tx).GetMember(ctx, memberdb.GetMemberParams{OrgID: org, ID: member})
-		switch {
-		case tenancy.IsNoRows(err):
-			return errNotMember
-		case err != nil:
-			return err
-		case row.State != "active":
-			return errNotMember
+	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (err error) {
+		if k.service {
+			role, err = readServiceRole(ctx, tx, org, member)
+		} else {
+			role, err = readMemberRole(ctx, tx, org, member)
 		}
-		role = row.Role
-		return nil
+		return err
 	})
 	if errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrGone) {
 		return "", errNotMember
@@ -172,6 +182,35 @@ func (s *Service) roleOf(ctx context.Context, org, member uuid.UUID) (string, er
 	return role, nil
 }
 
+// readMemberRole is the role of an active member, in the transaction given: errNotMember for one that is not there or not active.
+func readMemberRole(ctx context.Context, tx tenancy.Tx, org, member uuid.UUID) (string, error) {
+	row, err := memberdb.New(tx).GetMember(ctx, memberdb.GetMemberParams{OrgID: org, ID: member})
+	switch {
+	case tenancy.IsNoRows(err):
+		return "", errNotMember
+	case err != nil:
+		return "", err
+	case row.State != "active":
+		return "", errNotMember
+	}
+	return row.Role, nil
+}
+
+// readServiceRole is the role of an active service account, in the transaction given: errNotMember for one that is not there or
+// disabled.
+func readServiceRole(ctx context.Context, tx tenancy.Tx, org, account uuid.UUID) (string, error) {
+	row, err := tokendb.New(tx).GetServiceAccount(ctx, tokendb.GetServiceAccountParams{OrgID: org, ID: account})
+	switch {
+	case tenancy.IsNoRows(err):
+		return "", errNotMember
+	case err != nil:
+		return "", err
+	case row.State != "active":
+		return "", errNotMember
+	}
+	return row.Role, nil
+}
+
 // Authorize is the API's Authorizer. Its rules, closed:
 //   - An operator, signed in with a session, may call the operators' routes outside any Organization, each of which names a
 //     permission held in the installation; never a route of an Organization: an operator does not reach into an Organization's
@@ -181,12 +220,18 @@ func (s *Service) roleOf(ctx context.Context, org, member uuid.UUID) (string, er
 //     permission.
 //   - A Station, by a request it signed, may call the routes of its own Organization that name PermissionStationWork, and nothing
 //     else.
+//   - An API token (Via token) may call the routes of its own Organization whose permission both its grant (the role it was made with)
+//     and its holder's role now hold: a member's token the member's current role, a service account's token the account's, which
+//     must still be active. Never a route outside an Organization.
 //   - Nothing else is allowed. A member's role is read from the database, or from memory while the feed is fresh; when neither
 //     can answer, the request is refused as unavailable, never allowed.
 func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	p := req.Principal
 	if p.Kind == entry.ActorStation && p.Via == entry.ViaStation && p.TokenRef != uuid.Nil {
 		return authorizeStation(p, req)
+	}
+	if p.Via == entry.ViaToken && p.TokenRef != uuid.Nil {
+		return s.authorizeToken(ctx, p, req)
 	}
 	if p.Via != entry.ViaSession || p.TokenRef == uuid.Nil {
 		return api.ErrDenied
@@ -223,6 +268,45 @@ func (s *Service) authorizeMember(ctx context.Context, p api.Principal, req api.
 		return err
 	}
 	if !s.holds[role][req.Permission] {
+		return api.ErrDenied
+	}
+	return nil
+}
+
+// authorizeToken decides for an API token on a route of an Organization: the token is bound to it, is still live, and both the role
+// it was made with (its grant) and the role its holder holds now have the route's permission. The holder's role is read here, on every
+// request, because the check of the token itself (verifyToken) does not say whether the holder is still active or what its role is.
+func (s *Service) authorizeToken(ctx context.Context, p api.Principal, req api.AuthzRequest) error {
+	if req.Organization.IsZero() || req.Permission == "" {
+		return api.ErrDenied
+	}
+	org := req.Organization.ID()
+	if p.Organization != org.String() {
+		return api.ErrDenied
+	}
+	grant, err := s.grantOf(ctx, org, p.TokenRef)
+	if errors.Is(err, errTokenRefused) {
+		return api.ErrDenied
+	}
+	if err != nil {
+		return err
+	}
+	var held string
+	switch p.Kind {
+	case entry.ActorPerson:
+		held, err = s.roleOf(ctx, org, p.ID)
+	case entry.ActorService, entry.ActorAgent:
+		held, err = s.serviceRoleOf(ctx, org, p.ID)
+	default:
+		return api.ErrDenied
+	}
+	if errors.Is(err, errNotMember) {
+		return api.ErrDenied
+	}
+	if err != nil {
+		return err
+	}
+	if !s.holds[grant][req.Permission] || !s.holds[held][req.Permission] {
 		return api.ErrDenied
 	}
 	return nil

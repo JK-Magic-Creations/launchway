@@ -53,6 +53,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: project.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -131,6 +132,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: project.create
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -188,6 +190,7 @@ paths:
       x-launchway-class: quick
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: project.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -227,6 +230,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: project.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
@@ -287,6 +291,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: project.delete
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -325,6 +330,7 @@ paths:
       x-launchway-class: quick
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: project.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -375,6 +381,7 @@ paths:
       x-launchway-class: quick
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: project.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -406,6 +413,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: project_settings.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: etag

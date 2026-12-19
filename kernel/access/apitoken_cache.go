@@ -25,11 +25,13 @@ const maxCachedTokens = 65536
 
 // tokenEntry is a token as a server keeps it: what the database says of it, never its secret, and the verifier opened.
 type tokenEntry struct {
-	org       uuid.UUID
-	id        uuid.UUID
-	holder    TokenHolder
-	role      string
-	prefix    string
+	org    uuid.UUID
+	id     uuid.UUID
+	holder TokenHolder
+	role   string
+	prefix string
+	// account is the kind of the service account that holds the token ("service" or "agent"), and "" for a member's token.
+	account   string
 	verifier  []byte
 	expiresAt time.Time
 	revoked   bool
@@ -117,6 +119,7 @@ func (c *cache) dropHolderLocked(org, holder uuid.UUID) {
 		}
 	}
 	c.rights.dropMember(memberKey{org: org, member: holder})
+	c.rights.dropMember(memberKey{org: org, member: holder, service: true})
 	c.epoch++
 }
 
@@ -203,7 +206,7 @@ func (s *Service) token(ctx context.Context, p parsedToken) (tokenEntry, uint64,
 			return err
 		}
 		e = tokenEntry{
-			org: p.org, id: row.ID, holder: TokenHolder{Kind: row.HolderKind, ID: row.HolderID}, role: row.Role, prefix: row.Scheme + "_",
+			org: p.org, id: row.ID, holder: TokenHolder{Kind: row.HolderKind, ID: row.HolderID}, role: row.Role, prefix: row.Scheme + "_", account: row.AccountKind,
 			verifier: plain, expiresAt: row.ExpiresAt, revoked: row.RevokedAt != nil, readAt: readAt,
 		}
 		return nil
@@ -212,6 +215,40 @@ func (s *Service) token(ctx context.Context, p parsedToken) (tokenEntry, uint64,
 		return tokenEntry{}, 0, err
 	}
 	return e, epoch, nil
+}
+
+// grantOf is the role a live token of the Organization was made with, for the check of what a request may do: errTokenRefused when
+// the token is not there, ended or expired. It does not check a secret (the request was authenticated with it a moment before), so
+// it never keeps what it reads.
+func (s *Service) grantOf(ctx context.Context, org, id uuid.UUID) (string, error) {
+	if s.cache.tokenEnded(id) {
+		return "", errTokenRefused
+	}
+	now := s.clock.Now()
+	if e, held := s.cache.token(org, id); held {
+		if e.revoked || !now.Before(e.expiresAt) {
+			return "", errTokenRefused
+		}
+		return e.role, nil
+	}
+	release, ok := s.tokenFallback.take(ctx)
+	if !ok {
+		return "", ErrBusy
+	}
+	defer release()
+	var role string
+	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		row, err := tokendb.New(tx).GetAuth(ctx, tokendb.GetAuthParams{OrgID: org, ID: id})
+		if tenancy.IsNoRows(err) || err == nil && (row.RevokedAt != nil || !now.Before(row.ExpiresAt)) {
+			return errTokenRefused
+		}
+		role = row.Role
+		return err
+	})
+	if err = tokenReadError(err); err != nil {
+		return "", err
+	}
+	return role, nil
 }
 
 // tokenReadError is the answer a failed read of a token gives: the one refusal for an Organization that is not there and a key that is

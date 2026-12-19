@@ -1,0 +1,72 @@
+package access
+
+// API tokens at the door: a request that carries "Authorization: Bearer <token>" is the token holder's, on the routes whose contract
+// says they accept a bearer token (x-launchway-bearer) and nowhere else. The one header is the whole credential: a request that also
+// carries a session cookie is refused, so that a program never acts as two callers at once and a browser's cookie is never taken for
+// a token's holder. No Origin or CSRF header is needed: they defend a cookie, which the browser sends by itself, and a token is sent
+// only by the program that holds it.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+)
+
+// bearerText is the token in an Authorization header of the form "Bearer <token>": the scheme with its first letter in either case,
+// one space, and a token of letters, digits and underscores, which is all the alphabet of a token and its prefix.
+func bearerText(header string) (string, bool) {
+	text, ok := strings.CutPrefix(header, "Bearer ")
+	if !ok {
+		text, ok = strings.CutPrefix(header, "bearer ")
+	}
+	if !ok || text == "" {
+		return "", false
+	}
+	for i := range len(text) {
+		c := text[i]
+		if c != '_' && (c < '0' || c > '9') && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') {
+			return "", false
+		}
+	}
+	return text, true
+}
+
+// authenticateBearer is the check of a request that carries an Authorization header on a route that is not a Station's. Every
+// refusal is api.ErrUnauthenticated, the same whatever the reason: a route that does not accept a bearer token, a cookie of the
+// route's kind beside it, a header that is not one bearer token, a text that is no token, or a token that is not good.
+func (s *Service) authenticateBearer(ctx context.Context, r *http.Request) (api.Principal, error) {
+	if !api.Bearer(ctx) || api.Credential(ctx) != api.CredentialPerson {
+		// An operator's route takes a bearer token only once the host can issue one; until then it takes none.
+		return api.Principal{}, api.ErrUnauthenticated
+	}
+	headers := r.Header.Values("Authorization")
+	if len(headers) != 1 || len(r.CookiesNamed(SessionCookie)) != 0 || len(r.CookiesNamed(PersonCookie)) != 0 {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
+	text, ok := bearerText(headers[0])
+	if !ok {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
+	e, err := s.verifyToken(ctx, text)
+	switch {
+	case errors.Is(err, errTokenRefused):
+		return api.Principal{}, api.ErrUnauthenticated
+	case err != nil:
+		return api.Principal{}, err
+	}
+	kind := entry.ActorPerson
+	if e.holder.Kind == HolderService {
+		kind = entry.ActorService
+		if e.account == "agent" {
+			kind = entry.ActorAgent
+		}
+	}
+	s.uses.note(e, kind, api.RequestAddress(ctx), s.clock.Now())
+	// The ledger and every decision name the holder and the token, never the text. The principal carries no grant: the Authorizer
+	// reads the grant and the holder's role again at each request, so a change of either takes effect at once.
+	return api.Principal{ID: e.holder.ID, Kind: kind, Via: entry.ViaToken, TokenRef: e.id, Organization: e.org.String()}, nil
+}

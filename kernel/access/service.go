@@ -143,8 +143,10 @@ type Service struct {
 	// these places and no more.
 	tokenFallback *fallback
 	refused       refusals
-	polled        func(error)
-	backlog       func(NoticeBacklog)
+	// uses is what this server has noted of the use of API tokens and not yet written.
+	uses    *tokenUses
+	polled  func(error)
+	backlog func(NoticeBacklog)
 	// dummy is a key no credential has, verified against when a sign-in names a credential that does not exist, so the answer
 	// takes the same work whether it exists or not.
 	dummy []byte
@@ -183,7 +185,7 @@ type Service struct {
 type columns struct {
 	session, code, ceremony, handle, ceremonyHandle                                                           crypt.Column
 	personSession, personCode, personCeremony, personHandle, personCeremonyHandle, invitation, personCodeNote crypt.Column
-	joinCode, apiToken, roleCode                                                                              crypt.Column
+	joinCode, apiToken, roleCode, tokenUse                                                                    crypt.Column
 }
 
 // New makes the identity part.
@@ -206,7 +208,7 @@ func New(cfg Config) (*Service, error) {
 		{&cols.personSession, "kernel.person_sessions", "verifier_sealed"}, {&cols.personCode, "kernel.person_codes", "verifier_sealed"}, {&cols.personCodeNote, "kernel.person_codes", "note_sealed"},
 		{&cols.personCeremony, "kernel.person_ceremonies", "binding_sealed"}, {&cols.personHandle, "kernel.people", "handle_sealed"},
 		{&cols.personCeremonyHandle, "kernel.person_ceremonies", "handle_sealed"}, {&cols.invitation, "kernel.invitations", "verifier_sealed"},
-		{&cols.joinCode, "kernel.station_join_codes", "verifier_sealed"}, {&cols.apiToken, "kernel.tokens", "verifier_sealed"},
+		{&cols.joinCode, "kernel.station_join_codes", "verifier_sealed"}, {&cols.apiToken, "kernel.tokens", "verifier_sealed"}, {&cols.tokenUse, "kernel.token_use", "last_addr_sealed"},
 		{&cols.roleCode, "kernel.role_join_codes", "verifier_sealed"},
 	} {
 		if *c.to, err = crypt.SealedColumn(c.table, c.column); err != nil {
@@ -221,7 +223,7 @@ func New(cfg Config) (*Service, error) {
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
 		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), tokenFallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
 		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations,
-		holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
+		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	s.stationLimits = cfg.Stations.withDefaults()
 	s.joinTries, s.roleJoinTries, s.replays, s.queue, s.waiters = newAddressTries(), newAddressTries(), newReplays(s.stationLimits.ReplayMemory), cfg.Queue, cfg.Waiters

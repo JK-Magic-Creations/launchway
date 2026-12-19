@@ -433,7 +433,12 @@ func (s *Service) Run(ctx context.Context) error {
 		if s.polled != nil {
 			s.polled(err)
 		}
-		if beats++; beats%sweepEvery == 0 {
+		if beats++; beats%tokenUseEvery == 0 || s.uses.isFull() {
+			if uerr := s.FlushTokenUse(ctx); uerr != nil {
+				s.log.WarnContext(ctx, "access: the use of API tokens could not be written", "error", uerr)
+			}
+		}
+		if beats%sweepEvery == 0 {
 			s.flushRefusals(ctx)
 			s.watchNotices(ctx)
 			if err := s.Sweep(ctx); err != nil {
