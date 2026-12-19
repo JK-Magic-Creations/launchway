@@ -179,6 +179,31 @@ func TestAModuleCannotEnqueueAKindItDidNotDeclare(t *testing.T) {
 	}
 }
 
+// A module's enqueuer works only in the module's own unit: another module's unit, with the kind this module declared or the kind
+// that module did, queues nothing.
+func TestAModulesEnqueuerRefusesAnotherModulesUnit(t *testing.T) {
+	w := newJobsWorld(t, true)
+	first, again := w.kit.Jobs(), w.kit.Jobs()
+	if first != again {
+		t.Error("Kit.Jobs makes a new enqueuer on every call")
+	}
+	theirs := worktest.Units{Module: "other", Recorder: recordtest.Memory(), Checker: w.units.Checker}
+	err := theirs.Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		for _, kind := range []string{"mine.note", "other.note"} {
+			if _, err := w.kit.Jobs().EnqueueFor(ctx, u, kind, "x"); !errors.Is(err, jobs.ErrInvalid) {
+				t.Errorf("kind %q in another module's unit: %v", kind, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := w.pending(t, w.a); n != 0 {
+		t.Errorf("%d jobs were queued", n)
+	}
+}
+
 // The server's queue is given once.
 func TestALateQueueIsSetOnceAndNeverNil(t *testing.T) {
 	w := newJobsWorld(t, true)

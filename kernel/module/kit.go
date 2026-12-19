@@ -35,7 +35,7 @@ type Kit struct {
 	declare   Manifest
 	api       *api.Registry
 	jobs      *jobs.Registry
-	queue     *jobs.Units
+	enqueue   *Jobs
 	places    *projects.Units
 	clock     clock.Clock
 	logger    *slog.Logger
@@ -121,15 +121,18 @@ func (k *Kit) declared(kind string, long bool) error {
 // only when the unit commits and gone if it does not. It enqueues only the kinds the module's manifest declares (Manifest.Jobs);
 // any other kind, another module's or a kernel part's or one the module made up, is refused with jobs.ErrInvalid. The queue runs
 // once the server is up: enqueue from a handler or a job, not from Start (jobs.ErrNoQueue). Nil when the server gave no queue.
-func (k *Kit) Jobs() *Jobs {
-	if k.queue == nil {
+func (k *Kit) Jobs() *Jobs { return k.enqueue }
+
+// newJobs is the enqueuer of a module: made once, when the module's kit is, from the kinds its manifest declares. Nil with no queue.
+func newJobs(man Manifest, queue *jobs.Units) *Jobs {
+	if queue == nil {
 		return nil
 	}
-	kinds := make(map[string]bool, len(k.declare.Jobs))
-	for _, j := range k.declare.Jobs {
+	kinds := make(map[string]bool, len(man.Jobs))
+	for _, j := range man.Jobs {
 		kinds[j.Kind] = true
 	}
-	return &Jobs{module: k.name, kinds: kinds, queue: k.queue}
+	return &Jobs{module: man.Name, kinds: kinds, queue: queue}
 }
 
 // Jobs enqueues the jobs of one module's declared kinds. A module is given it by Kit.Jobs and holds no other way to the queue.
@@ -240,7 +243,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 			places = d.Projects
 		}
 		k := &Kit{
-			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, queue: d.Queue, clock: d.Clock, places: places,
+			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), clock: d.Clock, places: places,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 			settings: s.Settings(man.Name), stations: d.Stations,
 		}
