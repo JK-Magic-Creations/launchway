@@ -1553,8 +1553,8 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
-      x-launchway-records: []
-      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-records:
+        - access.role_code.voided
       x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-replicas/{replica}:
@@ -1670,8 +1670,8 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
-      x-launchway-records: []
-      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-records:
+        - access.role_replica.confirmed
       x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
@@ -1734,8 +1734,8 @@ paths:
         - conflict
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
-      x-launchway-records: []
-      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-records:
+        - access.role_replica.rejected
       x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-replicas/{replica}/revoke:
@@ -1794,8 +1794,8 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
-      x-launchway-records: []
-      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-records:
+        - access.role_replica.revoked
       x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-servers:
@@ -1918,8 +1918,8 @@ paths:
         - unprocessable
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
-      x-launchway-records: []
-      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-records:
+        - access.role_server.registered
       x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-servers/{server}:
@@ -2024,8 +2024,8 @@ paths:
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
       x-launchway-permission: roles.operate
-      x-launchway-records: []
-      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-records:
+        - access.role_code.issued
       x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
@@ -2072,8 +2072,8 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
-      x-launchway-records: []
-      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-records:
+        - access.role_replicas.pending_rejected
       x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-servers/{server}/replicas:
@@ -2206,8 +2206,8 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
-      x-launchway-records: []
-      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-records:
+        - access.role_server.revoked
       x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
