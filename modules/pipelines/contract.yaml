@@ -885,7 +885,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [pipelines.flight_planned, pipelines.flight_finished, access.station_item.finished]
+      x-launchway-records: [pipelines.flight_planned, pipelines.step_queued, pipelines.step_finished, pipelines.flight_finished, access.station_item.finished]
       x-launchway-error-codes: [conflict, unprocessable, not_found, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -1007,7 +1007,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [pipelines.step_finished, pipelines.flight_finished, access.station_item.finished]
+      x-launchway-records: [pipelines.step_finished, pipelines.step_queued, pipelines.flight_finished, access.station_item.finished]
       x-launchway-error-codes: [conflict, unprocessable, not_found, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/Organization"

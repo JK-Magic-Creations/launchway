@@ -168,9 +168,9 @@ RETURNING *;
 
 -- name: FinishStepAttempt :one
 -- An attempt that has not ended, ended in the status given with the exit code, the image digest and the cause a Station reported. No
--- row when it had ended (a cancel reached it first).
+-- row when it had ended (a cancel reached it first), or when success is reported for an attempt that never started.
 UPDATE pipelines.step_attempts
 SET status = @status, exit_code = sqlc.narg('exit_code')::int, image_reference = sqlc.narg('image_reference'), cause = sqlc.narg('cause'),
     finished_at = now()
-WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'claimed', 'running')
+WHERE org_id = @org_id AND id = @id AND (status = 'running' OR (@status::text <> 'succeeded' AND status IN ('queued', 'claimed')))
 RETURNING *;

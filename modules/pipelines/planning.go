@@ -310,7 +310,7 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 		return err
 	}
 	fl.Revision, fl.RefKind = &commit, &refKind
-	return f.advance(ctx, u, fl, pr.PoolID, def)
+	return f.advance(ctx, u, fl, pr.PoolID, def, "")
 }
 
 // endFlight ends a Flight that has not ended, with the cause and the problems that say why, and records it.
@@ -408,5 +408,5 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	}}); err != nil {
 		return err
 	}
-	return f.advanceFlight(ctx, u, fl)
+	return f.advanceFlight(ctx, u, fl, att.Step)
 }

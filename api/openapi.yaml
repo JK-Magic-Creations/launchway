@@ -5002,6 +5002,8 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-records:
         - pipelines.flight_planned
+        - pipelines.step_queued
+        - pipelines.step_finished
         - pipelines.flight_finished
         - access.station_item.finished
       x-launchway-safety: change
@@ -5142,6 +5144,7 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-records:
         - pipelines.step_finished
+        - pipelines.step_queued
         - pipelines.flight_finished
         - access.station_item.finished
       x-launchway-safety: change

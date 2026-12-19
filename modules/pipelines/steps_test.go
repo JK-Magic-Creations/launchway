@@ -223,7 +223,7 @@ func TestOneEntryPerStepAttemptFinish(t *testing.T) {
 	w.mustEnd(t, a, okResult(a))
 	w.mustEnd(t, b, failResult(b, pipelines.CodeTimeout))
 	entries := w.entriesOf(pipelines.KindStepFinished)
-	if len(entries) != 2 {
+	if len(entries) != 3 { // the two reports, and c skipped behind the failure
 		t.Fatalf("%d entries", len(entries))
 	}
 	if f := string(entries[0].Facts); !strings.Contains(f, `"status":"succeeded"`) || !strings.Contains(f, testDigest) {
