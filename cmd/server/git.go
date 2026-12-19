@@ -29,6 +29,8 @@ type gitArgs struct {
 	// disk is the link the Git module keeps its repositories on disk through; serve makes it when the transport is on, and the
 	// transport gives it its storage.
 	disk *gitmodule.DiskLink
+	// retention is how long a removed repository is kept whole under .removed before it is erased; zero is role.DefaultRetention.
+	retention time.Duration
 }
 
 // newDisk is the link to the disk of the transport: none when the transport is off, so the module keeps records only.
@@ -56,6 +58,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.listen, "git-listen", "", "the address of the Git transport (clone and fetch of public repositories); empty leaves it off")
 	fs.StringVar(&g.root, "git-root", "", "the absolute directory the Git repositories are kept in; required with -git-listen")
 	fs.StringVar(&g.binary, "git-binary", "/usr/bin/git", "the absolute path of the git program; it must be 2.55.1 or newer")
+	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
 }
 
 // validate refuses a transport that is on without a directory for its repositories.
@@ -63,7 +66,18 @@ func (g gitArgs) validate() error {
 	if g.listen != "" && g.root == "" {
 		return errGitRoot
 	}
+	if g.listen != "" && g.retention != 0 && g.retention < role.MinRetention {
+		return fmt.Errorf("server: -git-removed-retention is at least %s, not %s", role.MinRetention, g.retention)
+	}
 	return nil
+}
+
+// retentionOrDefault is the retention of removed repositories the storage is opened with.
+func (g gitArgs) retentionOrDefault() time.Duration {
+	if g.retention == 0 {
+		return role.DefaultRetention
+	}
+	return g.retention
 }
 
 // startGit serves the Git transport on the listener named by g, until the stop it returns is called. Off, it does nothing and
@@ -76,29 +90,30 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	}
 	// The transport's own life ends when it is stopped: the role's Wait returns once that context ends and its work has exited.
 	life, endLife := context.WithCancel(base)
-	storage, err := role.NewStorage(life, g.root, g.binary, runner)
+	storage, err := role.NewStorage(life, g.root, g.binary, runner, role.WithRetention(clk, g.retentionOrDefault()))
 	if err != nil {
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", err)
 	}
 	if err = bindDisk(storage, g.disk); err != nil {
 		endLife()
-		return nil, fmt.Errorf("the Git transport: %w", err)
+		return nil, fmt.Errorf("the Git transport: %w", errors.Join(err, storage.Close()))
 	}
 	audit, endAudit := context.WithCancel(base)
+	// The storage root is held by this process until the transport has stopped; a second process on the volume is refused at open.
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(storage),
 		Context: life, AuditContext: audit, Clock: clk, Logger: log})
 	if err != nil {
 		endLife()
 		endAudit()
-		return nil, fmt.Errorf("the Git transport: %w", err)
+		return nil, fmt.Errorf("the Git transport: %w", errors.Join(err, storage.Close()))
 	}
 	rollback := func(err error) error {
 		endLife()
 		endAudit()
 		grace, cancel := context.WithTimeout(base, shutdownGrace)
 		defer cancel()
-		return errors.Join(err, srv.Wait(grace))
+		return errors.Join(err, srv.Wait(grace), storage.Close())
 	}
 	handler, err := wrap(srv)
 	if err != nil {
@@ -138,7 +153,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 			endWindow()
 		}
 		endAudit()
-		return errors.Join(shut, waited, task.Wait(ctx))
+		return errors.Join(shut, waited, task.Wait(ctx), storage.Close())
 	}, nil
 }
 

@@ -108,3 +108,11 @@ DELETE FROM git.repositories
 WHERE git.repositories.org_id = @org_id::uuid AND git.repositories.id IN (
     SELECT r.id FROM git.repositories r WHERE r.org_id = @org_id::uuid ORDER BY r.id LIMIT @batch::int
 );
+
+-- name: ReconcilePage :many
+-- A page of the repositories of the Organization, live or in the trash, that live on the platform's Git server, after an id, in id order.
+SELECT r.id, r.default_branch
+FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.git_server_id
+WHERE r.org_id = @org_id AND s.run_by = 'platform' AND r.id > @after
+ORDER BY r.id
+LIMIT @page_size;

@@ -27,6 +27,8 @@ const Name = "git"
 const (
 	TargetRepository = "git.repository"
 	TargetServer     = "git.server"
+	// TargetDisk is the target of an entry about an Organization's repositories on disk as a whole; its id is the Organization's.
+	TargetDisk = "git.disk"
 )
 
 // The kinds of entry the module records.
@@ -44,6 +46,9 @@ const (
 	KindOldNameExpired       entry.Kind = "git.repository_old_name_expired"
 	KindServerRegistered     entry.Kind = "git.server_registered"
 	KindPushRefUpdated       entry.Kind = "git.push_ref_updated"
+	KindDiskRefused          entry.Kind = "git.disk_removal_refused"
+	KindDiskGaveUp           entry.Kind = "git.disk_job_gave_up"
+	KindDiskReconciled       entry.Kind = "git.disk_reconciled"
 )
 
 func kinds() []entry.Spec {
@@ -80,6 +85,12 @@ func kinds() []entry.Spec {
 			{Name: "ref_5", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_6", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "old", Type: entry.FieldString, Max: 64}, {Name: "new", Type: entry.FieldString, Max: 64},
 		}},
+		{Kind: KindDiskRefused, Explain: "A job asked to remove a repository from disk and its record exists, so nothing was removed."},
+		{Kind: KindDiskGaveUp, Explain: "A disk job failed its last attempt and gave up; the repository on disk is as it was, and the reconciler or an operator makes it right.",
+			Fields: []entry.Field{{Name: "wanted", Type: entry.FieldString, Max: 16}, {Name: "attempts", Type: entry.FieldInt}}},
+		{Kind: KindDiskReconciled, Explain: "A pass of the disk reconciler found repositories missing on disk (it queued their making) or directories with no record (it removed nothing); orphan_ids holds the first of them.",
+			Fields: []entry.Field{{Name: "checked", Type: entry.FieldInt}, {Name: "missing", Type: entry.FieldInt}, {Name: "unreadable", Type: entry.FieldInt},
+				{Name: "orphans", Type: entry.FieldInt}, {Name: "orphan_ids", Type: entry.FieldString, Max: orphanIDsBound}}},
 	}
 }
 
@@ -102,8 +113,12 @@ func (m Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    kinds(),
-		Jobs: []module.JobKind{{Kind: KindDiskSync, Long: true,
-			Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."}},
+		Jobs: []module.JobKind{
+			{Kind: KindDiskSync, Long: true,
+				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
+			{Kind: KindReconcile, Long: true,
+				Explain: "Compares one Organization's repository records with its disk, a page at a time: queues the making of a repository that is missing, reports directories with no record, removes nothing."},
+		},
 		Participant: m.participant(),
 	}
 }
@@ -118,11 +133,13 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		if kit.Jobs() == nil {
 			return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
 		}
-		h.disk, h.jobs = m.Disk, kit.Jobs()
+		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
 	r := kit.API()
 	return errors.Join(
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),
+		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{}),
+		api.HandleOrg(r, "gitReconcileDisk", h.reconcileDisk),
 		api.HandleOrg(r, "gitListRepositories", h.listRepositories),
 		api.HandleOrg(r, "gitCreateRepository", h.createRepository),
 		api.HandleOrg(r, "gitGetRepository", h.getRepository),

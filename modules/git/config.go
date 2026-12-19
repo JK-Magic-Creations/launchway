@@ -3,6 +3,7 @@ package git
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
@@ -25,6 +26,8 @@ type Config struct {
 	EraseBatch int32
 	// EraseDiskBatch is how many repositories of an Organization one call of its erasure removes from disk.
 	EraseDiskBatch int
+	// ReconcilePage is how many repository records one job of the disk reconciler compares with the disk.
+	ReconcilePage int
 	// OldNameDays is how many days an old name of a renamed repository keeps leading to it and stays reserved; zero keeps it
 	// until it is released.
 	OldNameDays int
@@ -32,7 +35,7 @@ type Config struct {
 
 // DefaultConfig is the Config of a module made with none.
 func DefaultConfig() Config {
-	return Config{MaxNameLength: nameBound, MaxBranchLength: branchBound, EraseBatch: 500, EraseDiskBatch: 64, OldNameDays: 0}
+	return Config{MaxNameLength: nameBound, MaxBranchLength: branchBound, EraseBatch: 500, EraseDiskBatch: 64, ReconcilePage: 200, OldNameDays: 0}
 }
 
 // withDefaults is the Config with the default of every limit left at zero; OldNameDays has zero as its default.
@@ -46,6 +49,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.EraseBatch == 0 {
 		c.EraseBatch = d.EraseBatch
+	}
+	if c.ReconcilePage == 0 {
+		c.ReconcilePage = d.ReconcilePage
 	}
 	if c.EraseDiskBatch == 0 {
 		c.EraseDiskBatch = d.EraseDiskBatch
@@ -64,6 +70,9 @@ func (c Config) check() error {
 	if c.EraseBatch < 1 {
 		errs = append(errs, fmt.Errorf("git: EraseBatch is at least 1, not %d", c.EraseBatch))
 	}
+	if c.ReconcilePage < 1 || c.ReconcilePage > 1000 {
+		errs = append(errs, fmt.Errorf("git: ReconcilePage is from 1 to 1000, not %d", c.ReconcilePage))
+	}
 	if c.EraseDiskBatch < 1 {
 		errs = append(errs, fmt.Errorf("git: EraseDiskBatch is at least 1, not %d", c.EraseDiskBatch))
 	}
@@ -79,6 +88,7 @@ type Hosting struct {
 	// disk and jobs are set when the module keeps repositories on disk (Module.Disk); a Hosting made with New alone keeps records only.
 	disk Disk
 	jobs *module.Jobs
+	log  *slog.Logger
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

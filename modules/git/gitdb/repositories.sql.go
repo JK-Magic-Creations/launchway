@@ -418,6 +418,46 @@ func (q *Queries) PurgeRepository(ctx context.Context, arg PurgeRepositoryParams
 	return result.RowsAffected(), nil
 }
 
+const reconcilePage = `-- name: ReconcilePage :many
+SELECT r.id, r.default_branch
+FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.git_server_id
+WHERE r.org_id = $1 AND s.run_by = 'platform' AND r.id > $2
+ORDER BY r.id
+LIMIT $3
+`
+
+type ReconcilePageParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+type ReconcilePageRow struct {
+	ID            uuid.UUID
+	DefaultBranch string
+}
+
+// A page of the repositories of the Organization, live or in the trash, that live on the platform's Git server, after an id, in id order.
+func (q *Queries) ReconcilePage(ctx context.Context, arg ReconcilePageParams) ([]ReconcilePageRow, error) {
+	rows, err := q.db.Query(ctx, reconcilePage, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReconcilePageRow{}
+	for rows.Next() {
+		var i ReconcilePageRow
+		if err := rows.Scan(&i.ID, &i.DefaultBranch); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const releaseAlias = `-- name: ReleaseAlias :execrows
 DELETE FROM git.aliases WHERE org_id = $1 AND repository_id = $2 AND name_key = $3
 `

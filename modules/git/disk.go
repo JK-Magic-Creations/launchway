@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
@@ -38,6 +39,13 @@ type Disk interface {
 	// RemoveOrganization removes at most limit of one Organization's repositories, with the directories that held them, and says
 	// whether nothing of the Organization is left on disk.
 	RemoveOrganization(ctx context.Context, org uuid.UUID, limit int) (done bool, err error)
+	// Exists says whether the repository is on disk and fit to serve.
+	Exists(org, repo uuid.UUID) (bool, error)
+	// List names at most limit of the repositories on disk under one Organization, by the id in each directory name.
+	List(org uuid.UUID, limit int) ([]uuid.UUID, error)
+	// SweepRemoved erases at most limit of the removed repositories that have been kept for the whole retention, and says whether
+	// more are due.
+	SweepRemoved(limit int) (more bool, err error)
 }
 
 // ErrDiskNotReady means the disk was asked for before the server gave it: the work is tried again.
@@ -88,6 +96,33 @@ func (l *DiskLink) Remove(ctx context.Context, org, repo uuid.UUID) error {
 	return d.Remove(ctx, org, repo)
 }
 
+// Exists is Disk.Exists on the disk the link was given.
+func (l *DiskLink) Exists(org, repo uuid.UUID) (bool, error) {
+	d, err := l.get()
+	if err != nil {
+		return false, err
+	}
+	return d.Exists(org, repo)
+}
+
+// List is Disk.List on the disk the link was given.
+func (l *DiskLink) List(org uuid.UUID, limit int) ([]uuid.UUID, error) {
+	d, err := l.get()
+	if err != nil {
+		return nil, err
+	}
+	return d.List(org, limit)
+}
+
+// SweepRemoved is Disk.SweepRemoved on the disk the link was given.
+func (l *DiskLink) SweepRemoved(limit int) (bool, error) {
+	d, err := l.get()
+	if err != nil {
+		return false, err
+	}
+	return d.SweepRemoved(limit)
+}
+
 // RemoveOrganization is Disk.RemoveOrganization on the disk the link was given.
 func (l *DiskLink) RemoveOrganization(ctx context.Context, org uuid.UUID, limit int) (bool, error) {
 	d, err := l.get()
@@ -125,8 +160,15 @@ func (h *Hosting) enqueueDisk(ctx context.Context, u *work.Unit, t diskTask) err
 	return err
 }
 
+// sweepEvery is how many removed repositories past their retention a disk job erases when it ends: the erasure of what Delete kept
+// is done a few at a time by the work that makes more of it, and at the start of the server.
+const sweepEvery = 16
+
 // diskSync is the handler of the disk job: it does the disk's part with no transaction held, then returns the short unit that
-// checks the record again.
+// checks the record again. A removal is done in that unit, after the record is read, never before: a record that exists is never
+// answered with a removal, whatever the ids were used for before (an import that kept them, a database restored from a backup).
+// A job that has failed its last attempt gives up in the open: an entry in the ledger and a line in the log, and the repository is
+// left as it is (a removal keeps nothing to lose; a missing repository is made by the reconciler).
 func (h *Hosting) diskSync(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
 	var t diskTask
 	if err := json.Unmarshal(payload, &t); err != nil {
@@ -136,32 +178,77 @@ func (h *Hosting) diskSync(ctx context.Context, ref work.Ref, payload []byte) (j
 	if err != nil || repo == uuid.Nil {
 		return nil, fmt.Errorf("git: the disk job names no repository: %q", t.Repository)
 	}
+	if h.disk == nil {
+		return nil, ErrDiskNotReady
+	}
+	last := ref.Attempt() >= diskAttempts
 	// The Organization is the job's own.
 	org := ref.Organization()
 	switch t.Wanted {
 	case wantPresent:
-		err = h.disk.Ensure(ctx, org, repo, t.Branch)
+		if err = h.disk.Ensure(ctx, org, repo, t.Branch); err != nil {
+			return h.failed(repo, t.Wanted, last, err)
+		}
+		h.tidy()
+		return func(ctx context.Context, u *work.Unit) error { return h.settle(ctx, u, repo) }, nil
 	case wantAbsent:
-		err = h.disk.Remove(ctx, org, repo)
-	default:
-		return nil, fmt.Errorf("git: the disk job wants %q", t.Wanted)
+		h.tidy()
+		return func(ctx context.Context, u *work.Unit) error { return h.removeGone(ctx, u, repo, last) }, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	return func(ctx context.Context, u *work.Unit) error { return h.settle(ctx, u, repo, t.Wanted) }, nil
+	return nil, fmt.Errorf("git: the disk job wants %q", t.Wanted)
 }
 
-// settle ends a disk job by reading the record again. A repository made on disk whose record is gone (it was purged while the job
-// ran, or before it started) is removed by a job of its own: the disk answered an old question, and the record, which is the
-// authority, has moved on. A removal needs no check, because a purged repository never comes back.
-func (h *Hosting) settle(ctx context.Context, u *work.Unit, repo uuid.UUID, wanted string) error {
-	if wanted != wantPresent {
-		return nil
+// failed ends a disk job that could not do its part: an error to be tried again, or on the last attempt a unit that records that the
+// job gave up.
+func (h *Hosting) failed(repo uuid.UUID, wanted string, last bool, err error) (jobs.Record, error) {
+	if !last {
+		return nil, err
 	}
+	return func(ctx context.Context, u *work.Unit) error { return h.giveUp(ctx, u, repo, wanted, err) }, nil
+}
+
+func (h *Hosting) giveUp(ctx context.Context, u *work.Unit, repo uuid.UUID, wanted string, cause error) error {
+	if h.log != nil {
+		h.log.Error("a disk job gave up", "repository", repo, "wanted", wanted, "attempts", diskAttempts, "error", cause)
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindDiskGaveUp, Target: target(repo), Facts: map[string]any{"wanted": wanted, "attempts": int64(diskAttempts)}})
+}
+
+// tidy erases a few removed repositories that have been kept for the whole retention. It never fails a job: what it cannot erase now
+// is erased by a later one or at the next start.
+func (h *Hosting) tidy() {
+	if _, err := h.disk.SweepRemoved(sweepEvery); err != nil && h.log != nil {
+		h.log.Warn("the disk could not erase the removed repositories that are past their retention", "error", err)
+	}
+}
+
+// settle ends a job that made a repository by reading the record again. A repository made on disk whose record is gone (it was
+// purged while the job ran, or before it started) is removed by a job of its own: the disk answered an old question, and the record,
+// which is the authority, has moved on. That job reads the record again before it removes anything.
+func (h *Hosting) settle(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
 	_, err := gitdb.New(u.Tx()).RepositoryExists(ctx, gitdb.RepositoryExistsParams{OrgID: u.Organization(), ID: repo})
 	if !tenancy.IsNoRows(err) {
 		return err // nil: the record is there, and the repository on disk is what it should be
 	}
 	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wantAbsent})
+}
+
+// removeGone removes a repository from disk when, and only when, its record is gone, in the unit that read the record (a record in
+// any state, the trash included, forbids the removal: it is recorded as refused). The removal keeps the directory under .removed for
+// the retention (see the Disk), so even a wrong one is recoverable.
+func (h *Hosting) removeGone(ctx context.Context, u *work.Unit, repo uuid.UUID, last bool) error {
+	_, err := gitdb.New(u.Tx()).RepositoryExists(ctx, gitdb.RepositoryExistsParams{OrgID: u.Organization(), ID: repo})
+	switch {
+	case err == nil:
+		return u.Record(ctx, entry.Entry{Kind: KindDiskRefused, Target: target(repo)})
+	case !tenancy.IsNoRows(err):
+		return err
+	}
+	if err = h.disk.Remove(ctx, u.Organization(), repo); err != nil {
+		if last {
+			return h.giveUp(ctx, u, repo, wantAbsent, err)
+		}
+		return err
+	}
+	return nil
 }

@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "ReleaseAlias", "RepositoryExists", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
 			{Name: "AliasByKey", Run: runAliasByKey},
@@ -32,6 +32,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "LockLive", Run: runLockLive},
 			{Name: "LockTrashed", Run: runLockTrashed},
 			{Name: "PurgeRepository", Run: runPurgeRepository},
+			{Name: "ReconcilePage", Run: runReconcilePage},
 			{Name: "ReleaseAlias", Run: runReleaseAlias},
 			{Name: "RepositoryExists", Run: runRepositoryExists},
 			{Name: "RestoreRepository", Run: runRestoreRepository},
@@ -236,6 +237,17 @@ func runPurgeRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, t
 	r0, err := qr.PurgeRepository(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runReconcilePage(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbReconcilePageParams(v)
+	call.Tune(tune, "ReconcilePage", &a1)
+	collectgitdbReconcilePageParams(&out.Given, a1)
+	r0, err := qr.ReconcilePage(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbReconcilePageRow)
 	return out
 }
 
@@ -570,6 +582,24 @@ func makegitdbPurgeRepositoryParams(v call.Values) gitdb.PurgeRepositoryParams {
 func collectgitdbPurgeRepositoryParams(dst *[]string, v gitdb.PurgeRepositoryParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbReconcilePageParams(v call.Values) gitdb.ReconcilePageParams {
+	var out gitdb.ReconcilePageParams
+	out.OrgID = v.OrgID()
+	out.After = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectgitdbReconcilePageParams(dst *[]string, v gitdb.ReconcilePageParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.After)
+}
+
+func collectgitdbReconcilePageRow(dst *[]string, v gitdb.ReconcilePageRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.DefaultBranch)
 }
 
 func makegitdbReleaseAliasParams(v call.Values) gitdb.ReleaseAliasParams {

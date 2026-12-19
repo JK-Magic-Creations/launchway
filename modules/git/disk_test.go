@@ -17,6 +17,9 @@ func (d *nothingDisk) Ensure(context.Context, uuid.UUID, uuid.UUID, string) erro
 	return nil
 }
 func (d *nothingDisk) Remove(context.Context, uuid.UUID, uuid.UUID) error { d.calls++; return nil }
+func (d *nothingDisk) Exists(uuid.UUID, uuid.UUID) (bool, error)          { d.calls++; return true, nil }
+func (d *nothingDisk) List(uuid.UUID, int) ([]uuid.UUID, error)           { d.calls++; return nil, nil }
+func (d *nothingDisk) SweepRemoved(int) (bool, error)                     { d.calls++; return false, nil }
 func (d *nothingDisk) RemoveOrganization(context.Context, uuid.UUID, int) (bool, error) {
 	d.calls++
 	return true, nil
@@ -33,6 +36,15 @@ func TestTheDiskLinkRefusesUntilItIsGivenADiskOnceOnly(t *testing.T) {
 	}
 	if _, err := link.RemoveOrganization(t.Context(), org, 1); !errors.Is(err, git.ErrDiskNotReady) {
 		t.Errorf("erase before: %v", err)
+	}
+	if _, err := link.Exists(org, repo); !errors.Is(err, git.ErrDiskNotReady) {
+		t.Errorf("exists before: %v", err)
+	}
+	if _, err := link.List(org, 1); !errors.Is(err, git.ErrDiskNotReady) {
+		t.Errorf("list before: %v", err)
+	}
+	if _, err := link.SweepRemoved(1); !errors.Is(err, git.ErrDiskNotReady) {
+		t.Errorf("sweep before: %v", err)
 	}
 	d := &nothingDisk{}
 	if err := link.Set(d); err != nil {

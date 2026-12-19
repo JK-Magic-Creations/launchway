@@ -120,6 +120,14 @@ func (f *faultDisk) RemoveOrganization(ctx context.Context, org uuid.UUID, limit
 	return done, err
 }
 
+func (f *faultDisk) Exists(org, repo uuid.UUID) (bool, error) { return f.inner.Exists(org, repo) }
+
+func (f *faultDisk) List(org uuid.UUID, limit int) ([]uuid.UUID, error) {
+	return f.inner.List(org, limit)
+}
+
+func (f *faultDisk) SweepRemoved(limit int) (bool, error) { return f.inner.SweepRemoved(limit) }
+
 func (f *faultDisk) callsOf(op string) (n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -171,18 +179,20 @@ type diskWorld struct {
 	runs    chan operate.Outcome
 	ts      *httptest.Server
 	started *module.Started
+	rec     *seenRecorder
 }
 
 type diskOptions struct {
 	retry     time.Duration // the wait before a failed job is tried again
 	diskBatch int
+	page      int  // the records one reconcile job compares
 	hold      bool // leave the queue stopped until start is called
 }
 
 func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	t.Helper()
 	link := gitmodule.NewDiskLink()
-	set, err := module.Load(gitmodule.Module{Config: gitmodule.Config{EraseDiskBatch: max(o.diskBatch, 0)}, Disk: link})
+	set, err := module.Load(gitmodule.Module{Config: gitmodule.Config{EraseDiskBatch: max(o.diskBatch, 0), ReconcilePage: max(o.page, 0)}, Disk: link})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +211,7 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	a, b := wall.NewOrganization(t, cell, "acme"), wall.NewOrganization(t, cell, "other")
 	crypttest.Provision(t, keys, a)
 	crypttest.Provision(t, keys, b)
-	rec := recordtest.Memory()
+	rec := &seenRecorder{MemoryRecorder: recordtest.Memory()}
 	if err = errors.Join(api.DeclareKinds(rec.Registry()), set.DeclareKinds(rec.Registry())); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +226,7 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	w := &diskWorld{cell: cell, url: url, a: a, b: b, link: link, ts: ts, started: started, runs: make(chan operate.Outcome, 256), root: privateRoot(t)}
+	w := &diskWorld{rec: rec, cell: cell, url: url, a: a, b: b, link: link, ts: ts, started: started, runs: make(chan operate.Outcome, 256), root: privateRoot(t)}
 	w.openStorage(t)
 	retry := o.retry
 	if retry == 0 {
@@ -602,9 +612,10 @@ func TestTheTransportErasesWhatACrashLeftBeforeItGivesTheModuleItsStorage(t *tes
 	if err = bindDisk(storage, link); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range []string{".removed", ".tmp"} {
-		if entries, rerr := os.ReadDir(filepath.Join(root, d)); rerr != nil || len(entries) != 0 {
-			t.Errorf("%s holds %d entries after the start (%v)", d, len(entries), rerr)
+	// What was removed is kept for its retention (this one is young), and what a crash left half-built is erased.
+	for d, want := range map[string]int{".removed": 1, ".tmp": 0} {
+		if entries, rerr := os.ReadDir(filepath.Join(root, d)); rerr != nil || len(entries) != want {
+			t.Errorf("%s holds %d entries after the start (%v), want %d", d, len(entries), rerr, want)
 		}
 	}
 	if err = link.Ensure(t.Context(), org, repo, "main"); err != nil {
@@ -618,5 +629,211 @@ func TestTheTransportErasesWhatACrashLeftBeforeItGivesTheModuleItsStorage(t *tes
 	}
 	if err = bindDisk(storage, nil); err != nil {
 		t.Errorf("no link: %v", err)
+	}
+}
+
+// seenRecorder is the memory recorder that also keeps every entry a unit asked it to record. The memory recorder keeps an entry only
+// when told the transaction committed, which the jobs' units do not tell it; every unit these tests look at records and then ends
+// without an error, so an entry asked for is an entry kept.
+type seenRecorder struct {
+	*recordtest.MemoryRecorder
+	mu   sync.Mutex
+	seen []entry.Entry
+}
+
+func (r *seenRecorder) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e entry.Entry) error {
+	if err := r.MemoryRecorder.Record(ctx, tx, scope, e); err != nil {
+		return err
+	}
+	// The unit's end check counts entries against the recorder the unit holds, which is this one.
+	entry.Tallied(ctx, r, tx, scope.Organization().ID(), e.Kind)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.seen = append(r.seen, e)
+	return nil
+}
+
+// entriesOf are the ledger entries of one kind that units asked to record.
+func (w *diskWorld) entriesOf(kind entry.Kind) []entry.Entry {
+	w.rec.mu.Lock()
+	defer w.rec.mu.Unlock()
+	var out []entry.Entry
+	for _, e := range w.rec.seen {
+		if e.Kind == kind {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// enqueueDisk puts a disk job straight into the queue, as a record that moved on, a restored backup or an import would leave one.
+func (w *diskWorld) enqueueDisk(t *testing.T, scope tenancy.Scope, repo uuid.UUID, wanted string) {
+	t.Helper()
+	err := wall.InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := w.queue.Enqueue(ctx, tx, scope, gitmodule.KindDiskSync, map[string]string{"repository": repo.String(), "wanted": wanted})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A removal job whose record exists (live, or in the trash) removes nothing, whatever the ids were used for before: it is recorded as
+// refused. Safety does not rest on ids never being reused.
+func TestARemovalJobForARecordThatExistsRemovesNothing(t *testing.T) {
+	w := newDiskWorld(t, diskOptions{})
+	live, trashed := w.create(t, "acme", "live"), w.create(t, "acme", "trashed")
+	w.finished(t, 2)
+	got := w.call(t, "acme", "GET", "/repositories/trashed", "")
+	if a := w.call(t, "acme", "DELETE", "/repositories/trashed", "", "If-Match", got.etag); a.status != 200 {
+		t.Fatalf("trash: %+v", a)
+	}
+	w.enqueueDisk(t, w.a, live, "absent")
+	w.enqueueDisk(t, w.a, trashed, "absent")
+	if ok, failed := w.finished(t, 2); ok != 2 || failed != 0 {
+		t.Fatalf("the runs: %d succeeded, %d failed", ok, failed)
+	}
+	if n := w.disk.callsOf("remove"); n != 0 {
+		t.Errorf("%d removals reached the disk for records that exist", n)
+	}
+	if n := w.onDisk(t, w.a); n != 2 {
+		t.Errorf("%d repositories on disk, want 2", n)
+	}
+	if n := len(w.entriesOf(gitmodule.KindDiskRefused)); n != 2 {
+		t.Errorf("%d refusals recorded, want 2", n)
+	}
+}
+
+// A job that fails every attempt gives up in the open on its last: a ledger entry, no error left for nobody to see, and the disk as it
+// was. The reconciler then makes what is missing, and removes nothing.
+func TestAJobThatFailsEveryAttemptGivesUpInTheLedgerAndTheReconcilerMakesWhatIsMissing(t *testing.T) {
+	w := newDiskWorld(t, diskOptions{page: 2})
+	w.disk.failBefore["ensure"] = 1000
+	id := w.create(t, "acme", "stuck")
+	if ok, failed := w.finished(t, 10); ok != 1 || failed != 9 {
+		t.Fatalf("the ten attempts: %d succeeded, %d failed, want 9 failed and the last one a recorded give-up", ok, failed)
+	}
+	if n := len(w.entriesOf(gitmodule.KindDiskGaveUp)); n != 1 {
+		t.Fatalf("%d give-up entries, want 1", n)
+	}
+	if n := w.onDisk(t, w.a); n != 0 {
+		t.Fatalf("%d repositories on disk, want none", n)
+	}
+	// The disk is well again. Four more repositories are made, two of them lost from disk by hand, and one directory with no record is
+	// put there: the reconciler, a page of two at a time, makes the three missing ones and touches nothing else.
+	w.disk.mu.Lock()
+	w.disk.failBefore["ensure"] = 0
+	w.disk.mu.Unlock()
+	for i := range 4 {
+		w.create(t, "acme", fmt.Sprintf("more-%d", i))
+	}
+	w.finished(t, 4)
+	listed, err := w.storage.List(w.a.Organization().ID(), 100)
+	if err != nil || len(listed) != 4 {
+		t.Fatalf("listing: %v, %v", listed, err)
+	}
+	for _, repo := range listed[:2] {
+		if err = w.storage.Remove(t.Context(), w.a.Organization().ID(), repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	orphan := uuid.New()
+	if err = w.storage.Ensure(t.Context(), w.a.Organization().ID(), orphan, "main"); err != nil {
+		t.Fatal(err)
+	}
+	removes := w.disk.callsOf("remove") // the two the test removed itself went through the storage, not the module's disk
+	if a := w.call(t, "acme", "POST", "/disk/reconcile", "{}"); a.status != 202 {
+		t.Fatalf("reconcile: %+v", a)
+	}
+	// Five records (the stuck one and four more) in pages of two: three reconcile jobs, and the three missing repositories are made.
+	if ok, failed := w.finished(t, 3+3); ok != 6 || failed != 0 {
+		t.Fatalf("the runs: %d succeeded, %d failed", ok, failed)
+	}
+	if n := w.onDisk(t, w.a); n != 5+1 {
+		t.Errorf("%d directories on disk, want 5 records and the orphan", n)
+	}
+	if ok, _ := w.storage.Exists(w.a.Organization().ID(), orphan); !ok {
+		t.Error("the reconciler removed a directory that has no record")
+	}
+	if n := w.disk.callsOf("remove") - removes; n != 0 {
+		t.Errorf("the reconciler asked for %d removals", n)
+	}
+	reports := w.entriesOf(gitmodule.KindDiskReconciled)
+	if len(reports) == 0 || !strings.Contains(fmt.Sprint(reports[0].Facts), orphan.String()) {
+		t.Errorf("the report of directories with no record is %v, want it to name %s", reports, orphan)
+	}
+	_ = id
+}
+
+// A removal that fails every attempt gives up in the open too, and leaves the repository where it was.
+func TestARemovalThatFailsEveryAttemptGivesUpAndLeavesTheRepository(t *testing.T) {
+	w := newDiskWorld(t, diskOptions{})
+	id := w.create(t, "acme", "stays")
+	w.finished(t, 1)
+	w.disk.failBefore["remove"] = 1000
+	w.purge(t, "acme", "stays", id)
+	if ok, failed := w.finished(t, 10); ok != 1 || failed != 9 {
+		t.Fatalf("the ten attempts: %d succeeded, %d failed", ok, failed)
+	}
+	if n := len(w.entriesOf(gitmodule.KindDiskGaveUp)); n != 1 {
+		t.Errorf("%d give-up entries, want 1", n)
+	}
+	if n := w.onDisk(t, w.a); n != 1 {
+		t.Errorf("%d repositories on disk, want the one the removal could not take", n)
+	}
+}
+
+// A repository removed by a purge is kept whole under .removed, not erased.
+func TestAPurgedRepositoryIsKeptWholeUnderRemoved(t *testing.T) {
+	w := newDiskWorld(t, diskOptions{})
+	id := w.create(t, "acme", "kept-a-while")
+	w.finished(t, 1)
+	w.purge(t, "acme", "kept-a-while", id)
+	w.finished(t, 1)
+	entries, err := os.ReadDir(filepath.Join(w.root, ".removed"))
+	if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), id.String()+"-") {
+		t.Fatalf(".removed holds %v (%v), want the purged repository, whole", entries, err)
+	}
+	if _, err = os.Stat(filepath.Join(w.root, ".removed", entries[0].Name(), "HEAD")); err != nil {
+		t.Errorf("the kept directory is not whole: %v", err)
+	}
+}
+
+// A second process on one storage root is refused at start, with the error that says so; the first lets go when it stops.
+func TestASecondGitTransportOnOneStorageRootIsRefused(t *testing.T) {
+	root := privateRoot(t)
+	args := gitArgs{listen: "127.0.0.1:0", root: root, binary: "/usr/bin/git"}
+	wrap := func(*role.Server) (http.Handler, error) { return http.NotFoundHandler(), nil }
+	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), gitTestClock(), args, versionRunner{}, wrap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = startGit(t.Context(), slog.New(slog.DiscardHandler), gitTestClock(), args, versionRunner{}, wrap); !errors.Is(err, role.ErrRootLocked) {
+		t.Errorf("a second transport on the root: %v, want ErrRootLocked", err)
+	}
+	grace, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err = stop(grace); err != nil {
+		t.Fatal(err)
+	}
+	stop, err = startGit(t.Context(), slog.New(slog.DiscardHandler), gitTestClock(), args, versionRunner{}, wrap)
+	if err != nil {
+		t.Fatalf("the root after the first stopped: %v", err)
+	}
+	if err = stop(grace); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The retention flag below a day is refused when the transport is on.
+func TestTheRemovedRetentionOfTheTransportIsAtLeastADay(t *testing.T) {
+	if err := (gitArgs{listen: "127.0.0.1:0", root: "/x", retention: time.Hour}).validate(); err == nil {
+		t.Error("a retention of an hour was accepted")
+	}
+	if err := (gitArgs{listen: "127.0.0.1:0", root: "/x", retention: 24 * time.Hour}).validate(); err != nil {
+		t.Errorf("a retention of a day: %v", err)
+	}
+	if err := (gitArgs{listen: "127.0.0.1:0", root: "/x"}).validate(); err != nil {
+		t.Errorf("the default retention: %v", err)
 	}
 }

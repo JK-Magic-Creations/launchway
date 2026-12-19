@@ -496,6 +496,45 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/git/disk/reconcile:
+    post:
+      operationId: gitReconcileDisk
+      summary: Compare the repositories with the disk
+      description: Starts a pass that compares the Organization's repository records on the platform's Git server with what is on disk, a page at a time, as jobs. It queues the making of a repository that has a record and no directory, and it reports, in the ledger, directories that have no record (how many and the first ids). It never removes anything. It answers at once, before the pass has run. Send an Idempotency-Key to make a retry safe.
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitReconcile"
+            example: {}
+      responses:
+        "202":
+          description: The pass is queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitReconcileQueued"
+              example:
+                queued: true
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/git/servers:
     get:
       operationId: gitListServers
@@ -677,6 +716,20 @@ components:
           description: The name to restore it under; the name it had when left out.
           minLength: 1
           maxLength: 100
+    GitReconcile:
+      type: object
+      description: The request to compare the repositories with the disk; it takes no fields.
+      additionalProperties: false
+      properties: {}
+    GitReconcileQueued:
+      type: object
+      description: The answer to a request to compare the repositories with the disk.
+      additionalProperties: false
+      required: [queued]
+      properties:
+        queued:
+          type: boolean
+          description: "True when the pass is queued; it has not run yet."
     GitPurge:
       type: object
       description: The confirmation of a removal for good.
