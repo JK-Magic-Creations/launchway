@@ -710,6 +710,13 @@ func (fc *fileCheck) indexShape(raw *pg.RawStmt, s *pg.IndexStmt) {
 }
 
 func (fc *fileCheck) drop(raw *pg.RawStmt, s *pg.DropStmt) {
+	if s.RemoveType == pg.ObjectType_OBJECT_TABLE {
+		for _, obj := range s.Objects {
+			if names := obj.GetList().GetItems(); len(names) == 2 {
+				forgetPrefix(fc.st.shape.checks, names[0].GetString_().GetSval()+"."+names[1].GetString_().GetSval())
+			}
+		}
+	}
 	if s.RemoveType != pg.ObjectType_OBJECT_INDEX {
 		fc.add(RuleDrop, raw, "a migration drops nothing but an index (DROP INDEX CONCURRENTLY IF EXISTS), and a column or constraint in a contract file: tables and schemas are not dropped by a migration")
 		return

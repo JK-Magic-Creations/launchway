@@ -102,6 +102,7 @@ func (s shapes) dropped(key string, cmd *pg.AlterTableCmd) {
 		if _, table, _ := strings.Cut(key, "."); cmd.Name == table+"_pkey" {
 			delete(s.pkeys, key)
 		}
+		delete(s.checks, key+"."+cmd.Name)
 		return
 	}
 	delete(s.types, key+"."+cmd.Name)

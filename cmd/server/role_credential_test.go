@@ -467,6 +467,36 @@ func TestOnlyACallOfTheOldKeyIssuedAfterTheRotationIsAnAlarm(t *testing.T) {
 	}
 }
 
+// A key two rotations old turning up is an alarm too: the replica no longer holds a key of that version, so its signature cannot be
+// checked, but the call is refused and counted, at most once a minute, as the call of the key it just left is.
+func TestAKeyTwoRotationsOldIsCounted(t *testing.T) {
+	w, servers := startStations(t, 1)
+	a := servers[0]
+	rep := w.joinReplica(a, true)
+	oldKey, oldPub := rep.key, rep.pub
+	const path = "/v1/role/key"
+	for next := 2; next <= 3; next++ {
+		rot, pr, pub, nk := rep.rotation(path)
+		status, body := rep.send(a, rot, "PUT", path, map[string]any{}, "Role-Key-Proof", pr)
+		check(t, status, body, 200, "a rotation")
+		rep.key, rep.pub, rep.version = nk, pub, next
+		w.clk.Advance(3 * time.Minute)
+	}
+	thief := rep.left(w, oldKey, oldPub)
+	status, body := thief.self(a)
+	check(t, status, body, 401, "a call of a key two rotations old")
+	if got, found := w.oldKeyUses(rep.id); !found || got.Uses != 1 || got.KeyVersion != 1 {
+		t.Fatalf("the count after a key two rotations old was presented: %+v, %v", got, found)
+	}
+	status, body = thief.self(a)
+	check(t, status, body, 401, "a second call within the minute")
+	if got, _ := w.oldKeyUses(rep.id); got.Uses != 1 {
+		t.Errorf("a second use within the minute was counted: %+v", got)
+	}
+	servers[0].stop()
+	<-servers[0].done
+}
+
 // The time a replica was seen is stored by a call that was authenticated and whose body is the one it was signed for, and by no
 // other: a call refused for its body leaves nothing.
 func TestARefusedCallLeavesNoSeenTime(t *testing.T) {

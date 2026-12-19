@@ -4,7 +4,9 @@ import (
 	"container/list"
 	"context"
 	"crypto/ed25519"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -152,6 +154,8 @@ func (s *Service) authenticateRole(ctx context.Context, r *http.Request) (api.Pr
 		}
 	case row.PreviousKeyVersion > 0 && c.KeyVersion == row.PreviousKeyVersion:
 		return api.Principal{}, s.refuseOldKey(ctx, row, token, audience, now)
+	case row.PreviousKeyVersion > 0 && c.KeyVersion > 0 && c.KeyVersion < row.PreviousKeyVersion:
+		return api.Principal{}, s.refuseStaleKey(ctx, replica, c.KeyVersion)
 	default:
 		return api.Principal{}, api.ErrUnauthenticated
 	}
@@ -208,12 +212,18 @@ func (s *Service) noteOldKeyUse(ctx context.Context, row roledb.GetRoleCallerRow
 			return err
 		}
 	}
+	return s.countOldKey(ctx, row.ID, version, now)
+}
+
+// countOldKey counts a use of a key version the replica left, in the count the operator reads, and refuses the call. A failure to count
+// is an error of its own, so the call is refused as unavailable and tried again.
+func (s *Service) countOldKey(ctx context.Context, replica uuid.UUID, version int32, now time.Time) error {
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := roledb.New(tx)
-		p := roledb.CountRoleOldKeyUseParams{ReplicaID: row.ID, KeyVersion: version, Now: now, StaleBefore: now.Add(-roleSeenEvery)}
+		p := roledb.CountRoleOldKeyUseParams{ReplicaID: replica, KeyVersion: version, Now: now, StaleBefore: now.Add(-roleSeenEvery)}
 		_, cerr := q.CountRoleOldKeyUse(ctx, p)
 		if tenancy.IsNoRows(cerr) {
-			_, cerr = q.RestartRoleOldKeyUses(ctx, roledb.RestartRoleOldKeyUsesParams{ReplicaID: row.ID, KeyVersion: version, Now: now})
+			_, cerr = q.RestartRoleOldKeyUses(ctx, roledb.RestartRoleOldKeyUsesParams{ReplicaID: replica, KeyVersion: version, Now: now})
 			if tenancy.IsNoRows(cerr) {
 				return nil
 			}
@@ -224,6 +234,17 @@ func (s *Service) noteOldKeyUse(ctx context.Context, row roledb.GetRoleCallerRow
 		return err
 	}
 	return api.ErrUnauthenticated
+}
+
+// refuseStaleKey refuses a call that names a key version older than the one the replica left. The replica holds no such key any more,
+// so its signature cannot be checked: the call is refused as any other, and counted (at most once a minute for each replica, no entry),
+// because a key two rotations old turning up is as much an alarm as the one just left.
+func (s *Service) refuseStaleKey(ctx context.Context, replica uuid.UUID, version int32) error {
+	now := s.clock.Now()
+	if !s.roleOldKey.due(replica, now) {
+		return api.ErrUnauthenticated
+	}
+	return s.countOldKey(ctx, replica, version, now)
 }
 
 // roleActorContext is the context of what the identity part records in a replica's name.
@@ -288,18 +309,20 @@ const (
 // not in it needs a replica of full standing, so a route added for replicas is out of reach of a pending or an expired one until it is
 // named here. A test holds the list to what the contract says (x-launchway-role-standing).
 func roleLimited(operation string) roleStanding {
-	switch operation {
-	case "getRoleSelf":
-		return standingSelf
-	case "rotateRoleKey":
-		return standingRotate
+	if standing, ok := roleLimitedList()[operation]; ok {
+		return standing
 	}
 	return standingFull
 }
 
-// RoleLimitedOperations lists the operations a replica of limited standing may call, sorted.
+// roleLimitedList is the list itself: the operations a limited replica may call, and how far each.
+func roleLimitedList() map[string]roleStanding {
+	return map[string]roleStanding{"getRoleSelf": standingSelf, "rotateRoleKey": standingRotate}
+}
+
+// RoleLimitedOperations lists the operations a replica of limited standing may call, sorted: the keys of the one list roleLimited reads.
 func RoleLimitedOperations() []string {
-	return []string{"getRoleSelf", "rotateRoleKey"}
+	return slices.Sorted(maps.Keys(roleLimitedList()))
 }
 
 // roleKindOf reads the kind a permission of replicas is for: "" for PermissionRoleReplica, which any replica holds, else the kind

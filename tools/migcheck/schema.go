@@ -92,6 +92,7 @@ func (s shapes) renameTable(from, to string) {
 		}
 	}
 	movePrefix(s.types, from, to)
+	forgetPrefix(s.checks, from)
 }
 
 // renameColumn moves what is known of a column to its new name.
@@ -118,5 +119,14 @@ func movePrefix[V any](m map[string]V, from, to string) {
 	}
 	for _, k := range keys {
 		moveKey(m, k, to+"."+strings.TrimPrefix(k, from+"."))
+	}
+}
+
+// forgetPrefix removes what is known of a table's columns or constraints, so nothing read of it is taken for the table that now has its name.
+func forgetPrefix[V any](m map[string]V, table string) {
+	for k := range m {
+		if strings.HasPrefix(k, table+".") {
+			delete(m, k)
+		}
 	}
 }
