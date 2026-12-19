@@ -34,6 +34,7 @@ const referenceItems = [
   { text: "Module API", link: '/reference/module-api' },
   { text: "Blob storage reference", link: '/reference/blob' },
   { text: "Projects reference", link: '/reference/projects' },
+  { text: "Role server operations", link: '/reference/role-servers' },
   { text: "API contract", link: '/reference/api-contract' },
   { text: "Using the API explorer", link: '/reference/api-explorer' },
   { text: "Operator access reference", link: '/reference/operator-access' },

@@ -1143,6 +1143,142 @@ export interface Schemas {
     /** The role. */
     readonly role: "owner" | "viewer";
   };
+  /** The enrollment of a replica. */
+  readonly RoleJoin: {
+    /** The join code. */
+    readonly code: string;
+    readonly proof: Schemas["Base64URL"];
+    readonly public_key: Schemas["Base64URL"];
+    /** The role the replica does: the server's. */
+    readonly role: string;
+    /** The protocol versions the replica speaks: one to eight, each a name and a major and a minor number. */
+    readonly versions: readonly string[];
+  };
+  /** A join code that was issued. The code is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it. */
+  readonly RoleJoinCode: {
+    /** The code. It is shown once and the server cannot show it again; a retry answer leaves it out. */
+    readonly code?: string;
+    /** When the code stops joining replicas. */
+    readonly expires_at: string;
+    /** The code id. */
+    readonly id: string;
+    /** Said in place of the code to a retry under the same Idempotency-Key. */
+    readonly note?: string;
+    /** The server it enrolls replicas of. */
+    readonly server: string;
+    /** How many replicas may join with the code. */
+    readonly uses: number;
+  };
+  /** A join code to issue. */
+  readonly RoleJoinCodeNew: {
+    /** How long the code lives, in seconds: an hour when it is left out, a minute at least and a week at most. */
+    readonly life_seconds?: number;
+    /** How many replicas may join with the code. */
+    readonly uses: number;
+  };
+  /** What a replica receives when it joins. */
+  readonly RoleJoined: {
+    /** The fingerprint of its key, which it shows to the person who confirms it. */
+    readonly fingerprint: string;
+    /** When its key expires unless it is rotated. */
+    readonly key_expires_at: string;
+    /** The version of its key. */
+    readonly key_version: number;
+    /** The replica. */
+    readonly replica: string;
+    /** The role. */
+    readonly role: string;
+    /** Its server. */
+    readonly server: string;
+    /** Pending: a person confirms the fingerprint before it is served. */
+    readonly state: "pending";
+  };
+  /** A replica of a role server: never its key, only the fingerprint of it. */
+  readonly RoleReplica: {
+    /** When it was confirmed; left out while it is not. */
+    readonly confirmed_at?: string;
+    /** Who confirmed it; left out while it is not confirmed. */
+    readonly confirmed_by?: string;
+    /** The kind of caller that confirmed it; left out while it is not confirmed. */
+    readonly confirmed_by_kind?: string;
+    /** When it joined. */
+    readonly created_at: string;
+    /** The fingerprint of its public key: eight groups of four hexadecimal digits, which the person who confirms the replica compares with the one the role server shows. */
+    readonly fingerprint: string;
+    /** The replica. */
+    readonly id: string;
+    /** When its key expires unless it is rotated. */
+    readonly key_expires_at: string;
+    /** The version of its key. */
+    readonly key_version: number;
+    /** Why it was revoked; left out while it is not. */
+    readonly revoke_reason?: string;
+    /** When it was revoked; left out while it is not. */
+    readonly revoked_at?: string;
+    /** Its server. */
+    readonly server: string;
+    /** Its state: pending until a person confirms it, then active; revoked is the end. */
+    readonly state: "pending" | "active" | "revoked";
+    /** When it last changed. */
+    readonly updated_at: string;
+    /** How many times the record changed, from one. */
+    readonly version: number;
+    /** The protocol versions it advertised when it joined. */
+    readonly versions: readonly string[];
+  };
+  /** The fingerprint the person read on the role server. */
+  readonly RoleReplicaConfirm: {
+    /** The fingerprint, with or without the dashes between the groups, in either case. */
+    readonly fingerprint: string;
+  };
+  /** A page of replicas. */
+  readonly RoleReplicaPage: {
+    /** The replicas, in the order of their ids. */
+    readonly items: readonly Schemas["RoleReplica"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** A role server as the control plane records it. */
+  readonly RoleServer: {
+    /** Its name. */
+    readonly name: string;
+    /** When it was registered. */
+    readonly created_at: string;
+    /** The version of what the server may be granted; it grows when that changes. */
+    readonly grant_version: number;
+    /** The server. */
+    readonly id: string;
+    /** The Organization that owns a server it runs itself; left out for one the platform runs. */
+    readonly owner?: string;
+    /** Why it was revoked; left out while it is not. */
+    readonly revoke_reason?: string;
+    /** When it was revoked; left out while it is not. */
+    readonly revoked_at?: string;
+    /** The role it runs. */
+    readonly role: string;
+    /** Who runs it: the platform, or the owning Organization. */
+    readonly run_by: "platform" | "customer";
+    /** Its state: pending until its first replica is confirmed and has reported, then ready; revoked is the end. */
+    readonly state: "pending" | "ready" | "revoked";
+    /** When it last changed. */
+    readonly updated_at: string;
+    /** How many times the record changed, from one. Nothing compares it yet. */
+    readonly version: number;
+  };
+  /** A role server to register. */
+  readonly RoleServerNew: {
+    /** The name of the server: the same grammar; no two servers of one role and one owner that are not revoked share it. */
+    readonly name: string;
+    /** The role the server runs: lower-case words joined by dashes, up to forty characters, beginning with a letter. */
+    readonly role: string;
+  };
+  /** A page of role servers. */
+  readonly RoleServerPage: {
+    /** The servers, in the order of their ids. */
+    readonly items: readonly Schemas["RoleServer"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
   /** A reference to a secret: the store, the key in it and the field. It is never the value of the secret. */
   readonly SecretReference: {
     /** The field of the key, when the store holds several values under it. */
@@ -1689,6 +1825,156 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["Health"];
+  };
+  /** Void a join code */
+  readonly voidInstallationRoleJoinCode: {
+    readonly path: {
+      /** The id of a join code of a role server. */
+      readonly code: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Read a replica */
+  readonly getInstallationRoleReplica: {
+    readonly path: {
+      /** The id of a replica of a role server. */
+      readonly replica: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RoleReplica"];
+  };
+  /** Confirm a replica */
+  readonly confirmInstallationRoleReplica: {
+    readonly path: {
+      /** The id of a replica of a role server. */
+      readonly replica: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["RoleReplicaConfirm"];
+    readonly result: Schemas["RoleReplica"];
+  };
+  /** Refuse a pending replica */
+  readonly rejectInstallationRoleReplica: {
+    readonly path: {
+      /** The id of a replica of a role server. */
+      readonly replica: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleReplica"];
+  };
+  /** Revoke a replica */
+  readonly revokeInstallationRoleReplica: {
+    readonly path: {
+      /** The id of a replica of a role server. */
+      readonly replica: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleReplica"];
+  };
+  /** List the role servers */
+  readonly listInstallationRoleServers: {
+    readonly path: Record<string, never>;
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most servers a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RoleServerPage"];
+  };
+  /** Register a role server */
+  readonly createInstallationRoleServer: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["RoleServerNew"];
+    readonly result: Schemas["RoleServer"];
+  };
+  /** Read a role server */
+  readonly getInstallationRoleServer: {
+    readonly path: {
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RoleServer"];
+  };
+  /** Issue a join code for a role server */
+  readonly issueInstallationRoleJoinCode: {
+    readonly path: {
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["RoleJoinCodeNew"];
+    readonly result: Schemas["RoleJoinCode"];
+  };
+  /** List the replicas of a role server */
+  readonly listInstallationRoleReplicas: {
+    readonly path: {
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most replicas a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RoleReplicaPage"];
+  };
+  /** Revoke a role server */
+  readonly revokeInstallationRoleServer: {
+    readonly path: {
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleServer"];
   };
   /** Search the installation's trail */
   readonly listInstallationTrail: {
@@ -3038,6 +3324,192 @@ export interface Operations {
     readonly body: Schemas["ProjectChange"];
     readonly result: Schemas["Project"];
   };
+  /** Void a join code */
+  readonly voidRoleJoinCode: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a join code of a role server. */
+      readonly code: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Read a replica */
+  readonly getRoleReplica: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a replica of a role server. */
+      readonly replica: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RoleReplica"];
+  };
+  /** Confirm a replica */
+  readonly confirmRoleReplica: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a replica of a role server. */
+      readonly replica: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["RoleReplicaConfirm"];
+    readonly result: Schemas["RoleReplica"];
+  };
+  /** Refuse a pending replica */
+  readonly rejectRoleReplica: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a replica of a role server. */
+      readonly replica: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleReplica"];
+  };
+  /** Revoke a replica */
+  readonly revokeRoleReplica: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a replica of a role server. */
+      readonly replica: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleReplica"];
+  };
+  /** List the role servers */
+  readonly listRoleServers: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most servers a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RoleServerPage"];
+  };
+  /** Register a role server */
+  readonly createRoleServer: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["RoleServerNew"];
+    readonly result: Schemas["RoleServer"];
+  };
+  /** Read a role server */
+  readonly getRoleServer: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RoleServer"];
+  };
+  /** Issue a join code for a role server */
+  readonly issueRoleJoinCode: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["RoleJoinCodeNew"];
+    readonly result: Schemas["RoleJoinCode"];
+  };
+  /** List the replicas of a role server */
+  readonly listRoleReplicas: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most replicas a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RoleReplicaPage"];
+  };
+  /** Revoke a role server */
+  readonly revokeRoleServer: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleServer"];
+  };
   /** Claim work as a Station, waiting for it */
   readonly claimStationItems: {
     readonly path: {
@@ -3300,6 +3772,14 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["Health"];
+  };
+  /** Enroll a replica of a role server with a join code */
+  readonly joinRole: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["RoleJoin"];
+    readonly result: Schemas["RoleJoined"];
   };
   /** Join a pool of Stations with a join code */
   readonly joinStation: {
@@ -3664,6 +4144,127 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 5000,
+  },
+  voidInstallationRoleJoinCode: {
+    method: "DELETE",
+    path: "/v1/installation/role-join-codes/{code}",
+    pathParams: ["code"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getInstallationRoleReplica: {
+    method: "GET",
+    path: "/v1/installation/role-replicas/{replica}",
+    pathParams: ["replica"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  confirmInstallationRoleReplica: {
+    method: "POST",
+    path: "/v1/installation/role-replicas/{replica}/confirm",
+    pathParams: ["replica"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  rejectInstallationRoleReplica: {
+    method: "POST",
+    path: "/v1/installation/role-replicas/{replica}/reject",
+    pathParams: ["replica"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  revokeInstallationRoleReplica: {
+    method: "POST",
+    path: "/v1/installation/role-replicas/{replica}/revoke",
+    pathParams: ["replica"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listInstallationRoleServers: {
+    method: "GET",
+    path: "/v1/installation/role-servers",
+    pathParams: [],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  createInstallationRoleServer: {
+    method: "POST",
+    path: "/v1/installation/role-servers",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 201,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getInstallationRoleServer: {
+    method: "GET",
+    path: "/v1/installation/role-servers/{server}",
+    pathParams: ["server"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  issueInstallationRoleJoinCode: {
+    method: "POST",
+    path: "/v1/installation/role-servers/{server}/join-codes",
+    pathParams: ["server"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 201,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listInstallationRoleReplicas: {
+    method: "GET",
+    path: "/v1/installation/role-servers/{server}/replicas",
+    pathParams: ["server"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  revokeInstallationRoleServer: {
+    method: "POST",
+    path: "/v1/installation/role-servers/{server}/revoke",
+    pathParams: ["server"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
   },
   listInstallationTrail: {
     method: "GET",
@@ -4545,6 +5146,127 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  voidRoleJoinCode: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/role-join-codes/{code}",
+    pathParams: ["organization", "code"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getRoleReplica: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/role-replicas/{replica}",
+    pathParams: ["organization", "replica"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  confirmRoleReplica: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/role-replicas/{replica}/confirm",
+    pathParams: ["organization", "replica"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  rejectRoleReplica: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/role-replicas/{replica}/reject",
+    pathParams: ["organization", "replica"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  revokeRoleReplica: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/role-replicas/{replica}/revoke",
+    pathParams: ["organization", "replica"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  listRoleServers: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/role-servers",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  createRoleServer: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/role-servers",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  getRoleServer: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/role-servers/{server}",
+    pathParams: ["organization", "server"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  issueRoleJoinCode: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/role-servers/{server}/join-codes",
+    pathParams: ["organization", "server"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  listRoleReplicas: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/role-servers/{server}/replicas",
+    pathParams: ["organization", "server"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  revokeRoleServer: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/role-servers/{server}/revoke",
+    pathParams: ["organization", "server"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   claimStationItems: {
     method: "GET",
     path: "/v1/organizations/{organization}/station-claims",
@@ -4742,6 +5464,17 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 5000,
+  },
+  joinRole: {
+    method: "POST",
+    path: "/v1/role-servers/join",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
   },
   joinStation: {
     method: "POST",

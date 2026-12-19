@@ -1,0 +1,80 @@
+---
+title: "Role server operations"
+level: reference
+status: in-development
+branch: r0b
+question: "Which operations enroll, confirm and revoke the replicas of a role server, who may call each, and what do they answer?"
+---
+
+# Role server operations
+
+**Question.** Which operations enroll, confirm and revoke the replicas of a role server, who may call each, and what do they answer?
+
+**Up:** [Server roles and placement](../architecture/server-roles.md)
+
+The operations are in `kernel/access/contract.yaml`, merged into `api/openapi.yaml`. They register a role server, issue the join codes that let its replicas enroll, and let a person confirm each replica by the fingerprint of its key. No replica is served anything until a person has confirmed it. A role server is a server that runs one role (Git hosting, device management) apart from the main server; the page above says why and how.
+
+## Who calls them
+
+The same eleven operations are offered twice.
+
+| Where | Routes | Who | Permission | Where a change is recorded |
+|---|---|---|---|---|
+| Inside an Organization, for the servers it runs itself | `/v1/organizations/{organization}/role-servers`, `.../role-replicas/{replica}` and `.../role-join-codes/{code}` | A member of the Organization, signed in | `roles.read` to read (maintainer, Owner, auditor); `roles.manage` to change (Owner) | The Organization's ledger, in the request's own transaction |
+| Under the installation, for the servers the platform runs | `/v1/installation/role-servers`, `.../role-replicas/{replica}` and `.../role-join-codes/{code}` | An operator, signed in | `roles.operate` | The installation's trail |
+
+A caller who lacks the permission in an Organization gets `not_found`, the answer for an Organization that does not exist. A server, a code or a replica of another owner is `not_found` as well, whatever the caller may do: a server of an Organization is not found under the installation, one of the platform is not found inside an Organization, and one Organization never finds another's. An operation under the installation answers `forbidden` to a caller who is not an operator.
+
+Today the routes accept a person's or an operator's signed-in session. Bearer tokens on these routes arrive with the token slices; a token carries no passkey assertion, so the steps below that need one are refused to a token until that is decided.
+
+## Operations
+
+`{server}` is the id of a server, `{replica}` of a replica, `{code}` of a join code. Each operation under the installation has the same name with `Installation` after its verb (`createInstallationRoleServer`), the same body and the same answer.
+
+| Operation | Method and path (inside an Organization) | Needs | Step-up | Answers |
+|---|---|---|---|---|
+| `createRoleServer` | `POST /role-servers` | `roles.manage` | No | 201 the server, pending. `already_exists` for a role and name in use, `unprocessable` past the limits. |
+| `listRoleServers` | `GET /role-servers` | `roles.read` | No | A page of servers, revoked ones included. |
+| `getRoleServer` | `GET /role-servers/{server}` | `roles.read` | No | The server. |
+| `revokeRoleServer` | `POST /role-servers/{server}/revoke` | `roles.manage` | Yes, 300 s | The server, revoked, and every replica of it with it. One that is revoked already is left as it is. |
+| `issueRoleJoinCode` | `POST /role-servers/{server}/join-codes` | `roles.manage` | Yes, 300 s | 201 the code, in this answer only. `conflict` for a revoked server, `unprocessable` past the limits. |
+| `voidRoleJoinCode` | `DELETE /role-join-codes/{code}` | `roles.manage` | No | 204. The code is refused from then on. |
+| `listRoleReplicas` | `GET /role-servers/{server}/replicas` | `roles.read` | No | A page of replicas. |
+| `getRoleReplica` | `GET /role-replicas/{replica}` | `roles.read` | No | The replica. |
+| `confirmRoleReplica` | `POST /role-replicas/{replica}/confirm` | `roles.manage` | Yes, 300 s | The replica, active. Takes the fingerprint the person read. |
+| `rejectRoleReplica` | `POST /role-replicas/{replica}/reject` | `roles.manage` | No | The replica, revoked and never active. `conflict` for one that is active. |
+| `revokeRoleReplica` | `POST /role-replicas/{replica}/revoke` | `roles.manage` | No | The replica, revoked. |
+| `joinRole` | `POST /v1/role-servers/join` | None: the code is the credential | No | The replica, pending, and the fingerprint of its key. Every failure is the same `unauthenticated`. |
+
+Under the installation the routes are `/v1/installation/role-servers/...`, `/v1/installation/role-replicas/...` and `/v1/installation/role-join-codes/{code}`.
+
+## Confirming by fingerprint
+
+A replica makes its own key pair and shows the fingerprint of the public key on the role server. The person who confirms reads that fingerprint and sends it in the body of `confirmRoleReplica`, as eight groups of four hexadecimal digits; the dashes and the case do not matter. A fingerprint that is not the replica's key is `unprocessable` and nothing changes, even for a replica that is active already. Only a member of the owning Organization confirms a replica of its server, and only an operator confirms a replica of a platform server.
+
+## Join codes
+
+The code starts with `lwe_` and is shown once, in the answer that issues it: the server keeps a sealed check of its secret and nothing else, and the retry record of an `Idempotency-Key` does not hold it, so a retry is answered with the id and a note, without the code. A code names one server and its role, lives an hour unless the request says otherwise (a minute to a week), and lets at most the given number of replicas join (1 to 1000). `joinRole` takes the code, the replica's public key, a signature over the code made with the matching private key, the role and the versions the replica speaks. Each address has a few tries, then one every ten seconds.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Servers not revoked, for one owner | 256 |
+| Rows of servers held, for one owner, revoked ones included | 1024 |
+| Replicas not revoked, for one server | 256 |
+| Codes that can still join, for one server | 64 |
+| Rows of codes held, for one server | 1024 |
+| Uses of one code | 1000 |
+| Life of one code | 1 minute to 7 days |
+| A page | 100 |
+
+A revoked replica is removed 30 days after it was revoked, and an expired code a day after it expired. Past a limit the operation answers `unprocessable`.
+
+## Ledger and trail entries
+
+`access.role_server.registered`, `access.role_server.revoked`, `access.role_code.issued`, `access.role_code.voided`, `access.role_replica.joined`, `access.role_replica.confirmed`, `access.role_replica.rejected` and `access.role_replica.revoked`. No entry holds a code or a key.
+
+## Not built yet
+
+A replica is not served anything after it is active: the signed calls of a replica, the moves of a server to ready and the placement of a server for an Organization are later slices of the build order. Bearer tokens on these routes wait for the token slices.

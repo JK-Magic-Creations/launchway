@@ -28,6 +28,7 @@ A reference page holds tables, one row for each identifier, each with its source
 | An operation of the audit trail or of the installation's trail, its parameters and answers | [Audit trail operations](audit-trail.md) | `kernel/records/trail/contract.yaml`. |
 | A kind, default, error, ledger entry or job of blob storage | [Blob storage reference](blob.md) | `kernel/blob`. |
 | An operation, setting, limit, error or ledger entry of Projects | [Projects reference](projects.md) | `kernel/projects`. |
+| An operation that enrolls, confirms or revokes a replica of a role server | [Role server operations](role-servers.md) | `kernel/access/contract.yaml`. |
 | An operation, route class, stream field or contract extension | [API contract](api-contract.md) | `kernel/api/core.yaml` and `api/openapi.yaml`. |
 | An address, control, state or constant of the API explorer | [Using the API explorer](api-explorer.md) | `web/src/pages/explorer`. |
 | A function or a limit of the expression language | [Expressions](expressions.md) | Tables generated from the code and checked by `TestReferenceInTheDocumentIsCurrent`. |

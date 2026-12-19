@@ -116,11 +116,7 @@ func TestAnOwnerEnrollsAReplicaThroughTheAPI(t *testing.T) {
 		t.Fatalf("the code: %+v", code)
 	}
 	j := f.joined(code.Code)
-	var list access.RoleReplicaPage
-	f.decode(f.s.do(f.owner, "GET", f.orgPath("/role-servers/"+srv.ID.String()+"/replicas"), nil), 200, &list)
-	if len(list.Items) != 1 || list.Items[0].ID != j.Replica || list.Items[0].State != access.RoleReplicaPending || list.Items[0].Fingerprint != j.Fingerprint {
-		t.Fatalf("the replicas: %+v, joined %+v", list, j)
-	}
+	f.expectOnePending(srv.ID, j)
 	var got access.RoleReplicaView
 	f.decode(f.s.do(f.owner, "POST", f.orgPath("/role-replicas/"+j.Replica.String()+"/confirm"), map[string]string{"fingerprint": j.Fingerprint}), 200, &got)
 	if got.State != access.RoleReplicaActive || got.ConfirmedByKind != string(entry.ActorPerson) || got.ConfirmedBy == nil || got.ConfirmedAt == nil {
@@ -130,15 +126,31 @@ func TestAnOwnerEnrollsAReplicaThroughTheAPI(t *testing.T) {
 	if got.State != access.RoleReplicaActive {
 		t.Fatalf("the replica read again: %+v", got)
 	}
+	f.expectEnrollmentRecorded()
+}
+
+// expectOnePending checks that the server's replicas are the one that joined, pending and with the fingerprint it was told.
+func (f *roleAPI) expectOnePending(server uuid.UUID, j access.RoleJoined) {
+	f.t.Helper()
+	var list access.RoleReplicaPage
+	f.decode(f.s.do(f.owner, "GET", f.orgPath("/role-servers/"+server.String()+"/replicas"), nil), 200, &list)
+	if len(list.Items) != 1 || list.Items[0].ID != j.Replica || list.Items[0].State != access.RoleReplicaPending || list.Items[0].Fingerprint != j.Fingerprint {
+		f.t.Fatalf("the replicas: %+v, joined %+v", list, j)
+	}
+}
+
+// expectEnrollmentRecorded checks that each step of one enrollment is in the Organization's ledger once, and none in the trail.
+func (f *roleAPI) expectEnrollmentRecorded() {
+	f.t.Helper()
 	kinds := f.w.ledgerKinds(f.scope)
 	for _, k := range []entry.Kind{access.KindRoleServerRegistered, access.KindRoleCodeIssued, access.KindRoleReplicaJoined, access.KindRoleReplicaConfirmed} {
 		if kinds[k] != 1 {
-			t.Errorf("%s: %d entries in the ledger, want one", k, kinds[k])
+			f.t.Errorf("%s: %d entries in the ledger, want one", k, kinds[k])
 		}
 	}
 	for kind := range f.w.kinds() {
 		if strings.HasPrefix(kind, "access.role_") {
-			t.Errorf("the installation's trail holds %s of an Organization's server", kind)
+			f.t.Errorf("the installation's trail holds %s of an Organization's server", kind)
 		}
 	}
 }
