@@ -307,6 +307,11 @@ func TestAStepGivesUpOnALockAndTheNextRunRebuildsWhatWasLeft(t *testing.T) {
 	if err := stopper.Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	// The run returns as soon as its context ends; the driver cancels the statement on the server afterwards, from another
+	// connection. Until the build has ended there the write is kept: a build let go first would finish, and leave a valid index.
+	if err := buildEnded(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
 	release()
 	if s := indexOf(t, pool, "probe", data.ChildIndexName("events_2026_02", "events_name_idx")); !s.exists || s.valid {
 		t.Fatalf("the build that was stopped left %+v, want an invalid index", s)
@@ -591,6 +596,21 @@ func buildWaiting(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		}
 		if err := wait.For(ctx, "the build to wait for the write", 20*time.Millisecond); err != nil {
+			return err
+		}
+	}
+}
+
+// buildEnded waits until no concurrent index build is running in the database: a run whose context ended has its statement
+// cancelled on the server only after it has returned.
+func buildEnded(ctx context.Context, pool *pgxpool.Pool) error {
+	for {
+		var running bool
+		if err := pool.QueryRow(ctx, `SELECT count(*) > 0 FROM pg_stat_activity
+		    WHERE datname = current_database() AND query LIKE 'CREATE INDEX CONCURRENTLY%' AND state = 'active' AND pid <> pg_backend_pid()`).Scan(&running); err != nil || !running {
+			return err
+		}
+		if err := wait.For(ctx, "the stopped build to end on the server", 20*time.Millisecond); err != nil {
 			return err
 		}
 	}
