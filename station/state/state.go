@@ -7,6 +7,7 @@
 package state
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -74,6 +75,31 @@ func (d *Dir) TryLock(shared bool) (unlock func() error, err error) {
 		return nil, errors.Join(ErrLocked, f.Close())
 	}
 	return f.Close, nil
+}
+
+// Lock is TryLock that waits for the lock until ctx ends. The wait is the kernel's own (a blocking flock in a goroutine, not a loop that
+// tries again); when ctx ends first the goroutine lets go of the lock the moment it is given, so a command that gave up does not keep it.
+func (d *Dir) Lock(ctx context.Context, shared bool) (unlock func() error, err error) {
+	f, err := os.Open(d.path)
+	if err != nil {
+		return nil, fmt.Errorf("state: open the directory to lock it: %w", err)
+	}
+	how := syscall.LOCK_EX
+	if shared {
+		how = syscall.LOCK_SH
+	}
+	got := make(chan error, 1)
+	go func() { got <- syscall.Flock(int(f.Fd()), how) }()
+	select {
+	case ferr := <-got:
+		if ferr != nil {
+			return nil, errors.Join(ErrLocked, f.Close())
+		}
+		return f.Close, nil
+	case <-ctx.Done():
+		go func() { <-got; _ = f.Close() }()
+		return nil, errors.Join(ErrLocked, ctx.Err())
+	}
 }
 
 // Open returns the state directory at path. It creates the directory 0700 when it does not exist and refuses an existing one that

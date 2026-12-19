@@ -117,15 +117,11 @@ func lockState(dir *state.Dir, exclusive bool) (unlock func() error, err error) 
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, lockWait)
 	defer cancel()
-	for {
-		unlock, err = dir.TryLock(!exclusive)
-		if !errors.Is(err, state.ErrLocked) {
-			return unlock, err
-		}
-		if werr := wait.For(ctx, "the state directory to be free", 50*time.Millisecond); werr != nil {
-			return nil, errors.New("another station command (a join or a key rotation) holds the state directory: try again when it ends")
-		}
+	unlock, err = dir.Lock(ctx, !exclusive)
+	if err != nil {
+		return nil, errors.New("another station command (a join or a key rotation) holds the state directory: try again when it ends")
 	}
+	return unlock, nil
 }
 
 // join makes the Station's key, joins a pool with a join code and keeps the identity the server gave. It is safe to run again: a

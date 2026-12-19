@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -234,5 +236,50 @@ func TestTheStateDirectoryLockIsExclusiveForAWriterAndSharedForReaders(t *testin
 	}
 	if _, err = d.TryLock(false); err != nil {
 		t.Fatalf("after the writer let go: %v", err)
+	}
+}
+
+// Lock waits for the holder to let go, and gives up with ErrLocked when its context ends first, without keeping the lock it was given
+// after that.
+func TestWaitingForTheStateDirectoryLockEndsWithTheContext(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder, err := d.TryLock(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err = d.Lock(short, true); !errors.Is(err, ErrLocked) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a wait that ends with the context: %v", err)
+	}
+	got := make(chan error, 1)
+	go func() {
+		unlock, lerr := d.Lock(t.Context(), false)
+		if lerr == nil {
+			lerr = unlock()
+		}
+		got <- lerr
+	}()
+	if err = holder(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err = <-got:
+		if err != nil {
+			t.Fatalf("the wait ends when the holder lets go: %v", err)
+		}
+	case <-t.Context().Done():
+		t.Fatal("canceled")
+	}
+	// The abandoned wait above must not be holding the lock now.
+	again, err := d.TryLock(false)
+	if err != nil {
+		t.Fatalf("a wait that gave up keeps the lock: %v", err)
+	}
+	if err = again(); err != nil {
+		t.Fatal(err)
 	}
 }
