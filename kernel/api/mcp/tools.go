@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -43,6 +42,16 @@ type group struct {
 // the name of one the endpoint adds. A server with such a contract does not start.
 var ErrTools = errors.New("mcp: the contract cannot be made into tools")
 
+// ToolsError is ErrTools with what it is about: the operation that could not be made a tool and, when it is one input's name, the input.
+type ToolsError struct {
+	Operation, Input, Reason string
+}
+
+func (e *ToolsError) Error() string { return ErrTools.Error() + ": " + e.Reason }
+
+// Unwrap makes errors.Is(err, ErrTools) true.
+func (e *ToolsError) Unwrap() error { return ErrTools }
+
 // reserved are the names of the inputs the endpoint adds to a tool, which no input of an operation may take.
 func reserved() []string { return []string{inputBody, inputConfirm, inputKey, inputMatch} }
 
@@ -80,7 +89,7 @@ func buildTools(text []byte, version string) (*toolSet, error) {
 	}
 	for _, s := range cat.Skipped {
 		if op, ok := ops[s.OperationID]; ok && strings.HasPrefix(s.Reason, "ambiguous") && hasTool(op) {
-			return nil, fmt.Errorf("%w: %s", ErrTools, s.Reason)
+			return nil, &ToolsError{Operation: s.OperationID, Reason: s.Reason}
 		}
 	}
 	set := &toolSet{version: version, byName: map[string]*tool{}}
@@ -93,7 +102,7 @@ func buildTools(text []byte, version string) (*toolSet, error) {
 			return nil, err
 		}
 		if other := set.byName[t.name]; other != nil {
-			return nil, fmt.Errorf("%w: %s and %s are both the tool %s", ErrTools, other.op.ID, t.op.ID, t.name)
+			return nil, &ToolsError{Operation: t.op.ID, Reason: other.op.ID + " and " + t.op.ID + " are both the tool " + t.name}
 		}
 		set.byName[t.name] = t
 		set.ordered = append(set.ordered, t)
@@ -120,7 +129,7 @@ func makeTool(doc *contract.Document, cmd faces.Command) (*tool, error) {
 	var required []string
 	taken := func(name string) error {
 		if _, dup := props[name]; dup || slices.Contains(reserved(), name) {
-			return fmt.Errorf("%w: %s has an input called %s, which is taken", ErrTools, op.ID, name)
+			return &ToolsError{Operation: op.ID, Input: name, Reason: op.ID + " has an input called " + name + ", which is taken"}
 		}
 		return nil
 	}
@@ -175,7 +184,7 @@ func freeName(op, name string, props map[string]any, taken func(string) error) e
 		return taken(name)
 	}
 	if _, dup := props[name]; dup {
-		return fmt.Errorf("%w: %s has two inputs called %s", ErrTools, op, name)
+		return &ToolsError{Operation: op, Input: name, Reason: op + " has two inputs called " + name}
 	}
 	return nil
 }

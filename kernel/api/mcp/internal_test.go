@@ -62,13 +62,16 @@ func TestAContractWhoseToolsCollideMakesNoTools(t *testing.T) {
 	if renamed == text {
 		t.Fatal("the contract has no gitGetRepository")
 	}
-	if _, err := buildTools([]byte(renamed), "v1"); !errors.Is(err, ErrTools) || !strings.Contains(err.Error(), "gitGetURL") {
+	_, err := buildTools([]byte(renamed), "v1")
+	var te *ToolsError
+	if !errors.As(err, &te) || !errors.Is(err, ErrTools) || (te.Operation != "gitGetURL" && te.Operation != "gitGetUrl") {
 		t.Errorf("two operations with one tool name: %v", err)
 	}
 	for _, reservedName := range reserved() {
 		changed := strings.ReplaceAll(text, "{pipeline}", "{"+reservedName+"}")
 		changed = strings.ReplaceAll(changed, "name: pipeline\n", "name: "+reservedName+"\n")
-		if _, err := buildTools([]byte(changed), "v1"); !errors.Is(err, ErrTools) || !strings.Contains(err.Error(), reservedName) {
+		_, err := buildTools([]byte(changed), "v1")
+		if !errors.As(err, &te) || te.Input != reservedName {
 			t.Errorf("a path parameter called %s: %v", reservedName, err)
 		}
 	}
