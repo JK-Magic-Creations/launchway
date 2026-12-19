@@ -225,7 +225,7 @@ func (mw *Writer) Flush() error {
 	return mw.err
 }
 
-// FlushTruncated ends a stream that was cut short (the step was killed, timed out, cancelled, or its runtime failed) and may have been
+// FlushTruncated ends a stream that was cut short (the step was killed, timed out, canceled, or its runtime failed) and may have been
 // cut in the middle of a value: a held tail that is the first minTruncatedPrefix bytes or more of a value, in any form the views read,
 // is hidden along with the rest, since the cut may be all that kept the rest of the value from following. A shorter held tail, and
 // tails at a normal end, are written as they are (a prefix of a few bytes is not the value, and hiding it would hide ordinary text).

@@ -842,20 +842,25 @@ func TestRunDoesNotReturnWhileTheOutputCopyIsStillWriting(t *testing.T) {
 	f.stdout, f.waitFails = "hi\n", true
 	g := &gatedWriter{open: make(chan struct{}), started: make(chan struct{}, 1)}
 	returned := make(chan error, 1)
+	limit, stopLimit := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stopLimit()
 	go func() {
 		_, err := executor(t, f).Run(t.Context(), g, &bytes.Buffer{}, step(t, 0))
 		returned <- err
 	}()
 	select {
 	case <-g.started:
-	case <-time.After(10 * time.Second):
+	case <-limit.Done():
 		t.Fatal("the output was never written")
 	}
+	quiet, stopQuiet := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stopQuiet()
 	select {
 	case err := <-returned:
 		t.Fatalf("Run returned (%v) while a write of the output copy was still going", err)
-	case <-time.After(300 * time.Millisecond):
+	case <-quiet.Done():
 	}
+	stopQuiet()
 	close(g.open)
 	select {
 	case err := <-returned:
@@ -865,7 +870,7 @@ func TestRunDoesNotReturnWhileTheOutputCopyIsStillWriting(t *testing.T) {
 		if g.finished.Load() == 0 {
 			t.Fatal("Run returned before the write ended")
 		}
-	case <-time.After(10 * time.Second):
+	case <-limit.Done():
 		t.Fatal("Run did not return after the write ended")
 	}
 }

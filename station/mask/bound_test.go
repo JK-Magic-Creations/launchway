@@ -70,33 +70,7 @@ func TestTheTextAStreamHoldsIsBoundedOnAdversarialInput(t *testing.T) {
 			if err := w.Flush(); err != nil {
 				t.Fatal(err)
 			}
-			if tc.stream < 2*bound {
-				t.Fatalf("a stream of %d bytes does not test a bound of %d", tc.stream, bound)
-			}
-			// The positions the views remember are 8 bytes for each of L+1 bytes in each of eight views; the whole of what a stream holds
-			// stays under what the package states.
-			rings := 0
-			for i := range w.views {
-				rings += len(w.views[i].ring) * 8
-			}
-			if want := 64 * (m.a.longest + 1); rings != want {
-				t.Fatalf("the views remember %d bytes of positions, the package says %d", rings, want)
-			}
-			if total := w.peak + rings + 16*w.peakPend; total > 5<<20 {
-				t.Fatalf("a stream held %d bytes, over the 5.0 MiB the package states", total)
-			}
-			if w.peak > bound {
-				t.Fatalf("held %d bytes, over the bound of %d", w.peak, bound)
-			}
-			if w.peakPend > bound/MinMask+2 {
-				t.Fatalf("held %d ranges", w.peakPend)
-			}
-			if !tc.almost && sink.n*50 > w.pos {
-				t.Fatalf("the text is all the value, but %d of %d bytes came out", sink.n, w.pos)
-			}
-			if tc.almost && sink.n != w.pos {
-				t.Fatalf("text that is not the value is written whole: %d of %d bytes", sink.n, w.pos)
-			}
+			checkBound(t, w, m, sink, tc.stream, tc.almost)
 		})
 	}
 }
@@ -144,4 +118,38 @@ func TestTheMatcherOfAMegabyteOfValuesFitsItsStatedSize(t *testing.T) {
 		t.Fatalf("the matcher holds %d bytes, over the %d the package states", size, stated)
 	}
 	t.Logf("%d bytes of values make a matcher of %d bytes (%.1f per byte)", MaxTotalBytes, size, float64(size)/MaxTotalBytes)
+}
+
+// checkBound checks what a stream held after the stream of the given length: against the bound on text, the figure for the positions
+// the views remember, the whole against what the package states, and the output against the text.
+func checkBound(t *testing.T, w *Writer, m *Masker, sink *countWriter, stream int, almost bool) {
+	t.Helper()
+	bound := holdBound(m.a.longest)
+	if stream < 2*bound {
+		t.Fatalf("a stream of %d bytes does not test a bound of %d", stream, bound)
+	}
+	// The positions the views remember are 8 bytes for each of L+1 bytes in each of eight views; the whole of what a stream holds
+	// stays under what the package states.
+	rings := 0
+	for i := range w.views {
+		rings += len(w.views[i].ring) * 8
+	}
+	if want := 64 * (m.a.longest + 1); rings != want {
+		t.Fatalf("the views remember %d bytes of positions, the package says %d", rings, want)
+	}
+	if total := w.peak + rings + 16*w.peakPend; total > 5<<20 {
+		t.Fatalf("a stream held %d bytes, over the 5.0 MiB the package states", total)
+	}
+	if w.peak > bound {
+		t.Fatalf("held %d bytes, over the bound of %d", w.peak, bound)
+	}
+	if w.peakPend > bound/MinMask+2 {
+		t.Fatalf("held %d ranges", w.peakPend)
+	}
+	if !almost && sink.n*50 > w.pos {
+		t.Fatalf("the text is all the value, but %d of %d bytes came out", sink.n, w.pos)
+	}
+	if almost && sink.n != w.pos {
+		t.Fatalf("text that is not the value is written whole: %d of %d bytes", sink.n, w.pos)
+	}
 }

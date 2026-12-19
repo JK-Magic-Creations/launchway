@@ -180,17 +180,8 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		}
 	}
 	logs, stopLogs := e.stream(ctx, id, stdout, stderr)
-	// Whatever way Run returns, the copy of the output is stopped and waited for before it does (for at most drainWait, and not past ctx):
-	// the writers are the caller's, and a copy that went on writing after Run returned could write what the caller no longer expects.
-	// A copy that does not end in time is left to the caller, which closes its writers, so a late write is dropped.
-	defer func() {
-		stopLogs()
-		drained, drainCancel := context.WithTimeout(ctx, drainWait)
-		defer drainCancel()
-		if werr := logs.Wait(drained); werr != nil && !errors.Is(werr, context.Canceled) {
-			err = errors.Join(err, fmt.Errorf("container: the output copy did not end: %w", werr))
-		}
-	}()
+	// Whatever way Run returns, the copy of the output is stopped and waited for before it does.
+	defer func() { err = errors.Join(err, endLogs(ctx, logs, stopLogs)) }()
 	code, werr := e.waitForExit(rctx, id)
 	if werr != nil {
 		var timedOut bool
@@ -211,6 +202,19 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return out, lerr
 	}
 	return out, nil
+}
+
+// endLogs stops the copy of the output and waits for it to end, for at most drainWait and not past ctx. The writers are the caller's, and a
+// copy that went on writing after Run returned could write what the caller no longer expects. A copy that does not end in time is left
+// to the caller, which closes its writers, so that a late write is dropped.
+func endLogs(ctx context.Context, logs *spawn.Task, stop context.CancelFunc) error {
+	stop()
+	drained, cancel := context.WithTimeout(ctx, drainWait)
+	defer cancel()
+	if err := logs.Wait(drained); err != nil && !errors.Is(err, context.Canceled) {
+		return fmt.Errorf("container: the output copy did not end: %w", err)
+	}
+	return nil
 }
 
 // stop handles a wait that ended before the container did. When the step's own context ended (stepEnded), the container is killed under
