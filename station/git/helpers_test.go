@@ -12,7 +12,9 @@ import (
 	"testing"
 )
 
-// testGit is the git program of the tests: an absolute path, as the client requires.
+// testGit is the git program the clients of the tests are given: an absolute path, as the client requires. The test runner does not
+// run it. It starts the git found on the search path, so a machine that keeps git elsewhere works, and a machine with no git fails
+// every test that runs it.
 const testGit = "/usr/bin/git"
 
 // execRunner is the test runner: it runs git with os/exec. Only test files start a process in this package; the Station's streamed
@@ -21,13 +23,13 @@ const testGit = "/usr/bin/git"
 type execRunner struct{}
 
 func (execRunner) Run(ctx context.Context, c Command) error {
-	if c.Program != testGit {
-		return fmt.Errorf("the test runner runs git, not %q", c.Program)
+	if !filepath.IsAbs(c.Program) || filepath.Base(c.Program) != "git" {
+		return fmt.Errorf("the test runner runs git by an absolute path, not %q", c.Program)
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, testGit)
-	cmd.Args = append([]string{testGit}, c.Args...)
+	cmd := exec.CommandContext(ctx, "git")
+	cmd.Args = append([]string{"git"}, c.Args...)
 	cmd.Env = c.Env
 	cmd.Dir = c.Dir
 	cmd.Stdout = c.Stdout

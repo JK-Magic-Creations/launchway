@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -72,8 +73,30 @@ func TestTheVersionIsCheckedWithGitsOwnEnvironment(t *testing.T) {
 	t.Fatal("the check runs without the system configuration")
 }
 
-func TestTheRealGitMeetsTheMinimum(t *testing.T) {
-	if _, err := New(context.Background(), Config{Runner: execRunner{}, Program: testGit, Scratch: t.TempDir()}); err != nil {
-		t.Fatalf("the git on this machine is accepted: %v", err)
+// TestTheClientAgreesWithTheRealGitAboutTheMinimum: on any machine, New accepts the git there when it is at least the minimum and refuses
+// it with ErrGitVersion when it is older. The test fails when there is no git.
+func TestTheClientAgreesWithTheRealGitAboutTheMinimum(t *testing.T) {
+	program := testGit
+	var out, errOut capture
+	out.limit, errOut.limit = maxStderr, maxStderr
+	if err := (execRunner{}).Run(context.Background(), Command{
+		Program: program, Args: []string{"version"}, Env: testEnv(t), Dir: t.TempDir(), Stdout: &out, Stderr: &errOut, Timeout: localTimeout,
+	}); err != nil {
+		t.Fatalf("git version: %v", err)
+	}
+	got, ok := parseVersion(out.buf.String())
+	if !ok {
+		t.Fatalf("the version of this git is not readable: %q", out.buf.String())
+	}
+	least := MinVersion()
+	_, err := New(context.Background(), Config{Runner: execRunner{}, Program: program, Scratch: t.TempDir()})
+	if slices.Compare(got[:], least[:]) >= 0 {
+		if err != nil {
+			t.Fatalf("git %v is at least %v and is accepted: %v", got, least, err)
+		}
+		return
+	}
+	if !errors.Is(err, ErrGitVersion) {
+		t.Fatalf("git %v is older than %v and is refused with ErrGitVersion: %v", got, least, err)
 	}
 }
