@@ -263,3 +263,15 @@ func TestALimitByBranchOrEventNeedsPushBranchesAndRepositories(t *testing.T) {
 		}
 	}
 }
+
+// Branch is the bare name. A full ref is refused even where a pattern would match it, so a rule that lists refs/heads/* never makes
+// the name of a tag or another namespace pass for a branch.
+func TestAFullRefIsNeverABranchName(t *testing.T) {
+	l := NewLayer(map[string]Reader{"files": &spyReader{}}, mustCeiling(t, limitedRule([]string{"acme/api"}, []string{"refs/heads/*", "main"}, []string{EventPush})))
+	if _, err := l.Resolve(t.Context(), envRequest("acme/api", "main", "push")); err != nil {
+		t.Fatalf("a bare name: %v", err)
+	}
+	if _, err := l.Resolve(t.Context(), envRequest("acme/api", "refs/heads/main", "push")); !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("a full ref: %v", err)
+	}
+}

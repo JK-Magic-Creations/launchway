@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,8 @@ type fakeVault struct {
 	status  int    // a status to answer every secret read with, when not 0
 	headers http.Header
 	loginIn map[string]string
+	paths   []string      // the escaped path of every secret read
+	gate    chan struct{} // when set, a login waits until it is closed
 }
 
 // sameCause says the error is exactly the cause: nothing is wrapped around it, so no text of the store's answer is in it.
@@ -36,6 +39,9 @@ func sameCause(err, cause error) bool { return errors.Is(err, cause) && errors.U
 const vaultMarker = "test-only-vault-text-that-must-not-leak"
 
 func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.gate != nil && strings.HasSuffix(r.URL.Path, "/login") {
+		<-f.gate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
@@ -53,12 +59,14 @@ func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.read(w, r, `{"data":{"password":"test-only-not-a-secret","count":3}}`)
 	default:
 		f.reads++
+		f.paths = append(f.paths, r.URL.EscapedPath())
 		serve(w, http.StatusNotFound, `{"errors":["`+vaultMarker+`"]}`)
 	}
 }
 
 func (f *fakeVault) read(w http.ResponseWriter, r *http.Request, body string) {
 	f.reads++
+	f.paths = append(f.paths, r.URL.EscapedPath())
 	f.headers = r.Header.Clone()
 	switch {
 	case f.status != 0:
@@ -203,24 +211,130 @@ func TestAppRoleLogsInAndRenewsWhenTheLeaseIsNearlyOut(t *testing.T) {
 	}
 }
 
-func TestA403ForgetsTheLoginAndRetriesOnce(t *testing.T) {
-	f := &fakeVault{lease: 3600, valid: "test-only-token-2"} // the first login's token is refused, the second is accepted
+func TestA403OfAnOldTokenForgetsTheLoginAndRetriesOnce(t *testing.T) {
+	f := &fakeVault{lease: 36000}
 	jwt := tokenFile(t, "test-only-jwt")
-	r, _ := vaultReader(t, f, func(c *VaultConfig) { c.Login = VaultLogin{Role: "ci", JWTFile: jwt} })
+	r, clk := vaultReader(t, f, func(c *VaultConfig) { c.Login = VaultLogin{Role: "ci", JWTFile: jwt} })
+	if _, err := r.Read(t.Context(), "apps/harbor", "password"); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(2 * time.Minute) // the first token is no longer young, and the store now refuses it
+	f.mu.Lock()
+	f.valid = "test-only-token-2"
+	f.mu.Unlock()
 	if v, err := r.Read(t.Context(), "apps/harbor", "password"); err != nil || v != "test-only-not-a-secret" {
 		t.Fatalf("after one refusal: %q, %v", v, err)
 	}
-	if f.logins != 2 || f.reads != 2 {
-		t.Fatalf("%d logins and %d reads, want 2 and 2", f.logins, f.reads)
+	if f.logins != 2 || f.reads != 3 {
+		t.Fatalf("%d logins and %d reads, want 2 and 3", f.logins, f.reads)
 	}
 	f.mu.Lock()
 	f.valid = "never"
 	f.mu.Unlock()
+	clk.Advance(2 * time.Minute)
 	if _, err := r.Read(t.Context(), "apps/harbor", "password"); !sameCause(err, ErrReaderNotFound) {
 		t.Fatalf("a token that is refused twice: %v", err)
 	}
 	if f.logins != 3 {
 		t.Fatalf("one retry only: %d logins", f.logins)
+	}
+}
+
+// A token that was just obtained and is refused is refused by policy: the Station does not log in again for it.
+func TestA403OfAFreshTokenIsAnAnswerNotAReasonToLogInAgain(t *testing.T) {
+	f := &fakeVault{lease: 36000, valid: "never"}
+	jwt := tokenFile(t, "test-only-jwt")
+	r, clk := vaultReader(t, f, func(c *VaultConfig) { c.Login = VaultLogin{Role: "ci", JWTFile: jwt} })
+	for range 3 {
+		if _, err := r.Read(t.Context(), "apps/harbor", "password"); !sameCause(err, ErrReaderNotFound) {
+			t.Fatalf("a read denied by policy: %v", err)
+		}
+		clk.Advance(10 * time.Second)
+	}
+	if f.logins != 1 {
+		t.Fatalf("%d logins for reads denied by policy, want 1", f.logins)
+	}
+}
+
+func TestManyReadsDeniedByPolicyCauseAtMostOneLogin(t *testing.T) {
+	const readers = 30
+	f := &fakeVault{lease: 36000, valid: "never", gate: make(chan struct{})}
+	jwt := tokenFile(t, "test-only-jwt")
+	r, _ := vaultReader(t, f, func(c *VaultConfig) { c.Login = VaultLogin{Role: "ci", JWTFile: jwt} })
+	var started, done sync.WaitGroup
+	started.Add(readers)
+	done.Add(readers)
+	errs := make(chan error, readers)
+	for range readers {
+		go func() {
+			defer done.Done()
+			started.Done()
+			_, err := r.Read(t.Context(), "apps/harbor", "password")
+			errs <- err
+		}()
+	}
+	started.Wait()
+	for range 200 {
+		runtime.Gosched() // let every reader reach the login that is held open
+	}
+	close(f.gate)
+	done.Wait()
+	close(errs)
+	for err := range errs {
+		if !sameCause(err, ErrReaderNotFound) {
+			t.Fatalf("a read denied by policy: %v", err)
+		}
+	}
+	if f.logins != 1 {
+		t.Fatalf("%d logins for %d reads, want 1", f.logins, readers)
+	}
+}
+
+// %2e%2e is not a dot segment: it is a name, sent as that name and never decoded into a path that climbs.
+func TestAnEncodedDotSegmentStaysLiteral(t *testing.T) {
+	f := &fakeVault{}
+	r, _ := vaultReader(t, f, nil)
+	if _, err := r.Read(t.Context(), "%2e%2e/harbor", "password"); !sameCause(err, ErrReaderNotFound) {
+		t.Fatalf("an encoded dot segment: %v", err)
+	}
+	if len(f.paths) != 1 || !strings.Contains(f.paths[0], "%252e%252e") || strings.Contains(f.paths[0], "%2e%2e") {
+		t.Fatalf("the name was sent as %v, want its percent signs escaped", f.paths)
+	}
+}
+
+// A store is asked at one address: it never follows a redirect, not even to the same host on another port.
+func TestAVaultStoreNeverFollowsARedirect(t *testing.T) {
+	var elsewhereHits int
+	var mu sync.Mutex
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		elsewhereHits++
+		mu.Unlock()
+		serve(w, http.StatusOK, `{"data":{"data":{"password":"test-only-not-a-secret"}}}`)
+	}))
+	t.Cleanup(elsewhere.Close)
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", elsewhere.URL+"/v1/secret/data/apps/harbor")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirecting.Close)
+	dir := t.TempDir()
+	p := filepath.Join(dir, "stores.json")
+	body := `{"stores":[{"name":"vault","kind":"vault","address":"` + redirecting.URL + `","token_file":"` + tokenFile(t, "test-only-token-file") + `","allow_networks":["127.0.0.0/8"]}]}`
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stores, err := LoadStores(p, StoreOptions{Clock: clock.NewFake(time.Now())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := stores["vault"].Read(t.Context(), "apps/harbor", "password"); err == nil || v != "" {
+		t.Fatalf("a redirect was followed: %q, %v", v, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if elsewhereHits != 0 {
+		t.Fatalf("the redirect target was asked %d times", elsewhereHits)
 	}
 }
 

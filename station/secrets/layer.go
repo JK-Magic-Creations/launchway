@@ -4,6 +4,7 @@ import (
 	"context"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 )
@@ -135,7 +136,7 @@ func limitedBy(r Rule, req Request) bool {
 	if len(r.Branches) == 0 && len(r.Events) == 0 {
 		return true
 	}
-	return req.Branch != "" && req.Event != "" && matchesAny(r.Branches, req.Branch) && slices.Contains(r.Events, req.Event)
+	return req.Branch != "" && !strings.HasPrefix(req.Branch, "refs/") && req.Event != "" && matchesAny(r.Branches, req.Branch) && slices.Contains(r.Events, req.Event)
 }
 
 // allows reports whether some rule allows the request and returns the longest path prefix the rules that do limit the destination to.
@@ -181,7 +182,7 @@ type Request struct {
 	Port  string
 	Path  string
 	Hosts []string
-	// Repository, Branch and Event say which run asks: the rules that limit by them look here. A caller with no run behind it (the
+	// Repository, Branch and Event say which run asks (Branch is the bare name, main, never refs/heads/main, and a name that starts with refs/ matches no limited rule): the rules that limit by them look here. A caller with no run behind it (the
 	// Station's own start-up) leaves them empty and so is refused by every limited rule.
 	Repository string
 	Branch     string

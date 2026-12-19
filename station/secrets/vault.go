@@ -69,10 +69,18 @@ type VaultConfig struct {
 type VaultReader struct {
 	cfg VaultConfig
 
+	// loginMu makes the logins of the store one at a time: reads that need a token together wait for one login and share its token.
+	loginMu sync.Mutex
+
 	mu      sync.Mutex
 	token   string
 	expires time.Time // zero: the token does not expire
+	issued  time.Time // when the token was obtained
 }
+
+// freshToken is how long a token that was just obtained is trusted to be a good one: a store that refuses it within this time is
+// refusing the read by policy, and logging in again would only multiply logins for a Station that asks for what it may not read.
+const freshToken = time.Minute
 
 // NewVaultReader checks the settings and makes the reader. It does not contact the store.
 func NewVaultReader(cfg VaultConfig) (*VaultReader, error) {
@@ -145,6 +153,9 @@ func (v *VaultReader) Read(ctx context.Context, key, field string) (string, erro
 		return "", err
 	}
 	val, err := v.read(ctx, tok, key, field)
+	if errors.Is(err, errForbidden) && v.young(tok) {
+		return "", ErrReaderNotFound // refused by policy, not by an old token: nothing to renew
+	}
 	if errors.Is(err, errForbidden) {
 		// The token may have expired or been revoked: log in again, once.
 		v.forget(tok)
@@ -203,26 +214,47 @@ func (v *VaultReader) read(ctx context.Context, tok, key, field string) (string,
 	return string(b), nil
 }
 
-// loginToken returns the cached token, or logs in for a new one.
+// loginToken returns the cached token, or logs in for a new one. Only one login runs at a time: a read that finds the token missing
+// waits for the login in progress and takes its token.
 func (v *VaultReader) loginToken(ctx context.Context) (string, error) {
-	v.mu.Lock()
-	tok, exp := v.token, v.expires
-	v.mu.Unlock()
-	if tok != "" && (exp.IsZero() || v.cfg.Clock.Now().Before(exp)) {
+	if tok, ok := v.cached(); ok {
+		return tok, nil
+	}
+	v.loginMu.Lock()
+	defer v.loginMu.Unlock()
+	if tok, ok := v.cached(); ok {
 		return tok, nil
 	}
 	tok, ttl, err := v.login(ctx)
 	if err != nil {
 		return "", err
 	}
+	now := v.cfg.Clock.Now()
 	v.mu.Lock()
-	v.token, v.expires = tok, time.Time{}
+	v.token, v.expires, v.issued = tok, time.Time{}, now
 	if ttl > 0 {
 		// Renew a little early, so a token never expires mid-request.
-		v.expires = v.cfg.Clock.Now().Add(ttl - ttl/10)
+		v.expires = now.Add(ttl - ttl/10)
 	}
 	v.mu.Unlock()
 	return tok, nil
+}
+
+// cached is the token in memory, when it has not expired.
+func (v *VaultReader) cached() (string, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.token != "" && (v.expires.IsZero() || v.cfg.Clock.Now().Before(v.expires)) {
+		return v.token, true
+	}
+	return "", false
+}
+
+// young says whether tok is the token in memory and was obtained less than freshToken ago.
+func (v *VaultReader) young(tok string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.token == tok && v.cfg.Clock.Since(v.issued) < freshToken
 }
 
 // forget drops tok from the cache, unless another read already replaced it.

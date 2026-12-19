@@ -217,3 +217,28 @@ func TestACeilingFileCarriesTheLimitsOfItsRules(t *testing.T) {
 		t.Fatalf("a branch limit with no event is refused: %v", err)
 	}
 }
+
+func TestAnEnvStoreNeedsAPrefixAndNeverReadsAVaultsTokenVariable(t *testing.T) {
+	opts := StoreOptions{Lookup: env(map[string]string{"CI_VAULT_TOKEN": "test-only-not-a-secret", "CI_OK": "test-only-not-a-secret"}), Clock: clock.NewFake(time.Now())}
+	for name, body := range map[string]string{
+		"no prefix":                   `{"stores":[{"name":"vars","kind":"env"}]}`,
+		"an empty prefix":             `{"stores":[{"name":"vars","kind":"env","prefix":""}]}`,
+		"a prefix that is not a name": `{"stores":[{"name":"vars","kind":"env","prefix":"a b"}]}`,
+	} {
+		if _, err := LoadStores(writeConfig(t, 0o600, body), opts); !errors.Is(err, ErrConfig) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	body := `{"stores":[{"name":"vars","kind":"env","prefix":"CI_"},
+		{"name":"vault","kind":"vault","address":"https://v.example.invalid","token_env":"CI_VAULT_TOKEN"}]}`
+	stores, err := LoadStores(writeConfig(t, 0o600, body), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = stores["vars"].Read(t.Context(), "VAULT_TOKEN", ""); !errors.Is(err, ErrReaderNotFound) {
+		t.Fatalf("the Vault store's token variable was read: %v", err)
+	}
+	if _, err = stores["vars"].Read(t.Context(), "OK", ""); err != nil {
+		t.Fatalf("another variable under the prefix: %v", err)
+	}
+}

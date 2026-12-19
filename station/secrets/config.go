@@ -36,6 +36,9 @@ type storeFile struct {
 	Stores []storeEntry `json:"stores"`
 }
 
+// envPrefix is the form of the prefix of an env store.
+var envPrefix = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+
 // storeEntry is one store of the store file. The fields after Values are those of the kinds env and vault; a field a kind does not take
 // is refused.
 type storeEntry struct {
@@ -118,6 +121,9 @@ func readConfig(path string, into any, private bool, uid int) (err error) {
 type StoreOptions struct {
 	Lookup Lookup
 	Clock  clock.Clock
+
+	// reserved is the variables the stores of the file log in with (a Vault's token_env): no env store reads them.
+	reserved []string
 }
 
 // LoadStores reads the Station's store file and opens its readers by name. The file may be read only by its owner. A kind is "file"
@@ -132,6 +138,11 @@ func loadStores(path string, uid int, opts StoreOptions) (map[string]Reader, err
 	var sf storeFile
 	if err := readConfig(path, &sf, true, uid); err != nil {
 		return nil, err
+	}
+	for _, s := range sf.Stores {
+		if s.TokenEnv != "" {
+			opts.reserved = append(opts.reserved, s.TokenEnv)
+		}
 	}
 	stores := make(map[string]Reader, len(sf.Stores))
 	for _, s := range sf.Stores {
@@ -171,7 +182,10 @@ func openStore(s storeEntry, opts StoreOptions) (Reader, error) {
 		if opts.Lookup == nil {
 			return nil, errors.New("this Station has no environment to read")
 		}
-		return EnvReader{Prefix: s.Prefix, Lookup: opts.Lookup}, nil
+		if !envPrefix.MatchString(s.Prefix) {
+			return nil, errors.New("a store of kind env needs a prefix such as CI_: it reads only the variables whose names start with it")
+		}
+		return EnvReader{Prefix: s.Prefix, Lookup: opts.Lookup, Reserved: opts.reserved}, nil
 	case "vault":
 		return openVault(s, opts)
 	}
@@ -204,7 +218,8 @@ func fieldsOutsideKind(s storeEntry) string {
 // openVault makes the Vault reader of a store: its HTTP client has the Station's egress guard, which refuses private, loopback and
 // link-local addresses unless the store names the networks it may reach (allow_networks), and the certificate authority it names.
 func openVault(s storeEntry, opts StoreOptions) (Reader, error) {
-	var hopts []httpclient.Option
+	// A store is asked at one address and never sent on to another: a redirect would carry its token with it.
+	hopts := []httpclient.Option{httpclient.WithMaxRedirects(0)}
 	if s.CAFile != "" {
 		pem, err := os.ReadFile(filepath.Clean(s.CAFile))
 		if err != nil {
