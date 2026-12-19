@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -398,5 +400,124 @@ func TestAHandlerThatReportedItsResultIsNotFinishedAgain(t *testing.T) {
 	}
 	if _, f, rel := srv.counts(); f != 0 || rel != 0 {
 		t.Fatalf("a reported item was finished %d times and handed back %d times", f, rel)
+	}
+}
+
+// logLines keeps the messages the loop logs.
+type logLines struct {
+	mu   sync.Mutex
+	msgs []string
+}
+
+func (*logLines) Enabled(context.Context, slog.Level) bool { return true }
+func (l *logLines) Handle(_ context.Context, r slog.Record) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.msgs = append(l.msgs, r.Message)
+	return nil
+}
+func (l *logLines) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l *logLines) WithGroup(string) slog.Handler      { return l }
+
+// has says whether a message that holds the text was logged.
+func (l *logLines) has(text string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, m := range l.msgs {
+		if strings.Contains(m, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// stoppedWithAHandlerStillRunning starts one item whose handler reports its result, closes ran and then holds until release is closed;
+// it cancels the root once the handler holds, waits until the item has been decided, and returns the server and the log. The decision
+// is the end of the item: it was left, finished or handed back.
+func stoppedWithAHandlerStillRunning(t *testing.T, release chan struct{}) (*fakeServer, *logLines) {
+	t.Helper()
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+	lines := &logLines{}
+	a := newAgent(t, srv, clk, Config{Log: slog.New(lines)})
+	ran := make(chan struct{})
+	a.Register("test.step", handle(func(context.Context, Work) (Result, error) {
+		close(ran)
+		<-release
+		return Result{Reported: true, Outcome: "succeeded", Code: "ok"}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	<-ran
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the decision on the item", func() bool {
+		return lines.has("left to its lease") || lines.has("item finished") || lines.has("item handed back")
+	})
+	return srv, lines
+}
+
+func TestAHandlerStillRunningWhenTheProgramStopsLeavesItsItemToTheLease(t *testing.T) {
+	release := make(chan struct{})
+	srv, lines := stoppedWithAHandlerStillRunning(t, release)
+	// The handler is still held: nothing of its result may have been read, so the item is neither finished nor handed back.
+	if _, f, rel := srv.counts(); f != 0 || rel != 0 {
+		t.Fatalf("an item whose handler had not ended was finished %d times and handed back %d times", f, rel)
+	}
+	if !lines.has("left to its lease") {
+		t.Fatal("the item was not left to its lease")
+	}
+	close(release)
+	// Released, the handler ends and writes its result; the agent has already decided and reads nothing of it.
+	if _, f, rel := srv.counts(); f != 0 || rel != 0 {
+		t.Fatalf("the item was finished %d times and handed back %d times after its handler ended", f, rel)
+	}
+}
+
+func TestAHandlerThatNeverEndsLeavesItsItemToTheLease(t *testing.T) {
+	release := make(chan struct{}) // never closed before the test ends
+	t.Cleanup(func() { close(release) })
+	srv, lines := stoppedWithAHandlerStillRunning(t, release)
+	if _, f, rel := srv.counts(); f != 0 || rel != 0 {
+		t.Fatalf("an item whose handler never ended was finished %d times and handed back %d times", f, rel)
+	}
+	if !lines.has("left to its lease") {
+		t.Fatal("the item was not left to its lease")
+	}
+}
+
+func TestAHandlerThatEndedBeforeTheProgramStoppedIsFinishedWithItsResult(t *testing.T) {
+	for name, tc := range map[string]struct {
+		res         Result
+		err         error
+		outcome, cd string
+	}{
+		"its result":      {res: Result{Outcome: "failed", Code: "lint_failed"}, outcome: "failed", cd: "lint_failed"},
+		"its error":       {err: errors.New("the work broke"), outcome: "failed", cd: "handler_error"},
+		"a refused shape": {res: Result{Outcome: "maybe", Code: "ok"}, outcome: "failed", cd: "handler_error"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+			it := item(clk, "test.step")
+			srv := &fakeServer{script: [][]client.Item{{it}}}
+			a := newAgent(t, srv, clk, Config{})
+			a.Register("test.step", handle(func(context.Context, Work) (Result, error) { return tc.res, tc.err }))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := runAgent(ctx, a)
+			until(t, "the finish", func() bool { _, f, _ := srv.counts(); return f == 1 })
+			cancel()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			srv.mu.Lock()
+			defer srv.mu.Unlock()
+			if want := (finishCall{item: it.Item, fence: 7, outcome: tc.outcome, code: tc.cd}); srv.finishes[0] != want {
+				t.Fatalf("finished %v, want %v", srv.finishes[0], want)
+			}
+		})
 	}
 }

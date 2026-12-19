@@ -320,6 +320,12 @@ func (r *run) done(item uuid.UUID) {
 	}
 }
 
+// handled is what a handler gave when it ended.
+type handled struct {
+	res Result
+	err error
+}
+
 // item runs one item: its handler, the renewal of its lease while the handler runs, and its end. It is a task of the agent, so a
 // refusal it meets ends the loop through fail.
 func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Time) {
@@ -353,10 +359,13 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 		})
 	})
 	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client}
-	var res Result
+	// The handler delivers its result over fin, which it closes when it ends, so the result is never read from memory the handler may
+	// still be writing.
+	fin := make(chan handled, 1)
 	handler := spawn.Go(hctx, "handler "+it.Item.String(), func(c context.Context) error {
-		var err error
-		res, err = h.Handle(c, w)
+		defer close(fin)
+		res, err := h.Handle(c, w)
+		fin <- handled{res: res, err: err}
 		return err
 	})
 	herr := handler.Wait(root)
@@ -369,6 +378,25 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 		return
 	default:
 	}
+	var res Result
+	select {
+	case got, ok := <-fin:
+		if ok {
+			res, herr = got.res, got.err
+		}
+	default:
+		// The root ends only when the program ends. A handler that already reported its own result has finished the item at the server,
+		// and one that has not is recovered by the lease, so no wait is needed: the item is left to its lease.
+		log.Warn("the handler had not ended when the program stopped; the item is left to its lease")
+		return
+	}
+	r.conclude(ctx, it, res, herr)
+}
+
+// conclude ends an item whose handler has ended: nothing when the handler reported its own result, a hand-back when the program is
+// stopping, and otherwise the finish with the handler's result, or a failure when it gave none the server accepts.
+func (r *run) conclude(ctx context.Context, it client.Item, res Result, herr error) {
+	log := r.a.cfg.Log.With("item", it.Item.String(), "kind", it.Kind, "fence", it.Fence)
 	if res.Reported {
 		return
 	}
