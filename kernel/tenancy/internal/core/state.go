@@ -66,6 +66,14 @@ var (
 	uuidPattern  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
+// CannotBeSlug says that no Organization can hold the word: it breaks the slug grammar, or it is one of the kernel's own reserved
+// words. The table can reserve more words, but a word only ever becomes reserved while no Organization holds it, so a part that
+// keeps a word for its own addresses (a prefix of the Git transport, a route of the interface, a path of the web interface) asks
+// this at start, and a word it adds later must be checked against the existing Organizations at upgrade before it is reserved.
+func CannotBeSlug(word string) bool {
+	return ValidateSlug(word) != nil || slices.Contains(reservedSlugs(), word)
+}
+
 // reservedSlugs are the words the kernel keeps for the product's own addresses and words. They are put into the table of
 // reserved words when a Cell starts working (kernel.reserved_slugs holds the live list, to which an operator can add); the
 // database refuses a new Organization that takes one. Adding a word blocks new Organizations from taking it and does not
@@ -76,7 +84,7 @@ func reservedSlugs() []string {
 		"favicon", "ftp", "git", "graphql", "grpc", "health", "help", "hostmaster", "images", "img", "internal", "jobs", "js", "kernel",
 		"launchway", "legal", "localhost", "login", "logout", "mail", "me", "metrics", "new", "no-reply", "noreply", "null", "oauth",
 		"oidc", "operator", "organization", "organizations", "partners", "postmaster", "press", "pricing", "privacy", "prod",
-		"production", "register", "rest", "robots", "root", "saml", "sandbox", "security", "settings", "signin", "signout", "signup",
+		"production", "ready", "register", "rest", "robots", "root", "saml", "sandbox", "security", "settings", "signin", "signout", "signup",
 		"sitemap", "sso", "ssh", "staging", "static", "status", "support", "system", "team", "teams", "terms", "test", "token",
 		"tokens", "undefined", "user", "users", "v1", "v2", "webhooks", "webmaster", "well-known", "ws", "wss", "www"}
 }

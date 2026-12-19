@@ -33,6 +33,23 @@ type gitArgs struct {
 	retention time.Duration
 	// trustClock says the operator has checked the clock, so a long gap since the storage last trusted it is accepted once.
 	trustClock string
+	// prefixes are the extra address prefixes of the transport, as given to -git-address-prefix, each one word after a slash.
+	prefixes prefixList
+}
+
+// prefixList is a flag that may be given many times, once for each address prefix the transport answers at besides the bare form.
+type prefixList []string
+
+func (l *prefixList) String() string { return strings.Join(*l, ",") }
+
+func (l *prefixList) Set(v string) error {
+	*l = append(*l, v)
+	return nil
+}
+
+// addressPrefixes are the prefixes the door accepts: the bare form always, and each prefix given.
+func (g gitArgs) addressPrefixes() []string {
+	return append([]string{""}, g.prefixes...)
 }
 
 // newDisk is the link to the disk of the transport: none when the transport is off, so the module keeps records only.
@@ -67,6 +84,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.root, "git-root", "", "the absolute directory the Git repositories are kept in; required with -git-listen")
 	fs.StringVar(&g.binary, "git-binary", "/usr/bin/git", "the absolute path of the git program; it must be 2.55.1 or newer")
 	fs.StringVar(&g.trustClock, "git-removed-trust-clock", "", "YYYY-MM-DD (UTC, today): the clock is right, so removed repositories are erased by it even when it is more than a day ahead of the last time the storage trusted it, or the mark is lost; on any other day it is ignored")
+	fs.Var(&g.prefixes, "git-address-prefix", "an extra address prefix of the transport besides the bare form /{organization}/{repository}.git, such as /git for deployments whose addresses are written with it; repeatable; the word must be one no Organization can hold")
 	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
 }
 

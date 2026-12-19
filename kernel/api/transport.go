@@ -93,12 +93,19 @@ type TransportConfig struct {
 	Clock         clock.Clock
 	DecideTimeout time.Duration
 	RecordTimeout time.Duration
+	// Prefixes are the address prefixes the door accepts, each "" (the bare form, /{org}/{name}.git) or "/word". With none, the door
+	// accepts the form of the module's own path. A word that begins a prefix must be one no Organization can hold (Reserved says),
+	// or the door is not made: otherwise an Organization could take the word and its repositories would be shadowed.
+	Prefixes []string
+	// Reserved says whether no Organization can hold a word; it is required with a prefix that is not empty.
+	Reserved func(word string) bool
 }
 
 type transportDoor struct {
-	cfg    TransportConfig
-	prefix string
-	routes []string
+	cfg      TransportConfig
+	prefixes []string // longest first
+	words    []string // the first word of each prefix that is not empty
+	routes   []string
 }
 
 const transportUnitTimeout = 5 * time.Second
@@ -106,7 +113,11 @@ const transportUnitTimeout = 5 * time.Second
 // NewTransport makes the raw-transport door. Authentication uses Authorization alone; a request carrying any Cookie header is
 // refused rather than letting a browser session become ambient authority on a protocol with no same-origin proof.
 func NewTransport(cfg TransportConfig) (http.Handler, error) {
-	prefix, err := transportPrefix(cfg.Path)
+	mount, err := transportPrefix(cfg.Path)
+	if err != nil {
+		return nil, err
+	}
+	prefixes, err := acceptedPrefixes(cfg, mount)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +139,13 @@ func NewTransport(cfg TransportConfig) (http.Handler, error) {
 	if cfg.RecordTimeout <= 0 {
 		cfg.RecordTimeout = transportUnitTimeout
 	}
-	return &transportDoor{cfg: cfg, prefix: prefix, routes: slices.Clone(cfg.Routes)}, nil
+	words := make([]string, 0, len(prefixes))
+	for _, p := range prefixes {
+		if p != "" {
+			words = append(words, strings.TrimPrefix(p, "/"))
+		}
+	}
+	return &transportDoor{cfg: cfg, prefixes: prefixes, words: words, routes: slices.Clone(cfg.Routes)}, nil
 }
 
 // transportPrefix reads the path a module mounts its transport at: /{org}/{name}, the bare form, or /<prefix>/{org}/{name}. The
@@ -143,6 +160,35 @@ func transportPrefix(path string) (string, error) {
 		return "", fmt.Errorf("api: a transport path must be /{org}/{name} or /<prefix>/{org}/{name}, not %q", path)
 	}
 	return "/" + parts[0], nil
+}
+
+// acceptedPrefixes are the prefixes the door answers at, longest first: the configured ones, or the module's own. A prefix is
+// "" or one word, and a word is accepted only when no Organization can hold it, so the first word of an address is never both an
+// Organization and a prefix.
+func acceptedPrefixes(cfg TransportConfig, mount string) ([]string, error) {
+	list := slices.Clone(cfg.Prefixes)
+	if len(list) == 0 {
+		list = []string{mount}
+	}
+	seen := map[string]bool{}
+	for _, p := range list {
+		if seen[p] {
+			return nil, fmt.Errorf("api: the transport prefix %q is listed twice", p)
+		}
+		seen[p] = true
+		if p == "" {
+			continue
+		}
+		word := strings.TrimPrefix(p, "/")
+		if !strings.HasPrefix(p, "/") || word == "" || strings.Contains(word, "/") || word != strings.ToLower(word) {
+			return nil, fmt.Errorf("api: a transport prefix is empty or one lower-case word after a slash, not %q", p)
+		}
+		if cfg.Reserved == nil || !cfg.Reserved(word) {
+			return nil, fmt.Errorf("api: the transport prefix %q begins with %q, which an Organization may take: only a word no Organization can hold may begin an address", p, word)
+		}
+	}
+	slices.SortStableFunc(list, func(a, b string) int { return len(b) - len(a) })
+	return list, nil
 }
 
 func transportCoreMissing(cfg TransportConfig) bool {
@@ -263,24 +309,43 @@ func (d *transportDoor) address(w http.ResponseWriter, r *http.Request) (transpo
 	return a, true
 }
 
-// underPrefix says a path has the shape of a transport address, whose route is wrong: below the prefix, or for the bare form with
-// an Organization and a name ending in .git, so that "/", "/x" and an address of the old /git/ prefix are plain not-found answers.
+// underPrefix says a path has the shape of a transport address, whose route is wrong: below a prefix, or for the bare form with
+// an Organization and a name ending in .git, so that "/", "/x" and a path of no accepted prefix are plain not-found answers.
 func (d *transportDoor) underPrefix(path string) bool {
-	if d.prefix != "" {
-		return strings.HasPrefix(path, d.prefix+"/")
+	for _, p := range d.prefixes {
+		if p != "" {
+			if strings.HasPrefix(path, p+"/") {
+				return true
+			}
+			continue
+		}
+		parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+		if len(parts) >= 3 && parts[0] != "" && strings.HasSuffix(parts[1], ".git") && parts[1] != ".git" {
+			return true
+		}
 	}
-	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	return len(parts) >= 3 && parts[0] != "" && strings.HasSuffix(parts[1], ".git") && parts[1] != ".git"
+	return false
 }
 
+// namedAddress reads the Organization, the repository and the route from a path, by the longest prefix that fits. The bare form
+// never reads the word of another prefix as an Organization, so /git/acme/info/refs is not the repository acme of an Organization
+// named git whatever the Organizations are.
 func (d *transportDoor) namedAddress(path string) (transportAddress, bool) {
-	rest, ok := strings.CutPrefix(path, d.prefix+"/")
-	parts := strings.SplitN(rest, "/", 3)
-	if !ok || len(parts) != 3 || parts[0] == "" || parts[1] == "" || !slices.Contains(d.routes, parts[2]) {
-		return transportAddress{}, false
+	for _, p := range d.prefixes {
+		rest, ok := strings.CutPrefix(path, p+"/")
+		parts := strings.SplitN(rest, "/", 3)
+		if !ok || len(parts) != 3 || parts[0] == "" || parts[1] == "" || !slices.Contains(d.routes, parts[2]) {
+			continue
+		}
+		if p == "" && slices.Contains(d.words, parts[0]) {
+			continue
+		}
+		a := transportAddress{org: parts[0], name: strings.TrimSuffix(parts[1], ".git"), tail: parts[2], operation: TransportFetch}
+		if a.name != "" {
+			return a, true
+		}
 	}
-	a := transportAddress{org: parts[0], name: strings.TrimSuffix(parts[1], ".git"), tail: parts[2], operation: TransportFetch}
-	return a, a.name != ""
+	return transportAddress{}, false
 }
 
 // checkTransportAddress preserves the role's early protocol answers: a bad method or ref service is judged before repository lookup.

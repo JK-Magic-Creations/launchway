@@ -89,6 +89,10 @@ func ReadGlobal(ctx context.Context, cell *Cell, fn func(ctx context.Context, tx
 // ValidateSlug says why a slug is refused.
 func ValidateSlug(slug string) error { return core.ValidateSlug(slug) }
 
+// CannotBeSlug says that no Organization can hold the word, because it breaks the slug grammar or the kernel reserves it. A part
+// that keeps a word for its own addresses asks this at start.
+func CannotBeSlug(word string) bool { return core.CannotBeSlug(word) }
+
 // CanStep says whether the line of states allows going from one to the other.
 func CanStep(from, to tenancy.State) bool { return core.CanStep(from, to) }
 

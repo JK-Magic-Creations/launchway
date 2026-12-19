@@ -60,7 +60,7 @@ func newTransportWorld(t *testing.T) *transportWorld {
 
 func (w *transportWorld) config(backend api.TransportBackend) api.TransportConfig {
 	return api.TransportConfig{Module: "example", Path: "/git/{org}/{name}", Routes: []string{"info/refs", "git-upload-pack", "git-receive-pack"},
-		ValidateName: func(string) error { return nil }, Backend: backend, Organizations: api.CellOrganizations(w.cell), Recorder: w.rec, Units: w.units, Clock: clock.NewFake(time.Unix(1_700_000_000, 0)),
+		ValidateName: func(string) error { return nil }, Backend: backend, Organizations: api.CellOrganizations(w.cell), Recorder: w.rec, Units: w.units, Clock: clock.NewFake(time.Unix(1_700_000_000, 0)), Reserved: func(word string) bool { return word == "git" },
 		Decide: func(context.Context, *work.Unit, string, string, func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
 			return uuid.Nil, 0, false, nil
 		}}
@@ -242,5 +242,74 @@ func TestTheBareAddressIsTheWholeHostAndOnlyItsAddressesReachTheDecision(t *test
 	}
 	if served != 1 {
 		t.Errorf("%d backend calls, want 1: only the address of a repository reaches the backend", served)
+	}
+}
+
+// One door answers at every prefix it is given, longest first, and a path under none of them is not found. With the bare form and
+// /git both given, the same repository answers at /acme/open.git/... and at /git/acme/open.git/...; with the bare form alone the
+// /git form is not found; and the word of a prefix never begins the bare form, so /git/open.git/... is not the repository open of
+// an Organization named git.
+func TestOneDoorAnswersAtEveryPrefixItIsGivenAndOnlyThose(t *testing.T) {
+	w := newTransportWorld(t)
+	served := map[string]int{}
+	backend := transportBackendFunc(func(rw http.ResponseWriter, r *http.Request, call api.TransportCall) {
+		served[r.URL.Path]++
+		rw.WriteHeader(http.StatusOK)
+	})
+	door := func(prefixes ...string) http.Handler {
+		cfg := w.config(backend)
+		cfg.Path = "/{org}/{name}"
+		cfg.Prefixes = prefixes
+		cfg.Reserved = func(word string) bool { return word == "git" }
+		handler, err := api.NewTransport(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return handler
+	}
+	ask := func(h http.Handler, target string) int {
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil))
+		return res.Code
+	}
+	const bare, old = "/acme/open.git/info/refs?service=git-upload-pack", "/git/acme/open.git/info/refs?service=git-upload-pack"
+	both := door("", "/git")
+	if ask(both, bare) != http.StatusOK || ask(both, old) != http.StatusOK {
+		t.Errorf("both forms configured: the bare form answered %d and the /git form %d, want 200 for both", ask(both, bare), ask(both, old))
+	}
+	only := door("")
+	if got := ask(only, old); got != http.StatusNotFound {
+		t.Errorf("/git form with only the bare form configured: %d, want 404", got)
+	}
+	before := len(served)
+	for _, target := range []string{"/git/open.git/info/refs?service=git-upload-pack", "/git/acme/info/refs?service=git-upload-pack"} {
+		if got := ask(both, target); got != http.StatusNotFound && got != http.StatusForbidden {
+			t.Errorf("%s: %d, want it refused before any Organization is read", target, got)
+		}
+	}
+	if len(served) != before {
+		t.Errorf("the word of a prefix began the bare form: %v", served)
+	}
+}
+
+// The door is not made with a prefix whose first word an Organization may hold, with a prefix that is not one word, with the same
+// prefix twice, or with no way to say what is reserved.
+func TestADoorWithAPrefixAnOrganizationMayHoldIsNotMade(t *testing.T) {
+	w := newTransportWorld(t)
+	for name, tune := range map[string]func(*api.TransportConfig){
+		"a word an Organization may take": func(c *api.TransportConfig) { c.Prefixes = []string{"", "/acme"} },
+		"no way to say what is reserved":  func(c *api.TransportConfig) { c.Prefixes, c.Reserved = []string{"", "/git"}, nil },
+		"two words":                       func(c *api.TransportConfig) { c.Prefixes = []string{"/git/more"} },
+		"no slash":                        func(c *api.TransportConfig) { c.Prefixes = []string{"git"} },
+		"upper case":                      func(c *api.TransportConfig) { c.Prefixes = []string{"/Git"} },
+		"the same prefix twice":           func(c *api.TransportConfig) { c.Prefixes = []string{"", "/git", "/git"} },
+	} {
+		cfg := w.config(transportBackendFunc(func(http.ResponseWriter, *http.Request, api.TransportCall) {}))
+		cfg.Path = "/{org}/{name}"
+		cfg.Reserved = func(word string) bool { return word == "git" }
+		tune(&cfg)
+		if _, err := api.NewTransport(cfg); err == nil {
+			t.Errorf("%s: the door was made", name)
+		}
 	}
 }

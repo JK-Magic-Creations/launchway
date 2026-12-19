@@ -18,8 +18,8 @@ import (
 
 // gitDoorFactory joins the started module's declaration to the role's raw handler. Production has no transport credential yet:
 // nil authentication is the anonymous principal, while Authorizer remains ready for the header-only credential seam.
-func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.Logger) func(*role.Server) (http.Handler, error) {
-	parts := gitDoorParts{started: p.started, cell: p.cell, rec: p.rec, units: p.units, log: log}
+func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.Logger, prefixes []string) func(*role.Server) (http.Handler, error) {
+	parts := gitDoorParts{started: p.started, cell: p.cell, rec: p.rec, units: p.units, log: log, prefixes: prefixes}
 	return func(srv *role.Server) (http.Handler, error) {
 		return makeGitDoor(parts, nil, authz, clk, srv)
 	}
@@ -31,6 +31,8 @@ type gitDoorParts struct {
 	rec     entry.Recorder
 	units   *work.Checker
 	log     *slog.Logger
+	// prefixes are the address prefixes the door accepts besides nothing: empty means the bare form only.
+	prefixes []string
 }
 
 func makeGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Authorizer, clk clock.Clock, srv *role.Server) (http.Handler, error) {
@@ -47,6 +49,7 @@ func tuneGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Aut
 	cfg := api.TransportConfig{
 		Module: gitmodule.Name, Path: path, Routes: routes, ValidateName: validate, Decide: decide, Record: record, Backend: roleTransport{srv: srv},
 		Organizations: api.CellOrganizations(p.cell), Authenticator: authn, Authorizer: authz, Recorder: p.rec, Logger: p.log, Units: p.units, Clock: clk,
+		Prefixes: p.prefixes, Reserved: admin.CannotBeSlug,
 	}
 	if tune != nil {
 		tune(&cfg)
