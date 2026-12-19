@@ -170,13 +170,15 @@ type Service struct {
 	// beforeAdmission is a test's: told, with the stage, after an assertion was verified ("verified") and again just before its
 	// record is made in the database ("recording"): the gaps in which time passes.
 	beforeAdmission func(stage string)
+	// tokenCrypt is a test's: told "seal" or "open" at each use of an Organization's key for an API token's verifier.
+	tokenCrypt func(use string)
 }
 
 // columns are the sealed columns of the identity part.
 type columns struct {
 	session, code, ceremony, handle, ceremonyHandle                                                           crypt.Column
 	personSession, personCode, personCeremony, personHandle, personCeremonyHandle, invitation, personCodeNote crypt.Column
-	joinCode                                                                                                  crypt.Column
+	joinCode, apiToken                                                                                        crypt.Column
 }
 
 // New makes the identity part.
@@ -199,7 +201,7 @@ func New(cfg Config) (*Service, error) {
 		{&cols.personSession, "kernel.person_sessions", "verifier_sealed"}, {&cols.personCode, "kernel.person_codes", "verifier_sealed"}, {&cols.personCodeNote, "kernel.person_codes", "note_sealed"},
 		{&cols.personCeremony, "kernel.person_ceremonies", "binding_sealed"}, {&cols.personHandle, "kernel.people", "handle_sealed"},
 		{&cols.personCeremonyHandle, "kernel.person_ceremonies", "handle_sealed"}, {&cols.invitation, "kernel.invitations", "verifier_sealed"},
-		{&cols.joinCode, "kernel.station_join_codes", "verifier_sealed"},
+		{&cols.joinCode, "kernel.station_join_codes", "verifier_sealed"}, {&cols.apiToken, "kernel.tokens", "verifier_sealed"},
 	} {
 		if *c.to, err = crypt.SealedColumn(c.table, c.column); err != nil {
 			return nil, errors.Join(ErrConfig, err)

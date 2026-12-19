@@ -74,6 +74,10 @@ type cache struct {
 	mu       sync.Mutex
 	clock    clock.Clock
 	sessions map[uuid.UUID]*cached
+	// tokens are the API tokens this server has read, and endedTokens the tokens the feed said ended: a token read in a snapshot
+	// that may not have seen the row is not kept.
+	tokens      map[uuid.UUID]*tokenEntry
+	endedTokens map[uuid.UUID]mark
 	// ended are sessions the feed said ended, and endedOps the operators whose every session ended; a session read in a snapshot
 	// that may not have seen the row is not kept.
 	ended    map[uuid.UUID]mark
@@ -95,7 +99,7 @@ type cache struct {
 
 func newCache(clk clock.Clock) *cache {
 	return &cache{
-		clock: clk, sessions: map[uuid.UUID]*cached{}, ended: map[uuid.UUID]mark{}, endedOps: map[uuid.UUID]mark{}, endedOrgs: map[uuid.UUID]mark{},
+		clock: clk, sessions: map[uuid.UUID]*cached{}, tokens: map[uuid.UUID]*tokenEntry{}, endedTokens: map[uuid.UUID]mark{}, ended: map[uuid.UUID]mark{}, endedOps: map[uuid.UUID]mark{}, endedOrgs: map[uuid.UUID]mark{},
 		applied: map[uuid.UUID]int64{}, rights: newRights(RightsBudget),
 	}
 }
@@ -192,6 +196,7 @@ func (c *cache) dropSessionQuiet(id uuid.UUID) {
 // emptyLocked forgets every session.
 func (c *cache) emptyLocked() {
 	c.sessions = map[uuid.UUID]*cached{}
+	c.tokens = map[uuid.UUID]*tokenEntry{}
 	c.rights.empty()
 	c.epoch++
 }
@@ -222,12 +227,12 @@ func (c *cache) apply(rows []feedRow, xmin int64, dbNow, startedAt time.Time, ov
 	c.cursor, c.read, c.goodAt = xmin, true, startedAt
 }
 
-// feedRow is a row of either feed: the operators' (kernel.access_feed) or the people's (kernel.person_feed).
+// feedRow is a row of either feed: the operators' (kernel.access_feed), the people's (kernel.person_feed) or the tokens' (kernel.token_feed).
 type feedRow struct {
 	id                           uuid.UUID
 	txid                         int64
 	kind                         string
-	session, holder, org, member *uuid.UUID
+	session, holder, org, member, token *uuid.UUID
 }
 
 // applyRowLocked drops what one feed row ends or changes, and remembers it.
@@ -249,6 +254,8 @@ func (c *cache) applyRowLocked(r feedRow, at mark) {
 		c.dropOrgLocked(*r.org, at)
 	case r.kind == feedMember && r.org != nil && r.member != nil:
 		c.rights.dropMember(memberKey{org: *r.org, member: *r.member})
+	case r.kind == feedTokenEnded || r.kind == feedHolderChanged:
+		c.applyTokenRowLocked(r, at)
 	}
 }
 
@@ -288,6 +295,11 @@ func (c *cache) forgetLocked(xmin int64, dbNow time.Time) {
 			delete(c.endedOrgs, id)
 		}
 	}
+	for id, m := range c.endedTokens {
+		if dbNow.Sub(m.at) > SessionLife {
+			delete(c.endedTokens, id)
+		}
+	}
 }
 
 // failed notes a read of the feed that failed; past staleAfter the memory is emptied.
@@ -325,7 +337,11 @@ func (s *Service) Poll(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		rows, overflow = append(ops, people...), full || fullPeople
+		tokens, fullTokens, err := readTokenFeed(ctx, q, afterTxid)
+		if err != nil {
+			return err
+		}
+		rows, overflow = append(append(ops, people...), tokens...), full || fullPeople || fullTokens
 		return nil
 	})
 	if err != nil {
@@ -483,7 +499,7 @@ func (s *Service) sweepRows(ctx context.Context) error {
 	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := accessdb.New(tx)
 		for _, f := range []func(context.Context) (int64, error){
-			q.SweepFeed, q.SweepCeremonies, q.SweepCodes, q.SweepSessions, q.SweepPersonFeed, q.SweepPersonCeremonies, q.SweepPersonCodes, q.SweepPersonSessions,
+			q.SweepFeed, q.SweepCeremonies, q.SweepCodes, q.SweepSessions, q.SweepPersonFeed, q.SweepTokenFeed, q.SweepPersonCeremonies, q.SweepPersonCodes, q.SweepPersonSessions,
 		} {
 			if _, err := f(ctx); err != nil {
 				return err

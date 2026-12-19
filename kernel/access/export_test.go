@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -332,3 +333,98 @@ var HandOnLost = stations.HandOnLost
 type LostPayload = stations.LostPayload
 
 const LostPayloadVersion = stations.LostPayloadVersion
+
+// ErrTokenRefused is the refusal of a token's text, secret, expiry or state.
+var ErrTokenRefused = errTokenRefused
+
+// TokenFacts is what a server knows of a token it accepted.
+type TokenFacts struct {
+	Org, ID   uuid.UUID
+	Holder    TokenHolder
+	Role      string
+	Prefix    string
+	ExpiresAt time.Time
+}
+
+// VerifyTokenForTest judges the text of a token as the door will.
+func (s *Service) VerifyTokenForTest(ctx context.Context, text string) (TokenFacts, error) {
+	e, err := s.verifyToken(ctx, text)
+	if err != nil {
+		return TokenFacts{}, err
+	}
+	return TokenFacts{Org: e.org, ID: e.id, Holder: e.holder, Role: e.role, Prefix: e.prefix, ExpiresAt: e.expiresAt}, nil
+}
+
+// CountTokenCryptForTest makes the service call fn, with "seal" or "open", at each use of an Organization's key for a token's verifier.
+func (s *Service) CountTokenCryptForTest(fn func(use string)) { s.tokenCrypt = fn }
+
+// ForgetTokensForTest empties the memory of tokens, so the next use of each is read from the database.
+func (s *Service) ForgetTokensForTest() {
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+	s.cache.tokens = map[uuid.UUID]*tokenEntry{}
+}
+
+// ParsedToken is what the text of a token says.
+type ParsedToken struct {
+	Prefix string
+	Org    uuid.UUID
+	ID     uuid.UUID
+	Secret []byte
+}
+
+// ParseAPIToken reads the text of a token.
+func ParseAPIToken(text string) (ParsedToken, bool) {
+	p, ok := parseAPIToken(text)
+	return ParsedToken{Prefix: p.prefix, Org: p.org, ID: p.id, Secret: p.secret}, ok
+}
+
+// APITokenText writes the text of a token.
+func APITokenText(p ParsedToken) (string, bool) { return apiTokenText(p.Prefix, p.Org, p.ID, p.Secret) }
+
+// TokenRow is a row of the tokens as the database holds it.
+type TokenRow struct {
+	Holder    TokenHolder
+	Scheme    string
+	Role      string
+	Sealed    []byte
+	ExpiresAt time.Time
+	RevokedAt *time.Time
+}
+
+// TokenRowForTest reads the row of a token from a transaction of the Organization.
+func TokenRowForTest(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) (TokenRow, error) {
+	r, err := tokendb.New(tx).GetToken(ctx, tokendb.GetTokenParams{OrgID: org, ID: id})
+	if err != nil {
+		return TokenRow{}, err
+	}
+	return TokenRow{Holder: TokenHolder{Kind: r.HolderKind, ID: r.HolderID}, Scheme: r.Scheme, Role: r.Role, Sealed: r.VerifierSealed.Bytes(), ExpiresAt: r.ExpiresAt, RevokedAt: r.RevokedAt}, nil
+}
+
+// RevokeTokenUnfedForTest revokes a token and writes no row of the feed, as a writer that bypassed the identity part would.
+func (s *Service) RevokeTokenUnfedForTest(ctx context.Context, org, id uuid.UUID) error {
+	return s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		_, err := tokendb.New(tx).RevokeToken(ctx, tokendb.RevokeTokenParams{OrgID: org, ID: id, Now: s.clock.Now(), Reason: RevokedByMaker})
+		return err
+	})
+}
+
+// AddBareMemberForTest makes a member of the Organization with the role and nobody behind it, recorded: the holder of a token.
+func (s *Service) AddBareMemberForTest(ctx context.Context, org uuid.UUID, role string) (uuid.UUID, error) {
+	member := uuid.New()
+	err := s.inOrg(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		if err := memberdb.New(tx).InsertMember(ctx, memberdb.InsertMemberParams{OrgID: org, ID: member, Role: role, Origin: purposeFirstOwner}); err != nil {
+			return ctx, nil, err
+		}
+		return asMember(ctx, member, uuid.Nil), []entry.Entry{{Kind: KindMemberCreated, Target: memberRef(member), Facts: map[string]any{"role": role, "origin": purposeFirstOwner}}}, nil
+	})
+	return member, err
+}
+
+// AddServiceAccountForTest makes a service account of the Organization in the transaction given, recording nothing: the operation
+// that makes one is not built yet.
+func (s *Service) AddServiceAccountForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind, name, role string) (uuid.UUID, error) {
+	id := uuid.New()
+	err := tokendb.New(tx).InsertServiceAccount(ctx, tokendb.InsertServiceAccountParams{OrgID: scope.Organization().ID(), ID: id, Kind: kind, Name: name, Role: role, Now: s.clock.Now()})
+	return id, err
+}

@@ -48,7 +48,7 @@ func asMemberOf(t testing.TB) context.Context {
 }
 
 // write runs fn in a transaction of the Organization, as a member's request would.
-func write(t *testing.T, scope tenancy.Scope, fn func(ctx context.Context, tx tenancy.Tx) error) {
+func write(t testing.TB, scope tenancy.Scope, fn func(ctx context.Context, tx tenancy.Tx) error) {
 	t.Helper()
 	if err := wall.InOrg(asMemberOf(t), scope, tenancy.Options{}, fn); err != nil {
 		t.Fatal(err)
