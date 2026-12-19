@@ -640,18 +640,17 @@ func TestACanceledCopyBackLeavesNoStagingDirectory(t *testing.T) {
 }
 
 // TestACopyInRepairsAWorkspaceALostCopyBackLeftMissing checks that a workspace missing beside a set-aside tree, as a copy back that stopped
-// between its renames leaves it, is put back before its files are sent to the pod.
+// between its renames leaves it, is put back before its files are sent to the pod, that the staging and set-aside leftovers are removed,
+// and that a sibling of another name is not touched.
 func TestACopyInRepairsAWorkspaceALostCopyBackLeftMissing(t *testing.T) {
 	parent := t.TempDir()
 	ws := filepath.Join(parent, "ws")
-	aside := filepath.Join(parent, "ws.old-1")
-	if err := os.Mkdir(aside, 0o700); err != nil {
-		t.Fatal(err)
+	for _, d := range []string{"ws.old-1", "ws.out-2", "ws2.out-3", "other"} {
+		if err := os.Mkdir(filepath.Join(parent, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(aside, "last"), []byte("last"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(parent, "ws.out-2"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(parent, "ws.old-1", "last"), []byte("last"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e, _, _ := testExecutor(t, fakeCluster(runningStatus), newFakeHost(t), nil)
@@ -670,7 +669,24 @@ func TestACopyInRepairsAWorkspaceALostCopyBackLeftMissing(t *testing.T) {
 	if !bytes.Contains(sent, []byte("last")) {
 		t.Error("the restored files were not sent to the pod")
 	}
-	if n := entriesOf(t, parent); n != 1 {
-		t.Errorf("%d entries beside the workspace, want only the workspace", n)
+	for _, d := range []string{"ws.old-1", "ws.out-2"} {
+		if _, err := os.Stat(filepath.Join(parent, d)); err == nil {
+			t.Errorf("%s is left beside the workspace", d)
+		}
+	}
+	for _, d := range []string{"ws", "ws2.out-3", "other"} {
+		if _, err := os.Stat(filepath.Join(parent, d)); err != nil {
+			t.Errorf("%s is gone: %v", d, err)
+		}
+	}
+	// With the workspace there, a set-aside tree is only removed.
+	if err := os.Mkdir(filepath.Join(parent, "ws.old-4"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sendWorkspace(t.Context(), "pod", ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(parent, "ws.old-4")); err == nil {
+		t.Error("a set-aside tree was left beside a workspace that is there")
 	}
 }

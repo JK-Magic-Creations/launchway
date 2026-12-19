@@ -400,53 +400,62 @@ func TestAPublishLeavesNothingBesideTheWorkspace(t *testing.T) {
 	}
 }
 
-// TestStageTreeSweepsWhatAnEarlierCopyBackLeft checks that staging and set-aside directories of earlier copy backs are removed, that a
-// workspace that is missing is restored from a set-aside tree, and that a sibling of another name is not touched.
-func TestStageTreeSweepsWhatAnEarlierCopyBackLeft(t *testing.T) {
+// TestACopyBackRemovesNothingBesideTheWorkspace checks that a copy back leaves the staging and set-aside directories of another attempt
+// alone, and that a publish over a missing workspace still puts the new tree in.
+func TestACopyBackRemovesNothingBesideTheWorkspace(t *testing.T) {
 	parent := t.TempDir()
 	ws := filepath.Join(parent, "ws")
-	for _, d := range []string{"ws.out-111", "ws.old-222", "ws2.out-333", "other"} {
+	others := []string{"ws.out-111", "ws.old-222"}
+	for _, d := range others {
 		if err := os.Mkdir(filepath.Join(parent, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(parent, "ws.old-222", "last"), []byte("last"), 0o600); err != nil {
+	// The workspace is missing, as it is while another attempt's publish is between its renames.
+	if err := copyBackOf(ws, tarOf(t, regular("new")), roomy); err != nil {
 		t.Fatal(err)
 	}
-	// The workspace is missing, as a publish that stopped between its renames leaves it: the set-aside tree is put back.
-	staged, err := stageTree(ws)
-	if err != nil {
-		t.Fatal(err)
+	if got, err := readUnder(ws, "new"); err != nil || string(got) != "body" {
+		t.Errorf("the new tree is not the workspace: %q (%v)", got, err)
 	}
-	if got, rerr := readUnder(ws, "last"); rerr != nil || string(got) != "last" {
-		t.Errorf("the workspace was not restored: %q (%v)", got, rerr)
-	}
-	list, err := os.ReadDir(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, d := range list {
-		names = append(names, d.Name())
-	}
-	want := map[string]bool{"ws": true, "ws2.out-333": true, "other": true, filepath.Base(staged): true}
-	if len(names) != len(want) {
-		t.Fatalf("beside the workspace: %v", names)
-	}
-	for _, n := range names {
-		if !want[n] {
-			t.Errorf("%q is left beside the workspace", n)
+	for _, d := range others {
+		if _, err := os.Stat(filepath.Join(parent, d)); err != nil {
+			t.Errorf("%s beside the workspace was removed: %v", d, err)
 		}
 	}
-	// With the workspace present, a set-aside tree is only removed.
-	if err := os.Mkdir(filepath.Join(parent, "ws.old-444"), 0o700); err != nil {
-		t.Fatal(err)
+	// The same over a failed copy back.
+	if err := copyBackOf(ws, strings.NewReader("not a tar archive at all, just text padding to fill a block of it"), roomy); err == nil {
+		t.Fatal("a stream that is not a tar archive was accepted")
 	}
-	if _, err := stageTree(ws); err != nil {
-		t.Fatal(err)
+	for _, d := range others {
+		if _, err := os.Stat(filepath.Join(parent, d)); err != nil {
+			t.Errorf("%s beside the workspace was removed by a failed copy back: %v", d, err)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(parent, "ws.old-444")); err == nil {
-		t.Error("a set-aside tree was left beside a workspace that is there")
+}
+
+// TestClimbsOutReadsOnlyTheText checks the text rule on its own, as the walk of the finished tree masks it in an extraction.
+func TestClimbsOutReadsOnlyTheText(t *testing.T) {
+	cases := []struct {
+		name, target string
+		out          bool
+	}{
+		{"l", "..", true},
+		{"l", "../x", true},
+		{"a/b", "../../etc", true},
+		{"a/b/l", "../../../x", true},
+		{"a/l", "x/../../..", true},
+		{"a/b", "../c", false},
+		{"a/b", "c/d", false},
+		{"l", "x/..", false},
+		{"a/b", "..", false},
+		{"a/b", "../..", true},
+		{"l", "..x", false},
+	}
+	for _, c := range cases {
+		if got := climbsOut(c.name, c.target); got != c.out {
+			t.Errorf("climbsOut(%q, %q) = %v, want %v", c.name, c.target, got, c.out)
+		}
 	}
 }
 

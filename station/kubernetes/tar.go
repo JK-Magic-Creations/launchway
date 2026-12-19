@@ -122,13 +122,9 @@ func (c *capReader) Read(p []byte) (int, error) {
 }
 
 // stageTree makes an empty directory beside workspace, for a copy back to be extracted into. The workspace is not touched until
-// publishTree. It first sweeps what an earlier copy back that did not finish left beside the workspace: staging directories, and the old
-// tree of a publish that stopped between its two renames. When the workspace itself is missing then, that old tree is the workspace's last
-// copy, and it is put back.
+// publishTree. It removes nothing beside the workspace: a copy back may run while another attempt's copy is in progress, and only the start
+// of an attempt sweeps (sendWorkspace).
 func stageTree(workspace string) (string, error) {
-	if err := sweepTree(workspace); err != nil {
-		return "", err
-	}
 	tmp, err := os.MkdirTemp(filepath.Dir(workspace), filepath.Base(workspace)+stagedInfix)
 	if err != nil {
 		return "", fmt.Errorf("kubernetes: a directory for the workspace: %w", err)

@@ -247,6 +247,8 @@ func (e *Executor) upload(ctx context.Context, pod, dir string, entries []tarEnt
 // sendWorkspace copies the Station's workspace into the pod's, through the helper container, as a tar stream. A workspace that a copy back
 // left missing, by a stop between its two renames, is repaired first, so the step starts from the last whole tree.
 func (e *Executor) sendWorkspace(ctx context.Context, pod, workspace string) error {
+	// Only the start of an attempt sweeps. A copy back that outlives its lease still runs after a stop, and a sweep there could remove the
+	// staging directory of a new attempt, or put back the set-aside tree that attempt is replacing.
 	if err := sweepTree(workspace); err != nil {
 		return err
 	}
