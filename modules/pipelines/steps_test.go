@@ -3,6 +3,7 @@ package pipelines_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -226,14 +227,30 @@ func TestOneEntryPerStepAttemptFinish(t *testing.T) {
 	}
 }
 
-// Two results at once advance the Flight once: the step that needs both is queued one time, not two.
+// Two results at once advance the Flight once: the step that needs both is queued, one time, whichever result came last. Without the row
+// lock on the Flight each result would see the other's step still running and neither would queue it, so many Flights are run at once.
 func TestTwoResultsAtOnceAdvanceTheFlightOnce(t *testing.T) {
 	w := newFlightWorld(t)
-	f := w.planFlight(t, "payments", diamond)
-	a, b := w.take(t), w.take(t)
+	const flights = 12
+	var all []pipelines.Flight
+	for i := range flights { // every plan item is queued before any step item, so each claim below is a plan item
+		name := fmt.Sprintf("pay-%02d", i)
+		w.pipeline(t, w.a, name)
+		all = append(all, w.mustStart(t, w.a, name, ""))
+	}
+	for range flights {
+		item, fence := w.fix.ClaimQueued(t, w.station)
+		if _, err := w.report(t, item, readResult(fence, diamond)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var items []held
+	for range 2 * flights {
+		items = append(items, w.take(t))
+	}
 	var wg sync.WaitGroup
-	errs := make(chan error, 2)
-	for _, h := range []held{a, b} {
+	errs := make(chan error, len(items))
+	for _, h := range items {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -248,11 +265,15 @@ func TestTwoResultsAtOnceAdvanceTheFlightOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := w.stepsOf(t, f.ID)["c"]; got.Status != flight.StepQueued {
-		t.Fatalf("c: %+v", got)
+	for _, f := range all {
+		if got := w.stepsOf(t, f.ID)["c"]; got.Status != flight.StepQueued {
+			t.Fatalf("c of %s: %+v", f.ID, got)
+		}
 	}
-	if c := w.take(t); c.work.Step != "c" {
-		t.Errorf("the item is for %s", c.work.Step)
+	for range flights {
+		if c := w.take(t); c.work.Step != "c" {
+			t.Errorf("the item is for %s", c.work.Step)
+		}
 	}
 }
 
@@ -328,4 +349,48 @@ func TestAMalformedStepResultIsRefused(t *testing.T) {
 		}
 	}
 	w.mustEnd(t, a, okResult(a))
+}
+
+// Two steps lost at once settle the step that needs both, and the Flight, once: each loss goes on from the Flight under its row lock,
+// so the second sees the first. (Station reports from one Station already wait on each other; the lost jobs do not.)
+func TestTwoLostStepsAtOnceSettleTheFlight(t *testing.T) {
+	w := newFlightWorld(t)
+	const flights = 12
+	var all []pipelines.Flight
+	for i := range flights {
+		name := fmt.Sprintf("lost-%02d", i)
+		w.pipeline(t, w.a, name)
+		all = append(all, w.mustStart(t, w.a, name, ""))
+	}
+	for range flights {
+		item, fence := w.fix.ClaimQueued(t, w.station)
+		if _, err := w.report(t, item, readResult(fence, diamond)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 2*flights)
+	for _, f := range all {
+		steps := w.stepsOf(t, f.ID)
+		for _, name := range []string{"a", "b"} {
+			raw := []byte(`{"v":1,"kind":"pipelines.step","subject":"` + steps[name].ID.String() + `","attempt":1,"fence":1}`)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs <- w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.StepLost(ctx, u, raw) })
+			}()
+		}
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range all {
+		if got := w.flightOf(t, f.ID); got.Status != flight.Failed || w.stepsOf(t, f.ID)["c"].SkipKind != "upstream" {
+			t.Fatalf("the Flight %+v and c %+v", got, w.stepsOf(t, f.ID)["c"])
+		}
+	}
 }
