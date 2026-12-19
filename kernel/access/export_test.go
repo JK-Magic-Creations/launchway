@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/roledb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
@@ -469,4 +471,48 @@ func InsertTokenRawForTest(ctx context.Context, tx tenancy.Tx, org uuid.UUID, sc
 		OrgID: org, ID: uuid.New(), HolderKind: holderKind, HolderID: holder, Scheme: scheme, Name: "raw", Role: role,
 		VerifierSealed: crypttest.Envelope(), Now: now, ExpiresAt: now.Add(life), CreatedByKind: MadeByHost,
 	})
+}
+
+// MarkRoleServerReady makes a pending role server ready, the move the self-check of its first replica will make, for the tests of what a
+// ready server allows: nothing the service offers makes it.
+func (s *Service) MarkRoleServerReady(ctx context.Context, server uuid.UUID) error {
+	return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		n, err := roledb.New(tx).MarkRoleServerReady(ctx, roledb.MarkRoleServerReadyParams{ID: server, Now: s.clock.Now()})
+		if err != nil || n != 1 {
+			return nil, errors.Join(ErrRoleState, err)
+		}
+		return []directory.Entry{{Kind: "access.test.role_server_ready", Facts: map[string]any{"server": server.String()}}}, nil
+	})
+}
+
+// RoleCodeVerifier is the sealed verifier a role join code is stored as, and RoleCodeSecret the secret the text of a code carries.
+func (s *Service) RoleCodeVerifier(ctx context.Context, code uuid.UUID) ([]byte, error) {
+	var out []byte
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		q := roledb.New(tx)
+		target, err := q.GetRoleJoinTarget(ctx, code)
+		if err != nil {
+			return err
+		}
+		row, err := q.ReadRoleJoinCode(ctx, roledb.ReadRoleJoinCodeParams{ID: code, ServerID: target.ServerID})
+		out = row.VerifierSealed.Bytes()
+		return err
+	})
+	return out, err
+}
+
+// RoleCodeSecret reads the secret out of the text of a role join code.
+func RoleCodeSecret(text string) ([]byte, bool) {
+	p, ok := parseRoleJoinCode(text)
+	return p.secret, ok
+}
+
+// RoleCodesOf counts the join codes a server has that the sweep has not removed.
+func (s *Service) RoleCodesOf(ctx context.Context, server uuid.UUID) (int64, error) {
+	var n int64
+	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		n, err = roledb.New(tx).CountRoleJoinCodes(ctx, roledb.CountRoleJoinCodesParams{ServerID: server, RowLimit: MaxRoleCodes * 4})
+		return err
+	})
+	return n, err
 }

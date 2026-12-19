@@ -10,7 +10,7 @@ question: "How does a part of the platform that faces the internet, holds unusua
 **In short.** The platform will be one program family. The main server is the **control plane**: records, rules, permissions, the ledger and the software graph. A part that faces the internet, holds unusually sensitive keys or has a load shape very different from the control plane's becomes a **role server** (Git hosting and device management first), and no other part does. A role server joins with a join code, holds its own Ed25519 key, signs every request it makes and only ever dials out: the identity model of a Station, with a narrower scope and stricter enrollment. Records and ledger entries flow to the control plane through its API; content and keys stay on the role server. A small installation runs every role in one process with no setup and a separate credential for each role. Splitting a role out onto its own host or onto the customer's side is a deployment choice that changes no record and no contract. The first milestone is one real role that joins, claims one item and reports one fact through the real unit of work; everything marked Later waits.
 
 ::: warning Planned
-Nothing on this page is built except the record of the Git servers that hold repositories. The primitives this page reuses (Station identity, signed requests and the item queue, and the module runtime) are in development and not merged. A name in a code span is a planned spelling, not an identifier that exists in the repository.
+Built: the record of the Git servers that hold repositories, and the records of role servers, replicas and join codes with their enrollment moves (the first slice of the [build order](#build-order)), which have no routes yet. Everything else on this page is planned. The primitives this page reuses (signed requests, the item queue and the module runtime) are in development and not merged. A name in a code span is a planned spelling, not an identifier that exists in the repository, unless this paragraph says it is built.
 :::
 
 **Up:** [Product model](../concepts/product-model.md) · [Architecture](index.md)
@@ -154,7 +154,7 @@ flowchart LR
 
 Placement is chosen per role and per Organization, so an Organization may use a platform-run Git server and its own device server. The records:
 
-1. `kernel.role_servers` names each role server once for the installation: its role, name, who runs it and its state. A server's state is the one source of its readiness.
+1. `kernel.role_servers` names each role server once for the installation: its role, name, who runs it and its state. A server's state is the one source of its readiness. A customer-run server names its owner by a plain id with no foreign key: ending the Organization revokes the server and its replicas and keeps the record, so the erasure the Organization is owed can be asked of the server and verified (ROLE-16). Built.
 2. `kernel.role_placements`, behind the wall, lists the role servers an Organization may use for a role, with a default for new objects.
 3. A module's record names the holder of each object. For Git, `git.repositories.git_server_id` names a Git server record, and a later expand migration adds `git.servers.role_server_id`, a nullable column with no foreign key (a module's tables do not reference the kernel's). The kernel checks, in the unit of the write, that the named role server is placed for the Organization and has the role Git.
 4. The check on every call is two reads: the placement for the Organization, and the holder of the exact object. Two Git role servers serving one Organization each reach only their repositories (ROLE-4).
@@ -183,7 +183,7 @@ A role server reuses the Station's identity model: a record, a join code, its ow
 
 ### Enrollment
 
-1. A person with the right issues a join code for a role server record: the role, a name, a number of uses (one by default) and a life. The code is `lwj_` followed by the record, the code's id and a random secret. The control plane stores only a verifier of the secret, sealed under the installation's key for a platform-run server or the Organization's key for its own, and records the issue.
+1. A person with the right issues a join code for a role server record: the role, a name, a number of uses (one by default) and a life. The code is `lwe_` (its own prefix, so it is never read as a Station's code) followed by the server's id, the code's id and a random secret, in one base 62 number with a checksum, as an API token's text is. The control plane stores only a verifier of the secret, sealed under the installation's key for a platform-run server or the Organization's key for its own, and records the issue.
 2. The replica's host makes a key pair, keeps the private key readable by itself only, and sends `joinRole`: the code, the public key, a proof (its signature over a digest of the code and the key), the role and its versions. The join code is confidential, used once and sent once over TLS; it is useless after its use or expiry. The control plane's address and the fingerprint of its grant key come in the join bundle, so the role pins them.
 3. The control plane takes one use under the row's lock, verifies the proof, checks that the role matches the code and records the replica `pending`. Every failure answers the same way, and the tries of an address are limited.
 4. The role server shows the key fingerprint. A person confirms it (`confirmRoleReplica`); the replica becomes `active`, and the control plane writes the confirmation as a ledger entry in the person's name. Every replica, including each added later to a ready server, goes through this.
@@ -482,7 +482,9 @@ erDiagram
     text run_by
     uuid owner_org_id
     text state
-    bigint grant_epoch
+    bigint grant_version
+    bigint version
+    timestamptz revoked_at
   }
   ROLE_REPLICAS {
     uuid id PK
@@ -616,7 +618,7 @@ The foundation is built in slices. The first milestone is slices R0 to R3 with o
 
 | Slice | Builds | Waits on | Done proves |
 |---|---|---|---|
-| R0 | The records: role servers, replicas and join codes, and the enrollment-state transitions: issue, join, confirm and revoke, for replicas and servers | Station identity | The wall suite passes over its tables; the transitions and the state table; ROLE-3 |
+| R0 | The records: role servers, replicas and join codes, and the enrollment-state transitions: issue, join, confirm and revoke, for replicas and servers. Built as records and a service with no routes; the operations that call it are the next slice | Station identity | The tables hold only installation-wide records and no raw code; the transitions and the state table over every pair; ROLE-3 |
 | R1 | Placements, signed role calls with the canonical binding, and the item queue with the round of Organizations. Prerequisites that R1 includes: the API contract accepts a role credential on declared Organization operations; a role permission and the authorizer for it; a `role` actor in the ledger and the trail; a claim that holds no unit's transaction while it waits | R0; the Station claim queue and its recheck ruling | ROLE-1, ROLE-2, ROLE-4, ROLE-7, ROLE-9, ROLE-14 |
 | R2 | Reports with numbered events and the outbox, the manifest and self-check, versions | R1; the data classes of message fields; the retry contract of [Open before R2, R4 and R5](#open-before-r2-r4-and-r5) | ROLE-6, ROLE-8, ROLE-12, ROLE-13 |
 | R3 | The role host for one role: a role declared in a module manifest, the start setting, the in-process transport, credential separation, the role's wall. Its integration deliverable is [D1](devices/index.md#d1-the-device-server-role-skeleton): one synthetic device role exercising the real signed call, queue, unit of work and outbox | R2; the module runtime (migrations, settings, Kit) | ROLE-5, ROLE-15, ROLE-17, and the first milestone |

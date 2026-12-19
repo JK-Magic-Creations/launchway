@@ -166,6 +166,7 @@ type Service struct {
 	// the ids of the Stations' assertions this server accepted, and queue is the queue of station items.
 	stationLimits StationLimits
 	joinTries     *addressTries
+	roleJoinTries *addressTries
 	replays       *replays
 	queue         *stations.Queue
 	waiters       *stations.Waiters
@@ -182,7 +183,7 @@ type Service struct {
 type columns struct {
 	session, code, ceremony, handle, ceremonyHandle                                                           crypt.Column
 	personSession, personCode, personCeremony, personHandle, personCeremonyHandle, invitation, personCodeNote crypt.Column
-	joinCode, apiToken                                                                                        crypt.Column
+	joinCode, apiToken, roleCode                                                                              crypt.Column
 }
 
 // New makes the identity part.
@@ -206,6 +207,7 @@ func New(cfg Config) (*Service, error) {
 		{&cols.personCeremony, "kernel.person_ceremonies", "binding_sealed"}, {&cols.personHandle, "kernel.people", "handle_sealed"},
 		{&cols.personCeremonyHandle, "kernel.person_ceremonies", "handle_sealed"}, {&cols.invitation, "kernel.invitations", "verifier_sealed"},
 		{&cols.joinCode, "kernel.station_join_codes", "verifier_sealed"}, {&cols.apiToken, "kernel.tokens", "verifier_sealed"},
+		{&cols.roleCode, "kernel.role_join_codes", "verifier_sealed"},
 	} {
 		if *c.to, err = crypt.SealedColumn(c.table, c.column); err != nil {
 			return nil, errors.Join(ErrConfig, err)
@@ -222,7 +224,7 @@ func New(cfg Config) (*Service, error) {
 		holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	s.stationLimits = cfg.Stations.withDefaults()
-	s.joinTries, s.replays, s.queue, s.waiters = newAddressTries(), newReplays(s.stationLimits.ReplayMemory), cfg.Queue, cfg.Waiters
+	s.joinTries, s.roleJoinTries, s.replays, s.queue, s.waiters = newAddressTries(), newAddressTries(), newReplays(s.stationLimits.ReplayMemory), cfg.Queue, cfg.Waiters
 	s.jobs = cfg.Jobs
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {

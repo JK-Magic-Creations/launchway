@@ -472,9 +472,9 @@ const peopleBatch = 100
 var errNobody = errors.New("access: nobody to remove")
 
 // Sweep removes the rows of the feed older than an hour, the ceremonies an hour after they expired, the codes a day after they
-// were made, the sessions a day after they ended, and the people a member of no Organization for UnattachedFor.
+// were made, the join codes of role servers a day after they expired, the sessions a day after they ended, and the people a member of no Organization for UnattachedFor.
 func (s *Service) Sweep(ctx context.Context) error {
-	return errors.Join(s.sweepRows(ctx), s.RemoveUnattached(ctx))
+	return errors.Join(s.sweepRows(ctx), s.SweepRoleCodes(ctx), s.RemoveUnattached(ctx))
 }
 
 // RemoveUnattached removes, with their passkeys, sessions and codes, at most peopleBatch people who have been a member of no

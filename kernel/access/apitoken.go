@@ -211,11 +211,16 @@ type parsedToken struct {
 // token's, a character outside the alphabet, a wrong checksum, a version other than 1, an Organization id that is not a UUID of
 // version 7 or a token id that is nil.
 func parseAPIToken(text string) (parsedToken, bool) {
+	return parseSecretBase62(text, PrefixPersonal, PrefixService)
+}
+
+// parseSecretBase62 reads a text of the shape of a token's (see parseAPIToken) whose prefix is one of the prefixes given.
+func parseSecretBase62(text string, prefixes ...string) (parsedToken, bool) {
 	if len(text) != apiTokenChars {
 		return parsedToken{}, false
 	}
 	prefix, rest := text[:apiPrefixChars], text[apiPrefixChars:]
-	if prefix != PrefixPersonal && prefix != PrefixService {
+	if !slices.Contains(prefixes, prefix) {
 		return parsedToken{}, false
 	}
 	body, check := rest[:apiBodyChars], rest[apiBodyChars:]

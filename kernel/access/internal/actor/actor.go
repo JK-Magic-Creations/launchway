@@ -31,3 +31,9 @@ func Queued(ctx context.Context, operator uuid.UUID) context.Context {
 	}
 	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob})
 }
+
+// Enrollment is the context of the join of a role's replica, which has no credential before it is confirmed: the system acts, and
+// the entry names the replica it made.
+func Enrollment(ctx context.Context) context.Context {
+	return entry.WithActor(ctx, entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaCell})
+}

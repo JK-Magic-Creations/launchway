@@ -18,7 +18,7 @@ const eraseBatch = 500
 
 // Participant is the identity part's share of deleting an Organization: it ends every session bound to the Organization (the feed
 // tells every server at once) and removes the memberships that tie people to its members. The members and invitations are the
-// Organization's own rows and go with them. It refuses no deletion. A person left a member of no Organization is marked, and the
+// Organization's own rows and go with them. The role servers it owns are revoked, with their replicas, and their records stay. It refuses no deletion. A person left a member of no Organization is marked, and the
 // sweep removes the person with their passkeys, sessions and codes UnattachedFor later, unless a membership arrives first. It is
 // listed after the key service, so the keys are gone first. It is made before the identity part, because the cell it is given to
 // is made first.
@@ -45,8 +45,13 @@ func (p participant) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error
 			return writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedOrganization, OrganizationID: &org})
 		}
 		people, err := q.DeleteOrganizationMemberships(ctx, accessdb.DeleteOrganizationMembershipsParams{OrganizationID: org, RowLimit: eraseBatch})
-		if err != nil || len(people) == 0 {
-			done = err == nil
+		if err != nil {
+			return err
+		}
+		if len(people) == 0 {
+			// The servers the Organization owns are revoked with every replica, and their records are kept: the erasure the Organization is
+			// owed is asked of each server later, so the record must outlive the Organization.
+			done, err = revokeOwnerRoleServers(ctx, tx, org, p.clock.Now())
 			return err
 		}
 		_, err = q.MarkUnattached(ctx, accessdb.MarkUnattachedParams{Ids: people, Now: p.clock.Now()})

@@ -34,11 +34,11 @@ const (
 
 // Kinds are every kind the identity part writes.
 func Kinds() []string {
-	return []string{
+	return append([]string{
 		KindCodeIssued, KindCodeAccepted, KindCodeRefused, KindCodeUsed, KindOperatorCreated, KindPasskeyAdded, KindPasskeyRemoved,
 		KindSignedIn, KindSignInRefused, KindRefusalsCounted, KindSessionStarted, KindSessionEnded, KindSessionRevoked, KindSteppedUp,
 		KindKeyMade, KindOwnersShown, KindPeopleRemoved,
-	}
+	}, roleKinds()...)
 }
 
 // The bound on the refusals recorded one by one: in each window, the first refusalsEach are each an entry; the rest are counted,
