@@ -274,11 +274,15 @@ func TestCancellationAndDeadlineHaveTheirOwnErrors(t *testing.T) {
 
 func TestStatementTimeoutEndsALongStatement(t *testing.T) {
 	w := newWidgets(t, data.Config{StatementTimeout: 150 * time.Millisecond})
+	start := time.Now()
 	err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 		return fixturedb.New(tx).Sleep(ctx, 30)
 	})
 	if !errors.Is(err, data.ErrStatementTimeout) {
 		t.Fatalf("got %v, want ErrStatementTimeout", err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("the 30 s statement ran %s: the timeout did not end it", took)
 	}
 }
 
@@ -367,5 +371,25 @@ func TestACancelledWaitForAConnectionIsTheCallersOwnError(t *testing.T) {
 	})
 	if !errors.Is(err, data.ErrDeadline) || errors.Is(err, data.ErrPoolExhausted) {
 		t.Fatalf("got %v, want ErrDeadline", err)
+	}
+}
+
+// The checks that run when a pool opens are catalog queries whose time grows with the server's load: they run under their own
+// budget, so a short statement timeout configured for the application's statements never refuses a start.
+func TestAPoolWithAShortStatementTimeoutStartsAndKeepsTheTimeout(t *testing.T) {
+	cfg := data.Config{StatementTimeout: time.Millisecond}
+	for range 5 {
+		openPool(t, cfg)
+	}
+	pool := openPool(t, cfg)
+	start := time.Now()
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+		return fixturedb.New(tx).Sleep(ctx, 30)
+	})
+	if !errors.Is(err, data.ErrStatementTimeout) {
+		t.Fatalf("got %v, want ErrStatementTimeout", err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("the statement ran %s: the 1 ms timeout did not end it", took)
 	}
 }

@@ -173,7 +173,7 @@ func BoundOrganization(ctx context.Context, tx DBTX) (string, error) {
 // Open connects a Pool, checks that the database answers and that the login is one the application may run as
 // (CheckApplicationLogin): it refuses to start under a login that owns tables, is a superuser or can run DDL.
 func Open(ctx context.Context, cfg Config) (*Pool, error) {
-	return open(ctx, cfg, false, func(ctx context.Context, pool *pgxpool.Pool) error { return CheckApplicationLogin(ctx, pool) })
+	return open(ctx, cfg, false, func(ctx context.Context, db DBTX) error { return CheckApplicationLogin(ctx, db) })
 }
 
 // OpenErase connects a Pool as the erase login, named by erase: the login that deletes the ledger of an Organization that is
@@ -181,23 +181,23 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 // the read login included (ErrNotErase), and an erase login that fails the application login's check (ErrLoginTooPowerful).
 // Erase tells such a pool apart.
 func OpenErase(ctx context.Context, cfg Config, erase string) (*Pool, error) {
-	return open(ctx, cfg, true, func(ctx context.Context, pool *pgxpool.Pool) error { return requireErase(ctx, pool, erase) })
+	return open(ctx, cfg, true, func(ctx context.Context, db DBTX) error { return requireErase(ctx, db, erase) })
 }
 
 // requireErase refuses a session that is not the erase login, then holds it to the check of the application login.
-func requireErase(ctx context.Context, pool *pgxpool.Pool, erase string) error {
-	who, err := dbq.New(pool).SessionLogin(ctx, allowedOwnerRoles())
+func requireErase(ctx context.Context, db DBTX, erase string) error {
+	who, err := dbq.New(db).SessionLogin(ctx, allowedOwnerRoles())
 	if err != nil {
 		return err
 	}
 	if who.Login != erase {
 		return fmt.Errorf("%w: connected as %s, want %s", ErrNotErase, who.Login, erase)
 	}
-	return CheckApplicationLogin(ctx, pool)
+	return CheckApplicationLogin(ctx, db)
 }
 
 // open connects a Pool, checks that the database answers and holds the login to check.
-func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Context, pool *pgxpool.Pool) error) (*Pool, error) {
+func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Context, db DBTX) error) (*Pool, error) {
 	pc, err := cfg.poolConfig()
 	if err != nil {
 		return nil, err
@@ -210,8 +210,8 @@ func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Co
 		pool.Close()
 		return nil, classify(ctx, fmt.Errorf("data: database does not answer: %w", err))
 	}
-	longest, lerr := checkLongestTransaction(ctx, pool)
-	if err := errors.Join(check(ctx, pool), lerr); err != nil {
+	longest, err := startupChecks(ctx, pool, check)
+	if err != nil {
 		pool.Close()
 		return nil, classify(ctx, err)
 	}
@@ -219,6 +219,29 @@ func open(ctx context.Context, cfg Config, erase bool, check func(ctx context.Co
 	l.longest = longest
 	life, stop := context.WithCancel(ctx)
 	return &Pool{pool: pool, erase: erase, limits: l, idle: orDefault(cfg.IdleInTxTimeout, DefaultIdleInTxTimeout), acquire: orDefault(cfg.AcquireTimeout, DefaultAcquireTimeout), grace: orDefault(cfg.AbandonGrace, abandonGrace), life: life, stop: stop}, nil
+}
+
+// startupBudget is the statement timeout of the start-up checks. The checks are catalog queries whose time grows with the
+// server's load, so they run under their own fixed budget and not under the one configured for the application's statements.
+const startupBudget = DefaultStatementTimeout
+
+// startupChecks runs the checks of the login in one transaction that sets the statement timeout to startupBudget for the
+// transaction only (the setting is transaction-local, so no application statement is affected: every transaction of the pool
+// still sets the configured timeout for itself). The transaction ends by rolling back: the checks only read.
+func startupChecks(ctx context.Context, pool *pgxpool.Pool, check func(ctx context.Context, db DBTX) error) (time.Duration, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("data: begin the start-up checks: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", strconv.FormatInt(startupBudget.Milliseconds(), 10)); err != nil {
+		return 0, fmt.Errorf("data: set the budget of the start-up checks: %w", err)
+	}
+	longest, lerr := checkLongestTransaction(ctx, tx)
+	if err := errors.Join(check(ctx, tx), lerr); err != nil {
+		return 0, err
+	}
+	return longest, nil
 }
 
 // Erase reports whether the pool connects as the erase login (OpenErase).
