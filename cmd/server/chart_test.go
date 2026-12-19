@@ -857,10 +857,14 @@ func gitRoleProblems(o chartObject) []string {
 	if o.pod.SecurityContext.FsGroupPol != "OnRootMismatch" {
 		out = append(out, o.label()+" lets the kubelet rewrite the modes of the private storage root at each start")
 	}
-	c := o.pod.Containers[0]
+	return append(out, gitRootProblems(o.pod.Containers[0])...)
+}
+
+// gitRootProblems check the storage root of the Git role: a directory of its own below the volume's mount.
+func gitRootProblems(c chartContainer) []string {
 	a, err := configure(c.Args)
 	if err != nil {
-		return append(out, err.Error())
+		return []string{err.Error()}
 	}
 	mount := ""
 	for _, m := range c.Mounts {
@@ -869,9 +873,9 @@ func gitRoleProblems(o chartObject) []string {
 		}
 	}
 	if mount == "" || !strings.HasPrefix(a.more.git.root, mount+"/") {
-		out = append(out, fmt.Sprintf("the Git root %q is not a directory of its own below the mount %q", a.more.git.root, mount))
+		return []string{fmt.Sprintf("the Git root %q is not a directory of its own below the mount %q", a.more.git.root, mount)}
 	}
-	return out
+	return nil
 }
 
 func TestChartTheGitRoleIsOneProcessOnOneVolume(t *testing.T) {
@@ -958,7 +962,7 @@ func readStationFlags(main chartContainer) stationFlags {
 	return f
 }
 
-func mountOf(c chartContainer, volume string) (path string, readOnly bool) {
+func mountOf(c chartContainer, volume string) (where string, readOnly bool) {
 	for _, m := range c.Mounts {
 		if m.Name == volume {
 			return m.MountPath, m.ReadOnly
@@ -1061,9 +1065,12 @@ func runStationStep(t *testing.T, script string, flags stationFlags) []string {
 			t.Fatal(err)
 		}
 	}
-	for file, body := range map[string]string{"run_secrets_station/stores.json": `{"stores":[]}`, "run_secrets_station/join-code": "a-test-value", "run_ceiling/ceiling.json": `{"rules":[]}`} {
-		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
+	// Each file the step copies exists first, as a Kubernetes secret volume holds it: a file of the volume.
+	for _, words := range commands {
+		if len(words) >= 2 && !slices.Contains(words, "-d") {
+			if err := os.WriteFile(moveInto(dir, words[len(words)-2]), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	for _, words := range commands {
