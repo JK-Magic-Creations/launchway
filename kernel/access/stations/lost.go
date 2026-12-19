@@ -9,7 +9,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
-// Lost is an item a claim failed as lost, as the kernel hands it to the module that queued it.
+// Lost is an item a claim failed as lost, or a revoked Station's begun item, as the kernel hands it to the module that queued it.
 type Lost struct {
 	Item    uuid.UUID
 	Kind    string
@@ -17,6 +17,8 @@ type Lost struct {
 	// Attempt is how many claims the item had, the last of which ended without a finish; Fence is the fence the loss took.
 	Attempt int
 	Fence   int64
+	// Code is the result code the loss took: station_revoked for an item its revoked Station had begun, else empty.
+	Code string
 }
 
 // NotifyLost takes at most batch items of the Organization that a claim failed as lost, of the kinds given, that were not handed on
@@ -34,7 +36,14 @@ func (q *Queue) NotifyLost(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 	}
 	out := make([]Lost, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Lost{Item: r.ID, Kind: r.Topic, Subject: r.Subject, Attempt: int(r.Attempts), Fence: r.Fence})
+		out = append(out, Lost{Item: r.ID, Kind: r.Topic, Subject: r.Subject, Attempt: int(r.Attempts), Fence: r.Fence, Code: deref(r.ResultCode)})
 	}
 	return out, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

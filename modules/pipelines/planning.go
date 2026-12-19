@@ -49,6 +49,8 @@ const (
 	CauseDefinitionInvalid = "definition_invalid"
 	// CauseStationLost: no Station finished the work within its attempts.
 	CauseStationLost = "station_lost"
+	// CauseStationRevoked: the Station that ran the step was revoked before it reported.
+	CauseStationRevoked = "station_revoked"
 	// CauseStepFailed: a step failed, and the Flight with it.
 	CauseStepFailed = "step_failed"
 	// CauseConditionError: the condition of a step could not be decided.
@@ -350,6 +352,8 @@ type lostPayload struct {
 	Subject uuid.UUID `json:"subject"`
 	Attempt int       `json:"attempt"`
 	Fence   int64     `json:"fence"`
+	Code    string    `json:"code"`
+	Item    uuid.UUID `json:"item"`
 }
 
 func readLost(raw []byte, kind string) (lostPayload, error) {
@@ -396,7 +400,13 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	if err != nil {
 		return fmt.Errorf("the Flight of a lost step item: %w", notFound(err))
 	}
+	if att.ItemID == nil || *att.ItemID != in.Item {
+		return nil // an item the attempt does not stand on: it is not this attempt's loss
+	}
 	cause := CauseStationLost
+	if in.Code == CauseStationRevoked {
+		cause = CauseStationRevoked
+	}
 	if _, err = db.FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: att.ID, Cause: &cause}); err != nil {
 		if tenancy.IsNoRows(err) {
 			return nil // it had ended

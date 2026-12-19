@@ -2,6 +2,7 @@ package pipelines_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
 const (
@@ -84,7 +86,7 @@ func (w *flightWorld) mustEnd(t *testing.T, h held, in pipelines.StepResult) {
 }
 
 // The first read of a step item answers what to run, moves the attempt to running with the Station that took it, and starts the Flight;
-// a read again answers the same.
+// a read again is refused: a step runs once.
 func TestAStepItemIsReadAsWorkAndMarksTheAttemptAndTheFlightRunning(t *testing.T) {
 	w := newFlightWorld(t)
 	f := w.planFlight(t, "payments", diamond)
@@ -96,13 +98,10 @@ func TestAStepItemIsReadAsWorkAndMarksTheAttemptAndTheFlightRunning(t *testing.T
 		t.Fatalf("the Flight %+v and the step %+v", got, steps["a"])
 	}
 	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) error {
-		again, err := w.flights.HeldStep(ctx, u, h.item, h.fence)
-		if err == nil && again.Run != h.work.Run {
-			t.Errorf("a read again: %+v", again)
-		}
+		_, err := w.flights.HeldStep(ctx, u, h.item, h.fence)
 		return err
-	}); err != nil {
-		t.Fatal(err)
+	}); !errors.Is(err, pipelines.ErrNotHeld) {
+		t.Errorf("a read again of a step that runs: %v", err)
 	}
 }
 
@@ -288,7 +287,7 @@ func TestTwoResultsAtOnceAdvanceTheFlightOnce(t *testing.T) {
 // Station is refused as for an item that is not there.
 func TestAStepRouteAnswersOnlyForStepWork(t *testing.T) {
 	w := newFlightWorld(t)
-	f, item, fence := w.planned(t, "payments")
+	_, item, fence := w.planned(t, "payments")
 	err := w.asStation(t, func(ctx context.Context, u *work.Unit) error {
 		_, e := w.flights.HeldStep(ctx, u, item, fence)
 		return e
@@ -310,7 +309,6 @@ func TestAStepRouteAnswersOnlyForStepWork(t *testing.T) {
 	if !errors.Is(err, stations.ErrFence) && !errors.Is(err, api.ErrUnauthenticated) {
 		t.Errorf("a step of another Organization: %v", err)
 	}
-	_ = f
 }
 
 // A step attempt that ended before the report (it was failed as lost) is a conflict on a read, and a report for it finishes the item and
@@ -319,7 +317,7 @@ func TestAReportForAnAttemptThatEndedChangesNothing(t *testing.T) {
 	w := newFlightWorld(t)
 	f := w.planFlight(t, "payments", chain)
 	a := w.take(t)
-	raw := []byte(`{"v":1,"kind":"pipelines.step","subject":"` + w.stepsOf(t, f.ID)["a"].ID.String() + `","attempt":1,"fence":1}`)
+	raw := w.lostRaw(t, w.stepsOf(t, f.ID)["a"].ID, "")
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.StepLost(ctx, u, raw) }); err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +378,7 @@ func TestTwoLostStepsAtOnceSettleTheFlight(t *testing.T) {
 	for _, f := range all {
 		steps := w.stepsOf(t, f.ID)
 		for _, name := range []string{"a", "b"} {
-			raw := []byte(`{"v":1,"kind":"pipelines.step","subject":"` + steps[name].ID.String() + `","attempt":1,"fence":1}`)
+			raw := w.lostRaw(t, steps[name].ID, "")
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -406,4 +404,24 @@ func TestTwoLostStepsAtOnceSettleTheFlight(t *testing.T) {
 func (w *flightWorld) lose(t *testing.T, raw []byte) error {
 	t.Helper()
 	return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.StepLost(ctx, u, raw) })
+}
+
+// lostRaw is the payload of the lost job the queue hands on for the item of a step attempt, as the kernel writes it.
+func (w *flightWorld) lostRaw(t *testing.T, attempt uuid.UUID, code string) []byte {
+	t.Helper()
+	var item uuid.UUID
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		row, err := pipelinesdb.New(u.Tx()).GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: attempt})
+		if err == nil && row.ItemID != nil {
+			item = *row.ItemID
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(stations.LostPayload{Version: stations.LostPayloadVersion, Kind: pipelines.KindStepItem, Subject: attempt, Attempt: 1, Fence: 1, Code: code, Item: item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

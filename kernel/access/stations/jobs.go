@@ -28,6 +28,10 @@ type LostPayload struct {
 	Subject uuid.UUID `json:"subject"`
 	Attempt int       `json:"attempt"`
 	Fence   int64     `json:"fence"`
+	// Code is station_revoked when the item's Station was revoked after it began the work; empty when no claim finished it.
+	Code string `json:"code,omitempty"`
+	// Item is the id of the item, the one the module's row names as its own.
+	Item uuid.UUID `json:"item"`
 }
 
 // Enqueuer is the part of the job queue the hand-off uses: the job queue of the server implements it.
@@ -49,7 +53,7 @@ func HandOnLost(q *Queue, enqueue Enqueuer, lost map[string]string) jobs.Handler
 			return fmt.Errorf("take the lost station items: %w", err)
 		}
 		for _, it := range items {
-			p := LostPayload{Version: LostPayloadVersion, Kind: it.Kind, Subject: it.Subject, Attempt: it.Attempt, Fence: it.Fence}
+			p := LostPayload{Version: LostPayloadVersion, Kind: it.Kind, Subject: it.Subject, Attempt: it.Attempt, Fence: it.Fence, Code: it.Code, Item: it.Item}
 			if _, err = enqueue.Enqueue(ctx, k.Tx, k.Scope, lost[it.Kind], p); err != nil {
 				return fmt.Errorf("queue the job of a lost station item: %w", err)
 			}
