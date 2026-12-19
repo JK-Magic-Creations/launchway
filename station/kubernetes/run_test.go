@@ -559,31 +559,38 @@ func TestAFailedCopyBackKeepsTheWorkspaceAndStagesNothing(t *testing.T) {
 	}
 }
 
-// receiveWith is a copy back made by receiveWorkspace over a workspace with one file, where the helper's archive is what write makes of the
-// stream. It returns the error and the directory that holds the workspace.
-func receiveWith(ctx context.Context, t *testing.T, write func(ctx context.Context, w io.Writer) error) (string, error) {
+// receiveSetup is an executor whose helper archives what write makes of the stream, and a workspace with one file, in a directory of its
+// own. The directory is returned too.
+func receiveSetup(t *testing.T, write func(ctx context.Context, w io.Writer) error) (e *Executor, ws, parent string) {
 	t.Helper()
-	parent := t.TempDir()
-	ws := filepath.Join(parent, "ws")
+	parent = t.TempDir()
+	ws = filepath.Join(parent, "ws")
 	if err := os.Mkdir(ws, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(ws, "keep"), []byte("kept"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e, _, _ := testExecutor(t, fakeCluster(runningStatus), newFakeHost(t), nil)
+	e, _, _ = testExecutor(t, fakeCluster(runningStatus), newFakeHost(t), nil)
 	e.exec = func(ctx context.Context, _, _ string, _ []string, _ io.Reader, stdout, _ io.Writer) error {
 		return write(ctx, stdout)
 	}
-	err := e.receiveWorkspace(ctx, "pod", ws)
-	if got, rerr := os.ReadFile(filepath.Join(ws, "keep")); rerr != nil || string(got) != "kept" {
-		t.Errorf("the workspace changed: %q (%v)", got, rerr)
+	return e, ws, parent
+}
+
+// onlyTheWorkspace checks that the workspace still holds its file, and that nothing else lies beside it.
+func onlyTheWorkspace(t *testing.T, ws, parent string) {
+	t.Helper()
+	if got, err := readUnder(ws, "keep"); err != nil || string(got) != "kept" {
+		t.Errorf("the workspace changed: %q (%v)", got, err)
 	}
-	return parent, err
+	if n := entriesOf(t, parent); n != 1 {
+		t.Errorf("%d entries beside the workspace, want only the workspace", n)
+	}
 }
 
 func TestAStepThatLeavesALinkChainIsRefusedAtTheCopyBack(t *testing.T) {
-	parent, err := receiveWith(t.Context(), t, func(_ context.Context, w io.Writer) error {
+	e, ws, parent := receiveSetup(t, func(_ context.Context, w io.Writer) error {
 		tw := tar.NewWriter(w)
 		for _, h := range []*tar.Header{link("x", "."), link("y", "x/..")} {
 			if err := tw.WriteHeader(h); err != nil {
@@ -592,33 +599,29 @@ func TestAStepThatLeavesALinkChainIsRefusedAtTheCopyBack(t *testing.T) {
 		}
 		return tw.Close()
 	})
-	if err == nil {
+	if err := e.receiveWorkspace(t.Context(), "pod", ws); err == nil {
 		t.Error("a link chain that leaves the workspace was handed back")
 	}
-	if list, _ := os.ReadDir(parent); len(list) != 1 {
-		t.Errorf("%d entries beside the workspace after a refused copy back, want only the workspace", len(list))
-	}
+	onlyTheWorkspace(t, ws, parent)
 }
 
 func TestADeepNameInTheCopyBackIsRefusedAndLeavesNoStagingDirectory(t *testing.T) {
-	parent, err := receiveWith(t.Context(), t, func(_ context.Context, w io.Writer) error {
+	e, ws, parent := receiveSetup(t, func(_ context.Context, w io.Writer) error {
 		tw := tar.NewWriter(w)
 		if err := tw.WriteHeader(&tar.Header{Name: dirName(100000, 2), Typeflag: tar.TypeDir, Mode: 0o700}); err != nil {
 			return err
 		}
 		return tw.Close()
 	})
-	if err == nil {
+	if err := e.receiveWorkspace(t.Context(), "pod", ws); err == nil {
 		t.Error("a name 100000 levels deep was accepted")
 	}
-	if list, _ := os.ReadDir(parent); len(list) != 1 {
-		t.Errorf("%d entries beside the workspace, want only the workspace", len(list))
-	}
+	onlyTheWorkspace(t, ws, parent)
 }
 
 func TestACanceledCopyBackLeavesNoStagingDirectory(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	parent, err := receiveWith(ctx, t, func(ctx context.Context, w io.Writer) error {
+	e, ws, parent := receiveSetup(t, func(ctx context.Context, w io.Writer) error {
 		tw := tar.NewWriter(w)
 		if err := tw.WriteHeader(&tar.Header{Name: "a/b/", Typeflag: tar.TypeDir, Mode: 0o700}); err != nil {
 			return err
@@ -630,10 +633,8 @@ func TestACanceledCopyBackLeavesNoStagingDirectory(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	if err == nil {
+	if err := e.receiveWorkspace(ctx, "pod", ws); err == nil {
 		t.Error("a canceled copy back reported no error")
 	}
-	if list, _ := os.ReadDir(parent); len(list) != 1 {
-		t.Errorf("%d entries beside the workspace after a canceled copy back, want only the workspace", len(list))
-	}
+	onlyTheWorkspace(t, ws, parent)
 }

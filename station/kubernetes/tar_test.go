@@ -98,6 +98,16 @@ func TestALinkThatClimbsIsRefusedHoweverItIsWritten(t *testing.T) {
 	}
 }
 
+// entriesOf is the number of entries of dir.
+func entriesOf(t *testing.T, dir string) int {
+	t.Helper()
+	list, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(list)
+}
+
 func link(name, target string) *tar.Header {
 	return &tar.Header{Name: name, Typeflag: tar.TypeSymlink, Linkname: target}
 }
@@ -226,8 +236,8 @@ func TestANameOrATargetOverTheLimitsIsRefused(t *testing.T) {
 			if xerr := extractTar(t.Context(), dir, tarOf(t, c.h), roomy); xerr == nil {
 				t.Fatal("extractTar accepted it")
 			}
-			if list, _ := os.ReadDir(dir); len(list) != 0 {
-				t.Errorf("a refused name left %d entries in the workspace", len(list))
+			if n := entriesOf(t, dir); n != 0 {
+				t.Errorf("a refused name left %d entries in the workspace", n)
 			}
 		})
 	}
@@ -252,15 +262,19 @@ func TestAnExtractionThatIsCanceledStopsAtOnce(t *testing.T) {
 	if err := extractTar(ctx, dir, stream, roomy); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err %v: want the context's end", err)
 	}
-	if list, _ := os.ReadDir(dir); len(list) != 0 {
-		t.Errorf("a canceled extraction made %d entries", len(list))
+	if n := entriesOf(t, dir); n != 0 {
+		t.Errorf("a canceled extraction made %d entries", n)
 	}
 	// A context that ends between the directories of one name stops the making of the rest.
 	root, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := makeDirs(ctx, root, "a/b/c"); !errors.Is(err, context.Canceled) {
 		t.Errorf("makeDirs with a canceled context: %v", err)
 	}
@@ -285,8 +299,8 @@ func TestAPublishThatCannotMoveTheNewTreeKeepsTheOldOne(t *testing.T) {
 	if got, err := readUnder(ws, "keep"); err != nil || string(got) != "kept" {
 		t.Errorf("the workspace was lost: %q (%v)", got, err)
 	}
-	if list, _ := os.ReadDir(parent); len(list) != 1 {
-		t.Errorf("a failed publish left %d entries beside the workspace, want only the workspace", len(list))
+	if n := entriesOf(t, parent); n != 1 {
+		t.Errorf("a failed publish left %d entries beside the workspace, want only the workspace", n)
 	}
 }
 
@@ -306,8 +320,8 @@ func TestAPublishLeavesNothingBesideTheWorkspace(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ws, "old")); err == nil {
 		t.Error("the old tree is still the workspace")
 	}
-	if list, _ := os.ReadDir(parent); len(list) != 1 {
-		t.Errorf("%d entries beside the workspace, want only the workspace", len(list))
+	if n := entriesOf(t, parent); n != 1 {
+		t.Errorf("%d entries beside the workspace, want only the workspace", n)
 	}
 }
 
@@ -332,7 +346,10 @@ func TestStageTreeSweepsWhatAnEarlierCopyBackLeft(t *testing.T) {
 	if got, rerr := readUnder(ws, "last"); rerr != nil || string(got) != "last" {
 		t.Errorf("the workspace was not restored: %q (%v)", got, rerr)
 	}
-	list, _ := os.ReadDir(parent)
+	list, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var names []string
 	for _, d := range list {
 		names = append(names, d.Name())
