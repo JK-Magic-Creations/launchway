@@ -23,7 +23,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix/ledgerfixdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -31,6 +30,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -179,7 +179,7 @@ type diskWorld struct {
 	runs    chan operate.Outcome
 	ts      *httptest.Server
 	started *module.Started
-	rec     *seenRecorder
+	rec     *records.Recorder
 }
 
 type diskOptions struct {
@@ -206,13 +206,17 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, set.Participants(clock.NewFake(time.Now()))...)
 	man := gitmodule.Module{}.Manifest()
-	cell, url := wall.NewCellWith(t, wall.Pool{Participants: participants},
+	cell, url := wall.NewCellWith(t, wall.Pool{Participants: participants, Erase: true},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	a, b := wall.NewOrganization(t, cell, "acme"), wall.NewOrganization(t, cell, "other")
 	crypttest.Provision(t, keys, a)
 	crypttest.Provision(t, keys, b)
-	rec := &seenRecorder{MemoryRecorder: recordtest.Memory()}
-	if err = errors.Join(api.DeclareKinds(rec.Registry()), set.DeclareKinds(rec.Registry())); err != nil {
+	reg2 := entry.NewRegistry()
+	if err = errors.Join(api.DeclareKinds(reg2), set.DeclareKinds(reg2)); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := records.New(t.Context(), reg2, wall.Housekeep(cell), entry.WithClock(gitDoorClock{}))
+	if err != nil {
 		t.Fatal(err)
 	}
 	units := wall.Checker(t, cell)
@@ -632,38 +636,19 @@ func TestTheTransportErasesWhatACrashLeftBeforeItGivesTheModuleItsStorage(t *tes
 	}
 }
 
-// seenRecorder is the memory recorder that also keeps every entry a unit asked it to record. The memory recorder keeps an entry only
-// when told the transaction committed, which the jobs' units do not tell it; every unit these tests look at records and then ends
-// without an error, so an entry asked for is an entry kept.
-type seenRecorder struct {
-	*recordtest.MemoryRecorder
-	mu   sync.Mutex
-	seen []entry.Entry
-}
-
-func (r *seenRecorder) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e entry.Entry) error {
-	if err := r.MemoryRecorder.Record(ctx, tx, scope, e); err != nil {
-		return err
+// entriesOf are the entries of one kind in the Organization acme's ledger, read back from the database.
+func (w *diskWorld) entriesOf(t *testing.T, kind entry.Kind) []entry.Row {
+	t.Helper()
+	var rows []entry.Row
+	err := wall.InOrg(t.Context(), w.a, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		page, rerr := records.Read(ctx, tx, w.a, records.Query{Kind: kind, From: time.Now().Add(-time.Hour), Until: time.Now().Add(time.Hour)})
+		rows = page.Rows
+		return rerr
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	// The unit's end check counts entries against the recorder the unit holds, which is this one.
-	entry.Tallied(ctx, r, tx, scope.Organization().ID(), e.Kind)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.seen = append(r.seen, e)
-	return nil
-}
-
-// entriesOf are the ledger entries of one kind that units asked to record.
-func (w *diskWorld) entriesOf(kind entry.Kind) []entry.Entry {
-	w.rec.mu.Lock()
-	defer w.rec.mu.Unlock()
-	var out []entry.Entry
-	for _, e := range w.rec.seen {
-		if e.Kind == kind {
-			out = append(out, e)
-		}
-	}
-	return out
+	return rows
 }
 
 // enqueueDisk puts a disk job straight into the queue, as a record that moved on, a restored backup or an import would leave one.
@@ -699,7 +684,7 @@ func TestARemovalJobForARecordThatExistsRemovesNothing(t *testing.T) {
 	if n := w.onDisk(t, w.a); n != 2 {
 		t.Errorf("%d repositories on disk, want 2", n)
 	}
-	if n := len(w.entriesOf(gitmodule.KindDiskRefused)); n != 2 {
+	if n := len(w.entriesOf(t, gitmodule.KindDiskRefused)); n != 2 {
 		t.Errorf("%d refusals recorded, want 2", n)
 	}
 }
@@ -713,7 +698,7 @@ func TestAJobThatFailsEveryAttemptGivesUpInTheLedger(t *testing.T) {
 	if ok, failed := w.finished(t, 10); ok != 1 || failed != 9 {
 		t.Fatalf("the ten attempts: %d succeeded, %d failed, want 9 failed and the last one a recorded give-up", ok, failed)
 	}
-	if n := len(w.entriesOf(gitmodule.KindDiskGaveUp)); n != 1 {
+	if n := len(w.entriesOf(t, gitmodule.KindDiskGaveUp)); n != 1 {
 		t.Fatalf("%d give-up entries, want 1", n)
 	}
 	if n := w.onDisk(t, w.a); n != 0 {
@@ -760,9 +745,12 @@ func TestTheReconcilerMakesWhatIsMissingReportsWhatHasNoRecordAndRemovesNothing(
 	if n := w.disk.callsOf("remove") - removes; n != 0 {
 		t.Errorf("the reconciler asked for %d removals", n)
 	}
-	reports := w.entriesOf(gitmodule.KindDiskReconciled)
-	if len(reports) == 0 || !strings.Contains(fmt.Sprint(reports[0].Facts), orphan.String()) {
-		t.Errorf("the report of directories with no record is %v, want it to name %s", reports, orphan)
+	var all []string
+	for _, r := range w.entriesOf(t, gitmodule.KindDiskReconciled) {
+		all = append(all, string(r.Facts))
+	}
+	if report := strings.Join(all, " "); !strings.Contains(report, orphan.String()) {
+		t.Errorf("the reports are %s, want one that names the directory %s with no record", report, orphan)
 	}
 }
 
@@ -776,7 +764,7 @@ func TestARemovalThatFailsEveryAttemptGivesUpAndLeavesTheRepository(t *testing.T
 	if ok, failed := w.finished(t, 10); ok != 1 || failed != 9 {
 		t.Fatalf("the ten attempts: %d succeeded, %d failed", ok, failed)
 	}
-	if n := len(w.entriesOf(gitmodule.KindDiskGaveUp)); n != 1 {
+	if n := len(w.entriesOf(t, gitmodule.KindDiskGaveUp)); n != 1 {
 		t.Errorf("%d give-up entries, want 1", n)
 	}
 	if n := w.onDisk(t, w.a); n != 1 {
