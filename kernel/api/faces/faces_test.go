@@ -142,21 +142,60 @@ func TestKebab(t *testing.T) {
 	}
 }
 
-// A contract in which two operations would take one name keeps the first and says so: the user sees one command, a gate sees the list.
-func TestACollisionKeepsTheFirstAndIsListed(t *testing.T) {
+// A contract in which two operations would take one name gives it to neither, so a command never changes meaning when the contract grows.
+func TestACollisionGivesTheNameToNeitherAndIsListed(t *testing.T) {
 	text := strings.Replace(string(contractText(t)), "operationId: gitListTrash", "operationId: listRepositories", 1)
 	cat, err := faces.Build([]byte(text))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cat.Collisions) != 1 || !strings.Contains(cat.Collisions[0], "listRepositories") {
+	if len(cat.Collisions) != 1 || !strings.Contains(cat.Collisions[0], "listRepositories") || !strings.Contains(cat.Collisions[0], "gitListRepositories") {
 		t.Fatalf("collisions: %v", cat.Collisions)
 	}
-	if area, verb := areaOf(cat, "gitListRepositories"); area+" "+verb != "git list-repositories" {
-		t.Errorf("the first operation lost its name: %q %q", area, verb)
+	for _, id := range []string{"gitListRepositories", "listRepositories"} {
+		if area, _ := areaOf(cat, id); area != "" {
+			t.Errorf("%s kept a name that two operations claim", id)
+		}
+		if !slices.ContainsFunc(cat.Skipped, func(s faces.Skipped) bool { return s.OperationID == id && strings.Contains(s.Reason, "ambiguous") }) {
+			t.Errorf("%s is not skipped as ambiguous", id)
+		}
 	}
-	if area, _ := areaOf(cat, "listRepositories"); area != "" {
-		t.Errorf("the second operation took the same name")
+}
+
+// A path that is not a plain /v1/ path could turn the server's address into another host's, so its operation gets no command.
+func TestAnOperationWithAStrangePathGetsNoCommand(t *testing.T) {
+	for _, path := range []string{"/v1/organizations/{organization}/who@ami", "/v1/organizations/{organization}/who\\ami", "/v1/organizations/{organization}/who?ami",
+		"/v1/organizations/{organization}/who#ami", "/v1/organizations/{organization}//whoami", "/v1/organizations/{organization}/../whoami"} {
+		text := strings.Replace(string(contractText(t)), "  /v1/organizations/{organization}/whoami:", "  "+path+":", 1)
+		cat, err := faces.Build([]byte(text))
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if area, _ := areaOf(cat, "whoami"); area != "" {
+			t.Errorf("%s got a command", path)
+		}
+		if !slices.ContainsFunc(cat.Skipped, func(s faces.Skipped) bool {
+			return s.OperationID == "whoami" && strings.Contains(s.Reason, "plain /v1/ path")
+		}) {
+			t.Errorf("%s: skipped for another reason: %v", path, cat.Skipped)
+		}
+	}
+}
+
+// An area that is one of the program's own words, or a tag with an escape sequence in it, gets no command.
+func TestAnAreaOfTheProgramsOwnOrWithEscapesGetsNoCommand(t *testing.T) {
+	for _, tag := range []string{"auth", "help", "version", `"\e[2Jx"`, `"a\u009bb"`} {
+		text := strings.Replace(string(contractText(t)), "      tags:\n        - ping\n      operationId: whoami", "      tags:\n        - "+tag+"\n      operationId: whoami", 1)
+		if !strings.Contains(text, "- "+tag+"\n      operationId: whoami") {
+			t.Fatalf("the contract has no whoami with a tag to change")
+		}
+		cat, err := faces.Build([]byte(text))
+		if err != nil {
+			t.Fatalf("%s: %v", tag, err)
+		}
+		if area, _ := areaOf(cat, "whoami"); area != "" {
+			t.Errorf("tag %s got the area %q", tag, area)
+		}
 	}
 }
 

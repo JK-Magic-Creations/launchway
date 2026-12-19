@@ -317,13 +317,91 @@ func TestATokenFileMustBePrivateToo(t *testing.T) {
 	if err := os.WriteFile(file, []byte(f.token+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, out, errOut := w.run("", "git", "list-repositories", "--token-file", file, "--server", f.srv.URL, "--org", "acme")
+	args := func(path string) []string {
+		return []string{"git", "list-repositories", "--token-file", path, "--server", f.srv.URL, "--org", "acme"}
+	}
+	code, out, errOut := w.run("", args(file)...)
 	if code != 0 || !strings.Contains(out, "payments") {
 		t.Fatalf("a token file: %d %q %q", code, out, errOut)
 	}
 	chmod(t, file, 0o644)
-	if code, _, errOut = w.run("", "git", "list-repositories", "--token-file", file, "--server", f.srv.URL, "--org", "acme"); code != 2 || strings.Contains(errOut, f.token) {
+	if code, _, errOut = w.run("", args(file)...); code != 2 || strings.Contains(errOut, f.token) {
 		t.Errorf("an open token file: %d %q", code, errOut)
+	}
+}
+
+// A Kubernetes Secret volume holds a file as a link into a folder the kubelet swaps, with mode 0644 unless defaultMode says otherwise:
+// a link to a plain file that only its owner can write is accepted. A file that others can write, a link to one, a link that leads
+// nowhere and a link to a folder are not.
+func TestATokenFileMayBeALinkToAFileOthersCannotWrite(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	dir := t.TempDir()
+	target := filepath.Join(dir, "..data-file")
+	if err := os.WriteFile(target, []byte(f.token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "token")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "nowhere"), filepath.Join(dir, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, filepath.Join(dir, "folder")); err != nil {
+		t.Fatal(err)
+	}
+	run := func(path string) (int, string) {
+		code, _, errOut := w.run("", "git", "list-repositories", "--token-file", path, "--server", f.srv.URL, "--org", "acme")
+		return code, errOut
+	}
+	for _, mode := range []fs.FileMode{0o600, 0o644, 0o444} {
+		chmod(t, target, mode)
+		if code, errOut := run(link); code != 0 {
+			t.Errorf("a link to a file of mode %o: %d %q", mode, code, errOut)
+		}
+	}
+	for _, mode := range []fs.FileMode{0o664, 0o646, 0o666} {
+		chmod(t, target, mode)
+		if code, errOut := run(link); code != 2 || strings.Contains(errOut, f.token) {
+			t.Errorf("a link to a file of mode %o: %d %q", mode, code, errOut)
+		}
+	}
+	for _, name := range []string{"dangling", "folder"} {
+		if code, _ := run(filepath.Join(dir, name)); code != 2 {
+			t.Errorf("the link %s: %d", name, code)
+		}
+	}
+}
+
+func TestASymlinkedCredentialsFileIsRefused(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	moved := filepath.Join(t.TempDir(), "elsewhere.json")
+	if err := os.Rename(w.credentials(), moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, w.credentials()); err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.requests())
+	code, _, errOut := w.run("", "git", "list-repositories")
+	if code != 2 || !strings.Contains(errOut, "not a plain file") || len(f.requests()) != before {
+		t.Errorf("a credentials file that is a link: %d %q", code, errOut)
+	}
+}
+
+func TestACredentialsFolderThatOthersCanWriteToIsRefused(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	chmod(t, w.config, 0o777)
+	defer chmod(t, w.config, 0o700)
+	before := len(f.requests())
+	code, _, errOut := w.run("", "git", "list-repositories")
+	if code != 2 || !strings.Contains(errOut, "written to by the group or by others") || len(f.requests()) != before {
+		t.Errorf("a configuration folder open for writing: %d %q", code, errOut)
+	}
+	if code, _, _ = w.run(f.token, "auth", "login", "--server", f.srv.URL, "--org", "acme", "--token-stdin"); code != 2 {
+		t.Errorf("login kept a token in it: %d", code)
 	}
 }
 
@@ -658,5 +736,71 @@ func TestAYesOrNoFlagTakesTrueOrFalseOrNothing(t *testing.T) {
 	}
 	if code, _, _ := w.run("", "git", "update-repository", "payments", "--if-match", "*", "--archived=maybe"); code != 2 {
 		t.Errorf("a yes-or-no flag with another value: %d", code)
+	}
+}
+
+// A redirect is never followed: the token would go with it to another port of the same host, which is not the server.
+func TestNoRedirectIsFollowed(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	other := newFake(t)
+	f.answer = func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", other.srv.URL+"/v1/organizations/acme/git/repositories")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}
+	code, out, errOut := w.run("", "git", "list-repositories")
+	if code != 3 || out != "" || len(other.requests()) != 0 {
+		t.Errorf("a redirect: %d %q %q, and the other server saw %d requests", code, out, errOut, len(other.requests()))
+	}
+}
+
+// Text from the contract or from an answer cannot move the cursor, clear the screen or turn a line around: ESC, the C1 controls (U+009B
+// is a one-character escape), DEL and the bidirectional overrides are never written as they are.
+func TestEscapesFromTheContractAndFromAnswersNeverReachTheTerminal(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	dirty := "\\u001b[2J\\u009b31m\\u007f\\u202e"
+	f.contract = edit(t, f.contract, `"summary": "Make a repository"`, `"summary": "Make `+dirty+` a repository"`)
+	f.contract = edit(t, f.contract, `"description": "The most repositories a page holds."`, `"description": "The most `+dirty+` a page holds."`)
+	f.contract = edit(t, f.contract, `"internal",`, `"in`+dirty+`ternal",`)
+	for _, args := range [][]string{{"git", "create-repository", "--help"}, {"git"}, {"git", "list-repositories", "--help"}, {"help"}} {
+		code, out, errOut := w.run("", args...)
+		if code != 0 || (strings.Contains(strings.Join(args, " "), "create-repository") && !strings.Contains(out, "Make")) {
+			t.Fatalf("%v: %d %q %q", args, code, out, errOut)
+		}
+		assertClean(t, args[0]+" "+args[len(args)-1], out+errOut)
+	}
+	f.answer = func(w http.ResponseWriter, _ *http.Request) {
+		f.reply(w, 200, "{\"items\":[{\"id\":\"1\",\"name\":\"pay\u009bments\u202e\",\"visibility\":\"private\",\"default_branch\":\"main\",\"git_server\":\"s\",\"archived\":false}]}\r\n")
+	}
+	for _, format := range []string{"json", "table", "yaml"} {
+		code, out, errOut := w.run("", "git", "list-repositories", "-o", format)
+		if code != 0 {
+			t.Fatalf("%s: %d %q", format, code, errOut)
+		}
+		assertClean(t, format, out+errOut)
+		if format == "json" && !strings.Contains(out, `pay\u009bments\u202e`) {
+			t.Errorf("the JSON answer does not keep the characters as escapes: %q", out)
+		}
+	}
+	f.answer = func(w http.ResponseWriter, _ *http.Request) { f.problem(w, 404, "not_found", "Not\u001b[2J found") }
+	code, _, errOut := w.run("", "git", "get-repository", "x")
+	if code != 4 {
+		t.Fatal(code, errOut)
+	}
+	assertClean(t, "a problem", errOut)
+}
+
+// assertClean fails when the text holds a character that is unsafe to print, other than the line end and the tab.
+func assertClean(t *testing.T, where, text string) {
+	t.Helper()
+	for _, r := range text {
+		if r == '\n' || r == '\t' {
+			continue
+		}
+		if r < ' ' || r == 0x7f || (r >= 0x80 && r <= 0x9f) || r == 0x202e || r == 0x200e || r == 0x2066 {
+			t.Errorf("%s: the output holds U+%04X in %q", where, r, text)
+			return
+		}
 	}
 }

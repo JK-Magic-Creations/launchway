@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
@@ -20,6 +21,10 @@ import (
 
 // ErrUnreachable means the server did not answer: the connection failed, was refused by the client's own rules, or timed out.
 var ErrUnreachable = errors.New("cli: the server could not be reached")
+
+// ErrWrongHost means a request would not go to the server the user named: the address built from the server and a path of the contract has
+// another scheme, host or port, a user, a query or a fragment. The token is never sent to it.
+var ErrWrongHost = errors.New("cli: the request would not go to the server that was named, so nothing was sent")
 
 // ErrTooBig means an answer is larger than the program reads.
 var ErrTooBig = errors.New("cli: the answer is larger than the program reads")
@@ -41,11 +46,11 @@ type conn struct {
 }
 
 // newClient makes the client of a server the user named. The client checks the server's certificate against the system's roots. Because
-// the user chose the address, including one inside their own network, no address range is refused; the limits on time and on redirects
-// stay.
+// the user chose the address, including one inside their own network, no address range is refused; the limit on time stays, and no redirect is followed.
 func newClient() (*httpclient.Client, error) {
 	everywhere := []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}
-	opts := make([]httpclient.Option, 0, len(everywhere))
+	// No redirect is followed: one to another port of the same host could carry the token to a program that is not the server.
+	opts := []httpclient.Option{httpclient.WithMaxRedirects(0)}
 	for _, p := range everywhere {
 		opts = append(opts, httpclient.WithAllowedRange(httpclient.Range{Name: "the user's own server", Prefix: p}))
 	}
@@ -61,9 +66,9 @@ type answer struct {
 
 // send makes the request and reads the whole answer, up to maxAnswer. The token goes in the Authorization header and nowhere else.
 func (c *conn) send(ctx context.Context, req faces.Request) (ans answer, err error) {
-	target := c.server + req.Path
-	if len(req.Query) > 0 {
-		target += "?" + req.Query.Encode()
+	target, err := c.address(req)
+	if err != nil {
+		return answer{}, err
 	}
 	var body io.Reader
 	if req.Body != nil {
@@ -104,6 +109,23 @@ func (c *conn) send(ctx context.Context, req faces.Request) (ans answer, err err
 		c.debug.Info("answer", slog.Int("status", res.StatusCode), slog.String("request_id", res.Header.Get("X-Request-Id")), slog.Int("bytes", len(data)))
 	}
 	return answer{status: res.StatusCode, header: res.Header, body: data}, nil
+}
+
+// address is the address of a request: the server's, then the path, then the query. The result must have the server's scheme and host
+// (with its port) and no user, query or fragment of its own, so a path from a contract cannot send the token to another host whatever it
+// holds; it is checked before anything is sent, and before the Authorization header is set.
+func (c *conn) address(req faces.Request) (string, error) {
+	base, err := url.Parse(c.server)
+	if err != nil {
+		return "", ErrWrongHost
+	}
+	target, err := url.Parse(c.server + req.Path)
+	if err != nil || target.Scheme != base.Scheme || target.Host != base.Host || target.User != nil || target.RawQuery != "" || target.Fragment != "" ||
+		target.Opaque != "" || !strings.HasPrefix(target.EscapedPath(), "/v1/") {
+		return "", ErrWrongHost
+	}
+	target.RawQuery = req.Query.Encode()
+	return target.String(), nil
 }
 
 // readAll reads at most limit bytes; a longer text is ErrTooBig.

@@ -121,14 +121,14 @@ func Build(data []byte) (*Catalog, error) {
 	if findings := doc.Lint(); len(findings) > 0 {
 		return nil, fmt.Errorf("%w: %d findings in the lint, the first is %s", ErrContract, len(findings), findings[0])
 	}
-	tags, err := tagsOf(doc)
+	tags, texts, err := rawOf(doc)
 	if err != nil {
 		return nil, err
 	}
 	cat := &Catalog{doc: doc, by: map[string]int{}}
 	ops := doc.Operations()
 	sort.SliceStable(ops, func(i, j int) bool { return ops[i].ID < ops[j].ID })
-	owner := map[string]string{}
+	var made []Command
 	for _, op := range ops {
 		if reason := Ineligible(op); reason != "" {
 			cat.Skipped = append(cat.Skipped, Skipped{op.ID, reason})
@@ -138,15 +138,36 @@ func Build(data []byte) (*Catalog, error) {
 		if t := tags[op.ID]; len(t) > 0 {
 			area = Kebab(t[0])
 		}
-		cmd := makeCommand(doc, op, area)
-		if first, taken := owner[cmd.Name()]; taken {
-			cat.Collisions = append(cat.Collisions, fmt.Sprintf("%s collides with %s on %q", op.ID, first, cmd.Name()))
-			cat.Skipped = append(cat.Skipped, Skipped{op.ID, "its name " + cmd.Name() + " belongs to " + first})
+		cmd := makeCommand(doc, op, area, texts)
+		if reason := badName(cmd); reason != "" {
+			cat.Skipped = append(cat.Skipped, Skipped{op.ID, reason})
 			continue
 		}
-		owner[cmd.Name()] = op.ID
-		cat.Commands = append(cat.Commands, cmd)
+		made = append(made, cmd)
 	}
+	claimants := map[string][]string{}
+	for _, c := range made {
+		claimants[c.Name()] = append(claimants[c.Name()], c.Operation.ID)
+	}
+	for _, c := range made {
+		if ids := claimants[c.Name()]; len(ids) > 1 {
+			// Nobody gets a name two operations claim: a command that kept it would change meaning when the contract grows.
+			cat.Skipped = append(cat.Skipped, Skipped{c.Operation.ID, "ambiguous: the name " + c.Name() + " is claimed by " + strings.Join(ids, ", ")})
+			continue
+		}
+		cat.Commands = append(cat.Commands, c)
+	}
+	names := make([]string, 0, len(claimants))
+	for name, ids := range claimants {
+		if len(ids) > 1 {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		cat.Collisions = append(cat.Collisions, fmt.Sprintf("%s collide on %q", strings.Join(claimants[name], " and "), name))
+	}
+	sort.SliceStable(cat.Skipped, func(i, j int) bool { return cat.Skipped[i].OperationID < cat.Skipped[j].OperationID })
 	sort.SliceStable(cat.Commands, func(i, j int) bool {
 		a, b := cat.Commands[i], cat.Commands[j]
 		if a.Area != b.Area {
@@ -160,34 +181,65 @@ func Build(data []byte) (*Catalog, error) {
 	return cat, nil
 }
 
-// tagsOf reads the tags of every operation from the canonical JSON of the document, since the contract package's model leaves them out.
-func tagsOf(doc *contract.Document) (map[string][]string, error) {
+// badName says why a command may not have its name: its area is one of the program's own words, or its area or verb is not made of
+// lower-case letters, digits and dashes (a tag or an operation id with an escape sequence in it, say).
+func badName(c Command) string {
+	switch c.Area {
+	case "auth", "help", "version":
+		return "its area " + c.Area + " is a word of the program's own"
+	}
+	for _, word := range []string{c.Area, c.Verb} {
+		if word == "" || strings.ContainsFunc(word, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') }) {
+			return "its area or verb has a character other than a lower-case letter, a digit or a dash"
+		}
+	}
+	return ""
+}
+
+// paramKey names a parameter of an operation in the texts that rawOf reads.
+func paramKey(operationID, in, name string) string { return operationID + "|" + in + "|" + name }
+
+// rawOf reads from the canonical JSON of the document what the contract package's model leaves out: the tags of every operation, and
+// the description of every parameter (which the model keeps only inside the parameter's schema).
+func rawOf(doc *contract.Document) (tags map[string][]string, texts map[string]string, err error) {
 	text, err := doc.JSON()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrContract, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrContract, err)
 	}
 	var raw struct {
-		Paths map[string]map[string]any `json:"paths"`
+		Paths      map[string]map[string]any `json:"paths"`
+		Components struct {
+			Parameters map[string]any `json:"parameters"`
+		} `json:"components"`
 	}
 	if err = json.Unmarshal(text, &raw); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrContract, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrContract, err)
 	}
-	out := map[string][]string{}
+	tags, texts = map[string][]string{}, map[string]string{}
 	for _, item := range raw.Paths {
 		for _, v := range item {
-			op, ok := v.(map[string]any)
-			if !ok {
+			op := asMap(v)
+			if op == nil {
 				continue
 			}
 			id := asText(op["operationId"])
 			for _, t := range asList(op["tags"]) {
 				if s := asText(t); s != "" {
-					out[id] = append(out[id], s)
+					tags[id] = append(tags[id], s)
+				}
+			}
+			for _, e := range append(asList(item["parameters"]), asList(op["parameters"])...) {
+				p := asMap(e)
+				if ref := strings.TrimPrefix(asText(p["$ref"]), "#/components/parameters/"); ref != asText(p["$ref"]) {
+					p = asMap(raw.Components.Parameters[ref])
+				}
+				if d := asText(p["description"]); d != "" {
+					texts[paramKey(id, asText(p["in"]), asText(p["name"]))] = d
 				}
 			}
 		}
 	}
-	return out, nil
+	return tags, texts, nil
 }
 
 // Ineligible says why an operation has no command, or "" when it has one. A command is made for an operation inside an Organization
@@ -195,6 +247,8 @@ func tagsOf(doc *contract.Document) (map[string][]string, error) {
 // stream commands, not made into one-shot ones).
 func Ineligible(op contract.Operation) string {
 	switch {
+	case !plainPath(op.Path):
+		return "the path is not a plain /v1/ path: it holds a character or a segment that could send a request to another host"
 	case op.Auth != "required":
 		return "open route: it needs no credential and is not an operation of a signed-in caller"
 	case op.Ceremony != "":
@@ -217,12 +271,19 @@ func Ineligible(op contract.Operation) string {
 	return ""
 }
 
+// plainPath says whether a path template is one the program may put after the server's address: it starts with /v1/ and holds none of
+// the characters that change what an address means (@ for a user, a backslash, ? and # for a query and a fragment), no empty segment and
+// no ".." segment.
+func plainPath(path string) bool {
+	return strings.HasPrefix(path, "/v1/") && !strings.ContainsAny(path, "@\\?#") && !strings.Contains(path, "//") && !strings.Contains(path, "..")
+}
+
 func successIsEvents(op contract.Operation) bool {
 	r, ok := op.Responses[op.Success()]
 	return ok && r.Events
 }
 
-func makeCommand(doc *contract.Document, op contract.Operation, area string) Command {
+func makeCommand(doc *contract.Document, op contract.Operation, area string, texts map[string]string) Command {
 	c := Command{Area: area, Verb: verbOf(area, op.ID), Operation: op, IdempotencyRequired: op.Idempotency == "required"}
 	for _, seg := range strings.Split(op.Path, "/") {
 		name, ok := strings.CutSuffix(strings.TrimPrefix(seg, "{"), "}")
@@ -233,10 +294,13 @@ func makeCommand(doc *contract.Document, op contract.Operation, area string) Com
 			c.InOrganization = true
 			continue
 		}
-		c.Positionals = append(c.Positionals, Positional{Name: name, Description: describeParam(op, name, "path")})
+		c.Positionals = append(c.Positionals, Positional{Name: name, Description: texts[paramKey(op.ID, "path", name)]})
 	}
 	for _, p := range op.Params {
 		if f, ok := paramFlag(doc, p); ok {
+			if d := texts[paramKey(op.ID, p.In, p.Name)]; d != "" {
+				f.Description = d
+			}
 			c.Flags = append(c.Flags, f)
 		}
 	}
@@ -250,15 +314,6 @@ func makeCommand(doc *contract.Document, op contract.Operation, area string) Com
 	c.Flags = nameFlags(c.Flags)
 	c.cols = columnsOf(doc, op)
 	return c
-}
-
-func describeParam(op contract.Operation, name, in string) string {
-	for _, p := range op.Params {
-		if p.Name == name && p.In == in {
-			return asText(p.Schema["description"])
-		}
-	}
-	return ""
 }
 
 // reserved are the names of the flags every command has, which an operation's own flag may not take.

@@ -55,8 +55,27 @@ func checkPrivate(path string, wantDir bool) error {
 	if wantDir != info.IsDir() || info.Mode()&fs.ModeSymlink != 0 || (!wantDir && !info.Mode().IsRegular()) {
 		return fmt.Errorf("%w: %s is not a plain file or folder", ErrNotPrivate, filepath.Base(path))
 	}
+	if !ownedByUser(info, false) {
+		return fmt.Errorf("%w: %s does not belong to the user running the command", ErrNotPrivate, filepath.Base(path))
+	}
 	if !private(info.Mode()) {
 		return fmt.Errorf("%w: %s has mode %o, and must be 0600 (a file) or 0700 (a folder): run chmod", ErrNotPrivate, filepath.Base(path), info.Mode().Perm())
+	}
+	return nil
+}
+
+// checkParent refuses a folder that the group or others can write to (unless it is sticky, as /tmp is), since whoever can write there can
+// replace what is inside it.
+func checkParent(dir string) error {
+	info, err := os.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("cli: %w", err)
+	}
+	if info.Mode().Perm()&0o022 != 0 && info.Mode()&fs.ModeSticky == 0 {
+		return fmt.Errorf("%w: %s can be written to by the group or by others", ErrNotPrivate, filepath.Base(dir))
 	}
 	return nil
 }
@@ -68,6 +87,9 @@ func load(configDir string) (store, error) {
 		return store{}, err
 	}
 	empty := store{Version: storeVersion, Profiles: map[string]Profile{}}
+	if err = checkParent(filepath.Dir(filepath.Dir(path))); err != nil {
+		return store{}, err
+	}
 	if _, serr := os.Lstat(filepath.Dir(path)); errors.Is(serr, fs.ErrNotExist) {
 		return empty, nil
 	}
@@ -102,6 +124,9 @@ func save(configDir string, s store) error {
 		return err
 	}
 	dir := filepath.Dir(path)
+	if err = checkParent(filepath.Dir(dir)); err != nil {
+		return err
+	}
 	if err = os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("cli: %w", err)
 	}
@@ -136,12 +161,38 @@ func save(configDir string, s store) error {
 	return nil
 }
 
-// readTokenFile reads a file that holds one token and nothing else, refusing one that is open to the group or to others.
+// readTokenFile reads a file that holds one token and nothing else. A plain file must be the user's own and closed to the group and to
+// others (0600). A symbolic link is followed, since that is how a Kubernetes Secret volume holds its files (the file is a link into a
+// folder the kubelet swaps), and the file it leads to must be a plain file that belongs to the user or to root and that the group and
+// others cannot write; it may be readable by them, because a Secret volume is mounted with mode 0644 unless defaultMode says otherwise
+// (set defaultMode: 0400 so that only the pod's user reads it). A file anyone but its owner can write is always refused.
 func readTokenFile(path string) (string, error) {
-	if err := checkPrivate(path, false); err != nil {
-		return "", err
+	path = filepath.Clean(path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", fmt.Errorf("cli: %w", err)
 	}
-	data, err := os.ReadFile(filepath.Clean(path))
+	if info.Mode()&fs.ModeSymlink == 0 {
+		if err = checkPrivate(path, false); err != nil {
+			return "", err
+		}
+	} else {
+		resolved, rerr := filepath.EvalSymlinks(path)
+		if rerr != nil {
+			return "", fmt.Errorf("cli: the link of the token file leads nowhere: %w", rerr)
+		}
+		path = resolved
+		if info, err = os.Stat(path); err != nil {
+			return "", fmt.Errorf("cli: %w", err)
+		}
+		if !info.Mode().IsRegular() || !ownedByUser(info, true) || info.Mode().Perm()&0o022 != 0 {
+			return "", fmt.Errorf("%w: the file the link leads to is not a plain file of the user or of root that others cannot write", ErrNotPrivate)
+		}
+	}
+	if info.Size() > maxToken+2 {
+		return "", ErrBadToken
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("cli: %w", err)
 	}

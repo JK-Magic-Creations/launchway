@@ -236,7 +236,7 @@ func (r *runner) area(ctx context.Context, area string, rest []string) int {
 
 // say writes text to standard output, through the scrubber, and returns the exit code: success, or failure when the text cannot be written.
 func (r *runner) say(text string) int {
-	if _, err := io.WriteString(r.env.Stdout, scrubbed(text)); err != nil {
+	if _, err := io.WriteString(r.env.Stdout, cleanText(scrubbed(text))); err != nil {
 		return exitFailure
 	}
 	return exitOK

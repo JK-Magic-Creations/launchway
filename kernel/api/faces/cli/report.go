@@ -49,7 +49,7 @@ func (p plain) Handle(_ context.Context, r slog.Record) error {
 	}
 	r.Attrs(add)
 	line := strings.Map(func(c rune) rune {
-		if c < ' ' || c == 0x7f {
+		if c == '\n' || c == '\t' || unsafeRune(c) {
 			return ' '
 		}
 		return c
