@@ -138,14 +138,8 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 	if err != nil {
 		return failed(stderr, err)
 	}
-	switch had, _, lerr := dir.Load(); {
-	case lerr == nil && !rejoin && had.Server == server && had.Organization == organization:
-		log.Info("already joined", "station", had.Station.String(), "pool", had.Pool.String(), "organization", organization)
-		return say(stderr, exitOK, "station: already joined %s, in pool %s; nothing to do\n", organization, had.Pool)
-	case lerr == nil && !rejoin:
-		return failed(stderr, errors.New("the Station has already joined another server or Organization: its identity is in the state directory (--rejoin joins again with a new join code)"))
-	case lerr != nil && !errors.Is(lerr, state.ErrNotJoined):
-		return failed(stderr, lerr)
+	if done, code := alreadyJoined(dir, log, stderr, server, organization, rejoin); done {
+		return code
 	}
 	code, err := readJoinCode(codeFile, stdin)
 	if err != nil {
@@ -168,6 +162,25 @@ func join(args []string, stdin io.Reader, stderr io.Writer, clk clock.Clock) int
 	}
 	log.Info("joined", "station", j.Station.String(), "pool", j.Pool.String(), "organization", organization)
 	return say(stderr, exitOK, "station: joined %s, in pool %s\n", organization, j.Pool)
+}
+
+// alreadyJoined decides a join of a state directory that may hold an identity. It says done, with the exit code, when there is nothing
+// more to do: the identity is this server's and Organization's (success), it is another's (refused), or the directory cannot be read.
+// With --rejoin, or with no identity, it says not done: the join goes on.
+func alreadyJoined(dir *state.Dir, log *slog.Logger, stderr io.Writer, server, organization string, rejoin bool) (done bool, code int) {
+	had, _, err := dir.Load()
+	switch {
+	case errors.Is(err, state.ErrNotJoined):
+		return false, exitOK
+	case err != nil:
+		return true, failed(stderr, err)
+	case rejoin:
+		return false, exitOK
+	case had.Server == server && had.Organization == organization:
+		log.Info("already joined", "station", had.Station.String(), "pool", had.Pool.String(), "organization", organization)
+		return true, say(stderr, exitOK, "station: already joined %s, in pool %s; nothing to do\n", organization, had.Pool)
+	}
+	return true, failed(stderr, errors.New("the Station has already joined another server or Organization: its identity is in the state directory (--rejoin joins again with a new join code)"))
 }
 
 // joinPool makes the Station's key and joins the pool with the code. The key is returned for the caller to keep when the join is answered.
