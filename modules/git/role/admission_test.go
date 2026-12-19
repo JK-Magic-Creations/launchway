@@ -2,7 +2,6 @@ package role
 
 import (
 	"context"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -11,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
