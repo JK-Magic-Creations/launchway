@@ -480,6 +480,24 @@ func TestAListMissAsksTheAuthorizerOncePerGroupOfTools(t *testing.T) {
 	}
 }
 
+// An Authorizer that reads the operation says so, and the list then asks about each tool: it never shows a tool of a group that the
+// Authorizer refused for that tool alone.
+func TestAnAuthorizerThatDecidesPerOperationIsAskedAboutEachTool(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	w.roles.mu.Lock()
+	w.roles.perOperation, w.roles.refused = true, map[string]bool{"createItem": true}
+	w.roles.mu.Unlock()
+	before := w.roles.asked.Load()
+	listed := names(t, w.call("alice", v0618, "tools/list", `{}`))
+	asked := w.roles.asked.Load() - before - 1
+	if slices.Contains(listed, "create_item") || !slices.Contains(listed, "replace_item") {
+		t.Errorf("the tools listed: %v", listed)
+	}
+	if asked < int64(len(listed)) {
+		t.Errorf("%d questions for %d tools: each tool is asked about by itself", asked, len(listed))
+	}
+}
+
 // errCode is the code of the JSON-RPC error of an answer, 0 when it holds none.
 func errCode(t *testing.T, r reply) float64 {
 	t.Helper()

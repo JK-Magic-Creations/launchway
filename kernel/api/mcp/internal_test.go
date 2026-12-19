@@ -2,7 +2,11 @@ package mcp
 
 import (
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -74,5 +78,35 @@ func TestAContractWhoseToolsCollideMakesNoTools(t *testing.T) {
 		if !errors.As(err, &te) || te.Input != reservedName {
 			t.Errorf("a path parameter called %s: %v", reservedName, err)
 		}
+	}
+}
+
+// The list asks once for each group of permission and safety, which holds only while the server's own Authorizer reads nothing but the
+// permission, the safety and the Organization of what it is asked. Reading the operation's id or method there would make the list show
+// tools the call refuses: such a change must make the Authorizer a PerOperationAuthorizer, and this test fails until it does.
+func TestTheServersOwnAuthorizerReadsNothingThatTheListGroupsAway(t *testing.T) {
+	fset := token.NewFileSet()
+	files, err := filepath.Glob("../../access/*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no files of the access part: %v", err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok || (sel.Sel.Name != "OperationID" && sel.Sel.Name != "Method") {
+				return true
+			}
+			if x, isIdent := sel.X.(*ast.Ident); isIdent && x.Name == "req" {
+				t.Errorf("%s reads req.%s: the grouped list of tools is wrong for it", fset.Position(sel.Pos()), sel.Sel.Name)
+			}
+			return true
+		})
 	}
 }

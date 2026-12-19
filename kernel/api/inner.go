@@ -109,6 +109,11 @@ func (in *Inner) May(ctx context.Context, op contract.Operation) (bool, error) {
 	return false, err
 }
 
+// GroupsAuthorization says whether the Authorizer's answer for one operation holds for every operation with the same permission and
+// safety, so that a list of tools may ask once for each such group. An Authorizer that reads anything else says so with
+// PerOperationAuthorizer and is asked about each tool.
+func (in *Inner) GroupsAuthorization() bool { return !decidesPerOperation(in.s.cfg.Authorizer) }
+
 // InnerRequest is a request the endpoint makes for a tool. Path starts with /v1 and is escaped. Only the idempotency key and the
 // ETag come from the caller of the tool; nothing else of the client's request is sent on.
 type InnerRequest struct {
@@ -143,6 +148,9 @@ var ErrInner = errors.New("api: the request of the tool cannot be made")
 // Do runs the request through the whole door and returns its answer. The request is made from nothing here: a method, a path, a
 // query and the three headers a tool may set, and the credential the endpoint's own call came with.
 func (in *Inner) Do(ctx context.Context, rq InnerRequest) (InnerAnswer, error) {
+	if rq.Operation == "" {
+		return InnerAnswer{}, ErrInner
+	}
 	target := rq.Path
 	if len(rq.Query) > 0 {
 		target += "?" + rq.Query.Encode()

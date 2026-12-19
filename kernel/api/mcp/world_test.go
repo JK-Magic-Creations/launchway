@@ -45,6 +45,16 @@ type roster struct {
 	live    map[string]bool
 	// asked counts the questions the Authorizer was asked about an Organization.
 	asked atomic.Int64
+	// perOperation makes the roster an Authorizer that decides for each operation, and refuses the operations named in refused.
+	perOperation bool
+	refused      map[string]bool
+}
+
+// DecidesPerOperation says whether the roster reads the operation's id: only when a test made it.
+func (r *roster) DecidesPerOperation() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.perOperation
 }
 
 func (r *roster) Authenticate(_ context.Context, req *http.Request) (api.Principal, error) {
@@ -65,6 +75,9 @@ func (r *roster) Authorize(_ context.Context, req api.AuthzRequest) error {
 		return nil
 	}
 	r.asked.Add(1)
+	if r.refused[req.OperationID] {
+		return api.ErrDenied
+	}
 	for name, c := range r.callers {
 		if id(name) != req.Principal.ID {
 			continue

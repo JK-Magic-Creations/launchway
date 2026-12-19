@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -107,7 +108,7 @@ func seamWorld(t *testing.T, requests func(in *api.Inner) []api.InnerRequest, tw
 }
 
 func decisionRequest(*api.Inner) []api.InnerRequest {
-	return []api.InnerRequest{{Tool: "agentry_decide", Method: http.MethodDelete, Path: decisionOf}}
+	return []api.InnerRequest{{Tool: "agentry_decide", Operation: "agentryDecide", Method: http.MethodDelete, Path: decisionOf}}
 }
 
 // A decision is refused to every call that comes through the tools endpoint, whoever holds the token: the same person's call over the
@@ -136,7 +137,7 @@ func TestADecisionIsRefusedAtTheDoorWhenItComesThroughMCPAndNotOtherwise(t *test
 // plain API is recorded as made with a token.
 func TestACallThroughMCPIsRecordedAsMadeThroughMCP(t *testing.T) {
 	create := func(*api.Inner) []api.InnerRequest {
-		return []api.InnerRequest{{Tool: "create_thing", Method: http.MethodPost, Path: "/v1/organizations/acme/things", Body: []byte(`{"name":"viaone"}`), IdempotencyKey: "key-viaone-1"}}
+		return []api.InnerRequest{{Tool: "create_thing", Operation: "createThing", Method: http.MethodPost, Path: "/v1/organizations/acme/things", Body: []byte(`{"name":"viaone"}`), IdempotencyKey: "key-viaone-1"}}
 	}
 	w, p := seamWorld(t, create, nil)
 	if r := w.do(http.MethodPost, mcpPath, "alice", `{}`); r.status != http.StatusOK {
@@ -176,7 +177,7 @@ func (w *world) expectVia(via, name string) {
 // credential of the call that made it.
 func TestAnOutsideHeaderCannotSetViaMCPAndNeverReachesTheInnerRequest(t *testing.T) {
 	create := func(*api.Inner) []api.InnerRequest {
-		return []api.InnerRequest{{Tool: "create_thing", Method: http.MethodPost, Path: "/v1/organizations/acme/things", Body: []byte(`{"name":"headers"}`), IdempotencyKey: "key-headers-1", IfMatch: "\"x\""}}
+		return []api.InnerRequest{{Tool: "create_thing", Operation: "createThing", Method: http.MethodPost, Path: "/v1/organizations/acme/things", Body: []byte(`{"name":"headers"}`), IdempotencyKey: "key-headers-1", IfMatch: "\"x\""}}
 	}
 	log := &seen{logs: map[string][]http.Header{}}
 	w, p := seamWorld(t, create, func(_ *world, cfg *api.Config) {
@@ -217,7 +218,7 @@ func TestAnOutsideHeaderCannotSetViaMCPAndNeverReachesTheInnerRequest(t *testing
 // call of the endpoint that made it.
 func TestTheInnerCallIsCountedByItsOwnLimitsAndTheOuterByTheTokens(t *testing.T) {
 	list := func(*api.Inner) []api.InnerRequest {
-		return []api.InnerRequest{{Tool: "list_things", Method: http.MethodGet, Path: "/v1/organizations/acme/things"}}
+		return []api.InnerRequest{{Tool: "list_things", Operation: "listThings", Method: http.MethodGet, Path: "/v1/organizations/acme/things"}}
 	}
 	count := &keyed{tokens: map[string]int{}, people: map[string]int{}}
 	w, p := seamWorld(t, list, func(w *world, cfg *api.Config) {
@@ -241,7 +242,7 @@ func TestTheInnerCallIsCountedByItsOwnLimitsAndTheOuterByTheTokens(t *testing.T)
 // A tool cannot call the endpoint, and a request that only looks like one a tool made, from outside, is not one.
 func TestAToolCannotCallTheEndpointItself(t *testing.T) {
 	again := func(*api.Inner) []api.InnerRequest {
-		return []api.InnerRequest{{Tool: "mcp_call", Method: http.MethodPost, Path: mcpPath, Body: []byte(`{}`)}}
+		return []api.InnerRequest{{Tool: "mcp_call", Operation: "mcpCall", Method: http.MethodPost, Path: mcpPath, Body: []byte(`{}`)}}
 	}
 	w, p := seamWorld(t, again, nil)
 	if r := w.do(http.MethodPost, mcpPath, "alice", `{}`); r.status != http.StatusOK {
@@ -287,21 +288,20 @@ func TestWithoutAnEndpointThereIsNoToolsRoute(t *testing.T) {
 
 // A tool call is for one operation: the path is made from the tool's inputs, and a value that equals a literal segment of another
 // route (here purge, where a kind goes) would reach that route. The door answers not found, and records the refusal as a denial of the
-// caller made through MCP; a request that names no operation, or the other one, reaches it.
+// caller made through MCP; a request that names the other operation reaches it.
 func TestAToolCallIsPinnedToItsOperation(t *testing.T) {
 	const purge = "/v1/organizations/acme/agentry/purge"
 	w, p := seamWorld(t, func(*api.Inner) []api.InnerRequest {
 		return []api.InnerRequest{
 			{Tool: "agentry_do", Operation: "agentryDo", Method: http.MethodDelete, Path: purge},
 			{Tool: "agentry_purge", Operation: "agentryPurge", Method: http.MethodDelete, Path: purge},
-			{Tool: "agentry_do", Method: http.MethodDelete, Path: purge},
 		}
 	}, nil)
 	if r := w.do(http.MethodPost, mcpPath, "alice", `{}`); r.status != http.StatusOK {
 		t.Fatalf("the endpoint: %d %s", r.status, r.body)
 	}
 	got := <-p.answers
-	if len(got) != 3 || got[0].Status != http.StatusNotFound || got[1].Status != http.StatusOK || got[2].Status != http.StatusOK {
+	if len(got) != 2 || got[0].Status != http.StatusNotFound || got[1].Status != http.StatusOK {
 		t.Fatalf("the three requests: %+v", got)
 	}
 	if recorded := w.awaitDenials(1); recorded[api.DenialRecorded] != 1 {
@@ -365,4 +365,62 @@ func TestTheOuterCallersAddressReachesTheInnerRequestsLimits(t *testing.T) {
 			t.Errorf("the address was asked about %d times: the outer call and the inner one should each ask twice", n)
 		}
 	}
+}
+
+// A request that names no operation is not made: with no pin, a value that equals a literal segment could reach another route. The
+// endpoint's own request refuses it before the door sees it.
+func TestAnInnerRequestThatNamesNoOperationIsRefused(t *testing.T) {
+	failed := make(chan error, 1)
+	w, p := seamWorld(t, func(in *api.Inner) []api.InnerRequest {
+		_, err := in.Do(t.Context(), api.InnerRequest{Tool: "list_things", Method: http.MethodGet, Path: "/v1/organizations/acme/things"})
+		failed <- err
+		return nil
+	}, nil)
+	if r := w.do(http.MethodPost, mcpPath, "alice", `{}`); r.status != http.StatusOK {
+		t.Fatalf("the endpoint: %d %s", r.status, r.body)
+	}
+	if err := <-failed; !errors.Is(err, api.ErrInner) {
+		t.Errorf("a request with no operation: %v", err)
+	}
+	<-p.answers
+}
+
+// A change that was committed before the client went away stays made and recorded, as made through MCP: the disconnect cancels what is
+// still running, never what was already done.
+func TestAChangeCommittedBeforeTheClientLeavesIsStillRecorded(t *testing.T) {
+	committed := make(chan struct{})
+	release := make(chan struct{})
+	w, _ := seamWorld(t, func(in *api.Inner) []api.InnerRequest {
+		a, err := in.Do(t.Context(), api.InnerRequest{Tool: "create_thing", Operation: "createThing", Method: http.MethodPost, Path: "/v1/organizations/acme/things",
+			Body: []byte(`{"name":"beforegone"}`), IdempotencyKey: "key-beforegone-1", MaxAnswer: 1 << 20})
+		if err != nil || a.Status != http.StatusCreated {
+			t.Errorf("the change: %d %v", a.Status, err)
+		}
+		close(committed)
+		<-release
+		return nil
+	}, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.ts.URL+mcpPath, strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer alice")
+	gone := make(chan error, 1)
+	go func() {
+		res, derr := w.ts.Client().Do(req)
+		if derr == nil {
+			derr = res.Body.Close()
+		}
+		gone <- derr
+	}()
+	<-committed
+	cancel()
+	if err = <-gone; err == nil {
+		t.Fatal("the client was not cut off")
+	}
+	close(release)
+	w.ts.Close() // waits for the call that was in progress
+	w.expectVia(entry.ViaMCP, "beforegone")
 }

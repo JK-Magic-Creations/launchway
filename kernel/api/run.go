@@ -358,14 +358,14 @@ func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bo
 }
 
 // forbidden is the two refusals the door makes itself for a call that came through the tools endpoint, whatever the Authorizer below
-// would say, and recorded as any denial is: a call that was made for one operation and was matched to another (so a value that equals
+// would say, and recorded as any denial is: a call that was not made for exactly the operation that was matched (an empty operation matches none) (so a value that equals
 // a literal segment of another route cannot reach it), and a decision (nobody settles a decision through the endpoint).
 func (p *pipe) forbidden(ctx context.Context) bool {
 	f, inner := innerFactOf(ctx)
 	if !inner {
 		return false
 	}
-	return (f.operation != "" && f.operation != p.rt.op.ID) || (p.mcp && p.rt.op.Safety == contract.SafetyDecision)
+	return f.operation != p.rt.op.ID || (p.mcp && p.rt.op.Safety == contract.SafetyDecision)
 }
 
 // readBody reads the body within the class's size, and refuses one on an operation that takes none.

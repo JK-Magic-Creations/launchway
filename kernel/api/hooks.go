@@ -131,6 +131,26 @@ type Authorizer interface {
 	Authorize(ctx context.Context, req AuthzRequest) error
 }
 
+// PerOperationAuthorizer is what an Authorizer says of itself when its answer depends on more than the permission and the safety of
+// the operation: on the operation's id or method, or on the thing asked about. The tools list groups the tools by permission and
+// safety and asks once for each group, which is right only for an Authorizer that does not read anything else; one that does must
+// implement this and answer true, and the list then asks once for each tool.
+type PerOperationAuthorizer interface {
+	DecidesPerOperation() bool
+}
+
+// decidesPerOperation says whether the Authorizer wants to be asked about each operation: the ones that say so, and the wrappers of
+// one that does.
+func decidesPerOperation(a Authorizer) bool {
+	switch v := a.(type) {
+	case agentRule:
+		return decidesPerOperation(v.next)
+	case PerOperationAuthorizer:
+		return v.DecidesPerOperation()
+	}
+	return false
+}
+
 type denyAll struct{}
 
 func (denyAll) Authorize(context.Context, AuthzRequest) error { return ErrDenied }
