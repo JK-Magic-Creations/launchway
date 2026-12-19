@@ -25,6 +25,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -105,7 +109,7 @@ func (everything) Authorize(context.Context, api.AuthzRequest) error { return ni
 
 func newServerWorld(t *testing.T) *serverWorld {
 	t.Helper()
-	started := moduletest.Start(t, git.Module{})
+	started, late := startWithQueue(t)
 	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
 	man := git.Module{}.Manifest()
@@ -118,6 +122,7 @@ func newServerWorld(t *testing.T) *serverWorld {
 		t.Fatal(err)
 	}
 	units := wall.Checker(t, cell)
+	queueFor(t, late, started, cell, keys, rec, units)
 	srv, err := api.NewServer(t.Context(), api.Config{
 		Modules: started.API(), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: anyone{}, Authorizer: everything{},
 		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -357,6 +362,7 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	keepOnDisk(h)
 	person := actortest.User(t.Context(), uuid.New(), uuid.New())
 	if err := units.Do(person, w.scope, false, func(ctx context.Context, u *work.Unit) error {
 		for i := range 600 {
@@ -387,5 +393,40 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Errorf("another Organization's repository: %v", err)
+	}
+}
+
+// startWithQueue starts the module with a disk and the server's way to enqueue its jobs, which is given its queue once the cell is
+// made (queueFor).
+func startWithQueue(t *testing.T) (moduletest.Started, *jobs.Late) {
+	t.Helper()
+	link := git.NewDiskLink()
+	if err := link.Set(&nothingDisk{}); err != nil {
+		t.Fatal(err)
+	}
+	set, err := module.Load(git.Module{Disk: link})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, late := operate.NewRegistry(), &jobs.Late{}
+	deps := moduletest.Deps()
+	deps.Jobs, deps.Queue = jobs.RegistryOf(reg), late.Units()
+	started, err := set.Start(t.Context(), deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return moduletest.Started{Started: started, Set: set, Jobs: reg}, late
+}
+
+// queueFor makes the queue of the cell and gives it to the module. Nothing runs the jobs: the tests here are about what a call
+// leaves in the queue; the tests of the server run them.
+func queueFor(t *testing.T, late *jobs.Late, started moduletest.Started, cell *wall.Cell, keys *crypt.Service, rec *recordtest.MemoryRecorder, units *work.Checker) {
+	t.Helper()
+	q, err := operate.NewQueue(operate.Config{Cell: cell, Registry: started.Jobs, Crypt: keys, Recorder: rec, Units: units, Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = late.Set(jobs.QueueOf(q)); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -138,6 +139,11 @@ const (
 	wantAbsent  = "absent"
 )
 
+// diskQueue is the part of the kernel's job queue the module uses: it adds a job in the unit's transaction (module.Jobs).
+type diskQueue interface {
+	EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error)
+}
+
 // diskTask is the payload of a disk job. It names a repository of the Organization the job belongs to and nothing else: the
 // Organization is the job's own, and the job cannot name another.
 type diskTask struct {
@@ -147,10 +153,15 @@ type diskTask struct {
 }
 
 // wantDisk enqueues, in the unit's transaction, the job that makes the repository of the record on disk (wantPresent) or removes
-// it (wantAbsent). It does nothing when the module keeps no disk, or when the repository's Git server is one the customer runs.
+// it (wantAbsent). It does nothing when the repository's Git server is one the customer runs; a repository on the platform's server
+// with no disk to keep it is refused before a record is made (checkDisk), so a record of the platform's server always has a
+// directory or a job that makes it.
 func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, repo uuid.UUID, wanted, branch string) error {
-	if h.disk == nil || server.RunBy != RunByPlatform {
+	if server.RunBy != RunByPlatform {
 		return nil
+	}
+	if h.disk == nil {
+		return h.noDisk()
 	}
 	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch})
 }
@@ -159,6 +170,27 @@ func (h *Hosting) enqueueDisk(ctx context.Context, u *work.Unit, t diskTask) err
 	_, err := h.jobs.EnqueueFor(ctx, u, KindDiskSync, t, jobs.MaxAttempts(diskAttempts))
 	return err
 }
+
+// noDisk is the refusal of a repository on the platform's own Git server by a module that keeps no disk: records only are for the
+// Git servers the customer runs.
+func (*Hosting) noDisk() error {
+	return refuse(ErrNotAvailable, "this server keeps no repositories on disk, so it cannot make a repository on the platform's Git server; a Git server the customer runs can hold it")
+}
+
+// checkDisk refuses a repository on the platform's Git server when the module has no disk to keep it.
+func (h *Hosting) checkDisk(server Server) error {
+	if server.RunBy == RunByPlatform && h.disk == nil {
+		return h.noDisk()
+	}
+	return nil
+}
+
+// reconcileRetry is how long after a creation gave up the reconciler looks again for what is missing on disk, and reconcileRetryKey
+// keeps a second give-up from queueing a second one while the first is waiting.
+const (
+	reconcileRetry    = time.Hour
+	reconcileRetryKey = "git.reconcile-after-give-up"
+)
 
 // sweepEvery is how many removed repositories past their retention a disk job erases when it ends: the erasure of what Delete kept
 // is done a few at a time by the work that makes more of it, and at the start of the server.
@@ -211,7 +243,16 @@ func (h *Hosting) giveUp(ctx context.Context, u *work.Unit, repo uuid.UUID, want
 	if h.log != nil {
 		h.log.Error("a disk job gave up", "repository", repo, "wanted", wanted, "attempts", diskAttempts, "error", cause)
 	}
-	return u.Record(ctx, entry.Entry{Kind: KindDiskGaveUp, Target: target(repo), Facts: map[string]any{"wanted": wanted, "attempts": int64(diskAttempts)}})
+	if err := u.Record(ctx, entry.Entry{Kind: KindDiskGaveUp, Target: target(repo), Facts: map[string]any{"wanted": wanted, "attempts": int64(diskAttempts)}}); err != nil {
+		return err
+	}
+	if wanted != wantPresent {
+		return nil
+	}
+	// A repository that could not be made is looked for again, later, by the reconciler: one job at a time per Organization, however
+	// many repositories gave up, and it makes what is still missing. It is the way back for a disk that was full or gone for a while.
+	_, err := h.jobs.EnqueueFor(ctx, u, KindReconcile, reconcileTask{}, jobs.Delay(reconcileRetry), jobs.DedupKey(reconcileRetryKey))
+	return err
 }
 
 // tidy erases a few removed repositories that have been kept for the whole retention. It never fails a job: what it cannot erase now

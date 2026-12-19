@@ -26,6 +26,7 @@ import (
 // world is a cell with the module's tables, two Organizations, and units of work of the module.
 type world struct {
 	h     *git.Hosting
+	queue *fakeQueue
 	url   string
 	cell  *wall.Cell
 	a, b  tenancy.Scope
@@ -41,12 +42,13 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	queue := keepOnDisk(h)
 	rec := recordtest.Memory()
 	if err = rec.Registry().Declare(man.Name, man.Records...); err != nil {
 		t.Fatal(err)
 	}
 	return &world{
-		h: h, url: url, cell: cell, a: wall.NewOrganization(t, cell, "git-a"), b: wall.NewOrganization(t, cell, "git-b"), rec: rec,
+		h: h, queue: queue, url: url, cell: cell, a: wall.NewOrganization(t, cell, "git-a"), b: wall.NewOrganization(t, cell, "git-b"), rec: rec,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)},
 	}
 }
@@ -310,6 +312,7 @@ func TestAnOldNameEndsAfterTheDaysSetAndItsEndIsRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	w.queue = keepOnDisk(h)
 	w.h, w.units.Clock = h, clk
 	store := w.mustChange(t, w.a, w.mustCreate(t, w.a, "shop"), git.Change{Name: ptr("store")})
 	clk.Advance(29 * 24 * time.Hour)

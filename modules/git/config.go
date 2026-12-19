@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 // The bounds the tables keep, by the checks of the migration: a setting above them is refused, so the tables never refuse what
@@ -87,7 +85,7 @@ type Hosting struct {
 	cfg Config
 	// disk and jobs are set when the module keeps repositories on disk (Module.Disk); a Hosting made with New alone keeps records only.
 	disk Disk
-	jobs *module.Jobs
+	jobs diskQueue
 	log  *slog.Logger
 }
 

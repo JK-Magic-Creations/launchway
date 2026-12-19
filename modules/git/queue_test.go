@@ -1,0 +1,47 @@
+package git_test
+
+import (
+	"context"
+	"sync"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+)
+
+// queuedJob is a job the module added to its queue.
+type queuedJob struct {
+	Kind    string
+	Payload any
+}
+
+// fakeQueue stands where the kernel's job queue stands for the module: it keeps what was added, so a test can say what a unit of
+// work left to be done. The jobs themselves are run, with the kernel's queue, by the tests of the server.
+type fakeQueue struct {
+	mu   sync.Mutex
+	jobs []queuedJob
+}
+
+func (q *fakeQueue) EnqueueFor(_ context.Context, _ *work.Unit, kind string, payload any, _ ...jobs.Option) (jobs.JobID, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.jobs = append(q.jobs, queuedJob{Kind: kind, Payload: payload})
+	return jobs.JobID{}, nil
+}
+
+func (q *fakeQueue) kinds() []string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := make([]string, 0, len(q.jobs))
+	for _, j := range q.jobs {
+		out = append(out, j.Kind)
+	}
+	return out
+}
+
+// keepOnDisk gives a Hosting a disk that does nothing and a queue that keeps what it is given.
+func keepOnDisk(h *git.Hosting) *fakeQueue {
+	q := &fakeQueue{}
+	h.KeepOnDisk(&nothingDisk{}, q)
+	return q
+}
