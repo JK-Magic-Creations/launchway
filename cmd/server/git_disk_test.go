@@ -745,6 +745,12 @@ func TestTheReconcilerMakesWhatIsMissingReportsWhatHasNoRecordAndRemovesNothing(
 	if n := w.disk.callsOf("remove") - removes; n != 0 {
 		t.Errorf("the reconciler asked for %d removals", n)
 	}
+	w.expectReportNaming(t, orphan)
+}
+
+// expectReportNaming says the reconciler's reports in the ledger name the directory that has no record.
+func (w *diskWorld) expectReportNaming(t *testing.T, orphan uuid.UUID) {
+	t.Helper()
 	var all []string
 	for _, r := range w.entriesOf(t, gitmodule.KindDiskReconciled) {
 		all = append(all, string(r.Facts))
