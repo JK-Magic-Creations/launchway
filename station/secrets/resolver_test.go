@@ -73,9 +73,9 @@ func TestResolveRefusesEmptyAndUnmaskableValues(t *testing.T) {
 		want        error
 	}{
 		{"empty", "", ErrEmptyValue},
-		{"too few runes even with enough bytes", strings.Repeat("界", mask.MinMask-1), ErrUnmaskableValue},
-		{"line feed", "test-only\nnot-a-secret", ErrUnmaskableValue},
-		{"carriage return", "test-only\rnot-a-secret", ErrUnmaskableValue},
+		{"too few runes even with enough bytes", strings.Repeat("界", mask.MinMask-1), ErrTooShort},
+		{"line feed", "test-only\nnot-a-secret", ErrMultiLine},
+		{"carriage return", "test-only\rnot-a-secret", ErrMultiLine},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := New(map[string]Reader{"local": fakeReader(func(context.Context, string, string) (string, error) {

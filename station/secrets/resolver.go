@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
@@ -39,8 +40,10 @@ const (
 	ErrEmptyValue Refusal = "secrets: the secret is empty"
 	// ErrTooLarge means the value is over MaxValueBytes.
 	ErrTooLarge Refusal = "secrets: the secret is larger than the Station accepts"
-	// ErrUnmaskableValue means the value cannot be hidden by the Station's masker.
-	ErrUnmaskableValue Refusal = "secrets: the secret cannot be masked"
+	// ErrTooShort means the value has fewer characters than the masker hides, so it could not be hidden in output.
+	ErrTooShort Refusal = "secrets: the secret is too short to be hidden in output"
+	// ErrMultiLine means the value has a line break, which the masker cannot yet hide.
+	ErrMultiLine Refusal = "secrets: the secret has more than one line"
 )
 
 var (
@@ -113,7 +116,10 @@ func (r *Resolver) Resolve(ctx context.Context, ref keys.SecretRef) (string, err
 	case len(value) > MaxValueBytes:
 		return "", ErrTooLarge
 	case !mask.Maskable(value):
-		return "", ErrUnmaskableValue
+		if strings.ContainsAny(value, "\r\n") {
+			return "", ErrMultiLine
+		}
+		return "", ErrTooShort
 	}
 	return value, nil
 }
