@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,7 @@ func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/kv1/apps/harbor": // KV v1
 		f.read(w, r, `{"data":{"password":"test-only-not-a-secret","count":3}}`)
 	default:
+		f.reads++
 		serve(w, http.StatusNotFound, `{"errors":["`+vaultMarker+`"]}`)
 	}
 }
@@ -75,8 +77,8 @@ func serve(w http.ResponseWriter, status int, body string) {
 	}
 }
 
-func itoa(n int) string     { return itoa64(int64(n)) }
-func itoa64(n int64) string { b, _ := json.Marshal(n); return string(b) }
+func itoa(n int) string     { return strconv.Itoa(n) }
+func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
 
 // loopbackClient is a client that may reach the test server on the loopback address, which the guard otherwise refuses.
 func loopbackClient(t *testing.T) *httpclient.Client {
@@ -297,7 +299,7 @@ func TestAVaultStoreWithTheWrongSettingsIsRefused(t *testing.T) {
 	tok := tokenFile(t, "test-only-token-file")
 	base := VaultConfig{Address: "https://vault.example.invalid", Client: loopbackClient(t), Clock: clock.NewFake(time.Now())}
 	for name, mutate := range map[string]func(*VaultConfig){
-		"no way to log in":                    func(c *VaultConfig) {},
+		"no way to log in":                    func(*VaultConfig) {},
 		"two ways":                            func(c *VaultConfig) { c.Login = VaultLogin{TokenFile: tok, Role: "ci"} },
 		"half an AppRole":                     func(c *VaultConfig) { c.Login = VaultLogin{RoleIDFile: tok} },
 		"a token variable and no environment": func(c *VaultConfig) { c.Login = VaultLogin{TokenEnv: "T"} },

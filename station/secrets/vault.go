@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -294,7 +295,7 @@ func nonEmpty(tok string, ttl time.Duration) (string, time.Duration, error) {
 
 // fileValue reads a small file of the operator's, trimmed.
 func fileValue(path string, ttl time.Duration) (string, time.Duration, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return "", 0, ErrReaderUnavailable
 	}
