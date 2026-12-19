@@ -1,0 +1,17 @@
+# The list form: top to bottom, with a block of steps that run together.
+pipeline: shop
+defaults:
+  image: registry.example/team/tool:1.2
+steps:
+  - name: build
+    run: make build
+  - parallel:
+      - name: lint
+        run: make lint
+      - name: test
+        run: make test
+  - name: package
+    run: make package
+  - name: publish
+    run: make publish
+    needs: [build]
