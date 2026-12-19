@@ -1,8 +1,7 @@
 ---
 title: "Write a module"
 level: how-to
-status: in-development
-branch: module1
+status: exists
 question: "How do I write a module, declare what it adds and change an Organization's data through a unit of work?"
 ---
 

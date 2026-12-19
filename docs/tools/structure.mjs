@@ -27,7 +27,7 @@ for (const f of pages(docs)) {
   if (!LEVELS.includes(get('level'))) bad(f, `front matter level must be one of ${LEVELS.join(', ')}`)
   if (!STATUSES.includes(get('status'))) bad(f, `front matter status must be one of ${STATUSES.join(', ')}`)
   if (!get('question')) bad(f, 'front matter has no question')
-  if (get('status') === 'in-development' && !get('branch')) bad(f, 'an in-development page names its branch in front matter (branch: name)')
+  // An in-development page may name a branch that is not merged; a merged branch is refused by tools/status.mjs.
   if (/<Status\b/.test(text)) bad(f, 'a page does not type its status: the theme shows it from the front matter')
   if (f !== 'index.md' && !linked.has(want(f))) bad(f, `not in the sidebar of docs/.vitepress/config.mts (${want(f)})`)
 }

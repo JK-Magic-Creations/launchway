@@ -1,8 +1,7 @@
 ---
 title: "Projects reference"
 level: reference
-status: in-development
-branch: perm1
+status: exists
 question: "Which operations, settings, limits, errors and ledger entries do Projects define?"
 ---
 

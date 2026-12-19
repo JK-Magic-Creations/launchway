@@ -1,8 +1,7 @@
 ---
 title: "Audit trail"
 level: concepts
-status: in-development
-branch: trail1
+status: exists
 question: "How does an Organization read who did what, and how does the operator read what was done to the installation?"
 ---
 

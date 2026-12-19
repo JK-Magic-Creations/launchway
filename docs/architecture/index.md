@@ -46,26 +46,27 @@ flowchart LR
 
 ## Parts and maturity
 
-The status of each part is the status of its area page. A part that is in development is on the branch named; the code there is reviewed and not merged.
+The status of each part is the status of its area page. A part that is in development is partly on `main`; the code there is reviewed and not merged.
 
 | Part | Status | Branch | What exists |
 |---|---|---|---|
 | `kernel/data` | Exists | `main` | Pool, transactions, four logins, migrations, generated queries, the migration check. |
 | `kernel/tenancy` | Exists | `main` | Organizations, the wall, the lifecycle, limits, the sweep. |
 | `kernel/clock`, `wait`, `proc`, `httpclient`, `spawn`, `invariant` | Exists | `main` | The home packages of time, waiting, processes, HTTP clients, goroutines and impossible states. |
-| `kernel/module`, `kernel/work` | In development | `module1` | The manifest, the start of modules, and the unit of work that refuses a change with no entry. |
+| `kernel/module`, `kernel/work` | Exists | `main` | The manifest, the start of modules, and the unit of work that refuses a change with no entry. |
 | `kernel/expression` | Exists | `main` | The expression language. |
 | `kernel/jobs` | Exists | `main` | The job queue. |
 | `kernel/api`, `modules/ping`, `cmd/server` | Exists | `main` | The contract, the server, one module, the serving command. |
-| `modules/pipelines` | In development | `p1` | The pipeline records: create, read, change, archive, trash, restore and purge. The definition is read by a Station, which is next. |
-| `kernel/projects` | In development | `perm1` | The folders of each Organization: nesting, paths, moves with old paths, archive, deletion, settings, and the register of modules' resources. |
-| `kernel/blob` | In development | `blob` | Objects in stores: uploads, sealing, references, holds, lifetimes, quota and the erasure of a deleted Organization's bytes. |
-| `kernel/records` | In development | `records` | The ledger of each Organization and the installation's trail, insert only, written in the transaction of the change. |
-| `kernel/records/graph` | In development | `graph1` | The [software graph](graph/index.md) of each Organization: declared kinds of node and edge, kept as spans, written in the transaction of the work that learns them. |
+| `modules/pipelines` | In development | `main` | The pipeline records: create, read, change, archive, trash, restore and purge. The definition is read by a Station, which is next. |
+| `kernel/projects` | Exists | `main` | The folders of each Organization: nesting, paths, moves with old paths, archive, deletion, settings, and the register of modules' resources. |
+| `kernel/blob` | Exists | `main` | Objects in stores: uploads, sealing, references, holds, lifetimes, quota and the erasure of a deleted Organization's bytes. |
+| `kernel/records` | Exists | `main` | The ledger of each Organization and the installation's trail, insert only, written in the transaction of the change. |
+| `kernel/records/graph` | In development | `main` | The [software graph](graph/index.md) of each Organization: declared kinds of node and edge, kept as spans, written in the transaction of the work that learns them. |
 | Web application | Exists | `main` | The frame, the page registry, the generated client and the pages that show the server's state and contract. |
-| `kernel/keys` | In development | `p1` | The [secret reference](keys/index.md): the one type that names where a secret is kept, with no value field. Custody and rotation are next. |
-| `kernel/access`, `events`, `observe`, `storage` | Next | none | A package with a `doc.go` and no code. |
-| Station | Next | none | Nothing. See [Stations](../concepts/next/stations.md). |
+| `kernel/keys` | In development | `main` | The [secret reference](keys/index.md): the one type that names where a secret is kept, with no value field. Custody and rotation are next. |
+| `kernel/access` | Exists | `main` | People, sessions, passkeys, operator access, API tokens, and Station identity, enrollment and claims. |
+| `kernel/events`, `observe`, `storage` | Next | none | A package with a `doc.go` and no code. |
+| Station | In development | `main` | The program that joins with a code, signs its requests, claims, renews and finishes work, with a container executor and a Git client. Running a pipeline step through it is next. See [Stations](../concepts/next/stations.md). |
 | Role servers (Git server, device server) | Next | none | The record of the Git servers that hold repositories is built. The role itself is not; it reuses the Station identity, which is in development. See [Server roles and placement](server-roles.md). |
 
 ```mermaid

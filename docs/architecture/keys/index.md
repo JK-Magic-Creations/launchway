@@ -2,7 +2,6 @@
 title: "Secrets and keys"
 level: architecture
 status: in-development
-branch: p1
 question: "How does the platform name a secret without holding its value, and what does a module share when it needs one?"
 ---
 

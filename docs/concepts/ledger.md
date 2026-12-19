@@ -1,8 +1,7 @@
 ---
 title: "Entry ledger"
 level: concepts
-status: in-development
-branch: records
+status: exists
 question: "How does a change leave an entry that nobody can alter?"
 ---
 

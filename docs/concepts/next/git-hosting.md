@@ -1,7 +1,7 @@
 ---
 title: "Git hosting"
 level: concepts
-status: next
+status: in-development
 question: "What will the built-in Git host and the connections to outside Git hosts provide, and what will they guarantee?"
 ---
 

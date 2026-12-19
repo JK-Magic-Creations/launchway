@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in device management, an
 
 # Feature ledger: Device management
 
-**In short.** 9 capabilities in this area. Three rows are being built, on branch `devices0`, as records only: the enrollment life cycle and its history, identifiers, and facts with source and time. No device is reachable and nothing is sent to one. Every other row is planned: specified, not built. A row does not describe working software. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 9 capabilities in this area. Three rows are built, as records only: the enrollment life cycle and its history, identifiers, and facts with source and time. No device is reachable and nothing is sent to one. Every other row is planned: specified, not built. A row does not describe working software. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -16,10 +16,10 @@ question: "Which capabilities does the platform specify in device management, an
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Every phone, tablet, laptop and desktop workstation enrolled as an asset in the software graph with servers and software | - | [Device management: In the software graph](../../architecture/devices/index.md#in-the-software-graph) | Planned |
-| Enrollment life cycle from invited to enrolled, unenrolled, lost, erased or retired, with every change in the device's history | - | [Device management: Enrollment](../../architecture/devices/index.md#enrollment) | Building |
+| Enrollment life cycle from invited to enrolled, unenrolled, lost, erased or retired, with every change in the device's history | - | [Device management: Enrollment](../../architecture/devices/index.md#enrollment) | Built |
 | Laptops and desktops enroll with one command and a single-use code; the device agent creates its own key | - | [Device management: Enrollment](../../architecture/devices/index.md#enrollment) | Planned |
-| Several identifiers per device, unique per Organization and scheme, so a re-enrolled device is one asset | - | [Device management: Invariants](../../architecture/devices/index.md#invariants) | Building |
-| Every device fact carries its source and the time it was seen, and every view says "as of" | - | [Device management: Invariants](../../architecture/devices/index.md#invariants) | Building |
+| Several identifiers per device, unique per Organization and scheme, so a re-enrolled device is one asset | - | [Device management: Invariants](../../architecture/devices/index.md#invariants) | Built |
+| Every device fact carries its source and the time it was seen, and every view says "as of" | - | [Device management: Invariants](../../architecture/devices/index.md#invariants) | Built |
 
 ### Reaching devices
 

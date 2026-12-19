@@ -1,7 +1,7 @@
 ---
 title: "Device management"
 level: concepts
-status: next
+status: in-development
 question: "How will the platform manage phones, tablets, laptops and desktop workstations, and keep a small office safe by default?"
 ---
 

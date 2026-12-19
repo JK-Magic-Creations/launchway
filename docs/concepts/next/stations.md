@@ -1,7 +1,7 @@
 ---
 title: "Stations"
 level: concepts
-status: next
+status: in-development
 question: "What is a Station, and which parts of its design are decided?"
 ---
 
@@ -9,7 +9,7 @@ question: "What is a Station, and which parts of its design are decided?"
 
 **Question.** What is a Station, and which parts of its design are decided?
 
-Little on this page is built. It states the design's fixed points. How a Station is identified and how it claims work are being built: see [Stations: identity and claims](../../architecture/access/stations.md).
+Part of this page is built. It states the design's fixed points. How a Station is identified and how it claims work are built: see [Stations: identity and claims](../../architecture/access/stations.md).
 
 **Up:** [Product model](../product-model.md)  
 **Down:** [Stations: identity and claims](../../architecture/access/stations.md) · [Leases and fencing](../../architecture/jobs/leases-and-fencing.md) · [Streams](../../architecture/api/streams.md)

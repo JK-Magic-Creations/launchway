@@ -1,8 +1,7 @@
 ---
 title: "Audit trail operations"
 level: reference
-status: in-development
-branch: trail1
+status: exists
 question: "Which operations read the audit trail and the installation's trail, and what do they answer?"
 ---
 

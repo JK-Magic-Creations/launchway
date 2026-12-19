@@ -7,22 +7,20 @@ import { icons } from './icons'
 const page = (path: string) => (path.endsWith('/') ? withBase(path) : withBase(path + '.html'))
 
 // ---- Status: where the numbers and words come from ---------------------------------------------------------------
-// STATUS-HOOK (slice S2): every status and count on this page is read from `areas`, which is the "Areas" table of
-// concepts/index.md. When S2 adds the generated status file, replace the body of `statusOf` and `areaOf` to read it;
-// nothing else on this page types a status or a number.
+// Every status and count on this page is read from `areas`, which is docs/status.json (areas.data.ts). Nothing here
+// types a status or a number.
 const areaOf = (name: string) => areas.find((a) => a.name === name)
-const statusOf = (name: string, fallback = 'Next') => areaOf(name)?.status ?? fallback
+const statusOf = (name: string, fallback = 'planned') => areaOf(name)?.status ?? fallback
 
-// The words shown for a status (the table's words are Exists, In development and Next).
-const label: Record<string, string> = { Exists: 'Built', 'In development': 'Building', Next: 'Planned', Decided: 'Decided' }
-const chip: Record<string, string> = { Exists: 'merged', 'In development': 'building', Next: 'planned', Decided: 'review' }
+const label: Record<string, string> = { built: 'Built', building: 'Building', planned: 'Planned', decided: 'Decided' }
+const chip: Record<string, string> = { built: 'merged', building: 'building', planned: 'planned', decided: 'review' }
 const labelOf = (s: string) => label[s] ?? s
 const chipOf = (s: string) => chip[s] ?? 'review'
 
 const columns = [
-  { status: 'Exists', title: 'Built', note: 'On the main branch and covered by the checks.' },
-  { status: 'In development', title: 'Building', note: 'On a branch or partly merged. Details can change.' },
-  { status: 'Next', title: 'Planned', note: 'Specified, not built. The design pages state what is fixed.' },
+  { status: 'built', title: 'Built', note: 'On the main branch and covered by the checks.' },
+  { status: 'building', title: 'Building', note: 'Partly on the main branch or being written. Details can change.' },
+  { status: 'planned', title: 'Planned', note: 'Specified, not built. The design pages state what is fixed.' },
 ]
 const inColumn = (s: string) => areas.filter((a) => a.status === s)
 const counts = computed(() => columns.map((c) => ({ ...c, n: inColumn(c.status).length })))
@@ -40,7 +38,7 @@ const stages = [
   { label: 'Deliver', area: 'Machines and images', fallback: 'Images and machines are rolled out by digest.' },
 ].map((s) => {
   const a = areaOf(s.area)
-  return { label: s.label, area: s.area, status: a?.status ?? 'Next', link: a ? '/concepts/' + a.link : '/concepts/', note: a?.sentence ?? s.fallback }
+  return { label: s.label, area: s.area, status: a?.status ?? 'planned', link: a ? '/' + a.link : '/concepts/', note: a?.sentence ?? s.fallback }
 })
 const active = ref(-1)
 
@@ -59,7 +57,7 @@ const differences = [
     text: 'Library versions and extensions are pulled in, scanned, approved and stored before they run. The platform has no path that downloads code while it works.' },
   { icon: 'lock', title: 'Checks a change cannot edit', area: 'Pipelines', link: '/concepts/protected-pipeline-definitions',
     text: 'Built for code written by people and by AI agents: a change that touches a protected pipeline or policy file is judged by the target branch\'s definitions and needs a Clearance.' },
-  { icon: 'gift', title: 'Every feature free, self-hosted or hosted', status: 'Decided', link: '/open-decisions',
+  { icon: 'gift', title: 'Every feature free, self-hosted or hosted', status: 'decided', link: '/open-decisions',
     text: 'There are no tiers and no feature behind a license key. The hosted service charges for usage only: storage and Flight minutes, at visible limits.' },
 ].map((d) => ({ ...d, status: d.area ? statusOf(d.area) : d.status }))
 
@@ -117,7 +115,7 @@ const paths = [
         <span class="lw-num">{{ c.n }}</span>
         <span class="chip" :class="chipOf(c.status)">{{ c.title }}</span>
       </div>
-      <p class="lw-strip-note">of {{ total }} parts, counted from the <a :href="page('/concepts/')">Concepts table</a>. A page never describes a planned part as working.</p>
+      <p class="lw-strip-note">of {{ total }} parts, counted from the <a :href="page('/concepts/')">status list</a>. A page never describes a planned part as working.</p>
     </section>
 
     <section class="lw-section" aria-labelledby="lw-diff">
@@ -162,13 +160,13 @@ const paths = [
 
     <section class="lw-section alt" aria-labelledby="lw-status">
       <h2 id="lw-status">Where it stands</h2>
-      <p class="lw-note">Each page carries its status at the top. The table below is read from the Concepts page, so there is one list.</p>
+      <p class="lw-note">Each page carries its status at the top. The lists below are read from one status file, so the Concepts page, the roadmap and this page cannot disagree.</p>
       <div class="lw-status">
         <div v-for="c in columns" :key="c.status" class="lw-col">
           <h3><span class="chip" :class="chipOf(c.status)">{{ c.title }}</span></h3>
           <p class="lw-col-note">{{ c.note }}</p>
           <ul>
-            <li v-for="a in inColumn(c.status)" :key="a.name"><a :href="page('/concepts/' + a.link)">{{ a.name }}</a></li>
+            <li v-for="a in inColumn(c.status)" :key="a.name"><a :href="page('/' + a.link)">{{ a.name }}</a></li>
           </ul>
         </div>
       </div>

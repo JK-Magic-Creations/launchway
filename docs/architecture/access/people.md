@@ -1,8 +1,7 @@
 ---
 title: "People and Organization operations"
 level: architecture
-status: in-development
-branch: access2
+status: exists
 question: "How does an operator open and close an Organization, and how do its people sign in and get rights in it?"
 ---
 

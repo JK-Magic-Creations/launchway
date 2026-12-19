@@ -1,8 +1,7 @@
 ---
 title: "Stations: identity and claims"
 level: architecture
-status: in-development
-branch: station1
+status: exists
 question: "How does a Station join an Organization, prove who it is on every request, and claim work without another Station or Organization ever taking or changing it?"
 ---
 

@@ -75,4 +75,5 @@ A page on code that is not on `main` is not held to the tree by the quoted-ident
 - The page has a place in the sidebar, an `Up` link to its parent and, when it has children, a `Down` line.
 - Every number on the page names its source: a constant, a migration, a default or a test assertion.
 - Each diagram has a caption that states a claim, and its SVG pair is committed.
-- A page that describes work on a branch has `status: in-development` and names the branch.
+- A page that describes work on a branch has `status: in-development` and names the branch. A page whose code is merged names no branch, and `npm run check:status` refuses a branch that is already merged.
+- The status of each part lives in `docs/status.json` and nowhere else. The Concepts table, the roadmap's Now and four-week tables and counts, and the feature ledger's counts are generated from it and from the ledger rows: change the file, run `npm run status`, and commit the result. A count typed by hand, a stale table or a page whose front matter disagrees with the file fails `npm run check:status`.

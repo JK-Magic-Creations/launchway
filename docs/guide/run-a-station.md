@@ -2,7 +2,6 @@
 title: "Run a Station"
 level: how-to
 status: in-development
-branch: st1
 question: "How do I join a Station program to a pool on my server, run it on my own machine and stop it?"
 ---
 

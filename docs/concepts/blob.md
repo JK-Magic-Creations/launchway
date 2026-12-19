@@ -1,8 +1,7 @@
 ---
 title: "Blob storage"
 level: concepts
-status: in-development
-branch: blob
+status: exists
 question: "How are the bytes of an Organization stored, kept apart and removed?"
 ---
 

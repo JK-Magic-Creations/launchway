@@ -1,8 +1,7 @@
 ---
 title: "People and Organizations reference"
 level: reference
-status: in-development
-branch: access2
+status: exists
 question: "Which operations, cookies, roles, permissions, ledger kinds and constants make up Organization operations and people?"
 ---
 

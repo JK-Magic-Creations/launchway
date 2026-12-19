@@ -1,8 +1,7 @@
 ---
 title: "Entries: internals"
 level: internals
-status: in-development
-branch: records
+status: exists
 question: "How is an entry built, summed, stored and held insert only?"
 ---
 

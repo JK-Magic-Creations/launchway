@@ -2,7 +2,6 @@
 title: "Pipeline file reference"
 level: reference
 status: in-development
-branch: pipedef1
 question: "Which keys, values, limits and problem codes does the pipeline definition parser accept?"
 ---
 

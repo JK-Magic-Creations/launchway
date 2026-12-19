@@ -1,8 +1,7 @@
 ---
 title: "Projects"
 level: concepts
-status: in-development
-branch: perm1
+status: exists
 question: "How does an Organization arrange what it keeps into folders?"
 ---
 

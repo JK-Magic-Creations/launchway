@@ -1,8 +1,7 @@
 ---
 title: "Organizations and their people"
 level: concepts
-status: in-development
-branch: access2
+status: exists
 question: "How does an operator open an Organization, and how do its people sign in to it?"
 ---
 

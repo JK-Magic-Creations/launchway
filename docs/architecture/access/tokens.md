@@ -2,7 +2,6 @@
 title: "API tokens"
 level: architecture
 status: in-development
-branch: tk2
 question: "How does the kernel make an API token, check it on every use, and end it on every server within two seconds?"
 ---
 

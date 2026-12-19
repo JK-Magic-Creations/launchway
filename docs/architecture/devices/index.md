@@ -2,7 +2,6 @@
 title: "Device management"
 level: architecture
 status: in-development
-branch: devices0
 question: "How will the platform enroll, configure, check and act on phones, tablets, laptops and desktop workstations, and record each one as an asset?"
 ---
 
@@ -11,7 +10,7 @@ question: "How will the platform enroll, configure, check and act on phones, tab
 **In short.** Every phone, tablet, laptop and desktop workstation will be enrolled as an asset in the same software graph as servers and software, with facts that each carry their source and the time they were seen. Configuration will be a versioned profile, reviewed like code where the customer wants it, rolled out to a target in rings inside windows, and checked by compliance rules in which "not reported" is never "compliant". Actions that cannot be undone, such as erasing a device, will always need a second person, a hold that can be canceled and a cap per hour and per day.
 
 ::: warning Planned
-Only the records of the first slice are built, on branch `devices0`: devices with their identifiers, facts (each with its source and the time it was seen) and enrollment history, configuration profiles with immutable versions, targets kept as the rule was written, and the assignment of profile versions to targets, served by the API with the permissions `devices.read` and `devices.manage` and erased with their Organization. No device is reachable and nothing is sent to one. The rest of this page is the specification that the device management module is written against: no device server, agent, driver, command, compliance rule, vendor binding or enrollment code exists, and a name in a code span outside the built records is a planned spelling, not an identifier that exists in the repository. "Device server" is a working name.
+Only the records of the first slice are built, on `main`: devices with their identifiers, facts (each with its source and the time it was seen) and enrollment history, configuration profiles with immutable versions, targets kept as the rule was written, and the assignment of profile versions to targets, served by the API with the permissions `devices.read` and `devices.manage` and erased with their Organization. No device is reachable and nothing is sent to one. The rest of this page is the specification that the device management module is written against: no device server, agent, driver, command, compliance rule, vendor binding or enrollment code exists, and a name in a code span outside the built records is a planned spelling, not an identifier that exists in the repository. "Device server" is a working name.
 :::
 
 **Up:** [Device management](../../concepts/next/devices.md) · [Architecture](../index.md)  
@@ -333,7 +332,7 @@ Implementation and real use are separate. The device slices after D1 can be buil
 
 **Depends on.** The module runtime. The wall, the unit of work and the ledger, which exist. The expression language, which exists. Not Station identity, blob, the graph or scoped permissions: the operations use the authorizer the Git record uses.
 
-**Status.** In development, on branch `devices0`. Built: the tables `devices`, `device_identifiers`, `device_facts`, `enrollment_history`, `profiles`, `profile_versions`, `targets` and `assignments`, the operations to make, read, change and retire them (a profile version is made and retired, never changed), and their ledger entries. Left to the slice that needs it: the command table and its states (D5), vendor bindings (D3), compliance rules and results (D4a), the enrollment code or link, whose verifier must be sealed, which the module surface cannot do yet (D2 and D3), and the evaluation of a target with the hold of a large change in its size, which needs the expression language on the module surface. A target is kept as the rule was written, and no member list exists.
+**Status.** In development, partly on `main`. Built: the tables `devices`, `device_identifiers`, `device_facts`, `enrollment_history`, `profiles`, `profile_versions`, `targets` and `assignments`, the operations to make, read, change and retire them (a profile version is made and retired, never changed), and their ledger entries. Left to the slice that needs it: the command table and its states (D5), vendor bindings (D3), compliance rules and results (D4a), the enrollment code or link, whose verifier must be sealed, which the module surface cannot do yet (D2 and D3), and the evaluation of a target with the hold of a large change in its size, which needs the expression language on the module surface. A target is kept as the rule was written, and no member list exists.
 
 **Done proves.** The wall suite passes over every table. Enrolling the same serial number twice yields one asset (DEV-6). A fact without a time cannot be written (DEV-5). Every change has an entry. A target re-evaluates when facts change, and a large change in its size waits for a person: this one is not proved yet.
 

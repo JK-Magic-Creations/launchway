@@ -1,0 +1,198 @@
+{
+  "updated": "2026-12-19",
+  "scopeTo": "2027-01-11",
+  "parts": [
+    {
+      "name": "Organizations and isolation",
+      "page": "concepts/tenancy.md",
+      "status": "built",
+      "sentence": "A row-level policy in the database isolates Organizations from each other.",
+      "provides": "Organizations isolated by a row-level policy, with a lifecycle and deletion."
+    },
+    {
+      "name": "Data layer",
+      "page": "concepts/data-layer.md",
+      "status": "built",
+      "sentence": "All database access goes through one layer with bounded time, four logins, each with one holder, and checked migrations.",
+      "provides": "Bounded connections and transactions, four logins, checked migrations, generated queries."
+    },
+    {
+      "name": "Expression language",
+      "page": "concepts/expressions.md",
+      "status": "built",
+      "sentence": "One language for conditions and values, checked when saved and metered when run.",
+      "provides": "One expression language, checked on save and metered when run."
+    },
+    {
+      "name": "Job queue",
+      "page": "concepts/job-queue.md",
+      "status": "built",
+      "sentence": "Background work is kept in the database and shared fairly between Organizations.",
+      "provides": "Background work in the database, fair between Organizations."
+    },
+    {
+      "name": "Encryption at rest",
+      "page": "concepts/encryption-at-rest.md",
+      "status": "built",
+      "sentence": "Stored secrets and customer content are sealed under a key of each Organization.",
+      "provides": "Secrets and customer content sealed under a key of each Organization."
+    },
+    {
+      "name": "Data classification",
+      "page": "concepts/data-classification.md",
+      "status": "built",
+      "sentence": "Every table and column declares what it holds, and the build refuses a protected value in the clear.",
+      "provides": "Every column declares its class; the build refuses a protected value in the clear."
+    },
+    {
+      "name": "API",
+      "page": "concepts/api.md",
+      "status": "built",
+      "sentence": "One contract describes every operation, and every Organization route runs in one bound transaction.",
+      "provides": "One contract, one error shape, idempotency and the ledger entry in the effect's transaction."
+    },
+    {
+      "name": "Web application",
+      "page": "concepts/web-app.md",
+      "status": "built",
+      "sentence": "The frame, the generated client and the pages that show the server's state and contract.",
+      "provides": "The frame, the generated client and the pages that show the server's state and contract."
+    },
+    {
+      "name": "Entry ledger",
+      "page": "concepts/ledger.md",
+      "status": "built",
+      "sentence": "One entry for each change, written with it and insert only."
+    },
+    {
+      "name": "Audit trail",
+      "page": "concepts/audit-trail.md",
+      "status": "built",
+      "sentence": "An Organization reads its own entries, and the operator the installation's, and every read is itself recorded."
+    },
+    {
+      "name": "Trail pages",
+      "page": "concepts/trail-pages.md",
+      "status": "built",
+      "sentence": "The browser pages that search a trail by one filter and a window, newest first, and say why a search was not answered."
+    },
+    {
+      "name": "Blob storage",
+      "page": "concepts/blob.md",
+      "status": "built",
+      "sentence": "The bytes of each Organization, sealed, under its own prefix, kept for the time its policy says and gone with it."
+    },
+    {
+      "name": "Operator access",
+      "page": "concepts/operator-access.md",
+      "status": "built",
+      "sentence": "The installation's operators sign in with passkeys, starting from a one-time code the host prints."
+    },
+    {
+      "name": "Organizations and their people",
+      "page": "concepts/organization-people.md",
+      "status": "built",
+      "sentence": "An operator creates an Organization and invites its first Owner; people sign in to it with passkeys as members with roles."
+    },
+    {
+      "name": "Modules",
+      "page": "concepts/modules.md",
+      "status": "built",
+      "sentence": "A feature declares what it adds in one manifest, and changes an Organization's data only through a unit of work that refuses a change with no entry.",
+      "provides": "One manifest for what a feature adds, checked at start, and a unit of work that refuses a change with no entry."
+    },
+    {
+      "name": "Projects",
+      "page": "concepts/projects.md",
+      "status": "built",
+      "sentence": "The folders of an Organization, nested, moved with their old paths still leading to them, frozen when archived, and the one place each resource of a module lives."
+    },
+    {
+      "name": "API explorer",
+      "page": "concepts/api-explorer.md",
+      "status": "built",
+      "sentence": "Every operation of the served contract, each at its own address, and a form that sends it with the browser's session."
+    },
+    {
+      "name": "Stations",
+      "page": "concepts/next/stations.md",
+      "status": "building",
+      "sentence": "The program on the customer's side, which connects outbound only."
+    },
+    {
+      "name": "Storage placement",
+      "page": "concepts/next/storage-placement.md",
+      "status": "building",
+      "sentence": "One interface for stored bytes, with a placement chosen per Organization."
+    },
+    {
+      "name": "Records",
+      "page": "concepts/next/records.md",
+      "status": "building",
+      "sentence": "One record store seen as a dependency graph, an inventory and a change ledger."
+    },
+    {
+      "name": "Identity and access",
+      "page": "concepts/next/identity-and-access.md",
+      "status": "building",
+      "sentence": "People, Stations and automated agents under one permission system."
+    },
+    {
+      "name": "Pipelines",
+      "page": "concepts/next/pipelines.md",
+      "status": "building",
+      "sentence": "Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches."
+    },
+    {
+      "name": "Git hosting",
+      "page": "concepts/next/git-hosting.md",
+      "status": "building",
+      "sentence": "Built-in repositories and pull requests, or a connection to an outside Git host."
+    },
+    {
+      "name": "Shared library and extensions",
+      "page": "concepts/next/library.md",
+      "status": "planned",
+      "sentence": "Steps and templates published by Git tag and pinned exactly; three ways to extend the platform."
+    },
+    {
+      "name": "Machines and images",
+      "page": "concepts/next/machines.md",
+      "status": "planned",
+      "sentence": "Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest."
+    },
+    {
+      "name": "Device management",
+      "page": "concepts/next/devices.md",
+      "status": "building",
+      "sentence": "Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach."
+    }
+  ],
+  "fourWeeks": [
+    {
+      "area": "Git hosting",
+      "scope": "Clone and push over HTTPS. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Basic repository pages.",
+      "state": "In development. The repository record, its creation, reading, renaming, archiving and trash, and the push commit with its ref log are specified and partly built. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. The Git server role is next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md)."
+    },
+    {
+      "area": "Pipelines",
+      "scope": "The first ability end to end: a Station runs a step in the user's image, clones a repository, shows logs, and uploads to platform storage or to an outside registry, started by hand.",
+      "state": "In development. The pipeline file is read and checked, and the Station has a container executor. Planning a Flight and running a step end to end are next. See [Pipelines](concepts/next/pipelines.md) and [Pipeline definition](architecture/pipelines/definition.md)."
+    },
+    {
+      "area": "Stations",
+      "scope": "Join with a code, claim work, run it.",
+      "state": "In development. Joining with a code and a key proof, signed requests, revocation, leases and the loop that claims, runs and finishes work are built. Running a pipeline step through it is next. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity)."
+    },
+    {
+      "area": "Device management",
+      "scope": "Device records (slice D0); the role-server foundation (slices R0 to R3), with the device server skeleton (D1) as its integration deliverable; desktop agent enrollment on Linux, macOS and Windows laptops (D2).",
+      "state": "In development. The device records are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md)."
+    },
+    {
+      "area": "Kernel",
+      "scope": "Fixes as the work above needs them.",
+      "state": "Continuing. The module interface is on `main`; see [Modules](concepts/modules.md)."
+    }
+  ]
+}

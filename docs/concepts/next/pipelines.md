@@ -1,7 +1,7 @@
 ---
 title: "Pipelines"
 level: concepts
-status: next
+status: in-development
 question: "What is a pipeline, what does a person do with one, and what will the platform guarantee about it?"
 ---
 

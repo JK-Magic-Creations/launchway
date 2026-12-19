@@ -1,8 +1,7 @@
 ---
 title: "Projects"
 level: architecture
-status: in-development
-branch: perm1
+status: exists
 question: "How are the Projects of an Organization kept, moved, frozen and removed, and how does a module's resource live in one?"
 ---
 

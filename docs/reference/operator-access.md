@@ -1,8 +1,7 @@
 ---
 title: "Operator access reference"
 level: reference
-status: in-development
-branch: access1
+status: exists
 question: "Which operations, cookies, headers, host commands and constants make up operator access?"
 ---
 

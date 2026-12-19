@@ -2,7 +2,6 @@
 title: "Software graph"
 level: architecture
 status: in-development
-branch: graph1
 question: "How are the nodes and edges of an Organization's software graph declared, written with the work that learns them, and kept over time?"
 ---
 

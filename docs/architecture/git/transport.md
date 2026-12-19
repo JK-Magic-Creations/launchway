@@ -2,7 +2,6 @@
 title: "Git server transport"
 level: architecture
 status: in-development
-branch: gitserver1
 question: "How does a Git server keep repository data and serve clone, fetch and push over smart HTTP, and what must hold before and while it runs Git?"
 ---
 

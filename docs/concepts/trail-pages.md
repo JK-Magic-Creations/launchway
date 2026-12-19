@@ -1,8 +1,7 @@
 ---
 title: "Trail pages"
 level: concepts
-status: in-development
-branch: web3
+status: exists
 question: "How does a person read an audit trail in the browser, and what does each answer of a search mean?"
 ---
 

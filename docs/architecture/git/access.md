@@ -2,7 +2,6 @@
 title: "Git access and integration"
 level: architecture
 status: in-development
-branch: gitserver1
 question: "How do people, machines and outside hosts reach repositories, and how are files browsed, searched, mirrored and imported?"
 ---
 

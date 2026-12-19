@@ -1,8 +1,7 @@
 ---
 title: "Module API"
 level: reference
-status: in-development
-branch: module1
+status: exists
 question: "Which identifiers do the module and unit-of-work packages export?"
 ---
 

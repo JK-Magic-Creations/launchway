@@ -1,8 +1,7 @@
 ---
 title: "Modules"
 level: concepts
-status: in-development
-branch: module1
+status: exists
 question: "How does a product feature attach to the platform, and what holds its changes to the rules?"
 ---
 

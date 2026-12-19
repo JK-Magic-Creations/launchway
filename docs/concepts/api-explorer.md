@@ -1,8 +1,7 @@
 ---
 title: "API explorer"
 level: concepts
-status: in-development
-branch: explorer1
+status: exists
 question: "How does a person read every operation of an installation and try one from the browser?"
 ---
 

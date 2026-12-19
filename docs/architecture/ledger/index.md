@@ -1,8 +1,7 @@
 ---
 title: "Entry ledger"
 level: architecture
-status: in-development
-branch: records
+status: exists
 question: "How are entries declared, written and held append only?"
 ---
 

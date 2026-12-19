@@ -2,7 +2,6 @@
 title: "Pipeline definition"
 level: architecture
 status: in-development
-branch: pipedef1
 question: "What does a pipeline file contain, key by key, and what does the planner refuse?"
 ---
 

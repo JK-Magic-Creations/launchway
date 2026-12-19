@@ -1,7 +1,7 @@
 ---
 title: "Records"
 level: concepts
-status: next
+status: in-development
 question: "How will actions leave dependency, inventory and audit records?"
 ---
 

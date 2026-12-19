@@ -9,10 +9,20 @@ question: What exists, and what is scheduled for the next four weeks?
 
 **Question.** What exists, and what is scheduled for the next four weeks?
 
-The status of a part is one of **Exists** (on the main branch, covered by the checks; shown on its page as **Built**), **In development** (on a branch or being written; shown as **Building**) and **Next** (not built, or built only in part as stated; shown as **Planned**). The scope below covers the next four weeks, to about 2027-01-11. It is set again every Friday: what was finished moves to **Now**, and the scope is extended to four weeks ahead.
+The status of a part is one of **Exists** (on the main branch, covered by the checks; shown on its page as **Built**), **In development** (partly on the main branch or being written; shown as **Building**) and **Next** (not built, or built only in part as stated; shown as **Planned**).
+
+<!-- status:counts -->
+Of 26 parts of the platform, 17 are built, 7 are being built and 2 are planned. Updated 2026-12-19.
+<!-- /status:counts -->
+
+<!-- status:window -->
+The scope below covers the next four weeks, to 2027-01-11.
+<!-- /status:window -->
+It is set again every Friday: what was finished moves to **Now**, and the scope is extended to four weeks ahead.
 
 ## Now
 
+<!-- status:now -->
 | Area | Status | What it provides |
 |---|---|---|
 | [Organizations and isolation](concepts/tenancy.md) | Exists | Organizations isolated by a row-level policy, with a lifecycle and deletion. |
@@ -23,17 +33,35 @@ The status of a part is one of **Exists** (on the main branch, covered by the ch
 | [Data classification](concepts/data-classification.md) | Exists | Every column declares its class; the build refuses a protected value in the clear. |
 | [API](concepts/api.md) | Exists | One contract, one error shape, idempotency and the ledger entry in the effect's transaction. |
 | [Web application](concepts/web-app.md) | Exists | The frame, the generated client and the pages that show the server's state and contract. |
-| [Modules](concepts/modules.md) | In development | One manifest for what a feature adds, checked at start, and a unit of work that refuses a change with no entry. |
+| [Entry ledger](concepts/ledger.md) | Exists | One entry for each change, written with it and insert only. |
+| [Audit trail](concepts/audit-trail.md) | Exists | An Organization reads its own entries, and the operator the installation's, and every read is itself recorded. |
+| [Trail pages](concepts/trail-pages.md) | Exists | The browser pages that search a trail by one filter and a window, newest first, and say why a search was not answered. |
+| [Blob storage](concepts/blob.md) | Exists | The bytes of each Organization, sealed, under its own prefix, kept for the time its policy says and gone with it. |
+| [Operator access](concepts/operator-access.md) | Exists | The installation's operators sign in with passkeys, starting from a one-time code the host prints. |
+| [Organizations and their people](concepts/organization-people.md) | Exists | An operator creates an Organization and invites its first Owner; people sign in to it with passkeys as members with roles. |
+| [Modules](concepts/modules.md) | Exists | One manifest for what a feature adds, checked at start, and a unit of work that refuses a change with no entry. |
+| [Projects](concepts/projects.md) | Exists | The folders of an Organization, nested, moved with their old paths still leading to them, frozen when archived, and the one place each resource of a module lives. |
+| [API explorer](concepts/api-explorer.md) | Exists | Every operation of the served contract, each at its own address, and a form that sends it with the browser's session. |
+| [Stations](concepts/next/stations.md) | In development | The program on the customer's side, which connects outbound only. |
+| [Storage placement](concepts/next/storage-placement.md) | In development | One interface for stored bytes, with a placement chosen per Organization. |
+| [Records](concepts/next/records.md) | In development | One record store seen as a dependency graph, an inventory and a change ledger. |
+| [Identity and access](concepts/next/identity-and-access.md) | In development | People, Stations and automated agents under one permission system. |
+| [Pipelines](concepts/next/pipelines.md) | In development | Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches. |
+| [Git hosting](concepts/next/git-hosting.md) | In development | Built-in repositories and pull requests, or a connection to an outside Git host. |
+| [Device management](concepts/next/devices.md) | In development | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
+<!-- /status:now -->
 
-## The next four weeks (to about 2027-01-11)
+## The next four weeks
 
+<!-- status:fourweeks -->
 | Area | Scope | State |
 |---|---|---|
-| Git hosting | Clone and push over HTTPS. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Basic repository pages. | In development. The repository record, its creation, reading, renaming, archiving and trash, and the push commit with its ref log are specified and partly built; the Git server role is next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md). |
-| Pipelines | The first ability end to end: a Station runs a step in the user's image, clones a repository, shows logs, and uploads to platform storage or to an outside registry, started by hand. | Planned. See [Pipelines](concepts/next/pipelines.md) and [Pipeline definition](architecture/pipelines/definition.md). |
-| Stations | Join with a code, claim work, run it. | The design is written and the first branch is open. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity). |
-| Device management | Device records (slice D0); the role-server foundation (slices R0 to R3), with the device server skeleton (D1) as its integration deliverable; desktop agent enrollment on Linux, macOS and Windows laptops (D2). | Planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md). |
+| Git hosting | Clone and push over HTTPS. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Basic repository pages. | In development. The repository record, its creation, reading, renaming, archiving and trash, and the push commit with its ref log are specified and partly built. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. The Git server role is next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md). |
+| Pipelines | The first ability end to end: a Station runs a step in the user's image, clones a repository, shows logs, and uploads to platform storage or to an outside registry, started by hand. | In development. The pipeline file is read and checked, and the Station has a container executor. Planning a Flight and running a step end to end are next. See [Pipelines](concepts/next/pipelines.md) and [Pipeline definition](architecture/pipelines/definition.md). |
+| Stations | Join with a code, claim work, run it. | In development. Joining with a code and a key proof, signed requests, revocation, leases and the loop that claims, runs and finishes work are built. Running a pipeline step through it is next. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity). |
+| Device management | Device records (slice D0); the role-server foundation (slices R0 to R3), with the device server skeleton (D1) as its integration deliverable; desktop agent enrollment on Linux, macOS and Windows laptops (D2). | In development. The device records are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md). |
 | Kernel | Fixes as the work above needs them. | Continuing. The module interface is on `main`; see [Modules](concepts/modules.md). |
+<!-- /status:fourweeks -->
 
 The [feature ledger](reference/feature-ledger.md) lists these capabilities row by row, with their status. The questions that were open are decided on 2026-12-13 and recorded on [decisions](open-decisions.md).
 

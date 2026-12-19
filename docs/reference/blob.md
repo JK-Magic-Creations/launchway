@@ -1,8 +1,7 @@
 ---
 title: "Blob storage reference"
 level: reference
-status: in-development
-branch: blob
+status: exists
 question: "Which kinds, defaults, errors, ledger entries and jobs does blob storage define?"
 ---
 

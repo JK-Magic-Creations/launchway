@@ -1,8 +1,7 @@
 ---
 title: "Using the API explorer"
 level: reference
-status: in-development
-branch: explorer1
+status: exists
 question: "Which addresses, controls, states and contract members make up the API explorer?"
 ---
 

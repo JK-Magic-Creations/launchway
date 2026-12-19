@@ -8,7 +8,7 @@ import { useData, withBase } from 'vitepress'
 const { frontmatter } = useData()
 const words: Record<string, { label: string; note: string; chip: string }> = {
   exists: { label: 'Built', note: 'On the main branch and covered by the checks.', chip: 'merged' },
-  'in-development': { label: 'Building', note: 'On a branch or being written. Details can change.', chip: 'building' },
+  'in-development': { label: 'Building', note: 'Partly built or being written. Details can change.', chip: 'building' },
   next: { label: 'Planned', note: 'Not built yet. The page states the design the code will be written against.', chip: 'planned' },
 }
 </script>

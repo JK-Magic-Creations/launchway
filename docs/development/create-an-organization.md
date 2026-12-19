@@ -1,8 +1,7 @@
 ---
 title: "Create an Organization"
 level: how-to
-status: in-development
-branch: access2
+status: exists
 question: "How does an operator create an Organization and hand it to its first Owner?"
 ---
 

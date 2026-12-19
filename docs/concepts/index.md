@@ -15,6 +15,11 @@ Each part of the platform has one Concepts page: what the part is for, its model
 
 The Status column uses the words of the [roadmap](../roadmap.md): **Exists** is shown at the top of a page as Built, **In development** as Building, and **Next** as Planned.
 
+<!-- status:counts -->
+Of 26 parts of the platform, 17 are built, 7 are being built and 2 are planned. Updated 2026-12-19.
+<!-- /status:counts -->
+
+<!-- status:areas -->
 ### Foundations that exist
 
 | Area | Status | In one sentence |
@@ -27,36 +32,37 @@ The Status column uses the words of the [roadmap](../roadmap.md): **Exists** is 
 | [Data classification](data-classification.md) | Exists | Every table and column declares what it holds, and the build refuses a protected value in the clear. |
 | [API](api.md) | Exists | One contract describes every operation, and every Organization route runs in one bound transaction. |
 | [Web application](web-app.md) | Exists | The frame, the generated client and the pages that show the server's state and contract. |
+| [Entry ledger](ledger.md) | Exists | One entry for each change, written with it and insert only. |
+| [Audit trail](audit-trail.md) | Exists | An Organization reads its own entries, and the operator the installation's, and every read is itself recorded. |
+| [Trail pages](trail-pages.md) | Exists | The browser pages that search a trail by one filter and a window, newest first, and say why a search was not answered. |
+| [Blob storage](blob.md) | Exists | The bytes of each Organization, sealed, under its own prefix, kept for the time its policy says and gone with it. |
+| [Operator access](operator-access.md) | Exists | The installation's operators sign in with passkeys, starting from a one-time code the host prints. |
+| [Organizations and their people](organization-people.md) | Exists | An operator creates an Organization and invites its first Owner; people sign in to it with passkeys as members with roles. |
+| [Modules](modules.md) | Exists | A feature declares what it adds in one manifest, and changes an Organization's data only through a unit of work that refuses a change with no entry. |
+| [Projects](projects.md) | Exists | The folders of an Organization, nested, moved with their old paths still leading to them, frozen when archived, and the one place each resource of a module lives. |
+| [API explorer](api-explorer.md) | Exists | Every operation of the served contract, each at its own address, and a form that sends it with the browser's session. |
 
 ### In development
 
 | Area | Status | In one sentence |
 |---|---|---|
-| [Entry ledger](ledger.md) | In development | One entry for each change, written with it and insert only. |
-| [Audit trail](audit-trail.md) | In development | An Organization reads its own entries, and the operator the installation's, and every read is itself recorded. |
-| [Trail pages](trail-pages.md) | In development | The browser pages that search a trail by one filter and a window, newest first, and say why a search was not answered. |
-| [Blob storage](blob.md) | In development | The bytes of each Organization, sealed, under its own prefix, kept for the time its policy says and gone with it. |
-| [Operator access](operator-access.md) | In development | The installation's operators sign in with passkeys, starting from a one-time code the host prints. |
-| [Organizations and their people](organization-people.md) | In development | An operator creates an Organization and invites its first Owner; people sign in to it with passkeys as members with roles. |
-| [Modules](modules.md) | In development | A feature declares what it adds in one manifest, and changes an Organization's data only through a unit of work that refuses a change with no entry. |
-| [Projects](projects.md) | In development | The folders of an Organization, nested, moved with their old paths still leading to them, frozen when archived, and the one place each resource of a module lives. |
-| [API explorer](api-explorer.md) | In development | Every operation of the served contract, each at its own address, and a form that sends it with the browser's session. |
+| [Stations](next/stations.md) | In development | The program on the customer's side, which connects outbound only. |
+| [Storage placement](next/storage-placement.md) | In development | One interface for stored bytes, with a placement chosen per Organization. |
+| [Records](next/records.md) | In development | One record store seen as a dependency graph, an inventory and a change ledger. |
+| [Identity and access](next/identity-and-access.md) | In development | People, Stations and automated agents under one permission system. |
+| [Pipelines](next/pipelines.md) | In development | Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches. |
+| [Git hosting](next/git-hosting.md) | In development | Built-in repositories and pull requests, or a connection to an outside Git host. |
+| [Device management](next/devices.md) | In development | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
 
 ### Next
 
 | Area | Status | In one sentence |
 |---|---|---|
-| [Stations](next/stations.md) | Next | The program on the customer's side, which connects outbound only. |
-| [Storage placement](next/storage-placement.md) | Next | One interface for stored bytes, with a placement chosen per Organization. |
-| [Records](next/records.md) | Next | One record store seen as a dependency graph, an inventory and a change ledger. |
-| [Identity and access](next/identity-and-access.md) | Next | People, Stations and automated agents under one permission system. |
-| [Pipelines](next/pipelines.md) | Next | Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches. |
-| [Git hosting](next/git-hosting.md) | Next | Built-in repositories and pull requests, or a connection to an outside Git host. |
 | [Shared library and extensions](next/library.md) | Next | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 | [Machines and images](next/machines.md) | Next | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
-| [Device management](next/devices.md) | Next | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
+<!-- /status:areas -->
 
-Pipelines, Git hosting and the shared library are specified for the code to be written against, and nothing of them is built. Every capability of these areas is listed on the [feature ledger](../reference/feature-ledger.md); the design questions that were open are decided, and recorded on [decisions](../open-decisions.md).
+Every capability of the areas still being built or planned is listed on the [feature ledger](../reference/feature-ledger.md); the design questions that were open are decided, and recorded on [decisions](../open-decisions.md).
 
 ## Your pipeline
 

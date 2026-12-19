@@ -1,8 +1,7 @@
 ---
 title: "Modules"
 level: architecture
-status: in-development
-branch: module1
+status: exists
 question: "How does the kernel load a module, start it, and hold every change it makes to the rules?"
 ---
 

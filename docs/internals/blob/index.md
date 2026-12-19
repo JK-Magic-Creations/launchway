@@ -1,8 +1,7 @@
 ---
 title: "Blob storage mechanisms"
 level: internals
-status: in-development
-branch: blob
+status: exists
 question: "How do the upload, the sealing, the sweep and the erasure of blob storage work, statement by statement?"
 ---
 

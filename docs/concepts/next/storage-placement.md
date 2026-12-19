@@ -1,7 +1,7 @@
 ---
 title: "Storage placement"
 level: concepts
-status: next
+status: in-development
 question: "Where will each kind of stored content be held?"
 ---
 
