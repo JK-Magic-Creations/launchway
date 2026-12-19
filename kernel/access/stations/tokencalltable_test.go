@@ -58,33 +58,31 @@ func runGetAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, tune
 	return out
 }
 
-// runWithAddress is the call of a query that takes an Organization, a token and a sealed address, which the test's Tune gives: the
-// suite cannot make one.
-func runWithAddress[P any](name string, v call.Values, tune call.TuneFunc, build func() *P, ids func(*P) (uuid.UUID, uuid.UUID), run func(P) error) call.Outcome {
+// runAuthUse is the call of the query that writes the use of a token (upsert) or the address of the last use: both take a sealed
+// address, which the test's Tune gives, since the suite cannot make one.
+func runAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc, upsert bool) call.Outcome {
 	var out call.Outcome
-	p := build()
-	call.Tune(tune, name, p)
-	org, id := ids(p)
+	org, id := v.OrgID(), v.ID()
 	call.ID(&out.Given, org)
 	call.ID(&out.Given, id)
-	out.Err = run(*p)
+	if upsert {
+		p := tokendb.UpsertAuthUseParams{OrgID: org, ID: id}
+		call.Tune(tune, "UpsertAuthUse", &p)
+		out.Err = qr.UpsertAuthUse(ctx, p)
+		return out
+	}
+	p := tokendb.SetAuthUseAddressParams{OrgID: org, ID: id}
+	call.Tune(tune, "SetAuthUseAddress", &p)
+	out.Err = qr.SetAuthUseAddress(ctx, p)
 	return out
 }
 
 func runSetAuthUseAddress(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	return runWithAddress("SetAuthUseAddress", v, tune,
-		func() *tokendb.SetAuthUseAddressParams {
-			return &tokendb.SetAuthUseAddressParams{OrgID: v.OrgID(), ID: v.ID()}
-		},
-		func(p *tokendb.SetAuthUseAddressParams) (uuid.UUID, uuid.UUID) { return p.OrgID, p.ID },
-		func(p tokendb.SetAuthUseAddressParams) error { return qr.SetAuthUseAddress(ctx, p) })
+	return runAuthUse(ctx, qr, v, tune, false)
 }
 
 func runUpsertAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	return runWithAddress("UpsertAuthUse", v, tune,
-		func() *tokendb.UpsertAuthUseParams { return &tokendb.UpsertAuthUseParams{OrgID: v.OrgID(), ID: v.ID()} },
-		func(p *tokendb.UpsertAuthUseParams) (uuid.UUID, uuid.UUID) { return p.OrgID, p.ID },
-		func(p tokendb.UpsertAuthUseParams) error { return qr.UpsertAuthUse(ctx, p) })
+	return runAuthUse(ctx, qr, v, tune, true)
 }
 
 func runEndHolderTokens(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
