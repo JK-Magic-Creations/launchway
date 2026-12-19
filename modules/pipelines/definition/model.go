@@ -98,9 +98,12 @@ type Checkout struct {
 type Step struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	Image       Image  `json:"image"`
+	// Kind is empty for a step that runs commands, and otherwise approval, image, deploy, verify or rollback.
+	Kind string `json:"kind,omitempty"`
+	// Image is the image a step that runs commands runs in; the other kinds have none.
+	Image Image `json:"image,omitzero"`
 	// Run is the commands, run with sh -e. It is text: nothing is ever placed into it (PIPE-7).
-	Run string `json:"run"`
+	Run string `json:"run,omitempty"`
 	// Needs are the steps that must finish first, in the order the file wrote them.
 	Needs []string `json:"needs"`
 	// When is the condition under which the step runs; nil means always.
@@ -120,6 +123,10 @@ type Step struct {
 	OnFailure string `json:"on_failure,omitempty"`
 	// Station is the step's own Station; nil means the pipeline's.
 	Station *Station `json:"station,omitempty"`
+	// Body holds the keys of a step that does not run commands, read and checked by kind (see body.go): numbers are
+	// whole or decimal, durations are seconds, a value is { text }, { output }, { run } or { input }, and a key
+	// left out or written with its default is not in it.
+	Body map[string]any `json:"body,omitempty"`
 	// Cache are the step's caches, sorted by name; the defaults' when the step writes none.
 	Cache []Cache `json:"cache,omitempty"`
 	// Reports are the files the platform reads once the step ends.
@@ -307,6 +314,9 @@ func schemaRequired(d *Definition) int {
 	}
 	for _, s := range d.Steps {
 		if s.Resources != nil || s.Retry != nil || s.OnFailure != "" || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
+			return 2
+		}
+		if s.Kind != "" {
 			return 2
 		}
 	}

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"gopkg.in/yaml.v3"
 )
 
 // The grammar of the file is a closed list of keys for each kind of mapping (PIPE-20). A key is supported, or
@@ -40,6 +42,12 @@ type keySpec struct {
 	shape func(Limits) map[string]any
 	// example is a YAML value that is valid for the key in its place, for the tests and the reference.
 	example string
+	// read reads the value of a key of a step body (see body.go); keys of the other mappings are read by the parser.
+	read readFn
+	// required is true for a key a body must have.
+	required bool
+	// def is the value that is the same as the key left out; a body does not keep it.
+	def any
 }
 
 // object is one kind of mapping in the file.
@@ -49,6 +57,9 @@ type object struct {
 	// title says what it is in a sentence: "a step".
 	title string
 	keys  []keySpec
+	// check judges what the keys of a body mean together once each is read: which of them go together. It reports
+	// false after saying why.
+	check func(p *parser, n *yaml.Node, at string, v map[string]any) bool
 }
 
 func (o object) find(name string) (keySpec, bool) {
@@ -76,12 +87,13 @@ type grammar struct {
 	top, on, push, pullRequest, checkout, defaults, step, when, secret, artifact                         object
 	service, ready, readyHTTP, workspace, retry, resources, station                                      object
 	cache, cacheKey, cacheVersion, reports, reportsTests, reportsCoverage, reportsFailUnder, reportsHTML object
+	kinds                                                                                                []object // the objects of the kinds of step other than a script, and the objects their keys hold
 }
 
 func (g grammar) objects() []object {
-	return []object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.defaults, g.step, g.when, g.secret, g.artifact,
+	return append([]object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.defaults, g.step, g.when, g.secret, g.artifact,
 		g.service, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station,
-		g.cache, g.cacheKey, g.cacheVersion, g.reports, g.reportsTests, g.reportsCoverage, g.reportsFailUnder, g.reportsHTML}
+		g.cache, g.cacheKey, g.cacheVersion, g.reports, g.reportsTests, g.reportsCoverage, g.reportsFailUnder, g.reportsHTML}, g.kinds...)
 }
 
 // theGrammar builds the grammar once.
@@ -95,6 +107,7 @@ func buildGrammar() grammar {
 		retry: retryObject(), resources: resourcesObject(), station: stationObject(),
 		cache: cacheObject(), cacheKey: cacheKeyObject(), cacheVersion: cacheVersionObject(), reports: reportsObject(), reportsTests: reportsTestsObject(),
 		reportsCoverage: reportsCoverageObject(), reportsFailUnder: reportsFailUnderObject(), reportsHTML: reportsHTMLObject(),
+		kinds: attachChecks(kindObjects()),
 	}
 }
 
@@ -127,12 +140,13 @@ func topObject() object {
 			}, example: "{ depth: 1 }"},
 		{name: "defaults", doc: "What every step takes unless it sets its own: image, env and timeout.",
 			shape: ref("defaults"), example: "{ timeout: 30m }"},
-		{name: "steps", doc: "The steps, by name. At least one.",
+		{name: "steps", doc: "The steps: a list that runs top to bottom, each step waiting for the one above, with { parallel: [ ... ] } to run steps together and needs: to wait only for named steps above; or a mapping of step names to steps, where steps without needs start together. At least one.",
 			shape: func(l Limits) map[string]any {
-				return map[string]any{"type": "object", "minProperties": 1, "maxProperties": l.Steps,
-					"propertyNames":        map[string]any{"pattern": stepNamePattern},
-					"additionalProperties": ref("step")(l)}
-			}, example: "{ build: { image: \"registry.example/tool:1\", run: make } }"},
+				return map[string]any{"oneOf": []any{
+					map[string]any{"type": "object", "minProperties": 1, "maxProperties": l.Steps,
+						"propertyNames": map[string]any{"pattern": stepNamePattern}, "additionalProperties": stepShape(l)},
+					ref("step_list")(l)}}
+			}, example: "[{ name: build, image: \"registry.example/tool:1\", run: make }]"},
 		{name: "supersede", doc: "true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does.",
 			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
 		{name: "workspace", doc: "What travels between steps: exclude lists paths left out of the workspace that is carried from step to step.",
@@ -215,12 +229,9 @@ func stepObject() object {
 		later("splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet", "split"),
 		later("using a template or a custom step is not supported yet; write run: and image: here", "uses"),
 		later("using a template or a custom step is not supported yet", "with"),
-		later("only steps that run commands are supported yet; approvals, image builds and deliveries are not", "kind"),
 		later("repeating a step over lists is not supported yet", "for_each", "include", "exclude", "max_parallel", "fail_fast", "continue_for", "serial"),
 		later("changing the steps of a template, with change:, is not supported yet", "change"),
 		later("adding steps to a template, with add:, is not supported yet", "add"),
-		later("approval steps are not supported yet", "approvers", "message"),
-		later("delivery steps are not supported yet", "deployment"),
 		later("lookup steps are not supported yet", "reads"),
 	)}
 }
@@ -242,6 +253,7 @@ func supportedStepKeys() []keySpec {
 			}, example: "[]"},
 		{name: "when", doc: "The condition under which the step runs, written when: { if: \"flight.branch == 'main'\" }.",
 			shape: ref("when"), example: "{ if: \"flight.branch == 'main'\" }"},
+		kindKey("step"),
 		{name: "timeout", doc: "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
 			shape: durationShape(), example: "10m"},
 		{name: "env", doc: "Variables of the step. Names starting LAUNCHWAY_ are reserved.", shape: envShape(), example: "{ GOFLAGS: -mod=readonly }"},
@@ -321,7 +333,7 @@ type foreignHint struct {
 
 func topForeign() []foreignHint {
 	return []foreignHint{
-		{[]string{"jobs", "job", "tasks", "stage_list"}, "the work is written as steps: a mapping of step names to what each runs", ""},
+		{[]string{"jobs", "job", "tasks", "stage_list"}, "the work is written as steps: a list of steps, or a mapping of step names to what each runs", ""},
 		{[]string{"name"}, "the pipeline's name is written pipeline:", ""},
 		{[]string{"variables", "env", "environment", "vars"}, "variables for every step go under defaults, as defaults: { env: { TZ: UTC } }", ""},
 		{[]string{"runner"}, "the key is called station: station: { pool: build, labels: [arm64] }", "station"},

@@ -73,6 +73,10 @@ func place(object, key, value string) string {
 		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      coverage:\n        paths: [a]\n        fail_under:\n" + pairs(nil, "          ") + other
 	case "reports_html":
 		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      html:\n" + pairs([][2]string{{"path", "out"}}, "        ") + other
+	case "step_approval", "approvers", "step_rollback", "step_image", "image_tag", "image_cache", "image_secret", "image_sign", "image_scan",
+		"step_deploy", "argocd", "write_back", "change", "sync", "sync_resource", "rollout_ref", "step_verify", "verify_metric", "verify_fail_fast",
+		"verify_check", "verify_check_json", "verify_log":
+		return placeKind(object, key, value)
 	case "retry":
 		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    retry:\n" + pairs(retryBase(key), "      ") + other
 	case "resources":
@@ -152,6 +156,11 @@ func keyPath(object, key string) string {
 		return "steps.s.reports.coverage.fail_under." + key
 	case "reports_html":
 		return "steps.s.reports.html." + key
+	case "step_approval", "step_rollback", "step_image", "step_deploy", "step_verify":
+		return kindKeyPath(object, key)
+	case "approvers", "image_tag", "image_cache", "image_secret", "image_sign", "image_scan", "argocd", "write_back", "change", "sync", "sync_resource",
+		"rollout_ref", "verify_metric", "verify_fail_fast", "verify_check", "verify_check_json", "verify_log":
+		return kindKeyPath(object, key)
 	case "retry", "resources":
 		return "steps.s." + object + "." + key
 	}

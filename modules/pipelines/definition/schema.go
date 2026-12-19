@@ -15,6 +15,7 @@ func Schema(l Limits) ([]byte, error) {
 	for _, o := range g.objects() {
 		defs[o.id] = objectSchema(o, l)
 	}
+	addStepList(defs, l)
 	root := map[string]any{
 		"$schema":     "https://json-schema.org/draft/2020-12/schema",
 		"title":       "Pipeline definition",
@@ -43,7 +44,14 @@ func objectSchema(o object, l Limits) map[string]any {
 		"properties":           props,
 		"additionalProperties": false,
 	}
-	if req := requiredKeys(o.id); len(req) > 0 {
+	req := requiredKeys(o.id)
+	for _, k := range o.keys {
+		if k.required && k.later == "" {
+			req = append(req, k.name)
+		}
+	}
+	slices.Sort(req)
+	if len(req) > 0 {
 		s["required"] = req
 	}
 	if len(later) > 0 {
@@ -148,4 +156,37 @@ func NotYetSupported() map[string][]string {
 		out[o.id] = keys
 	}
 	return out
+}
+
+// addStepList adds the schema of the list form of steps: an item is a step with a name beside its keys, or a
+// block of at least two such steps that run together.
+func addStepList(defs map[string]any, l Limits) {
+	var alts []any
+	for _, id := range append([]string{"step"}, stepKindIDs()...) {
+		def, ok := defs[id].(map[string]any)
+		if !ok {
+			continue
+		}
+		item := map[string]any{}
+		for k, v := range def {
+			item[k] = v
+		}
+		props := map[string]any{"name": stringShape(stepNamePattern, 63)}
+		if old, ok := def["properties"].(map[string]any); ok {
+			for k, v := range old {
+				props[k] = v
+			}
+		}
+		item["properties"] = props
+		req, _ := def["required"].([]string)
+		item["required"] = append(slices.Clone(req), "name")
+		defs[id+"_item"] = item
+		alts = append(alts, ref(id+"_item")(l))
+	}
+	step := map[string]any{"oneOf": alts}
+	defs["step_list_item"] = step
+	block := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"parallel"},
+		"properties": map[string]any{"parallel": map[string]any{"type": "array", "minItems": 2, "maxItems": l.Steps, "items": ref("step_list_item")(l)}}}
+	defs["step_list"] = map[string]any{"type": "array", "minItems": 1, "maxItems": l.Steps,
+		"items": map[string]any{"oneOf": []any{ref("step_list_item")(l), block}}}
 }

@@ -25,27 +25,26 @@ func stepPath(name string) string { return join("steps", name) }
 
 func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
 	if isNull(n) || n.Kind == yaml.MappingNode && len(n.Content) == 0 {
-		p.fail(n, "steps", CodeRequired, "steps is empty: a pipeline needs at least one step", "write steps: { build: { image: registry.example/tool:1, run: make } }")
-		return
-	}
-	if n.Kind == yaml.SequenceNode {
-		p.fail(n, "steps", CodeType, "steps is a mapping of step names to steps, but this is a list",
-			"name each step: steps: { build: { image: ..., run: ... } } — the name is how other steps say needs: build")
+		p.fail(n, "steps", CodeRequired, "steps is empty: a pipeline needs at least one step", "write steps: [ { name: build, image: registry.example/tool:1, run: make } ]")
 		return
 	}
 	var reads []*stepRead
-	p.object2(n, "steps", "steps", func(k, v *yaml.Node) {
-		if len(reads) >= p.limits.Steps {
-			if len(reads) == p.limits.Steps {
-				p.failLimit(k, "steps", "steps", fmt.Sprintf("the file writes more than %d steps", p.limits.Steps), "split the pipeline into several files")
-				reads = append(reads, nil)
+	if n.Kind == yaml.SequenceNode {
+		reads = p.parseStepList(n, def)
+	} else {
+		p.object2(n, "steps", "steps", func(k, v *yaml.Node) {
+			if len(reads) >= p.limits.Steps {
+				if len(reads) == p.limits.Steps {
+					p.failLimit(k, "steps", "steps", fmt.Sprintf("the file writes more than %d steps", p.limits.Steps), "split the pipeline into several files")
+					reads = append(reads, nil)
+				}
+				return
 			}
-			return
-		}
-		if r := p.parseStep(k, v, def); r != nil {
-			reads = append(reads, r)
-		}
-	})
+			if r := p.parseStep(k, v, def); r != nil {
+				reads = append(reads, r)
+			}
+		})
+	}
 	var ok []*stepRead
 	for _, r := range reads {
 		if r != nil {
@@ -53,6 +52,7 @@ func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
 		}
 	}
 	p.checkNeeds(ok)
+	p.checkKinds(ok)
 	for _, r := range ok {
 		d.Steps = append(d.Steps, r.step)
 	}
@@ -85,12 +85,110 @@ func (p *parser) parseStep(k, v *yaml.Node, def defaultsRead) *stepRead {
 		p.fail(k, at, CodeRequired, fmt.Sprintf("the step %q has no keys", name), "a step needs run: the commands to run, and an image unless defaults.image is set")
 		return nil
 	}
+	obj, kind, ok := p.stepKind(v, at)
+	if !ok {
+		return nil
+	}
+	if kind != "" {
+		return p.parseKindStep(r, v, obj, kind)
+	}
 	f := &stepFields{runOK: true, env: map[string]string{}}
-	if !p.object(v, at, p.g.step, func(key string, _, val *yaml.Node) { p.stepField(r, f, key, val) }) || hasMergeKey(v) {
+	if !p.object(v, at, obj, func(key string, _, val *yaml.Node) { p.stepField(r, f, key, val) }) || hasMergeKey(v) {
 		// a merge key was refused where it stands; what it would have given is not known
 		return nil
 	}
 	p.finishStep(r, f, def)
+	return r
+}
+
+// kindsNotYet are the kinds of the original product that are recognized and refused.
+var kindsNotYet = map[string]string{
+	"input":    "steps that ask for typed answers are not supported yet",
+	"lookup":   "lookup steps are not supported yet",
+	"rollout":  "steps that promote or abort a rollout are not supported yet; write rollout: on the deploy step and until: paused",
+	"ai":       "model steps are not supported yet",
+	"release":  "release steps are not supported yet",
+	"promote":  "promote steps are not supported yet",
+	"analysis": "analysis steps are not supported yet",
+}
+
+// stepKind finds the kind of a step and the table of its keys. kind is empty for a step that runs commands.
+func (p *parser) stepKind(v *yaml.Node, at string) (obj object, kind string, ok bool) {
+	g := p.g
+	if v.Kind != yaml.MappingNode {
+		return g.step, "", true // p.object reports what is wrong
+	}
+	for i := 0; i+1 < len(v.Content); i += 2 {
+		if v.Content[i].Value != "kind" {
+			continue
+		}
+		kn := v.Content[i+1]
+		if kn.Kind != yaml.ScalarNode || isNull(kn) {
+			p.fail(atKeyIfEmpty(kn, v.Content[i]), join(at, "kind"), CodeType, "kind is the name of a kind of step", "the kinds are "+strings.Join(kindNames, ", "))
+			return g.step, "", false
+		}
+		if kn.Value == "step" {
+			return g.step, "", true
+		}
+		if sentence, later := kindsNotYet[kn.Value]; later {
+			p.fail(v.Content[i], join(at, "kind"), CodeNotYet, sentence, "the kinds are "+strings.Join(kindNames, ", "))
+			return g.step, "", false
+		}
+		o, known := g.stepObjectFor(kn.Value)
+		if !known {
+			p.fail(kn, join(at, "kind"), CodeValue, fmt.Sprintf("%q is not a kind of step", kn.Value), "the kinds are "+strings.Join(kindNames, ", "))
+			return g.step, "", false
+		}
+		return o, kn.Value, true
+	}
+	return g.step, "", true
+}
+
+// parseKindStep reads a step that does not run commands: its common keys are read as for any step, and the keys of
+// its kind by their readers.
+func (p *parser) parseKindStep(r *stepRead, v *yaml.Node, obj object, kind string) *stepRead {
+	f := &stepFields{runOK: true, env: map[string]string{}}
+	body := map[string]any{}
+	good := true
+	if !p.object(v, r.path, obj, func(key string, _, val *yaml.Node) {
+		spec, _ := obj.find(key)
+		if spec.read == nil {
+			p.stepField(r, f, key, val)
+			return
+		}
+		x, ok := spec.read(p, val, join(r.path, key))
+		switch {
+		case !ok:
+			good = false
+		case spec.def != nil && fmt.Sprint(x) == fmt.Sprint(spec.def):
+		default:
+			body[key] = x
+		}
+	}) || hasMergeKey(v) {
+		return nil
+	}
+	for _, spec := range obj.keys {
+		if spec.required && spec.later == "" && !wroteKey(v, spec.name) {
+			p.fail(r.key, join(r.path, spec.name), CodeRequired, fmt.Sprintf("the %s step %q needs %s", kind, r.step.Name, spec.name), "write "+spec.name+": "+spec.example)
+			good = false
+		}
+	}
+	if good && obj.check != nil {
+		good = obj.check(p, v, r.path, body)
+	}
+	r.step.Kind = kind
+	if len(body) > 0 {
+		r.step.Body = body
+	}
+	if f.hasTimeout {
+		r.step.TimeoutSeconds = f.timeout
+	}
+	if f.retry != nil {
+		r.step.Retry = f.retry
+	}
+	if !good {
+		return nil
+	}
 	return r
 }
 
