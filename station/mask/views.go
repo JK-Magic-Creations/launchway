@@ -89,7 +89,7 @@ func (v *view) reset() {
 func (v *view) feed(a *automaton, c byte, p int64, found func(s, e int64)) {
 	switch v.kind {
 	case viewPlain:
-		v.emit(a, c, found, func(n int64, length int) (int64, int64) { return p + 1 - int64(length), p + 1 })
+		v.emit(a, c, found, func(_ int64, length int) (int64, int64) { return p + 1 - int64(length), p + 1 })
 	case viewBase64:
 		v.feedBase64(a, c, p, found)
 	case viewHex:

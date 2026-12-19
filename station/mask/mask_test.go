@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"math/rand/v2"
 	"net/url"
 	"strings"
 	"testing"
@@ -208,12 +207,25 @@ func TestAMultiLineValueIsHiddenInBase64AsAWhole(t *testing.T) {
 	}
 }
 
+// rng is a small deterministic generator for the tests, so a failure can be run again.
+type rng struct{ s uint64 }
+
+func newRNG(seed uint64) *rng { return &rng{s: seed*2654435761 + 88172645463325252} }
+
+// IntN returns a number in [0, n).
+func (r *rng) IntN(n int) int {
+	r.s ^= r.s << 13
+	r.s ^= r.s >> 7
+	r.s ^= r.s << 17
+	return int(r.s>>11) % n
+}
+
 // long returns n bytes of letters and digits that do not repeat soon, so no part of it is a value of its own.
 func long(n int) string { return longFrom(n, 1) }
 
 // longFrom is long for a seed, so two values of it do not share a start.
 func longFrom(n int, seed uint64) string {
-	r := rand.New(rand.NewPCG(seed, 2))
+	r := newRNG(seed)
 	b := make([]byte, n)
 	for i := range b {
 		b[i] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[r.IntN(62)]
@@ -234,7 +246,7 @@ func TestAValueLongerThanTheReleaseStepIsHiddenWhateverTheBoundaries(t *testing.
 	if got := byteByByte(t, m, text); got != want {
 		t.Fatal("byte by byte")
 	}
-	r := rand.New(rand.NewPCG(3, 4))
+	r := newRNG(3)
 	for range 40 {
 		a, b := r.IntN(len(text)), r.IntN(len(text))
 		if a > b {
@@ -309,7 +321,7 @@ func starsFor(text string, i, j int, patterns []string) string {
 }
 
 func TestTheWriterAgreesWithASlowReferenceOnRandomText(t *testing.T) {
-	r := rand.New(rand.NewPCG(5, 6))
+	r := newRNG(5)
 	// The letters g and h and the dot are in no encoding the masker reads, so only the plain rule applies to them.
 	pick := func(alphabet string, n int) string {
 		b := make([]byte, n)

@@ -1,6 +1,7 @@
 package mask
 
 import (
+	"math"
 	"slices"
 	"sort"
 )
@@ -35,7 +36,7 @@ func (b *builder) add(pattern []byte) {
 			child = b.next[child]
 		}
 		if child == 0 {
-			child = int32(len(b.ch))
+			child = i32(len(b.ch))
 			b.ch = append(b.ch, c)
 			b.first = append(b.first, 0)
 			b.next = append(b.next, b.first[node])
@@ -44,7 +45,7 @@ func (b *builder) add(pattern []byte) {
 		}
 		node = child
 	}
-	b.term[node] = uint32(len(pattern))
+	b.term[node] = u32(len(pattern))
 }
 
 // child returns the child of node on c, or 0 when there is none (the root is never a child).
@@ -57,6 +58,56 @@ func (b *builder) child(node int32, c byte) int32 {
 	return 0
 }
 
+// i32 and u32 narrow a count of nodes or bytes. A matcher holds at most the 1 MiB of patterns that New allows, so a count never comes
+// near the limit; a larger one is held at the limit rather than wrapped.
+func i32(n int) int32 {
+	if n < 0 || n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(n)
+}
+
+func u32(n int) uint32 {
+	if n < 0 || n > math.MaxUint32 {
+		return math.MaxUint32
+	}
+	return uint32(n)
+}
+
+// breadthFirst numbers the trie's nodes in breadth-first order and finds each node's depth and its failure link (in the builder's own
+// numbering).
+func (b *builder) breadthFirst() (order []int32, depth []uint32, failOld []int32) {
+	n := len(b.ch)
+	order = make([]int32, 0, n)
+	depth = make([]uint32, n)
+	failOld = make([]int32, n)
+	order = append(order, 0)
+	for i := 0; i < len(order); i++ {
+		u := order[i]
+		for c := b.first[u]; c != 0; c = b.next[c] {
+			depth[c] = depth[u] + 1
+			if u != 0 {
+				failOld[c] = b.failure(failOld, failOld[u], b.ch[c])
+			}
+			order = append(order, c)
+		}
+	}
+	return order, depth, failOld
+}
+
+// failure follows failure links from f until a node has a child on c, and returns that child, or the root.
+func (b *builder) failure(links []int32, f int32, c byte) int32 {
+	for {
+		if t := b.child(f, c); t != 0 {
+			return t
+		}
+		if f == 0 {
+			return 0
+		}
+		f = links[f]
+	}
+}
+
 // newAutomaton builds the matcher for the patterns, which are not empty.
 func newAutomaton(patterns [][]byte) *automaton {
 	b := &builder{first: []int32{0}, next: []int32{0}, ch: []byte{0}, term: []uint32{0}}
@@ -66,37 +117,10 @@ func newAutomaton(patterns [][]byte) *automaton {
 		longest = max(longest, len(p))
 	}
 	n := len(b.ch)
-	// Breadth-first order, with each node's failure link in the numbering of the builder.
-	order := make([]int32, 0, n)
-	depth := make([]uint32, n)
-	failOld := make([]int32, n)
-	order = append(order, 0)
-	for i := 0; i < len(order); i++ {
-		u := order[i]
-		for c := b.first[u]; c != 0; c = b.next[c] {
-			depth[c] = depth[u] + 1
-			if u == 0 {
-				failOld[c] = 0
-			} else {
-				f := failOld[u]
-				for {
-					if t := b.child(f, b.ch[c]); t != 0 {
-						failOld[c] = t
-						break
-					}
-					if f == 0 {
-						failOld[c] = 0
-						break
-					}
-					f = failOld[f]
-				}
-			}
-			order = append(order, c)
-		}
-	}
+	order, depth, failOld := b.breadthFirst()
 	newID := make([]int32, n)
 	for i, u := range order {
-		newID[u] = int32(i)
+		newID[u] = i32(i)
 	}
 	a := &automaton{
 		fail:       make([]int32, n),
@@ -113,10 +137,10 @@ func newAutomaton(patterns [][]byte) *automaton {
 		if i > 0 {
 			a.out[i] = max(a.out[i], a.out[a.fail[i]])
 		}
-		for uint32(len(a.levelStart)) <= depth[u] {
-			a.levelStart = append(a.levelStart, uint32(i))
+		for u32(len(a.levelStart)) <= depth[u] {
+			a.levelStart = append(a.levelStart, u32(i))
 		}
-		a.edgeStart[i] = int32(len(a.ebyte))
+		a.edgeStart[i] = i32(len(a.ebyte))
 		var kids []int32
 		for c := b.first[u]; c != 0; c = b.next[c] {
 			kids = append(kids, c)
@@ -127,8 +151,8 @@ func newAutomaton(patterns [][]byte) *automaton {
 			a.eto = append(a.eto, newID[k])
 		}
 	}
-	a.edgeStart[n] = int32(len(a.ebyte))
-	a.levelStart = append(a.levelStart, uint32(n))
+	a.edgeStart[n] = i32(len(a.ebyte))
+	a.levelStart = append(a.levelStart, u32(n))
 	for k := a.edgeStart[0]; k < a.edgeStart[1]; k++ {
 		a.root[a.ebyte[k]] = a.eto[k]
 	}
@@ -173,6 +197,6 @@ func (a *automaton) step(st int32, c byte) int32 {
 // depth is the length of the longest suffix of the text read so far that is the start of some pattern, which is how many bytes must be
 // kept back because they might begin a match.
 func (a *automaton) depth(st int32) int {
-	d := sort.Search(len(a.levelStart)-1, func(i int) bool { return a.levelStart[i+1] > uint32(st) })
+	d := sort.Search(len(a.levelStart)-1, func(i int) bool { return a.levelStart[i+1] > u32(int(st)) })
 	return d
 }

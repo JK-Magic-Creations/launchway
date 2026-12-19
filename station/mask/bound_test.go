@@ -66,7 +66,7 @@ func TestTheTextAStreamHoldsIsBoundedOn100MiBOfAdversarialInput(t *testing.T) {
 			if tc.hidden && sink.n > 16 {
 				t.Fatalf("the text is all the value, but %d bytes came out", sink.n)
 			}
-			if !tc.hidden && sink.n != int64(w.pos) {
+			if !tc.hidden && sink.n != w.pos {
 				t.Fatalf("text that is not the value is written whole: %d of %d bytes", sink.n, w.pos)
 			}
 		})

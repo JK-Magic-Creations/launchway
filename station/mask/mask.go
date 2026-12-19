@@ -117,9 +117,13 @@ func holdBound(longest int) int { return 3*longest + 8 + holdSlack }
 func (m *Masker) Mask(s string) string {
 	var out strings.Builder
 	w := m.Writer(&out)
-	// A write to a strings.Builder never fails.
-	_, _ = w.Write([]byte(s))
-	_ = w.Flush()
+	// A write to a strings.Builder never fails; if one somehow did, nothing is returned rather than text that may carry a value.
+	if _, err := w.Write([]byte(s)); err != nil {
+		return ""
+	}
+	if err := w.Flush(); err != nil {
+		return ""
+	}
 	return out.String()
 }
 
