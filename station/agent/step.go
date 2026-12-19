@@ -65,6 +65,11 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	if err != nil {
 		return Result{}, err
 	}
+	// The masker is made before anything runs: a step with more secrets than the masker takes fails here, with nothing started.
+	masker, err := mask.New(s.Secrets...)
+	if err != nil {
+		return Result{}, err
+	}
 	digest, err := h.Exec.Pull(ctx, s.Image)
 	if err != nil {
 		return Result{}, err
@@ -86,7 +91,7 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 		return Result{}, err
 	}
 	// Both streams go to the log through one masking writer, so a secret the step prints is never written unmasked.
-	masked := mask.New(s.Secrets...).Writer(logf)
+	masked := masker.Writer(logf)
 	run, runErr := h.Exec.Run(ctx, masked, masked, s)
 	flushErr := masked.Flush()
 	cleanErr := h.Exec.Cleanup(ctx, s)

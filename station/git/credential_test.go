@@ -153,7 +153,7 @@ func TestAFourCharacterCredentialIsAccepted(t *testing.T) {
 }
 
 func TestAClearCredentialRefusalRunsNoCommand(t *testing.T) {
-	inline := map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret, "two": "a\nb", "nul": "ab\x00cd", "empty": "", "short": "abc"})}
+	inline := map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret, "two": "line-one\nline-two", "nul": "ab\x00cd", "empty": "", "short": "abc"})}
 	cases := []struct {
 		name      string
 		url       string

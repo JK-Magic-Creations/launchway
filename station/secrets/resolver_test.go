@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/station/mask"
@@ -40,7 +41,7 @@ func TestResolveDispatchesExactReference(t *testing.T) {
 			}),
 		})
 		got, err := r.Resolve(ctx, ref)
-		if err != nil || got != value || mask.New(got).Mask(got) != "***" {
+		if err != nil || got != value || mustMask(t, got).Mask(got) != "***" {
 			t.Fatalf("expected a maskable value unchanged, got error %v", err)
 		}
 	}
@@ -74,9 +75,7 @@ func TestResolveRefusesEmptyAndUnmaskableValues(t *testing.T) {
 	}{
 		{"empty", "", ErrEmptyValue},
 		{"too few runes even with enough bytes", strings.Repeat("界", mask.MinMask-1), ErrTooShort},
-		{"line feed", "test-only\nnot-a-secret", ErrMultiLine},
 		{"NUL byte", "test-only\x00not-a-secret", ErrNulByte},
-		{"carriage return", "test-only\rnot-a-secret", ErrMultiLine},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := New(map[string]Reader{"local": fakeReader(func(context.Context, string, string) (string, error) {
@@ -213,13 +212,16 @@ func TestASlowReaderIsCutAtItsDeadline(t *testing.T) {
 }
 
 func TestTheResolverAndTheMaskerAgreeOnWhatCanBeMasked(t *testing.T) {
-	for _, v := range []string{"abc", "abcd", "界界界界", "界界界", "a\nbcdef", "a\rbcdef", "ab\x00cdef", strings.Repeat("x", 100)} {
+	for _, v := range []string{"abc", "abcd", "界界界界", "界界界", "a\nbcdef", "a\rbcdef", "ab\x00cdef", "a\nb\nc\nd", "line-one\r\nline-two\nline-three", strings.Repeat("x", 100)} {
 		_, err := New(readerOf(v, nil)).Resolve(t.Context(), keys.SecretRef{Store: "local", Key: "k"})
 		if (err == nil) != mask.Maskable(v) {
 			t.Fatalf("the resolver and the masker disagree on %q", v)
 		}
+		if !mask.Maskable(v) {
+			continue
+		}
 		var buf bytes.Buffer
-		w := mask.New(v).Writer(&buf)
+		w := mustMask(t, v).Writer(&buf)
 		for i := range len(v) { // a program's output reaches the writer in pieces, so a value is written a byte at a time
 			if _, err := w.Write([]byte{v[i]}); err != nil {
 				t.Fatal("the masking writer failed")
@@ -228,8 +230,25 @@ func TestTheResolverAndTheMaskerAgreeOnWhatCanBeMasked(t *testing.T) {
 		if w.Flush() != nil {
 			t.Fatal("the masking writer failed")
 		}
-		if mask.Maskable(v) != (buf.String() == "***") {
-			t.Fatalf("Maskable disagrees with what a step's writer does with %q", v)
+		out := buf.String()
+		lines := strings.FieldsFunc(v, func(r rune) bool { return r == '\r' || r == '\n' })
+		hidden := out == "***" || (len(lines) > 1 && !strings.Contains(out, v))
+		for _, line := range lines {
+			if utf8.RuneCountInString(line) >= mask.MinMask && strings.Contains(out, line) {
+				hidden = false
+			}
+		}
+		if !hidden {
+			t.Fatalf("the resolver took %q and a step's writer does not hide it: %q", v, out)
 		}
 	}
+}
+
+func mustMask(t *testing.T, values ...string) *mask.Masker {
+	t.Helper()
+	m, err := mask.New(values...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }

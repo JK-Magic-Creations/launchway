@@ -91,7 +91,9 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	for _, p := range src.Pin {
 		cfg = append(cfg, "http.curloptResolve", p)
 	}
-	s.masker = mask.New(masked...)
+	if s.masker, err = mask.New(masked...); err != nil {
+		return nil, err
+	}
 	s.env = c.env(allow, cfg)
 	return s, nil
 }
@@ -137,6 +139,10 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 	if err != nil {
 		return "", "", nil, nil, credentialError(err, auth.Credential)
 	}
+	// A credential is one header value: a line break would end the header, so a value of several lines is not one.
+	if strings.ContainsAny(grant.Value, "\r\n") {
+		return "", "", nil, nil, fmt.Errorf("%w: %q", ErrNoCredential, auth.Credential)
+	}
 	scope := grant.Scope
 	header, masked, err := c.credential(auth, grant.Value)
 	if err != nil {
@@ -151,7 +157,7 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 // reference is a name and not a secret.
 func credentialError(err error, ref string) error {
 	switch {
-	case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrEmptyValue), errors.Is(err, secrets.ErrMultiLine), errors.Is(err, secrets.ErrNulByte), errors.Is(err, secrets.ErrInvalidReference):
+	case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrEmptyValue), errors.Is(err, secrets.ErrNulByte), errors.Is(err, secrets.ErrInvalidReference):
 		return fmt.Errorf("%w: %q", ErrNoCredential, ref)
 	case errors.Is(err, secrets.ErrTooShort):
 		return fmt.Errorf("%w: %q", ErrShortCredential, ref)

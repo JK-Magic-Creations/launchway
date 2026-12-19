@@ -1,10 +1,27 @@
-// Package mask hides secret values in the text a program writes. A Masker replaces each value with *** in what a Writer passes on, so
-// a value that a command prints never reaches a log or an error unmasked, whatever the write boundaries of the stream.
+// Package mask hides secret values in the text a program writes. A Masker finds each value in a stream, whatever the write boundaries,
+// and a Writer replaces it with ***. A value is found as it is, and also when the stream carries it in base64 (the standard and the
+// URL-safe alphabet, padded or not, wherever in a group it starts), as hex (either case) or with percent escapes. A value of several
+// lines is hidden as each of its lines, so a private key printed line by line is hidden, and a line of the value that is shorter than
+// MinMask is left alone, since hiding it would hide ordinary text.
+//
+// # Limits
+//
+// A value is at most MaxValueBytes. A step has at most MaxValues values and MaxTotalBytes of them in all; New refuses more, so the
+// step fails before it starts and nothing is written unmasked.
+//
+// # Memory
+//
+// The matcher is built once for a Masker and shared by its streams: 17 bytes for each byte of the values' distinct lines, so at most
+// 17 MiB for the 1 MiB the limits allow, and a few hundred bytes for an ordinary secret. Each stream, on top of that, keeps back only
+// the bytes that could still be the start of a match: with L the length of the longest pattern, the text held is at most 3L+8+holdSlack
+// bytes (the 3L is a pattern written as percent escapes, the largest form), each of the two percent views remembers 16 bytes for each of L, and a
+// pending range costs 16 bytes. For the largest value, 64 KiB, that is at most 0.7 MiB of text and ranges and 2 MiB of remembered
+// positions. The test of the Writer streams 100 MiB of the worst text and checks the bound.
 package mask
 
 import (
 	"bytes"
-	"cmp"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -12,91 +29,245 @@ import (
 	"unicode/utf8"
 )
 
-// MinMask is the length, in characters, of the shortest value a Masker masks. A shorter value would turn ordinary output into stars
-// without hiding much (the old product's secrets.MinMaskLen).
+// MinMask is the length, in characters, of the shortest value, or line of a value, a Masker hides. A shorter one would turn ordinary
+// output into stars without hiding much.
 const MinMask = 4
 
-// Maskable says whether a Masker would hide v: it has at least MinMask characters and no line break or NUL byte. Whoever hands a value to a Masker
-// asks this rather than keeping a copy of the rule.
+const (
+	// MaxValueBytes is the largest value a Masker takes.
+	MaxValueBytes = 64 << 10
+	// MaxValues is the most values one Masker takes.
+	MaxValues = 256
+	// MaxTotalBytes is the most bytes of values one Masker takes in all.
+	MaxTotalBytes = 1 << 20
+	// holdSlack is how much text a stream may hold beyond what a match in progress needs: it releases text in steps of this many bytes.
+	holdSlack = 4096
+	// outChunk is how much masked text is gathered before it is written.
+	outChunk = 32 << 10
+)
+
+var (
+	// ErrTooManyValues means a step has more than MaxValues values.
+	ErrTooManyValues = errors.New("mask: more values than a step may have")
+	// ErrTooMuchSecret means the values are larger than MaxValueBytes each or MaxTotalBytes in all.
+	ErrTooMuchSecret = errors.New("mask: the values are larger than a step may have")
+)
+
+// Maskable says whether a Masker would hide v: it has at least MinMask characters, no NUL byte and at most MaxValueBytes bytes.
 func Maskable(v string) bool {
-	return utf8.RuneCountInString(v) >= MinMask && !strings.ContainsAny(v, "\r\n\x00")
+	return utf8.RuneCountInString(v) >= MinMask && len(v) <= MaxValueBytes && !strings.Contains(v, "\x00")
 }
 
-// Masker replaces values in text with ***, longest first, so that where two values overlap the longer one is hidden whole.
+// Masker hides a fixed set of values. It is safe for concurrent use: each stream has its own Writer.
 type Masker struct {
-	r      *strings.Replacer
-	pieces []string
+	a *automaton
 }
 
-// New returns a Masker for the values. A value shorter than MinMask, or one with a line break, is not masked.
-func New(values ...string) *Masker {
-	var pieces []string
+// New returns a Masker for the values. A value of fewer than MinMask characters is not hidden. More than MaxValues values, more than
+// MaxTotalBytes in all, or a value over MaxValueBytes is refused.
+func New(values ...string) (*Masker, error) {
+	if len(values) > MaxValues {
+		return nil, ErrTooManyValues
+	}
+	total := 0
+	var patterns [][]byte
 	for _, v := range values {
-		if Maskable(v) {
-			pieces = append(pieces, v)
+		total += len(v)
+		if total > MaxTotalBytes || len(v) > MaxValueBytes {
+			return nil, ErrTooMuchSecret
+		}
+		if utf8.RuneCountInString(v) < MinMask {
+			continue
+		}
+		for _, p := range patternsOf(v) {
+			patterns = append(patterns, []byte(p))
 		}
 	}
-	slices.SortFunc(pieces, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
-	pieces = slices.Compact(pieces)
-	pairs := make([]string, 0, 2*len(pieces))
-	for _, p := range pieces {
-		pairs = append(pairs, p, "***")
+	slices.SortFunc(patterns, bytes.Compare)
+	patterns = slices.CompactFunc(patterns, bytes.Equal)
+	if len(patterns) == 0 {
+		return &Masker{}, nil
 	}
-	return &Masker{r: strings.NewReplacer(pairs...), pieces: pieces}
+	return &Masker{a: newAutomaton(patterns)}, nil
 }
 
-// Mask returns s with every value replaced by ***.
+// patternsOf is what is looked for in a stream for a value: the value itself, or for a value of several lines each line of MinMask or
+// more characters (and the whole value when none is).
+func patternsOf(v string) []string {
+	if !strings.ContainsAny(v, "\r\n") {
+		return []string{v}
+	}
+	var out []string
+	for _, line := range strings.FieldsFunc(v, func(r rune) bool { return r == '\r' || r == '\n' }) {
+		if utf8.RuneCountInString(line) >= MinMask {
+			out = append(out, line)
+		}
+	}
+	if len(out) == 0 {
+		return []string{v}
+	}
+	return out
+}
+
+// holdBound is the most bytes of text a stream may hold for a longest pattern of the given length: a pattern written as percent escapes
+// is three bytes for each of its own, and text is released in steps of holdSlack.
+func holdBound(longest int) int { return 3*longest + 8 + holdSlack }
+
+// Mask returns s with every value hidden.
 func (m *Masker) Mask(s string) string {
-	return m.r.Replace(s)
+	var out strings.Builder
+	w := m.Writer(&out)
+	// A write to a strings.Builder never fails.
+	_, _ = w.Write([]byte(s))
+	_ = w.Flush()
+	return out.String()
 }
 
-// hold says how many bytes at the end of s could be the start of a value, a whole value included: text that stops there must wait
-// for more before it is written, or a value cut in two by a write would escape masking.
-func (m *Masker) hold(s string) int {
-	most := 0
-	for _, p := range m.pieces {
-		for k := min(len(p), len(s)); k > most; k-- {
-			if strings.HasSuffix(s, p[:k]) {
-				most = k
-				break
-			}
-		}
-	}
-	return most
-}
-
-// Writer returns a writer that masks what it is given before it writes to w. Call Flush after the last write.
+// Writer returns a writer that hides the values in what it is given before it writes to w. Call Flush after the last write.
 func (m *Masker) Writer(w io.Writer) *Writer {
-	return &Writer{m: m, w: w}
+	mw := &Writer{m: m, w: w}
+	if m.a != nil {
+		mw.views = makeViews(m.a.longest)
+	}
+	return mw
 }
 
-// Writer masks a stream. A value has no line break, so everything up to the last break is whole and is masked at once; the partial
-// line after it is held back for as long as its end could be the start of a value.
+// span is a range [s, e) of the stream that is to be hidden.
+type span struct{ s, e int64 }
+
+// Writer hides the values in a stream. A byte is written when no match that would cover it can still begin; the text held back is
+// bounded as the package says. Whatever the boundaries of the writes, the output is the same.
 type Writer struct {
-	m       *Masker
-	w       io.Writer
-	mu      sync.Mutex
-	pending []byte
+	m     *Masker
+	w     io.Writer
+	mu    sync.Mutex
+	views []view
+
+	pos      int64  // bytes taken so far
+	base     int64  // position of the first byte not yet written
+	buf      []byte // the bytes from base on that no match covers; a covered byte is not kept, since it will not be written
+	pend     []span // ranges to hide that are not yet written, in order and not touching one another
+	out      []byte
+	err      error
+	peak     int // the most bytes buf has held, and peakPend the most ranges pend has held, for the tests of the bound
+	peakPend int
 }
 
-// Write masks p and writes what can be written now. It reports all of p as written, since the bytes are kept until they can be shown.
-// Write and Flush may be called from several goroutines: the streams of one command share a Writer.
+// Write takes p. It reports all of p as taken, since what must wait is kept. A failure of the underlying writer is returned by this call
+// or the next.
 func (mw *Writer) Write(p []byte) (int, error) {
 	mw.mu.Lock()
 	defer mw.mu.Unlock()
-	mw.pending = append(mw.pending, p...)
-	whole := bytes.LastIndexAny(mw.pending, "\r\n") + 1
-	safe := len(mw.pending) - mw.m.hold(string(mw.pending[whole:]))
-	_, err := io.WriteString(mw.w, mw.m.Mask(string(mw.pending[:safe])))
-	mw.pending = append([]byte(nil), mw.pending[safe:]...)
-	return len(p), err
+	if mw.m.a == nil {
+		mw.out = append(mw.out, p...)
+		mw.pos += int64(len(p))
+		mw.base = mw.pos
+		mw.flushOut(true)
+		return len(p), mw.err
+	}
+	for _, c := range p {
+		mw.buf = append(mw.buf, c)
+		mw.peak = max(mw.peak, len(mw.buf))
+		at := mw.pos
+		mw.pos++
+		for i := range mw.views {
+			mw.views[i].feed(mw.m.a, c, at, mw.cover)
+		}
+		if mw.pos%holdSlack == 0 {
+			mw.release(mw.safe())
+		}
+	}
+	mw.release(mw.safe())
+	mw.flushOut(true)
+	return len(p), mw.err
 }
 
-// Flush writes the bytes that were held back. A value at the very end of the stream is masked here.
+// Flush writes what was held back: the stream has ended, so no match can still begin.
 func (mw *Writer) Flush() error {
 	mw.mu.Lock()
 	defer mw.mu.Unlock()
-	_, err := io.WriteString(mw.w, mw.m.Mask(string(mw.pending)))
-	mw.pending = nil
-	return err
+	mw.release(mw.pos)
+	mw.flushOut(true)
+	return mw.err
+}
+
+// safe is the position before which no match can begin any more, in any view.
+func (mw *Writer) safe() int64 {
+	r := mw.pos
+	for i := range mw.views {
+		r = min(r, mw.views[i].hold(mw.m.a, mw.pos))
+	}
+	return max(r, mw.base)
+}
+
+// cover records that [s, e) is to be hidden, joining it to any pending range it overlaps, and drops the bytes of the range that are
+// still held: they will never be written.
+func (mw *Writer) cover(s, e int64) {
+	s = max(s, mw.base)
+	lo := len(mw.pend)
+	for lo > 0 && mw.pend[lo-1].e > s {
+		lo--
+	}
+	hi := lo
+	for hi < len(mw.pend) && mw.pend[hi].s < e {
+		hi++
+	}
+	inside, after := int64(0), int64(0)
+	ns, ne := s, e
+	for _, r := range mw.pend[lo:hi] {
+		inside += r.e - r.s
+		ns, ne = min(ns, r.s), max(ne, r.e)
+	}
+	for _, r := range mw.pend[hi:] {
+		after += r.e - r.s
+	}
+	// The bytes at or after ns that no range covers are the last ones of buf, less those after ne.
+	heldFrom := (mw.pos - ns) - inside - after
+	cnt := (ne - ns) - inside
+	if cnt > 0 {
+		idx := int64(len(mw.buf)) - heldFrom
+		mw.buf = slices.Delete(mw.buf, int(idx), int(idx+cnt))
+	}
+	mw.pend = slices.Replace(mw.pend, lo, hi, span{ns, ne})
+	mw.peakPend = max(mw.peakPend, len(mw.pend))
+}
+
+// release writes everything before position upTo that can be written: bytes no pending range covers, and the stars of each range that
+// ends by upTo.
+func (mw *Writer) release(upTo int64) {
+	for len(mw.pend) > 0 && mw.pend[0].e <= upTo {
+		r := mw.pend[0]
+		n := int(r.s - mw.base)
+		mw.out = append(mw.out, mw.buf[:n]...)
+		mw.out = append(mw.out, '*', '*', '*')
+		mw.buf = mw.buf[n:]
+		mw.base = r.e
+		mw.pend = mw.pend[1:]
+		mw.flushOut(false)
+	}
+	limit := upTo
+	if len(mw.pend) > 0 {
+		limit = min(limit, mw.pend[0].s)
+	}
+	if n := limit - mw.base; n > 0 {
+		mw.out = append(mw.out, mw.buf[:n]...)
+		mw.buf = mw.buf[n:]
+		mw.base = limit
+	}
+	if len(mw.buf) == 0 {
+		mw.buf = nil
+	}
+	mw.flushOut(false)
+}
+
+// flushOut writes the gathered output once it is a chunk, or at once when force is set. A failure is kept and returned by Write and Flush;
+// after one, nothing more is written.
+func (mw *Writer) flushOut(force bool) {
+	if len(mw.out) == 0 || (!force && len(mw.out) < outChunk) {
+		return
+	}
+	if mw.err == nil {
+		_, mw.err = mw.w.Write(mw.out)
+	}
+	mw.out = mw.out[:0]
 }

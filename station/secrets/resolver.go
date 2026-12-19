@@ -15,7 +15,7 @@ import (
 
 // MaxValueBytes is the largest value the Station will hand on. It bounds what is masked, not memory: a reader has already
 // read the value, so a reader must itself stop after MaxValueBytes+1 bytes. A larger answer is refused before it is masked.
-const MaxValueBytes = 64 << 10
+const MaxValueBytes = mask.MaxValueBytes
 
 // ReadTimeout is how long one read may take before the store counts as unavailable.
 const ReadTimeout = 10 * time.Second
@@ -44,8 +44,6 @@ const (
 	ErrTooShort Refusal = "secrets: the secret is too short to be hidden in output"
 	// ErrNulByte means the value has a NUL byte, which no process can take in an environment or a header.
 	ErrNulByte Refusal = "secrets: the secret has a NUL byte"
-	// ErrMultiLine means the value has a line break, which the masker cannot yet hide.
-	ErrMultiLine Refusal = "secrets: the secret has more than one line"
 )
 
 var (
@@ -120,9 +118,6 @@ func (r *Resolver) Resolve(ctx context.Context, ref keys.SecretRef) (string, err
 	case !mask.Maskable(value):
 		if strings.Contains(value, "\x00") {
 			return "", ErrNulByte
-		}
-		if strings.ContainsAny(value, "\r\n") {
-			return "", ErrMultiLine
 		}
 		return "", ErrTooShort
 	}
