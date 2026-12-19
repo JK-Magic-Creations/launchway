@@ -9,9 +9,6 @@
 ALTER TABLE kernel.role_replicas ADD COLUMN previous_public_key bytea;
 ALTER TABLE kernel.role_replicas ADD COLUMN previous_key_version int4;
 ALTER TABLE kernel.role_replicas ADD COLUMN previous_key_used_at timestamptz;
-ALTER TABLE kernel.role_replicas ADD CONSTRAINT role_replicas_previous_key_check CHECK ((previous_public_key IS NULL) = (previous_key_version IS NULL) AND (previous_public_key IS NULL OR octet_length(previous_public_key) = 32) AND (previous_key_version IS NULL OR previous_key_version >= 1) AND (previous_key_used_at IS NULL OR previous_public_key IS NOT NULL)) NOT VALID;
-ALTER TABLE kernel.role_replicas VALIDATE CONSTRAINT role_replicas_previous_key_check;
-
 COMMENT ON COLUMN kernel.role_replicas.previous_public_key IS 'class=operational; note=the public key before the last rotation, so a use of it is seen: it proves a signature and lets nobody in';
 COMMENT ON COLUMN kernel.role_replicas.previous_key_version IS 'class=operational';
 COMMENT ON COLUMN kernel.role_replicas.previous_key_used_at IS 'class=operational; note=when a use of the previous key was first seen and recorded, once for each rotation';

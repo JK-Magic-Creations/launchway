@@ -17,7 +17,8 @@ func TestRoleEnrollmentTablesAreInstallationRecords(t *testing.T) {
 	for table, columns := range map[string][]string{
 		"kernel.role_servers": {"id", "role", "name", "run_by", "owner_org_id", "state", "grant_version", "version", "created_at", "updated_at", "revoked_at", "revoke_reason"},
 		"kernel.role_replicas": {"id", "server_id", "public_key", "key_version", "key_expires_at", "state", "versions", "version", "created_at", "updated_at",
-			"confirmed_at", "confirmed_by_kind", "confirmed_by", "revoked_at", "revoke_reason"},
+			"confirmed_at", "confirmed_by_kind", "confirmed_by", "revoked_at", "revoke_reason", "previous_public_key", "previous_key_version", "previous_key_used_at"},
+		"kernel.role_seen":       {"replica_id", "seen_at"},
 		"kernel.role_join_codes": {"id", "server_id", "verifier_sealed", "uses", "uses_left", "created_at", "expires_at", "voided_at", "issued_by_kind", "issued_by"},
 	} {
 		var walled bool
@@ -87,6 +88,9 @@ func TestRoleEnrollmentRecordConstraints(t *testing.T) {
 		{"role_replicas_state_confirmed_check", `UPDATE kernel.role_replicas SET state = 'active' WHERE id = $1`, []any{replica}},
 		{"role_replicas_confirmed_check", `UPDATE kernel.role_replicas SET confirmed_at = now() WHERE id = $1`, []any{replica}},
 		{"role_replicas_confirmed_by_kind_check", `UPDATE kernel.role_replicas SET confirmed_at = now(), confirmed_by_kind = 'robot', confirmed_by = $2 WHERE id = $1`, []any{replica, someone}},
+		{"role_replicas_previous_key_check", `UPDATE kernel.role_replicas SET previous_public_key = $2, previous_key_version = 1 WHERE id = $1`, []any{replica, []byte("short")}},
+		{"role_replicas_previous_key_check", `UPDATE kernel.role_replicas SET previous_public_key = $2 WHERE id = $1`, []any{replica, bytes32(7)}},
+		{"role_replicas_previous_key_check", `UPDATE kernel.role_replicas SET previous_key_used_at = now() WHERE id = $1`, []any{replica}},
 		{"role_replicas_revoked_check", `UPDATE kernel.role_replicas SET state = 'revoked' WHERE id = $1`, []any{replica}},
 		{"role_replicas_revoked_check", `UPDATE kernel.role_replicas SET state = 'revoked', revoked_at = now(), revoke_reason = 'tired' WHERE id = $1`, []any{replica}},
 		{"role_join_codes_server_id_fkey", codeSQL, []any{newID(t), newID(t), envelope, 1, "operator", someone}},
