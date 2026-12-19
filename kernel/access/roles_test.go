@@ -435,6 +435,13 @@ func TestOnlyTheSealedVerifierIsStored(t *testing.T) {
 		if strings.Contains(string(sealed), string(secret)) || strings.Contains(string(sealed), code.Code) {
 			t.Fatal("the stored verifier holds the code")
 		}
+		// A verifier copied to the row of another code does not open there: what it opens against is the row it was sealed for.
+		if oerr := r.s.svc.RoleCodeOpens(t.Context(), owner, sealed, code.ID); oerr != nil {
+			t.Fatalf("the verifier does not open at its own row: %v", oerr)
+		}
+		if oerr := r.s.svc.RoleCodeOpens(t.Context(), owner, sealed, r.code(srv, 1).ID); oerr == nil {
+			t.Fatal("a verifier copied to another code's row opened")
+		}
 		r.joined(srv, code)
 	}
 	for _, text := range texts {
@@ -619,9 +626,161 @@ func TestAServerHoldsNoMoreReplicasThanItMay(t *testing.T) {
 	if replicas, lerr := r.s.svc.ListRoleReplicas(r.oper, uuid.Nil, srv.ID, uuid.Nil, access.MaxRolePage); lerr != nil || len(replicas) != access.MaxRolePage {
 		t.Fatalf("a page of replicas: %d, %v", len(replicas), lerr)
 	}
-	// Revoked replicas count: a revoked one frees nothing, so the bound holds against churn.
-	if _, err = r.s.svc.RevokeRoleServer(r.oper, uuid.Nil, srv.ID); err != nil {
+	// A revoked replica takes no place: replicas that expired and joined again do not lock the server out.
+	replicas, err := r.s.svc.ListRoleReplicas(r.oper, uuid.Nil, srv.ID, uuid.Nil, 1)
+	if err != nil || len(replicas) != 1 {
+		t.Fatalf("a replica to revoke: %v, %v", replicas, err)
+	}
+	if _, err = r.s.svc.RevokeRoleReplica(r.oper, uuid.Nil, replicas[0].ID); err != nil {
 		t.Fatal(err)
+	}
+	r.joined(srv, code)
+	if _, err = r.join(r.code(srv, 1).Code, newStationKey(t), "devices"); err == nil {
+		t.Fatal("a replica joined a server that is full again")
+	}
+	// The sweep removes a revoked replica after it has been revoked for as long as it is kept, and not before.
+	r.w.clk.Advance(access.RoleReplicaKept - time.Hour)
+	if err = r.s.svc.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, gerr := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, replicas[0].ID); gerr != nil || got.State != access.RoleReplicaRevoked {
+		t.Fatalf("the revoked replica before its time: %+v, %v", got, gerr)
+	}
+	r.w.clk.Advance(2 * time.Hour)
+	if err = r.s.svc.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, gerr := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, replicas[0].ID); !errors.Is(gerr, access.ErrNotFound) {
+		t.Fatalf("the revoked replica after its time: %v", gerr)
+	}
+}
+
+// A server that is revoked takes no place against the owner's limit: a registered server is replaced after it is revoked, for ever.
+func TestARevokedServerTakesNoPlaceAgainstTheLimit(t *testing.T) {
+	r := newRoleRig(t)
+	var first access.RoleServer
+	for i := range access.MaxRoleServers {
+		srv := r.server(r.org, "devices", fmt.Sprintf("s%d", i))
+		if i == 0 {
+			first = srv
+		}
+	}
+	if _, err := r.s.svc.RegisterRoleServer(r.member, "devices", "one-more", access.RunByCustomer, r.org); !errors.Is(err, access.ErrRoleLimit) {
+		t.Fatalf("a server beyond the limit: %v", err)
+	}
+	if _, err := r.s.svc.RevokeRoleServer(r.member, r.org, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.server(r.org, "devices", "replacement")
+	if _, err := r.s.svc.RegisterRoleServer(r.member, "devices", "one-more", access.RunByCustomer, r.org); !errors.Is(err, access.ErrRoleLimit) {
+		t.Fatalf("a server beyond the limit again: %v", err)
+	}
+}
+
+// The limit on codes counts the codes that can still join: a used up, voided or expired code takes no place. The rows a server holds
+// are bounded too, and the sweep frees them.
+func TestOnlyTheCodesThatCanStillJoinCountAgainstTheLimit(t *testing.T) {
+	r := newRoleRig(t)
+	srv := r.server(uuid.Nil, "devices", "east")
+	codes := make([]access.RoleJoinCode, access.MaxRoleCodes)
+	for i := range codes {
+		codes[i] = r.code(srv, 1)
+	}
+	issue := func() error { _, err := r.s.svc.IssueRoleJoinCode(r.oper, uuid.Nil, srv.ID, 1, 0); return err }
+	if err := issue(); !errors.Is(err, access.ErrRoleLimit) {
+		t.Fatalf("a code beyond the limit: %v", err)
+	}
+	r.joined(srv, codes[0])
+	if err := issue(); err != nil {
+		t.Fatalf("after a code was used up: %v", err)
+	}
+	if err := issue(); !errors.Is(err, access.ErrRoleLimit) {
+		t.Fatalf("a code beyond the limit again: %v", err)
+	}
+	if err := r.s.svc.VoidRoleJoinCode(r.oper, uuid.Nil, codes[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := issue(); err != nil {
+		t.Fatalf("after a code was voided: %v", err)
+	}
+	r.w.clk.Advance(access.RoleCodeLife + time.Second)
+	if live, err := r.s.svc.RoleCodesLiveOf(t.Context(), srv.ID); err != nil || live != 0 {
+		t.Fatalf("%d codes can still join after their life: %v", live, err)
+	}
+	for range access.MaxRoleCodes {
+		if err := issue(); err != nil {
+			t.Fatalf("after the codes expired: %v", err)
+		}
+	}
+	if held, err := r.s.svc.RoleCodesOf(t.Context(), srv.ID); err != nil || held != 2*access.MaxRoleCodes+2 {
+		t.Fatalf("%d rows held: %v", held, err)
+	}
+}
+
+// A server holds at most MaxRoleCodesHeld rows of codes, voided and used up ones included, until the sweep removes them.
+func TestTheRowsOfCodesAServerHoldsAreBounded(t *testing.T) {
+	r := newRoleRig(t)
+	srv := r.server(uuid.Nil, "devices", "east")
+	for i := range access.MaxRoleCodesHeld {
+		c, err := r.s.svc.IssueRoleJoinCode(r.oper, uuid.Nil, srv.ID, 1, 0)
+		if err != nil {
+			t.Fatalf("code %d: %v", i, err)
+		}
+		if err = r.s.svc.VoidRoleJoinCode(r.oper, uuid.Nil, c.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.s.svc.IssueRoleJoinCode(r.oper, uuid.Nil, srv.ID, 1, 0); !errors.Is(err, access.ErrRoleLimit) {
+		t.Fatalf("a code beyond the rows a server may hold: %v", err)
+	}
+	r.w.clk.Advance(access.RoleCodeLife + 25*time.Hour)
+	for range 2 {
+		if err := r.s.svc.SweepRoleCodes(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.s.svc.IssueRoleJoinCode(r.oper, uuid.Nil, srv.ID, 1, 0); err != nil {
+		t.Fatalf("after the sweep: %v", err)
+	}
+}
+
+// The system acts for the server it hosts in its own process: it issues codes for any server and confirms replicas of a platform's
+// server. It never confirms for an Organization (a member compares the fingerprint), and a caller of another kind is refused in words.
+func TestTheSystemMayIssueAndConfirmForAPlatformServer(t *testing.T) {
+	r := newRoleRig(t)
+	system := entry.WithActor(t.Context(), entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaCell})
+	platform, mine := r.server(uuid.Nil, "devices", "east"), r.server(r.org, "devices", "east")
+	code, err := r.s.svc.IssueRoleJoinCode(system, uuid.Nil, platform.ID, 1, 0)
+	if err != nil {
+		t.Fatalf("the system issues for the platform: %v", err)
+	}
+	j := r.joined(platform, code)
+	got, err := r.s.svc.ConfirmRoleReplica(system, uuid.Nil, j.Replica)
+	if err != nil || got.State != access.RoleReplicaActive || got.ConfirmedByKind != string(entry.ActorSystem) {
+		t.Fatalf("the system confirms for the platform: %+v, %v", got, err)
+	}
+	ownCode, err := r.s.svc.IssueRoleJoinCode(system, r.org, mine.ID, 1, 0)
+	if err != nil {
+		t.Fatalf("the system issues for an Organization: %v", err)
+	}
+	own := r.joined(mine, ownCode)
+	if _, err = r.s.svc.ConfirmRoleReplica(system, r.org, own.Replica); !errors.Is(err, access.ErrRoleActor) {
+		t.Fatalf("the system confirms for an Organization: %v", err)
+	}
+	for name, kind := range map[string]entry.ActorKind{"a station": entry.ActorStation, "a vendor": entry.ActorVendor} {
+		who := entry.WithActor(t.Context(), entry.Actor{Kind: kind, Ref: uuid.New(), Via: entry.ViaStation})
+		for _, owner := range []uuid.UUID{uuid.Nil, r.org} {
+			srv := platform
+			if owner != uuid.Nil {
+				srv = mine
+			}
+			if _, err = r.s.svc.IssueRoleJoinCode(who, owner, srv.ID, 1, 0); !errors.Is(err, access.ErrRoleActor) {
+				t.Errorf("%s issues: %v", name, err)
+			}
+		}
+		if _, err = r.s.svc.ConfirmRoleReplica(who, uuid.Nil, j.Replica); !errors.Is(err, access.ErrRoleActor) {
+			t.Errorf("%s confirms: %v", name, err)
+		}
 	}
 }
 
@@ -717,6 +876,24 @@ func TestAPublicKeyEnrollsOneReplica(t *testing.T) {
 	for range 4 {
 		r.joined(srv, code)
 	}
+	// One key does not enroll on two servers either, of the platform or of an Organization, and the refused join took no use.
+	other, mine := r.server(uuid.Nil, "devices", "west"), r.server(r.org, "devices", "east")
+	shared := newStationKey(t)
+	otherCode, mineCode := r.code(other, 1), r.code(mine, 1)
+	if _, err := r.join(r.code(srv, 1).Code, shared, "devices"); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]access.RoleJoinCode{"a second platform server": otherCode, "an Organization's server": mineCode} {
+		if _, err := r.join(c.Code, shared, "devices"); err == nil {
+			t.Errorf("one key enrolled on %s", name)
+		}
+	}
+	for _, srv := range []access.RoleServer{other, mine} {
+		if got, err := r.s.svc.ListRoleReplicas(r.caller(srv.Owner), srv.Owner, srv.ID, uuid.Nil, 10); err != nil || len(got) != 0 {
+			t.Errorf("%d replicas on a server a refused join came to: %v", len(got), err)
+		}
+	}
+	r.joined(other, otherCode)
 }
 
 // The versions a replica advertises are one to eight, each a name and a major and a minor number, and none twice.

@@ -3237,7 +3237,7 @@ type KernelRoleJoinCode struct {
 	ExpiresAt time.Time
 	// class=operational
 	VoidedAt pgtype.Timestamptz
-	// class=operational; note=the kind of actor that issued the code: a person, a service or an agent of the owning Organization, or the operator of the installation
+	// class=operational; note=the kind of actor that issued the code: a person, a service or an agent of the owning Organization, the operator of the installation or the system, for a server that runs in the same process
 	IssuedByKind string
 	// class=operational
 	IssuedBy uuid.UUID
@@ -3267,7 +3267,7 @@ type KernelRoleReplica struct {
 	UpdatedAt time.Time
 	// class=operational
 	ConfirmedAt pgtype.Timestamptz
-	// class=operational; note=person for a member of the owning Organization and operator for the operator of the installation
+	// class=operational; note=person for a member of the owning Organization, operator for the operator of the installation and system for the host of a server that runs in the same process
 	ConfirmedByKind pgtype.Text
 	// class=operational; note=the member or operator who confirmed the fingerprint of the key
 	ConfirmedBy pgtype.UUID

@@ -214,7 +214,7 @@ func lockedServer(ctx context.Context, q *roledb.Queries, owner, id uuid.UUID) (
 }
 
 // RegisterRoleServer registers a role server, pending: by an operator for a platform-run one (owner is the zero id), or for an
-// Organization's own (runBy RunByCustomer, owner its id). The owner may have MaxRoleServers servers, revoked ones included, and
+// Organization's own (runBy RunByCustomer, owner its id). The owner may have MaxRoleServers servers that are not revoked, and
 // no two that are not revoked share a role and a name. The count is taken without a lock on the owner, so registrations made at the
 // very same moment by one owner may pass the limit by as many as were in flight; the name is held exactly, by the table's unique index.
 func (s *Service) RegisterRoleServer(ctx context.Context, role, name, runBy string, owner uuid.UUID) (RoleServer, error) {
@@ -256,7 +256,7 @@ func (s *Service) RegisterRoleServer(ctx context.Context, role, name, runBy stri
 	return out, ierr
 }
 
-// countOwnerServers counts the owner's servers, revoked ones included, no further than MaxRoleServers.
+// countOwnerServers counts the owner's servers that are not revoked, no further than MaxRoleServers.
 func countOwnerServers(ctx context.Context, q *roledb.Queries, owner uuid.UUID) (int64, error) {
 	if owner == uuid.Nil {
 		return q.CountPlatformRoleServers(ctx, MaxRoleServers)
@@ -361,7 +361,7 @@ func ownedServer(ctx context.Context, q *roledb.Queries, owner, id uuid.UUID) (R
 // IssueRoleJoinCode issues a join code for a server of the owner: at most uses replicas may join with it (1 to MaxRoleCodeUses),
 // until life has passed (RoleCodeLife when zero; a minute to MaxRoleCodeLife). The text is returned once: only the sealed verifier
 // of its secret is kept, under the installation's key for a platform-run server and the Organization's for its own. A revoked
-// server takes no code, and a server may hold MaxRoleCodes that the sweep has not removed.
+// server takes no code, and a server may hold MaxRoleCodes codes that can still join and MaxRoleCodesHeld rows that the sweep has not removed.
 func (s *Service) IssueRoleJoinCode(ctx context.Context, owner, server uuid.UUID, uses int32, life time.Duration) (RoleJoinCode, error) {
 	if life == 0 {
 		life = RoleCodeLife
@@ -370,7 +370,7 @@ func (s *Service) IssueRoleJoinCode(ctx context.Context, owner, server uuid.UUID
 		return RoleJoinCode{}, ErrRoleRequest
 	}
 	who, ok := entry.ActorFrom(ctx)
-	if !ok {
+	if !ok || !roleIssuerKind(who.Kind) {
 		return RoleJoinCode{}, ErrRoleActor
 	}
 	id, secret, err := newRoleSecret()
@@ -388,11 +388,11 @@ func (s *Service) IssueRoleJoinCode(ctx context.Context, owner, server uuid.UUID
 		if !RoleServerMoveAllowed(srv.State, RoleServerRevoked) {
 			return nil, ErrRoleState
 		}
-		n, cerr := q.CountRoleJoinCodes(ctx, roledb.CountRoleJoinCodesParams{ServerID: server, RowLimit: MaxRoleCodes})
+		n, cerr := q.CountRoleJoinCodes(ctx, roledb.CountRoleJoinCodesParams{OfServer: server, Now: s.clock.Now(), LiveLimit: MaxRoleCodes, HeldLimit: MaxRoleCodesHeld})
 		if cerr != nil {
 			return nil, cerr
 		}
-		if n >= MaxRoleCodes {
+		if n.Live >= MaxRoleCodes || n.Held >= MaxRoleCodesHeld {
 			return nil, ErrRoleLimit
 		}
 		code, serr := s.storeRoleCode(ctx, rt, roleCodeNew{server: server, id: id, secret: secret, uses: uses, life: life, who: who})
@@ -634,12 +634,28 @@ func (s *Service) changeReplica(ctx context.Context, c replicaChange) (RoleRepli
 	return out, err
 }
 
+// roleIssuerKind says whether an actor of the kind may issue a join code: a person, a service or an agent of the owner, an
+// operator, or the system (the host of a server that runs in the same process).
+func roleIssuerKind(k entry.ActorKind) bool {
+	return k == entry.ActorPerson || k == entry.ActorService || k == entry.ActorAgent || k == entry.ActorOperator || k == entry.ActorSystem
+}
+
+// roleConfirmerKind says whether an actor of the kind may confirm a replica of a server of the owner: a member of the owning
+// Organization for a customer-run server; an operator or the system for a platform-run one. The system never confirms for a
+// customer: the customer's own person compares the fingerprint.
+func roleConfirmerKind(owner uuid.UUID, k entry.ActorKind) bool {
+	if owner == uuid.Nil {
+		return k == entry.ActorOperator || k == entry.ActorSystem
+	}
+	return k == entry.ActorPerson
+}
+
 // ConfirmRoleReplica confirms the fingerprint of a pending replica's key, as the person who compared it (a member of the owning
 // Organization for a customer-run server, an operator for a platform-run one): the replica is active, and the entry names the
 // person. A replica that is active is left as it is.
 func (s *Service) ConfirmRoleReplica(ctx context.Context, owner, replica uuid.UUID) (RoleReplica, error) {
 	who, ok := entry.ActorFrom(ctx)
-	if !ok || (owner == uuid.Nil) != (who.Kind == entry.ActorOperator) || (owner != uuid.Nil && who.Kind != entry.ActorPerson) {
+	if !ok || !roleConfirmerKind(owner, who.Kind) {
 		return RoleReplica{}, ErrRoleActor
 	}
 	kind := string(who.Kind)
@@ -727,13 +743,18 @@ func (s *Service) RevokeRoleServer(ctx context.Context, owner, server uuid.UUID)
 	return out, err
 }
 
-// SweepRoleCodes removes at most roleSweepBatch join codes that expired a day ago or more, skipping a row another transaction holds.
+// SweepRoleCodes removes at most roleSweepBatch join codes that expired a day ago or more, and as many replicas revoked roleReplicaKept
+// ago or more, skipping a row another transaction holds.
 // Sweep calls it; a code that waits for it is already refused, so nothing waits on correctness.
 func (s *Service) SweepRoleCodes(ctx context.Context) error {
 	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := roledb.New(tx).SweepRoleJoinCodes(ctx, roledb.SweepRoleJoinCodesParams{Before: s.clock.Now().Add(-roleCodeKept), RowLimit: roleSweepBatch})
-		if err != nil {
+		q := roledb.New(tx)
+		now := s.clock.Now()
+		if _, err := q.SweepRoleJoinCodes(ctx, roledb.SweepRoleJoinCodesParams{Before: now.Add(-roleCodeKept), RowLimit: roleSweepBatch}); err != nil {
 			return fmt.Errorf("remove the expired join codes of role servers: %w", err)
+		}
+		if _, err := q.SweepRoleReplicas(ctx, roledb.SweepRoleReplicasParams{Before: now.Add(-roleReplicaKept), RowLimit: roleSweepBatch}); err != nil {
+			return fmt.Errorf("remove the old revoked replicas of role servers: %w", err)
 		}
 		return nil
 	})

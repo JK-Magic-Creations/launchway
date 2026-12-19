@@ -75,12 +75,15 @@ func RoleReplicaMoveAllowed(from, to string) bool {
 }
 
 // The bounds that keep the records of roles from growing without limit. An owner (the installation for the platform's servers, an
-// Organization for its own) has at most MaxRoleServers servers, revoked ones included, until a later erasure step removes them; a
-// server has at most MaxRoleReplicas replicas, revoked ones included, and MaxRoleCodes codes that the sweep has not removed yet.
+// Organization for its own) has at most MaxRoleServers servers that are not revoked (a revoked one stays as a record until a later
+// erasure step removes it); a server has at most MaxRoleReplicas replicas that are not revoked (the sweep removes a revoked one
+// after roleReplicaKept), at most MaxRoleCodes codes that can still join, and at most MaxRoleCodesHeld rows of codes that the sweep
+// has not removed yet.
 const (
-	MaxRoleServers  = 256
-	MaxRoleReplicas = 256
-	MaxRoleCodes    = 64
+	MaxRoleServers   = 256
+	MaxRoleReplicas  = 256
+	MaxRoleCodes     = 64
+	MaxRoleCodesHeld = 1024
 	// MaxRoleCodeUses is the most replicas one code may enroll, and MaxRoleCodeLife the longest a code lives; RoleCodeLife is how long
 	// it lives when its issuer says nothing.
 	MaxRoleCodeUses = 1000
@@ -93,6 +96,8 @@ const (
 	// roleSweepBatch is how many codes one run of the sweep removes, and roleCodeKept how long an expired code stays before it is.
 	roleSweepBatch = 1000
 	roleCodeKept   = 24 * time.Hour
+	// roleReplicaKept is how long a revoked replica's row stays before the sweep removes it.
+	roleReplicaKept = 30 * 24 * time.Hour
 	// roleServerBatch is how many servers of a deleted Organization one step of its erasure revokes.
 	roleServerBatch = 50
 )

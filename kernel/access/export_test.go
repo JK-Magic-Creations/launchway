@@ -18,6 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
@@ -507,12 +508,45 @@ func RoleCodeSecret(text string) ([]byte, bool) {
 	return p.secret, ok
 }
 
-// RoleCodesOf counts the join codes a server has that the sweep has not removed.
+// RoleCodesOf counts the join codes a server has that the sweep has not removed, and RoleCodesLiveOf those that can still join.
 func (s *Service) RoleCodesOf(ctx context.Context, server uuid.UUID) (int64, error) {
 	var n int64
 	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		n, err = roledb.New(tx).CountRoleJoinCodes(ctx, roledb.CountRoleJoinCodesParams{ServerID: server, RowLimit: MaxRoleCodes * 4})
+		held, err := roledb.New(tx).CountRoleJoinCodes(ctx, roledb.CountRoleJoinCodesParams{OfServer: server, Now: s.clock.Now(), LiveLimit: 1, HeldLimit: MaxRoleCodesHeld})
+		n = held.Held
 		return err
 	})
 	return n, err
 }
+
+// RoleCodeOpens opens a sealed verifier as the row of a code, in the transaction of the owner's key: nil when it opens, an error when
+// the verifier is another row's (the id of the row it was sealed for is part of what it opens against).
+func (s *Service) RoleCodeOpens(ctx context.Context, owner uuid.UUID, sealed []byte, code uuid.UUID) error {
+	parsed, err := crypt.ParseSealed(sealed)
+	if err != nil {
+		return err
+	}
+	if owner == uuid.Nil {
+		return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+			_, oerr := s.open(ctx, tx, s.cols.roleCode, code, parsed)
+			return oerr
+		})
+	}
+	return s.door.Org(ctx, owner, true, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
+		_, oerr := s.keys.Open(ctx, tx, scope, s.cols.roleCode, code, parsed)
+		return oerr
+	})
+}
+
+// RoleCodesLiveOf counts the join codes a server has that can still join.
+func (s *Service) RoleCodesLiveOf(ctx context.Context, server uuid.UUID) (int64, error) {
+	var n int64
+	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		held, err := roledb.New(tx).CountRoleJoinCodes(ctx, roledb.CountRoleJoinCodesParams{OfServer: server, Now: s.clock.Now(), LiveLimit: MaxRoleCodesHeld, HeldLimit: 1})
+		n = held.Live
+		return err
+	})
+	return n, err
+}
+
+const RoleReplicaKept = roleReplicaKept

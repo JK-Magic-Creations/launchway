@@ -1,11 +1,12 @@
 -- name: CountPlatformRoleServers :one
--- How many servers the platform has, revoked ones included, counting no more than the limit and one: the bound on what an operator
--- may register.
-SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id IS NULL LIMIT @row_limit::int4) AS bounded;
+-- How many servers the platform has that are not revoked, counting no more than the limit: the bound on what an operator may
+-- register. A revoked server takes no place.
+SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id IS NULL AND state <> 'revoked' LIMIT @row_limit::int4) AS bounded;
 
 -- name: CountOwnerRoleServers :one
--- How many servers an Organization has, revoked ones included, counting no more than the limit: the bound on what it may register.
-SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id = @owner_org_id LIMIT @row_limit::int4) AS bounded;
+-- How many servers an Organization has that are not revoked, counting no more than the limit: the bound on what it may register.
+-- A revoked server takes no place.
+SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_servers WHERE owner_org_id = @owner_org_id AND state <> 'revoked' LIMIT @row_limit::int4) AS bounded;
 
 -- name: InsertRoleServer :exec
 -- A new role server, pending.
@@ -62,8 +63,9 @@ WHERE server_id = ANY(@server_ids::uuid[]) AND state <> 'revoked';
 SELECT EXISTS (SELECT 1 FROM kernel.role_servers WHERE owner_org_id = @owner_org_id AND state <> 'revoked') AS live;
 
 -- name: CountRoleReplicas :one
--- How many replicas a server has, revoked ones included, counting no more than the limit: the bound on what may join it.
-SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_replicas WHERE server_id = @server_id LIMIT @row_limit::int4) AS bounded;
+-- How many replicas a server has that are not revoked, counting no more than the limit: the bound on what may join it. A revoked
+-- replica takes no place, so replicas that expired and joined again do not lock the server out; the sweep removes them in time.
+SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_replicas WHERE server_id = @server_id AND state <> 'revoked' LIMIT @row_limit::int4) AS bounded;
 
 -- name: InsertRoleReplica :exec
 -- A new replica, pending.
@@ -100,8 +102,11 @@ UPDATE kernel.role_replicas SET state = 'revoked', revoked_at = @now::timestampt
 WHERE id = @id AND state <> 'revoked';
 
 -- name: CountRoleJoinCodes :one
--- How many codes a server has that the sweep has not removed, counting no more than the limit: the bound on what may be issued.
-SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_join_codes WHERE server_id = @server_id LIMIT @row_limit::int4) AS bounded;
+-- How many codes a server has that can still join (not voided, not used up, not expired) and how many rows it holds that the sweep has
+-- not removed, each counting no more than its limit: the two bounds on what may be issued.
+SELECT
+    (SELECT count(*) FROM (SELECT 1 FROM kernel.role_join_codes WHERE server_id = @of_server::uuid AND voided_at IS NULL AND uses_left > 0 AND expires_at > @now::timestamptz LIMIT @live_limit::int4) AS live_bounded)::int8 AS live,
+    (SELECT count(*) FROM (SELECT 1 FROM kernel.role_join_codes WHERE server_id = @of_server::uuid LIMIT @held_limit::int4) AS held_bounded)::int8 AS held;
 
 -- name: InsertRoleJoinCode :exec
 -- A new join code of a server: only the sealed verifier of its secret is kept.
@@ -138,5 +143,14 @@ DELETE FROM kernel.role_join_codes WHERE id IN (
 );
 
 -- name: MarkRoleServerReady :execrows
+-- Test support only: nothing in production calls it. R2b replaces it with the move that the self-check of a server's first replica
+-- gates.
 -- Makes a pending server ready: the move the self-check of its first replica makes; nothing when it is not pending.
 UPDATE kernel.role_servers SET state = 'ready', version = version + 1, updated_at = @now::timestamptz WHERE id = @id AND state = 'pending';
+
+-- name: SweepRoleReplicas :execrows
+-- Removes a batch of the replicas revoked before the time given, skipping a row another transaction holds: a revoked replica is
+-- refused already, so its row is only history.
+DELETE FROM kernel.role_replicas WHERE id IN (
+    SELECT r.id FROM kernel.role_replicas r WHERE r.revoked_at IS NOT NULL AND r.revoked_at < @before::timestamptz ORDER BY r.revoked_at LIMIT @row_limit::int4 FOR UPDATE SKIP LOCKED
+);
