@@ -159,19 +159,18 @@ func (diskEverything) Authorize(context.Context, api.AuthzRequest) error { retur
 // diskWorld is the Git module started as the server starts it, with its job queue and a real storage on disk, in a cell with two
 // Organizations.
 type diskWorld struct {
-	cell       *admin.Cell
-	url        string
-	a, b       tenancy.Scope
-	storage    *role.Storage
-	root       string
-	disk       *faultDisk
-	link       *gitmodule.DiskLink
-	queue      *operate.Queue
-	runner     *operate.Running
-	runs       chan operate.Outcome
-	ts         *httptest.Server
-	started    *module.Started
-	retryAfter time.Duration
+	cell    *admin.Cell
+	url     string
+	a, b    tenancy.Scope
+	storage *role.Storage
+	root    string
+	disk    *faultDisk
+	link    *gitmodule.DiskLink
+	queue   *operate.Queue
+	runner  *operate.Running
+	runs    chan operate.Outcome
+	ts      *httptest.Server
+	started *module.Started
 }
 
 type diskOptions struct {
@@ -218,12 +217,7 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	w := &diskWorld{cell: cell, url: url, a: a, b: b, link: link, ts: ts, started: started, runs: make(chan operate.Outcome, 256), root: privateRoot(t)}
-	binary := testlib.NeedTool(t, "git")
-	w.storage, err = role.NewStorage(t.Context(), w.root, binary, gitRunner{clk: gitDoorClock{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.disk = &faultDisk{inner: w.storage, failBefore: map[string]int{}, failAfter: map[string]int{}}
+	w.openStorage(t)
 	retry := o.retry
 	if retry == 0 {
 		retry = time.Millisecond
@@ -243,6 +237,17 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 		w.start(t)
 	}
 	return w
+}
+
+// openStorage makes the real storage under the world's private root and wraps it so faults can be put in.
+func (w *diskWorld) openStorage(t *testing.T) {
+	t.Helper()
+	var err error
+	w.storage, err = role.NewStorage(t.Context(), w.root, testlib.NeedTool(t, "git"), gitRunner{clk: gitDoorClock{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.disk = &faultDisk{inner: w.storage, failBefore: map[string]int{}, failAfter: map[string]int{}}
 }
 
 func (w *diskWorld) start(t *testing.T) {
@@ -438,8 +443,8 @@ func TestAPurgedRepositoryIsRemovedFromDiskAndATrashedOneStays(t *testing.T) {
 	if ok, failed := w.finished(t, 1); ok != 1 || failed != 0 {
 		t.Fatalf("the removal: %d succeeded, %d failed", ok, failed)
 	}
-	if ok, _ := w.storage.Exists(w.a.Organization().ID(), gone); ok {
-		t.Error("a purged repository is still on disk")
+	if ok, err := w.storage.Exists(w.a.Organization().ID(), gone); err != nil || ok {
+		t.Errorf("a purged repository is still on disk: %v, %v", ok, err)
 	}
 	if ok, err := w.storage.Exists(w.a.Organization().ID(), kept); err != nil || !ok {
 		t.Errorf("a repository in the trash left the disk: %v, %v", ok, err)

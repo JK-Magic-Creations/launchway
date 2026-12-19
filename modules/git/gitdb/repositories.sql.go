@@ -438,7 +438,7 @@ func (q *Queries) ReleaseAlias(ctx context.Context, arg ReleaseAliasParams) (int
 }
 
 const repositoryExists = `-- name: RepositoryExists :one
-SELECT EXISTS (SELECT 1 FROM git.repositories WHERE org_id = $1 AND id = $2) AS present
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND id = $2
 `
 
 type RepositoryExistsParams struct {
@@ -446,12 +446,26 @@ type RepositoryExistsParams struct {
 	ID    uuid.UUID
 }
 
-// Whether the Organization has a repository of the id, live or in the trash.
-func (q *Queries) RepositoryExists(ctx context.Context, arg RepositoryExistsParams) (bool, error) {
+// The repository of an id, live or in the trash, without locking it; no row means it is gone.
+func (q *Queries) RepositoryExists(ctx context.Context, arg RepositoryExistsParams) (GitRepository, error) {
 	row := q.db.QueryRow(ctx, repositoryExists, arg.OrgID, arg.ID)
-	var present bool
-	err := row.Scan(&present)
-	return present, err
+	var i GitRepository
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Visibility,
+		&i.DefaultBranch,
+		&i.IsArchived,
+		&i.GitServerID,
+		&i.State,
+		&i.Version,
+		&i.TrashedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const restoreRepository = `-- name: RestoreRepository :one

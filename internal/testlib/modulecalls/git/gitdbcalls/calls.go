@@ -257,6 +257,7 @@ func runRepositoryExists(ctx context.Context, qr *gitdb.Queries, v call.Values, 
 	collectgitdbRepositoryExistsParams(&out.Given, a1)
 	r0, err := qr.RepositoryExists(ctx, a1)
 	out.Err = err
+	collectgitdbGitRepository(&out.Returned, r0)
 	return out
 }
 
