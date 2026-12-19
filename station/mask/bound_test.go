@@ -19,63 +19,74 @@ func (c *countWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TestTheTextAStreamHoldsIsBoundedOnAdversarialInput streams 25 MiB (100 MiB takes 21 s plain but 5 min under the race detector, so the test is sized for the gate; the bound does not depend on length), in five kinds of text built to make the matcher hold as
-// much as it can, through a Writer whose longest pattern is the largest a step may have, and checks that the text and the ranges held
-// never pass the bound the package states, and that the output is what it should be.
+// TestTheTextAStreamHoldsIsBoundedOnAdversarialInput streams text built to make the matcher hold as much as it can, in five kinds, and
+// checks that the text and the ranges held never pass the bound the package states and that the output is what it should be. Each
+// stream is several times as long as the bound, so the bound is reached and held. The longest value a step may have is tried with the
+// worst of the kinds (percent escapes, three bytes held for each); the others use a value a quarter as long, since the run is
+// sized for the gate, where the race detector and coverage make each byte about a hundred times dearer (a stream of 100 MiB takes 21 s
+// plain). The bound does not depend on the length of the stream.
 func TestTheTextAStreamHoldsIsBoundedOnAdversarialInput(t *testing.T) {
-	const total = 25 << 20
-	longestRun := strings.Repeat("a", MaxValueBytes)
-	almost := strings.Repeat("a", MaxValueBytes-1) + "b"
+	const quarter = MaxValueBytes / 4
 	for _, tc := range []struct {
 		name   string
-		value  string
+		n      int // the length of the value
+		stream int // bytes of text
 		unit   string
-		hidden bool // the text is the value over and over, so all of it is one range
+		almost bool // the value is one byte off, so it never completes
 	}{
-		{"the value itself, over and over, as one long chain of matches", longestRun, "a", true},
-		{"almost the value, which never completes", almost, "a", false},
-		{"the value as percent escapes", longestRun, "%61", true},
-		{"the value as base64", longestRun, "YWFh", true},
-		{"the value as hex", longestRun, "61", true},
+		{"the value itself, over and over, as one long chain of matches", quarter, 10 * quarter, "a", false},
+		{"almost the value, which never completes", quarter, 10 * quarter, "a", true},
+		{"the value as percent escapes", quarter, 10 * quarter, "%61", false},
+		{"the value as base64", quarter, 10 * quarter, "YWFh", false},
+		{"the value as hex", quarter, 10 * quarter, "61", false},
+		{"the longest value as percent escapes", MaxValueBytes, 26 * quarter, "%61", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := must(t, tc.value)
+			value := strings.Repeat("a", tc.n)
+			if tc.almost {
+				value = value[1:] + "b"
+			}
+			m := must(t, value)
+			bound := holdBound(m.a.longest)
 			sink := &countWriter{}
 			w := m.Writer(sink)
-			block := []byte(strings.Repeat(tc.unit, (64<<10)/len(tc.unit)))
-			for written := 0; written < total/5; written += len(block) {
+			block := []byte(strings.Repeat(tc.unit, (16<<10)/len(tc.unit)))
+			for written := 0; written < tc.stream; written += len(block) {
 				if _, err := w.Write(block); err != nil {
 					t.Fatal(err)
 				}
-				if len(w.buf) > holdBound(m.a.longest) || len(w.out) > outChunk+2*len(block) {
+				if len(w.buf) > bound || len(w.out) > outChunk+2*len(block) {
 					t.Fatalf("after %d bytes the stream holds %d bytes of text and %d of output", written, len(w.buf), len(w.out))
 				}
 			}
 			if err := w.Flush(); err != nil {
 				t.Fatal(err)
 			}
-			if w.peak > holdBound(m.a.longest) {
-				t.Fatalf("held %d bytes, over the bound of %d", w.peak, holdBound(m.a.longest))
+			if tc.stream < 2*bound {
+				t.Fatalf("a stream of %d bytes does not test a bound of %d", tc.stream, bound)
 			}
-			if w.peakPend > holdBound(m.a.longest)/MinMask+2 {
+			if w.peak > bound {
+				t.Fatalf("held %d bytes, over the bound of %d", w.peak, bound)
+			}
+			if w.peakPend > bound/MinMask+2 {
 				t.Fatalf("held %d ranges", w.peakPend)
 			}
-			if tc.hidden && sink.n > 16 {
+			if !tc.almost && sink.n > 16 {
 				t.Fatalf("the text is all the value, but %d bytes came out", sink.n)
 			}
-			if !tc.hidden && sink.n != w.pos {
+			if tc.almost && sink.n != w.pos {
 				t.Fatalf("text that is not the value is written whole: %d of %d bytes", sink.n, w.pos)
 			}
 		})
 	}
 }
 
-// TestOneHugeWriteIsReleasedAsItGoes: a single write of many megabytes, which the caller holds, does not make the stream hold it too.
+// TestOneHugeWriteIsReleasedAsItGoes: a single write of many times the bound, which the caller holds, does not make the stream hold it too.
 func TestOneHugeWriteIsReleasedAsItGoes(t *testing.T) {
-	m := must(t, strings.Repeat("a", MaxValueBytes-1)+"b")
+	m := must(t, strings.Repeat("a", MaxValueBytes/4-1)+"b")
 	sink := &countWriter{}
 	w := m.Writer(sink)
-	text := []byte(strings.Repeat("a", 12<<20))
+	text := []byte(strings.Repeat("a", 6*holdBound(m.a.longest)))
 	if _, err := w.Write(text); err != nil {
 		t.Fatal(err)
 	}

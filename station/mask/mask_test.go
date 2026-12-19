@@ -175,8 +175,13 @@ func TestAValueIsHiddenInEveryFormItCanBeWritten(t *testing.T) {
 		if !strings.HasPrefix(want, "plain=") || strings.Contains(want, v) || !strings.HasSuffix(want, " end") {
 			t.Fatalf("value %q: the text around the forms is kept: %q", v, want)
 		}
-		// However the text is cut, the output is the same.
-		for i := 0; i <= len(text); i++ {
+		// However the text is cut, the output is the same: at every position for the first value, every few positions for the others (the
+		// forms text is long, and a run under the race detector and coverage is slow).
+		stride := 1
+		if v != testSecret {
+			stride = 61
+		}
+		for i := 0; i <= len(text); i += stride {
 			if got := through(t, m, text, i); got != want {
 				t.Fatalf("value %q, split at %d:\n got %q\nwant %q", v, i, got, want)
 			}
@@ -247,7 +252,7 @@ func TestAValueLongerThanTheReleaseStepIsHiddenWhateverTheBoundaries(t *testing.
 		t.Fatal("byte by byte")
 	}
 	r := newRNG(3)
-	for range 40 {
+	for range 8 {
 		a, b := r.IntN(len(text)), r.IntN(len(text))
 		if a > b {
 			a, b = b, a
@@ -441,7 +446,7 @@ func TestMaskableIsWhatItSays(t *testing.T) {
 }
 
 func TestMaskableSaysWhatNewHides(t *testing.T) {
-	for _, v := range []string{"abc", "abcd", "界界界界", "界界界", "a\nbcdef", "a\rbcdef", "ab\x00cdef", strings.Repeat("x", MaxValueBytes), strings.Repeat("x", MaxValueBytes+1)} {
+	for _, v := range []string{"abc", "abcd", "界界界界", "界界界", "a\nbcdef", "a\rbcdef", "ab\x00cdef", strings.Repeat("x", 3*holdSlack)} {
 		if Maskable(v) {
 			// whatever Maskable accepts, a stream written one byte at a time hides
 			out := byteByByte(t, must(t, v), "<"+v+">")

@@ -16,7 +16,7 @@
 // the bytes that could still be the start of a match: with L the length of the longest pattern, the text held is at most 3L+8+holdSlack
 // bytes (the 3L is a pattern written as percent escapes, the largest form), each of the two percent views remembers 16 bytes for each of L, and a
 // pending range costs 16 bytes. For the largest value, 64 KiB, that is at most 0.7 MiB of text and ranges and 2 MiB of remembered
-// positions. The test of the Writer streams 25 MiB of the worst text and checks the bound.
+// positions. The test of the Writer streams several times the bound of the worst text and checks the bound.
 package mask
 
 import (
