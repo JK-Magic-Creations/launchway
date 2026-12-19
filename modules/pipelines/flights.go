@@ -180,7 +180,9 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 	}
 	f.RefKind, f.Cause = deref(r.RefKind), deref(r.Cause)
 	if len(r.Problems) > 0 {
-		_ = json.Unmarshal(r.Problems, &f.Problems) // written by this module from the problems of a definition
+		if err := json.Unmarshal(r.Problems, &f.Problems); err != nil {
+			f.Problems = []definition.Problem{{Severity: definition.SeverityError, Code: "problems_unreadable", Message: "The problems of this definition could not be read."}}
+		}
 	}
 	return f
 }

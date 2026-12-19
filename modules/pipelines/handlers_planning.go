@@ -73,9 +73,7 @@ func (h *handlers) finishPlan(ctx context.Context, call *api.OrgCall, in PlanRes
 	if err != nil {
 		return PlanFinishedBody{}, flightProblem(err)
 	}
-	replayed, err := h.FinishPlan(ctx, call.Unit, item, PlanResult{
-		Fence: in.Fence, Outcome: in.Outcome, Code: in.Code, Commit: in.Commit, RefKind: in.RefKind, Definition: in.Definition,
-	})
+	replayed, err := h.FinishPlan(ctx, call.Unit, item, PlanResult(in))
 	if err != nil {
 		return PlanFinishedBody{}, flightProblem(err)
 	}

@@ -122,7 +122,7 @@ func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipe
 			changed = changed || did
 		}
 		if !changed {
-			return f.finishWhenDone(ctx, u, fl, rows, status)
+			return finishWhenDone(ctx, u, fl, rows, status)
 		}
 	}
 	return nil
@@ -171,7 +171,7 @@ func skip(ctx context.Context, db *pipelinesdb.Queries, u *work.Unit, r pipeline
 }
 
 // finishWhenDone ends the Flight when every step has ended: failed if one failed, else canceled if one was, else succeeded.
-func (f *Flights) finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, rows []pipelinesdb.PipelinesStepAttempt, status map[string]flight.StepStatus) error {
+func finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, rows []pipelinesdb.PipelinesStepAttempt, status map[string]flight.StepStatus) error {
 	failed, canceled := false, false
 	for _, r := range rows {
 		s := status[r.Step]
@@ -183,11 +183,11 @@ func (f *Flights) finishWhenDone(ctx context.Context, u *work.Unit, fl pipelines
 	}
 	switch {
 	case failed:
-		return f.endFlight(ctx, u, fl, flight.Failed, CauseStepFailed, nil, "", "")
+		return endFlight(ctx, u, fl, flight.Failed, CauseStepFailed, nil, "", "")
 	case canceled:
-		return f.endFlight(ctx, u, fl, flight.Canceled, "", nil, "", "")
+		return endFlight(ctx, u, fl, flight.Canceled, "", nil, "", "")
 	}
-	return f.endFlight(ctx, u, fl, flight.Succeeded, "", nil, "", "")
+	return endFlight(ctx, u, fl, flight.Succeeded, "", nil, "", "")
 }
 
 func deref(s *string) string {

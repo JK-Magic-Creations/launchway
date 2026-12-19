@@ -63,8 +63,8 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	h := &handlers{Records: records, Flights: NewFlights(records, kit.Stations())}
 	r := kit.API()
 	return errors.Join(
-		kit.Job(JobPlanLost, h.Flights.PlanLost, jobs.KindOptions{}),
-		kit.Job(JobStepLost, h.Flights.StepLost, jobs.KindOptions{}),
+		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
+		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),
 		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
 		api.HandleOrg(r, "pipelinesListPipelines", h.listPipelines),

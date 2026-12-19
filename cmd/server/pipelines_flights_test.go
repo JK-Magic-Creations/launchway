@@ -331,42 +331,59 @@ func TestAStationPlansAFlightThroughTheModulesRoutesOnTheRealServer(t *testing.T
 	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.plan" {
 		t.Fatalf("claim: %d %+v", status, claimed)
 	}
-	item, fence := claimed[0].Item.String(), claimed[0].Fence
-	base := "/v1/organizations/acme/flight-work/" + item
-	status, held := st.do(f.r, "PUT", base+"/plan", map[string]int64{"fence": fence})
-	if status != 200 || !strings.Contains(string(held), `"repository_url":"https://git.example.com/acme/payments.git"`) || !strings.Contains(string(held), `"ref":"main"`) {
-		t.Fatalf("the held plan: %d %s", status, held)
-	}
-	if status, _ = st.do(f.r, "PUT", base+"/plan", map[string]int64{"fence": fence + 1}); status != 409 {
-		t.Errorf("a read under another fence: %d", status)
-	}
-	result := map[string]any{
-		"fence": fence, "outcome": "succeeded", "code": "read", "commit": strings.Repeat("ab", 20), "ref_kind": "branch",
-		"definition": "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n  test: {run: make test, needs: build}\n",
-	}
-	if status, body := st.do(f.r, "PUT", base+"/plan-result", result); status != 200 || !strings.Contains(string(body), `"replayed":false`) {
-		t.Fatalf("the plan result: %d %s", status, body)
-	}
-	if status, body := st.do(f.r, "PUT", base+"/plan-result", result); status != 200 || !strings.Contains(string(body), `"replayed":true`) {
-		t.Errorf("the plan result again: %d %s", status, body)
-	}
-	_, flightText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID, viewer, "")
-	for _, want := range []string{`"status":"queued"`, `"wait_reason":"no_station"`, `"commit":"` + strings.Repeat("ab", 20) + `"`, `"definition_id"`, `"ref_kind":"branch"`} {
-		if !strings.Contains(strings.ReplaceAll(flightText, " ", ""), want) {
-			t.Errorf("the Flight lacks %s: %s", want, flightText)
-		}
-	}
-	_, stepsText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID+"/steps", viewer, "")
-	var steps struct {
-		Items []struct{ Step, Status string } `json:"items"`
-	}
-	if err := json.Unmarshal([]byte(stepsText), &steps); err != nil || len(steps.Items) != 2 || steps.Items[0].Step != "build" || steps.Items[0].Status != "queued" || steps.Items[1].Status != "pending" {
-		t.Errorf("the steps: %v: %s", err, stepsText)
-	}
+	base := "/v1/organizations/acme/flight-work/" + claimed[0].Item.String()
+	f.readPlanWork(st, base, claimed[0].Fence)
+	f.reportPlan(st, base, claimed[0].Fence)
+	f.readPlanned(started.ID)
 	status, claimed = st.claim(f.r, "?wait=0")
 	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.step" {
 		t.Errorf("the step item: %d %+v", status, claimed)
 	}
 	f.r.stop()
 	<-f.r.done
+}
+
+// readPlanWork is the Station's read of where the definition is, and a read under another fence.
+func (f flightsWorld) readPlanWork(st *program, base string, fence int64) {
+	f.t.Helper()
+	status, held := st.do(f.r, "PUT", base+"/plan", map[string]int64{"fence": fence})
+	if status != 200 || !strings.Contains(string(held), `"repository_url":"https://git.example.com/acme/payments.git"`) || !strings.Contains(string(held), `"ref":"main"`) {
+		f.t.Fatalf("the held plan: %d %s", status, held)
+	}
+	if status, _ = st.do(f.r, "PUT", base+"/plan", map[string]int64{"fence": fence + 1}); status != 409 {
+		f.t.Errorf("a read under another fence: %d", status)
+	}
+}
+
+// reportPlan is the Station's report of the commit and the text, and the same report again.
+func (f flightsWorld) reportPlan(st *program, base string, fence int64) {
+	f.t.Helper()
+	result := map[string]any{
+		"fence": fence, "outcome": "succeeded", "code": "read", "commit": strings.Repeat("ab", 20), "ref_kind": "branch",
+		"definition": "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n  test: {run: make test, needs: build}\n",
+	}
+	if status, body := st.do(f.r, "PUT", base+"/plan-result", result); status != 200 || !strings.Contains(string(body), `"replayed":false`) {
+		f.t.Fatalf("the plan result: %d %s", status, body)
+	}
+	if status, body := st.do(f.r, "PUT", base+"/plan-result", result); status != 200 || !strings.Contains(string(body), `"replayed":true`) {
+		f.t.Errorf("the plan result again: %d %s", status, body)
+	}
+}
+
+// readPlanned reads the Flight and its steps after the report.
+func (f flightsWorld) readPlanned(id string) {
+	f.t.Helper()
+	_, flightText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+id, viewer, "")
+	for _, want := range []string{`"status":"queued"`, `"wait_reason":"no_station"`, `"commit":"` + strings.Repeat("ab", 20) + `"`, `"definition_id"`, `"ref_kind":"branch"`} {
+		if !strings.Contains(strings.ReplaceAll(flightText, " ", ""), want) {
+			f.t.Errorf("the Flight lacks %s: %s", want, flightText)
+		}
+	}
+	_, stepsText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+id+"/steps", viewer, "")
+	var steps struct {
+		Items []struct{ Step, Status string } `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(stepsText), &steps); err != nil || len(steps.Items) != 2 || steps.Items[0].Step != "build" || steps.Items[0].Status != "queued" || steps.Items[1].Status != "pending" {
+		f.t.Errorf("the steps: %v: %s", err, stepsText)
+	}
 }

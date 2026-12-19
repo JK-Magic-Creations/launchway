@@ -55,12 +55,12 @@ const (
 
 // The result a Station reports for a definition: CodeRead when it read the file, else why it could not.
 const (
-	CodeRead              = "read"
-	CodeNoRef             = "no_ref"
-	CodeNoFile            = "no_file"
-	CodeFileTooLarge      = "file_too_large"
-	CodeCredentialRefused = "credential_refused"
-	CodeGitFailed         = "git_failed"
+	CodeRead          = "read"
+	CodeNoRef         = "no_ref"
+	CodeNoFile        = "no_file"
+	CodeFileTooLarge  = "file_too_large"
+	CodeAccessRefused = "credential_refused"
+	CodeGitFailed     = "git_failed"
 )
 
 // The kinds of ref a Station may report: what the ref named when it read the file.
@@ -120,7 +120,7 @@ func (r PlanResult) check() error {
 		}
 	case stations.OutcomeFailed:
 		switch r.Code {
-		case CodeNoRef, CodeNoFile, CodeFileTooLarge, CodeCredentialRefused, CodeGitFailed:
+		case CodeNoRef, CodeNoFile, CodeFileTooLarge, CodeAccessRefused, CodeGitFailed:
 		default:
 			return refuse(ErrInvalid, "the code of a definition that could not be read is no_ref, no_file, file_too_large, credential_refused or git_failed")
 		}
@@ -198,7 +198,7 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return false, nil
 	}
 	if in.Outcome == stations.OutcomeFailed {
-		return false, f.endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{unreadable(in.Code)}, "", "")
+		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{unreadable(in.Code)}, "", "")
 	}
 	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
@@ -210,7 +210,7 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	res := definition.Parse([]byte(in.Definition), definition.Options{File: pr.DefinitionPath, Key: key})
 	if res.Err() != nil {
-		return false, f.endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, res.Problems, in.Commit, in.RefKind)
+		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, res.Problems, in.Commit, in.RefKind)
 	}
 	return false, f.plan(ctx, u, fl, pr, res.Definition, in)
 }
@@ -218,11 +218,11 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 // unreadable is the problem a Flight keeps of a definition the Station could not read.
 func unreadable(code string) definition.Problem {
 	words := map[string]string{
-		CodeNoRef:             "The ref does not name a branch, a tag or a commit in the repository.",
-		CodeNoFile:            "The repository has no definition file at that path on that ref.",
-		CodeFileTooLarge:      "The definition file is larger than the limit.",
-		CodeCredentialRefused: "The repository refused the credential the pipeline names.",
-		CodeGitFailed:         "The Station could not read the repository.",
+		CodeNoRef:         "The ref does not name a branch, a tag or a commit in the repository.",
+		CodeNoFile:        "The repository has no definition file at that path on that ref.",
+		CodeFileTooLarge:  "The definition file is larger than the limit.",
+		CodeAccessRefused: "The repository refused the credential the pipeline names.",
+		CodeGitFailed:     "The Station could not read the repository.",
 	}
 	return definition.Problem{Severity: definition.SeverityError, Code: definition.Code(code), Message: words[code]}
 }
@@ -242,7 +242,7 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 		return err
 	}
 	defID, err = db.KeepDefinition(ctx, pipelinesdb.KeepDefinitionParams{
-		OrgID: u.Organization(), ID: defID, Sha256: p.DefinitionDigest[:], Body: p.DefinitionJSON, SchemaVersion: int32(def.Schema), // #nosec G115 -- a small format version
+		OrgID: u.Organization(), ID: defID, Sha256: p.DefinitionDigest[:], Body: p.DefinitionJSON, SchemaVersion: clampInt32(int64(def.Schema)),
 	})
 	if err != nil {
 		return err
@@ -285,7 +285,7 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 }
 
 // endFlight ends a Flight that has not ended, with the cause and the problems that say why, and records it.
-func (f *Flights) endFlight(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, status flight.Status, cause string, problems []definition.Problem, commit, refKind string) error {
+func endFlight(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, status flight.Status, cause string, problems []definition.Problem, commit, refKind string) error {
 	if len(problems) > maxProblems {
 		problems = problems[:maxProblems]
 	}
@@ -336,7 +336,7 @@ func readLost(raw []byte, kind string) (lostPayload, error) {
 
 // PlanLost is the job of a plan item the queue lost: the Flight that waited for its definition is failed with the cause station_lost. A
 // Flight that is no longer queued (the result, or a cancel, reached it first) is left as it is.
-func (f *Flights) PlanLost(ctx context.Context, u *work.Unit, raw []byte) error {
+func PlanLost(ctx context.Context, u *work.Unit, raw []byte) error {
 	in, err := readLost(raw, KindPlanItem)
 	if err != nil {
 		return err
@@ -348,7 +348,7 @@ func (f *Flights) PlanLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	if fl.Status != string(flight.Queued) || fl.DefinitionID != nil {
 		return nil
 	}
-	return f.endFlight(ctx, u, fl, flight.Failed, CauseStationLost, nil, "", "")
+	return endFlight(ctx, u, fl, flight.Failed, CauseStationLost, nil, "", "")
 }
 
 // StepLost is the job of a step item the queue lost: the attempt is failed with the cause station_lost, the graph goes on from there
