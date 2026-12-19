@@ -743,8 +743,10 @@ func migrateProblems(o chartObject) []string {
 		return []string{o.label() + " does not migrate"}
 	}
 	var out []string
-	if c, err := parseCommand("migrate", args[1:]); err != nil || c.removing != (o.component() == "migrate-removing") {
-		out = append(out, fmt.Sprintf("%s: %+v %v", o.label(), c, err))
+	if c, err := parseCommand("migrate", args[1:]); err != nil {
+		out = append(out, o.label()+" is a command the server does not read")
+	} else if c.removing != (o.component() == "migrate-removing") {
+		out = append(out, o.label()+" removes, or does not, against its name")
 	}
 	if o.Metadata.Annotations["helm.sh/hook"] == "" {
 		out = append(out, o.label()+" is not a hook")
@@ -755,7 +757,7 @@ func migrateProblems(o chartObject) []string {
 func serveProblems(o chartObject) []string {
 	a, err := configure(o.pod.Containers[0].Args)
 	if err != nil {
-		return []string{o.label() + ": " + err.Error()}
+		return []string{o.label() + " has a command line the server does not read"}
 	}
 	var out []string
 	if (a.more.git.listen != "") != (o.component() == "git") {
@@ -864,7 +866,7 @@ func gitRoleProblems(o chartObject) []string {
 func gitRootProblems(c chartContainer) []string {
 	a, err := configure(c.Args)
 	if err != nil {
-		return []string{err.Error()}
+		return []string{"the Git role has a command line the server does not read"}
 	}
 	mount := ""
 	for _, m := range c.Mounts {
@@ -1092,12 +1094,12 @@ func modeProblems(dir, cfg string, flags stationFlags) []string {
 	var out []string
 	info, err := os.Stat(cfg)
 	if err != nil || info.Mode().Perm()&0o077 != 0 {
-		return append(out, fmt.Sprintf("the directory of the files is not private to its owner: %v %v", info, err))
+		return append(out, "the directory of the files is missing or not private to its owner")
 	}
 	for _, f := range []string{path.Base(flags.stores), path.Base(flags.ceiling)} {
 		fi, ferr := os.Stat(filepath.Join(cfg, f))
 		if ferr != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 {
-			out = append(out, fmt.Sprintf("%s has the wrong mode: %v %v", f, fi, ferr))
+			out = append(out, f+" is missing, or is not a regular file private to its owner")
 		}
 	}
 	if jc, jerr := os.Stat(filepath.Join(dir, "run_station-join", "join-code")); jerr == nil && jc.Mode().Perm()&0o077 != 0 {
