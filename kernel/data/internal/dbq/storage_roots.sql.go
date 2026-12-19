@@ -14,7 +14,7 @@ import (
 )
 
 const adoptStorageRoot = `-- name: AdoptStorageRoot :one
-UPDATE kernel.storage_roots SET id = $1, in_use = $2, adopted_at = $3 WHERE kind = $4 AND holder = $5
+UPDATE kernel.storage_roots SET id = $1, has_data = $2, adopted_at = $3 WHERE holds = $4 AND holder = $5
 RETURNING id
 `
 
@@ -41,8 +41,8 @@ func (q *Queries) AdoptStorageRoot(ctx context.Context, arg AdoptStorageRootPara
 }
 
 const claimStorageRoot = `-- name: ClaimStorageRoot :one
-INSERT INTO kernel.storage_roots (id, kind, holder, created_at) VALUES ($1, $2, $3, $4)
-ON CONFLICT (kind, holder) DO NOTHING
+INSERT INTO kernel.storage_roots (id, holds, holder, created_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (holds, holder) DO NOTHING
 RETURNING id
 `
 
@@ -67,7 +67,7 @@ func (q *Queries) ClaimStorageRoot(ctx context.Context, arg ClaimStorageRootPara
 }
 
 const markStorageRootInUse = `-- name: MarkStorageRootInUse :exec
-UPDATE kernel.storage_roots SET in_use = true WHERE kind = $1 AND holder = $2 AND NOT in_use
+UPDATE kernel.storage_roots SET has_data = true WHERE holds = $1 AND holder = $2 AND NOT has_data
 `
 
 type MarkStorageRootInUseParams struct {
@@ -81,7 +81,7 @@ func (q *Queries) MarkStorageRootInUse(ctx context.Context, arg MarkStorageRootI
 }
 
 const storageRoot = `-- name: StorageRoot :one
-SELECT id, kind, holder, in_use, created_at, adopted_at FROM kernel.storage_roots WHERE kind = $1 AND holder = $2
+SELECT id, holds AS kind, holder, has_data AS in_use, created_at, adopted_at FROM kernel.storage_roots WHERE holds = $1 AND holder = $2
 `
 
 type StorageRootParams struct {
@@ -89,9 +89,18 @@ type StorageRootParams struct {
 	Holder string
 }
 
-func (q *Queries) StorageRoot(ctx context.Context, arg StorageRootParams) (KernelStorageRoot, error) {
+type StorageRootRow struct {
+	ID        uuid.UUID
+	Kind      string
+	Holder    string
+	InUse     bool
+	CreatedAt time.Time
+	AdoptedAt pgtype.Timestamptz
+}
+
+func (q *Queries) StorageRoot(ctx context.Context, arg StorageRootParams) (StorageRootRow, error) {
 	row := q.db.QueryRow(ctx, storageRoot, arg.Kind, arg.Holder)
-	var i KernelStorageRoot
+	var i StorageRootRow
 	err := row.Scan(
 		&i.ID,
 		&i.Kind,

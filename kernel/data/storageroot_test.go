@@ -351,11 +351,11 @@ func TestOnlyTheOwnerLoginChangesWhatTheRecordOfARootSays(t *testing.T) {
 		t.Error("the application login changed the id of a root")
 	}
 	for name, statement := range map[string]string{
-		"change the id":             "UPDATE kernel.storage_roots SET id = gen_random_uuid() WHERE kind = 'git'",
-		"take the in-use mark back": "UPDATE kernel.storage_roots SET in_use = false WHERE kind = 'git'",
-		"change who it is for":      "UPDATE kernel.storage_roots SET holder = 'other' WHERE kind = 'git'",
-		"change the time of adopt":  "UPDATE kernel.storage_roots SET adopted_at = now() WHERE kind = 'git'",
-		"remove it":                 "DELETE FROM kernel.storage_roots WHERE kind = 'git'",
+		"change the id":             "UPDATE kernel.storage_roots SET id = gen_random_uuid() WHERE holds = 'git'",
+		"take the in-use mark back": "UPDATE kernel.storage_roots SET has_data = false WHERE holds = 'git'",
+		"change who it is for":      "UPDATE kernel.storage_roots SET holder = 'other' WHERE holds = 'git'",
+		"change the time of adopt":  "UPDATE kernel.storage_roots SET adopted_at = now() WHERE holds = 'git'",
+		"remove it":                 "DELETE FROM kernel.storage_roots WHERE holds = 'git'",
 	} {
 		if err = app.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 			_, execErr := tx.Exec(ctx, statement)
