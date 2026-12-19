@@ -13,6 +13,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
@@ -25,6 +26,30 @@ var errGitRoot = errors.New("server: the Git transport needs -git-root, the dire
 // gitArgs say where the Git transport listens, where its repositories are kept and which Git program runs.
 type gitArgs struct {
 	listen, root, binary string
+	// disk is the link the Git module keeps its repositories on disk through; serve makes it when the transport is on, and the
+	// transport gives it its storage.
+	disk *gitmodule.DiskLink
+}
+
+// newDisk is the link to the disk of the transport: none when the transport is off, so the module keeps records only.
+func (g gitArgs) newDisk() *gitmodule.DiskLink {
+	if g.listen == "" {
+		return nil
+	}
+	return gitmodule.NewDiskLink()
+}
+
+// bindDisk gives the Git module the transport's storage. It first erases what a crash left behind in it (the repositories waiting
+// to be erased, the unfinished ones and the held pushes), which is safe because nothing has used the storage yet: the module's jobs
+// get the disk only after this, and the listener serves after both.
+func bindDisk(storage *role.Storage, disk *gitmodule.DiskLink) error {
+	if disk == nil {
+		return nil
+	}
+	if err := storage.Sweep(); err != nil {
+		return fmt.Errorf("erase what a crash left in the storage: %w", err)
+	}
+	return disk.Set(storage)
 }
 
 func (g *gitArgs) register(fs *flag.FlagSet) {
@@ -53,6 +78,10 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	life, endLife := context.WithCancel(base)
 	storage, err := role.NewStorage(life, g.root, g.binary, runner)
 	if err != nil {
+		endLife()
+		return nil, fmt.Errorf("the Git transport: %w", err)
+	}
+	if err = bindDisk(storage, g.disk); err != nil {
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", err)
 	}

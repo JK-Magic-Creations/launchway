@@ -572,3 +572,44 @@ func TestAModuleWithADiskDoesNotStartWithoutAJobQueue(t *testing.T) {
 		t.Errorf("start with no queue: %v", err)
 	}
 }
+
+// The module is given the transport's storage only after what a crash left in it was erased, and a server with the transport off
+// makes no link, so the module keeps records only.
+func TestTheTransportErasesWhatACrashLeftBeforeItGivesTheModuleItsStorage(t *testing.T) {
+	root := privateRoot(t)
+	binary := testlib.NeedTool(t, "git")
+	storage, err := role.NewStorage(t.Context(), root, binary, gitRunner{clk: gitDoorClock{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{".removed/half-erased", ".tmp/new-half-built"} {
+		if err = os.MkdirAll(filepath.Join(root, d, "objects"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := gitmodule.NewDiskLink()
+	org, repo := uuid.New(), uuid.New()
+	if err = link.Ensure(t.Context(), org, repo, "main"); !errors.Is(err, gitmodule.ErrDiskNotReady) {
+		t.Fatalf("the disk before it was given: %v", err)
+	}
+	if err = bindDisk(storage, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{".removed", ".tmp"} {
+		if entries, rerr := os.ReadDir(filepath.Join(root, d)); rerr != nil || len(entries) != 0 {
+			t.Errorf("%s holds %d entries after the start (%v)", d, len(entries), rerr)
+		}
+	}
+	if err = link.Ensure(t.Context(), org, repo, "main"); err != nil {
+		t.Errorf("the disk after it was given: %v", err)
+	}
+	if err = bindDisk(storage, link); !errors.Is(err, gitmodule.ErrDiskSet) {
+		t.Errorf("a second disk: %v", err)
+	}
+	if (gitArgs{}).newDisk() != nil || (gitArgs{listen: "127.0.0.1:0"}).newDisk() == nil {
+		t.Error("the link is made when, and only when, the transport is on")
+	}
+	if err = bindDisk(storage, nil); err != nil {
+		t.Errorf("no link: %v", err)
+	}
+}

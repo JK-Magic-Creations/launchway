@@ -205,8 +205,11 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 
 // modules are the modules the server serves. The kernel's own parts served through the API (the trail, the operators'
 // Organizations) are not modules: they are added to the server's Config beside them.
-func modules() []module.Module {
-	return []module.Module{devices.Module{}, git.Module{}, ping.Module{}, pipelines.Module{}}
+//
+// disk is the link to the disk of the Git transport, which the Git module is made with when the transport is on and the server
+// serves; nil for every other use of the set, which keeps no repositories on disk.
+func modules(disk *git.DiskLink) []module.Module {
+	return []module.Module{devices.Module{}, git.Module{Disk: disk}, ping.Module{}, pipelines.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -225,7 +228,7 @@ func sourcesOf(set *module.Set) []data.Source {
 
 // servedSources loads the modules the server serves and returns their migration sources.
 func servedSources() ([]data.Source, error) {
-	set, err := module.Load(modules()...)
+	set, err := module.Load(modules(nil)...)
 	if err != nil {
 		return nil, fmt.Errorf("the modules: %w", err)
 	}
@@ -323,7 +326,7 @@ func servedContract(set *module.Set) (*contract.Document, error) {
 }
 
 func printContract(out, errOut io.Writer) int {
-	set, err := module.Load(modules()...)
+	set, err := module.Load(modules(nil)...)
 	if err != nil {
 		return fail(errOut, "server: modules", err)
 	}
@@ -603,8 +606,8 @@ func checkedSchema(ctx context.Context, log *slog.Logger, pool *data.Pool, set *
 // configuredModules loads the modules the server serves and gives them the cell's values of their settings, from the command
 // line (-setting module.name=value): a module or a setting the server does not have, or a value its declaration does not take,
 // refuses the start before anything is opened.
-func configuredModules(values map[string]string) (*module.Set, error) {
-	set, err := module.Load(modules()...)
+func configuredModules(values map[string]string, disk *git.DiskLink) (*module.Set, error) {
+	set, err := module.Load(modules(disk)...)
 	if err != nil {
 		return nil, fmt.Errorf("the modules: %w", err)
 	}
@@ -617,7 +620,7 @@ func configuredModules(values map[string]string) (*module.Set, error) {
 // loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
 // settings, the web application and the blob stores.
 func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
-	set, err := configuredModules(a.more.settings)
+	set, err := configuredModules(a.more.settings, a.more.git.disk)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -633,6 +636,7 @@ func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *s
 }
 
 func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
+	a.more.git.disk = a.more.git.newDisk()
 	clk := w.clock
 	if clk == nil {
 		clk = clock.Real()
