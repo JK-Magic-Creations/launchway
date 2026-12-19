@@ -11,7 +11,7 @@ question: "How do I sign in and run an operation of a Launchway server from a te
 
 **Up:** [Guides](index.md) · [Command-line reference](../reference/cli.md)
 
-The `launchway` program runs the operations of a server as commands. It does not carry a list of them: it reads the [contract](../concepts/api.md) the server serves at `/v1/openapi.json` and makes one command for each operation that a bearer token can reach, so a newer or older server needs no new build. What is built today is the program, sign-in, the commands for the operations inside an Organization, and table, JSON and YAML output. Paging with `--all`, streams, file downloads, retry keys kept across runs, operator commands, the MCP server and the skills are planned.
+The `launchway` program runs the operations of a server as commands. It does not carry a list of them: it reads the [contract](../concepts/api.md) the server serves at `/v1/openapi.json` and makes one command for each operation that a bearer token can reach, so a newer or older server needs no new build. What is built today is the program, sign-in, the commands for the operations inside an Organization, and table, JSON and YAML output. Paging with `--all`, `jsonl` output, idempotency keys, `If-Match` and `--fetch-etag`, and confirmation of destructive and decision commands are built too. Streams (`--follow`), file downloads, retry keys kept across runs, operator commands and the skills are planned.
 
 ## Before you start
 
@@ -56,8 +56,12 @@ The `launchway` program runs the operations of a server as commands. It does not
    A body that is more than flags comes from a file, `--body FILE`, or from standard input, `--body -`; flags given as well are laid over it. An operation that needs an `Idempotency-Key` gets a fresh one, printed to standard error, and `--idempotency-key KEY` sends it again after a lost answer.
 
 5. Read the answer. On a terminal the default is a table, with the required scalar properties of the answer as columns (at most six; `--columns name,created_at` chooses). Anywhere else the default is the answer as JSON. `--output yaml` writes YAML. When a page has a next page, the program says so and names `--cursor`.
+6. To read every page of a list, add `--all`: the program follows the cursors, writes the items as one answer, and stops at `--max-pages` (100 unless you say; at most 10000), saying so on standard error with the `--cursor` that continues. `--output jsonl` writes one item on a line, for `jq` and other tools that read a line at a time; it is for lists only.
+7. A change that a retry could repeat takes an idempotency key. If you give none to an operation that requires one, the program makes one and prints it on standard error, so you can send the same call again with `--idempotency-key <key>` and have it made once. An operation that takes no key refuses `--idempotency-key`.
+8. An operation that changes a thing the server versions needs the ETag you last read: `--if-match '"abc"'` sends it as given, and `--fetch-etag` reads the thing first, says so, and uses what it read. The two cannot go together, and `--fetch-etag` is for updates only.
+9. A command that is destructive, or that settles a decision, asks before it runs. On a terminal it asks you to type the name of the command (for example `git delete-repository`), and anything else stops it with exit 2. Anywhere else (a script, a pipe) it does not ask and does not run unless you add `--yes`. A read, and a change that is neither, never ask.
 
-6. Use it in a script. Keep the token in a file of mode 0600 and name it with the server, so no profile is needed:
+10. Use it in a script. Keep the token in a file of mode 0600 and name it with the server, so no profile is needed:
 
    ```sh
    launchway git list-repositories --server https://launchway.example.com --org acme --token-file ./token --output json
@@ -67,7 +71,7 @@ The `launchway` program runs the operations of a server as commands. It does not
 
    A token file is accepted in two shapes. A plain file must belong to you and be closed to the group and to others (mode 0600). A symbolic link is followed, because that is how a Kubernetes Secret volume holds its files; the file it leads to must be a plain file that belongs to you or to root and that the group and others cannot write. It may be readable by them, because a Secret volume is mounted with mode 0644 unless told otherwise, so mount it with `defaultMode: 0400` to keep other users of the pod from reading it. A file that anyone but its owner can write is always refused. The credentials file made by `auth login` is stricter: it must be a plain file of mode 0600 that you own, in a folder of mode 0700 that you own, inside a folder that the group and others cannot write.
 
-7. Switch or leave. `launchway auth status` lists the profiles (one for each server and Organization) and marks the current one, `auth switch NAME` changes it, and `auth logout` forgets one. Logging out removes the saved token from the machine; it does not revoke it at the server.
+11. Switch or leave. `launchway auth status` lists the profiles (one for each server and Organization) and marks the current one, `auth switch NAME` changes it, and `auth logout` forgets one. Logging out removes the saved token from the machine; it does not revoke it at the server.
 
 ## What the program refuses to do
 
