@@ -123,13 +123,30 @@ func TestAKindWhoseHandlersIgnoreCancellationIsParkedAfterAFewLeakedRunsWithAMes
 		c.Retry = Retry{Base: time.Hour, Limit: time.Hour}
 	})
 	a := w.org("leak-a")
-	for range 4 {
+	// A run whose 50 ms ran out before the handler started (the transaction, the lease and the unit come first) is an ordinary
+	// timeout, retried later, and leaks nothing. So jobs are run one at a time until two handlers have started and leaked.
+	for range 20 {
+		if w.obs.leaked("stubborn") == 2 {
+			break
+		}
+		w.enqueue(a, "stubborn", nil)
+		w.drain(w.q)
+	}
+	if got := w.obs.leaked("stubborn"); got != 2 {
+		t.Fatalf("%d runs leaked after 20 jobs, want 2", got)
+	}
+	for range 2 {
 		w.enqueue(a, "stubborn", nil)
 	}
 	w.drain(w.q)
-	st := w.stuck(a)
-	if len(st) != 2 || st[0].State != "parked" || !strings.Contains(st[0].Reason, "ignored their cancellation") {
-		t.Errorf("the kind was not parked with a message after two leaked runs: %+v", st)
+	var parked []Stuck
+	for _, s := range w.stuck(a) {
+		if s.State == "parked" {
+			parked = append(parked, s)
+		}
+	}
+	if len(parked) != 2 || !strings.Contains(parked[0].Reason, "ignored their cancellation") || !strings.Contains(parked[1].Reason, "ignored their cancellation") {
+		t.Errorf("the kind was not parked with a message after two leaked runs: %+v", parked)
 	}
 	if w.obs.leakedMax != 2 {
 		t.Errorf("the observer saw at most %d leaked runs, want 2", w.obs.leakedMax)
