@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"slices"
 	"bytes"
 	"context"
 	"errors"
@@ -171,10 +172,15 @@ func TestANotFoundAndAnUnavailableStoreAreTwoCauses(t *testing.T) {
 
 func TestAReaderErrorsTextNeverReachesTheCaller(t *testing.T) {
 	const sensitive = "test-only-not-a-secret"
-	for _, base := range []error{ErrReaderNotFound, ErrReaderUnavailable, errors.New("plain")} {
-		_, err := New(readerOf("", fmt.Errorf("%s %w", sensitive, base))).Resolve(t.Context(), keys.SecretRef{Store: "local", Key: "k"})
-		if err == nil || errors.Unwrap(err) != nil || errors.Is(err, base) {
-			t.Fatalf("the reader's text or error reached the caller: %v", err)
+	sentinels := []error{ErrNotFound, ErrUnavailable, ErrRead}
+	for _, tc := range []struct{ base, want error }{
+		{ErrReaderNotFound, ErrNotFound},
+		{ErrReaderUnavailable, ErrUnavailable},
+		{errors.New("plain"), ErrRead},
+	} {
+		_, err := New(readerOf("", fmt.Errorf("%s %w", sensitive, tc.base))).Resolve(t.Context(), keys.SecretRef{Store: "local", Key: "k"})
+		if !errors.Is(err, tc.want) || !slices.Contains(sentinels, err) {
+			t.Fatal("the caller did not get exactly the fixed cause for the reader's failure")
 		}
 	}
 }
