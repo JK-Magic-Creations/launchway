@@ -59,7 +59,7 @@ func newUnitsWorld(t *testing.T, module string) (*unitsWorld, *sealer.Units) {
 	u := &unitsWorld{t: t, svc: svc, a: wall.NewOrganization(t, cell, "org-a"), b: wall.NewOrganization(t, cell, "org-b"),
 		run: worktest.Units{Module: module, Recorder: recordtest.Memory(), Checker: wall.Checker(t, cell)}}
 	for _, scope := range []tenancy.Scope{u.a, u.b} {
-		if err := svc.Provision(t.Context(), scope); err != nil {
+		if err = svc.Provision(t.Context(), scope); err != nil {
 			t.Fatal(err)
 		}
 	}
