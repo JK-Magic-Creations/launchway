@@ -1,9 +1,12 @@
 package data_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/google/uuid"
 
@@ -65,6 +68,17 @@ func found(t *testing.T, s *data.StorageRoots, kind, holder string) (out struct 
 	}
 	out.StorageRecord, out.ok = rec, ok
 	return out
+}
+
+// newOwnerStore is a store on a fresh database through the owner login, the login the operator's adopt runs as.
+func newOwnerStore(t *testing.T) *data.StorageRoots {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), testlib.OwnerURL(t, testlib.DatabaseURL(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return data.NewStorageRoots(pool)
 }
 
 func newStore(t *testing.T) *data.StorageRoots { return data.NewStorageRoots(testlib.Database(t)) }
@@ -208,7 +222,7 @@ func TestAMarkerThatIsNotReadableIsRefused(t *testing.T) {
 // The operator's adopt makes the two agree in the direction named, writes the id of the side it trusts into the other, and
 // refuses to guess when both hold data that disagree unless it is told why.
 func TestAdoptTrustingTheRootWritesItsIdIntoTheDatabase(t *testing.T) {
-	s, root := newStore(t), &fakeRoot{}
+	s, root := newOwnerStore(t), &fakeRoot{}
 	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +245,7 @@ func TestAdoptTrustingTheRootWritesItsIdIntoTheDatabase(t *testing.T) {
 }
 
 func TestAdoptTrustingTheDatabaseWritesItsIdIntoTheRoot(t *testing.T) {
-	s, root := newStore(t), &fakeRoot{}
+	s, root := newOwnerStore(t), &fakeRoot{}
 	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +270,7 @@ func TestAdoptTrustingTheDatabaseWritesItsIdIntoTheRoot(t *testing.T) {
 }
 
 func TestAdoptWithNothingToTrustOrNoDirectionIsRefused(t *testing.T) {
-	s := newStore(t)
+	s := newOwnerStore(t)
 	if _, err := s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", 0, "", false, now); !errors.Is(err, data.ErrStorageAdopt) {
 		t.Errorf("no direction: %v", err)
 	}
@@ -299,5 +313,64 @@ func TestAMarkerWithTheRecordedIdButAnotherHolderIsRefused(t *testing.T) {
 		if err = s.Verify(t.Context(), &fakeRoot{marker: b, has: true}, "git", "platform", now); !errors.Is(err, data.ErrForeignRoot) {
 			t.Errorf("a marker with another %s: %v, want ErrForeignRoot", name, err)
 		}
+	}
+}
+
+// The database lets only the owner login change what a root's record says: the application login may make the row at a first start
+// and mark the root in use, and cannot change the id, take the mark back, change who the row is for or remove it; the owner login
+// (the operator's adopt) can.
+func TestOnlyTheOwnerLoginChangesWhatTheRecordOfARootSays(t *testing.T) {
+	appURL := testlib.DatabaseURL(t)
+	app, err := data.Open(t.Context(), data.Config{URL: appURL, Name: "launchway-roots-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	owner, err := data.OpenOwner(t.Context(), data.Config{URL: testlib.OwnerURL(t, appURL), Name: "launchway-roots-test"}, testlib.OwnerLogin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(owner.Close)
+	root := &fakeRoot{}
+	if err = data.VerifyStorageRoot(t.Context(), app, root, "git", "platform", now); err != nil {
+		t.Fatalf("the application login makes the row of a first start: %v", err)
+	}
+	if err = data.MarkStorageRootInUse(t.Context(), app, "git", "platform"); err != nil {
+		t.Fatalf("the application login marks the root in use: %v", err)
+	}
+	recorded := idOf(t, root)
+	elsewhere := &fakeRoot{occupied: true}
+	other := data.StorageMarker{Version: data.StorageMarkerVersion, ID: uuid.New(), Kind: "git", Holder: "platform", Created: now}
+	b, err := other.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere.marker, elsewhere.has = b, true
+	// The application login cannot move the record to another root, with the operator's own command or by any statement.
+	if _, err = data.AdoptStorageRoot(t.Context(), app, elsewhere, "git", "platform", data.TrustStorageRoot, "a reason", false, now); err == nil {
+		t.Error("the application login changed the id of a root")
+	}
+	for name, statement := range map[string]string{
+		"change the id":             "UPDATE kernel.storage_roots SET id = gen_random_uuid() WHERE kind = 'git'",
+		"take the in-use mark back": "UPDATE kernel.storage_roots SET in_use = false WHERE kind = 'git'",
+		"change who it is for":      "UPDATE kernel.storage_roots SET holder = 'other' WHERE kind = 'git'",
+		"change the time of adopt":  "UPDATE kernel.storage_roots SET adopted_at = now() WHERE kind = 'git'",
+		"remove it":                 "DELETE FROM kernel.storage_roots WHERE kind = 'git'",
+	} {
+		if err = app.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+			_, execErr := tx.Exec(ctx, statement)
+			return execErr
+		}); err == nil {
+			t.Errorf("the application login was let %s", name)
+		}
+	}
+	if rec, ok, ferr := data.FindStorageRoot(t.Context(), app, "git", "platform"); ferr != nil || !ok || rec.ID != recorded || !rec.InUse {
+		t.Errorf("the record after the refusals: %+v %v %v", rec, ok, ferr)
+	}
+	if _, err = data.AdoptStorageRoot(t.Context(), owner, elsewhere, "git", "platform", data.TrustStorageRoot, "restored the volume", false, now); err != nil {
+		t.Fatalf("the owner login adopts: %v", err)
+	}
+	if err = data.VerifyStorageRoot(t.Context(), app, elsewhere, "git", "platform", now); err != nil {
+		t.Errorf("the root the owner adopted: %v", err)
 	}
 }

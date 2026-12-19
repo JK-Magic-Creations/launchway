@@ -29,3 +29,36 @@ COMMENT ON COLUMN kernel.storage_roots.holder IS 'class=operational; note=the se
 COMMENT ON COLUMN kernel.storage_roots.in_use IS 'class=operational; note=data was put on the root, so it is never empty again unless an operator says so';
 COMMENT ON COLUMN kernel.storage_roots.created_at IS 'class=operational';
 COMMENT ON COLUMN kernel.storage_roots.adopted_at IS 'class=operational; note=when an operator last made the database and the root agree';
+
+-- The id of a root, and its being in use, are changed only from the login that owns the table, which is the login of the operator's
+-- adopt command. The application login makes the row at the first start of a holder (an INSERT) and marks the root in use (false to
+-- true, which is all it ever does); it cannot change the id, take the in-use mark back, change who the row is for, change the time
+-- of an adopt or remove the row. Whoever could run the server's code, in a pod or through one flaw, then cannot tell the server
+-- that another disk is the right one. The table is new, so the trigger is made with it: no build already running writes to it.
+CREATE FUNCTION kernel.storage_roots_owner_only() RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog
+AS $storageroots$
+BEGIN
+    IF (TG_OP = 'DELETE'
+        OR NEW.id IS DISTINCT FROM OLD.id
+        OR NEW.kind IS DISTINCT FROM OLD.kind
+        OR NEW.holder IS DISTINCT FROM OLD.holder
+        OR NEW.adopted_at IS DISTINCT FROM OLD.adopted_at
+        OR (OLD.in_use AND NOT NEW.in_use)) AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_roles r ON r.oid = c.relowner
+        WHERE c.oid = TG_RELID AND r.rolname = session_user
+    ) THEN
+        RAISE EXCEPTION 'the record of a storage root is changed only by the owner login'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END
+$storageroots$;
+
+CREATE TRIGGER storage_roots_owner_only BEFORE UPDATE OR DELETE ON kernel.storage_roots
+    FOR EACH ROW EXECUTE FUNCTION kernel.storage_roots_owner_only();

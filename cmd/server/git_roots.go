@@ -74,20 +74,20 @@ func (d *markedDisk) Ensure(ctx context.Context, org, repo uuid.UUID, defaultBra
 }
 
 // errAdoptUsage: the command line of storage-adopt.
-var errAdoptUsage = errors.New("usage: server storage-adopt -database-url-file file -git-root dir [-git-binary path] [-git-holder name] " +
+var errAdoptUsage = errors.New("usage: server storage-adopt -owner-database-url-file file -owner-login name -git-root dir [-git-binary path] [-git-holder name] " +
 	"(-trust-root | -trust-database) [-root-is-empty] [-i-have-verified reason]")
 
 // storageAdopt is the host's command that makes the database and a Git root agree after a restore or a swap: -trust-root writes the
 // root's id into the database, -trust-database writes the database's id into the root's marker; never guessed, never both. It runs
-// as the application login (the kernel has no way to open a pool as the owner login, which the data layer refuses by design), and it
-// holds the root's lock, so no server runs on the root while it does. When both sides hold data that disagree, it refuses unless -i-have-verified gives a
+// as the owner login (data.OpenOwner: the database refuses a change of a root's id from any other login), and it holds the root's lock, so no server runs on the root while it does. When both sides hold data that disagree, it refuses unless -i-have-verified gives a
 // reason. -root-is-empty says the operator checked that the root holds nothing on purpose. The ids before and after are printed.
 func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w wiring) int {
 	fs := flag.NewFlagSet("storage-adopt", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var urlFile, root, binary, holder, verified string
+	var urlFile, owner, root, binary, holder, verified string
 	var trustRoot, trustDatabase, empty bool
-	fs.StringVar(&urlFile, "database-url-file", "", "a file that holds the database address as the application login, the one the server runs as")
+	fs.StringVar(&urlFile, "owner-database-url-file", "", "a file that holds the database address as the owner login")
+	fs.StringVar(&owner, "owner-login", "", "the owner login, which owns the kernel's schema")
 	fs.StringVar(&root, "git-root", "", "the absolute directory of the Git repositories")
 	fs.StringVar(&binary, "git-binary", "/usr/bin/git", "the absolute path of the git program")
 	fs.StringVar(&holder, "git-holder", defaultGitHolder, "the holder of the root")
@@ -95,7 +95,7 @@ func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w w
 	fs.BoolVar(&trustRoot, "trust-root", false, "write the root's id into the database")
 	fs.BoolVar(&trustDatabase, "trust-database", false, "write the database's id into the root's marker")
 	fs.BoolVar(&empty, "root-is-empty", false, "the root holds nothing on purpose")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || urlFile == "" || root == "" || trustRoot == trustDatabase || strings.TrimSpace(holder) == "" {
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || urlFile == "" || owner == "" || root == "" || trustRoot == trustDatabase || strings.TrimSpace(holder) == "" {
 		return fail(errOut, "server: storage-adopt", errAdoptUsage)
 	}
 	dir := data.TrustStorageRoot
@@ -110,7 +110,7 @@ func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w w
 	if err != nil {
 		return fail(errOut, "server: storage-adopt", err)
 	}
-	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-storage-adopt"})
+	pool, err := data.OpenOwner(ctx, data.Config{URL: string(url), Name: "launchway-storage-adopt"}, owner)
 	clear(url)
 	if err != nil {
 		return fail(errOut, "server: storage-adopt", fmt.Errorf("open the database: %w", err))

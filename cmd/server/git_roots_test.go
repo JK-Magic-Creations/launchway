@@ -99,14 +99,14 @@ func TestTheRootIsMarkedInUseOnlyAfterARepositoryWasPutOnIt(t *testing.T) {
 	}
 }
 
-// adopt runs the host's command as the application login, with the address in a file only its owner reads.
+// adopt runs the host's command as the owner login, with the address in a file only its owner reads.
 func adopt(t *testing.T, appURL, root string, flags ...string) (int, string) {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "owner-url")
-	if err := os.WriteFile(file, []byte(appURL+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(testlib.OwnerURL(t, appURL)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args := append([]string{"storage-adopt", "-database-url-file", file, "-git-root", root, "-git-binary", "/usr/bin/git"}, flags...)
+	args := append([]string{"storage-adopt", "-owner-database-url-file", file, "-owner-login", testlib.OwnerLogin, "-git-root", root, "-git-binary", "/usr/bin/git"}, flags...)
 	var out, errOut bytes.Buffer
 	code := run(t.Context(), t.Context(), args, &out, &errOut, wiring{gitRunner: versionRunner{}, clock: gitTestClock()})
 	return code, out.String() + errOut.String()
