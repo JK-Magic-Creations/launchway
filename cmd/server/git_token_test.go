@@ -227,7 +227,7 @@ func (w *gitTokenWorld) local(t *testing.T) (dir, head string) {
 }
 
 func (w *gitTokenWorld) url(org, name string) string {
-	return "http://" + w.addr + "/git/" + org + "/" + name
+	return "http://" + w.addr + "/" + org + "/" + name + ".git"
 }
 
 // ask reads the advertisement of a fetch with the header given and returns the status and the body.
@@ -374,7 +374,7 @@ func TestATokenOverItsLimitOnTheGitDoorIsToldToSlowDown(t *testing.T) {
 	header := map[string]string{"Authorization": "test-only-not-a-secret"}
 	var statuses []int
 	for range 3 {
-		res := transportResponse(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", header)
+		res := transportResponse(t, h, http.MethodGet, host+"/acme/open.git/info/refs?service=git-upload-pack", "", header)
 		statuses = append(statuses, res.Code)
 		if res.Code == http.StatusTooManyRequests && res.Header().Get("Retry-After") == "" {
 			t.Error("a 429 with no Retry-After")
@@ -383,10 +383,10 @@ func TestATokenOverItsLimitOnTheGitDoorIsToldToSlowDown(t *testing.T) {
 	if statuses[0] != http.StatusOK || statuses[1] != http.StatusOK || statuses[2] != http.StatusTooManyRequests {
 		t.Errorf("the statuses of three requests of a token of two: %v", statuses)
 	}
-	if status, _ := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil); status == http.StatusTooManyRequests {
+	if status, _ := transportRequest(t, h, http.MethodGet, host+"/acme/open.git/info/refs?service=git-upload-pack", "", nil); status == http.StatusTooManyRequests {
 		t.Error("an anonymous request was held by a token's limit")
 	}
-	if status, _ := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", map[string]string{"Authorization": "test-only-another-holder"}); status != http.StatusOK {
+	if status, _ := transportRequest(t, h, http.MethodGet, host+"/acme/open.git/info/refs?service=git-upload-pack", "", map[string]string{"Authorization": "test-only-another-holder"}); status != http.StatusOK {
 		t.Errorf("the token of another holder was held by the limit of the first: %d", status)
 	}
 }

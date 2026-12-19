@@ -198,14 +198,8 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	if err = reg.verify(doc, owners); err != nil {
 		return nil, err
 	}
-	if prep, ok := cfg.MCP.(MCPPreparer); ok {
-		text, jerr := doc.JSON()
-		if jerr != nil {
-			return nil, fmt.Errorf("%w: %w", ErrConfig, jerr)
-		}
-		if err = prep.Prepare(text, versionOf(doc)()); err != nil {
-			return nil, fmt.Errorf("%w: the tools of the contract cannot be made: %w", ErrConfig, err)
-		}
+	if err = prepareMCP(cfg, doc); err != nil {
+		return nil, err
 	}
 	answerCol, err := crypt.SealedColumn("kernel.idempotency_keys", "answer_sealed")
 	if err != nil {
@@ -227,6 +221,22 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	s.denials = startDenials(life, cfg)
 	return s, nil
+}
+
+// prepareMCP has the agents' endpoint make the tools of the contract, when it is one that prepares them.
+func prepareMCP(cfg Config, doc *contract.Document) error {
+	prep, ok := cfg.MCP.(MCPPreparer)
+	if !ok {
+		return nil
+	}
+	text, err := doc.JSON()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	if err = prep.Prepare(text, versionOf(doc)()); err != nil {
+		return fmt.Errorf("%w: the tools of the contract cannot be made: %w", ErrConfig, err)
+	}
+	return nil
 }
 
 func withDefaults(cfg Config) Config {
