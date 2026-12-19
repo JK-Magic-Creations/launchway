@@ -134,6 +134,12 @@ Cloning is an ordinary step, named `checkout`, inserted by the planner unless th
 
 A clone is shallow by default, with full, sparse, submodule and large-file options. The credential is the run-only token for a hosted repository (STN-10) or a reference resolved on the Station for an outside host. It is passed to Git for that process only, scoped to the host, never written to the workspace's configuration, and removed from any error text.
 
+The Git client on the Station is written and tested, and the Station does not call it yet (status: building). These rules are in the code:
+
+- **A credential belongs to hosts.** Each credential a Station holds lists the hosts and ports it may be sent to. The Station compares the address of the clone with that list before it reads the value, and refuses any other host. A credential with no host listed goes nowhere, so a pipeline that names another address cannot make the Station send a token there.
+- **A minimum Git version.** When the Station's Git client starts, it runs `git version` and refuses to run below 2.55.1. Older Git ignores, without a word, the per-clone settings that pin addresses, refuse redirects and scope the credential to one host.
+- **An address policy.** Only `https` addresses are accepted, and `http` only when the source opts in. Any other scheme, including a Windows drive path, is refused. Git never follows a redirect. A submodule may be on the clone's own host, or on a host the server listed for that source, and nowhere else. A source that pins addresses must pin its own host and port.
+
 ### Workspace
 
 A Flight's workspace is carried between its steps (STN-16): on the Station's disk, copied into each step pod and only changed files copied back, with `workspace.exclude` left out. A step with its own `station` gets its own workspace. Resume keeps the workspace for a visible period. Workspaces untouched for a day are removed.
