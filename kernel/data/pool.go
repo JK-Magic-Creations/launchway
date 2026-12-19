@@ -228,17 +228,21 @@ const startupBudget = DefaultStatementTimeout
 // startupChecks runs the checks of the login in one transaction that sets the statement timeout to startupBudget for the
 // transaction only (the setting is transaction-local, so no application statement is affected: every transaction of the pool
 // still sets the configured timeout for itself). The transaction ends by rolling back: the checks only read.
-func startupChecks(ctx context.Context, pool *pgxpool.Pool, check func(ctx context.Context, db DBTX) error) (time.Duration, error) {
+func startupChecks(ctx context.Context, pool *pgxpool.Pool, check func(ctx context.Context, db DBTX) error) (longest time.Duration, err error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("data: begin the start-up checks: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", strconv.FormatInt(startupBudget.Milliseconds(), 10)); err != nil {
+	defer func() {
+		if rerr := tx.Rollback(ctx); rerr != nil && !errors.Is(rerr, pgx.ErrTxClosed) {
+			err = errors.Join(err, fmt.Errorf("data: end the start-up checks: %w", rerr))
+		}
+	}()
+	if _, err = tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", strconv.FormatInt(startupBudget.Milliseconds(), 10)); err != nil {
 		return 0, fmt.Errorf("data: set the budget of the start-up checks: %w", err)
 	}
 	longest, lerr := checkLongestTransaction(ctx, tx)
-	if err := errors.Join(check(ctx, tx), lerr); err != nil {
+	if err = errors.Join(check(ctx, tx), lerr); err != nil {
 		return 0, err
 	}
 	return longest, nil
