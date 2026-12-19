@@ -29,8 +29,8 @@ func TestInitializeSettlesOnAVersionOfTheHandshakeAndKeepsNothing(t *testing.T) 
 			t.Errorf("initialize with %q was answered with %v", asked, got)
 		}
 	}
-	tools, _ := result(t, w.send("acme", "alice", `{"jsonrpc":"2.0","id":7,"method":"initialize","params":{}}`))["capabilities"].(map[string]any)["tools"].(map[string]any)
-	if tools["listChanged"] != false {
+	tools := obj(obj(result(t, w.send("acme", "alice", `{"jsonrpc":"2.0","id":7,"method":"initialize","params":{}}`))["capabilities"])["tools"])
+	if !is(tools["listChanged"], false) {
 		t.Errorf("the capabilities of tools: %v", tools)
 	}
 }
@@ -39,11 +39,14 @@ func TestDiscoverNamesExactlyTheFourVersionsAndIsStateless(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
 	r := w.call("alice", v2026, "server/discover", meta(""))
 	res := result(t, r)
-	got, _ := json.Marshal(res["supportedVersions"])
+	got, err := json.Marshal(res["supportedVersions"])
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(got) != `["2026-07-28","2025-11-25","2025-06-18","2025-03-26"]` || res["resultType"] != "complete" || r.header.Get("Mcp-Session-Id") != "" {
 		t.Errorf("discover: %s", r.body)
 	}
-	if info, _ := res["_meta"].(map[string]any)["io.modelcontextprotocol/serverInfo"].(map[string]any); info["name"] != "launchway" {
+	if info := obj(obj(res["_meta"])["io.modelcontextprotocol/serverInfo"]); info["name"] != "launchway" {
 		t.Errorf("serverInfo: %s", r.body)
 	}
 }
@@ -149,19 +152,7 @@ func TestTheEndpointNeedsTheTokenToHoldMCPUseAndTheOrganizationToBeTheirs(t *tes
 // What is listed is what the caller may call, and one rule makes the set for the command line and for the endpoint.
 func TestToolListMatchesFacesEligibility(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
-	res, err := w.ts.Client().Get(w.ts.URL + "/v1/openapi.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if cerr := res.Body.Close(); cerr != nil {
-			t.Error(cerr)
-		}
-	}()
-	text, err := io.ReadAll(res.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	text := w.contract(t)
 	cat, err := faces.Build(text)
 	if err != nil {
 		t.Fatal(err)
@@ -230,21 +221,21 @@ func TestAnUnlistedToolAnswersAsAnUnknownOne(t *testing.T) {
 func TestEveryListedToolHasATypedOutputAndAStandaloneInput(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
 	r := w.call("alice", v0618, "tools/list", `{}`)
-	list, _ := result(t, r)["tools"].([]any)
+	list := arr(result(t, r)["tools"])
 	if len(list) != 4 || strings.Contains(string(r.body), `$ref`) {
 		t.Fatalf("the tools: %d %s", len(list), r.body)
 	}
 	for _, x := range list {
-		tool, _ := x.(map[string]any)
-		in, _ := tool["inputSchema"].(map[string]any)
-		out, _ := tool["outputSchema"].(map[string]any)
-		if in["type"] != "object" || in["additionalProperties"] != false || out["type"] != "object" || tool["annotations"] == nil || tool["description"] == "" {
+		tool := obj(x)
+		in := obj(tool["inputSchema"])
+		out := obj(tool["outputSchema"])
+		if in["type"] != "object" || !is(in["additionalProperties"], false) || out["type"] != "object" || tool["annotations"] == nil || tool["description"] == "" {
 			t.Errorf("the tool %v", tool["name"])
 		}
 	}
 	// 2025-03-26 has no outputs, and 2026-07-28 says it is complete and how long the list may be kept.
-	for _, x := range result(t, w.call("alice", v0326, "tools/list", `{}`))["tools"].([]any) {
-		if _, has := x.(map[string]any)["outputSchema"]; has {
+	for _, x := range arr(result(t, w.call("alice", v0326, "tools/list", `{}`))["tools"]) {
+		if _, has := obj(x)["outputSchema"]; has {
 			t.Error("an output schema in a version that has none")
 		}
 	}
@@ -257,12 +248,12 @@ func TestEveryListedToolHasATypedOutputAndAStandaloneInput(t *testing.T) {
 func TestAnnotationsComeFromTheSafetyMark(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
 	got := map[string]map[string]any{}
-	for _, x := range result(t, w.call("alice", v0618, "tools/list", `{}`))["tools"].([]any) {
-		tool, _ := x.(map[string]any)
-		got[tool["name"].(string)], _ = tool["annotations"].(map[string]any)
+	for _, x := range arr(result(t, w.call("alice", v0618, "tools/list", `{}`))["tools"]) {
+		tool := obj(x)
+		got[str(tool["name"])] = obj(tool["annotations"])
 	}
-	if got["list_items"]["readOnlyHint"] != true || got["create_item"]["readOnlyHint"] != false || got["create_item"]["destructiveHint"] != false ||
-		got["remove_item"]["destructiveHint"] != true || got["remove_item"]["readOnlyHint"] != false {
+	if !is(got["list_items"]["readOnlyHint"], true) || !is(got["create_item"]["readOnlyHint"], false) || !is(got["create_item"]["destructiveHint"], false) ||
+		!is(got["remove_item"]["destructiveHint"], true) || !is(got["remove_item"]["readOnlyHint"], false) {
 		t.Errorf("annotations: %v", got)
 	}
 }
@@ -271,13 +262,13 @@ func TestAToolCallIsTheOperationThroughTheDoor(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
 	r := w.call("alice", v0618, "tools/call", `{"name":"create_item","arguments":{"idempotency_key":"key-one-0001","body":{"name":"hammer"}}}`)
 	res := result(t, r)
-	structured, _ := res["structuredContent"].(map[string]any)
-	if res["isError"] != false || structured["name"] != "hammer" || w.box.ran["createItem"].Load() != 1 {
+	structured := obj(res["structuredContent"])
+	if !is(res["isError"], false) || structured["name"] != "hammer" || w.box.ran["createItem"].Load() != 1 {
 		t.Fatalf("the call: %s", r.body)
 	}
 	// A list takes the query as inputs, and a text is a text.
 	r = w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{"limit":2,"kind":"a"}}`)
-	if res = result(t, r); res["isError"] != false || len(res["structuredContent"].(map[string]any)["items"].([]any)) != 2 {
+	if res = result(t, r); !is(res["isError"], false) || len(arr(obj(res["structuredContent"])["items"])) != 2 {
 		t.Errorf("the list: %s", r.body)
 	}
 	// An older version has no structured content, and the text holds the answer.
@@ -287,12 +278,12 @@ func TestAToolCallIsTheOperationThroughTheDoor(t *testing.T) {
 	}
 	// What the door refuses is the tool's error, in the door's own words.
 	r = w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{"limit":50}}`)
-	if res = result(t, r); res["isError"] != true || !strings.Contains(string(r.body), "invalid_request") {
+	if res = result(t, r); !is(res["isError"], true) || !strings.Contains(string(r.body), "invalid_request") {
 		t.Errorf("a refused call: %s", r.body)
 	}
 	// The ETag comes from the input, and the door asks for it.
 	r = w.call("alice", v0618, "tools/call", `{"name":"replace_item","arguments":{"item":"one","body":{"name":"x"}}}`)
-	if res = result(t, r); res["isError"] != true {
+	if res = result(t, r); !is(res["isError"], true) {
 		t.Errorf("a replacement with no If-Match: %s", r.body)
 	}
 }
@@ -301,17 +292,17 @@ func TestArgumentsAreCheckedBeforeTheDoorAndTheOrganizationIsNeverOneOfThem(t *t
 	w := newWorld(t, mcp.Options{})
 	for _, args := range []string{`{"organization":"globex"}`, `{"nothing":1}`, `{"limit":"x"}`, `{"limit":[1]}`} {
 		r := w.call("bob", v0618, "tools/call", `{"name":"list_items","arguments":`+args+`}`)
-		if res := result(t, r); res["isError"] != true {
+		if res := result(t, r); !is(res["isError"], true) {
 			t.Errorf("%s: %s", args, r.body)
 		}
 	}
 	for _, args := range []string{`{}`, `{"idempotency_key":"key-one-0001"}`, `{"idempotency_key":"key-one-0001","body":5}`} {
 		r := w.call("alice", v0618, "tools/call", `{"name":"create_item","arguments":`+args+`}`)
-		if res := result(t, r); res["isError"] != true {
+		if res := result(t, r); !is(res["isError"], true) {
 			t.Errorf("%s: %s", args, r.body)
 		}
 	}
-	if r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":{"item":"a/b","confirm":"remove_item"}}`); result(t, r)["isError"] != true {
+	if r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":{"item":"a/b","confirm":"remove_item"}}`); !is(result(t, r)["isError"], true) {
 		t.Errorf("a path argument with a slash: %s", r.body)
 	}
 	if r := w.call("alice", v0618, "tools/call", `{}`); r.rpc(t)["error"] == nil {
@@ -326,7 +317,7 @@ func TestADestructiveToolNeedsItsOwnNameAsConfirmBeforeTheDoor(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
 	for _, args := range []string{`{"item":"one"}`, `{"item":"one","confirm":"yes"}`, `{"item":"one","confirm":"create_item"}`} {
 		r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":`+args+`}`)
-		if res := result(t, r); res["isError"] != true || !strings.Contains(string(r.body), "confirm") {
+		if res := result(t, r); !is(res["isError"], true) || !strings.Contains(string(r.body), "confirm") {
 			t.Errorf("%s: %s", args, r.body)
 		}
 	}
@@ -334,7 +325,7 @@ func TestADestructiveToolNeedsItsOwnNameAsConfirmBeforeTheDoor(t *testing.T) {
 		t.Fatal("it ran unconfirmed")
 	}
 	r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":{"item":"one","confirm":"remove_item"}}`)
-	if res := result(t, r); res["isError"] != false || w.box.ran["removeItem"].Load() != 1 {
+	if res := result(t, r); !is(res["isError"], false) || w.box.ran["removeItem"].Load() != 1 {
 		t.Errorf("confirmed: %s", r.body)
 	}
 	// It is listed for the one who has the right, with the destructive annotation, and for no other.
@@ -354,7 +345,7 @@ func TestTheListIsKeptThirtySecondsAndTheCallChecksAgain(t *testing.T) {
 	}
 	// The call does not look at the list: the door asks again, and the permission that was taken away is gone at once.
 	r := w.call("alice", v0618, "tools/call", `{"name":"create_item","arguments":{"idempotency_key":"key-one-0001","body":{"name":"x"}}}`)
-	if res := result(t, r); res["isError"] != true || w.box.ran["createItem"].Load() != 0 {
+	if res := result(t, r); !is(res["isError"], true) || w.box.ran["createItem"].Load() != 0 {
 		t.Errorf("a call after the permission went: %s", r.body)
 	}
 	w.clk.Advance(31 * time.Second)
@@ -383,8 +374,8 @@ func TestAnAnswerIsDataAndNeverBecomesADescriptionOrAnError(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
 	r := w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{}}`)
 	res := result(t, r)
-	content, _ := res["content"].([]any)
-	text, _ := content[0].(map[string]any)["text"].(string)
+	content := arr(res["content"])
+	text := str(obj(content[0])["text"])
 	for _, c := range text {
 		if faces.UnsafeRune(c) {
 			t.Errorf("the text holds the character %U", c)
@@ -393,8 +384,8 @@ func TestAnAnswerIsDataAndNeverBecomesADescriptionOrAnError(t *testing.T) {
 	if !strings.Contains(text, `\u001b[31mred-marker\u009b`) {
 		t.Errorf("the text does not say what the answer held: %s", text)
 	}
-	items := res["structuredContent"].(map[string]any)["items"].([]any)
-	if got := items[1].(map[string]any)["name"]; got != "\x1b[31mred-marker\u009b" {
+	items := arr(obj(res["structuredContent"])["items"])
+	if got := obj(items[1])["name"]; got != "\x1b[31mred-marker\u009b" {
 		t.Errorf("the structured content: %q", got)
 	}
 	if listing := string(w.call("alice", v0618, "tools/list", `{}`).body); strings.Contains(listing, "marker") {
@@ -431,7 +422,7 @@ func TestACallThatPassesTheCapsIsRefusedWithRetryAfter(t *testing.T) {
 func TestAnAnswerLargerThanTheEndpointReturnsIsRefused(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
 	long := strings.Repeat("a", 60)
-	if r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":{"item":"`+long+`","confirm":"remove_item"}}`); result(t, r)["isError"] != false {
+	if r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":{"item":"`+long+`","confirm":"remove_item"}}`); !is(result(t, r)["isError"], false) {
 		t.Errorf("a long name: %s", r.body)
 	}
 }
@@ -439,8 +430,8 @@ func TestAnAnswerLargerThanTheEndpointReturnsIsRefused(t *testing.T) {
 // errCode is the code of the JSON-RPC error of an answer, 0 when it holds none.
 func errCode(t *testing.T, r reply) float64 {
 	t.Helper()
-	e, _ := r.rpc(t)["error"].(map[string]any)
-	code, _ := e["code"].(float64)
+	e := obj(r.rpc(t)["error"])
+	code := num(e["code"])
 	return code
 }
 
@@ -452,4 +443,27 @@ func (w *world) awaitStarted(t *testing.T, done chan reply) {
 	case r := <-done:
 		t.Fatalf("the held call ended before it was held: %d %s", r.status, r.body)
 	}
+}
+
+// contract is the document the server serves at its contract address.
+func (w *world) contract(t *testing.T) []byte {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, w.ts.URL+"/v1/openapi.json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := w.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := res.Body.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	text, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
 }

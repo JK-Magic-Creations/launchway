@@ -106,7 +106,7 @@ func (l *linter) responses(id string, op Operation) {
 			l.add(id, "responses", "response %d must be application/problem+json", status)
 		}
 		if r.Schema == nil {
-			if status < 300 && status != 204 && status != 304 && !(status == 202 && op.NoUnit) {
+			if status < 300 && status != 204 && status != 304 && (status != 202 || !op.NoUnit) {
 				l.add(id, "responses", "response %d needs a schema (204 is the one with no body, and 202 on the one operation that has no unit)", status)
 			}
 			continue

@@ -141,7 +141,7 @@ func (p *pipe) success(call *Call, value any) (*response, error) {
 	if !safeHeader(resp.etag) || !safeHeader(resp.location) {
 		return nil, internal().WithCause(errors.New("the handler set a header value that is not plain"))
 	}
-	if status == http.StatusNoContent || (status == http.StatusAccepted && spec.Schema == nil) {
+	if bodyless(status, spec) {
 		return resp, nil
 	}
 	body, err := json.Marshal(value)
@@ -158,6 +158,11 @@ func (p *pipe) success(call *Call, value any) (*response, error) {
 		return &response{status: http.StatusNotModified, etag: resp.etag}, nil
 	}
 	return resp, nil
+}
+
+// bodyless is an answer that carries no body: 204, and 202 where the contract declares no schema for it.
+func bodyless(status int, spec contract.Response) bool {
+	return status == http.StatusNoContent || (status == http.StatusAccepted && spec.Schema == nil)
 }
 
 func (p *pipe) checkResponse(schema map[string]any, body []byte) error {
@@ -322,7 +327,7 @@ func (p *pipe) actor() entry.Actor {
 // contract.UnitlessOperations may say). The handler is given the means to run other operations through the door, and a request that
 // was itself made that way is refused, so a tool cannot call the endpoint.
 func (p *pipe) unitless(ctx context.Context, call *Call) *response {
-	if _, inner := innerFactOf(p.r.Context()); inner {
+	if _, inner := innerFactOf(ctx); inner {
 		return p.s.problem(p.rq, notFound())
 	}
 	in := &Inner{s: p.s, authorization: p.r.Header.Get("Authorization"), address: p.rq.addr, principal: p.principal, org: p.org, slug: p.values["path:organization"], edge: edgeOf(p.r)}

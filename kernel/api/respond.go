@@ -87,25 +87,9 @@ func safeHeader(v string) bool {
 	return true
 }
 
-func (resp *response) write(w http.ResponseWriter, rq *reqState, fixed []contract.Header) {
-	if resp.streamed {
-		return
-	}
-	h := w.Header()
-	h.Set("X-Request-Id", rq.id)
-	setFixedHeaders(h, rq, fixed)
-	if resp.etag != "" {
-		h.Set("ETag", resp.etag)
-	}
-	if resp.location != "" {
-		h.Set("Location", resp.location)
-	}
-	if resp.allow != "" {
-		h.Set("Allow", resp.allow)
-	}
-	for _, c := range resp.cookies {
-		h.Add("Set-Cookie", c)
-	}
+// setNotes sets the headers an answer carries only when it has cause: the challenge of a refused token, how long to wait, and that an
+// answer is the first one again.
+func (resp *response) setNotes(h http.Header, rq *reqState) {
 	if resp.status == http.StatusUnauthorized && rq.route != nil && rq.route.op.Bearer {
 		h.Set("WWW-Authenticate", `Bearer realm="launchway"`)
 	}
@@ -115,6 +99,24 @@ func (resp *response) write(w http.ResponseWriter, rq *reqState, fixed []contrac
 	if resp.replayed {
 		h.Set("Idempotency-Replayed", "true")
 	}
+}
+
+func (resp *response) write(w http.ResponseWriter, rq *reqState, fixed []contract.Header) {
+	if resp.streamed {
+		return
+	}
+	h := w.Header()
+	h.Set("X-Request-Id", rq.id)
+	setFixedHeaders(h, rq, fixed)
+	for name, value := range map[string]string{"ETag": resp.etag, "Location": resp.location, "Allow": resp.allow} {
+		if value != "" {
+			h.Set(name, value)
+		}
+	}
+	for _, c := range resp.cookies {
+		h.Add("Set-Cookie", c)
+	}
+	resp.setNotes(h, rq)
 	hasBody := resp.status != http.StatusNoContent && resp.status != http.StatusNotModified && len(resp.body) > 0
 	if hasBody {
 		h.Set("Content-Type", resp.media)

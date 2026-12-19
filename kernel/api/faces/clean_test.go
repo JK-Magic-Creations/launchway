@@ -38,7 +38,7 @@ func TestCleanJSONEscapesInsideStringsAndKeepsTheMeaning(t *testing.T) {
 	if got = string(faces.CleanJSON([]byte("not\x1bjson"))); got != "not json" {
 		t.Errorf("text that is not JSON is %q", got)
 	}
-	if strings.ContainsRune(string(faces.CleanJSON([]byte("[\"‎\"]"))), '‎') {
+	if strings.ContainsRune(string(faces.CleanJSON([]byte("[\"\u200e\"]"))), '\u200e') {
 		t.Error("a turning mark is left in a string")
 	}
 }

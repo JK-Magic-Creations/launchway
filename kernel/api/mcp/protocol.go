@@ -99,7 +99,7 @@ func (e *Endpoint) serverInfo(contractVersion string) map[string]any {
 	return map[string]any{"name": e.opts.Name, "version": contractVersion}
 }
 
-func (e *Endpoint) capabilities() map[string]any {
+func (*Endpoint) capabilities() map[string]any {
 	return map[string]any{"tools": map[string]any{"listChanged": false}}
 }
 
@@ -109,8 +109,8 @@ func (e *Endpoint) finish(v, contractVersion string, result map[string]any) map[
 		return result
 	}
 	result["resultType"] = "complete"
-	m, _ := result["_meta"].(map[string]any)
-	if m == nil {
+	m, ok := result["_meta"].(map[string]any)
+	if !ok {
 		m = map[string]any{}
 	}
 	m[metaServerInfo] = e.serverInfo(contractVersion)

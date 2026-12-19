@@ -218,12 +218,12 @@ const (
 // names lists the tool names of a tools/list answer.
 func names(t *testing.T, r reply) []string {
 	t.Helper()
-	res, _ := r.rpc(t)["result"].(map[string]any)
-	list, _ := res["tools"].([]any)
+	res := obj(r.rpc(t)["result"])
+	list := arr(res["tools"])
 	out := make([]string, 0, len(list))
 	for _, x := range list {
-		tool, _ := x.(map[string]any)
-		name, _ := tool["name"].(string)
+		tool := obj(x)
+		name := str(tool["name"])
 		out = append(out, name)
 	}
 	return out
@@ -237,4 +237,43 @@ func result(t *testing.T, r reply) map[string]any {
 		t.Fatalf("no result in %s", r.body)
 	}
 	return res
+}
+
+// obj, arr, str and num read what a JSON answer holds, and are empty where it holds another thing, so a test compares and does not assert.
+func obj(v any) map[string]any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	return m
+}
+
+func arr(v any) []any {
+	a, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	return a
+}
+
+func str(v any) string {
+	s, ok := v.(string)
+	if !ok {
+		return ""
+	}
+	return s
+}
+
+func num(v any) float64 {
+	n, ok := v.(float64)
+	if !ok {
+		return 0
+	}
+	return n
+}
+
+// is reports that v is the boolean want, and not that it is absent or another thing.
+func is(v any, want bool) bool {
+	b, ok := v.(bool)
+	return ok && b == want
 }

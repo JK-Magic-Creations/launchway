@@ -59,8 +59,14 @@ func (e *Endpoint) call(ctx context.Context, in *api.Inner, set *toolSet, m mess
 
 // clientName is what the client called itself in the _meta of a request of the stateless version, a hint that nobody checked.
 func clientName(m message) string {
-	info, _ := meta(m.Params)[metaClientInfo].(map[string]any)
-	name, _ := info["name"].(string)
+	info, ok := meta(m.Params)[metaClientInfo].(map[string]any)
+	if !ok {
+		return ""
+	}
+	name, ok := info["name"].(string)
+	if !ok {
+		return ""
+	}
 	return name
 }
 
@@ -124,7 +130,7 @@ func (t *tool) refuse(args map[string]any) string {
 		}
 	}
 	if t.op.Safety == "destructive" {
-		if c, _ := args[inputConfirm].(string); c != t.name {
+		if c, ok := args[inputConfirm].(string); !ok || c != t.name {
 			return "This tool removes something: set confirm to the name of the tool, " + t.name + ", to run it."
 		}
 	}

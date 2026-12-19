@@ -36,7 +36,10 @@ func innerFactOf(ctx context.Context) (innerFact, bool) {
 type innerKey struct{}
 
 func innerOf(ctx context.Context) *Inner {
-	in, _ := ctx.Value(innerKey{}).(*Inner)
+	in, ok := ctx.Value(innerKey{}).(*Inner)
+	if !ok {
+		return nil
+	}
 	return in
 }
 

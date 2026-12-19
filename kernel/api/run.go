@@ -106,7 +106,7 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
 	}
 	p.principal = who
-	if _, inner := innerFactOf(p.r.Context()); inner && who.Via == entry.ViaToken {
+	if _, inner := innerFactOf(ctx); inner && who.Via == entry.ViaToken {
 		p.mcp = true
 	}
 	p.rq.setPrincipal(who.ID.String())

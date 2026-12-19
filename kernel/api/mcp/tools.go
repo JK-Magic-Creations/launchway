@@ -163,8 +163,8 @@ func outputSchema(doc *contract.Document, op contract.Operation) map[string]any 
 	if !ok || r.Schema == nil {
 		return nil
 	}
-	out, _ := inline(doc, r.Schema, 0).(map[string]any)
-	if out["type"] != "object" {
+	out, ok := inline(doc, r.Schema, 0).(map[string]any)
+	if !ok || out["type"] != "object" {
 		return nil
 	}
 	return out

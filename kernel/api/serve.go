@@ -296,6 +296,34 @@ func fit(rt *route, parts []string) (map[string]string, bool) {
 	return values, true
 }
 
+// noteAttrs are the log attributes of what happened to the request besides its answer, each only when it did.
+func (rq *reqState) noteAttrs() []slog.Attr {
+	var attrs []slog.Attr
+	if rq.correlation != "" {
+		attrs = append(attrs, slog.String("correlation_id", rq.correlation))
+	}
+	if rq.undeclared != "" {
+		attrs = append(attrs, slog.String("undeclared_code", rq.undeclared))
+	}
+	if rq.streamReason != "" {
+		attrs = append(attrs, slog.String("stream_reason", rq.streamReason))
+	}
+	if rq.writeFailed {
+		attrs = append(attrs, slog.Bool("write_failed", true))
+	}
+	return attrs
+}
+
+// mcpAttrs is what the endpoint of the tools says of a call it made. The name of the client is what it called itself, which nobody
+// checked.
+func mcpAttrs(ctx context.Context) []slog.Attr {
+	f, inner := innerFactOf(ctx)
+	if !inner {
+		return nil
+	}
+	return []slog.Attr{slog.String("mcp_tool", f.tool), slog.String("mcp_client_hint", f.client)}
+}
+
 // after logs, counts and audits a request that has been answered.
 func (s *Server) after(r *http.Request, rq *reqState, resp *response) {
 	elapsed := s.cfg.Clock.Since(rq.start)
@@ -316,28 +344,10 @@ func (s *Server) after(r *http.Request, rq *reqState, resp *response) {
 		slog.Int("status", resp.status), slog.Duration("duration", elapsed), slog.Int("bytes", len(resp.body)),
 		slog.String("principal", who), slog.String("organization", org),
 	}
-	if rq.correlation != "" {
-		attrs = append(attrs, slog.String("correlation_id", rq.correlation))
-	}
-	if f, inner := innerFactOf(r.Context()); inner {
-		// What the endpoint of the tools says of the call. The name of the client is what it called itself, which nobody checked.
-		attrs = append(attrs, slog.String("mcp_tool", f.tool), slog.String("mcp_client_hint", f.client))
-	}
-	if f, inner := innerFactOf(r.Context()); inner {
-		// What the endpoint of the tools says of the call. The name of the client is what it called itself, which nobody checked.
-		attrs = append(attrs, slog.String("mcp_tool", f.tool), slog.String("mcp_client_hint", f.client))
-	}
+	attrs = append(attrs, rq.noteAttrs()...)
+	attrs = append(attrs, mcpAttrs(r.Context())...)
 	if resp.problem != nil {
 		attrs = append(attrs, slog.String("code", resp.problem.code), slog.Any("error", resp.problem))
-	}
-	if rq.undeclared != "" {
-		attrs = append(attrs, slog.String("undeclared_code", rq.undeclared))
-	}
-	if rq.streamReason != "" {
-		attrs = append(attrs, slog.String("stream_reason", rq.streamReason))
-	}
-	if rq.writeFailed {
-		attrs = append(attrs, slog.Bool("write_failed", true))
 	}
 	s.cfg.Logger.LogAttrs(r.Context(), level, "request", attrs...)
 	s.cfg.Metrics.ObserveRequest(RequestObservation{OperationID: opID, Method: rq.method, Status: resp.status, Duration: elapsed, ResponseBytes: len(resp.body)})
