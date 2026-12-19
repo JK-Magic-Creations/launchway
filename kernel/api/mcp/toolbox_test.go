@@ -322,6 +322,12 @@ type toolbox struct {
 	ran     map[string]*atomic.Int32
 	started chan struct{}
 	release chan struct{}
+	// held is what the context of a held call said once it was let go: nil while the caller was there, an error once it was gone.
+	held atomic.Pointer[error]
+	// bound ends the wait of a held call for its context to say that the caller is gone, when it never does.
+	bound context.Context
+	// heldDone is closed once held has been stored.
+	heldDone chan struct{}
 }
 
 func newToolbox() *toolbox {
@@ -361,11 +367,21 @@ func (t *toolbox) Register(r *api.Registry) error {
 		t.ran["listItems"].Add(1)
 		return itemList{Items: []item{{ID: someID, Name: "first"}, {ID: someID, Name: "\x1b[31mred-marker\u009b"}}}, nil
 	}
-	create := func(_ context.Context, _ *api.OrgCall, in newItem) (item, error) {
+	create := func(ctx context.Context, _ *api.OrgCall, in newItem) (item, error) {
 		t.ran["createItem"].Add(1)
 		if in.Name == "hold" {
 			t.started <- struct{}{}
 			<-t.release
+			// A test that watches for the caller going away sets bound; the server learns of it a moment after the client leaves.
+			if t.bound != nil {
+				select {
+				case <-ctx.Done():
+				case <-t.bound.Done():
+				}
+				err := ctx.Err()
+				t.held.Store(&err)
+				close(t.heldDone)
+			}
 		}
 		return item{ID: someID, Name: in.Name}, nil
 	}

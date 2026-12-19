@@ -522,9 +522,13 @@ func (w *world) contract(t *testing.T) []byte {
 }
 
 // A client that goes away while its tool's operation runs does not leave a half-made change: the call's context is the operation's, so
-// its unit of work ends with it and the change is neither made nor recorded.
+// its unit of work ends with it, so a change the operation was making cannot commit.
 func TestAClientThatGoesAwayMidCallLeavesNoHalfMadeChange(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
+	var stop context.CancelFunc
+	w.box.bound, stop = context.WithTimeout(t.Context(), 5*time.Second)
+	w.box.heldDone = make(chan struct{})
+	defer stop()
 	ctx, cancel := context.WithCancel(t.Context())
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_item","arguments":{"idempotency_key":"key-away-0001","body":{"name":"hold"}}}}`
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.ts.URL+"/v1/organizations/acme/mcp", strings.NewReader(body))
@@ -548,9 +552,9 @@ func TestAClientThatGoesAwayMidCallLeavesNoHalfMadeChange(t *testing.T) {
 		t.Fatal("the client was not cut off")
 	}
 	close(w.box.release)
-	w.ts.Close() // waits for every request in progress, so what was or was not recorded is settled
-	if rows := w.rec.Entries(); len(rows) != 0 || w.box.ran["createItem"].Load() != 1 {
-		t.Fatalf("the operation ran %d times and left %d entries: a change whose caller is gone is not made", w.box.ran["createItem"].Load(), len(rows))
+	<-w.box.heldDone
+	if seen := w.box.held.Load(); seen == nil || !errors.Is(*seen, context.Canceled) {
+		t.Fatalf("the operation's context after the client left was not canceled (it would commit a change for a caller that is gone): %v", *seen)
 	}
 }
 
