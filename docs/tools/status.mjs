@@ -24,7 +24,7 @@ const TABLE_WORD = { built: 'Exists', building: 'In development', planned: 'Next
 const FRONT = { built: 'exists', building: 'in-development', planned: 'next' } // the words of a page's `status:`
 const DENY = /\b(rewrite|rewrote|rebuild|rebuilt|port|ported|porting)\b|https?:\/\/|\b\d{4}-\d{2}-\d{2}\b/i
 const only = (obj, keys, where) => { for (const k of Object.keys(obj)) if (!keys.includes(k)) bad(`status.json: ${where}: unknown field "${k}"`) }
-only(src, ['updated', 'scopeTo', 'parts', 'fourWeeks'], 'top level')
+only(src, ['updated', 'scopeTo', 'parts', 'fourWeeks', 'changes'], 'top level')
 for (const k of ['updated', 'scopeTo']) if (!/^\d{4}-\d{2}-\d{2}$/.test(src[k] ?? '')) bad(`status.json: ${k} must be a date`)
 const parts = src.parts ?? []
 const names = new Set()
@@ -42,6 +42,18 @@ for (const f of src.fourWeeks ?? []) {
   only(f, ['area', 'scope', 'state'], `fourWeeks "${f.area}"`)
   for (const k of ['scope', 'state']) if (DENY.test(f[k] ?? '')) bad(`status.json: fourWeeks "${f.area}": ${k} holds text that must not appear (${DENY.exec(f[k])[0]})`)
 }
+
+const changes = src.changes ?? []
+for (const c of changes) {
+  only(c, ['date', 'text'], 'a change')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date ?? '')) bad(`status.json: a change has no date: ${c.text}`)
+  if (DENY.test(c.text ?? '')) bad(`status.json: a change holds text that must not appear (${DENY.exec(c.text)[0]}): ${c.text}`)
+  if (/\b\d+\s+(of|parts|areas|rows|capabilities)\b/i.test(c.text ?? '')) bad(`status.json: a change holds a typed count: ${c.text}`)
+}
+if (changes.some((c, i) => i && c.date > changes[i - 1].date)) bad('status.json: changes must be newest first')
+if (changes.length && changes[0].date > src.updated) bad('status.json: a change is dated after "updated"')
+// --fresh: fail when "updated" is more than 7 days old. The weekly reset runs this; the ordinary check does not, so a quiet week breaks no merge.
+if (process.argv.includes('--fresh') && (Date.now() - Date.parse(src.updated)) / 86400000 > 7) bad(`status.json: "updated" is ${src.updated}, more than 7 days old; the Friday reset is due`)
 
 // ---- Links, front matter and merged branches ----------------------------------------------------------------
 const front = (file) => {
@@ -65,6 +77,14 @@ for (const p of parts) {
   if (fm.status !== FRONT[p.status]) bad(`${p.page}: front matter status "${fm.status}" disagrees with status.json (${p.status}); the page must say "${FRONT[p.status]}"`)
 }
 for (const f of src.fourWeeks ?? []) checkLinks(f.state, 'roadmap.md', `status.json: fourWeeks "${f.area}"`)
+{
+  const readme = readFileSync(join(docs, '../README.md'), 'utf8')
+  for (const m of readme.matchAll(/\]\(([^)\s]+)\)|src="([^"]+)"/g)) {
+    const t = (m[1] ?? m[2]).split('#')[0]
+    if (t && !/^[a-z]+:/.test(t) && !existsSync(resolve(docs, '..', t))) bad(`README.md: link to a file that does not exist: ${t}`)
+  }
+  if (/https?:\/\//.test(readme.replace(/\]\([^)]*\)/g, ''))) bad('README.md: an outside address outside a link; the README loads nothing from another site')
+}
 const git = (...a) => { try { return execFileSync('git', a, { cwd: docs, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch { return null } }
 if (git('rev-parse', '--verify', '-q', 'main') !== null) {
   for (const f of mdFiles(docs)) {
@@ -74,7 +94,7 @@ if (git('rev-parse', '--verify', '-q', 'main') !== null) {
 }
 
 // ---- Generated parts ----------------------------------------------------------------------------------------
-const link = (page, from) => relative(dirname(from), page) || page
+const link = (page, from) => (from === '../README.md' ? `docs/${page}` : relative(dirname(from), page) || page)
 const row = (cells) => `| ${cells.join(' | ')} |`
 const of = (s) => parts.filter((p) => p.status === s)
 const areaTable = (ps, from) => ['| Area | Status | In one sentence |', '|---|---|---|', ...ps.map((p) => row([`[${p.name}](${link(p.page, from)})`, TABLE_WORD[p.status], p.sentence]))].join('\n')
@@ -110,9 +130,14 @@ const blocks = {
     counts: countsSentence,
     now: () => ['| Area | Status | What it provides |', '|---|---|---|', ...parts.filter((p) => p.status !== 'planned').map((p) => row([`[${p.name}](${p.page})`, TABLE_WORD[p.status], p.provides ?? p.sentence]))].join('\n'),
     fourweeks: () => ['| Area | Scope | State |', '|---|---|---|', ...src.fourWeeks.map((f) => row([f.area, f.scope, f.state]))].join('\n'),
+    changes: () => ['| Date | What changed |', '|---|---|', ...changes.map((c) => row([c.date, c.text]))].join('\n'),
     window: () => `The scope below covers the next four weeks, to ${src.scopeTo}.`,
   },
   'reference/feature-ledger.md': { areas: ledgerTable },
+  '../README.md': {
+    counts: countsSentence,
+    areas: () => areaTable(parts, '../README.md'),
+  },
 }
 const patch = (file, text, name, body) => {
   const re = new RegExp(`(<!-- status:${name} -->)[\\s\\S]*?(<!-- /status:${name} -->)`)

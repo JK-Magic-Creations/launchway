@@ -20,6 +20,18 @@ The scope below covers the next four weeks, to 2027-01-11.
 <!-- /status:window -->
 It is set again every Friday: what was finished moves to **Now**, and the scope is extended to four weeks ahead.
 
+## What changed this week
+
+<!-- status:changes -->
+| Date | What changed |
+|---|---|
+| 2026-12-19 | The Station resolves secret references at the moment of use, with typed failure causes that carry no text from the store. |
+| 2026-12-19 | The Station's Git client binds a credential to one host and path prefix, applies an address policy and checks the Git minimum version. |
+| 2026-12-18 | API tokens can be made, checked and revoked in the kernel. No route accepts one yet. |
+| 2026-12-18 | The server's start-up checks no longer depend on the application's statement timeout, and a steady stream of writers cannot keep an Organization's deletion waiting. |
+| 2026-12-15 | A Station claims, runs and finishes work in one loop. |
+<!-- /status:changes -->
+
 ## Now
 
 <!-- status:now -->
@@ -56,7 +68,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 <!-- status:fourweeks -->
 | Area | Scope | State |
 |---|---|---|
-| Git hosting | Clone and push over HTTPS. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Basic repository pages. | In development. The repository record, its creation, reading, renaming, archiving and trash, and the push commit with its ref log are specified and partly built. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. The Git server role is next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md). |
+| Git hosting | Clone and push over HTTPS. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Basic repository pages. | In development. The repository record and its creation, reading, renaming, archiving, trash and restore are built, and so are the smart HTTP transport for clone, fetch and push with its limits and the refusal to delete the default branch. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. Push rules for force pushes and tags, repository pages and SSH are next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md). |
 | Pipelines | The first ability end to end: a Station runs a step in the user's image, clones a repository, shows logs, and uploads to platform storage or to an outside registry, started by hand. | In development. The pipeline file is read and checked, and the Station has a container executor. Planning a Flight and running a step end to end are next. See [Pipelines](concepts/next/pipelines.md) and [Pipeline definition](architecture/pipelines/definition.md). |
 | Stations | Join with a code, claim work, run it. | In development. Joining with a code and a key proof, signed requests, revocation, leases and the loop that claims, runs and finishes work are built. Running a pipeline step through it is next. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity). |
 | Device management | Device records (slice D0); the role-server foundation (slices R0 to R3), with the device server skeleton (D1) as its integration deliverable; desktop agent enrollment on Linux, macOS and Windows laptops (D2). | In development. The device records are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md). |

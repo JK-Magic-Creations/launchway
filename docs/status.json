@@ -172,7 +172,7 @@
     {
       "area": "Git hosting",
       "scope": "Clone and push over HTTPS. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Basic repository pages.",
-      "state": "In development. The repository record, its creation, reading, renaming, archiving and trash, and the push commit with its ref log are specified and partly built. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. The Git server role is next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md)."
+      "state": "In development. The repository record and its creation, reading, renaming, archiving, trash and restore are built, and so are the smart HTTP transport for clone, fetch and push with its limits and the refusal to delete the default branch. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. Push rules for force pushes and tags, repository pages and SSH are next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md)."
     },
     {
       "area": "Pipelines",
@@ -193,6 +193,28 @@
       "area": "Kernel",
       "scope": "Fixes as the work above needs them.",
       "state": "Continuing. The module interface is on `main`; see [Modules](concepts/modules.md)."
+    }
+  ],
+  "changes": [
+    {
+      "date": "2026-12-19",
+      "text": "The Station resolves secret references at the moment of use, with typed failure causes that carry no text from the store."
+    },
+    {
+      "date": "2026-12-19",
+      "text": "The Station's Git client binds a credential to one host and path prefix, applies an address policy and checks the Git minimum version."
+    },
+    {
+      "date": "2026-12-18",
+      "text": "API tokens can be made, checked and revoked in the kernel. No route accepts one yet."
+    },
+    {
+      "date": "2026-12-18",
+      "text": "The server's start-up checks no longer depend on the application's statement timeout, and a steady stream of writers cannot keep an Organization's deletion waiting."
+    },
+    {
+      "date": "2026-12-15",
+      "text": "A Station claims, runs and finishes work in one loop."
     }
   ]
 }
