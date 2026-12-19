@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in git access and integr
 
 # Feature ledger: Git access and integration
 
-**In short.** 20 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 21 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
