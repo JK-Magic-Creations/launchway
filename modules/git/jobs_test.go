@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 
 	"github.com/google/uuid"
 
@@ -247,4 +250,53 @@ func TestTheReconcilerQueuesWhatTheDiskLacksReportsWhatHasNoRecordAndPages(t *te
 // reconcile is the handler of the reconcile job, which takes the job's reference for nothing the test needs.
 func (w *jobWorld) reconcile(ctx context.Context, _ uuid.UUID, _ int, payload []byte) (jobs.Record, error) {
 	return w.h.Reconcile(ctx, work.Ref{}, payload)
+}
+
+// A page of an Organization's repositories on the platform's server comes in id order, trash included, from that Organization's
+// rows only, however many pages it takes.
+func TestPlatformRepositoriesPagesOneOrganizationsRowsInIdOrder(t *testing.T) {
+	w := newWorld(t)
+	var a []uuid.UUID
+	var third git.Repository
+	for _, n := range []string{"one", "two", "three", "four", "five"} {
+		r := w.mustCreate(t, w.a, n)
+		if n == "three" {
+			third = r
+		}
+		a = append(a, r.ID)
+	}
+	var b []uuid.UUID
+	for _, n := range []string{"one", "two"} {
+		b = append(b, w.mustCreate(t, w.b, n).ID)
+	}
+	w.mustTrash(t, w.a, third)
+	walk := func(scope tenancy.Scope) []uuid.UUID {
+		var got []uuid.UUID
+		for after := uuid.Nil; ; {
+			var page []uuid.UUID
+			if err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) (err error) {
+				page, err = git.PlatformRepositories(ctx, u.Tx(), u.Organization(), after, 2)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, page...)
+			if len(page) < 2 {
+				return got
+			}
+			after = page[len(page)-1]
+		}
+	}
+	if got := walk(w.a); !sameIDs(got, a) {
+		t.Errorf("the first Organization's walk: %v, want %v", got, a)
+	}
+	if got := walk(w.b); !sameIDs(got, b) {
+		t.Errorf("the second Organization's walk: %v, want %v", got, b)
+	}
+}
+
+func sameIDs(got, want []uuid.UUID) bool {
+	w := slices.Clone(want)
+	slices.SortFunc(w, func(x, y uuid.UUID) int { return strings.Compare(x.String(), y.String()) })
+	return slices.Equal(got, w)
 }
