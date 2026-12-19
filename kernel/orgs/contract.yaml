@@ -188,7 +188,7 @@ paths:
       x-launchway-permission: organization.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [organization.suspend, orgs.organization.suspended]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
@@ -238,7 +238,7 @@ paths:
       x-launchway-permission: organization.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [organization.resume, orgs.organization.resumed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]

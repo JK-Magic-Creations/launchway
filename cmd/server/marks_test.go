@@ -103,8 +103,9 @@ func TestEveryOperationOfTheBuiltContractCarriesItsMarks(t *testing.T) {
 func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	want := []string{
 		"beginOrganizationDeletion", "changeMemberRole", "finishMemberPasskey", "finishOperatorPasskey", "gitPurgeRepository",
-		"issueStationJoinCode", "pipelinesPurgePipeline", "reissueOwnerInvitation", "removeMemberPasskey", "removeOperatorPasskey",
-		"revokeMemberSession", "revokeOperatorSession", "revokeStation", "rotateStationKey", "updateProjectSettings",
+		"gitUpdateRepository", "issueStationJoinCode", "pipelinesPurgePipeline", "reissueOwnerInvitation", "removeMemberPasskey",
+		"removeOperatorPasskey", "resumeOrganization", "revokeMemberSession", "revokeOperatorSession", "revokeStation", "rotateStationKey",
+		"suspendOrganization", "updateProjectSettings",
 	}
 	var got []string
 	for _, op := range builtDocument(t).Operations() {

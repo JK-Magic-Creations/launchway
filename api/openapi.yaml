@@ -2827,7 +2827,7 @@ paths:
       x-launchway-records:
         - organization.resume
         - orgs.organization.resumed
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/operator/organizations/{id}/suspend:
@@ -2884,7 +2884,7 @@ paths:
       x-launchway-records:
         - organization.suspend
         - orgs.organization.suspended
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/organizations/{organization}/audit-kinds:
@@ -5242,7 +5242,7 @@ paths:
         - git.repository_default_branch_changed
         - git.repository_archived
         - git.repository_unarchived
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/release-old-name:
     post:

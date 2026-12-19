@@ -198,7 +198,7 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [git.repository_renamed, git.repository_visibility_changed, git.repository_default_branch_changed, git.repository_archived, git.repository_unarchived]
       x-launchway-error-codes: [conflict, already_exists, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
