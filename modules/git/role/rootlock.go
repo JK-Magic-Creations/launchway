@@ -62,5 +62,5 @@ func (s *Storage) fsType(fd int) (int64, error) {
 	if err := syscall.Fstatfs(fd, &st); err != nil {
 		return 0, err
 	}
-	return int64(st.Type), nil
+	return st.Type, nil
 }

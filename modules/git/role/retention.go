@@ -132,7 +132,10 @@ func (s *Storage) SweepRemoved(limit int) (more bool, err error) {
 	}
 	left := limit
 	for _, day := range days {
-		t, _ := time.Parse(removedDay, day)
+		t, perr := time.Parse(removedDay, day)
+		if perr != nil {
+			continue
+		}
 		if now.Sub(t.AddDate(0, 0, 1)) < s.retention+ClockGap {
 			break // the days are sorted: the rest are newer
 		}

@@ -135,7 +135,7 @@ func TestTheMarkIsFlushedAndKeptAcrossARestart(t *testing.T) {
 			t.Fatalf("the mark was written without flushing %s: %v", want, flushed)
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(root, highWaterFile)); err != nil || string(b) != strconv.FormatInt(clk.Now().Unix(), 10)+"\n" {
+	if b, err := os.ReadFile(filepath.Clean(filepath.Join(root, highWaterFile))); err != nil || string(b) != strconv.FormatInt(clk.Now().Unix(), 10)+"\n" {
 		t.Fatalf("the mark on disk is %q, %v, want the clock", b, err)
 	}
 	if err := s.Close(); err != nil {

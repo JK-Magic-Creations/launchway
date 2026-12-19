@@ -22,7 +22,9 @@ func TestTheRootIsLockedThroughItsDirectoryAndNoLockFileIsMade(t *testing.T) {
 	}
 	// Whatever is done to the files of the root, the lock stays on the directory.
 	for _, name := range []string{".lock", ".highwater"} {
-		_ = os.Remove(filepath.Join(root, name))
+		if err := os.Remove(filepath.Join(root, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
 	}
 	gitPath := testlib.NeedTool(t, "git")
 	if _, err := NewStorage(t.Context(), root, gitPath, execRunner{binary: gitPath}); !errors.Is(err, ErrRootLocked) {

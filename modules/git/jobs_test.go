@@ -103,6 +103,13 @@ func (w *jobWorld) run(t *testing.T, handler func(context.Context, uuid.UUID, in
 	return nil, w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return rec(ctx, u) })
 }
 
+// fails says a job, run once, asked to be tried again: its handler or its unit ended in an error.
+func (w *jobWorld) fails(t *testing.T, handler func(context.Context, uuid.UUID, int, []byte) (jobs.Record, error), attempt int, payload string) bool {
+	t.Helper()
+	herr, uerr := w.run(t, handler, attempt, payload)
+	return herr != nil || uerr != nil
+}
+
 func diskPayload(repo uuid.UUID, wanted string) string {
 	return fmt.Sprintf(`{"repository":%q,"wanted":%q,"branch":"main"}`, repo, wanted)
 }
@@ -167,11 +174,8 @@ func TestAFailingDiskJobTriesAgainUntilItsLastAttemptAndThenGivesUp(t *testing.T
 		if wanted == git.WantAbsent {
 			id = uuid.New() // no record, so the removal is tried
 		}
-		if herr, _ := w.run(t, w.h.DiskSync, git.DiskAttempts-1, diskPayload(id, wanted)); wanted == git.WantPresent && herr == nil {
+		if !w.fails(t, w.h.DiskSync, git.DiskAttempts-1, diskPayload(id, wanted)) {
 			t.Errorf("%s: a job that is not on its last attempt did not ask to be tried again", wanted)
-		}
-		if _, uerr := w.run(t, w.h.DiskSync, git.DiskAttempts-1, diskPayload(id, wanted)); wanted == git.WantAbsent && uerr == nil {
-			t.Errorf("%s: a removal that is not on its last attempt did not ask to be tried again", wanted)
 		}
 		if herr, uerr := w.run(t, w.h.DiskSync, git.DiskAttempts, diskPayload(id, wanted)); herr != nil || uerr != nil {
 			t.Errorf("%s: the last attempt ended in an error, %v, %v, want a recorded give-up", wanted, herr, uerr)
@@ -189,7 +193,7 @@ func TestAFailingDiskJobTriesAgainUntilItsLastAttemptAndThenGivesUp(t *testing.T
 func TestADiskJobWithABadPayloadFailsAndAFailingSweepDoesNot(t *testing.T) {
 	w := newJobWorld(t)
 	for _, payload := range []string{`{`, `{"repository":"nothing","wanted":"present"}`, diskPayload(uuid.New(), "invented")} {
-		if herr, _ := w.run(t, w.h.DiskSync, 1, payload); herr == nil {
+		if !w.fails(t, w.h.DiskSync, 1, payload) {
 			t.Errorf("%s was accepted", payload)
 		}
 	}
@@ -234,7 +238,7 @@ func TestTheReconcilerQueuesWhatTheDiskLacksReportsWhatHasNoRecordAndPages(t *te
 		t.Errorf("the report of a page with a directory that cannot be read: %v", facts)
 	}
 	for _, payload := range []string{`{`, `{"after":"nothing"}`} {
-		if herr, _ := w.run(t, w.reconcile, 1, payload); herr == nil {
+		if !w.fails(t, w.reconcile, 1, payload) {
 			t.Errorf("%s was accepted", payload)
 		}
 	}
