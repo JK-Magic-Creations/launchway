@@ -41,7 +41,8 @@ RETURNING id;
 -- name: UpsertAuthUse :exec
 -- What a server noted of the use of a token since it last wrote: when it was last used, from where, and how many requests were
 -- made in the hour the count is for (added to what another server wrote for the same hour, replacing the count of an earlier
--- hour).
+-- hour). The time of the last use only moves forward, and the address of a row that exists is left to SetAuthUseAddress, which
+-- moves it only for the use that is the last.
 INSERT INTO kernel.token_use (org_id, id, used_at, uses_hour, hour_at, last_addr_sealed)
 VALUES (@org_id, @id, @used_at, @uses, @hour_at, @last_addr_sealed)
 ON CONFLICT (org_id, id) DO UPDATE SET
@@ -50,10 +51,15 @@ ON CONFLICT (org_id, id) DO UPDATE SET
         WHEN kernel.token_use.hour_at = excluded.hour_at THEN kernel.token_use.uses_hour + excluded.uses_hour
         WHEN kernel.token_use.hour_at < excluded.hour_at THEN excluded.uses_hour
         ELSE kernel.token_use.uses_hour END,
-    hour_at = GREATEST(kernel.token_use.hour_at, excluded.hour_at),
-    last_addr_sealed = excluded.last_addr_sealed;
+    hour_at = GREATEST(kernel.token_use.hour_at, excluded.hour_at);
+
+-- name: SetAuthUseAddress :exec
+-- Moves the address a token was last used from to the one of the use at the time given, unless a later use is the row's: a write
+-- of an older use never puts its address over a newer one.
+UPDATE kernel.token_use SET last_addr_sealed = @last_addr_sealed
+WHERE org_id = @org_id AND id = @id AND used_at = @used_at;
 
 -- name: GetAuthUse :one
--- When a token was last used, and how often in its current hour.
-SELECT used_at, uses_hour, hour_at FROM kernel.token_use WHERE org_id = @org_id AND id = @id;
+-- When a token was last used, how often in its current hour, and the address it was last used from, sealed.
+SELECT used_at, uses_hour, hour_at, last_addr_sealed FROM kernel.token_use WHERE org_id = @org_id AND id = @id;
 

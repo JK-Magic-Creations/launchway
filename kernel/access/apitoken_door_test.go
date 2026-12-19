@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -321,7 +322,7 @@ func (tw *tokenWorld) useOf(t *testing.T, id uuid.UUID) (use access.TokenUse, ok
 	t.Helper()
 	err := wall.InOrg(t.Context(), tw.scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		use, err = access.TokenUseForTest(ctx, tx, tw.org, id)
+		use, err = tw.a.svc.TokenUseForTest(ctx, tx, tw.scope, id)
 		return err
 	})
 	if tenancy.IsNoRows(err) {
@@ -456,5 +457,80 @@ func TestAReadThatFinishesAfterAnOrganizationsEndCannotKeepItsToken(t *testing.T
 	}
 	if b.svc.TokenCachedForTest(m.ID) {
 		t.Error("a read that began before the Organization's end was applied kept its token")
+	}
+}
+
+// A write of an older use never puts its address or its time over a newer one: two servers noted the use of one token, the later use
+// is written first, and the earlier one after it moves nothing but the count.
+func TestAnOlderUseNeverOverwritesANewerUsesAddress(t *testing.T) {
+	tw := newTokenWorld(t, "acme")
+	b := tw.w.server()
+	m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
+	if r := b.do(newBrowser("192.0.2.60"), "GET", membersPath, nil, as(m)...); r.status != 200 {
+		t.Fatalf("the earlier use: %d %s", r.status, r.body)
+	}
+	tw.w.clk.Advance(10 * time.Second)
+	if r := tw.a.do(newBrowser("192.0.2.61"), "GET", membersPath, nil, as(m)...); r.status != 200 {
+		t.Fatalf("the later use: %d %s", r.status, r.body)
+	}
+	tw.flush(t)
+	later := tw.w.clk.Now()
+	if err := b.svc.FlushTokenUse(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := tw.useOf(t, m.ID)
+	if !ok || got.UsesHour != 2 || !got.UsedAt.Equal(later) || !strings.Contains(got.Address, "192.0.2.61") {
+		t.Fatalf("after the older use was written: %+v %v", got, ok)
+	}
+}
+
+// The use noted for an Organization that is being deleted is dropped after the first try, with one line in the log, and is not tried
+// again every minute: the Organization's directory door refuses a write for it for good. A suspended one is still written.
+func TestTheUseOfADeletedOrganizationIsDroppedWithOneLine(t *testing.T) {
+	tw := newTokenWorld(t, "acme")
+	m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
+	if r := tw.a.do(newBrowser("192.0.2.62"), "GET", membersPath, nil, as(m)...); r.status != 200 {
+		t.Fatalf("a use: %d %s", r.status, r.body)
+	}
+	if _, err := tw.w.cell.Suspend(t.Context(), tw.org); err != nil {
+		t.Fatal(err)
+	}
+	tw.flush(t)
+	if _, ok := tw.useOf(t, m.ID); !ok {
+		t.Fatal("the use of a suspended Organization was not written")
+	}
+	if r := tw.a.do(newBrowser("192.0.2.63"), "GET", membersPath, nil, as(m)...); r.status != 200 {
+		t.Fatalf("a use of a suspended Organization: %d %s", r.status, r.body)
+	}
+	if _, err := tw.w.cell.BeginDeletionAlso(t.Context(), tw.org, func(ctx context.Context, tx tenancy.Tx, o tenancy.Organization) error {
+		return tw.a.svc.OrganizationGoneIn(ctx, tx, o.ID())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		tw.flush(t)
+	}
+	if n := strings.Count(tw.w.logs.String(), "was dropped"); n != 1 {
+		t.Errorf("%d lines about a use that was dropped, want 1:\n%s", n, tw.w.logs.String())
+	}
+}
+
+// The use of many tokens of one Organization is written a batch of tokens to a transaction, and every batch is written.
+func TestTheUseOfManyTokensIsWrittenInBatches(t *testing.T) {
+	tw := newTokenWorld(t, "acme")
+	tw.a.svc.SetUseBatchForTest(2)
+	var ids []uuid.UUID
+	for i := range 5 {
+		m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
+		ids = append(ids, m.ID)
+		if r := tw.a.do(newBrowser(fmt.Sprintf("192.0.2.%d", 70+i)), "GET", membersPath, nil, as(m)...); r.status != 200 {
+			t.Fatalf("a use: %d %s", r.status, r.body)
+		}
+	}
+	tw.flush(t)
+	for _, id := range ids {
+		if got, ok := tw.useOf(t, id); !ok || got.UsesHour != 1 {
+			t.Errorf("the use of token %s: %+v %v", id, got, ok)
+		}
 	}
 }

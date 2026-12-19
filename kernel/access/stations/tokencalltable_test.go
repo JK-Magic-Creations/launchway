@@ -15,7 +15,7 @@ import (
 // tokenCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb.
 func tokenCalls() call.Table[tokendb.Queries] {
 	return call.Table[tokendb.Queries]{
-		Names: []string{"DisableServiceAccount", "EndHolderAuths", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertAuth", "RevokeAuth", "UpsertAuthUse"},
+		Names: []string{"DisableServiceAccount", "EndHolderAuths", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertAuth", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
 		Calls: []call.Call[tokendb.Queries]{
 			{Name: "DisableServiceAccount", Run: runDisableServiceAccount},
 			{Name: "EndHolderAuths", Run: runEndHolderTokens},
@@ -25,6 +25,7 @@ func tokenCalls() call.Table[tokendb.Queries] {
 			{Name: "InsertAuth", Run: runInsertAuth, Unsupported: []string{"tokendb.InsertAuthParams"}},
 			{Name: "InsertServiceAccount", Run: runInsertServiceAccount},
 			{Name: "RevokeAuth", Run: runRevokeToken},
+			{Name: "SetAuthUseAddress", Run: runSetAuthUseAddress, Unsupported: []string{"tokendb.SetAuthUseAddressParams"}},
 			{Name: "UpsertAuthUse", Run: runUpsertAuthUse, Unsupported: []string{"tokendb.UpsertAuthUseParams"}},
 		},
 	}
@@ -52,6 +53,17 @@ func runGetAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, tune
 	out.Err = err
 	call.Text(&out.Returned, r0.UsedAt.UTC().Format(time.RFC3339Nano))
 	call.Text(&out.Returned, r0.HourAt.UTC().Format(time.RFC3339Nano))
+	return out
+}
+
+func runSetAuthUseAddress(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	// The sealed address is the one field the suite cannot make; the test's Tune gives it.
+	a1 := tokendb.SetAuthUseAddressParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "SetAuthUseAddress", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	out.Err = qr.SetAuthUseAddress(ctx, a1)
 	return out
 }
 

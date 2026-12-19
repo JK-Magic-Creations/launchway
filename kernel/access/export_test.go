@@ -573,12 +573,18 @@ type TokenUse struct {
 	UsedAt   time.Time
 	UsesHour int64
 	HourAt   time.Time
+	// Address is the address the token was last used from, opened.
+	Address string
 }
 
 // TokenUseForTest reads what the database holds of the use of a token, from a transaction of the Organization.
-func TokenUseForTest(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) (TokenUse, error) {
-	r, err := tokendb.New(tx).GetAuthUse(ctx, tokendb.GetAuthUseParams{OrgID: org, ID: id})
-	return TokenUse{UsedAt: r.UsedAt, UsesHour: r.UsesHour, HourAt: r.HourAt}, err
+func (s *Service) TokenUseForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID) (TokenUse, error) {
+	r, err := tokendb.New(tx).GetAuthUse(ctx, tokendb.GetAuthUseParams{OrgID: scope.Organization().ID(), ID: id})
+	if err != nil {
+		return TokenUse{}, err
+	}
+	plain, err := s.keys.Open(ctx, tx, scope, s.cols.tokenUse, id, r.LastAddrSealed)
+	return TokenUse{UsedAt: r.UsedAt, UsesHour: r.UsesHour, HourAt: r.HourAt, Address: string(plain)}, err
 }
 
 // UsedTokensForTest is how many tokens this server holds the use of in memory.
@@ -587,3 +593,6 @@ func (s *Service) UsedTokensForTest() int {
 	defer s.uses.mu.Unlock()
 	return len(s.uses.byID)
 }
+
+// SetUseBatchForTest makes one transaction of the write of the use of tokens hold at most n tokens.
+func (s *Service) SetUseBatchForTest(n int) { s.uses.batch = n }

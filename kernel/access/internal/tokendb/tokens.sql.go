@@ -124,7 +124,7 @@ func (q *Queries) GetAuth(ctx context.Context, arg GetAuthParams) (GetAuthRow, e
 }
 
 const getAuthUse = `-- name: GetAuthUse :one
-SELECT used_at, uses_hour, hour_at FROM kernel.token_use WHERE org_id = $1 AND id = $2
+SELECT used_at, uses_hour, hour_at, last_addr_sealed FROM kernel.token_use WHERE org_id = $1 AND id = $2
 `
 
 type GetAuthUseParams struct {
@@ -133,16 +133,22 @@ type GetAuthUseParams struct {
 }
 
 type GetAuthUseRow struct {
-	UsedAt   time.Time
-	UsesHour int64
-	HourAt   time.Time
+	UsedAt         time.Time
+	UsesHour       int64
+	HourAt         time.Time
+	LastAddrSealed crypt.Sealed
 }
 
-// When a token was last used, and how often in its current hour.
+// When a token was last used, how often in its current hour, and the address it was last used from, sealed.
 func (q *Queries) GetAuthUse(ctx context.Context, arg GetAuthUseParams) (GetAuthUseRow, error) {
 	row := q.db.QueryRow(ctx, getAuthUse, arg.OrgID, arg.ID)
 	var i GetAuthUseRow
-	err := row.Scan(&i.UsedAt, &i.UsesHour, &i.HourAt)
+	err := row.Scan(
+		&i.UsedAt,
+		&i.UsesHour,
+		&i.HourAt,
+		&i.LastAddrSealed,
+	)
 	return i, err
 }
 
@@ -279,6 +285,30 @@ func (q *Queries) RevokeAuth(ctx context.Context, arg RevokeAuthParams) (RevokeA
 	return i, err
 }
 
+const setAuthUseAddress = `-- name: SetAuthUseAddress :exec
+UPDATE kernel.token_use SET last_addr_sealed = $1
+WHERE org_id = $2 AND id = $3 AND used_at = $4
+`
+
+type SetAuthUseAddressParams struct {
+	LastAddrSealed crypt.Sealed
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+	UsedAt         time.Time
+}
+
+// Moves the address a token was last used from to the one of the use at the time given, unless a later use is the row's: a write
+// of an older use never puts its address over a newer one.
+func (q *Queries) SetAuthUseAddress(ctx context.Context, arg SetAuthUseAddressParams) error {
+	_, err := q.db.Exec(ctx, setAuthUseAddress,
+		arg.LastAddrSealed,
+		arg.OrgID,
+		arg.ID,
+		arg.UsedAt,
+	)
+	return err
+}
+
 const upsertAuthUse = `-- name: UpsertAuthUse :exec
 INSERT INTO kernel.token_use (org_id, id, used_at, uses_hour, hour_at, last_addr_sealed)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -288,8 +318,7 @@ ON CONFLICT (org_id, id) DO UPDATE SET
         WHEN kernel.token_use.hour_at = excluded.hour_at THEN kernel.token_use.uses_hour + excluded.uses_hour
         WHEN kernel.token_use.hour_at < excluded.hour_at THEN excluded.uses_hour
         ELSE kernel.token_use.uses_hour END,
-    hour_at = GREATEST(kernel.token_use.hour_at, excluded.hour_at),
-    last_addr_sealed = excluded.last_addr_sealed
+    hour_at = GREATEST(kernel.token_use.hour_at, excluded.hour_at)
 `
 
 type UpsertAuthUseParams struct {
@@ -303,7 +332,8 @@ type UpsertAuthUseParams struct {
 
 // What a server noted of the use of a token since it last wrote: when it was last used, from where, and how many requests were
 // made in the hour the count is for (added to what another server wrote for the same hour, replacing the count of an earlier
-// hour).
+// hour). The time of the last use only moves forward, and the address of a row that exists is left to SetAuthUseAddress, which
+// moves it only for the use that is the last.
 func (q *Queries) UpsertAuthUse(ctx context.Context, arg UpsertAuthUseParams) error {
 	_, err := q.db.Exec(ctx, upsertAuthUse,
 		arg.OrgID,

@@ -21,6 +21,8 @@ import (
 )
 
 const (
+	// maxUseBatch is the most tokens whose use one transaction writes.
+	maxUseBatch = 1000
 	// maxUsedTokens is the most tokens a server notes the use of between two writes. A server that is full writes at its next beat
 	// instead of at the minute's end, and a token it does not yet note is noted once the write has made room.
 	maxUsedTokens = 100000
@@ -56,9 +58,13 @@ type tokenUses struct {
 	mu   sync.Mutex
 	byID map[uuid.UUID]*tokenUse
 	full bool
+	// batch is how many tokens one transaction writes.
+	batch int
 }
 
-func newTokenUses() *tokenUses { return &tokenUses{byID: map[uuid.UUID]*tokenUse{}} }
+func newTokenUses() *tokenUses {
+	return &tokenUses{byID: map[uuid.UUID]*tokenUse{}, batch: maxUseBatch}
+}
 
 // note counts one request made with the token from the network (empty when the request is not a new use: the check of a stream
 // already open).
@@ -187,17 +193,33 @@ func (u *tokenUses) give(org uuid.UUID, back []usedToken) {
 func (s *Service) FlushTokenUse(ctx context.Context) error {
 	var errs []error
 	for org, batch := range s.uses.take(s.clock.Now()) {
-		err := s.writeTokenUse(ctx, org, batch)
-		switch {
-		case err == nil:
-		case errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrGone):
-			// The Organization is gone: its tokens were erased with it.
-		default:
-			s.uses.give(org, batch)
+		if err := s.writeTokenUseBatches(ctx, org, batch); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// writeTokenUseBatches writes the use of the tokens of one Organization, maxUseBatch of them to a transaction. A batch that fails is
+// given back, with those not tried, to be written by the next flush; except when the Organization is gone (or, as the door may one day say, suspended for
+// writes), where what is left is dropped with one line in the log, since a flush that kept it would try again every minute, for
+// ever.
+func (s *Service) writeTokenUseBatches(ctx context.Context, org uuid.UUID, batch []usedToken) error {
+	for len(batch) > 0 {
+		n := min(len(batch), s.uses.batch)
+		err := s.writeTokenUse(ctx, org, batch[:n])
+		switch {
+		case err == nil:
+			batch = batch[n:]
+		case errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrGone) || errors.Is(err, tenancy.ErrSuspended):
+			s.log.WarnContext(ctx, "access: the use of API tokens of an Organization that is gone was dropped", "organization", org, "tokens", len(batch))
+			return nil
+		default:
+			s.uses.give(org, batch)
+			return err
+		}
+	}
+	return nil
 }
 
 // writeTokenUse writes the use of tokens of one Organization in one transaction.
@@ -216,6 +238,10 @@ func (s *Service) writeTokenUse(ctx context.Context, org uuid.UUID, batch []used
 				err = q.UpsertAuthUse(ctx, tokendb.UpsertAuthUseParams{
 					OrgID: org, ID: b.id, UsedAt: b.lastAt, Uses: b.pending, HourAt: b.hour, LastAddrSealed: sealed,
 				})
+				if err != nil {
+					return err
+				}
+				err = q.SetAuthUseAddress(ctx, tokendb.SetAuthUseAddressParams{OrgID: org, ID: b.id, UsedAt: b.lastAt, LastAddrSealed: sealed})
 				if err != nil {
 					return err
 				}
