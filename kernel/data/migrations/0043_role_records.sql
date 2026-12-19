@@ -35,6 +35,7 @@ CREATE TABLE kernel.role_servers (
 -- server's name may be used again.
 CREATE UNIQUE INDEX role_servers_role_owner_name_key ON kernel.role_servers (role, coalesce(owner_org_id, '00000000-0000-0000-0000-000000000000'::uuid), name) WHERE state <> 'revoked';
 CREATE INDEX role_servers_owner_org_id_id_idx ON kernel.role_servers (owner_org_id, id);
+CREATE INDEX role_servers_live_owner_org_id_id_idx ON kernel.role_servers (owner_org_id, id) WHERE state <> 'revoked';
 
 COMMENT ON TABLE kernel.role_servers IS 'class=operational; about=the role servers registered with this control plane, for the installation or for one Organization';
 COMMENT ON COLUMN kernel.role_servers.id IS 'class=operational';
@@ -78,12 +79,14 @@ CREATE TABLE kernel.role_replicas (
     CONSTRAINT role_replicas_versions_check CHECK (versions::text ~ '^\{"[a-z][a-z0-9-]{0,39} [0-9]{1,4}\.[0-9]{1,4}"(,"[a-z][a-z0-9-]{0,39} [0-9]{1,4}\.[0-9]{1,4}"){0,7}\}$'),
     CONSTRAINT role_replicas_version_check CHECK (version >= 1),
     CONSTRAINT role_replicas_confirmed_check CHECK ((confirmed_at IS NULL) = (confirmed_by_kind IS NULL) AND (confirmed_at IS NULL) = (confirmed_by IS NULL)),
-    CONSTRAINT role_replicas_confirmed_by_kind_check CHECK (confirmed_by_kind IN ('person', 'operator')),
+    CONSTRAINT role_replicas_confirmed_by_kind_check CHECK (confirmed_by_kind IN ('person', 'operator', 'system')),
     CONSTRAINT role_replicas_state_confirmed_check CHECK ((state <> 'pending' OR confirmed_at IS NULL) AND (state <> 'active' OR confirmed_at IS NOT NULL)),
     CONSTRAINT role_replicas_revoked_check CHECK ((state = 'revoked') = (revoked_at IS NOT NULL) AND (revoked_at IS NULL) = (revoke_reason IS NULL) AND (revoke_reason IS NULL OR revoke_reason IN ('revoked', 'rejected', 'server_revoked', 'organization_deleted')))
 );
 
 CREATE INDEX role_replicas_server_id_id_idx ON kernel.role_replicas (server_id, id);
+CREATE INDEX role_replicas_live_server_id_id_idx ON kernel.role_replicas (server_id, id) WHERE state <> 'revoked';
+CREATE INDEX role_replicas_revoked_at_idx ON kernel.role_replicas (revoked_at) WHERE revoked_at IS NOT NULL;
 
 COMMENT ON TABLE kernel.role_replicas IS 'class=operational; about=the replicas enrolled for each role server';
 COMMENT ON COLUMN kernel.role_replicas.id IS 'class=operational';
@@ -97,7 +100,7 @@ COMMENT ON COLUMN kernel.role_replicas.version IS 'class=operational; note=the n
 COMMENT ON COLUMN kernel.role_replicas.created_at IS 'class=operational';
 COMMENT ON COLUMN kernel.role_replicas.updated_at IS 'class=operational';
 COMMENT ON COLUMN kernel.role_replicas.confirmed_at IS 'class=operational';
-COMMENT ON COLUMN kernel.role_replicas.confirmed_by_kind IS 'class=operational; note=person for a member of the owning Organization and operator for the operator of the installation';
+COMMENT ON COLUMN kernel.role_replicas.confirmed_by_kind IS 'class=operational; note=person for a member of the owning Organization, operator for the operator of the installation and system for the host of a server that runs in the same process';
 COMMENT ON COLUMN kernel.role_replicas.confirmed_by IS 'class=operational; note=the member or operator who confirmed the fingerprint of the key';
 COMMENT ON COLUMN kernel.role_replicas.revoked_at IS 'class=operational';
 COMMENT ON COLUMN kernel.role_replicas.revoke_reason IS 'class=operational';
@@ -120,7 +123,7 @@ CREATE TABLE kernel.role_join_codes (
     CONSTRAINT role_join_codes_uses_check CHECK (uses BETWEEN 1 AND 1000),
     CONSTRAINT role_join_codes_uses_left_check CHECK (uses_left BETWEEN 0 AND uses),
     CONSTRAINT role_join_codes_expires_at_check CHECK (expires_at > created_at AND expires_at <= created_at + interval '7 days'),
-    CONSTRAINT role_join_codes_issued_by_kind_check CHECK (issued_by_kind IN ('person', 'service', 'agent', 'operator'))
+    CONSTRAINT role_join_codes_issued_by_kind_check CHECK (issued_by_kind IN ('person', 'service', 'agent', 'operator', 'system'))
 );
 
 CREATE INDEX role_join_codes_server_id_id_idx ON kernel.role_join_codes (server_id, id);
@@ -135,5 +138,5 @@ COMMENT ON COLUMN kernel.role_join_codes.uses_left IS 'class=operational';
 COMMENT ON COLUMN kernel.role_join_codes.created_at IS 'class=operational';
 COMMENT ON COLUMN kernel.role_join_codes.expires_at IS 'class=operational';
 COMMENT ON COLUMN kernel.role_join_codes.voided_at IS 'class=operational';
-COMMENT ON COLUMN kernel.role_join_codes.issued_by_kind IS 'class=operational; note=the kind of actor that issued the code: a person, a service or an agent of the owning Organization, or the operator of the installation';
+COMMENT ON COLUMN kernel.role_join_codes.issued_by_kind IS 'class=operational; note=the kind of actor that issued the code: a person, a service or an agent of the owning Organization, the operator of the installation or the system, for a server that runs in the same process';
 COMMENT ON COLUMN kernel.role_join_codes.issued_by IS 'class=operational';
