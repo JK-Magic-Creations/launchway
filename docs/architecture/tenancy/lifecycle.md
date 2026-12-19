@@ -245,6 +245,9 @@ The tests are in `kernel/tenancy/internal/core` and `kernel/tenancy/admin/admin_
 
 ## Known limits
 
+- The participants of a deletion read on a connection of the same pool as the writers, so a deletion can wait for a connection while writers are queued for the pool; running them on a reserved connection is not done yet.
+- PROJ-7, the archive of a Project, takes the Project's row with `FOR UPDATE` while placements take it with `FOR SHARE`, the pattern the Organization's door had before the shared advisory lock; a steady stream of placements can keep an archive waiting.
+- At thousands of concurrent writers at `repeatable read` or `serializable` on one Organization, the multi-transaction row locks of `FOR SHARE` (a MultiXact) cost more than the advisory lock does, and that cost shows first. The load at which it does is not measured.
 - The server's wiring does not exist yet, so nothing on `main` opens the erase pool the sweep needs for the ledger; until it does, a sweep of an Organization with ledger entries stops with `ErrNoErasePool` (LIFE-23).
 - `kernel.cell_entries` is about the installation and keeps its rows about a deleted Organization: ids, times and kinds.
 - `Sweep` removes rows by `(org_id, id)`; what a part keeps outside the database goes through its participant. No part on `main` is a participant, and a server wired without a participant its parts need leaves those things behind.
