@@ -89,3 +89,20 @@ func TestOneHugeWriteIsReleasedAsItGoes(t *testing.T) {
 		t.Fatalf("all of it is written: %d of %d bytes, %v", sink.n, len(text), err)
 	}
 }
+
+// TestTheMatcherOfAMegabyteOfValuesFitsItsStatedSize builds the matcher for the most a step may hand it, each value its own, and adds up
+// what it holds.
+func TestTheMatcherOfAMegabyteOfValuesFitsItsStatedSize(t *testing.T) {
+	values := make([]string, MaxTotalBytes/MaxValueBytes)
+	for i := range values {
+		values[i] = longFrom(MaxValueBytes, uint64(i+10))
+	}
+	m := must(t, values...)
+	a := m.a
+	size := len(a.fail)*4 + len(a.out)*4 + len(a.edgeStart)*4 + len(a.ebyte) + len(a.eto)*4 + len(a.levelStart)*4 + len(a.root)*4
+	const stated = 17 << 20
+	if size > stated+(1<<20) {
+		t.Fatalf("the matcher holds %d bytes, over the %d the package states", size, stated)
+	}
+	t.Logf("%d bytes of values make a matcher of %d bytes (%.1f per byte)", MaxTotalBytes, size, float64(size)/MaxTotalBytes)
+}

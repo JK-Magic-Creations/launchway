@@ -11,8 +11,8 @@
 //
 // # Memory
 //
-// The matcher is built once for a Masker and shared by its streams: 17 bytes for each byte of the values' distinct lines, so at most
-// 17 MiB for the 1 MiB the limits allow, and a few hundred bytes for an ordinary secret. Each stream, on top of that, keeps back only
+// The matcher is built once for a Masker and shared by its streams: 17 bytes for each byte of the values' distinct lines, so 17.3 MiB
+// (measured) for the 1 MiB the limits allow, if no two values share a start; building it needs about three times that for a moment, and a few hundred bytes for an ordinary secret. Each stream, on top of that, keeps back only
 // the bytes that could still be the start of a match: with L the length of the longest pattern, the text held is at most 3L+8+holdSlack
 // bytes (the 3L is a pattern written as percent escapes, the largest form), each of the two percent views remembers 16 bytes for each of L, and a
 // pending range costs 16 bytes. For the largest value, 64 KiB, that is at most 0.7 MiB of text and ranges and 2 MiB of remembered

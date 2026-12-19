@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/mask"
 )
 
 // fakeExecutor runs no container. Pull gives digest; Run records the step, writes output and gives the outcome and error it was
@@ -30,6 +32,7 @@ type fakeExecutor struct {
 	cancelCh chan struct{}
 	started  chan struct{}
 	steps    []Step
+	pulled   int
 	cleanups []Step
 	// forced records whether the context of each ForceCleanup had ended when the call was made.
 	forced []bool
@@ -40,6 +43,9 @@ func newFakeExecutor() *fakeExecutor {
 }
 
 func (f *fakeExecutor) Pull(_ context.Context, _ string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pulled++
 	return f.digest, nil
 }
 
@@ -169,6 +175,33 @@ func TestTheLogHidesTheStepsSecrets(t *testing.T) {
 	defer ex.mu.Unlock()
 	if len(ex.steps) != 1 || ex.steps[0].Env[0] != "TOKEN="+secret {
 		t.Fatalf("the step ran with env %v: want the secret in it", ex.steps)
+	}
+}
+
+// TestAStepWithMoreSecretsThanAMaskerTakesRunsNothing: too many secrets, or too much of them, fail the step before the image is pulled, so
+// nothing runs that could not be masked.
+func TestAStepWithMoreSecretsThanAMaskerTakesRunsNothing(t *testing.T) {
+	for name, secrets := range map[string][]string{
+		"too many values": slices.Repeat([]string{"test-only-value"}, mask.MaxValues+1),
+		"too many bytes":  {strings.Repeat("a", mask.MaxValueBytes+1)},
+		"over the total":  slices.Repeat([]string{strings.Repeat("b", mask.MaxValueBytes)}, mask.MaxTotalBytes/mask.MaxValueBytes+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			ex := newFakeExecutor()
+			h := stepHandler(t, ex)
+			h.Plan = func(Work) (Step, error) {
+				return Step{Image: "docker.io/library/alpine:3.20", Commands: []string{"true"}, Secrets: secrets}, nil
+			}
+			_, err := h.Handle(t.Context(), work())
+			if !errors.Is(err, mask.ErrTooManyValues) && !errors.Is(err, mask.ErrTooMuchSecret) {
+				t.Fatalf("expected a refusal of the secrets, got %v", err)
+			}
+			ex.mu.Lock()
+			defer ex.mu.Unlock()
+			if len(ex.steps) != 0 || ex.pulled != 0 {
+				t.Fatalf("a step that cannot be masked ran or pulled: %d steps, %d pulls", len(ex.steps), ex.pulled)
+			}
+		})
 	}
 }
 

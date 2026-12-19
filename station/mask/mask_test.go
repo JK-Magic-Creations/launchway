@@ -209,8 +209,11 @@ func TestAMultiLineValueIsHiddenInBase64AsAWhole(t *testing.T) {
 }
 
 // long returns n bytes of letters and digits that do not repeat soon, so no part of it is a value of its own.
-func long(n int) string {
-	r := rand.New(rand.NewPCG(1, 2))
+func long(n int) string { return longFrom(n, 1) }
+
+// longFrom is long for a seed, so two values of it do not share a start.
+func longFrom(n int, seed uint64) string {
+	r := rand.New(rand.NewPCG(seed, 2))
 	b := make([]byte, n)
 	for i := range b {
 		b[i] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[r.IntN(62)]
@@ -379,7 +382,7 @@ func TestTheLimitsOfAStepAreRefused(t *testing.T) {
 	}
 	sixteen := make([]string, MaxTotalBytes/MaxValueBytes)
 	for i := range sixteen {
-		sixteen[i] = long(MaxValueBytes)[:MaxValueBytes-1] + string(rune('a'+i))
+		sixteen[i] = longFrom(MaxValueBytes, uint64(i+10))
 	}
 	if _, err := New(sixteen...); err != nil {
 		t.Fatalf("a megabyte in all is taken: %v", err)
