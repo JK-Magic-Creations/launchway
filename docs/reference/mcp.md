@@ -1,8 +1,14 @@
 ---
-title: Tools endpoint (MCP)
+title: "Tools endpoint (MCP)"
+level: reference
+status: in-development
+branch: mc1
+question: "What does the endpoint that serves the operations of an Organization as tools speak, refuse and never decide?"
 ---
 
 # Tools endpoint (MCP)
+
+**Question.** What does the endpoint that serves the operations of an Organization as tools speak, refuse and never decide?
 
 **In short.** An agent that holds an API token can speak the Model Context Protocol to an Organization at one address and use the operations of the API as tools. Every tool call runs the operation through the same door as a call of the plain API, so authentication, limits, authorization and the ledger apply as they do there. A decision is never a tool. This page describes what is built; what is not is at the end.
 
