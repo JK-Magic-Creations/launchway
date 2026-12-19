@@ -73,7 +73,7 @@ func TestTheCeilingRefusesAKeyThePlatformAllowed(t *testing.T) {
 	}
 	// The same answer for a key that exists and one that does not: the refusal says nothing about the secret.
 	for _, key := range []string{"prod/token", "ci/deep/token", "missing"} {
-		if _, err := layer.Resolve(t.Context(), env(key)); err != ErrNotAllowed {
+		if _, err := layer.Resolve(t.Context(), env(key)); !errors.Is(err, ErrNotAllowed) {
 			t.Fatalf("%q must be refused by the ceiling alone, got %v", key, err)
 		}
 	}

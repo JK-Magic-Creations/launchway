@@ -242,11 +242,8 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if code := parse("run", fs, args, stderr); code != exitOK {
 		return code
 	}
-	if ceilingFile != "" && storesFile == "" {
-		return say(stderr, exitUsage, "station run: --ceiling needs --secret-stores\n")
-	}
-	if maxItems < 1 || maxItems > 32 {
-		return say(stderr, exitUsage, "station run: --max-items is from 1 to 32\n")
+	if fault := runFlagFault(maxItems, storesFile, ceilingFile); fault != "" {
+		return say(stderr, exitUsage, "station run: %s\n", fault)
 	}
 	if code := c.needState(stderr); code != exitOK {
 		return code
@@ -290,6 +287,17 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	}
 	log.Info("stopped")
 	return exitOK
+}
+
+// runFlagFault says what is wrong with the flags of run, or "" when nothing is.
+func runFlagFault(maxItems int, storesFile, ceilingFile string) string {
+	switch {
+	case maxItems < 1 || maxItems > 32:
+		return "--max-items is from 1 to 32"
+	case ceilingFile != "" && storesFile == "":
+		return "--ceiling needs --secret-stores"
+	}
+	return ""
 }
 
 // openSecrets reads the store file and the ceiling file once, at start, and makes the Station's store layer. Neither file is read

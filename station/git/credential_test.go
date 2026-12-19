@@ -727,13 +727,13 @@ func TestTheStationsCeilingNarrowsWhereAGitCredentialGoes(t *testing.T) {
 		_, err := c.Clone(context.Background(), Source{URL: "https://" + testHost + path, Ref: "main", Auth: toTestHost("inline:deploy")}, filepath.Join(t.TempDir(), "ws"), Checkout{})
 		return r, err
 	}
-	r, err := run("/other/x.git")
-	if !errors.Is(err, secrets.ErrNotAllowed) || store.reads != 0 || len(r.calls()) != 0 {
-		t.Fatalf("outside the ceiling: %v, reads %d, commands %d", err, store.reads, len(r.calls()))
+	r, runErr := run("/other/x.git")
+	if !errors.Is(runErr, secrets.ErrNotAllowed) || store.reads != 0 || len(r.calls()) != 0 {
+		t.Fatalf("outside the ceiling: %v, reads %d, commands %d", runErr, store.reads, len(r.calls()))
 	}
-	r, err = run("/acme/x.git")
-	if err == nil || len(r.calls()) == 0 {
-		t.Fatalf("inside the ceiling the clone reaches git: %v", err)
+	r, runErr = run("/acme/x.git")
+	if runErr == nil || len(r.calls()) == 0 {
+		t.Fatalf("inside the ceiling the clone reaches git: %v", runErr)
 	}
 	if _, ok := configValue(r.calls()[0].Env, "http.https://"+testHost+"/acme/.extraHeader"); !ok {
 		t.Fatalf("the header is keyed to the ceiling's prefix: %v", r.calls()[0].Env)

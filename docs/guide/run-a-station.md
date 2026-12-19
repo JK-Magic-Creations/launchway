@@ -69,6 +69,36 @@ station rotate-key --state-dir ~/launchway-station
 
 The program makes a new key, the server accepts it in place of the old one, and the program keeps the new key. The old key is refused from that moment on, on every server. If the server accepts the rotation but the new key cannot be written to your state directory, the program says so and the Station must join again with a new join code.
 
+## Reading secrets
+
+**Status**: built as the Station's one store layer (`station/secrets`) and read at start by `station run`. No item kind uses it yet, so for now it is checked at start and handed to each handler, not exercised by a run.
+
+Every secret a Station reads, a Git credential or a step's secret, goes through one layer that checks the request before any store is asked. Two files, both read once at start, set it up. Each must be a regular file that neither the group nor others can write, at most 1 MiB; a change needs a restart.
+
+The **store file** (`--secret-stores`) names the stores:
+
+```json
+{"stores": [
+  {"name": "files", "kind": "file", "dir": "/etc/station/secrets"},
+  {"name": "local", "kind": "inline", "values": {"example": "a value kept in this file"}}
+]}
+```
+
+A `file` store reads one file per key from its directory, and removes one trailing line break. A name that climbs out of the directory, or leads through a symbolic link out of it, answers as a missing file. An `inline` store holds its values in the file itself, which is why the file must not be writable by others. A step names a secret as `store:key`. Other kinds of store, such as HashiCorp Vault and Kubernetes Secrets, are planned and are refused until they are built.
+
+The **ceiling file** (`--ceiling`) says what this Station will ever read, whatever the server allows:
+
+```json
+{"rules": [
+  {"stores": ["files"], "keys": ["deploy-*"], "uses": ["git"], "hosts": ["git.example.com/acme"]},
+  {"stores": ["local"], "keys": ["*"], "uses": ["env"]}
+]}
+```
+
+A store or key is a glob where `*` does not cross a slash. A `use` is `env` (a step's environment variable), `git` or `registry`. A rule for `git` or `registry` lists the destinations the credential may be sent to, each a host, a `host:port` or either followed by a path prefix; `*` means anywhere. Without a ceiling file every configured store and key is allowed, and a credential still goes only where its own list allows.
+
+A credential is sent only where **both** lists agree: the ceiling's and the list the server holds for that credential. The header is scoped to the narrower path prefix of the two, so Git itself sends it only under that prefix. A request that the stores, the ceiling or the lists refuse is refused before any store is read, and the answer is the same whether or not the secret exists. A store that is down is told apart from a secret that is missing: the first may be tried again, the second fails the step. A value is at most 64 KiB, at least four characters and on one line (multi-line values, such as a private key, are planned with the masking work); each is hidden in everything a step writes.
+
 ## Running steps in containers
 
 A step runs a container image on the machine the Station runs on. The executor talks to the container runtime's API over a unix socket. Podman and Docker both answer that API, so the same client works with either: Podman's rootless socket, started with `podman system service`, or Docker's socket, `/var/run/docker.sock`.
@@ -132,10 +162,12 @@ A file that another person can read, or a directory another person can enter, is
 | `--join-code-file PATH` | `join` | The file that holds the join code, or `-` for standard input. |
 | `--max-items N` | `run` | How many items run at once, from 1 to 32. Default 1. |
 | `--grace DURATION` | `run` | How long running work may go on after a stop. Default 30s. |
+| `--secret-stores PATH` | `run` | The store file: the stores this Station reads secrets from. |
+| `--ceiling PATH` | `run` | The ceiling file: what this Station will ever read. Needs `--secret-stores`. |
 | `--ca-file PATH` | all but `version` | A PEM file of a private certificate authority. |
 | `--log-format text\|json` | all but `version` | The format of the log on standard error. Default text. |
 
-The program reads no environment variables and takes no setting from a file besides the ones above, so a command line says everything it does.
+The program reads no environment variables and takes no setting from a file besides the ones above and the two files of the secret layer, so a command line says everything it does.
 
 ## Exit codes
 

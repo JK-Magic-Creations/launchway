@@ -79,10 +79,10 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	// A redirect could carry the header to another host, or leave a pinned address for one that was never checked, or lead from https
 	// to http or to a private address, so git follows none.
 	cfg := []string{"http.followRedirects", "false"}
-	allow, secrets := "", []string(nil)
+	allow, masked := "", []string(nil)
 	if src.Auth.Credential != "" {
 		var credCfg []string
-		if allow, s.credPrefix, credCfg, secrets, err = c.credentialSettings(ctx, src.Auth, u); err != nil {
+		if allow, s.credPrefix, credCfg, masked, err = c.credentialSettings(ctx, src.Auth, u); err != nil {
 			return nil, err
 		}
 		s.credHost, _ = hostPort(u)
@@ -91,7 +91,7 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	for _, p := range src.Pin {
 		cfg = append(cfg, "http.curloptResolve", p)
 	}
-	s.masker = mask.New(secrets...)
+	s.masker = mask.New(masked...)
 	s.env = c.env(allow, cfg)
 	return s, nil
 }

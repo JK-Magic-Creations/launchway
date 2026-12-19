@@ -22,7 +22,7 @@ func (f FileReader) Read(ctx context.Context, key, field string) (value string, 
 	if field != "" || !filepath.IsLocal(key) {
 		return "", ErrReaderNotFound
 	}
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return "", err
 	}
 	root, err := os.OpenRoot(f.Dir)

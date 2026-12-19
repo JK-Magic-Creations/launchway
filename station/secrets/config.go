@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 )
 
@@ -46,12 +47,17 @@ type ceilingFile struct {
 // readConfig reads a store or ceiling file once. The file must be a regular file that neither the group nor others can write, and
 // not larger than a megabyte, and its JSON must have no field this package does not know. A fault is an ErrConfig that names the file
 // and not what it holds.
-func readConfig(path string, into any) error {
-	f, err := os.Open(path)
+func readConfig(path string, into any) (err error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return fmt.Errorf("%w: %s: cannot be opened", ErrConfig, path)
 	}
-	defer func() { _ = f.Close() }()
+	defer func() { err = errors.Join(err, root.Close()) }()
+	f, err := root.Open(filepath.Base(path))
+	if err != nil {
+		return fmt.Errorf("%w: %s: cannot be opened", ErrConfig, path)
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("%w: %s: not a regular file", ErrConfig, path)
