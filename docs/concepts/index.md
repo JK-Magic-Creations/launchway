@@ -16,7 +16,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 The Status column says **Built** (on the main branch and covered by the checks), **Building** (partly built or being written) or **Planned** (specified, not built). The same word is shown at the top of each page.
 
 <!-- status:counts -->
-Of 26 parts of the platform, 17 are built, 7 are being built and 2 are planned. Updated 2026-12-19.
+Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. Updated 2026-12-19.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -53,6 +53,8 @@ Of 26 parts of the platform, 17 are built, 7 are being built and 2 are planned. 
 | [Pipelines](next/pipelines.md) | Building | Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches. |
 | [Git hosting](next/git-hosting.md) | Building | Built-in repositories and pull requests, or a connection to an outside Git host. |
 | [Device management](next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
+| [Vault and secrets](next/vault.md) | Building | The Station resolves a secret reference when a step starts; named entries, bindings and connectors are planned, and the server never holds a value. |
+| [Command line, MCP server and skills](next/interfaces.md) | Building | Every operation will be reachable by the command line and the MCP server with the same permission check; the command line is on a branch. |
 
 ### Planned
 
@@ -60,6 +62,10 @@ Of 26 parts of the platform, 17 are built, 7 are being built and 2 are planned. 
 |---|---|---|
 | [Shared library and extensions](next/library.md) | Planned | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 | [Machines and images](next/machines.md) | Planned | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
+| [Registry and packages](next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval. |
+| [Delivery](next/delivery.md) | Planned | A Flight will end in a recorded Launch of an environment, verified, with Clearances, and undone by the same record when it fails. |
+| [Work tracking and dashboards](next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |
+| [Install and operations](next/operations.md) | Planned | One program for a small installation, role servers for a large one, with backups proven by a restore drill and upgrades from the previous version. |
 <!-- /status:areas -->
 
 Every capability of the areas still being built or planned is listed on the [feature ledger](../reference/feature-ledger.md); the design questions that were open are decided, and recorded on [decisions](../open-decisions.md).

@@ -166,6 +166,43 @@
       "page": "concepts/next/devices.md",
       "status": "building",
       "sentence": "Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach."
+    },
+    {
+      "name": "Vault and secrets",
+      "page": "concepts/next/vault.md",
+      "status": "building",
+      "sentence": "The Station resolves a secret reference when a step starts; named entries, bindings and connectors are planned, and the server never holds a value.",
+      "provides": "Station-side secret resolution; entries, bindings and connectors planned."
+    },
+    {
+      "name": "Registry and packages",
+      "page": "concepts/next/registry.md",
+      "status": "planned",
+      "sentence": "The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval."
+    },
+    {
+      "name": "Delivery",
+      "page": "concepts/next/delivery.md",
+      "status": "planned",
+      "sentence": "A Flight will end in a recorded Launch of an environment, verified, with Clearances, and undone by the same record when it fails."
+    },
+    {
+      "name": "Work tracking and dashboards",
+      "page": "concepts/next/work-tracking.md",
+      "status": "planned",
+      "sentence": "Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page."
+    },
+    {
+      "name": "Install and operations",
+      "page": "concepts/next/operations.md",
+      "status": "planned",
+      "sentence": "One program for a small installation, role servers for a large one, with backups proven by a restore drill and upgrades from the previous version."
+    },
+    {
+      "name": "Command line, MCP server and skills",
+      "page": "concepts/next/interfaces.md",
+      "status": "building",
+      "sentence": "Every operation will be reachable by the command line and the MCP server with the same permission check; the command line is on a branch."
     }
   ],
   "fourWeeks": [

@@ -153,6 +153,30 @@
           "title": "Device management"
         },
         {
+          "slug": "concepts/next/vault",
+          "title": "Vault and secrets"
+        },
+        {
+          "slug": "concepts/next/registry",
+          "title": "Registry and packages"
+        },
+        {
+          "slug": "concepts/next/delivery",
+          "title": "Delivery"
+        },
+        {
+          "slug": "concepts/next/work-tracking",
+          "title": "Work tracking and dashboards"
+        },
+        {
+          "slug": "concepts/next/operations",
+          "title": "Install and operations"
+        },
+        {
+          "slug": "concepts/next/interfaces",
+          "title": "Command line, MCP server and skills"
+        },
+        {
           "slug": "concepts/your-pipeline-is-yours",
           "title": "Your pipeline is yours"
         },

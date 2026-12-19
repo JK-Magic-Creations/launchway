@@ -35,7 +35,7 @@ Only a Station touches your systems, and it opens every connection itself.
 Launchway is built in the open, foundation first. A part is **Built** when it is on the main branch and covered by the checks, **Building** when it is partly built, and **Planned** when it is specified and not built. A page never describes a planned part as working.
 
 <!-- status:counts -->
-Of 26 parts of the platform, 17 are built, 7 are being built and 2 are planned. Updated 2026-12-19.
+Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. Updated 2026-12-19.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -67,6 +67,12 @@ Of 26 parts of the platform, 17 are built, 7 are being built and 2 are planned. 
 | [Shared library and extensions](docs/concepts/next/library.md) | Planned | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 | [Machines and images](docs/concepts/next/machines.md) | Planned | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
 | [Device management](docs/concepts/next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
+| [Vault and secrets](docs/concepts/next/vault.md) | Building | The Station resolves a secret reference when a step starts; named entries, bindings and connectors are planned, and the server never holds a value. |
+| [Registry and packages](docs/concepts/next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval. |
+| [Delivery](docs/concepts/next/delivery.md) | Planned | A Flight will end in a recorded Launch of an environment, verified, with Clearances, and undone by the same record when it fails. |
+| [Work tracking and dashboards](docs/concepts/next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |
+| [Install and operations](docs/concepts/next/operations.md) | Planned | One program for a small installation, role servers for a large one, with backups proven by a restore drill and upgrades from the previous version. |
+| [Command line, MCP server and skills](docs/concepts/next/interfaces.md) | Building | Every operation will be reachable by the command line and the MCP server with the same permission check; the command line is on a branch. |
 <!-- /status:areas -->
 
 The [feature ledger](docs/reference/feature-ledger.md) lists every capability row by row with its status. This table is generated from `docs/status.json`; do not edit it by hand.

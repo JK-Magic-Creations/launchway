@@ -12,7 +12,7 @@ question: What exists, and what is scheduled for the next four weeks?
 The status of a part is one of **Built** (on the main branch, covered by the checks), **Building** (partly on the main branch or being written) and **Planned** (not built, or built only in part as stated).
 
 <!-- status:counts -->
-Of 26 parts of the platform, 17 are built, 7 are being built and 2 are planned. Updated 2026-12-19.
+Of 32 parts of the platform, 17 are built, 9 are being built and 6 are planned. Updated 2026-12-19.
 <!-- /status:counts -->
 
 <!-- status:window -->
@@ -63,6 +63,8 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | [Pipelines](concepts/next/pipelines.md) | Building | Steps that are an image plus commands, run as Flights on Stations, with Clearances and Launches. |
 | [Git hosting](concepts/next/git-hosting.md) | Building | Built-in repositories and pull requests, or a connection to an outside Git host. |
 | [Device management](concepts/next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
+| [Vault and secrets](concepts/next/vault.md) | Building | Station-side secret resolution; entries, bindings and connectors planned. |
+| [Command line, MCP server and skills](concepts/next/interfaces.md) | Building | Every operation will be reachable by the command line and the MCP server with the same permission check; the command line is on a branch. |
 <!-- /status:now -->
 
 ## The next four weeks

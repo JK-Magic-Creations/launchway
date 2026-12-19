@@ -1,0 +1,46 @@
+---
+title: "Command line, MCP server and skills"
+level: concepts
+status: in-development
+question: "How will people, scripts and agents use every operation of the platform with the same permissions?"
+---
+
+# Command line, MCP server and skills
+
+**In short.** Every operation will be reachable from the web application, a command line and an MCP server, with the same permission check. Each operation carries a safety mark, and an agent will be refused every decision. Skills will teach an agent which operations to use.
+
+::: warning Building
+The command line and the safety marks are on branches and are not on the main branch. The MCP endpoint, the skills and the parity check are planned.
+:::
+
+**Up:** [Product model](../product-model.md)  
+**Down:** [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) · [Feature ledger: Command line, MCP server and skills](../../reference/features/command-line-mcp-and-skills.md)
+
+The **command line** makes one command from each operation of the served contract. The **MCP server** offers the operations an agent may use. A **skill** is a written guide for an agent, checked by a lint.
+
+## The problem it solves
+
+A feature that exists only in the web page cannot be scripted or handed to an agent. The design makes the contract the single source, so a new operation appears in the API, the command line and the MCP server together, and a check blocks the build when one is missing.
+
+## What a person does
+
+| Step | One developer | An enterprise |
+|---|---|---|
+| Sign in | A token kept in a private file. | Sign in by browser and device code; the key store of the operating system. |
+| Call | A command per operation, table or JSON output. | Idempotency keys, entity tags, streams that follow. |
+| Delegate | An agent reads and changes. | An agent is refused decisions; approvals stay with people. |
+
+## Guarantees
+
+| Guarantee | Meaning | Held by |
+|---|---|---|
+| One permission check | The same check serves the web application, the command line and the MCP server. | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) |
+| Marked operations | Every operation says whether it reads, changes, destroys or decides. | [Interfaces ledger](../../reference/features/command-line-mcp-and-skills.md) |
+
+## What it is not
+
+It is not a second API. It is generated from the same contract.
+
+## Go deeper
+
+- [API contract](../api.md) and the [interfaces ledger](../../reference/features/command-line-mcp-and-skills.md).
