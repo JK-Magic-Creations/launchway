@@ -464,8 +464,12 @@ func TestAStepThatTheLeaseEndedInIsNotReported(t *testing.T) {
 		cancel()
 		return agent.Outcome{}, ctx.Err()
 	})
-	if _, err := r.h.Handle(ctx, work(t, 1)); err == nil {
+	res, err := r.h.Handle(ctx, work(t, 1))
+	if err == nil {
 		t.Fatal("an ended context is an error")
+	}
+	if !res.Started {
+		t.Fatal("a step that was read is Started: the agent must not hand it back")
 	}
 	if got := r.m.parts(); len(got) != 1 {
 		t.Fatalf("a result was reported after the lease ended: %v", got)

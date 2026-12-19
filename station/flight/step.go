@@ -87,13 +87,13 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		defer h.setPrepared(w.Item, nil)
 		inner, herr := h.inner.Handle(ctx, w)
 		if herr != nil && ctx.Err() != nil {
-			return agent.Result{}, herr // the lease is lost or the Station is stopping: the server is not told a result
+			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
 		}
 		out = resultOf(inner, herr)
 	}
 	out.Fence = w.Fence
 	if err = call(ctx, c, w.Item, "step-result", out, nil); err != nil {
-		return agent.Result{}, fmt.Errorf("flight: reporting the step: %w", err)
+		return agent.Result{Started: true}, fmt.Errorf("flight: reporting the step: %w", err)
 	}
 	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, nil
 }
@@ -191,7 +191,7 @@ func resultOf(r agent.Result, err error) stepResult {
 		out.Outcome, out.Code = outcomeFailed, stepTimeout
 	case strings.HasPrefix(r.Code, "exit_"):
 		n, convErr := strconv.Atoi(strings.TrimPrefix(r.Code, "exit_"))
-		if convErr != nil || n < 0 || n > 255 {
+		if convErr != nil || n <= 0 || n > 255 {
 			out.Outcome, out.Code = outcomeFailed, stepOther
 			break
 		}

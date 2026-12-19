@@ -43,6 +43,9 @@ type Result struct {
 	Outcome, Code string
 	Reported      bool
 	Digest        string
+	// Started is true when the handler has read or started the work at the server. Such an item is never handed back when the program
+	// stops: the server refuses a release of work it has given out, and the lease runs out and fails the item as lost.
+	Started bool
 }
 
 // Handler runs an item. It returns when its work is done or when its context ends, and a context that ends is the agent's
@@ -457,6 +460,10 @@ func (r *run) conclude(ctx context.Context, it client.Item, res Result, herr err
 		log.Info("step ran", "digest", res.Digest)
 	}
 	if ctx.Err() != nil {
+		if res.Started {
+			log.Warn("the work had begun when the program stopped; the item is left to its lease")
+			return
+		}
 		r.handBack(it)
 		return
 	}

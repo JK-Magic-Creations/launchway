@@ -297,11 +297,11 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if fault := runFlagFault(maxItems, storesFile, ceilingFile); fault != "" {
 		return say(stderr, exitUsage, "station run: %s\n", fault)
 	}
-	if fault := ff.fault(); fault != "" {
-		return say(stderr, exitUsage, "station run: %s\n", fault)
-	}
 	if code := c.needState(stderr); code != exitOK {
 		return code
+	}
+	if fault := ff.fault(); fault != "" {
+		return say(stderr, exitUsage, "station run: %s\n", fault)
 	}
 	log, err := c.logger(stderr)
 	if err != nil {
