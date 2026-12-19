@@ -6,6 +6,14 @@ INSERT INTO kernel.members (org_id, id, role, origin) VALUES (@org_id, @id, @rol
 -- A member of the Organization, for the rights a request is decided by.
 SELECT id, role, state FROM kernel.members WHERE org_id = @org_id AND id = @id;
 
+-- name: LockMember :one
+-- A member of the Organization, locked against a change until the end of the transaction (FOR NO KEY UPDATE): a token made for the
+-- member is written while the lock is held, so a removal or a change of role that comes beside it waits for the token and ends it,
+-- and two tokens made for the member at once are made one after the other, which keeps the count of live tokens exact. It does not
+-- conflict with the key share lock a foreign key takes. Lock order: a change of role takes the owners' rows, then the member's row;
+-- a mint takes only the member's row and nothing after it that a change of role holds, so the two cannot wait for each other.
+SELECT id, role, state FROM kernel.members WHERE org_id = @org_id AND id = @id FOR NO KEY UPDATE;
+
 -- name: CountMembers :one
 -- How many members the Organization has.
 SELECT count(*) FROM kernel.members WHERE org_id = @org_id;

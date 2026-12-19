@@ -162,6 +162,10 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 				p.Reason, p.Now = "revoked", wallStart
 			case *tokendb.DisableServiceAccountParams:
 				p.Now = wallStart
+			case *tokendb.CountLiveHolderAuthsParams:
+				p.Now = wallStart
+			case *tokendb.InsertServiceAccountOnceParams:
+				p.Kind, p.Name, p.Role, p.Now = "service", "probe-once", "developer", wallStart
 			case *tokendb.SetAuthUseAddressParams:
 				p.ID, p.UsedAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, crypttest.Envelope()
 			case *tokendb.UpsertAuthUseParams:

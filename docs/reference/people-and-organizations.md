@@ -31,6 +31,10 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 
 | Operation | Method and path | Credential | Step-up | Source |
 |---|---|---|---|---|
+| `createPersonalToken` | `POST /v1/organizations/{organization}/tokens` | person with a session, `tokens.manage` | 300 s | `kernel/access/contract.yaml` |
+| `createServiceAccount` | `POST /v1/organizations/{organization}/service-accounts` | person, `service_accounts.manage` | none | `kernel/access/contract.yaml` |
+| `createServiceAccountToken` | `POST /v1/organizations/{organization}/service-accounts/{account}/tokens` | person with a session, `service_accounts.manage` | 300 s | `kernel/access/contract.yaml` |
+| `disableServiceAccount` | `POST /v1/organizations/{organization}/service-accounts/{account}/disable` | person, `service_accounts.manage` | none | `kernel/access/contract.yaml` |
 | `changeMemberRole` | `PUT /v1/organizations/{organization}/members/{member}/role` | person, `member.manage` | 300 s | `kernel/access/contract.yaml` |
 | `finishInvitation` | `POST /v1/access/invitations/finish` | none (ceremony `invitation_finish`) | none | `kernel/access/contract.yaml` |
 | `finishMemberPasskey` | `POST /v1/access/member/passkeys/finish` | person | 300 s | `kernel/access/contract.yaml` |
@@ -39,9 +43,14 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `finishMemberStepUp` | `POST /v1/access/member/step-up/finish` | person | none | `kernel/access/contract.yaml` |
 | `getMemberMe` | `GET /v1/access/member/me` | person | none | `kernel/access/contract.yaml` |
 | `listMemberPasskeys` | `GET /v1/access/member/passkeys` | person | none | `kernel/access/contract.yaml` |
+| `listMyTokens` | `GET /v1/organizations/{organization}/tokens` | person, `tokens.manage` | none | `kernel/access/contract.yaml` |
+| `listServiceAccounts` | `GET /v1/organizations/{organization}/service-accounts` | person, `service_accounts.read` | none | `kernel/access/contract.yaml` |
+| `listServiceAccountTokens` | `GET /v1/organizations/{organization}/service-accounts/{account}/tokens` | person, `service_accounts.read` | none | `kernel/access/contract.yaml` |
 | `listMembers` | `GET /v1/organizations/{organization}/members` | person, `member.read` | none | `kernel/access/contract.yaml` |
 | `listMemberSessions` | `GET /v1/access/member/sessions` | person | none | `kernel/access/contract.yaml` |
 | `removeMemberPasskey` | `DELETE /v1/access/member/passkeys/{passkey}` | person | 300 s | `kernel/access/contract.yaml` |
+| `revokeMyToken` | `POST /v1/organizations/{organization}/tokens/{token}/revoke` | person, `tokens.manage` | none | `kernel/access/contract.yaml` |
+| `revokeServiceAccountToken` | `POST /v1/organizations/{organization}/service-accounts/{account}/tokens/{token}/revoke` | person, `service_accounts.manage` | none | `kernel/access/contract.yaml` |
 | `revokeMemberSession` | `DELETE /v1/access/member/sessions/{session}` | person | none | `kernel/access/contract.yaml` |
 | `signOutMember` | `POST /v1/access/member/sign-out` | person | none | `kernel/access/contract.yaml` |
 | `startInvitation` | `POST /v1/access/invitations/start` | none (ceremony `invitation_start`) | none | `kernel/access/contract.yaml` |
@@ -65,10 +74,17 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 |---|---|---|---|
 | `member.manage` | Permission, Organization | `owner`, `people_admin` | `kernel/access/contract.yaml` |
 | `member.read` | Permission, Organization | `viewer`, `reporter`, `developer`, `maintainer`, `owner`, `people_admin`, `auditor` | `kernel/access/contract.yaml` |
+| `service_accounts.manage` | Permission, Organization | `owner` | `kernel/access/contract.yaml` |
+| `service_accounts.read` | Permission, Organization | `maintainer`, `owner`, `auditor` | `kernel/access/contract.yaml` |
+| `tokens.manage` | Permission, Organization | every built-in role | `kernel/access/contract.yaml` |
 | `organization.manage` | Permission, installation | operators | `kernel/orgs/contract.yaml` |
 | `organization.read` | Permission, installation | operators | `kernel/orgs/contract.yaml` |
 | `owner` | Role stored in `kernel.members` | the first member | `access.RoleOwner` |
 | `viewer` | Role stored in `kernel.members` | none until changed to | `access.RoleViewer` |
+
+## Service accounts
+
+A service account is a principal of an Organization that is no member: a **service** (a program) or an **agent** (an AI that works on its own). It has no passkey and no session and holds API tokens only. Its role is the most any of its tokens can hold: one of `viewer`, `reporter`, `developer`, `maintainer`, `billing` and `auditor`, never `owner` or `people_admin`, and no more than its maker's. Only an Owner makes or disables one. Disabling one ends every token it holds. A token of a service account lives 90 days at most, an agent's 30. How a token is made, checked and ended is on [API tokens](../architecture/access/tokens.md). Status: building.
 
 ## Suspension reasons
 
@@ -98,6 +114,11 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `access.member.signed_in` | A member signs in | `kernel/access/people.go` |
 | `access.member.stepped_up` | A member steps up | `kernel/access/people.go` |
 | `access.owners.listed` | An operator is shown the member ids of the Owners | `kernel/access/people.go` |
+| `access.service_account.created` | A service account or an agent is made | `kernel/access/service_accounts.go` |
+| `access.service_account.disabled` | A service account is disabled and its tokens end | `kernel/access/service_accounts.go` |
+| `access.token.issued` | An API token is made; never its text | `kernel/access/apitoken.go` |
+| `access.token.revoked` | An API token ends before its expiry | `kernel/access/apitoken.go` |
+| `access.token.used` | What a server counted of the use of a token in one hour | `kernel/access/apitoken.go` |
 | `orgs.organization.created` | An operator creates the Organization | `kernel/orgs/orgs.go` |
 | `orgs.organization.resumed` | An operator resumes it | `kernel/orgs/orgs.go` |
 | `orgs.organization.suspended` | An operator suspends it | `kernel/orgs/orgs.go` |

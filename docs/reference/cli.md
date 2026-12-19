@@ -55,10 +55,17 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
+| `access create-service-account` | `createServiceAccount` | Make a service account or an agent | `service_accounts.manage` |
 | `access create-station-pool` | `createStationPool` | Make a pool of Stations | `stations.manage` |
+| `access disable-service-account <account>` | `disableServiceAccount` | Disable a service account | `service_accounts.manage` |
 | `access list-members` | `listMembers` | List the members of an Organization | `member.read` |
+| `access list-my-tokens` | `listMyTokens` | List the caller's API tokens | `tokens.manage` |
+| `access list-service-account-tokens <account>` | `listServiceAccountTokens` | List the API tokens of a service account | `service_accounts.read` |
+| `access list-service-accounts` | `listServiceAccounts` | List the service accounts of an Organization | `service_accounts.read` |
 | `access list-station-pools` | `listStationPools` | List the pools of Stations of an Organization | `stations.read` |
 | `access list-stations <pool>` | `listStations` | List the Stations of a pool | `stations.read` |
+| `access revoke-my-token <token>` | `revokeMyToken` | Revoke one of the caller's API tokens | `tokens.manage` |
+| `access revoke-service-account-token <account> <token>` | `revokeServiceAccountToken` | Revoke a token of a service account | `service_accounts.manage` |
 | `access revoke-station <station>` | `revokeStation` | Revoke a Station | `stations.manage` |
 
 ### audit
@@ -162,7 +169,9 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `confirmRoleReplica` | the route does not take a bearer token |
 | `createInstallationRoleServer` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `createOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `createPersonalToken` | the route does not take a bearer token |
 | `createRoleServer` | the route does not take a bearer token |
+| `createServiceAccountToken` | the route does not take a bearer token |
 | `finishInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `finishMemberRecovery` | open route: it needs no credential and is not an operation of a signed-in caller |

@@ -17,12 +17,19 @@ import (
 // tokenCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb.
 func tokenCalls() call.Table[tokendb.Queries] {
 	return call.Table[tokendb.Queries]{
-		Names: []string{"DisableServiceAccount", "EndHolderAuths", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertAuth", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
+		Names: []string{"CountActiveServiceAccounts", "CountLiveHolderAuths", "DisableServiceAccount", "EndHolderAuths", "GetHolderAuth", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertServiceAccountOnce", "InsertAuth", "ListHolderAuths", "ListServiceAccounts", "LockServiceAccount", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
 		Calls: []call.Call[tokendb.Queries]{
+			{Name: "CountActiveServiceAccounts", Run: runCountActiveServiceAccounts},
+			{Name: "CountLiveHolderAuths", Run: runCountLiveHolderAuths},
 			{Name: "DisableServiceAccount", Run: runDisableServiceAccount},
 			{Name: "EndHolderAuths", Run: runEndHolderTokens},
 			{Name: "GetAuth", Run: runGetToken},
 			{Name: "GetAuthUse", Run: runGetAuthUse},
+			{Name: "GetHolderAuth", Run: runGetHolderAuth},
+			{Name: "InsertServiceAccountOnce", Run: runInsertServiceAccountOnce},
+			{Name: "ListHolderAuths", Run: runListHolderAuths},
+			{Name: "ListServiceAccounts", Run: runListServiceAccounts},
+			{Name: "LockServiceAccount", Run: runLockServiceAccount},
 			{Name: "GetServiceAccount", Run: runGetServiceAccount},
 			{Name: "InsertAuth", Run: runInsertAuth, Unsupported: []string{"tokendb.InsertAuthParams"}},
 			{Name: "InsertServiceAccount", Run: runInsertServiceAccount},
@@ -255,4 +262,105 @@ func collecttokendbRevokeAuthRow(dst *[]string, v tokendb.RevokeAuthRow) {
 	call.Text(dst, v.HolderKind)
 	call.ID(dst, v.HolderID)
 	call.Text(dst, v.Scheme)
+}
+
+func runGetHolderAuth(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.GetHolderAuthParams{OrgID: v.OrgID(), ID: v.ID(), HolderKind: v.Text(), HolderID: v.ID()}
+	call.Tune(tune, "GetHolderAuth", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	call.Text(&out.Given, a1.HolderKind)
+	call.ID(&out.Given, a1.HolderID)
+	r0, err := qr.GetHolderAuth(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0.ID)
+	call.Text(&out.Returned, r0.HolderKind)
+	call.ID(&out.Returned, r0.HolderID)
+	call.Text(&out.Returned, r0.Name)
+	return out
+}
+
+func runInsertServiceAccountOnce(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.InsertServiceAccountOnceParams{OrgID: v.OrgID(), ID: v.ID(), Kind: v.Text(), Name: v.Text(), Role: v.Text()}
+	call.Tune(tune, "InsertServiceAccountOnce", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	call.Text(&out.Given, a1.Kind)
+	call.Text(&out.Given, a1.Name)
+	call.Text(&out.Given, a1.Role)
+	r0, err := qr.InsertServiceAccountOnce(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runListHolderAuths(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.ListHolderAuthsParams{OrgID: v.OrgID(), HolderKind: v.Text(), HolderID: v.ID(), After: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListHolderAuths", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.Text(&out.Given, a1.HolderKind)
+	call.ID(&out.Given, a1.HolderID)
+	call.ID(&out.Given, a1.After)
+	r0, err := qr.ListHolderAuths(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r tokendb.ListHolderAuthsRow) {
+		call.ID(dst, r.ID)
+		call.Text(dst, r.Name)
+	})
+	return out
+}
+
+func runListServiceAccounts(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.ListServiceAccountsParams{OrgID: v.OrgID(), After: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListServiceAccounts", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.After)
+	r0, err := qr.ListServiceAccounts(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r tokendb.ListServiceAccountsRow) {
+		call.ID(dst, r.ID)
+		call.Text(dst, r.Name)
+	})
+	return out
+}
+
+func runLockServiceAccount(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.LockServiceAccountParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "LockServiceAccount", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.LockServiceAccount(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0.ID)
+	call.Text(&out.Returned, r0.Name)
+	return out
+}
+
+func runCountActiveServiceAccounts(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.CountActiveServiceAccountsParams{OrgID: v.OrgID(), RowLimit: 100}
+	call.Tune(tune, "CountActiveServiceAccounts", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	r0, err := qr.CountActiveServiceAccounts(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runCountLiveHolderAuths(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.CountLiveHolderAuthsParams{OrgID: v.OrgID(), HolderKind: v.Text(), HolderID: v.ID(), RowLimit: 100}
+	call.Tune(tune, "CountLiveHolderAuths", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.Text(&out.Given, a1.HolderKind)
+	call.ID(&out.Given, a1.HolderID)
+	r0, err := qr.CountLiveHolderAuths(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
 }

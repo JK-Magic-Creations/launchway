@@ -183,6 +183,9 @@ type Service struct {
 	// tokenCrypt is a test's: told "seal" or "open" at each use of an Organization's key for an API token's verifier; an error it
 	// returns is the use's.
 	tokenCrypt func(use string) error
+	// grantAnyRole, set only by a test, makes MintToken skip the check of the grant against the holder's role, to make the token that
+	// the Authorizer's own clamp is tested with.
+	grantAnyRole bool
 }
 
 // columns are the sealed columns of the identity part.

@@ -7,6 +7,52 @@ VALUES (@org_id, @id, @kind, @name, @role, @now::timestamptz);
 -- A service account of the Organization by its id: what makes a token for it, and whether the account is still active.
 SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_accounts WHERE org_id = @org_id AND id = @id;
 
+-- name: LockServiceAccount :one
+-- A service account of the Organization, locked against a change until the end of the transaction (FOR NO KEY UPDATE): a token made for it
+-- is written while the lock is held, so a disabling that comes beside it waits for the token and ends it, and two tokens made for it
+-- at once are made one after the other, which keeps the count of live tokens exact. A mint takes only this row, so it cannot wait
+-- for a disabling that waits for it.
+SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_accounts WHERE org_id = @org_id AND id = @id FOR NO KEY UPDATE;
+
+-- name: InsertServiceAccountOnce :execrows
+-- A new service account of the Organization, active, unless its name is taken: no row is written then.
+INSERT INTO kernel.service_accounts (org_id, id, kind, name, role, created_at)
+VALUES (@org_id, @id, @kind, @name, @role, @now::timestamptz)
+ON CONFLICT (org_id, name) DO NOTHING;
+
+-- name: ListServiceAccounts :many
+-- The service accounts of the Organization after an account id, in id order: at most row_limit. Read by the primary key.
+SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_accounts WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: ListHolderAuths :many
+-- The tokens a member or a service account of the Organization holds, live or ended, after a token id, in id order: at most
+-- row_limit, each with when it was last used. Read by the index on the holder, and by the primary key of the use.
+SELECT t.id, t.scheme, t.name, t.role, t.created_at, t.expires_at, t.revoked_at, t.revoke_reason, u.used_at AS last_used_at
+FROM kernel.tokens t LEFT JOIN kernel.token_use u ON u.org_id = t.org_id AND u.id = t.id
+WHERE t.org_id = @org_id AND t.holder_kind = @holder_kind AND t.holder_id = @holder_id AND t.id > @after
+ORDER BY t.id LIMIT @row_limit;
+
+-- name: GetHolderAuth :one
+-- A token of the Organization that is held by the holder named, with when it was last used: none for a token of another holder.
+SELECT t.id, t.holder_kind, t.holder_id, t.scheme, t.name, t.role, t.created_at, t.expires_at, t.revoked_at, t.revoke_reason, u.used_at AS last_used_at
+FROM kernel.tokens t LEFT JOIN kernel.token_use u ON u.org_id = t.org_id AND u.id = t.id
+WHERE t.org_id = @org_id AND t.id = @id AND t.holder_kind = @holder_kind AND t.holder_id = @holder_id;
+
+-- name: CountLiveHolderAuths :one
+-- How many live tokens (neither revoked nor expired) a holder has, counted to row_limit and no further: the caller holds the holder's
+-- row, so the count cannot change under it. Read by the index on the holder.
+SELECT count(*)::int8 FROM (
+    SELECT 1 FROM kernel.tokens
+    WHERE org_id = @org_id AND holder_kind = @holder_kind AND holder_id = @holder_id AND revoked_at IS NULL AND expires_at > @now::timestamptz
+    LIMIT @row_limit::int8
+) live;
+
+-- name: CountActiveServiceAccounts :one
+-- How many active service accounts the Organization has, counted to row_limit and no further. Read by the primary key.
+SELECT count(*)::int8 FROM (
+    SELECT 1 FROM kernel.service_accounts WHERE org_id = @org_id AND state = 'active' LIMIT @row_limit::int8
+) active;
+
 -- name: InsertAuth :exec
 -- A new API token of the Organization: only the sealed verifier of its secret is kept.
 INSERT INTO kernel.tokens (org_id, id, holder_kind, holder_id, scheme, name, role, verifier_sealed, created_at, expires_at, created_by_kind, created_by)
@@ -26,9 +72,10 @@ WHERE org_id = @org_id AND id = @id AND revoked_at IS NULL
 RETURNING holder_kind, holder_id, scheme;
 
 -- name: EndHolderAuths :many
--- Revokes every token a member or a service account of the Organization holds that is not yet revoked, and names them.
+-- Revokes every token a member or a service account of the Organization holds that is neither revoked nor expired, and names them: a
+-- token that expired already has nothing to end and is left as it is.
 UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = @reason::text
-WHERE org_id = @org_id AND holder_kind = @holder_kind AND holder_id = @holder_id AND revoked_at IS NULL
+WHERE org_id = @org_id AND holder_kind = @holder_kind AND holder_id = @holder_id AND revoked_at IS NULL AND expires_at > @now::timestamptz
 RETURNING id, scheme;
 
 -- name: DisableServiceAccount :one

@@ -103,8 +103,8 @@ func TestEveryOperationOfTheBuiltContractCarriesItsMarks(t *testing.T) {
 func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	want := []string{
 		"beginOrganizationDeletion", "changeMemberRole", "confirmInstallationRoleReplica", "confirmRoleReplica",
-		"createInstallationRoleServer", "createOrganization", "createRoleServer", "devicesCreateAssignment", "devicesCreateProfile",
-		"devicesCreateProfileVersion", "devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion",
+		"createInstallationRoleServer", "createOrganization", "createPersonalToken", "createRoleServer", "createServiceAccount",
+		"createServiceAccountToken", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion", "devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion",
 		"devicesUpdateAssignment", "devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateRepository",
 		"gitPurgeRepository", "gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateRepository",
 		"issueInstallationRoleJoinCode", "issueRoleJoinCode", "issueStationJoinCode", "pipelinesPurgePipeline",

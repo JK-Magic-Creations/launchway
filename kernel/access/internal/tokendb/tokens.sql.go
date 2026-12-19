@@ -10,9 +10,60 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
+
+const countActiveServiceAccounts = `-- name: CountActiveServiceAccounts :one
+SELECT count(*)::int8 FROM (
+    SELECT 1 FROM kernel.service_accounts WHERE org_id = $1 AND state = 'active' LIMIT $2::int8
+) active
+`
+
+type CountActiveServiceAccountsParams struct {
+	OrgID    uuid.UUID
+	RowLimit int64
+}
+
+// How many active service accounts the Organization has, counted to row_limit and no further. Read by the primary key.
+func (q *Queries) CountActiveServiceAccounts(ctx context.Context, arg CountActiveServiceAccountsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveServiceAccounts, arg.OrgID, arg.RowLimit)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countLiveHolderAuths = `-- name: CountLiveHolderAuths :one
+SELECT count(*)::int8 FROM (
+    SELECT 1 FROM kernel.tokens
+    WHERE org_id = $1 AND holder_kind = $2 AND holder_id = $3 AND revoked_at IS NULL AND expires_at > $4::timestamptz
+    LIMIT $5::int8
+) live
+`
+
+type CountLiveHolderAuthsParams struct {
+	OrgID      uuid.UUID
+	HolderKind string
+	HolderID   uuid.UUID
+	Now        time.Time
+	RowLimit   int64
+}
+
+// How many live tokens (neither revoked nor expired) a holder has, counted to row_limit and no further: the caller holds the holder's
+// row, so the count cannot change under it. Read by the index on the holder.
+func (q *Queries) CountLiveHolderAuths(ctx context.Context, arg CountLiveHolderAuthsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveHolderAuths,
+		arg.OrgID,
+		arg.HolderKind,
+		arg.HolderID,
+		arg.Now,
+		arg.RowLimit,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
 
 const disableServiceAccount = `-- name: DisableServiceAccount :one
 UPDATE kernel.service_accounts SET state = 'disabled', disabled_at = $1::timestamptz
@@ -37,7 +88,7 @@ func (q *Queries) DisableServiceAccount(ctx context.Context, arg DisableServiceA
 
 const endHolderAuths = `-- name: EndHolderAuths :many
 UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = $2::text
-WHERE org_id = $3 AND holder_kind = $4 AND holder_id = $5 AND revoked_at IS NULL
+WHERE org_id = $3 AND holder_kind = $4 AND holder_id = $5 AND revoked_at IS NULL AND expires_at > $1::timestamptz
 RETURNING id, scheme
 `
 
@@ -54,7 +105,8 @@ type EndHolderAuthsRow struct {
 	Scheme string
 }
 
-// Revokes every token a member or a service account of the Organization holds that is not yet revoked, and names them.
+// Revokes every token a member or a service account of the Organization holds that is neither revoked nor expired, and names them: a
+// token that expired already has nothing to end and is left as it is.
 func (q *Queries) EndHolderAuths(ctx context.Context, arg EndHolderAuthsParams) ([]EndHolderAuthsRow, error) {
 	rows, err := q.db.Query(ctx, endHolderAuths,
 		arg.Now,
@@ -148,6 +200,58 @@ func (q *Queries) GetAuthUse(ctx context.Context, arg GetAuthUseParams) (GetAuth
 		&i.UsesHour,
 		&i.HourAt,
 		&i.LastAddrSealed,
+	)
+	return i, err
+}
+
+const getHolderAuth = `-- name: GetHolderAuth :one
+SELECT t.id, t.holder_kind, t.holder_id, t.scheme, t.name, t.role, t.created_at, t.expires_at, t.revoked_at, t.revoke_reason, u.used_at AS last_used_at
+FROM kernel.tokens t LEFT JOIN kernel.token_use u ON u.org_id = t.org_id AND u.id = t.id
+WHERE t.org_id = $1 AND t.id = $2 AND t.holder_kind = $3 AND t.holder_id = $4
+`
+
+type GetHolderAuthParams struct {
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	HolderKind string
+	HolderID   uuid.UUID
+}
+
+type GetHolderAuthRow struct {
+	ID           uuid.UUID
+	HolderKind   string
+	HolderID     uuid.UUID
+	Scheme       string
+	Name         string
+	Role         string
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	RevokedAt    *time.Time
+	RevokeReason pgtype.Text
+	LastUsedAt   *time.Time
+}
+
+// A token of the Organization that is held by the holder named, with when it was last used: none for a token of another holder.
+func (q *Queries) GetHolderAuth(ctx context.Context, arg GetHolderAuthParams) (GetHolderAuthRow, error) {
+	row := q.db.QueryRow(ctx, getHolderAuth,
+		arg.OrgID,
+		arg.ID,
+		arg.HolderKind,
+		arg.HolderID,
+	)
+	var i GetHolderAuthRow
+	err := row.Scan(
+		&i.ID,
+		&i.HolderKind,
+		&i.HolderID,
+		&i.Scheme,
+		&i.Name,
+		&i.Role,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.RevokeReason,
+		&i.LastUsedAt,
 	)
 	return i, err
 }
@@ -251,6 +355,189 @@ func (q *Queries) InsertServiceAccount(ctx context.Context, arg InsertServiceAcc
 		arg.Now,
 	)
 	return err
+}
+
+const insertServiceAccountOnce = `-- name: InsertServiceAccountOnce :execrows
+INSERT INTO kernel.service_accounts (org_id, id, kind, name, role, created_at)
+VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
+ON CONFLICT (org_id, name) DO NOTHING
+`
+
+type InsertServiceAccountOnceParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Kind  string
+	Name  string
+	Role  string
+	Now   time.Time
+}
+
+// A new service account of the Organization, active, unless its name is taken: no row is written then.
+func (q *Queries) InsertServiceAccountOnce(ctx context.Context, arg InsertServiceAccountOnceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertServiceAccountOnce,
+		arg.OrgID,
+		arg.ID,
+		arg.Kind,
+		arg.Name,
+		arg.Role,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listHolderAuths = `-- name: ListHolderAuths :many
+SELECT t.id, t.scheme, t.name, t.role, t.created_at, t.expires_at, t.revoked_at, t.revoke_reason, u.used_at AS last_used_at
+FROM kernel.tokens t LEFT JOIN kernel.token_use u ON u.org_id = t.org_id AND u.id = t.id
+WHERE t.org_id = $1 AND t.holder_kind = $2 AND t.holder_id = $3 AND t.id > $4
+ORDER BY t.id LIMIT $5
+`
+
+type ListHolderAuthsParams struct {
+	OrgID      uuid.UUID
+	HolderKind string
+	HolderID   uuid.UUID
+	After      uuid.UUID
+	RowLimit   int32
+}
+
+type ListHolderAuthsRow struct {
+	ID           uuid.UUID
+	Scheme       string
+	Name         string
+	Role         string
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	RevokedAt    *time.Time
+	RevokeReason pgtype.Text
+	LastUsedAt   *time.Time
+}
+
+// The tokens a member or a service account of the Organization holds, live or ended, after a token id, in id order: at most
+// row_limit, each with when it was last used. Read by the index on the holder, and by the primary key of the use.
+func (q *Queries) ListHolderAuths(ctx context.Context, arg ListHolderAuthsParams) ([]ListHolderAuthsRow, error) {
+	rows, err := q.db.Query(ctx, listHolderAuths,
+		arg.OrgID,
+		arg.HolderKind,
+		arg.HolderID,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHolderAuthsRow{}
+	for rows.Next() {
+		var i ListHolderAuthsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Scheme,
+			&i.Name,
+			&i.Role,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.RevokedAt,
+			&i.RevokeReason,
+			&i.LastUsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServiceAccounts = `-- name: ListServiceAccounts :many
+SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_accounts WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+`
+
+type ListServiceAccountsParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type ListServiceAccountsRow struct {
+	ID         uuid.UUID
+	Kind       string
+	Name       string
+	Role       string
+	State      string
+	CreatedAt  time.Time
+	DisabledAt *time.Time
+}
+
+// The service accounts of the Organization after an account id, in id order: at most row_limit. Read by the primary key.
+func (q *Queries) ListServiceAccounts(ctx context.Context, arg ListServiceAccountsParams) ([]ListServiceAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listServiceAccounts, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListServiceAccountsRow{}
+	for rows.Next() {
+		var i ListServiceAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.Role,
+			&i.State,
+			&i.CreatedAt,
+			&i.DisabledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockServiceAccount = `-- name: LockServiceAccount :one
+SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_accounts WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
+`
+
+type LockServiceAccountParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type LockServiceAccountRow struct {
+	ID         uuid.UUID
+	Kind       string
+	Name       string
+	Role       string
+	State      string
+	CreatedAt  time.Time
+	DisabledAt *time.Time
+}
+
+// A service account of the Organization, locked against a change until the end of the transaction (FOR NO KEY UPDATE): a token made for it
+// is written while the lock is held, so a disabling that comes beside it waits for the token and ends it, and two tokens made for it
+// at once are made one after the other, which keeps the count of live tokens exact. A mint takes only this row, so it cannot wait
+// for a disabling that waits for it.
+func (q *Queries) LockServiceAccount(ctx context.Context, arg LockServiceAccountParams) (LockServiceAccountRow, error) {
+	row := q.db.QueryRow(ctx, lockServiceAccount, arg.OrgID, arg.ID)
+	var i LockServiceAccountRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Name,
+		&i.Role,
+		&i.State,
+		&i.CreatedAt,
+		&i.DisabledAt,
+	)
+	return i, err
 }
 
 const revokeAuth = `-- name: RevokeAuth :one

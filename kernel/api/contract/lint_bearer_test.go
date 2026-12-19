@@ -136,7 +136,7 @@ var secretField = regexp.MustCompile(`(?i)(^|_)(code|secret|token|link|invitatio
 // holds one is marked x-launchway-issues-credential. harmless are the schemas with a property named like a secret that holds none,
 // each with why. A new schema with such a property is in neither, and the test names it: say which it is.
 var (
-	handsOut = []string{"CreatedOrganization", "InvitationLink", "RoleJoinCode", "StationJoinCode"}
+	handsOut = []string{"CreatedOrganization", "CreatedToken", "InvitationLink", "RoleJoinCode", "StationJoinCode"}
 	harmless = map[string]string{
 		"AuditActor":           "an id of how an actor came in, not a way in",
 		"FlightStep":           "the exit code of a step",
@@ -218,6 +218,7 @@ func TestEveryOperationThatHandsOutASecretIsMarked(t *testing.T) {
 	}
 	marked := 0
 	for _, op := range doc.Operations() {
+		tree.checkInline(t, op)
 		if tree.handsOutASecret(op) && !op.IssuesCredential {
 			t.Errorf("%s hands out a secret (an answer with one, a session cookie or a passkey) and is not marked x-launchway-issues-credential", op.ID)
 		}
@@ -230,6 +231,55 @@ func TestEveryOperationThatHandsOutASecretIsMarked(t *testing.T) {
 	}
 	if marked < 10 {
 		t.Fatalf("only %d operations are marked: the test would see nothing", marked)
+	}
+}
+
+// inlineSecretProperties are the properties named like a secret in the schemas written out inside the responses of an operation (not
+// reached through a reference: those are the components', found by name above). Examples are not schemas and are not read.
+func inlineSecretProperties(node any) []string {
+	var found []string
+	switch v := node.(type) {
+	case map[string]any:
+		for name := range asMap(v["properties"]) {
+			if secretField.MatchString(name) {
+				found = append(found, name)
+			}
+		}
+		for key, child := range v {
+			if key != "example" && key != "examples" {
+				found = append(found, inlineSecretProperties(child)...)
+			}
+		}
+	case []any:
+		for _, child := range v {
+			found = append(found, inlineSecretProperties(child)...)
+		}
+	}
+	slices.Sort(found)
+	return found
+}
+
+// checkInline wants an operation whose responses hold an inline schema with a secret to be marked.
+func (c contractTree) checkInline(t *testing.T, op contract.Operation) {
+	t.Helper()
+	if props := inlineSecretProperties(asMap(c.Paths[op.Path][strings.ToLower(op.Method)])["responses"]); len(props) > 0 && !op.IssuesCredential {
+		t.Errorf("%s answers with an inline schema that has %v, named like a secret, and is not marked x-launchway-issues-credential", op.ID, props)
+	}
+}
+
+// A secret in a schema written out inside a response is found, one in an example or in a reference is not this function's to find,
+// and a property that is not named like a secret is no finding.
+func TestAnInlineSchemaWithASecretIsFound(t *testing.T) {
+	var responses any
+	text := "\"200\":\n  content:\n    application/json:\n      schema:\n        type: object\n        properties:\n          items:\n            type: array\n            items:\n              type: object\n              properties:\n                api_token: {type: string}\n                name: {type: string}\n      example:\n        secret: x\n"
+	if err := yaml.Unmarshal([]byte(text), &responses); err != nil {
+		t.Fatal(err)
+	}
+	if got := inlineSecretProperties(responses); !slices.Equal(got, []string{"api_token"}) {
+		t.Errorf("found %v", got)
+	}
+	if got := inlineSecretProperties(map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/CreatedOrganization"}}); len(got) != 0 {
+		t.Errorf("a reference was followed: %v", got)
 	}
 }
 

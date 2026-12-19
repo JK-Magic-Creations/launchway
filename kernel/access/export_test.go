@@ -671,3 +671,10 @@ func IsTenancyState(err error) bool { return isTenancyState(err) }
 func (s *Service) RejectPendingRoleReplicas(ctx context.Context, owner, server uuid.UUID) (int64, error) {
 	return s.ownRoleOps(owner).rejectPending(ctx, server)
 }
+
+// OnlyBySessionForTest is the check every handler that makes a token begins with.
+func OnlyBySessionForTest(p api.Principal) error { return onlyBySession(p) }
+
+// GrantAnyRoleForTest makes MintToken skip the check of the grant against the holder's role: the Authorizer's clamp of a grant to the
+// holder's role is tested with tokens the check would refuse.
+func (s *Service) GrantAnyRoleForTest() { s.grantAnyRole = true }
