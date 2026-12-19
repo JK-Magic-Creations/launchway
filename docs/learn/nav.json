@@ -264,6 +264,10 @@
           "title": "Stations: identity and claims"
         },
         {
+          "slug": "architecture/access/tokens",
+          "title": "API tokens"
+        },
+        {
           "slug": "architecture/api/index",
           "title": "API framework"
         },
