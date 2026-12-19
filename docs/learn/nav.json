@@ -577,6 +577,10 @@
           "title": "Projects reference"
         },
         {
+          "slug": "reference/role-servers",
+          "title": "Role server operations"
+        },
+        {
           "slug": "reference/api-contract",
           "title": "API contract"
         },
