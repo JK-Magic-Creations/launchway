@@ -24,10 +24,11 @@ const minCursorKey = 32
 // ErrCursor means a cursor was changed, belongs to another list, sort, filter or Organization, or has expired.
 var ErrCursor = errors.New("api: the cursor is not valid")
 
-// CursorScope is what a cursor is bound to: it is refused anywhere else, so a cursor of one list cannot be replayed on another,
-// under a different filter, or in another Organization.
+// CursorScope is what a cursor is bound to: it is refused anywhere else, so a cursor of one list cannot be replayed on another
+// list of the same operation (another path), under a different sort or filter, or in another Organization. Path is every path
+// parameter of the route, so the steps of one Flight cannot be paged with the cursor of another.
 type CursorScope struct {
-	Operation, Organization, Sort, Filter string
+	Operation, Organization, Path, Sort, Filter string
 }
 
 // CursorCodec makes and checks the opaque cursors of lists. A cursor holds the position after the last row of a page (the
@@ -59,7 +60,7 @@ type cursorBody struct {
 
 func mac(key []byte, scope CursorScope, payload []byte) []byte {
 	m := hmac.New(sha256.New, key)
-	for _, part := range []string{"launchway-cursor-v1", scope.Operation, scope.Organization, scope.Sort, scope.Filter} {
+	for _, part := range []string{"launchway-cursor-v2", scope.Operation, scope.Organization, scope.Path, scope.Sort, scope.Filter} {
 		m.Write([]byte(part))
 		m.Write([]byte{0})
 	}
@@ -153,7 +154,7 @@ func (c *Call) Page() (PageRequest, error) {
 		sortName = spec.DefaultSort
 	}
 	p := PageRequest{Limit: limit, Sort: sortName, codec: c.codec}
-	p.scope = CursorScope{Operation: c.op.ID, Organization: c.org, Sort: sortName, Filter: c.filter}
+	p.scope = CursorScope{Operation: c.op.ID, Organization: c.org, Path: pathOf(c.values), Sort: sortName, Filter: c.filter}
 	token, has := c.Query("cursor")
 	if !has {
 		return p, nil
@@ -199,6 +200,19 @@ func filterOf(query map[string]string) string {
 			continue
 		}
 		parts = append(parts, k+"="+v)
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, "&")
+}
+
+// pathOf is the text a cursor binds the path parameters to: every path parameter of the route, sorted by name. It costs one pass over
+// the few parameters of the route and reads nothing else.
+func pathOf(values map[string]string) string {
+	var parts []string
+	for k, v := range values {
+		if name, ok := strings.CutPrefix(k, "path:"); ok {
+			parts = append(parts, name+"="+v)
+		}
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, "&")

@@ -205,6 +205,9 @@ func (m *things) Register(r *api.Registry) error {
 	if err := api.HandleOrg(r, "listThings", listThings); err != nil {
 		return err
 	}
+	if err := api.HandleOrg(r, "listThingParts", listThings); err != nil {
+		return err
+	}
 	if err := api.HandleOrg(r, "createThing", m.create); err != nil {
 		return err
 	}

@@ -50,7 +50,7 @@ flowchart LR
 | A request with an idempotency key has a stored answer if and only if its effect committed. | None. | [API invariants](../architecture/api/index.md#invariants) |
 | A change and its entry in the Organization's ledger commit together, in the caller's name. A read, a replay and a refused change write none. | Only an operator may make a global change; the installation's trail names that operator. |  [API invariants](../architecture/api/index.md#invariants) |
 | Every error is a problem document with a code from a closed catalog and no internal detail. | None. | [API invariants](../architecture/api/index.md#invariants) |
-| A list is a keyset walk with no row skipped or repeated. A cursor is bound to its operation, Organization, sort and filter, and expires after 24 hours. | None. | [API invariants](../architecture/api/index.md#invariants) |
+| A list is a keyset walk with no row skipped or repeated. A cursor is bound to its operation, Organization, path, sort and filter, and expires after 24 hours. | None. | [API invariants](../architecture/api/index.md#invariants) |
 | Each route class bounds the body and the time of a request. The server answers at once past its caps instead of queueing. | The limiter keeps its counts in the memory of one server, so limits are per server. | [API invariants](../architecture/api/index.md#invariants) |
 | A stream has declared heartbeat, idle, re-check and buffer limits and is checked again while open. | None. | [Streams](../architecture/api/streams.md) |
 

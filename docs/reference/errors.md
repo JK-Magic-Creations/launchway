@@ -121,7 +121,7 @@ The answers a module may ask, from the error's code and never its text: `IsNoRow
 | `ErrRegistry`, `MismatchError` | A handler cannot be bound, or handlers and contract disagree; the server does not start. | Fix the handlers or the contract. |
 | `ErrNoPlatform` | `Platform` on a route that cannot change anything outside an Organization. | Set `Config.Platform`, or use a route that can change something. |
 | `ErrNoOrganization` | `Work` on a stream outside an Organization. | Do not call `Work` on such a stream. |
-| `ErrCursor` | A cursor was changed, belongs to another list, sort, filter or Organization, or expired. | Start the list again. |
+| `ErrCursor` | A cursor was changed, belongs to another list (or another path of one), sort, filter or Organization, or expired. | Start the list again. |
 | `ErrSlowReader` | `Send` found the client not reading: the buffer was full and the stream is closing. | Return from the handler. |
 | `ErrStreamEnded` | `Send` after the stream ended. | Return from the handler. |
 | `ErrEventTooLarge`, `ErrUndeclaredEvent` | `Send` of an event larger than `max-event-bytes`, or one the contract does not list. Nothing was sent. | Fix the event. |
@@ -149,7 +149,7 @@ A universal code may be answered by any operation without declaring it. Any othe
 
 | Code | Status | Universal | Occurs when |
 |---|---|---|---|
-| `invalid_cursor` | 400 | no | `Call.Page` finds a cursor whose signature does not verify, that was made for another operation, Organization, sort or filter, or that is older than 24 hours. |
+| `invalid_cursor` | 400 | no | `Call.Page` finds a cursor whose signature does not verify, that was made for another operation, Organization, path, sort or filter, or that is older than 24 hours. |
 | `invalid_request` | 400 | yes | The path has an encoded slash, backslash or control character, or is longer than 2048 bytes; a query parameter is undeclared, repeated or outside its schema; a required parameter is missing; the body is not UTF-8 JSON, repeats a name, nests deeper than 64 levels, has a field the contract lacks or breaks its schema; a body is sent to an operation that takes none; a required body is absent; a stream request has a body. |
 | `unauthenticated` | 401 | yes | The `Authenticator` returns `ErrUnauthenticated` or the zero principal, or none is configured. |
 | `forbidden` | 403 | no | The `Authorizer` returns `ErrDenied` on a global route. A route inside an Organization never answers it. |

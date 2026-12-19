@@ -163,6 +163,66 @@ paths:
           $ref: "#/components/responses/PreconditionFailed"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/things/{thing}/parts:
+    get:
+      operationId: listThingParts
+      summary: List the parts of a thing
+      description: Returns a page of the parts of one thing, with a cursor for the next page; the cursor is good for that thing only.
+      tags: [things]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: thing.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [name, created]
+        default-sort: name
+        default-limit: 2
+        max-limit: 5
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: thing
+          in: path
+          required: true
+          description: The id of the thing.
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most parts a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [name, created]
+      responses:
+        "200":
+          description: A page of parts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThingPage"
+              example:
+                items:
+                  - id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
+                    name: first
+                    state: open
+                next_cursor: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/organizations/{organization}/thing-events:
     get:
       operationId: watchThings

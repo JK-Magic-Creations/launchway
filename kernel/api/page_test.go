@@ -77,6 +77,30 @@ func TestASortAndAFilterAreHonouredAndBoundIntoTheCursor(t *testing.T) {
 	}
 }
 
+func TestACursorIsBoundToThePathItWasMadeFor(t *testing.T) {
+	w := newWorld(t, options{})
+	const one = thingsPath + "/0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10/parts"
+	const other = thingsPath + "/0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b11/parts"
+	p, r := w.page(one + "?limit=2")
+	if r.status != 200 || p.NextCursor == nil {
+		t.Fatalf("first page: %d %s", r.status, r.body)
+	}
+	if _, r := w.page(other + "?limit=2&cursor=" + *p.NextCursor); r.status != 400 || r.code(t) != "invalid_cursor" {
+		t.Errorf("a cursor on another path of the same operation: %d %s", r.status, r.body)
+	}
+	if _, r := w.page(thingsPath + "?limit=2&cursor=" + *p.NextCursor); r.code(t) != "invalid_cursor" {
+		t.Errorf("a cursor on another operation: %d %s", r.status, r.body)
+	}
+	q, r := w.page(one + "?limit=2&cursor=" + *p.NextCursor)
+	if r.status != 200 || names(q) != "charlie,delta" {
+		t.Errorf("the cursor on its own path: %d %s", r.status, r.body)
+	}
+	payload, sig, _ := strings.Cut(*p.NextCursor, ".")
+	if _, r := w.page(one + "?limit=2&cursor=" + payload + "x." + sig); r.code(t) != "invalid_cursor" {
+		t.Errorf("a tampered cursor: %d %s", r.status, r.body)
+	}
+}
+
 func TestATamperedOrExpiredCursorIsRefused(t *testing.T) {
 	w := newWorld(t, options{})
 	p, _ := w.page(thingsPath + "?limit=2")

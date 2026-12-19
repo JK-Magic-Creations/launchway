@@ -96,7 +96,7 @@ sequenceDiagram
 
 *Figure: a cursor is decoded and verified before the query, and the next one is made from the last row of the page.*
 
-A cursor is `base64url(payload) "." base64url(signature)`. The payload is JSON `{"p": [position...], "t": issued Unix seconds}`. The signature is an HMAC-SHA256 made with the first configured key, over `launchway-cursor-v1`, the operation id, the Organization, the sort, the filter and the payload, each followed by a zero byte. `Decode` accepts a signature made by any configured key, requires a non-empty position, and refuses a cursor older than `CursorTTL` or more than a minute in the future. Any failure is `ErrCursor`, which `Call.Page` turns into `invalid_cursor`.
+A cursor is `base64url(payload) "." base64url(signature)`. The payload is JSON `{"p": [position...], "t": issued Unix seconds}`. The signature is an HMAC-SHA256 made with the first configured key, over `launchway-cursor-v2`, the operation id, the Organization, the path parameters (every one of the route, sorted), the sort, the filter and the payload, each followed by a zero byte. `Decode` accepts a signature made by any configured key, requires a non-empty position, and refuses a cursor older than `CursorTTL` or more than a minute in the future. Any failure is `ErrCursor`, which `Call.Page` turns into `invalid_cursor`.
 
 `Call.Page` takes `limit` (default `default-limit`), `sort` (default `default-sort`) and the cursor. The filter is every query parameter except `limit`, `cursor` and `sort`, so a changed filter or sort needs a new walk. `Paginate` returns the page and a cursor for the position of its last row, or nil when the query returned no more than `limit` rows.
 
