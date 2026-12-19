@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: openbao-test help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -202,6 +202,12 @@ real-store:
 # gate list of this repository. A daily gate (DAILY_GATES); the judge's other packages are in `test`.
 judge-go-e2e: tools
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 ./tools/judge/e2e
+
+# The Station's Vault reader against a real OpenBao server (a throwaway container, by digest; internal/openbaotest, build tag openbao).
+# Needs Podman or Docker. Not part of `test`: it is run on purpose, here and where a container can run.
+openbao-test:
+	@mkdir -p bin
+	LAUNCHWAY_TEST_OPENBAO="$$(sh scripts/ci/test-openbao.sh ensure)" go test -tags openbao -timeout $(GO_TEST_TIMEOUT) -count=1 -race ./internal/openbaotest; status=$$?; sh scripts/ci/test-openbao.sh down; exit $$status
 
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.

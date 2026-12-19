@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
@@ -94,14 +93,11 @@ func (k *KubernetesReader) Read(ctx context.Context, key, field string) (string,
 		return "", err
 	}
 	defer func() { token = "" }()
-	b, status, err := k.get(ctx, "/api/v1/namespaces/"+url.PathEscape(ns)+"/secrets/"+url.PathEscape(name), token)
+	b, err := k.get(ctx, "/api/v1/namespaces/"+url.PathEscape(ns)+"/secrets/"+url.PathEscape(name), token)
 	if err != nil {
 		return "", err
 	}
 	defer clear(b)
-	if status != http.StatusOK {
-		return "", ErrReaderNotFound
-	}
 	var doc struct {
 		Data map[string]string `json:"data"`
 	}
@@ -120,36 +116,33 @@ func (k *KubernetesReader) Read(ctx context.Context, key, field string) (string,
 	return string(v), nil
 }
 
-// get makes one request and gives the body and status of the answers that can be used: 200, and the refusals (401, 403, 404) that all
-// mean "not for this Station". Everything else the API says is a store that is not available or a request that is not right.
-func (k *KubernetesReader) get(ctx context.Context, path, token string) ([]byte, int, error) {
+// get makes one request and gives the body of a 200. The refusals (401, 403, 404) and every other answer that is not the API being
+// down or throttling mean "not for this Station": ErrReaderNotFound. A 429 or a 5xx is a store that is not available.
+func (k *KubernetesReader) get(ctx context.Context, path, token string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, vaultTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, k.cfg.Address+path, nil)
 	if err != nil {
-		return nil, 0, ErrReaderNotFound
+		return nil, ErrReaderNotFound
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	resp, err := k.cfg.Client.Do(ctx, req)
 	if err != nil {
-		return nil, 0, ErrReaderUnavailable
+		return nil, ErrReaderUnavailable
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxVaultAnswer))
 	if cerr := resp.Body.Close(); err != nil || cerr != nil {
 		clear(b)
-		return nil, 0, ErrReaderUnavailable
+		return nil, ErrReaderUnavailable
 	}
 	switch {
 	case resp.StatusCode == http.StatusOK:
-		return b, resp.StatusCode, nil
-	case slices.Contains([]int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound}, resp.StatusCode):
-		clear(b)
-		return nil, resp.StatusCode, nil
+		return b, nil
 	case resp.StatusCode == http.StatusTooManyRequests, resp.StatusCode >= 500:
 		clear(b)
-		return nil, 0, ErrReaderUnavailable
+		return nil, ErrReaderUnavailable
 	}
 	clear(b)
-	return nil, 0, ErrReaderNotFound
+	return nil, ErrReaderNotFound
 }

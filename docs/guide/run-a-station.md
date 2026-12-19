@@ -95,6 +95,27 @@ Two more kinds read from outside the Station's own files. An `env` store reads v
 
 The key is the secret's path and the reference's field names the field: `apps/harbor` with field `password`. `kv_version` is 1 or 2 (default 2) and `mount` defaults to `secret`; `namespace` is sent for a namespace of an enterprise Vault. Give exactly one way to log in. `token_file` is a file that holds a token, and is the one to use: an environment variable leaks into every child process and into crash reports, a file does not. `token_env` names a variable of the Station's environment. `role` (with `jwt_file`, default the pod's service account token, and `auth_path`, default `kubernetes`) logs in with Kubernetes auth. `role_id_file` with `secret_id_file` (and `auth_path`, default `approle`) logs in with AppRole. A login token is kept in memory until shortly before its lease ends, and logins are made one at a time per store. A refusal of a token that is more than a minute old logs in again once; a refusal of a fresh token is taken as the store saying no (a policy), so a Station that asks for what it may not read does not log in over and over. The store is asked at its one address and a redirect is never followed. A value is never kept. The Station's HTTP client refuses a loopback, private or link-local address unless the store lists its network in `allow_networks`, and trusts the system's authorities plus `ca_file`. A Vault that is sealed or does not answer is an unavailable store (a retry may work), not a missing secret, and nothing Vault says is passed on.
 
+A `kubernetes` store reads one data key of a Kubernetes Secret, with the service account token of the Pod the Station runs in, through the cluster's API (a plain HTTPS request, not a client library). It lists every Secret it may ever read, as `namespace/name`, and reads nothing else, without asking the API about anything not on the list:
+
+```json
+{"name": "cluster", "kind": "kubernetes", "secrets": ["ci/harbor", "ci/deploy-key"], "allow_networks": ["10.96.0.0/12"]}
+```
+
+The key is `namespace/name` and the reference's field is the data key, for example `ci/harbor` with field `password`. With no `address` the store uses `https://kubernetes.default.svc` and trusts the authority that every Pod is given (`/var/run/secrets/kubernetes.io/serviceaccount/ca.crt`); `address` and `ca_file` name another API server and its authority, and `token_file` another token (default the Pod's own, read again at every request, since Kubernetes rotates it). The API server's address is a private one, so the store lists its network in `allow_networks`. Least privilege is the cluster's job as much as the list's: give the service account a role that can `get` the named Secrets and nothing else, for example
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: station-secrets, namespace: ci}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["harbor", "deploy-key"]
+    verbs: ["get"]
+```
+
+bound to the Station's service account with a `RoleBinding` in each namespace. A role that can `list` or `watch` Secrets, or that is not limited by `resourceNames`, gives the Station more than it needs. A Secret that is missing, one the API refuses (401, 403 or 404) and one that is not on the list all answer the same, as a missing secret; an API that is down or throttling is an unavailable store, and nothing the API says is passed on.
+
 The **ceiling file** (`--ceiling`) says what this Station will ever read, whatever the server allows:
 
 ```json
