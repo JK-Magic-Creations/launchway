@@ -1,0 +1,193 @@
+package contract_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+)
+
+const (
+	readMark    = "      x-launchway-safety: read\n"
+	changeMark  = "      x-launchway-safety: change\n      x-launchway-records: []\n      x-launchway-records-reason: \"a fixture of the contract tests that writes no entry\"\n"
+	recordsLine = "      x-launchway-records: []\n      x-launchway-records-reason: \"a fixture of the contract tests that writes no entry\"\n"
+)
+
+// marked changes the things fragment once and returns what the lint finds, as "rule operation: message" lines.
+func marked(t *testing.T, from, to string) []string {
+	t.Helper()
+	frag := things(t)
+	text := strings.Replace(string(frag.Data), from, to, 1)
+	if text == string(frag.Data) {
+		t.Fatalf("the change of %q changed nothing", from)
+	}
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(text)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, f := range doc.Lint() {
+		out = append(out, f.Rule+" "+f.String())
+	}
+	return out
+}
+
+// found says whether a finding of the rule names the operation and holds the words.
+func found(findings []string, rule, operation, words string) bool {
+	for _, f := range findings {
+		if strings.HasPrefix(f, rule+" ") && strings.Contains(f, operation+":") && strings.Contains(f, words) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTheFixturesPassTheMarksLint(t *testing.T) {
+	doc, err := contract.Merge(core(t), things(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Lint(); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+	for _, op := range doc.Operations() {
+		if op.Safety == "" {
+			t.Errorf("%s reads with no safety", op.ID)
+		}
+		if op.Safe() != (op.Safety == contract.SafetyRead) {
+			t.Errorf("%s: %s is %s", op.ID, op.Method, op.Safety)
+		}
+		if !op.Safe() && !op.RecordsDeclared {
+			t.Errorf("%s does not declare what it records", op.ID)
+		}
+	}
+}
+
+func TestEveryOperationDeclaresItsSafety(t *testing.T) {
+	if got := marked(t, readMark, ""); !found(got, "safety", "listThings", "is required") {
+		t.Errorf("an operation with no safety: %v", got)
+	}
+	for _, bad := range []string{"safe", "Read", ""} {
+		if got := marked(t, readMark, "      x-launchway-safety: \""+bad+"\"\n"); !found(got, "safety", "listThings", "is one of") {
+			t.Errorf("the safety %q: %v", bad, got)
+		}
+	}
+}
+
+func TestAReadIsASafeMethodAndASafeMethodIsARead(t *testing.T) {
+	if got := marked(t, readMark, "      x-launchway-safety: change\n"); !found(got, "safety", "listThings", "only reads") {
+		t.Errorf("a GET that is a change: %v", got)
+	}
+	if got := marked(t, changeMark[:len("      x-launchway-safety: change\n")], "      x-launchway-safety: read\n"); !found(got, "safety", "createThing", "read only on a route") {
+		t.Errorf("a POST that is a read: %v", got)
+	}
+}
+
+func TestADeleteOrPurgeIsDestructiveOrADecision(t *testing.T) {
+	post := "    post:\n      operationId: createThing"
+	del := "    delete:\n      operationId: createThing"
+	if got := marked(t, post, del); !found(got, "safety", "createThing", "a deletion or a purge") {
+		t.Errorf("a deletion that is a change: %v", got)
+	}
+	for _, safety := range []string{"destructive", "decision"} {
+		fixed := strings.Replace(string(things(t).Data), post, del, 1)
+		fixed = strings.Replace(fixed, changeMark[:len("      x-launchway-safety: change\n")], "      x-launchway-safety: "+safety+"\n", 1)
+		doc, err := contract.Merge(core(t), contract.Fragment{Name: "things", Data: []byte(fixed)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range doc.Lint() {
+			if f.Rule == "safety" {
+				t.Errorf("a deletion that is %s: %s", safety, f)
+			}
+		}
+	}
+	if got := marked(t, "operationId: createThing", "operationId: purgeThing"); !found(got, "safety", "purgeThing", "a deletion or a purge") {
+		t.Errorf("a purge that is a change: %v", got)
+	}
+}
+
+func TestACeremonyStepIsAChange(t *testing.T) {
+	frag := accessFragment(t)
+	text := strings.Replace(string(frag.Data), "x-launchway-safety: change", "x-launchway-safety: decision", 1)
+	if text == string(frag.Data) {
+		t.Fatal("the fixture has no change to change")
+	}
+	frag.Data = []byte(text)
+	doc, err := contract.Merge(core(t), things(t), frag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	for _, f := range doc.Lint() {
+		ok = ok || (f.Rule == "safety" && strings.Contains(f.Message, "ceremony"))
+	}
+	if !ok {
+		t.Errorf("a step of a ceremony that is a decision: %v", doc.Lint())
+	}
+}
+
+func TestAHiddenToolNamesItsReason(t *testing.T) {
+	const at = "      x-launchway-safety: read\n"
+	reason := "it is the endpoint's own door, not a tool of its own"
+	if got := marked(t, at, at+"      x-launchway-mcp: {expose: false}\n"); !found(got, "mcp", "listThings", "reason of at least 20") {
+		t.Errorf("a hidden tool with no reason: %v", got)
+	}
+	if got := marked(t, at, at+"      x-launchway-mcp: {expose: false, reason: short}\n"); !found(got, "mcp", "listThings", "reason of at least 20") {
+		t.Errorf("a hidden tool with a short reason: %v", got)
+	}
+	if got := marked(t, at, at+"      x-launchway-mcp: {expose: false, reason: \""+reason+"\", note: x}\n"); !found(got, "mcp", "listThings", "has the key note") {
+		t.Errorf("a mark with another key: %v", got)
+	}
+	if got := marked(t, at, at+"      x-launchway-mcp: {expose: false, reason: \""+reason+"\"}\n"); len(got) != 0 {
+		t.Errorf("a hidden tool with its reason: %v", got)
+	}
+	frag := things(t)
+	text := strings.Replace(string(frag.Data), at, at+"      x-launchway-mcp: {expose: false, reason: \""+reason+"\"}\n", 1)
+	doc, err := contract.Merge(core(t), contract.Fragment{Name: frag.Name, Data: []byte(text)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range doc.Operations() {
+		if op.ID == "listThings" && (!op.MCPHidden || op.MCPReason != reason) {
+			t.Errorf("the mark is read as hidden=%v reason=%q", op.MCPHidden, op.MCPReason)
+		}
+	}
+}
+
+func TestExposeTrueIsRefused(t *testing.T) {
+	const at = "      x-launchway-safety: read\n"
+	if got := marked(t, at, at+"      x-launchway-mcp: {expose: true, reason: \"asserting what is computed instead\"}\n"); !found(got, "mcp", "listThings", "expose: true is refused") {
+		t.Errorf("expose true: %v", got)
+	}
+	if got := marked(t, at, at+"      x-launchway-mcp: true\n"); !found(got, "mcp", "listThings", "{expose: false, reason") {
+		t.Errorf("a mark that is not an object: %v", got)
+	}
+}
+
+func TestEveryChangeDeclaresWhatItRecords(t *testing.T) {
+	if got := marked(t, recordsLine, ""); !found(got, "records", "createThing", "is required") {
+		t.Errorf("a change with no records: %v", got)
+	}
+	if got := marked(t, "      x-launchway-records-reason: \"a fixture of the contract tests that writes no entry\"\n", ""); !found(got, "records", "createThing", "needs x-launchway-records-reason") {
+		t.Errorf("an empty list with no reason: %v", got)
+	}
+	if got := marked(t, recordsLine, "      x-launchway-records: [things.thing_made]\n"); len(got) != 0 {
+		t.Errorf("a change with a kind: %v", got)
+	}
+	if got := marked(t, recordsLine, "      x-launchway-records: [things.thing_made]\n      x-launchway-records-reason: \"a reason that has no place beside a kind\"\n"); !found(got, "records", "createThing", "goes with an empty") {
+		t.Errorf("a reason beside a kind: %v", got)
+	}
+	if got := marked(t, recordsLine, "      x-launchway-records: [things.thing_made, things.thing_made]\n"); !found(got, "records", "createThing", "twice") {
+		t.Errorf("a kind twice: %v", got)
+	}
+	if got := marked(t, recordsLine, "      x-launchway-records: [Things]\n"); !found(got, "records", "createThing", "lower-case words joined by dots") {
+		t.Errorf("a kind that is not in the grammar: %v", got)
+	}
+	if got := marked(t, recordsLine, "      x-launchway-records: things.thing_made\n"); !found(got, "records", "createThing", "is a list of kinds") {
+		t.Errorf("records that is not a list: %v", got)
+	}
+	if got := marked(t, readMark, readMark+"      x-launchway-records: [things.thing_made]\n"); !found(got, "records", "listThings", "changes nothing") {
+		t.Errorf("a read that records: %v", got)
+	}
+}

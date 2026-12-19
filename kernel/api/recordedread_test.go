@@ -39,6 +39,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-permission: peek.read
       x-launchway-recorded-read: windowed
       x-launchway-error-codes: [not_found]
@@ -73,6 +74,7 @@ paths:
       x-launchway-auth: required
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-permission: peek.read
       x-launchway-recorded-read: windowed
       x-launchway-error-codes: [not_found]

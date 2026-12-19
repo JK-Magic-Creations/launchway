@@ -408,8 +408,8 @@ type parts struct {
 // ledger builds the registry of kinds and the ledger with the kinds of every part and module (refused when fewer than three months of it are left ahead,
 // warned when few are) and the end check of units of work, read from the cell's catalogue.
 func ledger(ctx context.Context, log *slog.Logger, clk clock.Clock, cell *admin.Cell, set *module.Set) (*entry.Registry, *records.Recorder, *work.Checker, error) {
-	reg := entry.NewRegistry()
-	if err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), projects.DeclareKinds(reg), set.DeclareKinds(reg)); err != nil {
+	reg, err := declaredKinds(set)
+	if err != nil {
 		return nil, nil, nil, fmt.Errorf("the kinds of the ledger: %w", err)
 	}
 	rec, err := records.New(ctx, reg, func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
@@ -429,6 +429,13 @@ func ledger(ctx context.Context, log *slog.Logger, clk clock.Clock, cell *admin.
 		return nil, nil, nil, fmt.Errorf("the end check of units of work: %w", err)
 	}
 	return reg, rec, units, nil
+}
+
+// declaredKinds is the registry of the kinds of the Organizations' ledger: those of every part and of every module.
+func declaredKinds(set *module.Set) (*entry.Registry, error) {
+	reg := entry.NewRegistry()
+	err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), projects.DeclareKinds(reg), set.DeclareKinds(reg))
+	return reg, err
 }
 
 // participantsFunc lists the participants of deletion from the key service and the blob store's participant.
