@@ -92,7 +92,7 @@ func (d *Dir) Lock(ctx context.Context, shared bool) (unlock func() error, err e
 	}
 	got := make(chan error)
 	abandoned := make(chan struct{})
-	spawn.Go(ctx, "lock the state directory", func(context.Context) error {
+	task := spawn.Go(ctx, "lock the state directory", func(context.Context) error {
 		ferr := syscall.Flock(int(f.Fd()), how)
 		select {
 		case got <- ferr:
@@ -103,12 +103,15 @@ func (d *Dir) Lock(ctx context.Context, shared bool) (unlock func() error, err e
 	})
 	select {
 	case ferr := <-got:
+		if werr := task.Wait(ctx); werr != nil {
+			return nil, errors.Join(ErrLocked, werr, f.Close())
+		}
 		if ferr != nil {
 			return nil, errors.Join(ErrLocked, f.Close())
 		}
 		return f.Close, nil
 	case <-ctx.Done():
-		close(abandoned)
+		close(abandoned) // the task ends by itself, as soon as the lock is given to it, and closes its file
 		return nil, errors.Join(ErrLocked, ctx.Err())
 	}
 }
