@@ -40,6 +40,9 @@ type Config struct {
 	// they are still bound by the request's total time. Other request stages end with it too, and Wait drains handlers, workers and
 	// outstanding callbacks after it ends.
 	Context context.Context
+	// AuditContext gives an already reserved push notice time to finish after Context ends. Nil uses Context.
+	// The owner cancels it at the end of its shutdown grace; a notifier also has its own shorter timeout.
+	AuditContext context.Context
 	// Clock moves the connection's deadlines and times each request: clock.Real() in the server's wiring. A deadline is set on a
 	// real connection, so the clock must be one that moves with the machine's.
 	Clock clock.Clock
@@ -71,6 +74,7 @@ type Config struct {
 type Server struct {
 	pushes    chan *pushJob
 	stopped   <-chan struct{}
+	auditLife context.Context
 	workers   []*spawn.Task
 	storage   *Storage
 	auth      Authorizer
@@ -104,7 +108,10 @@ func NewServer(c Config) (*Server, error) {
 			return nil, fmt.Errorf("role: trusted proxy %q is not a valid masked network", p)
 		}
 	}
-	s := &Server{pushes: make(chan *pushJob), stopped: c.Context.Done(), storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
+	if c.AuditContext == nil {
+		c.AuditContext = c.Context
+	}
+	s := &Server{pushes: make(chan *pushJob), stopped: c.Context.Done(), auditLife: c.AuditContext, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
 		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, trusted: trusted, slots: newLimiter(limits, c.Clock)}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))

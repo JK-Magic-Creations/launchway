@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -188,6 +189,47 @@ func TestASignalMakesTheServerNotReadyWhileItStillServesForTheDrain(t *testing.T
 	if step := <-steps; step != "requests" {
 		t.Fatalf("the second step of the stop is %q", step)
 	}
+	if code := <-r.done; code != 0 {
+		t.Errorf("the server stopped with %d", code)
+	}
+}
+
+// The probe port is the last listener to close: while the API is still draining it answers, as the orchestrator's check of a pod
+// that is stopping depends on it.
+func TestTheProbePortStillAnswersWhileTheAPIDrains(t *testing.T) {
+	release := make(chan struct{})
+	pause := func(ctx context.Context, _ time.Duration) error {
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	addr := make(chan string, 1)
+	r, steps := signalled(t, wiring{pause: pause, probe: func(a string) { addr <- a }}, "-drain", "5s", "-probe-listen", "127.0.0.1:0")
+	probe := "http://" + <-addr
+	terminate(t)
+	if step := <-steps; step != "drain" {
+		t.Fatalf("the first step of the stop is %q", step)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, probe+"/ready", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.client.Do(t.Context(), req)
+	if err != nil {
+		t.Fatalf("the probe port did not answer during the drain: %v", err)
+	}
+	body, err := io.ReadAll(res.Body)
+	if cerr := res.Body.Close(); err != nil || cerr != nil {
+		t.Fatal(err, cerr)
+	}
+	// Not ready, and saying so: the answer is the probe's, not a refused connection.
+	if res.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), `"stopping"`) {
+		t.Errorf("the probe during the drain answered %d %s", res.StatusCode, body)
+	}
+	close(release)
 	if code := <-r.done; code != 0 {
 		t.Errorf("the server stopped with %d", code)
 	}

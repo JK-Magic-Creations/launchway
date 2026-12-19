@@ -56,24 +56,31 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", err)
 	}
+	audit, endAudit := context.WithCancel(base)
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(storage),
-		Context: life, Clock: clk, Logger: log})
+		Context: life, AuditContext: audit, Clock: clk, Logger: log})
 	if err != nil {
 		endLife()
+		endAudit()
 		return nil, fmt.Errorf("the Git transport: %w", err)
+	}
+	rollback := func(err error) error {
+		endLife()
+		endAudit()
+		grace, cancel := context.WithTimeout(base, shutdownGrace)
+		defer cancel()
+		return errors.Join(err, srv.Wait(grace))
 	}
 	handler, err := wrap(srv)
 	if err != nil {
-		endLife()
-		return nil, fmt.Errorf("the Git transport door: %w", err)
+		return nil, rollback(fmt.Errorf("the Git transport door: %w", err))
 	}
 	hs := &http.Server{Handler: gitRoutes(handler, clk, log), ReadHeaderTimeout: gitHeaderTimeout}
 	srv.ConfigureHTTP(hs)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(life, "tcp", g.listen)
 	if err != nil {
-		endLife()
-		return nil, fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err)
+		return nil, rollback(fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err))
 	}
 	task := spawn.Go(life, "git transport listener", func(context.Context) error {
 		if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -83,10 +90,18 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	})
 	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()))
 	return func(ctx context.Context) error {
-		// The listener stops taking connections and lets the requests in flight finish, until ctx ends; what is left is then cut.
+		// The order is the point. The listener first stops taking connections and lets the requests in flight finish, until ctx ends;
+		// what is left is then cut. Only after that does the transport's life end, so no fetch or push is canceled inside its grace.
+		// Wait then drains the pushes Git acknowledged, and the audit life, which outlives the transport's, ends last, so the record
+		// of an acknowledged push is not canceled by the same shutdown that ended its request.
 		shut := hs.Shutdown(ctx)
+		if shut != nil {
+			shut = errors.Join(shut, hs.Close())
+		}
 		endLife()
-		return errors.Join(shut, srv.Wait(ctx), task.Wait(ctx))
+		waited := srv.Wait(ctx)
+		endAudit()
+		return errors.Join(shut, waited, task.Wait(ctx))
 	}, nil
 }
 

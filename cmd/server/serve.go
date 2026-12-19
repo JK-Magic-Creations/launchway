@@ -680,26 +680,48 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
-	err = serveUntilStopped(ctx, base, log, srv, p, a, w, stop, watch)
-	grace, cancel := context.WithTimeout(base, shutdownGrace)
-	defer cancel()
-	return errors.Join(err, stopAuxiliary(grace))
+	return serveUntilStopped(ctx, base, log, srv, p, a, w, stop, watch, stopAuxiliary)
 }
 
 // startAuxiliary starts the long-lived Git transport and the probe listener. The Git handler is wrapped in the module's transport
 // door here, where the Organization resolver, permission hook, recorder and unit checker are all available.
 func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, p *parts, authz api.Authorizer,
 	ready []api.ReadyCheck, schema *schemaWatch, watch *records.SearchWatch, w wiring,
-) (func(context.Context) error, error) {
+) (func() error, error) {
 	stopGit, err := startGit(base, log, clk, a.more.git, w.gitRunner, gitDoorFactory(p, authz, clk, log))
 	if err != nil {
 		return nil, err
 	}
 	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
 	if err != nil {
-		return nil, errors.Join(err, stopGit(base))
+		grace, cancel := context.WithTimeout(base, shutdownGrace)
+		defer cancel()
+		return nil, errors.Join(err, stopGit(grace))
 	}
-	return func(ctx context.Context) error { return errors.Join(stopProbe(ctx), stopGit(ctx)) }, nil
+	return auxiliaryDrain(ctx, base, stopGit, stopProbe), nil
+}
+
+// auxiliaryDrain stops the Git listener on the signal, alongside the API's drain, and the probe listener only after the API and the
+// Git listener have drained, as the probe always stayed up until then. The function it returns is called once the API has drained;
+// on an early return it is called without a signal and starts the Git stop itself. Each listener has one grace, taken once.
+func auxiliaryDrain(ctx, base context.Context, git, probe func(context.Context) error) func() error {
+	trigger, stop := context.WithCancel(ctx)
+	gitStop := spawn.Go(base, "git listener shutdown", func(parent context.Context) error {
+		select {
+		case <-trigger.Done():
+		case <-parent.Done():
+		}
+		grace, cancel := context.WithTimeout(parent, shutdownGrace)
+		defer cancel()
+		return errors.Join(git(grace), grace.Err())
+	})
+	return func() error {
+		stop()
+		err := gitStop.Wait(base)
+		grace, cancel := context.WithTimeout(base, shutdownGrace)
+		defer cancel()
+		return errors.Join(err, probe(grace))
+	}
 }
 
 // reportCheck answers -check: it reports what the server would need to start, the listen addresses included, and opens nothing.
@@ -716,19 +738,19 @@ func reportCheck(ctx context.Context, out io.Writer, a serveArgs, w wiring, stat
 // and lets the running ones finish (jobsGrace), cancelling and handing back the leases of those still running at the deadline, then
 // stops the identity part's loop (identityGrace). The job queue lives on base, not ctx, so the signal that ends ctx does not cancel
 // its runs; the pools close last, when serve returns.
-func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Server, p *parts, a serveArgs, w wiring, stop *stopping, watch *records.SearchWatch) error {
+func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Server, p *parts, a serveArgs, w wiring, stop *stopping, watch *records.SearchWatch, stopAuxiliary func() error) error {
 	life, endLife := context.WithCancel(base)
 	defer endLife()
 	jobsRun, err := p.queue.Start(life)
 	if err != nil {
-		return fmt.Errorf("start the job queue: %w", err)
+		return errors.Join(fmt.Errorf("start the job queue: %w", err), stopAuxiliary())
 	}
 	stopIdentity := runIdentity(life, p.access)
 	stopStations := p.stations.run(life, w.pacerOr())
 	watching := spawn.Go(life, "trail-indexes", func(ctx context.Context) error {
 		return watch.Run(ctx, w.pacerOr(), func(before, after records.Searches, err error) { searchesSeen(ctx, log, before, after, err) })
 	})
-	serveErr := listenAndServe(ctx, base, log, srv, a, w, stop)
+	serveErr := errors.Join(listenAndServe(ctx, base, log, srv, a, w, stop), stopAuxiliary())
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the requests are done; the running jobs have their grace")
 	w.step("jobs")
 	grace := jobsGrace

@@ -214,7 +214,7 @@ func (s *Server) runJob(life context.Context, job *pushJob) {
 		s.log.Error("a push job ended badly", "organization", c.req.org, "repository", c.req.repo, "error", err)
 		c.push, c.outcome = PushUnknown, OutcomeUnknown
 		if job.audit != nil { // a panic after dispatch must not notify twice
-			s.notifyPush(life, job, PushResult{State: PushUnknown, Unknown: append([]RefUpdate(nil), job.held.req.updates...)})
+			s.notifyPush(job, PushResult{State: PushUnknown, Unknown: append([]RefUpdate(nil), job.held.req.updates...)})
 		}
 		if w.status != 0 {
 			c.abort = true
@@ -329,7 +329,7 @@ func (s *Server) runPush(life context.Context, j *pushJob) {
 	}
 	res := rep.result(j.held.req.updates)
 	c.push = res.State
-	s.notifyPush(life, j, res)
+	s.notifyPush(j, res)
 	if runErr != nil {
 		s.failed(ctx, w, r, c, nil, errors.Join(runErr, out.err), stderr, j.limit)
 		if res.State == PushUnknown && (c.outcome == OutcomeBadRequest || c.outcome == OutcomeError) {
@@ -431,7 +431,7 @@ func prepareAnswer(w http.ResponseWriter, out *streamWriter, req request, protoc
 // notifyPush tells the Notifier, within the server's own life and not the request's, which may be over, what Git reported of a push:
 // the commands it acknowledged, the ones it refused, and the ones it said nothing of if it stopped. A push with no acknowledgment
 // and nothing unknown is not told.
-func (s *Server) notifyPush(life context.Context, j *pushJob, res PushResult) {
+func (s *Server) notifyPush(j *pushJob, res PushResult) {
 	c := j.c
 	notify := c.notify
 	if notify == nil {
@@ -441,10 +441,10 @@ func (s *Server) notifyPush(life context.Context, j *pushJob, res PushResult) {
 		return
 	}
 	res.Push = Push{Organization: c.req.org, Repository: c.req.repo, RepositoryVersion: c.version, Caller: c.caller, Updates: res.Updates}
-	ctx, cancel := context.WithTimeout(life, notifyTimeout)
+	ctx, cancel := context.WithTimeout(s.auditLife, notifyTimeout)
 	defer cancel()
-	if isStopped(s.stopped) {
-		s.log.Error("telling that a push was received", "organization", c.req.org, "repository", c.req.repo, "error", errServerStopped)
+	if err := ctx.Err(); err != nil {
+		s.log.Error("telling that a push was received", "organization", c.req.org, "repository", c.req.repo, "error", err)
 		return
 	}
 	audit := j.audit
