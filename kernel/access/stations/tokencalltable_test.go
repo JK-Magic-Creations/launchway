@@ -8,6 +8,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 )
@@ -56,31 +58,29 @@ func runGetAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, tune
 	return out
 }
 
-// runAuthUse is the call of the query that writes the use of a token (upsert) or the address of the last use: both take a sealed
-// address, which the test's Tune gives, since the suite cannot make one.
-func runAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc, upsert bool) call.Outcome {
+// givenIDs is the outcome of a call that was given the Organization and the token: the two queries that take a sealed address, which
+// the test's Tune gives since the suite cannot make one.
+func givenIDs(org, id uuid.UUID) call.Outcome {
 	var out call.Outcome
-	org, id := v.OrgID(), v.ID()
 	call.ID(&out.Given, org)
 	call.ID(&out.Given, id)
-	if upsert {
-		p := tokendb.UpsertAuthUseParams{OrgID: org, ID: id}
-		call.Tune(tune, "UpsertAuthUse", &p)
-		out.Err = qr.UpsertAuthUse(ctx, p)
-		return out
-	}
-	p := tokendb.SetAuthUseAddressParams{OrgID: org, ID: id}
-	call.Tune(tune, "SetAuthUseAddress", &p)
-	out.Err = qr.SetAuthUseAddress(ctx, p)
 	return out
 }
 
 func runSetAuthUseAddress(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	return runAuthUse(ctx, qr, v, tune, false)
+	p := tokendb.SetAuthUseAddressParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "SetAuthUseAddress", &p)
+	out := givenIDs(p.OrgID, p.ID)
+	out.Err = qr.SetAuthUseAddress(ctx, p)
+	return out
 }
 
 func runUpsertAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	return runAuthUse(ctx, qr, v, tune, true)
+	p := tokendb.UpsertAuthUseParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "UpsertAuthUse", &p)
+	out := givenIDs(p.OrgID, p.ID)
+	out.Err = qr.UpsertAuthUse(ctx, p)
+	return out
 }
 
 func runEndHolderTokens(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
