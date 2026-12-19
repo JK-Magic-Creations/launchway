@@ -16,7 +16,7 @@ The operations are in `kernel/access/contract.yaml`, merged into `api/openapi.ya
 
 ## Who calls them
 
-The same eleven operations are offered twice.
+The same twelve operations are offered twice.
 
 | Where | Routes | Who | Permission | Where a change is recorded |
 |---|---|---|---|---|
@@ -43,10 +43,11 @@ Today the routes accept a person's or an operator's signed-in session. Bearer to
 | `getRoleReplica` | `GET /role-replicas/{replica}` | `roles.read` | No | The replica. |
 | `confirmRoleReplica` | `POST /role-replicas/{replica}/confirm` | `roles.manage` | Yes, 300 s | The replica, active. Takes the fingerprint the person read. |
 | `rejectRoleReplica` | `POST /role-replicas/{replica}/reject` | `roles.manage` | No | The replica, revoked and never active. `conflict` for one that is active. |
+| `rejectPendingRoleReplicas` | `POST /role-servers/{server}/reject-pending` | `roles.manage` | No: it only takes access away | `{"rejected": n}`: every pending replica of the server is refused at once, with one entry that says how many. A leaked code does not oblige the owner to refuse its replicas one by one. |
 | `revokeRoleReplica` | `POST /role-replicas/{replica}/revoke` | `roles.manage` | No | The replica, revoked. |
-| `joinRole` | `POST /v1/role-servers/join` | None: the code is the credential | No | The replica, pending, and the fingerprint of its key. Every failure is the same `unauthenticated`. |
+| `joinRole` | `POST /v1/role-servers/join` | None: the code is the credential | No | The replica, pending, and the fingerprint of its key. Every failure is the same `unauthenticated`: no code, a code that does not exist, a voided or expired one, a revoked server, a wrong proof or role, an Organization that is being deleted. |
 
-Under the installation the routes are `/v1/installation/role-servers/...`, `/v1/installation/role-replicas/...` and `/v1/installation/role-join-codes/{code}`.
+Issuing and voiding a code, like revoking and refusing, are for the owner's own kinds of caller in the in-process service as well as at the API: an operator or the system for a platform server, a member, service or agent of the Organization for its own. Under the installation the routes are `/v1/installation/role-servers/...`, `/v1/installation/role-replicas/...` and `/v1/installation/role-join-codes/{code}`.
 
 ## Confirming by fingerprint
 
@@ -54,7 +55,7 @@ A replica makes its own key pair and shows the fingerprint of the public key on 
 
 ## Join codes
 
-The code starts with `lwe_` and is shown once, in the answer that issues it: the server keeps a sealed check of its secret and nothing else, and the retry record of an `Idempotency-Key` does not hold it, so a retry is answered with the id and a note, without the code. A code names one server and its role, lives an hour unless the request says otherwise (a minute to a week), and lets at most the given number of replicas join (1 to 1000). `joinRole` takes the code, the replica's public key, a signature over the code made with the matching private key, the role and the versions the replica speaks. Each address has a few tries, then one every ten seconds.
+The code starts with `lwe_` and is shown once, in the answer that issues it: the server keeps a sealed check of its secret and nothing else, and the retry record of an `Idempotency-Key` does not hold it, so a retry is answered with the id and a note, without the code. A code names one server and its role, lives an hour unless the request says otherwise (a minute to a week), and lets at most the given number of replicas join (1 to 256, the most a server holds). `joinRole` takes the code, the replica's public key, a signature over the code made with the matching private key, the role and the versions the replica speaks. Each address has a few tries, then one every ten seconds. The answers are the same for every failure; the time is not promised to be. A code id that exists costs more work than one that does not, which tells only that the id exists. What protects a code is its secret of 32 random bytes.
 
 ## Limits
 
@@ -65,7 +66,8 @@ The code starts with `lwe_` and is shown once, in the answer that issues it: the
 | Replicas not revoked, for one server | 256 |
 | Codes that can still join, for one server | 64 |
 | Rows of codes held, for one server | 1024 |
-| Uses of one code | 1000 |
+| Uses of one code | 256 |
+| A replica that waits to be confirmed | 24 hours, then it is refused a confirmation, takes no place and the sweep removes it |
 | Life of one code | 1 minute to 7 days |
 | A page | 100 |
 
@@ -73,7 +75,7 @@ A revoked replica is removed 30 days after it was revoked, and an expired code a
 
 ## Ledger and trail entries
 
-`access.role_server.registered`, `access.role_server.revoked`, `access.role_code.issued`, `access.role_code.voided`, `access.role_replica.joined`, `access.role_replica.confirmed`, `access.role_replica.rejected` and `access.role_replica.revoked`. No entry holds a code or a key.
+`access.role_server.registered`, `access.role_server.revoked`, `access.role_code.issued`, `access.role_code.voided`, `access.role_replica.joined`, `access.role_replica.confirmed`, `access.role_replica.rejected`, `access.role_replicas.pending_rejected` and `access.role_replica.revoked`. No entry holds a code or a key.
 
 ## Not built yet
 

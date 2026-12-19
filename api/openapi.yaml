@@ -1912,6 +1912,50 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-scope: global
       x-launchway-step-up: 300
+  /v1/installation/role-servers/{server}/reject-pending:
+    post:
+      tags:
+        - access
+      operationId: rejectPendingInstallationRoleReplicas
+      summary: Refuse every pending replica of a role server
+      description: 'Refuses every replica of a role server of the installation that is still pending, up to the most a server holds, in one transaction and with one entry that says how many: one code that leaked does not oblige the owner to refuse its replicas one by one. It only takes access away, so it needs no passkey assertion. A server with none pending is left as it is and answers none. A replica that was not confirmed within a day is removed by the sweep.'
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+        - $ref: '#/components/parameters/RoleServerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: How many replicas were refused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplicasRejected'
+              example:
+                rejected: 3
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: operator
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: roles.operate
+      x-launchway-scope: global
   /v1/installation/role-servers/{server}/replicas:
     get:
       tags:
@@ -7159,6 +7203,52 @@ paths:
       x-launchway-permission: roles.manage
       x-launchway-scope: organization
       x-launchway-step-up: 300
+  /v1/organizations/{organization}/role-servers/{server}/reject-pending:
+    post:
+      tags:
+        - access
+      operationId: rejectPendingRoleReplicas
+      summary: Refuse every pending replica of a role server
+      description: 'Refuses every replica of a role server of the Organization that is still pending, up to the most a server holds, in one transaction and with one entry that says how many: one code that leaked does not oblige the owner to refuse its replicas one by one. It only takes access away, so it needs no passkey assertion. A server with none pending is left as it is and answers none. A replica that was not confirmed within a day is removed by the sweep.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/RoleServerId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: How many replicas were refused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleReplicasRejected'
+              example:
+                rejected: 3
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+        - idempotency_key_reuse
+      x-launchway-idempotency: optional
+      x-launchway-permission: roles.manage
+      x-launchway-scope: organization
   /v1/organizations/{organization}/role-servers/{server}/replicas:
     get:
       tags:
@@ -11624,7 +11714,7 @@ components:
         uses:
           description: How many replicas may join with the code.
           type: integer
-          maximum: 1000
+          maximum: 256
           minimum: 1
     RoleJoinCodeNew:
       description: A join code to issue.
@@ -11641,7 +11731,7 @@ components:
         uses:
           description: How many replicas may join with the code.
           type: integer
-          maximum: 1000
+          maximum: 256
           minimum: 1
     RoleJoined:
       description: What a replica receives when it joins.
@@ -11797,6 +11887,18 @@ components:
           description: The cursor of the next page; left out on the last.
           type: string
           maxLength: 1024
+    RoleReplicasRejected:
+      description: How many pending replicas of a server were refused.
+      required:
+        - rejected
+      type: object
+      additionalProperties: false
+      properties:
+        rejected:
+          description: The number refused.
+          type: integer
+          maximum: 256
+          minimum: 0
     RoleServer:
       description: A role server as the control plane records it.
       required:

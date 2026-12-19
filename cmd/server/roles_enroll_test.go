@@ -77,6 +77,9 @@ func TestAMaintainerCannotIssueAJoinCode(t *testing.T) {
 		if got, text, _ := g.call("POST", roleServers+"/"+id+"/revoke", who, `{}`); got != 404 {
 			t.Errorf("a server revoked by %s: %d %s", who, got, text)
 		}
+		if got, text, _ := g.call("POST", roleServers+"/"+id+"/reject-pending", who, `{}`); got != 404 {
+			t.Errorf("pending replicas refused by %s: %d %s", who, got, text)
+		}
 	}
 	if got, text, _ := g.call("POST", roleServers+"/"+id+"/join-codes", roleOwner, `{"uses":1}`); got != 201 {
 		t.Errorf("a code issued by the Owner: %d %s", got, text)
@@ -87,7 +90,7 @@ func TestAMaintainerCannotIssueAJoinCode(t *testing.T) {
 			t.Errorf("the installation's list of servers for %s: %d %s, want %d", who, got, text, want)
 		}
 	}
-	for _, want := range []string{"createRoleServer roles.manage", "listRoleServers roles.read", "issueRoleJoinCode roles.manage", "revokeRoleServer roles.manage", "listInstallationRoleServers roles.operate"} {
+	for _, want := range []string{"createRoleServer roles.manage", "listRoleServers roles.read", "issueRoleJoinCode roles.manage", "revokeRoleServer roles.manage", "rejectPendingRoleReplicas roles.manage", "listInstallationRoleServers roles.operate"} {
 		if !slices.Contains(*asked, want) {
 			t.Errorf("the authorizer was never asked %q; it was asked %q", want, *asked)
 		}

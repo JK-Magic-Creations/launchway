@@ -146,18 +146,22 @@ func (q *Queries) CountRoleJoinCodes(ctx context.Context, arg CountRoleJoinCodes
 }
 
 const countRoleReplicas = `-- name: CountRoleReplicas :one
-SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_replicas WHERE server_id = $1 AND state <> 'revoked' LIMIT $2::int4) AS bounded
+SELECT count(*)::int8 AS n FROM (
+    SELECT 1 FROM kernel.role_replicas WHERE server_id = $1 AND state <> 'revoked' AND NOT (state = 'pending' AND created_at < $2::timestamptz) LIMIT $3::int4
+) AS bounded
 `
 
 type CountRoleReplicasParams struct {
-	ServerID uuid.UUID
-	RowLimit int32
+	ServerID      uuid.UUID
+	PendingBefore time.Time
+	RowLimit      int32
 }
 
 // How many replicas a server has that are not revoked, counting no more than the limit: the bound on what may join it. A revoked
-// replica takes no place, so replicas that expired and joined again do not lock the server out; the sweep removes them in time.
+// replica takes no place, and neither does a pending one that has waited too long, so replicas that expired and joined again do not
+// lock the server out; the sweep removes them in time.
 func (q *Queries) CountRoleReplicas(ctx context.Context, arg CountRoleReplicasParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countRoleReplicas, arg.ServerID, arg.RowLimit)
+	row := q.db.QueryRow(ctx, countRoleReplicas, arg.ServerID, arg.PendingBefore, arg.RowLimit)
 	var n int64
 	err := row.Scan(&n)
 	return n, err
@@ -601,6 +605,26 @@ func (q *Queries) ReadRoleJoinCode(ctx context.Context, arg ReadRoleJoinCodePara
 	return i, err
 }
 
+const rejectPendingRoleReplicas = `-- name: RejectPendingRoleReplicas :execrows
+UPDATE kernel.role_replicas SET state = 'revoked', revoked_at = $1::timestamptz, revoke_reason = 'rejected', version = version + 1, updated_at = $1::timestamptz
+WHERE id IN (SELECT r.id FROM kernel.role_replicas r WHERE r.server_id = $2 AND r.state = 'pending' ORDER BY r.id LIMIT $3::int4 FOR UPDATE)
+`
+
+type RejectPendingRoleReplicasParams struct {
+	Now      time.Time
+	ServerID uuid.UUID
+	RowLimit int32
+}
+
+// Refuses a batch of the pending replicas of a server, in id order, at most the limit; how many were.
+func (q *Queries) RejectPendingRoleReplicas(ctx context.Context, arg RejectPendingRoleReplicasParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rejectPendingRoleReplicas, arg.Now, arg.ServerID, arg.RowLimit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeOwnerRoleServers = `-- name: RevokeOwnerRoleServers :many
 UPDATE kernel.role_servers SET state = 'revoked', revoked_at = $1::timestamptz, revoke_reason = 'organization_deleted', version = version + 1, updated_at = $1::timestamptz
 WHERE id IN (
@@ -711,6 +735,27 @@ type RevokeServersReplicasParams struct {
 // Revokes every replica of the servers named that is not revoked yet, with the reason.
 func (q *Queries) RevokeServersReplicas(ctx context.Context, arg RevokeServersReplicasParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeServersReplicas, arg.Now, arg.Reason, arg.ServerIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const sweepPendingRoleReplicas = `-- name: SweepPendingRoleReplicas :execrows
+DELETE FROM kernel.role_replicas WHERE id IN (
+    SELECT r.id FROM kernel.role_replicas r WHERE r.state = 'pending' AND r.created_at < $1::timestamptz ORDER BY r.created_at LIMIT $2::int4 FOR UPDATE SKIP LOCKED
+)
+`
+
+type SweepPendingRoleReplicasParams struct {
+	Before   time.Time
+	RowLimit int32
+}
+
+// Removes a batch of the replicas that joined before the time given and were never confirmed or refused, skipping a row another
+// transaction holds: a confirmation of one is refused already.
+func (q *Queries) SweepPendingRoleReplicas(ctx context.Context, arg SweepPendingRoleReplicasParams) (int64, error) {
+	result, err := q.db.Exec(ctx, sweepPendingRoleReplicas, arg.Before, arg.RowLimit)
 	if err != nil {
 		return 0, err
 	}

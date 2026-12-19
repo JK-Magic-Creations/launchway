@@ -1238,6 +1238,11 @@ export interface Schemas {
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
   };
+  /** How many pending replicas of a server were refused. */
+  readonly RoleReplicasRejected: {
+    /** The number refused. */
+    readonly rejected: number;
+  };
   /** A role server as the control plane records it. */
   readonly RoleServer: {
     /** Its name. */
@@ -1943,6 +1948,20 @@ export interface Operations {
     };
     readonly body: Schemas["RoleJoinCodeNew"];
     readonly result: Schemas["RoleJoinCode"];
+  };
+  /** Refuse every pending replica of a role server */
+  readonly rejectPendingInstallationRoleReplicas: {
+    readonly path: {
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleReplicasRejected"];
   };
   /** List the replicas of a role server */
   readonly listInstallationRoleReplicas: {
@@ -3472,6 +3491,24 @@ export interface Operations {
     readonly body: Schemas["RoleJoinCodeNew"];
     readonly result: Schemas["RoleJoinCode"];
   };
+  /** Refuse every pending replica of a role server */
+  readonly rejectPendingRoleReplicas: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a role server. */
+      readonly server: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["RoleReplicasRejected"];
+  };
   /** List the replicas of a role server */
   readonly listRoleReplicas: {
     readonly path: {
@@ -4241,6 +4278,17 @@ export const operations = {
     headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 201,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  rejectPendingInstallationRoleReplicas: {
+    method: "POST",
+    path: "/v1/installation/role-servers/{server}/reject-pending",
+    pathParams: ["server"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
     idempotency: "none",
     timeoutMs: 15000,
   },
@@ -5242,6 +5290,17 @@ export const operations = {
     headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  rejectPendingRoleReplicas: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/role-servers/{server}/reject-pending",
+    pathParams: ["organization", "server"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
     idempotency: "optional",
     timeoutMs: 15000,
   },

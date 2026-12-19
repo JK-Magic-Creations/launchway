@@ -174,6 +174,7 @@ func (s *Service) registerRoles(r *api.Registry) error {
 		api.HandlePart(r, "confirmRoleReplica", orgRole(s, confirmRoleReplicaCall)),
 		api.HandlePart(r, "rejectRoleReplica", orgRole(s, rejectRoleReplicaCall)),
 		api.HandlePart(r, "revokeRoleReplica", orgRole(s, revokeRoleReplicaCall)),
+		api.HandlePart(r, "rejectPendingRoleReplicas", orgRole(s, rejectPendingRoleReplicasCall)),
 		// Under the installation.
 		api.Handle(r, "createInstallationRoleServer", installRole(s, createRoleServerCall)),
 		api.Handle(r, "listInstallationRoleServers", installRole(s, listRoleServersCall)),
@@ -186,6 +187,7 @@ func (s *Service) registerRoles(r *api.Registry) error {
 		api.Handle(r, "confirmInstallationRoleReplica", installRole(s, confirmRoleReplicaCall)),
 		api.Handle(r, "rejectInstallationRoleReplica", installRole(s, rejectRoleReplicaCall)),
 		api.Handle(r, "revokeInstallationRoleReplica", installRole(s, revokeRoleReplicaCall)),
+		api.Handle(r, "rejectPendingInstallationRoleReplicas", installRole(s, rejectPendingRoleReplicasCall)),
 	)
 }
 
@@ -376,4 +378,18 @@ func revokeRoleReplicaCall(ctx context.Context, o roleOps, call *api.Call, _ api
 	}
 	rep, err := o.revoke(ctx, id)
 	return roleReplicaView(rep), err
+}
+
+// RoleReplicasRejected is the answer of the refusal of every pending replica of a server.
+type RoleReplicasRejected struct {
+	Rejected int64 `json:"rejected"`
+}
+
+func rejectPendingRoleReplicasCall(ctx context.Context, o roleOps, call *api.Call, _ api.None) (RoleReplicasRejected, error) {
+	id, err := roleID(call, "server")
+	if err != nil {
+		return RoleReplicasRejected{}, err
+	}
+	n, err := o.rejectPending(ctx, id)
+	return RoleReplicasRejected{Rejected: n}, err
 }

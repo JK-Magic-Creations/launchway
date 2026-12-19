@@ -2977,6 +2977,93 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/role-servers/{server}/reject-pending:
+    post:
+      operationId: rejectPendingRoleReplicas
+      summary: Refuse every pending replica of a role server
+      description: "Refuses every replica of a role server of the Organization that is still pending, up to the most a server holds, in one transaction and with one entry that says how many: one code that leaked does not oblige the owner to refuse its replicas one by one. It only takes access away, so it needs no passkey assertion. A server with none pending is left as it is and answers none. A replica that was not confirmed within a day is removed by the sweep."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: roles.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found, organization_suspended, idempotency_key_reuse, unprocessable]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/RoleServerId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example:
+                {}
+      responses:
+        "200":
+          description: "How many replicas were refused."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleReplicasRejected"
+              example:
+                rejected: 3
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/installation/role-servers/{server}/reject-pending:
+    post:
+      operationId: rejectPendingInstallationRoleReplicas
+      summary: Refuse every pending replica of a role server
+      description: "Refuses every replica of a role server of the installation that is still pending, up to the most a server holds, in one transaction and with one entry that says how many: one code that leaked does not oblige the owner to refuse its replicas one by one. It only takes access away, so it needs no passkey assertion. A server with none pending is left as it is and answers none. A replica that was not confirmed within a day is removed by the sweep."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: operator
+      x-launchway-permission: roles.operate
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [forbidden, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+        - $ref: "#/components/parameters/RoleServerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example:
+                {}
+      responses:
+        "200":
+          description: "How many replicas were refused."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleReplicasRejected"
+              example:
+                rejected: 3
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/role-servers/join:
     post:
       operationId: joinRole
@@ -3645,7 +3732,7 @@ components:
       additionalProperties: false
       required: [uses]
       properties:
-        uses: {type: integer, description: "How many replicas may join with the code.", minimum: 1, maximum: 1000}
+        uses: {type: integer, description: "How many replicas may join with the code.", minimum: 1, maximum: 256}
         life_seconds: {type: integer, description: "How long the code lives, in seconds: an hour when it is left out, a minute at least and a week at most.", minimum: 60, maximum: 604800}
     RoleJoinCode:
       type: object
@@ -3657,7 +3744,7 @@ components:
         server: {type: string, format: uuid, description: "The server it enrolls replicas of."}
         code: {type: string, description: "The code. It is shown once and the server cannot show it again; a retry answer leaves it out.", maxLength: 256}
         expires_at: {type: string, format: date-time, description: "When the code stops joining replicas."}
-        uses: {type: integer, description: "How many replicas may join with the code.", minimum: 1, maximum: 1000}
+        uses: {type: integer, description: "How many replicas may join with the code.", minimum: 1, maximum: 256}
         note: {type: string, description: "Said in place of the code to a retry under the same Idempotency-Key.", maxLength: 256}
     RoleReplica:
       type: object
@@ -3735,3 +3822,10 @@ components:
         key_version: {type: integer, description: "The version of its key.", minimum: 1}
         key_expires_at: {type: string, format: date-time, description: "When its key expires unless it is rotated."}
         fingerprint: {type: string, description: "The fingerprint of its key, which it shows to the person who confirms it.", maxLength: 39}
+    RoleReplicasRejected:
+      type: object
+      description: "How many pending replicas of a server were refused."
+      additionalProperties: false
+      required: [rejected]
+      properties:
+        rejected: {type: integer, description: "The number refused.", minimum: 0, maximum: 256}

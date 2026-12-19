@@ -91,7 +91,7 @@ const (
 	MaxRoleCodesHeld   = 1024
 	// MaxRoleCodeUses is the most replicas one code may enroll, and MaxRoleCodeLife the longest a code lives; RoleCodeLife is how long
 	// it lives when its issuer says nothing.
-	MaxRoleCodeUses = 1000
+	MaxRoleCodeUses = MaxRoleReplicas
 	MaxRoleCodeLife = 7 * 24 * time.Hour
 	RoleCodeLife    = time.Hour
 	// RoleKeyLife is how long a replica's key is good for when it joins: a key has a life and expires unless it is rotated.
@@ -101,6 +101,9 @@ const (
 	// roleSweepBatch is how many codes one run of the sweep removes, and roleCodeKept how long an expired code stays before it is.
 	roleSweepBatch = 1000
 	roleCodeKept   = 24 * time.Hour
+	// RolePendingLife is how long a replica that joined may wait to be confirmed: after it, a confirmation is refused and the sweep removes the
+	// replica.
+	RolePendingLife = 24 * time.Hour
 	// roleReplicaKept is how long a revoked replica's row stays before the sweep removes it.
 	roleReplicaKept = 30 * 24 * time.Hour
 	// roleServerBatch is how many servers of a deleted Organization one step of its erasure revokes.
@@ -137,6 +140,8 @@ const (
 	KindRoleReplicaConfirmed entry.Kind = "access.role_replica.confirmed"
 	KindRoleReplicaRejected  entry.Kind = "access.role_replica.rejected"
 	KindRoleReplicaRevoked   entry.Kind = "access.role_replica.revoked"
+	// KindRolePendingRejected is one entry for the refusal of every pending replica of a server at once, with how many.
+	KindRolePendingRejected entry.Kind = "access.role_replicas.pending_rejected"
 )
 
 // roleKinds are the kinds of the entries about role servers, as the installation's trail names them.
@@ -144,6 +149,7 @@ func roleKinds() []string {
 	return []string{
 		string(KindRoleServerRegistered), string(KindRoleServerRevoked), string(KindRoleCodeIssued), string(KindRoleCodeVoided),
 		string(KindRoleReplicaJoined), string(KindRoleReplicaConfirmed), string(KindRoleReplicaRejected), string(KindRoleReplicaRevoked),
+		string(KindRolePendingRejected),
 	}
 }
 
@@ -161,6 +167,7 @@ func roleSpecs() []entry.Spec {
 		{Kind: KindRoleReplicaConfirmed, Explain: "A person confirmed the fingerprint of a replica's key: the replica is active.", Fields: []entry.Field{id("server"), id("replica"), count("key_version"), text("fingerprint")}},
 		{Kind: KindRoleReplicaRejected, Explain: "A person refused a pending replica: it is revoked and never active.", Fields: []entry.Field{id("server"), id("replica")}},
 		{Kind: KindRoleReplicaRevoked, Explain: "A replica was revoked: it is refused from now on.", Fields: []entry.Field{id("server"), id("replica")}},
+		{Kind: KindRolePendingRejected, Explain: "Every pending replica of a role server was refused at once: how many.", Fields: []entry.Field{id("server"), count("replicas")}},
 	}
 }
 

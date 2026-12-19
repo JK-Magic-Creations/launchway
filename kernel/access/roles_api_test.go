@@ -348,6 +348,31 @@ func TestJoinRoleAnswersEveryFailureAlike(t *testing.T) {
 	}
 }
 
+// An Organization that is suspended, or being deleted, answers a join as a code that is not there: byte for byte the answer of a
+// wrong proof, so nobody who knows a code's id and its server's learns the state of the Organization.
+func TestAJoinToASuspendedOrDeletedOrganizationAnswersAsAnyOther(t *testing.T) {
+	f := newRoleAPI(t)
+	srv := f.server(true, "east")
+	_, suspended := f.issue(true, srv.ID, 1)
+	_, deleted := f.issue(true, srv.ID, 1)
+	_, good := f.issue(true, srv.ID, 1)
+	apiJoins++
+	b := newBrowser(fmt.Sprintf("198.19.%d.%d", apiJoins/250%250, apiJoins%250))
+	wrong := f.s.do(b, "POST", "/v1/role-servers/join", map[string]any{"code": good.Code, "public_key": stationkey.EncodeKey(newStationKey(t).pub), "proof": stationkey.JoinProof(newStationKey(t).key, good.Code), "role": "devices", "versions": []string{"core 1.0"}}, access.CSRFHeader, "")
+	want := problemOf(t, wrong)
+	org := f.scope.Organization().ID()
+	if _, err := f.w.cell.Suspend(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.join(suspended.Code, newStationKey(t), "devices"); r.status != 200 {
+		t.Errorf("a suspended Organization's server: %d %s, want a join like any other", r.status, r.body)
+	}
+	f.w.deleteOrganization(org)
+	if r := f.join(deleted.Code, newStationKey(t), "devices"); r.status != 401 || problemOf(t, r) != want {
+		t.Errorf("a deleted Organization's server: %d %s, want the answer %s", r.status, r.body, want)
+	}
+}
+
 // Revoking a server, issuing a code and confirming a replica each need a passkey assertion of the last five minutes, for a member
 // and for an operator; reading and refusing do not.
 func TestTheStepsThatGrantNeedARecentPasskey(t *testing.T) {
@@ -421,3 +446,46 @@ func TestTheListsOfRoleServersArePages(t *testing.T) {
 }
 
 var _ = wall.Pool{}
+
+// The Owner of an Organization, and an operator for a server the platform runs, refuse every pending replica in one request that
+// needs no passkey assertion: the answer says how many, the active replica stays, and a server of another owner is not found.
+func TestEveryPendingReplicaIsRefusedThroughTheAPI(t *testing.T) {
+	f := newRoleAPI(t)
+	f.w.clk.Advance(6 * time.Minute) // a stale passkey assertion: refusing takes nothing it may not
+	for _, org := range []bool{true, false} {
+		srv := f.server(org, "east")
+		f.s.memberStepUp(f.owner, f.oa, f.ownP)
+		f.s.stepUp(f.op, f.opA, f.opKey)
+		_, code := f.issue(org, srv.ID, 3)
+		j1 := f.joined(code.Code)
+		f.joined(code.Code)
+		f.joined(code.Code)
+		confirm := "/v1/installation/role-replicas/"
+		who := f.op
+		path := "/v1/installation/role-servers/" + srv.ID.String() + "/reject-pending"
+		other := f.orgPath("/role-servers/" + srv.ID.String() + "/reject-pending")
+		otherWho := f.owner
+		if org {
+			confirm, who, path, other, otherWho = f.orgPath("/role-replicas/"), f.owner, f.orgPath("/role-servers/"+srv.ID.String()+"/reject-pending"), "/v1/installation/role-servers/"+srv.ID.String()+"/reject-pending", f.op
+		}
+		f.decode(f.s.do(who, "POST", confirm+j1.Replica.String()+"/confirm", map[string]string{"fingerprint": j1.Fingerprint}), 200, nil)
+		f.w.clk.Advance(6 * time.Minute)
+		if r := f.s.do(otherWho, "POST", other, map[string]any{}); r.status != 404 {
+			t.Errorf("org=%v: another owner's route: %d %s", org, r.status, r.body)
+		}
+		var out access.RoleReplicasRejected
+		f.decode(f.s.do(who, "POST", path, map[string]any{}), 200, &out)
+		if out.Rejected != 2 {
+			t.Errorf("org=%v: %d refused, want 2", org, out.Rejected)
+		}
+		f.decode(f.s.do(who, "POST", path, map[string]any{}), 200, &out)
+		if out.Rejected != 0 {
+			t.Errorf("org=%v: a second request refused %d", org, out.Rejected)
+		}
+		var kept access.RoleReplicaView
+		f.decode(f.s.do(who, "GET", confirm+j1.Replica.String(), nil), 200, &kept)
+		if kept.State != access.RoleReplicaActive {
+			t.Errorf("org=%v: the confirmed replica is %s", org, kept.State)
+		}
+	}
+}

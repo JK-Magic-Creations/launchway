@@ -663,3 +663,11 @@ func (s *Service) RevokeRoleReplica(ctx context.Context, owner, replica uuid.UUI
 func (s *Service) RevokeRoleServer(ctx context.Context, owner, server uuid.UUID) (RoleServer, error) {
 	return s.ownRoleOps(owner).revokeServer(ctx, server)
 }
+
+// IsTenancyState is isTenancyState for the tests.
+func IsTenancyState(err error) bool { return isTenancyState(err) }
+
+// RejectPendingRoleReplicas refuses every pending replica of a server of the owner.
+func (s *Service) RejectPendingRoleReplicas(ctx context.Context, owner, server uuid.UUID) (int64, error) {
+	return s.ownRoleOps(owner).rejectPending(ctx, server)
+}

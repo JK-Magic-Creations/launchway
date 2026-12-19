@@ -653,6 +653,7 @@ func TestAServerHoldsNoMoreReplicasThanItMay(t *testing.T) {
 func (r *roleRig) revokedReplicaIsSweptAfterItsTime(srv access.RoleServer, id uuid.UUID) {
 	r.t.Helper()
 	t := r.t
+	r.confirmPending(srv) // a replica that is not confirmed within a day is removed by the sweep, so those that stay are confirmed first
 	r.w.clk.Advance(access.RoleReplicaKept - time.Hour)
 	if err := r.s.svc.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
@@ -689,6 +690,18 @@ func (r *roleRig) revokedReplicaIsSweptAfterItsTime(srv access.RoleServer, id uu
 	}
 	if len(left) != access.MaxRoleReplicas || revoked != 1 {
 		t.Fatalf("after the sweep %d replicas are left, %d of them revoked: want %d, the recently revoked one and %d that are not revoked", len(left), revoked, access.MaxRoleReplicas, access.MaxRoleReplicas-1)
+	}
+}
+
+// confirmPending confirms every pending replica of a platform server.
+func (r *roleRig) confirmPending(srv access.RoleServer) {
+	r.t.Helper()
+	for _, rep := range r.replicasOf(srv) {
+		if rep.State == access.RoleReplicaPending {
+			if _, err := r.s.svc.ConfirmRoleReplica(r.oper, uuid.Nil, rep.ID); err != nil {
+				r.t.Fatal(err)
+			}
+		}
 	}
 }
 
@@ -1080,5 +1093,184 @@ func TestOnlyTheOwnersKindsMayRevokeOrRefuse(t *testing.T) {
 	j := r.joined(srv, r.code(srv, 1))
 	if _, err := r.s.svc.RevokeRoleReplica(system, uuid.Nil, j.Replica); err != nil {
 		t.Errorf("the system revokes a platform replica: %v", err)
+	}
+}
+
+// Every refusal of the tenancy part to open an Organization for its state is folded into the refusal a join gives for a code that is
+// not there, so a join never answers with the state of an Organization; a failure of the database is not folded.
+func TestEveryStateOfAnOrganizationIsFoldedIntoTheJoinRefusal(t *testing.T) {
+	for _, err := range []error{tenancy.ErrSuspended, tenancy.ErrInvalidState, tenancy.ErrNotHere, tenancy.ErrWrongOrganization, tenancy.ErrGone, tenancy.ErrNotFound, tenancy.ErrNoScope, fmt.Errorf("wrapped: %w", tenancy.ErrSuspended)} {
+		if !access.IsTenancyState(err) {
+			t.Errorf("%v is not folded", err)
+		}
+	}
+	if access.IsTenancyState(errors.New("the database is down")) || access.IsTenancyState(tenancy.ErrConflict) {
+		t.Error("a failure that is not a state of an Organization is folded")
+	}
+}
+
+// Issuing and voiding a join code are for the owner's own kinds of caller, as revoking is: an operator or the system for the platform's
+// servers, a person, a service or an agent of the Organization for its own. Another kind is refused in words and nothing is issued or
+// voided.
+func TestOnlyTheOwnersKindsMayIssueOrVoid(t *testing.T) {
+	r := newRoleRig(t)
+	station := actortest.Station(t.Context(), uuid.New(), "ref", uuid.New())
+	system := actortest.Job(t.Context(), "host", uuid.New())
+	for i, c := range []struct {
+		name  string
+		owner uuid.UUID
+		who   context.Context
+	}{
+		{"a station on the platform's", uuid.Nil, station}, {"a person on the platform's", uuid.Nil, r.member},
+		{"a station on an Organization's", r.org, station}, {"an operator on an Organization's", r.org, r.oper}, {"the system on an Organization's", r.org, system},
+	} {
+		srv := r.server(c.owner, "devices", fmt.Sprintf("east%d", i))
+		code := r.code(srv, 1)
+		if _, err := r.s.svc.IssueRoleJoinCode(c.who, c.owner, srv.ID, 1, 0); !errors.Is(err, access.ErrRoleActor) {
+			t.Errorf("%s issues a code: %v", c.name, err)
+		}
+		if err := r.s.svc.VoidRoleJoinCode(c.who, c.owner, code.ID); !errors.Is(err, access.ErrRoleActor) {
+			t.Errorf("%s voids a code: %v", c.name, err)
+		}
+		if n, err := r.s.svc.RoleCodesOf(t.Context(), srv.ID); err != nil || n != 1 {
+			t.Errorf("%s: %d codes after the refusals: %v", c.name, n, err)
+		}
+		if _, err := r.join(code.Code, newStationKey(t), "devices"); err != nil {
+			t.Errorf("%s: the code was voided: %v", c.name, err)
+		}
+	}
+	srv := r.server(uuid.Nil, "devices", "west")
+	if _, err := r.s.svc.IssueRoleJoinCode(system, uuid.Nil, srv.ID, 1, 0); err != nil {
+		t.Errorf("the system issues a platform code: %v", err)
+	}
+}
+
+// One code lets at most as many replicas join as a server may hold, so a code that leaks is no more than the server's own limit.
+func TestACodeLetsNoMoreReplicasJoinThanAServerHolds(t *testing.T) {
+	r := newRoleRig(t)
+	srv := r.server(uuid.Nil, "devices", "east")
+	if access.MaxRoleCodeUses != access.MaxRoleReplicas || access.MaxRoleReplicas != 256 {
+		t.Fatalf("a code's uses are at most %d, a server's replicas %d", access.MaxRoleCodeUses, access.MaxRoleReplicas)
+	}
+	if _, err := r.s.svc.IssueRoleJoinCode(r.oper, uuid.Nil, srv.ID, access.MaxRoleReplicas+1, 0); !errors.Is(err, access.ErrRoleRequest) {
+		t.Errorf("a code of %d uses: %v", access.MaxRoleReplicas+1, err)
+	}
+	if _, err := r.s.svc.IssueRoleJoinCode(r.oper, uuid.Nil, srv.ID, access.MaxRoleReplicas, 0); err != nil {
+		t.Errorf("a code of %d uses: %v", access.MaxRoleReplicas, err)
+	}
+}
+
+// Refusing every pending replica is one step with one entry that says how many: the active replicas stay, a second call changes and
+// records nothing, and only the owner's own kinds of caller may make it, for its own servers.
+func TestEveryPendingReplicaIsRefusedInOneStepAndOneEntry(t *testing.T) {
+	r := newRoleRig(t)
+	srv := r.server(r.org, "devices", "east")
+	code := r.code(srv, 4)
+	kept := r.joined(srv, code)
+	for range 3 {
+		r.joined(srv, code)
+	}
+	if _, err := r.s.svc.ConfirmRoleReplica(r.member, r.org, kept.Replica); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.svc.RejectPendingRoleReplicas(r.oper, r.org, srv.ID); !errors.Is(err, access.ErrRoleActor) {
+		t.Errorf("an operator refuses an Organization's pending replicas: %v", err)
+	}
+	if _, err := r.s.svc.RejectPendingRoleReplicas(r.member, uuid.Nil, srv.ID); !errors.Is(err, access.ErrRoleActor) {
+		t.Errorf("a person refuses the platform's pending replicas: %v", err)
+	}
+	if _, err := r.s.svc.RejectPendingRoleReplicas(r.member, r.org, uuid.New()); !errors.Is(err, access.ErrNotFound) {
+		t.Errorf("a server that is not there: %v", err)
+	}
+	n, err := r.s.svc.RejectPendingRoleReplicas(r.member, r.org, srv.ID)
+	if err != nil || n != 3 {
+		t.Fatalf("refused %d, %v, want 3", n, err)
+	}
+	r.expectOnlyActive(srv, kept.Replica)
+	if n, err = r.s.svc.RejectPendingRoleReplicas(r.member, r.org, srv.ID); err != nil || n != 0 {
+		t.Errorf("a second call refused %d, %v", n, err)
+	}
+	entries := r.w.ledgerOf(r.scope, access.KindRolePendingRejected)
+	if len(entries) != 1 {
+		t.Fatalf("%d entries for the refusals, want one", len(entries))
+	}
+	if !strings.Contains(string(entries[0].Facts), `"replicas":3`) {
+		t.Errorf("the entry's facts are %s, want 3 replicas", entries[0].Facts)
+	}
+}
+
+// expectOnlyActive checks that the Organization's server holds four replicas, and that all but the one given are revoked.
+func (r *roleRig) expectOnlyActive(srv access.RoleServer, active uuid.UUID) {
+	r.t.Helper()
+	t := r.t
+	reps, lerr := r.s.svc.ListRoleReplicas(r.member, r.org, srv.ID, uuid.Nil, access.MaxRolePage)
+	if lerr != nil || len(reps) != 4 {
+		t.Fatalf("the replicas: %d, %v", len(reps), lerr)
+	}
+	for _, rep := range reps {
+		want := access.RoleReplicaRevoked
+		if rep.ID == active {
+			want = access.RoleReplicaActive
+		}
+		if rep.State != want {
+			t.Errorf("replica %v is %s, want %s", rep.ID, rep.State, want)
+		}
+	}
+}
+
+// A replica that is not confirmed within a day is refused a confirmation, takes no place of a server's, and is removed by the sweep;
+// one that was confirmed stays, however old.
+func TestAReplicaNotConfirmedInADayIsRefusedAndSwept(t *testing.T) {
+	r := newRoleRig(t)
+	srv := r.server(uuid.Nil, "devices", "east")
+	code := r.code(srv, 3)
+	late, kept, fresh := r.joined(srv, code), r.joined(srv, code), access.RoleJoined{}
+	if _, err := r.s.svc.ConfirmRoleReplica(r.oper, uuid.Nil, kept.Replica); err != nil {
+		t.Fatal(err)
+	}
+	r.w.clk.Advance(access.RolePendingLife - time.Minute)
+	if err := r.s.svc.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, late.Replica); err != nil || got.State != access.RoleReplicaPending {
+		t.Fatalf("the replica before its day: %+v, %v", got, err)
+	}
+	r.w.clk.Advance(2 * time.Minute)
+	if _, err := r.s.svc.ConfirmRoleReplica(r.oper, uuid.Nil, late.Replica); !errors.Is(err, access.ErrRoleState) {
+		t.Errorf("a confirmation after the day: %v", err)
+	}
+	fresh = r.joined(srv, r.code(srv, 1))
+	if err := r.s.svc.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, late.Replica); !errors.Is(err, access.ErrNotFound) {
+		t.Errorf("the replica after the sweep: %v", err)
+	}
+	for name, id := range map[string]uuid.UUID{"a confirmed one": kept.Replica, "one that joined a moment ago": fresh.Replica} {
+		if _, err := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, id); err != nil {
+			t.Errorf("%s was removed: %v", name, err)
+		}
+	}
+}
+
+// A pending replica that waited more than a day takes no place of a server's, so a server that a leaked code filled with replicas that
+// nobody confirmed is open again without waiting for the sweep.
+func TestAnExpiredPendingReplicaTakesNoPlace(t *testing.T) {
+	r := newRoleRig(t)
+	srv := r.server(uuid.Nil, "devices", "east")
+	for range access.MaxRoleReplicas / access.MaxRoleCodes {
+		code := r.code(srv, access.MaxRoleCodes)
+		for range access.MaxRoleCodes {
+			r.joined(srv, code)
+		}
+	}
+	code := r.code(srv, 1)
+	if _, err := r.join(code.Code, newStationKey(t), "devices"); err == nil {
+		t.Fatal("a replica joined a server that holds as many as it may")
+	}
+	r.w.clk.Advance(access.RolePendingLife + time.Minute)
+	code = r.code(srv, 1)
+	if _, err := r.join(code.Code, newStationKey(t), "devices"); err != nil {
+		t.Fatalf("a replica was refused although every other one waited more than a day: %v", err)
 	}
 }

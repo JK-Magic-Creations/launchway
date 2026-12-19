@@ -73,8 +73,23 @@ SELECT EXISTS (SELECT 1 FROM kernel.role_servers WHERE owner_org_id = @owner_org
 
 -- name: CountRoleReplicas :one
 -- How many replicas a server has that are not revoked, counting no more than the limit: the bound on what may join it. A revoked
--- replica takes no place, so replicas that expired and joined again do not lock the server out; the sweep removes them in time.
-SELECT count(*)::int8 AS n FROM (SELECT 1 FROM kernel.role_replicas WHERE server_id = @server_id AND state <> 'revoked' LIMIT @row_limit::int4) AS bounded;
+-- replica takes no place, and neither does a pending one that has waited too long, so replicas that expired and joined again do not
+-- lock the server out; the sweep removes them in time.
+SELECT count(*)::int8 AS n FROM (
+    SELECT 1 FROM kernel.role_replicas WHERE server_id = @server_id AND state <> 'revoked' AND NOT (state = 'pending' AND created_at < @pending_before::timestamptz) LIMIT @row_limit::int4
+) AS bounded;
+
+-- name: RejectPendingRoleReplicas :execrows
+-- Refuses a batch of the pending replicas of a server, in id order, at most the limit; how many were.
+UPDATE kernel.role_replicas SET state = 'revoked', revoked_at = @now::timestamptz, revoke_reason = 'rejected', version = version + 1, updated_at = @now::timestamptz
+WHERE id IN (SELECT r.id FROM kernel.role_replicas r WHERE r.server_id = @server_id AND r.state = 'pending' ORDER BY r.id LIMIT @row_limit::int4 FOR UPDATE);
+
+-- name: SweepPendingRoleReplicas :execrows
+-- Removes a batch of the replicas that joined before the time given and were never confirmed or refused, skipping a row another
+-- transaction holds: a confirmation of one is refused already.
+DELETE FROM kernel.role_replicas WHERE id IN (
+    SELECT r.id FROM kernel.role_replicas r WHERE r.state = 'pending' AND r.created_at < @before::timestamptz ORDER BY r.created_at LIMIT @row_limit::int4 FOR UPDATE SKIP LOCKED
+);
 
 -- name: InsertRoleReplica :exec
 -- A new replica, pending.

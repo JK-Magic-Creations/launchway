@@ -388,7 +388,7 @@ func (o roleOps) issue(ctx context.Context, server uuid.UUID, uses int32, life t
 		return RoleJoinCode{}, ErrRoleRequest
 	}
 	who, ok := entry.ActorFrom(ctx)
-	if !ok || !roleIssuerKind(who.Kind) {
+	if !ok || !roleManagerKind(owner, who.Kind) {
 		return RoleJoinCode{}, ErrRoleActor
 	}
 	id, secret, err := newRoleSecret()
@@ -477,6 +477,9 @@ func newRoleSecret() (uuid.UUID, []byte, error) {
 // it is, and nothing is recorded again.
 func (o roleOps) void(ctx context.Context, code uuid.UUID) error {
 	s, owner := o.s, o.owner
+	if !roleManager(ctx, owner) {
+		return ErrRoleActor
+	}
 	return o.run(ctx, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
 		q := roledb.New(rt.tx)
 		row, err := q.GetRoleJoinCode(ctx, code)
@@ -501,7 +504,9 @@ func (o roleOps) void(ctx context.Context, code uuid.UUID) error {
 // over the code), the role it does and the versions it speaks. One use of the code is taken under its row's lock, the proof is
 // verified, the role must be the server's, and the replica is recorded pending. Whatever is wrong (the text, the proof, the code, its
 // secret, its uses, its time, the role, the server's state, the replica's bounds) it is refused the same way, after the same
-// comparison; each address has CodeTriesFree tries, then one each CodeAddressEvery.
+// comparison; each address has CodeTriesFree tries, then one each CodeAddressEvery. The answers are the same; the time is not
+// promised to be: a code id that exists costs more work than one that does not (it is looked up, and its owner's transaction opened),
+// which tells only that the id exists. What protects the code is its secret of 32 random bytes, which no timing reveals.
 func (s *Service) JoinRole(ctx context.Context, address, code, publicKey, proof, role string, versions []string) (RoleJoined, error) {
 	if !s.roleJoinTries.take(address, s.clock.Now()) {
 		s.refuse(ctx, "role_join")
@@ -522,11 +527,21 @@ func (s *Service) JoinRole(ctx context.Context, address, code, publicKey, proof,
 			return out, nil
 		}
 	}
-	if !isRefusal(gone(err)) {
+	if !isRefusal(gone(err)) && !isTenancyState(err) {
 		return RoleJoined{}, err
 	}
+	// An Organization that is suspended, being deleted or not here is a code that is not there: the answer is the same, and the work
+	// of comparing a secret is done, so the one who asks learns nothing of the Organization.
+	sameVerifier(verifier(purposeRoleJoin, parsed.secret), s.dummyVerifier)
 	s.refuse(ctx, "role_join")
 	return RoleJoined{}, errRefused
+}
+
+// isTenancyState says whether the error is the tenancy part refusing to open an Organization for its state: suspended, ending,
+// gone, not on this cell, not the one asked for, or in a state that does not allow the work.
+func isTenancyState(err error) bool {
+	return errors.Is(err, tenancy.ErrSuspended) || errors.Is(err, tenancy.ErrInvalidState) || errors.Is(err, tenancy.ErrNotHere) ||
+		errors.Is(err, tenancy.ErrWrongOrganization) || errors.Is(err, tenancy.ErrGone) || errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrNoScope)
 }
 
 // roleCodeOwner finds who owns the server a code names, which says in which transaction the code is tried. A code that is not there,
@@ -601,7 +616,7 @@ func (s *Service) takeRoleCodeUse(ctx context.Context, rt roleTx, srv RoleServer
 		srv.State == RoleServerRevoked || srv.Role != role {
 		return errRefused
 	}
-	n, err := q.CountRoleReplicas(ctx, roledb.CountRoleReplicasParams{ServerID: srv.ID, RowLimit: MaxRoleReplicas})
+	n, err := q.CountRoleReplicas(ctx, roledb.CountRoleReplicasParams{ServerID: srv.ID, PendingBefore: s.clock.Now().Add(-RolePendingLife), RowLimit: MaxRoleReplicas})
 	if err != nil {
 		return err
 	}
@@ -669,13 +684,7 @@ func (o roleOps) changeReplica(ctx context.Context, c replicaChange) (RoleReplic
 	return out, err
 }
 
-// roleIssuerKind says whether an actor of the kind may issue a join code: a person, a service or an agent of the owner, an
-// operator, or the system (the host of a server that runs in the same process).
-func roleIssuerKind(k entry.ActorKind) bool {
-	return k == entry.ActorPerson || k == entry.ActorService || k == entry.ActorAgent || k == entry.ActorOperator || k == entry.ActorSystem
-}
-
-// roleManagerKind says whether an actor of the kind may revoke or refuse what a server of the owner holds: an operator, or the system,
+// roleManagerKind says whether an actor of the kind may issue or void a join code, or revoke or refuse what a server of the owner holds: an operator, or the system,
 // for a platform-run server; a person, a service or an agent of the Organization for its own. A caller of another kind is refused
 // in words, not by a database check.
 func roleManagerKind(owner uuid.UUID, k entry.ActorKind) bool {
@@ -685,7 +694,7 @@ func roleManagerKind(owner uuid.UUID, k entry.ActorKind) bool {
 	return k == entry.ActorPerson || k == entry.ActorService || k == entry.ActorAgent
 }
 
-// roleManager says whether the caller of the context may revoke or refuse for the owner.
+// roleManager says whether the caller of the context may issue, void, revoke or refuse for the owner.
 func roleManager(ctx context.Context, owner uuid.UUID) bool {
 	who, ok := entry.ActorFrom(ctx)
 	return ok && roleManagerKind(owner, who.Kind)
@@ -717,6 +726,9 @@ func (o roleOps) confirm(ctx context.Context, replica uuid.UUID, fingerprint str
 		check: func(r roledb.KernelRoleReplica) error {
 			if !sameFingerprint(fingerprint, RoleKeyFingerprint(r.PublicKey)) {
 				return ErrRoleFingerprint
+			}
+			if r.State == RoleReplicaPending && r.CreatedAt.Before(s.clock.Now().Add(-RolePendingLife)) {
+				return ErrRoleState
 			}
 			return nil
 		},
@@ -765,6 +777,33 @@ func (o roleOps) revokeReplica(ctx context.Context, replica uuid.UUID, kind entr
 	})
 }
 
+// rejectPending refuses every replica of a server of the owner that is pending, at most MaxRoleReplicas (all a server may hold),
+// in one transaction and with one entry that says how many: one code that leaked cannot oblige the owner to refuse them one by one.
+// It only takes access away, so it needs no step-up. A server with none pending is left as it is.
+func (o roleOps) rejectPending(ctx context.Context, server uuid.UUID) (int64, error) {
+	s, owner := o.s, o.owner
+	if !roleManager(ctx, owner) {
+		return 0, ErrRoleActor
+	}
+	var count int64
+	err := o.run(ctx, func(ctx context.Context, rt roleTx) ([]roleEntry, error) {
+		q := roledb.New(rt.tx)
+		if _, err := lockedServer(ctx, q, owner, server); err != nil {
+			return nil, err
+		}
+		n, err := q.RejectPendingRoleReplicas(ctx, roledb.RejectPendingRoleReplicasParams{ServerID: server, Now: s.clock.Now(), RowLimit: MaxRoleReplicas})
+		if err != nil {
+			return nil, err
+		}
+		count = n
+		if n == 0 {
+			return nil, errRoleNoChange
+		}
+		return []roleEntry{{kind: KindRolePendingRejected, target: entry.Ref{Kind: "server", ID: server}, facts: map[string]any{"server": server, "replicas": n}}}, nil
+	})
+	return count, err
+}
+
 // RevokeRoleServer revokes a server of the owner and every replica of it, in one transaction: none of them is accepted from the
 // commit on, and the server takes no code or replica. A server that is revoked already is left as it is.
 func (o roleOps) revokeServer(ctx context.Context, server uuid.UUID) (RoleServer, error) {
@@ -804,8 +843,8 @@ func (o roleOps) revokeServer(ctx context.Context, server uuid.UUID) (RoleServer
 	return out, err
 }
 
-// SweepRoleCodes removes at most roleSweepBatch join codes that expired a day ago or more, and as many replicas revoked roleReplicaKept
-// ago or more, skipping a row another transaction holds.
+// SweepRoleCodes removes at most roleSweepBatch join codes that expired a day ago or more, as many replicas still pending after RolePendingLife,
+// and as many replicas revoked roleReplicaKept ago or more, skipping a row another transaction holds.
 // Sweep calls it; a code that waits for it is already refused, so nothing waits on correctness.
 func (s *Service) SweepRoleCodes(ctx context.Context) error {
 	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
@@ -813,6 +852,9 @@ func (s *Service) SweepRoleCodes(ctx context.Context) error {
 		now := s.clock.Now()
 		if _, err := q.SweepRoleJoinCodes(ctx, roledb.SweepRoleJoinCodesParams{Before: now.Add(-roleCodeKept), RowLimit: roleSweepBatch}); err != nil {
 			return fmt.Errorf("remove the expired join codes of role servers: %w", err)
+		}
+		if _, err := q.SweepPendingRoleReplicas(ctx, roledb.SweepPendingRoleReplicasParams{Before: now.Add(-RolePendingLife), RowLimit: roleSweepBatch}); err != nil {
+			return fmt.Errorf("remove the replicas of role servers that were never confirmed: %w", err)
 		}
 		if _, err := q.SweepRoleReplicas(ctx, roledb.SweepRoleReplicasParams{Before: now.Add(-roleReplicaKept), RowLimit: roleSweepBatch}); err != nil {
 			return fmt.Errorf("remove the old revoked replicas of role servers: %w", err)
