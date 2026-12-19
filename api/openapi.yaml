@@ -7239,6 +7239,8 @@ paths:
           $ref: '#/components/responses/Suspended'
         "404":
           $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
@@ -7246,6 +7248,7 @@ paths:
         - not_found
         - organization_suspended
         - idempotency_key_reuse
+        - unprocessable
       x-launchway-idempotency: optional
       x-launchway-permission: roles.manage
       x-launchway-scope: organization

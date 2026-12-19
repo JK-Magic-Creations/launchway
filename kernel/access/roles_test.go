@@ -857,11 +857,10 @@ func TestTheSystemMayIssueAndConfirmForAPlatformServer(t *testing.T) {
 	if err != nil || got.State != access.RoleReplicaActive || got.ConfirmedByKind != string(entry.ActorSystem) {
 		t.Fatalf("the system confirms for the platform: %+v, %v", got, err)
 	}
-	ownCode, err := r.s.svc.IssueRoleJoinCode(system, r.org, mine.ID, 1, 0)
-	if err != nil {
+	if _, err = r.s.svc.IssueRoleJoinCode(system, r.org, mine.ID, 1, 0); !errors.Is(err, access.ErrRoleActor) {
 		t.Fatalf("the system issues for an Organization: %v", err)
 	}
-	own := r.joined(mine, ownCode)
+	own := r.joined(mine, r.code(mine, 1))
 	if _, err = r.s.svc.ConfirmRoleReplica(system, r.org, own.Replica); !errors.Is(err, access.ErrRoleActor) {
 		t.Fatalf("the system confirms for an Organization: %v", err)
 	}
