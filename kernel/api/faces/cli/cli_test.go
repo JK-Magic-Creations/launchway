@@ -783,7 +783,9 @@ func TestEscapesFromTheContractAndFromAnswersNeverReachTheTerminal(t *testing.T)
 			t.Errorf("the JSON answer does not keep the characters as escapes: %q", out)
 		}
 	}
-	f.answer = func(w http.ResponseWriter, _ *http.Request) { f.problem(w, 404, "not_found", "Not\\u001b[2J\\u009b found") }
+	f.answer = func(w http.ResponseWriter, _ *http.Request) {
+		f.problem(w, 404, "not_found", "Not\\u001b[2J\\u009b found")
+	}
 	code, _, errOut := w.run("", "git", "get-repository", "x")
 	if code != 4 {
 		t.Fatal(code, errOut)
