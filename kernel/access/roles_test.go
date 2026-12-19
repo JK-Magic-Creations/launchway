@@ -436,12 +436,7 @@ func TestOnlyTheSealedVerifierIsStored(t *testing.T) {
 			t.Fatal("the stored verifier holds the code")
 		}
 		// A verifier copied to the row of another code does not open there: what it opens against is the row it was sealed for.
-		if oerr := r.s.svc.RoleCodeOpens(t.Context(), owner, sealed, code.ID); oerr != nil {
-			t.Fatalf("the verifier does not open at its own row: %v", oerr)
-		}
-		if oerr := r.s.svc.RoleCodeOpens(t.Context(), owner, sealed, r.code(srv, 1).ID); oerr == nil {
-			t.Fatal("a verifier copied to another code's row opened")
-		}
+		r.verifierOpensOnlyAtItsOwnRow(owner, srv, code, sealed)
 		r.joined(srv, code)
 	}
 	for _, text := range texts {
@@ -456,6 +451,17 @@ func TestOnlyTheSealedVerifierIsStored(t *testing.T) {
 				t.Errorf("an entry of the ledger holds a code: %v", e.Kind)
 			}
 		}
+	}
+}
+
+// verifierOpensOnlyAtItsOwnRow checks that a code's sealed verifier opens at the row of its code and not at another code's.
+func (r *roleRig) verifierOpensOnlyAtItsOwnRow(owner uuid.UUID, srv access.RoleServer, code access.RoleJoinCode, sealed []byte) {
+	r.t.Helper()
+	if err := r.s.svc.RoleCodeOpens(r.t.Context(), owner, sealed, code.ID); err != nil {
+		r.t.Fatalf("the verifier does not open at its own row: %v", err)
+	}
+	if err := r.s.svc.RoleCodeOpens(r.t.Context(), owner, sealed, r.code(srv, 1).ID); err == nil {
+		r.t.Fatal("a verifier copied to another code's row opened")
 	}
 }
 
@@ -638,19 +644,27 @@ func TestAServerHoldsNoMoreReplicasThanItMay(t *testing.T) {
 	if _, err = r.join(r.code(srv, 1).Code, newStationKey(t), "devices"); err == nil {
 		t.Fatal("a replica joined a server that is full again")
 	}
-	// The sweep removes a revoked replica after it has been revoked for as long as it is kept, and not before.
+	r.revokedReplicaIsSweptAfterItsTime(replicas[0].ID)
+}
+
+// revokedReplicaIsSweptAfterItsTime checks that the sweep removes a revoked replica after it has been revoked for as long as it is
+// kept, and not before.
+func (r *roleRig) revokedReplicaIsSweptAfterItsTime(id uuid.UUID) {
+	r.t.Helper()
+	t := r.t
+	var err error
 	r.w.clk.Advance(access.RoleReplicaKept - time.Hour)
 	if err = r.s.svc.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got, gerr := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, replicas[0].ID); gerr != nil || got.State != access.RoleReplicaRevoked {
+	if got, gerr := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, id); gerr != nil || got.State != access.RoleReplicaRevoked {
 		t.Fatalf("the revoked replica before its time: %+v, %v", got, gerr)
 	}
 	r.w.clk.Advance(2 * time.Hour)
 	if err = r.s.svc.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, gerr := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, replicas[0].ID); !errors.Is(gerr, access.ErrNotFound) {
+	if _, gerr := r.s.svc.GetRoleReplica(r.oper, uuid.Nil, id); !errors.Is(gerr, access.ErrNotFound) {
 		t.Fatalf("the revoked replica after its time: %v", gerr)
 	}
 }
@@ -754,7 +768,7 @@ func TestTheRowsOfCodesAServerHoldsAreBounded(t *testing.T) {
 // server. It never confirms for an Organization (a member compares the fingerprint), and a caller of another kind is refused in words.
 func TestTheSystemMayIssueAndConfirmForAPlatformServer(t *testing.T) {
 	r := newRoleRig(t)
-	system := entry.WithActor(t.Context(), entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaCell})
+	system := actortest.Job(t.Context(), "host", uuid.New())
 	platform, mine := r.server(uuid.Nil, "devices", "east"), r.server(r.org, "devices", "east")
 	code, err := r.s.svc.IssueRoleJoinCode(system, uuid.Nil, platform.ID, 1, 0)
 	if err != nil {
@@ -773,8 +787,7 @@ func TestTheSystemMayIssueAndConfirmForAPlatformServer(t *testing.T) {
 	if _, err = r.s.svc.ConfirmRoleReplica(system, r.org, own.Replica); !errors.Is(err, access.ErrRoleActor) {
 		t.Fatalf("the system confirms for an Organization: %v", err)
 	}
-	for name, kind := range map[string]entry.ActorKind{"a station": entry.ActorStation, "a vendor": entry.ActorVendor} {
-		who := entry.WithActor(t.Context(), entry.Actor{Kind: kind, Ref: uuid.New(), Via: entry.ViaStation})
+	for name, who := range map[string]context.Context{"a station": actortest.Station(t.Context(), uuid.New(), "ref", uuid.New())} {
 		for _, owner := range []uuid.UUID{uuid.Nil, r.org} {
 			srv := platform
 			if owner != uuid.Nil {

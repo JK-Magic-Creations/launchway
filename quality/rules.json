@@ -232,7 +232,7 @@
         "reason": "the identity part keeps the role servers, their replicas and their join codes in tables of the kernel's own schema that belong to the installation: a platform-run server has no Organization, and a customer-run server's record must outlive its Organization; it reaches them only through the directory's door, in a transaction bound to no Organization or to the Organization that owns the server, and names only the tables listed",
         "tables": [
           {"table": "kernel.role_servers", "ops": ["select", "insert", "update"], "reason": "registered by an operator or an Organization's Owner, read and locked for every enrollment change and revoked; never removed in this part: a later erasure step removes it once the server has erased what it held"},
-          {"table": "kernel.role_replicas", "ops": ["select", "insert", "update"], "reason": "made when a replica joins, read, confirmed and revoked; never removed in this part: a later erasure step removes it with its server"},
+          {"table": "kernel.role_replicas", "ops": ["select", "insert", "update", "delete"], "reason": "made when a replica joins, read, confirmed and revoked; the sweep removes a batch of the replicas revoked a long time ago, and a later erasure step removes the rest with their server"},
           {"table": "kernel.role_join_codes", "ops": ["select", "insert", "update", "delete"], "reason": "issued, tried by each replica that joins, voided, and swept a day after they expire"}
         ]
       },

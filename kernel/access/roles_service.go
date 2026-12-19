@@ -388,12 +388,8 @@ func (s *Service) IssueRoleJoinCode(ctx context.Context, owner, server uuid.UUID
 		if !RoleServerMoveAllowed(srv.State, RoleServerRevoked) {
 			return nil, ErrRoleState
 		}
-		n, cerr := q.CountRoleJoinCodes(ctx, roledb.CountRoleJoinCodesParams{OfServer: server, Now: s.clock.Now(), LiveLimit: MaxRoleCodes, HeldLimit: MaxRoleCodesHeld})
-		if cerr != nil {
-			return nil, cerr
-		}
-		if n.Live >= MaxRoleCodes || n.Held >= MaxRoleCodesHeld {
-			return nil, ErrRoleLimit
+		if rerr := s.roleCodeRoom(ctx, q, server); rerr != nil {
+			return nil, rerr
 		}
 		code, serr := s.storeRoleCode(ctx, rt, roleCodeNew{server: server, id: id, secret: secret, uses: uses, life: life, who: who})
 		out = code
@@ -406,6 +402,19 @@ func (s *Service) IssueRoleJoinCode(ctx context.Context, owner, server uuid.UUID
 		return RoleJoinCode{}, ierr
 	}
 	return out, nil
+}
+
+// roleCodeRoom says whether the server may be issued one more code: ErrRoleLimit when it holds as many codes that can still join, or as
+// many rows of codes, as it may.
+func (s *Service) roleCodeRoom(ctx context.Context, q *roledb.Queries, server uuid.UUID) error {
+	n, err := q.CountRoleJoinCodes(ctx, roledb.CountRoleJoinCodesParams{OfServer: server, Now: s.clock.Now(), LiveLimit: MaxRoleCodes, HeldLimit: MaxRoleCodesHeld})
+	if err != nil {
+		return err
+	}
+	if n.Live >= MaxRoleCodes || n.Held >= MaxRoleCodesHeld {
+		return ErrRoleLimit
+	}
+	return nil
 }
 
 // roleCodeNew is a code to be stored: for the server, with the id and secret of its text, how many uses and how long, by whom.
