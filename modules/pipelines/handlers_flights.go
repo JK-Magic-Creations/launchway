@@ -194,7 +194,7 @@ func (h *handlers) listFlightSteps(ctx context.Context, call *api.OrgCall, _ api
 			return StepList{}, api.ErrCursor
 		}
 	}
-	steps, err := h.FlightSteps(ctx, call.Unit, id, afterStep, int32(afterAttempt), page.Fetch())
+	steps, err := h.FlightSteps(ctx, call.Unit, id, afterStep, int(afterAttempt), page.Fetch())
 	if err != nil {
 		return StepList{}, flightProblem(err)
 	}

@@ -520,7 +520,7 @@ func (w *flightWorld) readStepsInPages(t *testing.T, id uuid.UUID) {
 			t.Errorf("the steps: %v, %v", got, err)
 		}
 		var paged []string
-		step, attempt := "", int32(0)
+		step, attempt := "", 0
 		for range 5 {
 			page, err := w.flights.FlightSteps(ctx, u, id, step, attempt, 1)
 			if err != nil || len(page) > 1 {
@@ -530,7 +530,7 @@ func (w *flightWorld) readStepsInPages(t *testing.T, id uuid.UUID) {
 				break
 			}
 			paged = append(paged, describe(page)...)
-			step, attempt = page[0].Name, int32(page[0].Attempt)
+			step, attempt = page[0].Name, page[0].Attempt
 		}
 		if !slices.Equal(paged, want) {
 			t.Errorf("the steps in pages of one: %v, want %v", paged, want)
@@ -653,8 +653,8 @@ func (w *flightWorld) sweepOnce(t *testing.T, id uuid.UUID) (done bool, waiting 
 	opts := reflect.New(method.Type().In(2)).Elem()
 	opts.FieldByName("MaxBatches").SetInt(1)
 	out := method.Call([]reflect.Value{reflect.ValueOf(t.Context()), reflect.ValueOf(id), opts})
-	if err, _ := out[1].Interface().(error); err != nil {
-		t.Fatalf("a call of the sweep: %v", err)
+	if !out[1].IsNil() {
+		t.Fatalf("a call of the sweep: %v", out[1].Interface())
 	}
 	return out[0].FieldByName("Done").Bool(), out[0].FieldByName("Waiting").String()
 }
@@ -669,7 +669,7 @@ func (w *flightWorld) deleteStepByStep(t *testing.T, scope tenancy.Scope, before
 	if _, err := w.cell.BeginDeletion(actortest.Operator(t.Context(), uuid.New(), uuid.New()), id); err != nil {
 		t.Fatalf("begin the deletion: %v", err)
 	}
-	waited, clear, held := false, false, before
+	waited, allDone, held := false, false, before
 	for batch := range 200 {
 		done, waiting := w.sweepOnce(t, id)
 		now := w.holdings(t, scope)
@@ -682,8 +682,8 @@ func (w *flightWorld) deleteStepByStep(t *testing.T, scope tenancy.Scope, before
 		if waiting != "" {
 			waited = true
 		}
-		if waiting == "" && !clear {
-			clear = true
+		if waiting == "" && !allDone {
+			allDone = true
 			if held != (holdings{}) {
 				t.Errorf("batch %d: every participant said it was done while the module's rows were still held: %+v", batch, held)
 			}

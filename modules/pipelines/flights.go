@@ -349,12 +349,12 @@ func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string
 
 // FlightSteps reads a page of the attempts of the steps of a Flight of the unit's Organization, by step name and attempt: those after the
 // step and attempt given (no step name for the first page), at most size of them.
-func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID, afterStep string, afterAttempt, size int32) ([]Step, error) {
+func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID, afterStep string, afterAttempt int, size int32) ([]Step, error) {
 	if _, err := f.GetFlight(ctx, u, id); err != nil {
 		return nil, err
 	}
 	rows, err := pipelinesdb.New(u.Tx()).ListFlightSteps(ctx, pipelinesdb.ListFlightStepsParams{
-		OrgID: u.Organization(), FlightID: id, AfterStep: afterStep, AfterAttempt: afterAttempt, PageSize: size,
+		OrgID: u.Organization(), FlightID: id, AfterStep: afterStep, AfterAttempt: clampInt32(int64(afterAttempt)), PageSize: size,
 	})
 	out := make([]Step, 0, len(rows))
 	for _, r := range rows {

@@ -114,7 +114,7 @@ func CanMoveStep(from, to StepStatus) bool {
 	case StepQueued:
 		return to == StepClaimed || to == StepFailed || to == StepCanceled
 	case StepClaimed:
-		return to == StepRunning || to == StepQueued || to == StepSucceeded || to == StepFailed || to == StepCanceled
+		return to == StepRunning || to == StepQueued || to.Final() && to != StepSkipped
 	case StepRunning:
 		return to == StepSucceeded || to == StepFailed || to == StepCanceled
 	}
