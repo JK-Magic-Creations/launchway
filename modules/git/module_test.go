@@ -293,6 +293,9 @@ func TestTheVisibilityIsSetByItsOwnOperationOnly(t *testing.T) {
 	expect(t, "a change that names the visibility", w.call(t, "PATCH", "/repositories/payments", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key()), 400)
 	expect(t, "the visibility without If-Match", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "Idempotency-Key", key()), 428)
 	expect(t, "a value that is none", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"secret"}`, "If-Match", got.etag, "Idempotency-Key", key()), 400)
+	expect(t, "a blind change", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", "*", "Idempotency-Key", key()), 412)
+	expect(t, "a blind change among tags", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", got.etag+`, *`, "Idempotency-Key", key()), 412)
+	expect(t, "still private after the blind changes", w.call(t, "GET", "/repositories/payments", ""), 200, "visibility", "private")
 	set := w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key())
 	expect(t, "set public", set, 200, "visibility", "public", "name", "payments")
 	if set.etag == "" || set.etag == got.etag {

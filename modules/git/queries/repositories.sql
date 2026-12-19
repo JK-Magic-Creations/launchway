@@ -57,9 +57,10 @@ WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
 RETURNING *;
 
 -- name: RestoreRepository :one
--- A repository of the trash made live again under a name. A name another live repository holds is refused by the unique index.
+-- A repository of the trash made live again under a name, and private: whatever it was shown as before, it is not shown again
+-- without the change of visibility, which has its own permission. A name another live repository holds is refused by the unique index.
 UPDATE git.repositories
-SET state = 'live', trashed_at = NULL, name = @name, name_key = @name_key, version = version + 1, updated_at = now()
+SET state = 'live', trashed_at = NULL, name = @name, name_key = @name_key, visibility = 'private', version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'trashed'
 RETURNING *;
 

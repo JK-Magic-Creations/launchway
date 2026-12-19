@@ -451,7 +451,14 @@ func (h *Hosting) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 	if err != nil {
 		return Repository{}, taken(err, hint)
 	}
-	err = u.Record(ctx, entry.Entry{Kind: KindRestored, Target: target(id), Facts: map[string]any{"name": name, "from": row.Name}})
+	if err = u.Record(ctx, entry.Entry{Kind: KindRestored, Target: target(id), Facts: map[string]any{"name": name, "from": row.Name}}); err != nil {
+		return Repository{}, err
+	}
+	// A restore never shows a repository to more people than the trash did: it comes back private, and the change is on the trail.
+	if row.Visibility != string(Private) {
+		err = u.Record(ctx, entry.Entry{Kind: KindVisibilityChanged, Target: target(id),
+			Facts: map[string]any{"from": row.Visibility, "to": string(Private)}})
+	}
 	return fromRow(restored), err
 }
 

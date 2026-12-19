@@ -510,7 +510,7 @@ func (q *Queries) RepositoryExists(ctx context.Context, arg RepositoryExistsPara
 
 const restoreRepository = `-- name: RestoreRepository :one
 UPDATE git.repositories
-SET state = 'live', trashed_at = NULL, name = $1, name_key = $2, version = version + 1, updated_at = now()
+SET state = 'live', trashed_at = NULL, name = $1, name_key = $2, visibility = 'private', version = version + 1, updated_at = now()
 WHERE org_id = $3 AND id = $4 AND state = 'trashed'
 RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at
 `
@@ -522,7 +522,8 @@ type RestoreRepositoryParams struct {
 	ID      uuid.UUID
 }
 
-// A repository of the trash made live again under a name. A name another live repository holds is refused by the unique index.
+// A repository of the trash made live again under a name, and private: whatever it was shown as before, it is not shown again
+// without the change of visibility, which has its own permission. A name another live repository holds is refused by the unique index.
 func (q *Queries) RestoreRepository(ctx context.Context, arg RestoreRepositoryParams) (GitRepository, error) {
 	row := q.db.QueryRow(ctx, restoreRepository,
 		arg.Name,

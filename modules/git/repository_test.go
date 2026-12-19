@@ -727,3 +727,39 @@ func TestTheVisibilityIsSetByItsOwnOperationAndRecordedOnce(t *testing.T) {
 		t.Errorf("another Organization's repository: %v", err)
 	}
 }
+
+// A restore never shows a repository to more people than it was shown to before the trash: it comes back private, and a repository
+// that was not private has the change on the trail, so a maintainer who may restore cannot expose a repository without the
+// permission of the visibility.
+func TestARestoredRepositoryComesBackPrivateAndTheChangeIsOnTheTrail(t *testing.T) {
+	w := newWorld(t)
+	for _, v := range []git.Visibility{git.Public, git.Internal} {
+		r := w.mustCreate(t, w.a, "shop-"+string(v))
+		set, err := w.setVisibility(t, w.a, r, v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trashed, err := w.trash(t, w.a, set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := len(w.rec.Entries())
+		back, err := w.restore(t, w.a, trashed, "")
+		if err != nil || back.Visibility != git.Private {
+			t.Fatalf("a %s repository restored: %+v %v", v, back, err)
+		}
+		kinds := w.kinds()
+		if len(kinds) != before+2 || kinds[len(kinds)-2] != git.KindRestored || kinds[len(kinds)-1] != git.KindVisibilityChanged {
+			t.Errorf("a %s repository restored left %v", v, kinds[before:])
+		}
+	}
+	r := w.mustCreate(t, w.a, "quiet")
+	trashed, err := w.trash(t, w.a, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(w.rec.Entries())
+	if back, err := w.restore(t, w.a, trashed, ""); err != nil || back.Visibility != git.Private || len(w.rec.Entries()) != before+1 {
+		t.Errorf("a private repository restored: %+v %v %v", back, err, w.kinds())
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -236,6 +237,11 @@ func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in Ch
 }
 
 func (h *Hosting) setVisibility(ctx context.Context, call *api.OrgCall, in VisibilityBody) (RepositoryBody, error) {
+	// A blind change (If-Match: *) is refused: this is the one change that can show code to people who were never given it, so it
+	// is made only against a version the caller has read.
+	if header, _ := call.Header("If-Match"); strings.Contains(header, "*") {
+		return RepositoryBody{}, api.NewError("precondition_failed", "A visibility is changed against the version read; If-Match: * is not accepted. Read the repository and send its ETag.")
+	}
 	r, err := h.current(ctx, call)
 	if err != nil {
 		return RepositoryBody{}, err
