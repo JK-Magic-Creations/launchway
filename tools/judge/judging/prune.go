@@ -90,12 +90,18 @@ func readStores(stores []string) ([]keptStore, []error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			info, err = os.Stat(dir)
 		}
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // removed or moved by another judge or build since it was listed: already gone
+		}
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		s.used = info.ModTime()
 		s.size, err = recordedSize(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // removed between the two reads
+		}
 		if err != nil {
 			errs = append(errs, err)
 			continue

@@ -97,3 +97,20 @@ func TestPruneNowSideBySide(t *testing.T) {
 		t.Fatalf("left in the cache: %v %v", left, err)
 	}
 }
+
+// A store another judge or build removed after it was listed is already gone: no error. Any other failure to read one still is.
+func TestReadStoresTreatsAStoreThatVanishedAsGone(t *testing.T) {
+	cache := t.TempDir()
+	gone := filepath.Join(cache, "repos", "r", "tools", "key.build.123")
+	kept, errs := readStores([]string{gone})
+	if len(kept) != 0 || len(errs) != 0 {
+		t.Fatalf("a store that no longer exists: kept %v, errors %v", kept, errs)
+	}
+	file := filepath.Join(cache, "plain")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs = readStores([]string{filepath.Join(file, "under")}); len(errs) != 1 {
+		t.Fatalf("a store that cannot be read for another reason is an error: %v", errs)
+	}
+}
