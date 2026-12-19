@@ -36,6 +36,7 @@ const referenceItems = [
   { text: "Projects reference", link: '/reference/projects' },
   { text: "Role server operations", link: '/reference/role-servers' },
   { text: "API contract", link: '/reference/api-contract' },
+  { text: "Command-line reference", link: '/reference/cli' },
   { text: "Using the API explorer", link: '/reference/api-explorer' },
   { text: "Operator access reference", link: '/reference/operator-access' },
   { text: "People and Organizations reference", link: '/reference/people-and-organizations' },
@@ -132,6 +133,7 @@ const guideItems = [{
   items: [
     { text: "Guides", link: '/guide/' },
     { text: "Run the server", link: '/reference/run-the-server' },
+    { text: "Using the command line", link: '/guide/command-line' },
     { text: "Using pipelines", link: '/guide/pipelines' },
     { text: "Using the shared library", link: '/guide/library' },
     { text: "Using Git hosting", link: '/guide/git-hosting' },

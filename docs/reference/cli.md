@@ -1,0 +1,220 @@
+---
+title: "Command-line reference"
+level: reference
+status: exists
+question: "Which commands, flags and exit codes does the launchway command line have?"
+---
+
+# Command-line reference
+
+**Question.** Which commands, flags and exit codes does the `launchway` command line have?
+
+**Up:** [Reference](index.md) · [Using the command line](../guide/command-line.md)
+
+The `launchway` program makes one command of each operation a bearer token can reach, at run time, from the contract the server serves; the tables below are written from the committed contract `api/openapi.yaml` by `kernel/api/faces`, and a test (`TestTheCLIReferenceIsWrittenFromTheContract`) fails when they are out of date. A server of another version has the commands of its own contract, so `launchway <area> <command> --help` is the reference for that server.
+
+## Flags of every command
+
+| Flag | Meaning | Source |
+|---|---|---|
+| `--org SLUG` | The Organization for `{organization}`; the profile's when left out. | `kernel/api/faces/cli/run.go` |
+| `--profile NAME` | The profile to use; the current one when left out. | `kernel/api/faces/cli/run.go` |
+| `--token-file FILE` | A file that holds a token, mode 0600, used with `--server`. | `kernel/api/faces/cli/creds.go` |
+| `--server URL` | The server's address; only with `--token-file` or `auth login`. | `kernel/api/faces/cli/command.go` |
+| `--output`, `-o` | `table`, `json` or `yaml`; a table on a terminal, JSON otherwise. | `kernel/api/faces/cli/command.go` |
+| `--columns a,b` | The columns of a table, by property name. | `kernel/api/faces/output.go` |
+| `--body FILE` | The request body as JSON from a file, or `-` for standard input; flags are laid over it. | `kernel/api/faces/request.go` |
+| `--debug` | Prints each request and answer with the credential replaced. | `kernel/api/faces/cli/conn.go` |
+| `--allow-http` | Allows plain http to a machine that is not this one. | `kernel/api/faces/cli/server.go` |
+
+## Commands of the program
+
+| Command | What it does | Source |
+|---|---|---|
+| `auth login --server URL --org SLUG --token-stdin` | Reads a token from standard input, checks it with the server and keeps it as a profile. | `kernel/api/faces/cli/auth.go` |
+| `auth status` | Lists the profiles and marks the current one; prints no token. | `kernel/api/faces/cli/auth.go` |
+| `auth switch NAME` | Makes a profile the current one. | `kernel/api/faces/cli/auth.go` |
+| `auth logout` | Forgets the current profile, or the one `--profile` names. | `kernel/api/faces/cli/auth.go` |
+| `version` | Prints the build's version. | `kernel/api/faces/cli/run.go` |
+
+## Exit codes
+
+| Code | Meaning | Source |
+|---|---|---|
+| 0 | The command succeeded. | `kernel/api/faces/cli/report.go` |
+| 1 | The server refused the request (a 4xx answer other than not found). | `kernel/api/faces/cli/command.go` |
+| 2 | The command line does not fit the command, or the credentials file is not private. | `kernel/api/faces/cli/report.go` |
+| 3 | The server or the network failed, or the contract could not be used. | `kernel/api/faces/cli/command.go` |
+| 4 | The thing asked for was not found (404). | `kernel/api/faces/cli/command.go` |
+
+## Commands made from the contract
+
+<!-- reference:begin -->
+
+### access
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `access create-station-pool` | `createStationPool` | Make a pool of Stations | `stations.manage` |
+| `access list-members` | `listMembers` | List the members of an Organization | `member.read` |
+| `access list-station-pools` | `listStationPools` | List the pools of Stations of an Organization | `stations.read` |
+| `access list-stations <pool>` | `listStations` | List the Stations of a pool | `stations.read` |
+| `access revoke-station <station>` | `revokeStation` | Revoke a Station | `stations.manage` |
+
+### audit
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `audit get-audit-trail-entry <entry>` | `getAuditTrailEntry` | Read one entry of the audit trail of an Organization | `audit.read` |
+| `audit list-audit-kinds` | `listAuditKinds` | List the kinds of entry of the audit trail | `audit.read` |
+| `audit list-audit-trail` | `listAuditTrail` | Search the audit trail of an Organization | `audit.read` |
+
+### devices
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `devices create-assignment` | `devicesCreateAssignment` | Assign a version of a profile to a target | `devices.manage` |
+| `devices create-device` | `devicesCreateDevice` | Make a device | `devices.manage` |
+| `devices create-profile` | `devicesCreateProfile` | Make a configuration profile | `devices.manage` |
+| `devices create-profile-version <profile>` | `devicesCreateProfileVersion` | Make a version of a profile | `devices.manage` |
+| `devices create-target` | `devicesCreateTarget` | Make a target | `devices.manage` |
+| `devices get-assignment <assignment>` | `devicesGetAssignment` | Read an assignment | `devices.read` |
+| `devices get-device <device>` | `devicesGetDevice` | Read a device | `devices.read` |
+| `devices get-profile <profile>` | `devicesGetProfile` | Read a configuration profile | `devices.read` |
+| `devices get-profile-version <profile> <number>` | `devicesGetProfileVersion` | Read a version of a profile | `devices.read` |
+| `devices get-target <target>` | `devicesGetTarget` | Read a target | `devices.read` |
+| `devices list-assignments` | `devicesListAssignments` | List the assignments | `devices.read` |
+| `devices list-devices` | `devicesListDevices` | List the devices | `devices.read` |
+| `devices list-facts <device>` | `devicesListFacts` | List the facts of a device | `devices.read` |
+| `devices list-history <device>` | `devicesListHistory` | List the history of a device | `devices.read` |
+| `devices list-profile-versions <profile>` | `devicesListProfileVersions` | List the versions of a profile | `devices.read` |
+| `devices list-profiles` | `devicesListProfiles` | List the configuration profiles | `devices.read` |
+| `devices list-targets` | `devicesListTargets` | List the targets | `devices.read` |
+| `devices report-facts <device>` | `devicesReportFacts` | Report facts about a device | `devices.manage` |
+| `devices retire-assignment <assignment>` | `devicesRetireAssignment` | End an assignment | `devices.manage` |
+| `devices retire-device <device>` | `devicesRetireDevice` | Retire a device | `devices.manage` |
+| `devices retire-profile <profile>` | `devicesRetireProfile` | Retire a configuration profile | `devices.manage` |
+| `devices retire-profile-version <profile> <number>` | `devicesRetireProfileVersion` | Retire a version of a profile | `devices.manage` |
+| `devices retire-target <target>` | `devicesRetireTarget` | Retire a target | `devices.manage` |
+| `devices update-assignment <assignment>` | `devicesUpdateAssignment` | Move an assignment to another version | `devices.manage` |
+| `devices update-device <device>` | `devicesUpdateDevice` | Change a device | `devices.manage` |
+| `devices update-profile <profile>` | `devicesUpdateProfile` | Change a configuration profile | `devices.manage` |
+| `devices update-target <target>` | `devicesUpdateTarget` | Change a target | `devices.manage` |
+
+### git
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `git create-repository` | `gitCreateRepository` | Make a repository | `git.create` |
+| `git delete-repository <repository>` | `gitDeleteRepository` | Move a repository to the trash | `git.admin` |
+| `git get-repository <repository>` | `gitGetRepository` | Read a repository | `git.read` |
+| `git list-repositories` | `gitListRepositories` | List the repositories of an Organization | `git.read` |
+| `git list-servers` | `gitListServers` | List the Git servers | `git.read` |
+| `git list-trash` | `gitListTrash` | List the trash of repositories | `git.admin` |
+| `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
+| `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
+| `git restore-repository <repository-id>` | `gitRestoreRepository` | Restore a repository from the trash | `git.admin` |
+| `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
+
+### ping
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `ping cancel-station-echo <item>` | `pingCancelStationEcho` | Cancel a queued Station echo | `ping.write` |
+| `ping echo` | `echo` | Repeat a message back | `ping.write` |
+| `ping queue-station-echo` | `pingQueueStationEcho` | Queue an echo for a pool's Stations | `ping.write` |
+| `ping whoami` | `whoami` | Say who the caller is in an Organization | `ping.read` |
+
+### pipelines
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `pipelines archive-pipeline <pipeline>` | `pipelinesArchivePipeline` | Archive a pipeline | `pipelines.admin` |
+| `pipelines create-pipeline` | `pipelinesCreatePipeline` | Make a pipeline | `pipelines.create` |
+| `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |
+| `pipelines list-pipelines` | `pipelinesListPipelines` | List the pipelines of an Organization | `pipelines.read` |
+| `pipelines list-trash` | `pipelinesListTrash` | List the trash of pipelines | `pipelines.admin` |
+| `pipelines restore-pipeline <pipeline-id>` | `pipelinesRestorePipeline` | Restore a pipeline from the trash | `pipelines.admin` |
+| `pipelines trash-pipeline <pipeline>` | `pipelinesTrashPipeline` | Move a pipeline to the trash | `pipelines.admin` |
+| `pipelines unarchive-pipeline <pipeline>` | `pipelinesUnarchivePipeline` | Take a pipeline out of the archive | `pipelines.admin` |
+| `pipelines update-pipeline <pipeline>` | `pipelinesUpdatePipeline` | Change a pipeline | `pipelines.admin` |
+
+### projects
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `projects create-project` | `createProject` | Make a Project | `project.create` |
+| `projects delete-project <project>` | `deleteProject` | Delete a Project that holds nothing | `project.delete` |
+| `projects get-project <project>` | `getProject` | Read a Project | `project.read` |
+| `projects get-project-settings` | `getProjectSettings` | Read the Organization's settings of its Projects | `project.read` |
+| `projects list-projects` | `listProjects` | List the Projects of an Organization | `project.read` |
+| `projects resolve-project-path` | `resolveProjectPath` | Find the Project at a path | `project.read` |
+| `projects update-project <project>` | `updateProject` | Rename, move, archive or restore a Project | `project.manage` |
+
+### Operations with no command
+
+| Operation | Why it has none |
+|---|---|
+| `beginOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `changeMemberRole` | the route does not take a bearer token |
+| `claimStationItems` | route of a Station, which signs its own requests |
+| `createOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `finishInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `finishMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `finishMemberRecovery` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `finishMemberSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `finishMemberStepUp` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `finishOperatorPasskey` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `finishOperatorSetup` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `finishOperatorSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `finishOperatorStepUp` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `finishStationItem` | route of a Station, which signs its own requests |
+| `getContract` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `getHealth` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `getInstallation` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `getInstallationTrailEntry` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `getMemberMe` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `getOperatorMe` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `getOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `getOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `getReadiness` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `gitPurgeRepository` | the route does not take a bearer token |
+| `issueStationJoinCode` | the route does not take a bearer token |
+| `joinStation` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `listInstallationTrail` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `listInstallationTrailKinds` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `listMemberPasskeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `listMemberSessions` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `listOperatorPasskeys` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `listOperatorSessions` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `listOrganizationOwners` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `listOrganizations` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `openAuditTrailEntryPrivate` | the route does not take a bearer token |
+| `ping` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `pingFinishStationEcho` | route of a Station, which signs its own requests |
+| `pingGetStationEcho` | route of a Station, which signs its own requests |
+| `pipelinesPurgePipeline` | the route does not take a bearer token |
+| `reissueOwnerInvitation` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `releaseStationItem` | route of a Station, which signs its own requests |
+| `removeMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `removeOperatorPasskey` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `renewStationItem` | route of a Station, which signs its own requests |
+| `resumeOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `revokeMemberSession` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `revokeOperatorSession` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `rotateStationKey` | route of a Station, which signs its own requests |
+| `signOutMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `startInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `startMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `startMemberRecovery` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `startMemberSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `startMemberStepUp` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `startOperatorPasskey` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `startOperatorSetup` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `startOperatorSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `startOperatorStepUp` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `suspendOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `updateProjectSettings` | the route does not take a bearer token |
+| `watch` | stream: it has no one-shot command |
+<!-- reference:end -->

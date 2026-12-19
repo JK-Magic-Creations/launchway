@@ -200,10 +200,14 @@ func Ineligible(op contract.Operation) string {
 		return "open route: it needs no credential and is not an operation of a signed-in caller"
 	case op.Ceremony != "":
 		return "step of a passkey ceremony: it runs in a browser"
-	case op.Scope != "organization":
-		return "route outside every Organization: an operator's, not a token's of an Organization"
-	case op.Credential != contract.CredentialPerson:
+	case op.Credential == contract.CredentialStation:
 		return "route of a Station, which signs its own requests"
+	case op.Scope != "organization" && op.Credential == contract.CredentialOperator:
+		return "an operator's route outside every Organization: the command line makes no commands for these yet"
+	case op.Scope != "organization":
+		return "a signed-in person's route outside every Organization: it takes the session cookie, not a token"
+	case op.Credential != contract.CredentialPerson:
+		return "route that takes no credential of a person"
 	case !op.Bearer:
 		return "the route does not take a bearer token"
 	case op.IssuesCredential:

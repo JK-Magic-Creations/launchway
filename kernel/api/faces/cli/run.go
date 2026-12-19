@@ -100,8 +100,8 @@ func firstWords(args []string, n int) (words, rest []string) {
 
 // flagValue is a flag whose value is kept as text, in a map, when it is given.
 type flagValue struct {
-	into  map[string]string
-	name  string
+	into   map[string]string
+	name   string
 	isBool bool
 }
 

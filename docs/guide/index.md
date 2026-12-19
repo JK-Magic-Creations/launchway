@@ -17,6 +17,12 @@ Most of the product's tasks belong to parts that are planned. Their guides are w
 |---|---|---|
 | [Run the server](../reference/run-the-server.md) | Prepare PostgreSQL and the secrets, run the migrations and start the server on Kubernetes. | Built |
 
+## Use the platform from a terminal
+
+| Guide | Task | Status |
+|---|---|---|
+| [Using the command line](command-line.md) | Build the `launchway` program, sign in with a token, list the commands of a server, run one and read its answer in a table, JSON or YAML. | Built |
+
 ## Build and deliver
 
 | Guide | Task | Status |
