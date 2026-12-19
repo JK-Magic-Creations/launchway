@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 
@@ -124,7 +125,11 @@ func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w w
 	if err != nil {
 		return fail(errOut, "server: storage-adopt", err)
 	}
-	defer func() { _ = storage.Close() }()
+	defer func() {
+		if cerr := storage.Close(); cerr != nil {
+			slog.New(slog.NewTextHandler(errOut, nil)).Error("server: storage-adopt: close the root", slog.Any("error", cerr))
+		}
+	}()
 	var done storageid.Adopted
 	err = pool.InTx(ctx, data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) (err error) {
 		done, err = storageid.New(tx).Adopt(ctx, storage, gitRootKind, holder, dir, verified, empty, clk.Now())

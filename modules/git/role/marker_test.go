@@ -34,9 +34,14 @@ func TestTheMarkerIsWrittenOnceFlushedAndReplacedOnlyByName(t *testing.T) {
 	if err := s.ReplaceMarker([]byte("three")); err != nil {
 		t.Fatal(err)
 	}
-	if b, _, _ := s.ReadMarker(); string(b) != "three" {
-		t.Errorf("after the replacement: %q", b)
+	if b, _, err := s.ReadMarker(); err != nil || string(b) != "three" {
+		t.Errorf("after the replacement: %q %v", b, err)
 	}
+}
+
+// A marker that is empty or over its bound is refused, written either way.
+func TestAMarkerThatIsEmptyOrOverItsBoundIsNotWritten(t *testing.T) {
+	s := newStorageWith(t)
 	if err := s.WriteMarker(nil); err == nil {
 		t.Error("an empty marker was written")
 	}

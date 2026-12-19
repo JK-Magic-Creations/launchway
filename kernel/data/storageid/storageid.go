@@ -236,68 +236,99 @@ var ErrAdopt = errors.New("storageid: the adopt is refused")
 // longer a fault.
 func (s *Store) Adopt(ctx context.Context, root Root, kind, holder string, dir Direction, verified string, rootIsEmpty bool, now time.Time) (Adopted, error) {
 	out := Adopted{Kind: kind, Holder: holder}
-	rec, hasRecord, err := s.Find(ctx, kind, holder)
+	st, err := s.survey(ctx, root, kind, holder)
 	if err != nil {
 		return out, err
 	}
-	raw, hasMarker, err := root.ReadMarker()
-	if err != nil {
-		return out, err
+	if st.hasMarker {
+		out.RootBefore = st.marker.ID
 	}
-	var marker Marker
-	if hasMarker {
-		if marker, err = Decode(raw); err != nil {
-			return out, err
-		}
-		out.RootBefore = marker.ID
+	if st.hasRecord {
+		out.DatabaseBefore = st.rec.ID
 	}
-	if hasRecord {
-		out.DatabaseBefore = rec.ID
-	}
-	occupied, err := root.Occupied()
-	if err != nil {
-		return out, err
-	}
-	if hasRecord && hasMarker && rec.ID != marker.ID && occupied && verified == "" {
-		return out, fmt.Errorf("%w: the database recorded %s, the root's marker says %s and the root holds data; say why with -i-have-verified", ErrAdopt, rec.ID, marker.ID)
+	if st.hasRecord && st.hasMarker && st.rec.ID != st.marker.ID && st.occupied && verified == "" {
+		return out, fmt.Errorf("%w: the database recorded %s, the root's marker says %s and the root holds data; say why with -i-have-verified", ErrAdopt, st.rec.ID, st.marker.ID)
 	}
 	switch dir {
 	case TrustRoot:
-		if !hasMarker {
-			return out, fmt.Errorf("%w: the root has no marker to trust", ErrAdopt)
-		}
-		if !hasRecord {
-			if _, err = s.q.ClaimStorageRoot(ctx, dbq.ClaimStorageRootParams{ID: marker.ID, Kind: kind, Holder: holder, At: now}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return out, err
-			}
-		}
-		inUse := occupied && !rootIsEmpty
-		if _, err = s.q.AdoptStorageRoot(ctx, dbq.AdoptStorageRootParams{ID: marker.ID, InUse: inUse, At: pgtype.Timestamptz{Time: now, Valid: true}, Kind: kind, Holder: holder}); err != nil {
-			return out, err
-		}
-		out.DatabaseAfter, out.RootAfter, out.InUseAfter = marker.ID, marker.ID, inUse
+		return s.trustRoot(ctx, st, kind, holder, rootIsEmpty, now, out)
 	case TrustDatabase:
-		if !hasRecord {
-			return out, fmt.Errorf("%w: the database has no record to trust", ErrAdopt)
-		}
-		b, eerr := Marker{Version: FormatVersion, ID: rec.ID, Kind: kind, Holder: holder, Created: now.UTC()}.Encode()
-		if eerr != nil {
-			return out, eerr
-		}
-		write := root.ReplaceMarker
-		if !hasMarker {
-			write = root.WriteMarker
-		}
-		if err = write(b); err != nil {
-			return out, err
-		}
-		inUse := rec.InUse && !rootIsEmpty
-		if _, err = s.q.AdoptStorageRoot(ctx, dbq.AdoptStorageRootParams{ID: rec.ID, InUse: inUse, At: pgtype.Timestamptz{Time: now, Valid: true}, Kind: kind, Holder: holder}); err != nil {
-			return out, err
-		}
-		out.DatabaseAfter, out.RootAfter, out.InUseAfter = rec.ID, rec.ID, inUse
+		return s.trustDatabase(ctx, root, st, kind, holder, rootIsEmpty, now, out)
 	default:
 		return out, fmt.Errorf("%w: no direction", ErrAdopt)
 	}
+}
+
+// survey is what the database and the root say of one holder's root.
+type survey struct {
+	rec                  Record
+	marker               Marker
+	hasRecord, hasMarker bool
+	occupied             bool
+}
+
+func (s *Store) survey(ctx context.Context, root Root, kind, holder string) (survey, error) {
+	var st survey
+	var err error
+	if st.rec, st.hasRecord, err = s.Find(ctx, kind, holder); err != nil {
+		return st, err
+	}
+	raw, hasMarker, err := root.ReadMarker()
+	if err != nil {
+		return st, err
+	}
+	if st.hasMarker = hasMarker; hasMarker {
+		if st.marker, err = Decode(raw); err != nil {
+			return st, err
+		}
+	}
+	st.occupied, err = root.Occupied()
+	return st, err
+}
+
+// trustRoot writes the root's id into the database.
+func (s *Store) trustRoot(ctx context.Context, st survey, kind, holder string, rootIsEmpty bool, now time.Time, out Adopted) (Adopted, error) {
+	if !st.hasMarker {
+		return out, fmt.Errorf("%w: the root has no marker to trust", ErrAdopt)
+	}
+	if !st.hasRecord {
+		if _, err := s.q.ClaimStorageRoot(ctx, dbq.ClaimStorageRootParams{ID: st.marker.ID, Kind: kind, Holder: holder, At: now}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return out, err
+		}
+	}
+	inUse := st.occupied && !rootIsEmpty
+	if err := s.adopted(ctx, st.marker.ID, inUse, kind, holder, now); err != nil {
+		return out, err
+	}
+	out.DatabaseAfter, out.RootAfter, out.InUseAfter = st.marker.ID, st.marker.ID, inUse
 	return out, nil
+}
+
+// trustDatabase writes the database's id into the root's marker.
+func (s *Store) trustDatabase(ctx context.Context, root Root, st survey, kind, holder string, rootIsEmpty bool, now time.Time, out Adopted) (Adopted, error) {
+	if !st.hasRecord {
+		return out, fmt.Errorf("%w: the database has no record to trust", ErrAdopt)
+	}
+	b, err := Marker{Version: FormatVersion, ID: st.rec.ID, Kind: kind, Holder: holder, Created: now.UTC()}.Encode()
+	if err != nil {
+		return out, err
+	}
+	write := root.ReplaceMarker
+	if !st.hasMarker {
+		write = root.WriteMarker
+	}
+	if err = write(b); err != nil {
+		return out, err
+	}
+	inUse := st.rec.InUse && !rootIsEmpty
+	if err = s.adopted(ctx, st.rec.ID, inUse, kind, holder, now); err != nil {
+		return out, err
+	}
+	out.DatabaseAfter, out.RootAfter, out.InUseAfter = st.rec.ID, st.rec.ID, inUse
+	return out, nil
+}
+
+func (s *Store) adopted(ctx context.Context, id uuid.UUID, inUse bool, kind, holder string, now time.Time) error {
+	_, err := s.q.AdoptStorageRoot(ctx, dbq.AdoptStorageRootParams{ID: id, InUse: inUse, At: pgtype.Timestamptz{Time: now, Valid: true}, Kind: kind, Holder: holder})
+	return err
 }

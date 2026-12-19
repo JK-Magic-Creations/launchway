@@ -55,7 +55,7 @@ func TestTheGitRootIsClaimedAtTheFirstStartAndAnotherRootInItsPlaceIsRefused(t *
 	if err := startRoot(t, pool, first, ""); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(first, ".storage-id"))
+	b, err := readMarker(first)
 	if err != nil {
 		t.Fatalf("the root has no marker: %v", err)
 	}
@@ -181,4 +181,14 @@ func TestARestoredDatabaseIsToldWhichRootIsRightByTheOperator(t *testing.T) {
 	if err = startRoot(t, restored, root, ""); err != nil {
 		t.Errorf("the root after the database was told: %v", err)
 	}
+}
+
+// readMarker reads the marker file of a root.
+func readMarker(dir string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	b, rerr := root.ReadFile(".storage-id")
+	return b, errors.Join(rerr, root.Close())
 }

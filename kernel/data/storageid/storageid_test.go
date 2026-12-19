@@ -53,6 +53,20 @@ func idOf(t *testing.T, r *fakeRoot) uuid.UUID {
 	return m.ID
 }
 
+// found is the record of a holder, with whether there is one.
+func found(t *testing.T, s *storageid.Store, kind, holder string) (out struct {
+	storageid.Record
+	ok bool
+}) {
+	t.Helper()
+	rec, ok, err := s.Find(t.Context(), kind, holder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Record, out.ok = rec, ok
+	return out
+}
+
 func newStore(t *testing.T) *storageid.Store { return storageid.New(testlib.Database(t)) }
 
 // The first start of a holder claims its root: the marker is written, the record made with the same id, and the next start uses it.
@@ -65,7 +79,10 @@ func TestTheFirstStartClaimsTheRootAndTheNextUsesIt(t *testing.T) {
 	if err != nil || !ok || rec.ID != idOf(t, root) || rec.InUse {
 		t.Fatalf("the record: %+v %v %v, the marker %s", rec, ok, err, root.marker)
 	}
-	m, _ := storageid.Decode(root.marker)
+	m, err := storageid.Decode(root.marker)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if m.Version != storageid.FormatVersion || m.Kind != "git" || m.Holder != "platform" || !m.Created.Equal(now) {
 		t.Errorf("the marker: %+v", m)
 	}
@@ -86,7 +103,7 @@ func TestACrashBetweenTheMarkerAndTheRecordIsMendedOnAnEmptyRootAndRefusedOnOneW
 	if err := other.Verify(t.Context(), root, "git", "platform", now); err != nil {
 		t.Fatalf("an empty root with a marker: %v", err)
 	}
-	if rec, ok, _ := other.Find(t.Context(), "git", "platform"); !ok || rec.ID != idOf(t, root) {
+	if rec := found(t, other, "git", "platform"); !rec.ok || rec.ID != idOf(t, root) {
 		t.Errorf("the record after the mend: %+v", rec)
 	}
 	behind := newStore(t)
@@ -94,7 +111,7 @@ func TestACrashBetweenTheMarkerAndTheRecordIsMendedOnAnEmptyRootAndRefusedOnOneW
 	if err := behind.Verify(t.Context(), root, "git", "platform", now); !errors.Is(err, storageid.ErrDatabaseBehind) {
 		t.Errorf("a database restored from before the claim: %v, want ErrDatabaseBehind", err)
 	}
-	if _, ok, _ := behind.Find(t.Context(), "git", "platform"); ok {
+	if rec := found(t, behind, "git", "platform"); rec.ok {
 		t.Error("a root with data was recorded without the operator")
 	}
 }
@@ -172,7 +189,7 @@ func TestASecondRootOfTheSameHolderIsRefused(t *testing.T) {
 	if err := s.Verify(t.Context(), second, "git", "platform", now); !errors.Is(err, storageid.ErrForeignRoot) {
 		t.Errorf("the second root: %v, want ErrForeignRoot", err)
 	}
-	if rec, _, _ := s.Find(t.Context(), "git", "platform"); rec.ID != idOf(t, first) {
+	if rec := found(t, s, "git", "platform"); rec.ID != idOf(t, first) {
 		t.Errorf("the record moved to %s", rec.ID)
 	}
 }
@@ -190,7 +207,7 @@ func TestAMarkerThatIsNotReadableIsRefused(t *testing.T) {
 
 // The operator's adopt makes the two agree in the direction named, writes the id of the side it trusts into the other, and
 // refuses to guess when both hold data that disagree unless it is told why.
-func TestAdoptMakesTheTwoAgreeInTheDirectionNamed(t *testing.T) {
+func TestAdoptTrustingTheRootWritesItsIdIntoTheDatabase(t *testing.T) {
 	s, root := newStore(t), &fakeRoot{}
 	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
 		t.Fatal(err)
@@ -211,9 +228,20 @@ func TestAdoptMakesTheTwoAgreeInTheDirectionNamed(t *testing.T) {
 	if err = s.Verify(t.Context(), foreign, "git", "platform", now); err != nil {
 		t.Errorf("the root after it was trusted: %v", err)
 	}
+}
+
+func TestAdoptTrustingTheDatabaseWritesItsIdIntoTheRoot(t *testing.T) {
+	s, root := newStore(t), &fakeRoot{}
+	if err := s.Verify(t.Context(), root, "git", "platform", now); err != nil {
+		t.Fatal(err)
+	}
+	dbID := idOf(t, root)
+	if err := s.MarkInUse(t.Context(), "git", "platform"); err != nil {
+		t.Fatal(err)
+	}
 	replaced := &fakeRoot{}
-	done, err = s.Adopt(t.Context(), replaced, "git", "platform", storageid.TrustDatabase, "", false, now)
-	if err != nil || done.DatabaseAfter != rootID || done.RootAfter != rootID || idOf(t, replaced) != rootID {
+	done, err := s.Adopt(t.Context(), replaced, "git", "platform", storageid.TrustDatabase, "", false, now)
+	if err != nil || done.DatabaseAfter != dbID || done.RootAfter != dbID || idOf(t, replaced) != dbID {
 		t.Fatalf("trust the database: %+v %v", done, err)
 	}
 	if err = s.Verify(t.Context(), replaced, "git", "platform", now); !errors.Is(err, storageid.ErrEmptyRoot) {
@@ -225,13 +253,17 @@ func TestAdoptMakesTheTwoAgreeInTheDirectionNamed(t *testing.T) {
 	if err = s.Verify(t.Context(), replaced, "git", "platform", now); err != nil {
 		t.Errorf("an empty root the operator said is empty: %v", err)
 	}
-	if _, err = s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", 0, "", false, now); !errors.Is(err, storageid.ErrAdopt) {
+}
+
+func TestAdoptWithNothingToTrustOrNoDirectionIsRefused(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", 0, "", false, now); !errors.Is(err, storageid.ErrAdopt) {
 		t.Errorf("no direction: %v", err)
 	}
-	if _, err = s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", storageid.TrustRoot, "", false, now); !errors.Is(err, storageid.ErrAdopt) {
+	if _, err := s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", storageid.TrustRoot, "", false, now); !errors.Is(err, storageid.ErrAdopt) {
 		t.Errorf("trust a root with no marker: %v", err)
 	}
-	if _, err = newStore(t).Adopt(t.Context(), &fakeRoot{}, "git", "platform", storageid.TrustDatabase, "", false, now); !errors.Is(err, storageid.ErrAdopt) {
+	if _, err := s.Adopt(t.Context(), &fakeRoot{}, "git", "platform", storageid.TrustDatabase, "", false, now); !errors.Is(err, storageid.ErrAdopt) {
 		t.Errorf("trust a database with no record: %v", err)
 	}
 }
@@ -242,7 +274,7 @@ func TestAFailedMarkerWriteLeavesNoRecord(t *testing.T) {
 	if err := s.Verify(t.Context(), root, "git", "platform", now); err == nil {
 		t.Fatal("a root that could not be marked was claimed")
 	}
-	if _, ok, _ := s.Find(t.Context(), "git", "platform"); ok {
+	if rec := found(t, s, "git", "platform"); rec.ok {
 		t.Error("a record was made for a root with no marker")
 	}
 }

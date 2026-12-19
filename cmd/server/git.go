@@ -145,6 +145,27 @@ func (g gitArgs) retentionOrDefault() time.Duration {
 	return g.retention
 }
 
+// openGitStorage opens the storage root, says what it warns of, checks that it is the root the database recorded and binds the
+// Git module's disk to it. A storage it opened is closed again when a step after it fails.
+func openGitStorage(ctx context.Context, log *slog.Logger, clk clock.Clock, g gitArgs, runner role.Runner) (*role.Storage, error) {
+	storage, err := role.NewStorage(ctx, g.root, g.binary, runner, g.storageOptions(clk)...)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range storage.Warnings() {
+		log.Warn("the storage of the Git repositories", "warning", w)
+	}
+	if g.pool != nil {
+		if err = verifyGitRoot(ctx, g.pool, storage, g.holderOrDefault(), clk); err != nil {
+			return nil, errors.Join(err, storage.Close())
+		}
+	}
+	if err = bindDisk(log, storage, g.disk, g.pool, g.holderOrDefault()); err != nil {
+		return nil, errors.Join(err, storage.Close())
+	}
+	return storage, nil
+}
+
 // startGit serves the Git transport on the listener named by g, until the stop it returns is called. Off, it does nothing and
 // returns a stop that does nothing. wrap puts the role behind the kernel's transport door before the listener serves anything.
 func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs, runner role.Runner,
@@ -159,23 +180,10 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	}
 	// The transport's own life ends when it is stopped: the role's Wait returns once that context ends and its work has exited.
 	life, endLife := context.WithCancel(base)
-	storage, err := role.NewStorage(life, g.root, g.binary, runner, g.storageOptions(clk)...)
+	storage, err := openGitStorage(life, log, clk, g, runner)
 	if err != nil {
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", err)
-	}
-	for _, w := range storage.Warnings() {
-		log.Warn("the storage of the Git repositories", "warning", w)
-	}
-	if g.pool != nil {
-		if err = verifyGitRoot(life, g.pool, storage, g.holderOrDefault(), clk); err != nil {
-			endLife()
-			return nil, fmt.Errorf("the Git transport: %w", errors.Join(err, storage.Close()))
-		}
-	}
-	if err = bindDisk(log, storage, g.disk, g.pool, g.holderOrDefault()); err != nil {
-		endLife()
-		return nil, fmt.Errorf("the Git transport: %w", errors.Join(err, storage.Close()))
 	}
 	audit, endAudit := context.WithCancel(base)
 	// The storage root is held by this process until the transport has stopped; a second process on the volume is refused at open.
