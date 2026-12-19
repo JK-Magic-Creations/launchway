@@ -55,6 +55,7 @@ func (g *gatedRecorder) Record(ctx context.Context, tx tenancy.Tx, scope tenancy
 // shutdownListener starts the Git transport on a real listener with the door in front, and returns its address and its stop.
 func shutdownListener(t *testing.T, w *gitDoorWorld, parts gitDoorParts, runner role.Runner) (string, func(context.Context) error) {
 	t.Helper()
+	w.handOver(t)
 	var log lockedBuffer
 	wrap := func(srv *role.Server) (http.Handler, error) {
 		return tuneGitDoor(parts, gitDoorAuthn{}, pushPermission{}, gitDoorClock{}, srv, allowPush)

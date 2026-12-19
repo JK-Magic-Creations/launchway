@@ -127,6 +127,15 @@ func newGitDoorWorld(t *testing.T) *gitDoorWorld {
 		runner: runner, root: root, binary: binary, url: url, hosting: hosting, clk: clock.NewFake(time.Unix(1_700_000_000, 0))}
 }
 
+// handOver lets go of the world's own storage, which holds the root's lock: the listener the test starts opens the root itself, and one
+// process holds a storage root. What the test made on disk before this stays; it makes no more through the world's storage after.
+func (w *gitDoorWorld) handOver(t *testing.T) {
+	t.Helper()
+	if err := w.storage.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // create makes both halves of the fixture: the module's database row and the role's repository on disk.
 func (w *gitDoorWorld) create(t *testing.T, name string, visibility gitmodule.Visibility) gitmodule.Repository {
 	t.Helper()
@@ -1006,6 +1015,7 @@ var listenerAddress = regexp.MustCompile(`address=(?:"([^"]+)"|([^\s]+))`)
 
 func startTestListener(t *testing.T, w *gitDoorWorld, root string, runner role.Runner) string {
 	t.Helper()
+	w.handOver(t)
 	var log lockedBuffer
 	wrap := func(srv *role.Server) (http.Handler, error) {
 		return tuneGitDoor(w.parts, nil, api.DenyAll(), gitDoorClock{}, srv, nil)
