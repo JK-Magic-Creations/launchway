@@ -73,6 +73,18 @@ func TestTheTextAStreamHoldsIsBoundedOnAdversarialInput(t *testing.T) {
 			if tc.stream < 2*bound {
 				t.Fatalf("a stream of %d bytes does not test a bound of %d", tc.stream, bound)
 			}
+			// The positions the views remember are 8 bytes for each of L+1 bytes in each of eight views; the whole of what a stream holds
+			// stays under what the package states.
+			rings := 0
+			for i := range w.views {
+				rings += len(w.views[i].ring) * 8
+			}
+			if want := 64 * (m.a.longest + 1); rings != want {
+				t.Fatalf("the views remember %d bytes of positions, the package says %d", rings, want)
+			}
+			if total := w.peak + rings + 16*w.peakPend; total > 5<<20 {
+				t.Fatalf("a stream held %d bytes, over the 5.0 MiB the package states", total)
+			}
 			if w.peak > bound {
 				t.Fatalf("held %d bytes, over the bound of %d", w.peak, bound)
 			}

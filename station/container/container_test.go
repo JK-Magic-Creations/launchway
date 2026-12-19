@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,6 +47,8 @@ type fakeEngine struct {
 	pullErr string
 	// refuseRemoval makes every removal fail, as a runtime that cannot remove a container does.
 	refuseRemoval bool
+	// waitFails makes every wait request fail, as a runtime that fails while the step runs does.
+	waitFails bool
 	// started gets a value for each container started; waits gets one for each wait request.
 	started chan struct{}
 	waits   chan struct{}
@@ -243,6 +246,10 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 // or the client gives up, as the runtime does.
 func (f *fakeEngine) wait(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
 	f.waitCalls++
+	if f.waitFails {
+		http.Error(w, "the runtime failed", http.StatusInternalServerError)
+		return
+	}
 	select {
 	case f.waits <- struct{}{}:
 	default:
@@ -808,5 +815,57 @@ func TestTheLogOfAContainerStepHidesItsSecrets(t *testing.T) {
 	// in another order than they were written.
 	if strings.Contains(string(logged), secret) || strings.Count(string(logged), "***\n") != 2 || !strings.Contains(string(logged), "out ") || !strings.Contains(string(logged), "err ") {
 		t.Fatalf("log %q: want the secret masked on both streams", logged)
+	}
+}
+
+// gatedWriter holds each write until the test opens it, and counts the writes that have finished.
+type gatedWriter struct {
+	open     chan struct{}
+	started  chan struct{}
+	finished atomic.Int64
+}
+
+func (g *gatedWriter) Write(p []byte) (int, error) {
+	select {
+	case g.started <- struct{}{}:
+	default:
+	}
+	<-g.open
+	g.finished.Add(1)
+	return len(p), nil
+}
+
+// TestRunDoesNotReturnWhileTheOutputCopyIsStillWriting: when the runtime fails while the step runs, Run returns an error, and it does
+// so only after the copy of the output has ended, so that no write to the caller's writers follows it.
+func TestRunDoesNotReturnWhileTheOutputCopyIsStillWriting(t *testing.T) {
+	f := newFakeEngine(t)
+	f.stdout, f.waitFails = "hi\n", true
+	g := &gatedWriter{open: make(chan struct{}), started: make(chan struct{}, 1)}
+	returned := make(chan error, 1)
+	go func() {
+		_, err := executor(t, f).Run(t.Context(), g, &bytes.Buffer{}, step(t, 0))
+		returned <- err
+	}()
+	select {
+	case <-g.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the output was never written")
+	}
+	select {
+	case err := <-returned:
+		t.Fatalf("Run returned (%v) while a write of the output copy was still going", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(g.open)
+	select {
+	case err := <-returned:
+		if err == nil {
+			t.Fatal("a runtime that failed gave no error")
+		}
+		if g.finished.Load() == 0 {
+			t.Fatal("Run returned before the write ended")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after the write ended")
 	}
 }

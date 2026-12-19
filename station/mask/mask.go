@@ -20,9 +20,9 @@
 // (measured) for the 1 MiB the limits allow, if no two values share a start; building it needs about three times that for a moment, and
 // a few hundred bytes for an ordinary secret. Each stream, on top of that, keeps back only the bytes that could still be the start of a
 // match. With L the length of the longest pattern: the text held is at most 3L+16+holdSlack bytes (3L is the widest form: a pattern
-// written as percent escapes, or as hex wrapped on lines of four); each of the seven decoding views remembers where its last L+1 bytes
-// began, 8 bytes each, which is 56 bytes for each byte of L; and a pending range costs 16 bytes, at most one for each four bytes held.
-// For the largest value, 64 KiB, that is 0.2 MiB of text, 3.5 MiB of positions and up to 0.8 MiB of ranges: under 4.7 MiB for a stream.
+// written as percent escapes, or as hex wrapped on lines of four); each of the eight decoding views (four of base64, two of hex, two of percent) remembers where
+// its last L+1 bytes began, 8 bytes each, which is 64 bytes for each byte of L; and a pending range costs 16 bytes, at most one for each four bytes held.
+// For the largest value, 64 KiB, that is 0.2 MiB of text, 4.0 MiB of positions and up to 0.8 MiB of ranges: under 5.0 MiB for a stream.
 // The tests stream several times the bound of the worst text, in each form and wrapped, and check it.
 package mask
 
@@ -49,6 +49,8 @@ const (
 	MaxTotalBytes = 1 << 20
 	// holdSlack is how much text a stream may hold beyond what a match in progress needs: it releases text in steps of this many bytes.
 	holdSlack = 4096
+	// minTruncatedPrefix is the fewest decoded bytes of a held prefix of a value that FlushTruncated hides.
+	minTruncatedPrefix = 8
 	// outChunk is how much masked text is gathered before it is written.
 	outChunk = 32 << 10
 )
@@ -61,6 +63,9 @@ var (
 	// ErrLateMatch is what a Writer returns, and all it does from then on, if it finds a value that began before bytes it had already
 	// written. That means its hold was wrong; nothing more is written, so no more of the value goes out.
 	ErrLateMatch = errors.New("mask: a value was found after part of it was written")
+	// ErrClosed is what Write returns after the Writer was flushed: it writes nothing more, so bytes that arrive late (from a log copy
+	// that outlived the step) are dropped, never written, and Dropped says how many.
+	ErrClosed = errors.New("mask: the writer was flushed, and takes no more")
 )
 
 // Maskable says whether a Masker would hide v: it has at least MinMask characters, no NUL byte and at most MaxValueBytes bytes.
@@ -165,7 +170,9 @@ type Writer struct {
 	pend     []span // ranges to hide that are not yet written, in order and not touching one another
 	out      []byte
 	err      error
-	peak     int // the most bytes buf has held, and peakPend the most ranges pend has held, for the tests of the bound
+	closed   bool  // Flush or FlushTruncated was called: nothing more is taken
+	dropped  int64 // bytes that came after, and were dropped
+	peak     int   // the most bytes buf has held, and peakPend the most ranges pend has held, for the tests of the bound
 	peakPend int
 }
 
@@ -174,6 +181,10 @@ type Writer struct {
 func (mw *Writer) Write(p []byte) (int, error) {
 	mw.mu.Lock()
 	defer mw.mu.Unlock()
+	if mw.closed {
+		mw.dropped += int64(len(p))
+		return 0, ErrClosed
+	}
 	if mw.m.a == nil {
 		mw.out = append(mw.out, p...)
 		mw.pos += int64(len(p))
@@ -198,13 +209,51 @@ func (mw *Writer) Write(p []byte) (int, error) {
 	return len(p), mw.err
 }
 
-// Flush writes what was held back: the stream has ended, so no match can still begin.
+// Flush ends the stream normally and writes what was held back. A held tail is a prefix of a value or of an encoding of one (up to
+// the longest value's length less one, and in an encoded form up to three times as many bytes of the stream): it is not the value, so
+// it is written as it is. After Flush the Writer takes nothing: a Write writes nothing, returns ErrClosed and is counted by Dropped, so
+// a late write cannot complete a match whose start has gone out.
 func (mw *Writer) Flush() error {
 	mw.mu.Lock()
 	defer mw.mu.Unlock()
+	if mw.closed {
+		return mw.err
+	}
+	mw.closed = true
 	mw.release(mw.pos)
 	mw.flushOut(true)
 	return mw.err
+}
+
+// FlushTruncated ends a stream that was cut short (the step was killed, timed out, cancelled, or its runtime failed) and may have been
+// cut in the middle of a value: a held tail that is the first minTruncatedPrefix bytes or more of a value, in any form the views read,
+// is hidden along with the rest, since the cut may be all that kept the rest of the value from following. A shorter held tail, and
+// tails at a normal end, are written as they are (a prefix of a few bytes is not the value, and hiding it would hide ordinary text).
+func (mw *Writer) FlushTruncated() error {
+	mw.mu.Lock()
+	defer mw.mu.Unlock()
+	if mw.closed {
+		return mw.err
+	}
+	mw.closed = true
+	if mw.m.a != nil {
+		for i := range mw.views {
+			v := &mw.views[i]
+			if mw.m.a.depth(v.st) >= minTruncatedPrefix {
+				mw.cover(max(v.hold(mw.m.a, mw.pos), mw.base), mw.pos)
+			}
+		}
+	}
+	mw.release(mw.pos)
+	mw.flushOut(true)
+	return mw.err
+}
+
+// Dropped is how many bytes were written to the Writer after Flush, and not written on.
+func (mw *Writer) Dropped() int64 {
+	mw.mu.Lock()
+	defer mw.mu.Unlock()
+	return mw.dropped
 }
 
 // safe is the position before which no match can begin any more, in any view.

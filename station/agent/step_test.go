@@ -27,15 +27,18 @@ type fakeExecutor struct {
 	output string
 	errOut string
 	// script, if set, is what Run writes in place of output and errOut: it writes to the two streams in the order it likes.
-	script   func(stdout, stderr io.Writer) error
-	outcome  Outcome
-	runErr   error
-	block    bool
-	cancelCh chan struct{}
-	started  chan struct{}
-	steps    []Step
-	pulled   int
-	cleanups []Step
+	script func(stdout, stderr io.Writer) error
+	// straggler, if set, is written to the step's stdout by Cleanup, after Run returned: output that came too late.
+	straggler string
+	late      io.Writer
+	outcome   Outcome
+	runErr    error
+	block     bool
+	cancelCh  chan struct{}
+	started   chan struct{}
+	steps     []Step
+	pulled    int
+	cleanups  []Step
 	// forced records whether the context of each ForceCleanup had ended when the call was made.
 	forced []bool
 }
@@ -53,6 +56,7 @@ func (f *fakeExecutor) Pull(_ context.Context, _ string) (string, error) {
 
 func (f *fakeExecutor) Run(ctx context.Context, stdout, stderr io.Writer, s Step) (Outcome, error) {
 	f.mu.Lock()
+	f.late = stdout
 	f.steps = append(f.steps, s)
 	f.mu.Unlock()
 	if f.script != nil {
@@ -105,6 +109,12 @@ func (f *fakeExecutor) Cleanup(_ context.Context, s Step) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cleanups = append(f.cleanups, s)
+	if f.straggler != "" {
+		// The error is the writer's refusal, which is what the test is about; the executor of the step would see it as a failed copy.
+		if _, err := io.WriteString(f.late, f.straggler); err == nil {
+			return errors.New("the late write was taken")
+		}
+	}
 	return nil
 }
 
@@ -219,6 +229,56 @@ func TestASecretPrintedWholeOnOneStreamIsHiddenWhateverTheOtherWritesBetween(t *
 	}
 	if strings.Contains(string(logged), "test-only") || !strings.Contains(string(logged), "***") || strings.Count(string(logged), "#") != len(secret)-1 {
 		t.Fatalf("log = %q: want the secret hidden and the other stream's text kept", logged)
+	}
+}
+
+// TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails: a start of the secret is held when the output ends and is written as
+// it is; the rest arrives late, from a copy that outlived the step, and must not be written (that would leave the whole secret in the
+// log): it is dropped, and the step fails with the result code output_lost.
+func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails(t *testing.T) {
+	const secret = "test-only-not-a-secret"
+	ex := newFakeExecutor()
+	ex.output = "x " + secret[:12]
+	ex.straggler = secret[12:] + "\n"
+	h := stepHandler(t, ex)
+	h.Plan = func(Work) (Step, error) {
+		return Step{Image: "docker.io/library/alpine:3.20", Commands: []string{"true"}, Secrets: []string{secret}}, nil
+	}
+	w := work()
+	res, err := h.Handle(t.Context(), w)
+	if err != nil || res.Outcome != "failed" || res.Code != CodeOutputLost {
+		t.Fatalf("result = %+v, %v: want a failed step with the code %s", res, err, CodeOutputLost)
+	}
+	logged, rerr := os.ReadFile(filepath.Join(h.LogDir, w.Item.String()+".log"))
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if strings.Contains(string(logged), secret[12:]) || strings.Contains(string(logged), secret) {
+		t.Fatalf("log = %q: the late part of the secret must not be in it", logged)
+	}
+}
+
+// TestAStepThatWasCutShortHidesTheStartOfASecretItPrinted: a step that timed out may have been cut in the middle of a secret, and the
+// start of it that was held is hidden.
+func TestAStepThatWasCutShortHidesTheStartOfASecretItPrinted(t *testing.T) {
+	const secret = "test-only-not-a-secret"
+	ex := newFakeExecutor()
+	ex.output = "x " + secret[:12]
+	ex.outcome = Outcome{TimedOut: true}
+	h := stepHandler(t, ex)
+	h.Plan = func(Work) (Step, error) {
+		return Step{Image: "docker.io/library/alpine:3.20", Commands: []string{"true"}, Secrets: []string{secret}}, nil
+	}
+	w := work()
+	if _, err := h.Handle(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := os.ReadFile(filepath.Join(h.LogDir, w.Item.String()+".log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(logged), secret[:12]) || !strings.HasSuffix(string(logged), "x ***") {
+		t.Fatalf("log = %q: want the start of the secret hidden", logged)
 	}
 }
 

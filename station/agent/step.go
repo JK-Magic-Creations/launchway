@@ -94,14 +94,31 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	// hidden whatever the other stream writes in between. A secret split between the two streams is not found.
 	stdout, stderr := masker.Writer(logf), masker.Writer(logf)
 	run, runErr := h.Exec.Run(ctx, stdout, stderr, s)
-	flushErr := errors.Join(stdout.Flush(), stderr.Flush())
+	// The executor has stopped the sources of output and waited for them before it returned. The writers are flushed next, and closed:
+	// a byte that still arrives is dropped, never written, so a late write cannot finish a match whose start has gone out. A step that
+	// was cut short may have been cut in the middle of a value, and its held tails are hidden.
+	var flushErr error
+	if runErr != nil || run.Canceled || run.TimedOut || run.OOM {
+		flushErr = errors.Join(stdout.FlushTruncated(), stderr.FlushTruncated())
+	} else {
+		flushErr = errors.Join(stdout.Flush(), stderr.Flush())
+	}
 	cleanErr := h.Exec.Cleanup(ctx, s)
+	// A value found after part of it was written, or output that came after the end and was dropped, is output lost: the step fails with
+	// a reason of its own, whatever else happened.
+	if errors.Is(flushErr, mask.ErrLateMatch) || stdout.Dropped()+stderr.Dropped() > 0 {
+		return Result{Outcome: "failed", Code: CodeOutputLost, Digest: digest}, nil
+	}
 	if err := errors.Join(runErr, flushErr, cleanErr); err != nil {
 		return Result{Digest: digest}, err
 	}
 	outcome, code := resultOf(run)
 	return Result{Outcome: outcome, Code: code, Digest: digest}, nil
 }
+
+// CodeOutputLost is the result code of a step whose log lost output: the masker found a value after part of it was written, or output
+// arrived after the log had been closed and was dropped. The log may be short of what the step wrote, so the step is failed.
+const CodeOutputLost = "output_lost"
 
 // resultOf maps a step's outcome to the outcome and result code the server takes.
 func resultOf(o Outcome) (string, string) {

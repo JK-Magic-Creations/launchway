@@ -180,7 +180,17 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		}
 	}
 	logs, stopLogs := e.stream(ctx, id, stdout, stderr)
-	defer stopLogs()
+	// Whatever way Run returns, the copy of the output is stopped and waited for before it does (for at most drainWait, and not past ctx):
+	// the writers are the caller's, and a copy that went on writing after Run returned could write what the caller no longer expects.
+	// A copy that does not end in time is left to the caller, which closes its writers, so a late write is dropped.
+	defer func() {
+		stopLogs()
+		drained, drainCancel := context.WithTimeout(ctx, drainWait)
+		defer drainCancel()
+		if werr := logs.Wait(drained); werr != nil && !errors.Is(werr, context.Canceled) {
+			err = errors.Join(err, fmt.Errorf("container: the output copy did not end: %w", werr))
+		}
+	}()
 	code, werr := e.waitForExit(rctx, id)
 	if werr != nil {
 		var timedOut bool

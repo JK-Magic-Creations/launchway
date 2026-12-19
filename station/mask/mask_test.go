@@ -375,3 +375,58 @@ func TestMaskableSaysWhatNewHides(t *testing.T) {
 		}
 	}
 }
+
+// TestAWriteAfterFlushWritesNothing: a late write cannot finish a match whose start has already gone out, since the Writer takes
+// nothing once it was flushed.
+func TestAWriteAfterFlushWritesNothing(t *testing.T) {
+	var out bytes.Buffer
+	w := must(t, testSecret).Writer(&out)
+	if _, err := w.Write([]byte("x " + testSecret[:10])); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "x "+testSecret[:10] {
+		t.Fatalf("a held start that is not the value is written at the end: %q", out.String())
+	}
+	n, err := w.Write([]byte(testSecret[10:]))
+	if !errors.Is(err, ErrClosed) || n != 0 || out.String() != "x "+testSecret[:10] {
+		t.Fatalf("the late write gave %d, %v and the output is %q", n, err, out.String())
+	}
+	if w.Dropped() != int64(len(testSecret)-10) {
+		t.Fatalf("dropped %d bytes", w.Dropped())
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatalf("a second Flush is no harm: %v", err)
+	}
+}
+
+// TestAStreamThatWasCutHidesTheStartOfAValueItHeld: at a normal end a held start is written as it is (it is not the value); when the
+// stream was cut short, a start of eight bytes or more of a value, in any form, is hidden too.
+func TestAStreamThatWasCutHidesTheStartOfAValueItHeld(t *testing.T) {
+	m := must(t, testSecret)
+	for name, tc := range map[string]struct{ text, cut, normal string }{
+		"plain":   {"log: " + testSecret[:12], "log: ***", "log: " + testSecret[:12]},
+		"hex":     {"log: " + hex.EncodeToString([]byte(testSecret[:12])), "log: ***", "log: " + hex.EncodeToString([]byte(testSecret[:12]))},
+		"short":   {"log: " + testSecret[:7], "log: " + testSecret[:7], "log: " + testSecret[:7]},
+		"nowhere": {"log: nothing here", "log: nothing here", "log: nothing here"},
+	} {
+		var cut, normal bytes.Buffer
+		wc, wn := m.Writer(&cut), m.Writer(&normal)
+		for _, w := range []*Writer{wc, wn} {
+			if _, err := w.Write([]byte(tc.text)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := wc.FlushTruncated(); err != nil {
+			t.Fatal(err)
+		}
+		if err := wn.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if cut.String() != tc.cut || normal.String() != tc.normal {
+			t.Errorf("%s: a cut stream gave %q (want %q) and a normal end %q (want %q)", name, cut.String(), tc.cut, normal.String(), tc.normal)
+		}
+	}
+}

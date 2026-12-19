@@ -140,10 +140,19 @@ func (e *Executor) execute(ctx, rctx context.Context, pod string, stdout, stderr
 	script := fmt.Sprintf("echo $$ > %[1]s/pid; cd %[2]s; . %[1]s/env; exec sh -e %[1]s/script", stepDir, workspaceDir)
 	cmd := []string{"sh", "-c", script}
 	streamCtx, stop := context.WithCancel(ctx)
-	defer stop()
 	stream := spawn.Go(streamCtx, "step output", func(c context.Context) error {
 		return e.exec(c, pod, stepContainer, cmd, nil, lo, le)
 	})
+	// Whatever way execute returns, the stream is cancelled and waited for before it does (for at most the stop grace, and not past ctx):
+	// the writers are the caller's, which closes them after Run, so a stream that outlives the wait has its late writes dropped.
+	defer func() {
+		stop()
+		if _, ended, aerr := awaitEnd(ctx, stream, e.stopGrace); !ended {
+			e.log.Warn("a step's output stream did not end when the step did; its late writes are dropped")
+		} else if aerr != nil && !errors.Is(aerr, context.Canceled) {
+			e.log.Debug("a step's output stream ended with an error", "error", aerr)
+		}
+	}()
 	if ended, werr := endedBefore(rctx, stream); ended {
 		// A script that ends after the step's context has ended ran past its deadline, or was stopped, whatever its exit status.
 		code, err = exitStatus(werr)

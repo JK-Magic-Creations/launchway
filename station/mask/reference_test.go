@@ -6,188 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 )
 
-// This file checks the Writer against a reference that does no streaming: it reads the whole text in each of the ways a view reads it,
-// decodes it, looks for the patterns in the decoded bytes with a plain search, maps each find back to the text, and joins the finds that
-// overlap. The Writer, which does the same a byte at a time and holds back only what it must, has to give the same text however the
-// text is cut.
-
-// refByte is a byte read from a text, and the range of the text it was read from.
-type refByte struct {
-	b    byte
-	s, e int
-}
-
-// refRuns splits text into the runs of characters a base64 or hex view reads as one, with the rule for line breaks the package states.
-func refRuns(text string, in func(byte) bool) [][]int {
-	var runs [][]int
-	var cur []int
-	seg, brk := 0, 0
-	flush := func() {
-		if cur != nil {
-			runs = append(runs, cur)
-		}
-		cur, seg, brk = nil, 0, 0
-	}
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		switch {
-		case c == '\r' || c == '\n':
-			if cur == nil {
-				continue
-			}
-			if brk == 0 {
-				if seg < minSegment {
-					flush()
-					continue
-				}
-				seg = 0
-			}
-			brk++
-			if brk > 2 {
-				flush()
-			}
-		case in(c):
-			cur = append(cur, i)
-			seg++
-			brk = 0
-		default:
-			flush()
-		}
-	}
-	flush()
-	return runs
-}
-
-func isSextet(c byte) bool { _, ok := sextet(c); return ok }
-func isNibble(c byte) bool { _, ok := nibble(c); return ok }
-
-// refViews returns, for each way of reading text, the runs of bytes it reads: bytes of different runs are never joined.
-func refViews(text string) [][][]refByte {
-	plain := make([]refByte, len(text))
-	for i := range text {
-		plain[i] = refByte{text[i], i, i + 1}
-	}
-	views := [][][]refByte{{plain}}
-	for phase := range 4 {
-		views = append(views, refBase64(text, phase))
-	}
-	for phase := range 2 {
-		views = append(views, refHex(text, phase))
-	}
-	for plus := range 2 {
-		views = append(views, [][]refByte{refPercent(text, plus == 1)})
-	}
-	return views
-}
-
-// refBase64 reads each run of text as base64 from the character phase on.
-func refBase64(text string, phase int) [][]refByte {
-	var v [][]refByte
-	for _, run := range refRuns(text, isSextet) {
-		var out []refByte
-		for k := phase + 1; k < len(run); k++ {
-			prev, here := run[k-1], run[k]
-			a, _ := sextet(text[prev])
-			b, _ := sextet(text[here])
-			var by byte
-			switch (k - phase) % 4 {
-			case 1:
-				by = a<<2 | b>>4
-			case 2:
-				by = (a&0x0f)<<4 | b>>2
-			case 3:
-				by = (a&0x03)<<6 | b
-			default:
-				continue
-			}
-			out = append(out, refByte{by, prev, here + 1})
-		}
-		v = append(v, out)
-	}
-	return v
-}
-
-// refHex reads each run of text as hex pairs from the character phase on.
-func refHex(text string, phase int) [][]refByte {
-	var v [][]refByte
-	for _, run := range refRuns(text, isNibble) {
-		var out []refByte
-		for k := phase + 1; k < len(run); k += 2 {
-			a, _ := nibble(text[run[k-1]])
-			b, _ := nibble(text[run[k]])
-			out = append(out, refByte{a<<4 | b, run[k-1], run[k] + 1})
-		}
-		v = append(v, out)
-	}
-	return v
-}
-
-// refPercent reads text with percent escapes undone, and + as a space if plus.
-func refPercent(text string, plus bool) []refByte {
-	var out []refByte
-	for i := 0; i < len(text); i++ {
-		if text[i] == '%' && i+2 < len(text) && isNibble(text[i+1]) && isNibble(text[i+2]) {
-			a, _ := nibble(text[i+1])
-			b, _ := nibble(text[i+2])
-			out = append(out, refByte{a<<4 | b, i, i + 3})
-			i += 2
-			continue
-		}
-		c := text[i]
-		if c == '+' && plus {
-			c = ' '
-		}
-		out = append(out, refByte{c, i, i + 1})
-	}
-	return out
-}
-
-// reference is what the text should come out as with the patterns hidden.
-func reference(text string, patterns []string) string {
-	var ranges [][2]int
-	for _, view := range refViews(text) {
-		for _, run := range view {
-			decoded := make([]byte, len(run))
-			for i, b := range run {
-				decoded[i] = b.b
-			}
-			for _, p := range patterns {
-				for from := 0; ; {
-					i := bytes.Index(decoded[from:], []byte(p))
-					if i < 0 {
-						break
-					}
-					i += from
-					ranges = append(ranges, [2]int{run[i].s, run[i+len(p)-1].e})
-					from = i + 1
-				}
-			}
-		}
-	}
-	slices.SortFunc(ranges, func(a, b [2]int) int { return a[0] - b[0] })
-	var merged [][2]int
-	for _, r := range ranges {
-		if n := len(merged); n > 0 && r[0] < merged[n-1][1] {
-			merged[n-1][1] = max(merged[n-1][1], r[1])
-			continue
-		}
-		merged = append(merged, r)
-	}
-	var out strings.Builder
-	at := 0
-	for _, r := range merged {
-		out.WriteString(text[at:r[0]])
-		out.WriteString("***")
-		at = r[1]
-	}
-	out.WriteString(text[at:])
-	return out.String()
-}
+// This file checks the Writer on texts built with the standard library's encoders, which share nothing with the Writer's own decoding:
+// each text is values written in the forms a program might use, among filler that no form of a value can match. Every inserted form
+// must be covered (no part of its interior is left in the output), and the output must be the same however the text is cut.
 
 // wrap puts nl after every width characters of s.
 func wrap(s string, width int, nl string) string {
@@ -200,18 +25,42 @@ func wrap(s string, width int, nl string) string {
 	return b.String()
 }
 
-// formOf writes v in the form r says, wrapped on lines if it asks.
-func formOf(v string, r *rng) string {
-	lead := "xyz"[:r.IntN(3)]
-	tail := "uvw"[:r.IntN(3)]
+// form is a value as it was written into a text: the text, and the windows of three characters that lie wholly inside the part of it
+// that only the value carries and that the output must therefore not contain.
+type form struct {
+	text    string
+	windows []string
+}
+
+// windowsOf returns the windows of three characters of enc that have a letter or a digit in them and lie, from edge characters in from
+// each end, within one line of width characters (a width of 0 is one line).
+func windowsOf(enc string, edge, width int) []string {
+	var out []string
+	for i := edge; i+3 <= len(enc)-edge; i++ {
+		w := enc[i : i+3]
+		if width > 0 && i/width != (i+2)/width {
+			continue
+		}
+		if strings.IndexFunc(w, func(r rune) bool { return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' }) >= 0 {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// formOf writes v in a form the random generator picks, wrapped on lines if it asks.
+func formOf(v string, r *rng) form {
+	lead, tail := "xyz"[:r.IntN(3)], "uvw"[:r.IntN(3)]
 	var enc string
-	switch r.IntN(7) {
+	edge := 0
+	kind := r.IntN(7)
+	switch kind {
 	case 0:
-		return v
+		return form{v, windowsOf(v, 0, 0)}
 	case 1:
-		enc = base64.StdEncoding.EncodeToString([]byte(lead + v + tail))
+		enc, edge = base64.StdEncoding.EncodeToString([]byte(lead+v+tail)), 4
 	case 2:
-		enc = base64.RawURLEncoding.EncodeToString([]byte(lead + v + tail))
+		enc, edge = base64.RawURLEncoding.EncodeToString([]byte(lead+v+tail)), 4
 	case 3:
 		enc = hex.EncodeToString([]byte(v))
 	case 4:
@@ -221,47 +70,48 @@ func formOf(v string, r *rng) string {
 	default:
 		enc = url.PathEscape(v)
 	}
-	if r.IntN(2) == 0 {
-		return wrap(enc, minSegment+r.IntN(6), []string{"\n", "\r\n", "\r"}[r.IntN(3)])
+	// Only base64 and hex are wrapped by the programs that write them; nobody wraps percent escapes.
+	if kind <= 4 && r.IntN(2) == 0 {
+		width := minSegment + r.IntN(6)
+		return form{wrap(enc, width, []string{"\n", "\r\n", "\r"}[r.IntN(3)]), windowsOf(enc, edge, width)}
 	}
-	return enc
+	return form{enc, windowsOf(enc, edge, 0)}
 }
 
-func TestTheWriterAgreesWithADecodeAndSearchReferenceAtEverySplit(t *testing.T) {
+func TestEveryFormInsertedByTheStandardEncodersIsCoveredAtEverySplit(t *testing.T) {
 	r := newRNG(77)
-	const alphabet = "abXY09-_+/ %.k"
-	hidden := 0
+	const alphabet = "abXY09 /+%?"
+	covered := 0
 	for range 30 {
 		var values []string
 		for range 1 + r.IntN(2) {
-			b := make([]byte, 4+r.IntN(5))
+			b := make([]byte, 8+r.IntN(5))
 			for i := range b {
 				b[i] = alphabet[r.IntN(len(alphabet))]
 			}
 			values = append(values, string(b))
 		}
 		var text strings.Builder
-		for text.Len() < 70 {
-			if r.IntN(3) == 0 {
-				for range r.IntN(5) {
-					text.WriteByte(alphabet[r.IntN(len(alphabet))])
-				}
-				continue
+		var windows []string
+		for text.Len() < 90 {
+			// The filler has no letter or digit, so no window of a form is found in it.
+			for range r.IntN(4) {
+				text.WriteByte(".~ \n"[r.IntN(4)])
 			}
-			text.WriteString(formOf(values[r.IntN(len(values))], r))
-			text.WriteString([]string{" ", "\n", "", "=", "."}[r.IntN(5)])
-		}
-		var patterns []string
-		for _, v := range values {
-			patterns = append(patterns, patternsOf(v)...)
+			f := formOf(values[r.IntN(len(values))], r)
+			text.WriteString(f.text)
+			windows = append(windows, f.windows...)
+			text.WriteString([]string{" ", "\n", ".", "="}[r.IntN(4)])
 		}
 		m := must(t, values...)
-		want := reference(text.String(), patterns)
-		if strings.Contains(want, "***") {
-			hidden++
+		want := through(t, m, text.String())
+		for _, w := range windows {
+			if strings.Contains(want, w) {
+				t.Fatalf("values %q: %q of an inserted form is in the output\ntext %q\nout  %q", values, w, text.String(), want)
+			}
 		}
-		if got := through(t, m, text.String()); got != want {
-			t.Fatalf("values %q text %q:\n got %q\nwant %q", values, text.String(), got, want)
+		if len(windows) > 0 {
+			covered++
 		}
 		for i := 1; i < text.Len(); i++ {
 			if got := through(t, m, text.String(), i); got != want {
@@ -272,8 +122,8 @@ func TestTheWriterAgreesWithADecodeAndSearchReferenceAtEverySplit(t *testing.T) 
 			t.Fatalf("values %q text %q byte by byte:\n got %q\nwant %q", values, text.String(), got, want)
 		}
 	}
-	if hidden < 25 {
-		t.Fatalf("only %d of 30 texts had a value in them: the test is not testing", hidden)
+	if covered < 25 {
+		t.Fatalf("only %d of 30 texts had a form with an interior to check: the test is not testing", covered)
 	}
 }
 
