@@ -1,0 +1,7 @@
+# schema: gateway/listenerIsHttps
+# template: gateway.listenerIsHttps must be true
+gateway:
+  enabled: true
+  parentRefs: [{name: public}]
+  listenerIsHttps: false
+ingress: {enabled: false}

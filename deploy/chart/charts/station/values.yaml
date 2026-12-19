@@ -1,0 +1,98 @@
+# Station chart values.
+#
+# A Station joins a pool of a server with a join code and takes work from it. It only dials out. The chart never creates a secret and
+# takes none as a value: the join code, the secret stores and every other secret are references to Secrets you made.
+
+# Read by the launchway chart, which installs this chart only when it is true. Ignored when this chart is installed alone.
+enabled: true
+
+# The Station image: its ENTRYPOINT is the station program (cmd/station). Named by digest; no default, no latest. The repository holds
+# no definition of this image yet.
+image: ""
+# The step that copies the secret files owner-only into memory: it needs sh and install.
+helperImage: docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+imagePullSecrets: []
+
+# Where to join: the server's public https address and the slug of the Organization. A Station refuses http except for a loopback host.
+server:
+  url: ""
+  organization: ""
+# A private certificate authority, when the server's certificate is signed by one: a ConfigMap of PEM certificates (no secret in it).
+ca:
+  configMap: {name: "", key: ca.pem}
+
+# The join code is a Secret you made. The program joins once and keeps its identity and key in the state volume: the code is used up
+# by the first start. Set join.enabled to false for every later release, or the join step refuses the volume that already holds an
+# identity. (A join that does nothing when the Station has joined is planned in the station program.)
+join:
+  enabled: true
+  codeSecret: {name: "", key: join-code}
+
+# One Station for each replica, each with a volume of its own (the identity and the private key). A lost volume is a Station that must
+# join again with a new code. The join code must allow as many uses as there are replicas.
+replicas: 1
+state:
+  size: 100Mi
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+
+# How many items each Station runs at once (1 to 32), and the seconds the running work gets to finish after the stop signal.
+maxItems: 1
+graceSeconds: 30
+logFormat: json
+
+# Secret stores and the ceiling that limits them (--secret-stores and --ceiling of the station program). PLANNED: these flags are on a
+# branch of the repository, not in the program the chart can start today; on, a Station of today refuses them.
+# The store file is a Secret you made (JSON; it may hold the secrets themselves, kind inline, or name directories, kind file). The chart
+# copies it owner-only (mode 0600, the Station's user, in a directory of mode 0700), as the Station requires, and renders the ceiling.
+secretStores:
+  enabled: false
+  secret: {name: "", key: stores.json}
+  # Rules: [{stores: [name], keys: [key], uses: [git|registry|...], hosts: [host]}]. Required with secretStores.enabled.
+  ceiling:
+    rules: []
+
+# Where steps run. PLANNED: no executor is wired into `station run` yet; these settings name the rights the Kubernetes executor needs, so
+# the chart is ready when it is. Off, the Station holds no right in any cluster and its pod has no service account token.
+executor:
+  kubernetes:
+    enabled: false
+    # The namespace the step pods are made in (empty: this release's namespace). The Role is in that namespace alone.
+    namespace: ""
+
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: "1", memory: 256Mi}
+helper:
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {cpu: 100m, memory: 16Mi}
+
+podSecurity:
+  runAsUser: 10001
+  runAsGroup: 10001
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
+podAnnotations: {}
+podLabels: {}
+nameOverride: ""
+fullnameOverride: ""
+
+# Traffic: a Station only dials out, so it holds no ingress. serverPeers are where the server's public address is reached (the ingress
+# controller or the gateway, or a CIDR); apiPeers the Kubernetes API (with the executor).
+networkPolicy:
+  # A deny of everything for every pod of the namespace; the parent chart does it for a Station installed with it.
+  defaultDeny: false
+  serverPeers: []
+  apiPeers: []
+
+global:
+  networkPolicy:
+    enabled: true
+    provider: kubernetes
+    dns:
+      namespace: kube-system
+      podLabels: {k8s-app: kube-dns}

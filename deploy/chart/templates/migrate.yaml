@@ -1,0 +1,91 @@
+{{- if .Values.migrate.enabled -}}
+{{- $v := .Values -}}
+{{- $base := printf "%s-migrate" (include "launchway.fullname" .) -}}
+{{- range $removing := (list false true) -}}
+{{- if or (not $removing) $v.migrate.removing.run }}
+{{- $name := ternary (printf "%s-removing" $base) $base $removing -}}
+{{- $component := ternary "migrate-removing" "migrate" $removing }}
+{{- /* The run before a rollout adds what this build needs and holds back what removes (a pre-install and pre-upgrade hook, so the
+       build still serving keeps working). The run after it applies what removes, on the operator's word that no older build is
+       left: a post-upgrade hook that is rendered only when migrate.removing.run says so. Both hold the owner login, which no other
+       pod does. They run as hooks, so they exist before the release's own resources: they need no account and mount no token. */}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" $ "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: {{ ternary "post-upgrade" "pre-install,pre-upgrade" $removing }}
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ $v.migrate.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        {{- include "launchway.labels" (dict "root" $ "component" $component) | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "launchway.podSecurityContext" $ | nindent 8 }}
+      {{- include "launchway.imagePullSecrets" $ | trim | nindent 6 }}
+      initContainers:
+        # migrate refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
+        # group: this copies the owner's address, owner-only, into memory.
+        - name: secrets
+          image: {{ include "launchway.image" $v.images.helper | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["install", "-m", "0600", "/run/secrets/launchway/owner-database-url", "/run/keys/"]
+          securityContext:
+            {{- include "launchway.containerSecurityContext" $ | nindent 12 }}
+          resources:
+            {{- toYaml $v.helper.resources | nindent 12 }}
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
+      containers:
+        - name: migrate
+          image: {{ include "launchway.image" $v.images.server | quote }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - migrate
+            - "-owner-database-url-file=/run/keys/owner-database-url"
+            - {{ printf "-owner-login=%s" $v.database.logins.owner | quote }}
+            - {{ printf "-app-login=%s" $v.database.logins.app | quote }}
+            - {{ printf "-read-login=%s" $v.database.logins.read | quote }}
+            - {{ printf "-erase-login=%s" $v.database.logins.erase | quote }}
+            {{- if $removing }}
+            - "-removing"
+            # The operator's word, which the command cannot check (migrate.removing.olderBuildsStopped).
+            - "-older-builds-stopped"
+            {{- end }}
+          securityContext:
+            {{- include "launchway.containerSecurityContext" $ | nindent 12 }}
+          resources:
+            {{- toYaml $v.migrate.resources | nindent 12 }}
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- include "launchway.secretSource" (dict "ref" $v.secrets.ownerDatabaseUrl "path" "owner-database-url") | nindent 14 }}
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+---
+{{ end -}}
+{{- end -}}
+{{- end -}}

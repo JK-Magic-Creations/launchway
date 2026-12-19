@@ -1,0 +1,7 @@
+apiVersion: v2
+name: station
+description: "A Launchway Station, the program that joins a pool of a server and takes work from it."
+type: application
+version: 0.1.0
+appVersion: "development"
+kubeVersion: ">=1.30.0-0"

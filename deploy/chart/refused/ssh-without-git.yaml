@@ -1,0 +1,4 @@
+# schema: at '/git/enabled': value must be true
+# template: git.ssh.enabled needs git.enabled
+git:
+  ssh: {enabled: true}

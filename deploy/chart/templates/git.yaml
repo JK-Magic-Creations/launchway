@@ -1,0 +1,96 @@
+{{- if .Values.git.enabled -}}
+{{- $name := printf "%s-git" (include "launchway.fullname" .) -}}
+{{- $v := .Values -}}
+# The Git role: the Git transport on a listener of its own, in a pod of its own, over a volume ONE process owns. A StatefulSet of one
+# replaces its pod and never runs two: the pod stops (the server's whole stop), and then the next one mounts the volume. A restart or
+# an upgrade is a short stop of Git; the API pods go on serving.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "git") | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: {{ $name }}
+  revisionHistoryLimit: 3
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      {{- include "launchway.selectorLabels" (dict "root" . "component" "git") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "launchway.labels" (dict "root" . "component" "git") | nindent 8 }}
+        {{- with $v.git.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $v.git.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "launchway.serverPod" (dict "root" . "component" "git") | nindent 6 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: git-data
+        labels:
+          {{- include "launchway.selectorLabels" (dict "root" . "component" "git") | nindent 10 }}
+      spec:
+        accessModes:
+          {{- toYaml $v.git.persistence.accessModes | nindent 10 }}
+        resources:
+          requests:
+            storage: {{ $v.git.persistence.size | quote }}
+        {{- with $v.git.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "git") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "launchway.selectorLabels" (dict "root" . "component" "git") | nindent 4 }}
+  ports:
+    - name: git
+      port: 80
+      targetPort: git
+      protocol: TCP
+{{- if $v.git.ssh.enabled }}
+---
+# PLANNED: the server has no SSH listener yet; this Service forwards the SSH port to a container port nothing listens on.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-ssh
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "git") | nindent 4 }}
+  {{- with $v.git.ssh.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $v.git.ssh.service.type }}
+  selector:
+    {{- include "launchway.selectorLabels" (dict "root" . "component" "git") | nindent 4 }}
+  {{- with $v.git.ssh.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  ports:
+    - name: ssh
+      port: {{ $v.git.ssh.servicePort }}
+      targetPort: ssh
+      protocol: TCP
+{{- end }}
+{{- end }}

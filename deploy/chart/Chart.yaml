@@ -1,0 +1,18 @@
+apiVersion: v2
+name: launchway
+description: The Launchway server, its Git listener and, optionally, a Station, on Kubernetes.
+type: application
+# The chart's own version. The server, the Git role and the Station are named by image digest in the values, so the chart's
+# appVersion is not a tag anything pulls.
+version: 0.1.0
+appVersion: "development"
+# The pod-lifecycle sleep action the server's drain relies on (preStop) is on by default from Kubernetes 1.30.
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/jk-magic-creations/launchway-kernel
+dependencies:
+  # The Station is its own chart, so it installs alone on the machines and clusters work runs on. Here it is a dependency that is
+  # off unless station.enabled is true.
+  - name: station
+    version: 0.1.0
+    repository: file://charts/station
+    condition: station.enabled

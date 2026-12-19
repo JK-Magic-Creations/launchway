@@ -1,0 +1,8 @@
+# schema: station
+# template: not named by digest
+station:
+  enabled: true
+  image: registry.example.com/launchway/station:v0.1.0
+  server: {url: https://launchway.example.com, organization: acme}
+  join: {enabled: true, codeSecret: {name: station-join, key: join-code}}
+  networkPolicy: {serverPeers: [{namespace: ingress-nginx}]}

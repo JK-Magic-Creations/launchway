@@ -1,0 +1,6 @@
+# schema: images/git
+# template: not named by digest
+git:
+  enabled: true
+blobs:
+  pvc: {accessModes: [ReadWriteMany]}

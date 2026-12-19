@@ -1,0 +1,4 @@
+# schema: networkPolicy/ingressFrom
+# template: networkPolicy.ingressFrom is required
+networkPolicy:
+  ingressFrom: []

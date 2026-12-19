@@ -1,0 +1,4 @@
+# schema: networkPolicy/egress/database
+# template: networkPolicy.egress.database is required
+networkPolicy:
+  egress: {database: []}

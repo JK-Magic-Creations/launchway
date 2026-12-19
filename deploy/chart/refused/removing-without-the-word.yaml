@@ -1,0 +1,4 @@
+# schema: migrate/removing
+# template: set migrate.removing.olderBuildsStopped
+migrate:
+  removing: {run: true, olderBuildsStopped: false}

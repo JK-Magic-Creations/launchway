@@ -1,0 +1,276 @@
+---
+# Source: station/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-station-default-deny
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+---
+# Source: station/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-station
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: station
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: station
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "198.51.100.0/24"
+      ports:
+        - protocol: TCP
+          port: 443
+
+---
+# Source: station/templates/serviceaccount.yaml
+# The Station's account. Its token is mounted only with the Kubernetes executor, which needs the cluster's API.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lw-station
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+automountServiceAccountToken: false
+
+---
+# Source: station/templates/station.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: lw-station
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+
+---
+# Source: station/templates/station.yaml
+# The Station: one pod for each replica, each with a volume of its own for its identity and private key.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: lw-station
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+spec:
+  replicas: 1
+  serviceName: lw-station
+  revisionHistoryLimit: 3
+  podManagementPolicy: Parallel
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: station
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: station
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: station
+        app.kubernetes.io/instance: lw
+        app.kubernetes.io/component: station
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: launchway
+        helm.sh/chart: station-0.1.0
+    spec:
+      serviceAccountName: lw-station
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The stop signal gives running work graceSeconds; the rest is the program's own exit.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The program refuses a join code file or a store file that others can read, a file it does not own, and a configuration
+        # directory that the group or others can write. A secret volume is readable by its group, and an emptyDir's root is writable
+        # by it: this makes a directory of mode 0700 inside the memory volume and copies the files into it, as this user, mode 0600.
+        # The program mounts that memory, never the secret. The join code goes to a volume only the join step mounts.
+        - name: config
+          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              install -d -m 0700 /run/station/cfg
+              install -m 0600 /run/secrets/station/join-code /run/station-join/join-code
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: 100m
+              memory: 16Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/station
+              readOnly: true
+            - name: config
+              mountPath: /run/station
+            - name: join
+              mountPath: /run/station-join
+        - name: join
+          image: "registry.example.com/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          imagePullPolicy: IfNotPresent
+          args:
+            - join
+            - "--state-dir=/var/lib/station/state"
+            - "--server=https://launchway.example.com"
+            - "--organization=acme"
+            - "--join-code-file=/run/station-join/join-code"
+            - "--log-format=json"
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/station
+            - name: join
+              mountPath: /run/station-join
+              readOnly: true
+      containers:
+        - name: station
+          image: "registry.example.com/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          imagePullPolicy: IfNotPresent
+          args:
+            - run
+            - "--state-dir=/var/lib/station/state"
+            - "--max-items=1"
+            - "--grace=30s"
+            - "--log-format=json"
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/station
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /run/station
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: config
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "station-join"
+                  items:
+                    - key: "join-code"
+                      path: join-code
+        - name: join
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: state
+        labels:
+          app.kubernetes.io/name: station
+          app.kubernetes.io/instance: lw
+          app.kubernetes.io/component: station
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: "100Mi"

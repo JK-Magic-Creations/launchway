@@ -1,0 +1,39 @@
+{{- if .Values.executor.kubernetes.enabled }}
+{{- $ns := include "station.executorNamespace" . -}}
+# What the Kubernetes executor does, and no more: it makes a pod for each step in one namespace, looks at it, runs the step and the copy
+# of the workspace through the exec stream of the pod, lists its own pods to clean up, deletes them, and reads the namespace's limit
+# ranges and resource quotas to say why a pod was refused. Nothing cluster-wide, no secret, no config map, no log.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "station.fullname" . }}-executor
+  namespace: {{ $ns }}
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["limitranges", "resourcequotas"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "station.fullname" . }}-executor
+  namespace: {{ $ns }}
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "station.fullname" . }}-executor
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "station.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

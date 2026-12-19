@@ -1,0 +1,4 @@
+# schema: no items match contains schema
+# template: more than one server pod needs a blob store every pod sees
+blobs:
+  pvc: {accessModes: [ReadWriteOnce]}

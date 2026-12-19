@@ -1,0 +1,6 @@
+# schema: 'not' failed
+# template: choose one way in
+gateway:
+  enabled: true
+  parentRefs: [{name: public}]
+  listenerIsHttps: true

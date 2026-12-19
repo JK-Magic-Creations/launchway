@@ -1,0 +1,3 @@
+# schema: publicOrigin
+# template: publicOrigin must be https
+publicOrigin: http://launchway.example.com

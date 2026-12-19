@@ -1,0 +1,4 @@
+# schema: global/networkPolicy/provider
+# template: global.networkPolicy.provider is kubernetes or cilium
+global:
+  networkPolicy: {provider: both}

@@ -1,0 +1,11 @@
+{{- if .Values.secretStores.enabled }}
+# The ceiling: which stores, keys and destinations the Station will ever read, whatever the server asks. It names no secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "station.fullname" . }}-ceiling
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+data:
+  ceiling.json: {{ dict "rules" .Values.secretStores.ceiling.rules | toPrettyJson | quote }}
+{{- end }}

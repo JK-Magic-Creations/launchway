@@ -1,0 +1,67 @@
+# Every part on: API, the Git role with SSH wired, an Argo-style removing run, object store, a Station with secret stores and the
+# Kubernetes executor, a gateway, autoscaling.
+publicOrigin: https://launchway.example.com
+cell: main
+keyRef: primary
+images:
+  server: registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  git: registry.example.com/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
+database:
+  logins: {owner: lw_owner, app: lw_app, read: lw_read, erase: lw_erase}
+secrets:
+  appDatabaseUrl: {name: launchway-app, key: database-url}
+  eraseDatabaseUrl: {name: launchway-erase, key: database-url}
+  cursorKey: {name: launchway-keys, key: cursor-key}
+  keyring: {name: launchway-keys, key: keyring}
+  ownerDatabaseUrl: {name: launchway-owner, key: database-url}
+  blobCredentials: {name: launchway-blobs, key: credentials}
+blobs:
+  type: s3
+  region: eu-example-1
+  s3:
+    endpoint: https://objects.example.com
+    bucket: launchway
+    region: eu-example-1
+    prefix: prod/
+migrate:
+  removing: {run: true, olderBuildsStopped: true}
+git:
+  enabled: true
+  ssh: {enabled: true}
+gateway:
+  enabled: true
+  parentRefs: [{name: public, namespace: gateways, sectionName: https}]
+  listenerIsHttps: true
+server:
+  replicas: 3
+  autoscaling: {enabled: true, minReplicas: 3, maxReplicas: 8}
+  trustedProxies: [198.51.100.0/24]
+  settings: {"pipelines.max_flights": "100"}
+  projects: {depth: 6, limit: 5000}
+networkPolicy:
+  ingressFrom:
+    - {namespace: gateways}
+  probeFrom:
+    - {namespace: monitoring, podLabels: {app.kubernetes.io/name: prometheus}}
+  egress:
+    database: [{cidr: 192.0.2.10/32}]
+    objectStore: [{cidr: 198.51.100.20/32}]
+station:
+  enabled: true
+  image: registry.example.com/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333
+  server: {url: https://launchway.example.com, organization: acme}
+  join: {enabled: true, codeSecret: {name: station-join, key: join-code}}
+  replicas: 2
+  secretStores:
+    enabled: true
+    secret: {name: station-stores, key: stores.json}
+    ceiling:
+      rules:
+        - {stores: [deploy], keys: [registry-token], uses: [registry], hosts: [registry.example.com]}
+  executor:
+    kubernetes: {enabled: true, namespace: launchway-steps}
+  ca:
+    configMap: {name: private-ca, key: ca.pem}
+  networkPolicy:
+    serverPeers: [{namespace: gateways}]
+    apiPeers: [{cidr: 192.0.2.1/32}]

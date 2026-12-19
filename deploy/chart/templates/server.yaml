@@ -1,0 +1,113 @@
+{{- $name := printf "%s-server" (include "launchway.fullname" .) -}}
+{{- $v := .Values -}}
+# The programming interface and the web application. Stateless but for the blob store.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  {{- if not $v.server.autoscaling.enabled }}
+  replicas: {{ $v.server.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "launchway.selectorLabels" (dict "root" . "component" "server") | nindent 6 }}
+  {{- if include "launchway.blobsShared" . }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: {{ $v.server.strategy.maxUnavailable }}
+      maxSurge: {{ $v.server.strategy.maxSurge }}
+  {{- else }}
+  # A ReadWriteOnce volume has one pod at a time: the new pod starts when the old one is gone.
+  strategy:
+    type: Recreate
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "launchway.labels" (dict "root" . "component" "server") | nindent 8 }}
+        {{- with $v.server.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $v.server.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "launchway.serverPod" (dict "root" . "component" "server") | nindent 6 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "launchway.selectorLabels" (dict "root" . "component" "server") | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  maxUnavailable: {{ $v.server.pdb.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "launchway.selectorLabels" (dict "root" . "component" "server") | nindent 6 }}
+{{- if $v.server.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $v.server.autoscaling.minReplicas }}
+  maxReplicas: {{ $v.server.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $v.server.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if and (eq $v.blobs.type "pvc") (not $v.blobs.pvc.existingClaim) }}
+---
+# The blob store's volume. helm uninstall keeps it: it holds the bytes of every object of the installation.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "launchway.blobClaim" . }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "server") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    {{- toYaml $v.blobs.pvc.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ $v.blobs.pvc.size | quote }}
+  {{- with $v.blobs.pvc.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}

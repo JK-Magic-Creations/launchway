@@ -1,0 +1,3 @@
+# schema: additional properties 'replicas' not allowed
+# template: -
+replicas: 3

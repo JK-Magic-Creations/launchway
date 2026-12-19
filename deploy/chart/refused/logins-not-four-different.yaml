@@ -1,0 +1,4 @@
+# schema: -
+# template: four different logins
+database:
+  logins: {owner: lw_app, app: lw_app, read: lw_read, erase: lw_erase}

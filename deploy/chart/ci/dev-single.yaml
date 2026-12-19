@@ -1,0 +1,21 @@
+# A throw-away install on one node: one pod on a ReadWriteOnce volume, no TLS in front (loudly refused unless insecureDevelopment).
+insecureDevelopment: true
+publicOrigin: https://launchway.example.com
+images:
+  server: registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
+secrets:
+  appDatabaseUrl: {name: launchway-app, key: database-url}
+  eraseDatabaseUrl: {name: launchway-erase, key: database-url}
+  cursorKey: {name: launchway-keys, key: cursor-key}
+  keyring: {name: launchway-keys, key: keyring}
+  ownerDatabaseUrl: {name: launchway-owner, key: database-url}
+blobs:
+  pvc: {accessModes: [ReadWriteOnce], size: 5Gi}
+server:
+  replicas: 1
+ingress:
+  enabled: true
+networkPolicy:
+  ingressFrom: [{namespace: ingress-nginx}]
+  egress:
+    database: [{cidr: 192.0.2.10/32}]

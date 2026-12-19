@@ -1,0 +1,40 @@
+# Cilium as the one authority for traffic rules, an object store, and the Station beside the server.
+publicOrigin: https://launchway.example.com:8443
+images:
+  server: registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  git: registry.example.com/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
+secrets:
+  appDatabaseUrl: {name: launchway-app, key: database-url}
+  eraseDatabaseUrl: {name: launchway-erase, key: database-url}
+  cursorKey: {name: launchway-keys, key: cursor-key}
+  keyring: {name: launchway-keys, key: keyring}
+  ownerDatabaseUrl: {name: launchway-owner, key: database-url}
+  blobCredentials: {name: launchway-blobs, key: credentials}
+blobs:
+  type: s3
+  s3:
+    endpoint: https://objects.example.com:9000
+    bucket: launchway
+    region: eu-example-1
+    allowNetworks: [10.20.0.0/16]
+git:
+  enabled: true
+ingress:
+  enabled: true
+  tls: {secretName: launchway-tls}
+networkPolicy:
+  ingressFrom: [{cidr: 198.51.100.0/24}]
+  egress:
+    database: [{namespace: databases, podLabels: {cnpg.io/cluster: launchway}}]
+    objectStore: [{cidr: 198.51.100.20/32}]
+station:
+  enabled: true
+  image: registry.example.com/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333
+  server: {url: https://launchway.example.com:8443, organization: acme}
+  join: {enabled: false}
+  networkPolicy:
+    serverPeers: [{cidr: 198.51.100.0/24}]
+global:
+  networkPolicy:
+    enabled: true
+    provider: cilium

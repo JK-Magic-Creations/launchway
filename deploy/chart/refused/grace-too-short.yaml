@@ -1,0 +1,4 @@
+# schema: -
+# template: must exceed server.preStopSeconds
+server:
+  preStopSeconds: 10

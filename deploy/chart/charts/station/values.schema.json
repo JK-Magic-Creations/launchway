@@ -1,0 +1,693 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Launchway Station chart values",
+  "type": "object",
+  "properties": {
+    "image": {
+      "$ref": "#/definitions/imageRef"
+    },
+    "helperImage": {
+      "$ref": "#/definitions/imageRef"
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "server": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?$"
+        },
+        "organization": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "organization"
+      ]
+    },
+    "ca": {
+      "type": "object",
+      "properties": {
+        "configMap": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "configMap"
+      ]
+    },
+    "join": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "codeSecret": {
+          "$ref": "#/definitions/secretRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "codeSecret"
+      ]
+    },
+    "replicas": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "string"
+        },
+        "storageClass": {
+          "type": "string"
+        },
+        "accessModes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "ReadWriteOnce",
+              "ReadWriteOncePod"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "maxItems": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32
+    },
+    "graceSeconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600
+    },
+    "logFormat": {
+      "enum": [
+        "text",
+        "json"
+      ]
+    },
+    "secretStores": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "secret": {
+          "$ref": "#/definitions/secretRef"
+        },
+        "ceiling": {
+          "type": "object",
+          "properties": {
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "stores": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1
+                  },
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1
+                  },
+                  "uses": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1
+                  },
+                  "hosts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "stores",
+                  "keys",
+                  "uses"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "rules"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "secret",
+        "ceiling"
+      ]
+    },
+    "executor": {
+      "type": "object",
+      "properties": {
+        "kubernetes": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "namespace": {
+              "type": "string",
+              "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "resources": {
+      "$ref": "#/definitions/resources"
+    },
+    "helper": {
+      "type": "object",
+      "properties": {
+        "resources": {
+          "$ref": "#/definitions/resources"
+        }
+      },
+      "additionalProperties": false
+    },
+    "podSecurity": {
+      "type": "object",
+      "properties": {
+        "runAsUser": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "runAsGroup": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "nodeSelector": {
+      "$ref": "#/definitions/strMap"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "priorityClassName": {
+      "type": "string"
+    },
+    "podAnnotations": {
+      "$ref": "#/definitions/strMap"
+    },
+    "podLabels": {
+      "$ref": "#/definitions/strMap"
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "defaultDeny": {
+          "type": "boolean"
+        },
+        "serverPeers": {
+          "$ref": "#/definitions/peers"
+        },
+        "apiPeers": {
+          "$ref": "#/definitions/peers"
+        }
+      },
+      "additionalProperties": false
+    },
+    "global": {
+      "type": "object",
+      "properties": {
+        "networkPolicy": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "provider": {
+              "enum": [
+                "kubernetes",
+                "cilium"
+              ]
+            },
+            "dns": {
+              "type": "object",
+              "properties": {
+                "namespace": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "podLabels": {
+                  "$ref": "#/definitions/strMap"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "read by the launchway chart, which installs this chart only when it is true; ignored here"
+    }
+  },
+  "required": [
+    "image",
+    "helperImage",
+    "server",
+    "join"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+    "imageRef": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[0-9a-f]{64}$",
+      "not": {
+        "pattern": ":latest@"
+      }
+    },
+    "secretRef": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "key"
+      ]
+    },
+    "quantity": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|Ki|M|Mi|G|Gi|T|Ti)?$"
+        },
+        {
+          "type": "integer",
+          "minimum": 1
+        }
+      ]
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "requests": {
+          "type": "object",
+          "properties": {
+            "cpu": {
+              "$ref": "#/definitions/quantity"
+            },
+            "memory": {
+              "$ref": "#/definitions/quantity"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "cpu",
+            "memory"
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "cpu": {
+              "$ref": "#/definitions/quantity"
+            },
+            "memory": {
+              "$ref": "#/definitions/quantity"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "cpu",
+            "memory"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "requests",
+        "limits"
+      ]
+    },
+    "peer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cidr": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F:.]+/[0-9]+$"
+        },
+        "except": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "podLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "cidr"
+          ],
+          "not": {
+            "required": [
+              "namespace"
+            ]
+          }
+        },
+        {
+          "required": [
+            "namespace"
+          ],
+          "not": {
+            "required": [
+              "cidr"
+            ]
+          }
+        }
+      ]
+    },
+    "peers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/peer"
+      }
+    },
+    "strMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "join": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "join"
+        ]
+      },
+      "then": {
+        "properties": {
+          "join": {
+            "properties": {
+              "codeSecret": {
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "codeSecret"
+            ]
+          }
+        },
+        "required": [
+          "join"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "secretStores": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "secretStores"
+        ]
+      },
+      "then": {
+        "allOf": [
+          {
+            "properties": {
+              "secretStores": {
+                "properties": {
+                  "secret": {
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ]
+                  }
+                },
+                "required": [
+                  "secret"
+                ]
+              }
+            },
+            "required": [
+              "secretStores"
+            ]
+          },
+          {
+            "properties": {
+              "secretStores": {
+                "properties": {
+                  "ceiling": {
+                    "properties": {
+                      "rules": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "rules"
+                    ]
+                  }
+                },
+                "required": [
+                  "ceiling"
+                ]
+              }
+            },
+            "required": [
+              "secretStores"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "global": {
+            "properties": {
+              "networkPolicy": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "networkPolicy"
+            ]
+          }
+        },
+        "required": [
+          "global"
+        ]
+      },
+      "then": {
+        "properties": {
+          "networkPolicy": {
+            "properties": {
+              "serverPeers": {
+                "minItems": 1
+              }
+            },
+            "required": [
+              "serverPeers"
+            ]
+          }
+        },
+        "required": [
+          "networkPolicy"
+        ]
+      }
+    },
+    {
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "global": {
+                "properties": {
+                  "networkPolicy": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "networkPolicy"
+                ]
+              }
+            },
+            "required": [
+              "global"
+            ]
+          },
+          {
+            "properties": {
+              "executor": {
+                "properties": {
+                  "kubernetes": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "kubernetes"
+                ]
+              }
+            },
+            "required": [
+              "executor"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "networkPolicy": {
+            "properties": {
+              "apiPeers": {
+                "minItems": 1
+              }
+            },
+            "required": [
+              "apiPeers"
+            ]
+          }
+        },
+        "required": [
+          "networkPolicy"
+        ]
+      }
+    }
+  ]
+}

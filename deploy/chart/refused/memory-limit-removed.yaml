@@ -1,0 +1,5 @@
+# schema: server/resources
+# template: -
+server:
+  resources:
+    limits: {memory: null, cpu: "2"}

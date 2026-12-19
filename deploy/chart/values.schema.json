@@ -1,0 +1,1675 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Launchway chart values",
+  "type": "object",
+  "properties": {
+    "publicOrigin": {
+      "type": "string",
+      "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?$",
+      "description": "https://host[:port]: where browsers and Stations reach the installation (the server refuses any other)"
+    },
+    "insecureDevelopment": {
+      "type": "boolean"
+    },
+    "cell": {
+      "type": "string",
+      "minLength": 1
+    },
+    "keyRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "images": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "$ref": "#/definitions/imageRef"
+        },
+        "git": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "$ref": "#/definitions/imageRef"
+            }
+          ]
+        },
+        "helper": {
+          "$ref": "#/definitions/imageRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "server",
+        "helper"
+      ]
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "database": {
+      "type": "object",
+      "properties": {
+        "logins": {
+          "type": "object",
+          "properties": {
+            "owner": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+            },
+            "app": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+            },
+            "read": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+            },
+            "erase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "app",
+            "read",
+            "erase"
+          ]
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "additionalProperties": false
+    },
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "appDatabaseUrl": {
+          "$ref": "#/definitions/secretRef"
+        },
+        "eraseDatabaseUrl": {
+          "$ref": "#/definitions/secretRef"
+        },
+        "cursorKey": {
+          "$ref": "#/definitions/secretRef"
+        },
+        "keyring": {
+          "$ref": "#/definitions/secretRef"
+        },
+        "ownerDatabaseUrl": {
+          "$ref": "#/definitions/secretRef"
+        },
+        "blobCredentials": {
+          "$ref": "#/definitions/secretRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "appDatabaseUrl",
+        "eraseDatabaseUrl",
+        "cursorKey",
+        "keyring",
+        "ownerDatabaseUrl",
+        "blobCredentials"
+      ]
+    },
+    "migrate": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "activeDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 60
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "removing": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "boolean"
+            },
+            "olderBuildsStopped": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "run",
+            "olderBuildsStopped"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "blobs": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "pvc",
+            "s3"
+          ]
+        },
+        "region": {
+          "type": "string"
+        },
+        "pvc": {
+          "type": "object",
+          "properties": {
+            "existingClaim": {
+              "type": "string"
+            },
+            "size": {
+              "type": "string"
+            },
+            "storageClass": {
+              "type": "string"
+            },
+            "accessModes": {
+              "$ref": "#/definitions/accessModes"
+            }
+          },
+          "additionalProperties": false
+        },
+        "s3": {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "type": "string"
+            },
+            "bucket": {
+              "type": "string"
+            },
+            "region": {
+              "type": "string"
+            },
+            "prefix": {
+              "type": "string"
+            },
+            "allowNetworks": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "ports": {
+      "type": "object",
+      "properties": {
+        "http": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "probe": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "git": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        }
+      },
+      "additionalProperties": false
+    },
+    "server": {
+      "type": "object",
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "trustedProxies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "settings": {
+          "type": "object"
+        },
+        "projects": {
+          "type": "object",
+          "properties": {
+            "depthCeiling": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "aliasLimit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "subtreeLimit": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "preStopSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 75
+        },
+        "strategy": {
+          "type": "object",
+          "properties": {
+            "maxSurge": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "maxUnavailable": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "pdb": {
+          "type": "object",
+          "properties": {
+            "maxUnavailable": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "autoscaling": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "targetCPUUtilizationPercentage": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        "topologySpread": {
+          "type": "boolean"
+        },
+        "readiness": {
+          "type": "object",
+          "properties": {
+            "periodSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "failureThreshold": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/strMap"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/strMap"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/strMap"
+        }
+      },
+      "additionalProperties": false
+    },
+    "git": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1,
+          "description": "the Git storage root belongs to one process on one volume: the role is never scaled out"
+        },
+        "binary": {
+          "type": "string",
+          "pattern": "^/[^ ]+$"
+        },
+        "persistence": {
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": "string"
+            },
+            "storageClass": {
+              "type": "string"
+            },
+            "accessModes": {
+              "$ref": "#/definitions/accessModes"
+            }
+          },
+          "additionalProperties": false
+        },
+        "pathPrefix": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9._/-]*$"
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 75
+        },
+        "ssh": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "servicePort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "containerPort": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            },
+            "service": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "ClusterIP",
+                    "LoadBalancer",
+                    "NodePort"
+                  ]
+                },
+                "annotations": {
+                  "$ref": "#/definitions/strMap"
+                },
+                "loadBalancerSourceRanges": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/strMap"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/strMap"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/strMap"
+        }
+      },
+      "additionalProperties": false
+    },
+    "helper": {
+      "type": "object",
+      "properties": {
+        "resources": {
+          "$ref": "#/definitions/resources"
+        }
+      },
+      "additionalProperties": false
+    },
+    "podSecurity": {
+      "type": "object",
+      "properties": {
+        "runAsUser": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "runAsGroup": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "annotations": {
+          "$ref": "#/definitions/strMap"
+        },
+        "tls": {
+          "type": "object",
+          "properties": {
+            "secretName": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "gateway": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "annotations": {
+          "$ref": "#/definitions/strMap"
+        },
+        "listenerIsHttps": {
+          "type": "boolean"
+        },
+        "parentRefs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "defaultDeny": {
+          "type": "boolean"
+        },
+        "ingressFrom": {
+          "$ref": "#/definitions/peers"
+        },
+        "probeFrom": {
+          "$ref": "#/definitions/peers"
+        },
+        "egress": {
+          "type": "object",
+          "properties": {
+            "database": {
+              "$ref": "#/definitions/peers"
+            },
+            "objectStore": {
+              "$ref": "#/definitions/peers"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "station": {
+      "type": "object",
+      "description": "the values of charts/station (it validates them)"
+    },
+    "global": {
+      "type": "object",
+      "properties": {
+        "networkPolicy": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "provider": {
+              "enum": [
+                "kubernetes",
+                "cilium"
+              ]
+            },
+            "dns": {
+              "type": "object",
+              "properties": {
+                "namespace": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "podLabels": {
+                  "$ref": "#/definitions/strMap"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "publicOrigin",
+    "images",
+    "secrets",
+    "database"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+    "imageRef": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[0-9a-f]{64}$",
+      "not": {
+        "pattern": ":latest@"
+      },
+      "description": "registry/repository[:tag]@sha256:<64 hex digits>: every image is named by its digest, never by a bare tag, never latest"
+    },
+    "secretRef": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "key"
+      ],
+      "description": "a key of a Secret you made; the chart makes no secret and takes none as a value"
+    },
+    "quantity": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|Ki|M|Mi|G|Gi|T|Ti)?$"
+        },
+        {
+          "type": "integer",
+          "minimum": 1
+        }
+      ]
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "requests": {
+          "type": "object",
+          "properties": {
+            "cpu": {
+              "$ref": "#/definitions/quantity"
+            },
+            "memory": {
+              "$ref": "#/definitions/quantity"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "cpu",
+            "memory"
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "cpu": {
+              "$ref": "#/definitions/quantity"
+            },
+            "memory": {
+              "$ref": "#/definitions/quantity"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "cpu",
+            "memory"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "description": "requests and limits are required: no container is unbounded"
+    },
+    "peer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cidr": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F:.]+/[0-9]+$"
+        },
+        "except": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "podLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "cidr"
+          ],
+          "not": {
+            "required": [
+              "namespace"
+            ]
+          }
+        },
+        {
+          "required": [
+            "namespace"
+          ],
+          "not": {
+            "required": [
+              "cidr"
+            ]
+          }
+        }
+      ]
+    },
+    "peers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/peer"
+      }
+    },
+    "accessModes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "ReadWriteOnce",
+          "ReadWriteOncePod",
+          "ReadWriteMany",
+          "ReadOnlyMany"
+        ]
+      }
+    },
+    "strMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "properties": {
+        "secrets": {
+          "properties": {
+            "appDatabaseUrl": {
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "eraseDatabaseUrl": {
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "cursorKey": {
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "keyring": {
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          },
+          "required": [
+            "appDatabaseUrl",
+            "eraseDatabaseUrl",
+            "cursorKey",
+            "keyring"
+          ]
+        }
+      },
+      "required": [
+        "secrets"
+      ]
+    },
+    {
+      "if": {
+        "properties": {
+          "migrate": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "migrate"
+        ]
+      },
+      "then": {
+        "properties": {
+          "secrets": {
+            "properties": {
+              "ownerDatabaseUrl": {
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "ownerDatabaseUrl"
+            ]
+          }
+        },
+        "required": [
+          "secrets"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "blobs": {
+            "properties": {
+              "type": {
+                "const": "s3"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "required": [
+          "blobs"
+        ]
+      },
+      "then": {
+        "allOf": [
+          {
+            "properties": {
+              "secrets": {
+                "properties": {
+                  "blobCredentials": {
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ]
+                  }
+                },
+                "required": [
+                  "blobCredentials"
+                ]
+              }
+            },
+            "required": [
+              "secrets"
+            ]
+          },
+          {
+            "properties": {
+              "blobs": {
+                "properties": {
+                  "s3": {
+                    "properties": {
+                      "endpoint": {
+                        "type": "string",
+                        "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?$"
+                      },
+                      "bucket": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "region": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "endpoint",
+                      "bucket",
+                      "region"
+                    ]
+                  }
+                },
+                "required": [
+                  "s3"
+                ]
+              }
+            },
+            "required": [
+              "blobs"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "git": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "git"
+        ]
+      },
+      "then": {
+        "properties": {
+          "images": {
+            "properties": {
+              "git": {
+                "$ref": "#/definitions/imageRef"
+              }
+            },
+            "required": [
+              "git"
+            ]
+          }
+        },
+        "required": [
+          "images"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "git": {
+            "properties": {
+              "ssh": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "ssh"
+            ]
+          }
+        },
+        "required": [
+          "git"
+        ]
+      },
+      "then": {
+        "properties": {
+          "git": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "git"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "migrate": {
+            "properties": {
+              "removing": {
+                "properties": {
+                  "run": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "run"
+                ]
+              }
+            },
+            "required": [
+              "removing"
+            ]
+          }
+        },
+        "required": [
+          "migrate"
+        ]
+      },
+      "then": {
+        "allOf": [
+          {
+            "properties": {
+              "migrate": {
+                "properties": {
+                  "removing": {
+                    "properties": {
+                      "olderBuildsStopped": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "olderBuildsStopped"
+                    ]
+                  }
+                },
+                "required": [
+                  "removing"
+                ]
+              }
+            },
+            "required": [
+              "migrate"
+            ]
+          },
+          {
+            "properties": {
+              "migrate": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "migrate"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "ingress": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "ingress"
+            ]
+          },
+          {
+            "properties": {
+              "insecureDevelopment": {
+                "const": false
+              }
+            },
+            "required": [
+              "insecureDevelopment"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "ingress": {
+            "properties": {
+              "tls": {
+                "properties": {
+                  "secretName": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "secretName"
+                ]
+              }
+            },
+            "required": [
+              "tls"
+            ]
+          }
+        },
+        "required": [
+          "ingress"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "gateway": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "gateway"
+        ]
+      },
+      "then": {
+        "properties": {
+          "gateway": {
+            "properties": {
+              "parentRefs": {
+                "minItems": 1
+              }
+            },
+            "required": [
+              "parentRefs"
+            ]
+          }
+        },
+        "required": [
+          "gateway"
+        ]
+      }
+    },
+    {
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "gateway": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "gateway"
+            ]
+          },
+          {
+            "properties": {
+              "insecureDevelopment": {
+                "const": false
+              }
+            },
+            "required": [
+              "insecureDevelopment"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "gateway": {
+            "properties": {
+              "listenerIsHttps": {
+                "const": true
+              }
+            },
+            "required": [
+              "listenerIsHttps"
+            ]
+          }
+        },
+        "required": [
+          "gateway"
+        ]
+      }
+    },
+    {
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "ingress": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "ingress"
+            ]
+          },
+          {
+            "properties": {
+              "gateway": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "gateway"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "not": {}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "global": {
+            "properties": {
+              "networkPolicy": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "networkPolicy"
+            ]
+          }
+        },
+        "required": [
+          "global"
+        ]
+      },
+      "then": {
+        "properties": {
+          "networkPolicy": {
+            "properties": {
+              "egress": {
+                "properties": {
+                  "database": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "database"
+                ]
+              }
+            },
+            "required": [
+              "egress"
+            ]
+          }
+        },
+        "required": [
+          "networkPolicy"
+        ]
+      }
+    },
+    {
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "global": {
+                "properties": {
+                  "networkPolicy": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "networkPolicy"
+                ]
+              }
+            },
+            "required": [
+              "global"
+            ]
+          },
+          {
+            "properties": {
+              "blobs": {
+                "properties": {
+                  "type": {
+                    "const": "s3"
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "blobs"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "networkPolicy": {
+            "properties": {
+              "egress": {
+                "properties": {
+                  "objectStore": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "objectStore"
+                ]
+              }
+            },
+            "required": [
+              "egress"
+            ]
+          }
+        },
+        "required": [
+          "networkPolicy"
+        ]
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {
+            "properties": {
+              "ingress": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "ingress"
+            ]
+          },
+          {
+            "properties": {
+              "gateway": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "gateway"
+            ]
+          },
+          {
+            "properties": {
+              "git": {
+                "properties": {
+                  "ssh": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "ssh"
+                ]
+              }
+            },
+            "required": [
+              "git"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "if": {
+          "properties": {
+            "global": {
+              "properties": {
+                "networkPolicy": {
+                  "properties": {
+                    "enabled": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ]
+                }
+              },
+              "required": [
+                "networkPolicy"
+              ]
+            }
+          },
+          "required": [
+            "global"
+          ]
+        },
+        "then": {
+          "properties": {
+            "networkPolicy": {
+              "properties": {
+                "ingressFrom": {
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "ingressFrom"
+              ]
+            }
+          },
+          "required": [
+            "networkPolicy"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "server": {
+            "properties": {
+              "replicas": {
+                "minimum": 2
+              }
+            },
+            "required": [
+              "replicas"
+            ]
+          }
+        },
+        "required": [
+          "server"
+        ]
+      },
+      "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "blobs": {
+                "properties": {
+                  "type": {
+                    "const": "s3"
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "blobs"
+            ]
+          },
+          {
+            "properties": {
+              "blobs": {
+                "properties": {
+                  "pvc": {
+                    "properties": {
+                      "accessModes": {
+                        "contains": {
+                          "const": "ReadWriteMany"
+                        }
+                      }
+                    },
+                    "required": [
+                      "accessModes"
+                    ]
+                  }
+                },
+                "required": [
+                  "pvc"
+                ]
+              }
+            },
+            "required": [
+              "blobs"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "git": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "git"
+        ]
+      },
+      "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "blobs": {
+                "properties": {
+                  "type": {
+                    "const": "s3"
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "blobs"
+            ]
+          },
+          {
+            "properties": {
+              "blobs": {
+                "properties": {
+                  "pvc": {
+                    "properties": {
+                      "accessModes": {
+                        "contains": {
+                          "const": "ReadWriteMany"
+                        }
+                      }
+                    },
+                    "required": [
+                      "accessModes"
+                    ]
+                  }
+                },
+                "required": [
+                  "pvc"
+                ]
+              }
+            },
+            "required": [
+              "blobs"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

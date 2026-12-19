@@ -1,0 +1,45 @@
+{{- $v := .Values -}}
+{{- $name := include "launchway.fullname" . -}}
+{{- if $v.ingress.enabled }}
+# The public address: HTTPS only (ingress.tls), the API and the web application on /, the Git transport on its path prefix.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "server") | nindent 4 }}
+  {{- with $v.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $v.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- if $v.ingress.tls.secretName }}
+  tls:
+    - hosts:
+        - {{ include "launchway.host" . | quote }}
+      secretName: {{ $v.ingress.tls.secretName | quote }}
+  {{- end }}
+  rules:
+    - host: {{ include "launchway.host" . | quote }}
+      http:
+        paths:
+          {{- if $v.git.enabled }}
+          - path: {{ $v.git.pathPrefix | quote }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}-git
+                port:
+                  name: git
+          {{- end }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}-server
+                port:
+                  name: http
+{{- end }}

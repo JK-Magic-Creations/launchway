@@ -1,0 +1,5 @@
+# schema: ingress/tls/secretName
+# template: ingress.tls.secretName is required
+ingress:
+  enabled: true
+  tls: {secretName: ""}

@@ -1,0 +1,127 @@
+{{- $v := .Values -}}
+{{- $g := .Values.global.networkPolicy -}}
+{{- if $g.enabled -}}
+{{- $name := include "station.fullname" . -}}
+{{- $sport := (regexFind ":[0-9]+$" $v.server.url | trimPrefix ":") | default "443" -}}
+{{- $out := list (dict "peers" $v.networkPolicy.serverPeers "ports" (list (dict "port" $sport "protocol" "TCP"))) -}}
+{{- if $v.executor.kubernetes.enabled -}}
+{{- $out = append $out (dict "peers" $v.networkPolicy.apiPeers "ports" (list (dict "port" 443 "protocol" "TCP") (dict "port" 6443 "protocol" "TCP"))) -}}
+{{- end -}}
+{{- $dns := dict "peers" (list (dict "namespace" $g.dns.namespace "podLabels" $g.dns.podLabels)) "ports" (list (dict "port" 53 "protocol" "UDP") (dict "port" 53 "protocol" "TCP")) -}}
+{{- $out = prepend $out $dns -}}
+{{- /* A Station only dials out: nothing may reach it. The server's address and, with the executor, the cluster's API are the only
+       places it may reach, besides DNS. */}}
+{{- if eq $g.provider "cilium" }}
+{{- if $v.networkPolicy.defaultDeny }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ $name }}-default-deny
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - {}
+---
+{{- end }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "station.selectorLabels" . | nindent 6 }}
+  ingress:
+    - {}
+  egress:
+    {{- range $out }}
+    {{- $ports := .ports }}
+    {{- range .peers }}
+    {{- if .cidr }}
+    - toCIDRSet:
+        - cidr: {{ .cidr | quote }}
+          {{- with .except }}
+          except:
+            {{- range . }}
+            - {{ . | quote }}
+            {{- end }}
+          {{- end }}
+    {{- else }}
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": {{ .namespace | quote }}
+            {{- range $k, $pv := .podLabels }}
+            {{ printf "k8s:%s" $k | quote }}: {{ $pv | quote }}
+            {{- end }}
+    {{- end }}
+      toPorts:
+        - ports:
+            {{- range $ports }}
+            - port: {{ .port | quote }}
+              protocol: {{ .protocol }}
+            {{- end }}
+    {{- end }}
+    {{- end }}
+{{- else }}
+{{- if $v.networkPolicy.defaultDeny }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-default-deny
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "station.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- range $out }}
+    - to:
+        {{- range .peers }}
+        {{- if .cidr }}
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+            {{- with .except }}
+            except:
+              {{- range . }}
+              - {{ . | quote }}
+              {{- end }}
+            {{- end }}
+        {{- else }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+          {{- with .podLabels }}
+          podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
+        {{- end }}
+        {{- end }}
+      ports:
+        {{- range .ports }}
+        - protocol: {{ .protocol }}
+          port: {{ .port }}
+        {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

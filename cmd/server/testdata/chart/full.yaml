@@ -1,0 +1,1449 @@
+---
+# Source: launchway/charts/station/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-station
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: station
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: station
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "gateways"
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.1/32"
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-default-deny
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-server
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: server
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "gateways"
+      ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "monitoring"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8081
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.10/32"
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: "198.51.100.20/32"
+      ports:
+        - protocol: TCP
+          port: 443
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-git
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: git
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "gateways"
+      ports:
+        - protocol: TCP
+          port: 8082
+        - protocol: TCP
+          port: 2222
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "monitoring"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8081
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.10/32"
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: "198.51.100.20/32"
+      ports:
+        - protocol: TCP
+          port: 443
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-migrate
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: migrate
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: migrate
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.10/32"
+      ports:
+        - protocol: TCP
+          port: 5432
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-migrate-removing
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: migrate-removing
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: migrate-removing
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.10/32"
+      ports:
+        - protocol: TCP
+          port: 5432
+
+---
+# Source: launchway/templates/server.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: lw-launchway-server
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: server
+
+---
+# Source: launchway/charts/station/templates/serviceaccount.yaml
+# The Station's account. Its token is mounted only with the Kubernetes executor, which needs the cluster's API.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lw-station
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+automountServiceAccountToken: true
+
+---
+# Source: launchway/templates/serviceaccount.yaml
+# The server's account holds no right, and no pod mounts its token (automountServiceAccountToken is false on the account and on every pod).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lw-launchway
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+automountServiceAccountToken: false
+
+---
+# Source: launchway/charts/station/templates/configmap.yaml
+# The ceiling: which stores, keys and destinations the Station will ever read, whatever the server asks. It names no secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lw-station-ceiling
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+data:
+  ceiling.json: "{\n  \"rules\": [\n    {\n      \"hosts\": [\n        \"registry.example.com\"\n      ],\n      \"keys\": [\n        \"registry-token\"\n      ],\n      \"stores\": [\n        \"deploy\"\n      ],\n      \"uses\": [\n        \"registry\"\n      ]\n    }\n  ]\n}"
+
+---
+# Source: launchway/charts/station/templates/rbac.yaml
+# What the Kubernetes executor does, and no more: it makes a pod for each step in one namespace, looks at it, runs the step and the copy
+# of the workspace through the exec stream of the pod, lists its own pods to clean up, deletes them, and reads the namespace's limit
+# ranges and resource quotas to say why a pod was refused. Nothing cluster-wide, no secret, no config map, no log.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lw-station-executor
+  namespace: launchway-steps
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["limitranges", "resourcequotas"]
+    verbs: ["list"]
+
+---
+# Source: launchway/charts/station/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lw-station-executor
+  namespace: launchway-steps
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lw-station-executor
+subjects:
+  - kind: ServiceAccount
+    name: lw-station
+    namespace: launchway
+
+---
+# Source: launchway/charts/station/templates/station.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: lw-station
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+
+---
+# Source: launchway/templates/git.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: lw-launchway-git
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+  ports:
+    - name: git
+      port: 80
+      targetPort: git
+      protocol: TCP
+
+---
+# Source: launchway/templates/git.yaml
+# PLANNED: the server has no SSH listener yet; this Service forwards the SSH port to a container port nothing listens on.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lw-launchway-git-ssh
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+  ports:
+    - name: ssh
+      port: 22
+      targetPort: ssh
+      protocol: TCP
+
+---
+# Source: launchway/templates/server.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: lw-launchway-server
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+
+---
+# Source: launchway/templates/server.yaml
+# The programming interface and the web application. Stateless but for the blob store.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lw-launchway-server
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: server
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: launchway
+        app.kubernetes.io/instance: lw
+        app.kubernetes.io/component: server
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: launchway
+        helm.sh/chart: launchway-0.1.0
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      serviceAccountName: lw-launchway
+      terminationGracePeriodSeconds: 75
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: launchway
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/component: server
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: launchway
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/component: server
+      initContainers:
+        # The server refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
+        # group: this copies the files the server needs, owner-only, into memory. The server never mounts the secret.
+        - name: secrets
+          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          imagePullPolicy: IfNotPresent
+          command:
+            - install
+            - -m
+            - "0600"
+            - /run/secrets/launchway/database-url
+            - /run/secrets/launchway/erase-database-url
+            - /run/secrets/launchway/cursor-key
+            - /run/secrets/launchway/keyring
+            - /run/secrets/launchway/blob-credentials
+            - /run/keys/
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: 100m
+              memory: 16Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
+      containers:
+        - name: server
+          image: "registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-listen=0.0.0.0:8080"
+            - "-probe-listen=0.0.0.0:8081"
+            - "-cell=main"
+            - "-database-url-file=/run/keys/database-url"
+            - "-erase-database-url-file=/run/keys/erase-database-url"
+            - "-erase-login=lw_erase"
+            - "-cursor-key-file=/run/keys/cursor-key"
+            - "-keyring-file=/run/keys/keyring"
+            - "-key-ref=primary"
+            - "-public-origin=https://launchway.example.com"
+            - "-web-dir=/srv/web"
+            - "-web-headers-file=/srv/headers/security-headers.json"
+            - "-blob-s3-endpoint=https://objects.example.com"
+            - "-blob-s3-bucket=launchway"
+            - "-blob-s3-region=eu-example-1"
+            - "-blob-s3-credentials-file=/run/keys/blob-credentials"
+            - "-blob-s3-prefix=prod/"
+            - "-blob-region=eu-example-1"
+            - "-trusted-proxies=198.51.100.0/24"
+            - "-setting=pipelines.max_flights=100"
+            - "-project-depth=6"
+            - "-project-limit=5000"
+          lifecycle:
+            # Before the signal, the pod keeps serving while the endpoints that still name it are updated.
+            preStop:
+              sleep:
+                seconds: 5
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: probe
+              containerPort: 8081
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /v1/ready
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /v1/ready
+              port: http
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "2"
+              memory: 512Mi
+            requests:
+              cpu: 250m
+              memory: 256Mi
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "launchway-app"
+                  items:
+                    - key: "database-url"
+                      path: "database-url"
+              - secret:
+                  name: "launchway-erase"
+                  items:
+                    - key: "database-url"
+                      path: "erase-database-url"
+              - secret:
+                  name: "launchway-keys"
+                  items:
+                    - key: "cursor-key"
+                      path: "cursor-key"
+              - secret:
+                  name: "launchway-keys"
+                  items:
+                    - key: "keyring"
+                      path: "keyring"
+              - secret:
+                  name: "launchway-blobs"
+                  items:
+                    - key: "credentials"
+                      path: "blob-credentials"
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+
+---
+# Source: launchway/templates/server.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: lw-launchway-server
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: lw-launchway-server
+  minReplicas: 3
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+
+---
+# Source: launchway/charts/station/templates/station.yaml
+# The Station: one pod for each replica, each with a volume of its own for its identity and private key.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: lw-station
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+spec:
+  replicas: 2
+  serviceName: lw-station
+  revisionHistoryLimit: 3
+  podManagementPolicy: Parallel
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: station
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: station
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: station
+        app.kubernetes.io/instance: lw
+        app.kubernetes.io/component: station
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: launchway
+        helm.sh/chart: station-0.1.0
+    spec:
+      serviceAccountName: lw-station
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      # The stop signal gives running work graceSeconds; the rest is the program's own exit.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The program refuses a join code file or a store file that others can read, a file it does not own, and a configuration
+        # directory that the group or others can write. A secret volume is readable by its group, and an emptyDir's root is writable
+        # by it: this makes a directory of mode 0700 inside the memory volume and copies the files into it, as this user, mode 0600.
+        # The program mounts that memory, never the secret. The join code goes to a volume only the join step mounts.
+        - name: config
+          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              install -d -m 0700 /run/station/cfg
+              install -m 0600 /run/secrets/station/stores.json /run/station/cfg/stores.json
+              install -m 0600 /run/ceiling/ceiling.json /run/station/cfg/ceiling.json
+              install -m 0600 /run/secrets/station/join-code /run/station-join/join-code
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: 100m
+              memory: 16Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/station
+              readOnly: true
+            - name: ceiling
+              mountPath: /run/ceiling
+              readOnly: true
+            - name: config
+              mountPath: /run/station
+            - name: join
+              mountPath: /run/station-join
+        - name: join
+          image: "registry.example.com/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          imagePullPolicy: IfNotPresent
+          args:
+            - join
+            - "--state-dir=/var/lib/station/state"
+            - "--server=https://launchway.example.com"
+            - "--organization=acme"
+            - "--join-code-file=/run/station-join/join-code"
+            - "--log-format=json"
+            - "--ca-file=/etc/station/ca/ca.pem"
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/station
+            - name: join
+              mountPath: /run/station-join
+              readOnly: true
+            - name: ca
+              mountPath: /etc/station/ca
+              readOnly: true
+      containers:
+        - name: station
+          image: "registry.example.com/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          imagePullPolicy: IfNotPresent
+          args:
+            - run
+            - "--state-dir=/var/lib/station/state"
+            - "--max-items=1"
+            - "--grace=30s"
+            - "--log-format=json"
+            - "--ca-file=/etc/station/ca/ca.pem"
+            - "--secret-stores=/run/station/cfg/stores.json"
+            - "--ceiling=/run/station/cfg/ceiling.json"
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/station
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /run/station
+              readOnly: true
+            - name: ca
+              mountPath: /etc/station/ca
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: config
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "station-join"
+                  items:
+                    - key: "join-code"
+                      path: join-code
+              - secret:
+                  name: "station-stores"
+                  items:
+                    - key: "stores.json"
+                      path: stores.json
+        - name: join
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: ceiling
+          configMap:
+            name: lw-station-ceiling
+            defaultMode: 0444
+        - name: ca
+          configMap:
+            name: "private-ca"
+            defaultMode: 0444
+            items:
+              - key: "ca.pem"
+                path: "ca.pem"
+  volumeClaimTemplates:
+    - metadata:
+        name: state
+        labels:
+          app.kubernetes.io/name: station
+          app.kubernetes.io/instance: lw
+          app.kubernetes.io/component: station
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: "100Mi"
+
+---
+# Source: launchway/templates/git.yaml
+# The Git role: the Git transport on a listener of its own, in a pod of its own, over a volume ONE process owns. A StatefulSet of one
+# replaces its pod and never runs two: the pod stops (the server's whole stop), and then the next one mounts the volume. A restart or
+# an upgrade is a short stop of Git; the API pods go on serving.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: lw-launchway-git
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  replicas: 1
+  serviceName: lw-launchway-git
+  revisionHistoryLimit: 3
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: git
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: launchway
+        app.kubernetes.io/instance: lw
+        app.kubernetes.io/component: git
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: launchway
+        helm.sh/chart: launchway-0.1.0
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      serviceAccountName: lw-launchway
+      terminationGracePeriodSeconds: 75
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The server refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
+        # group: this copies the files the server needs, owner-only, into memory. The server never mounts the secret.
+        - name: secrets
+          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          imagePullPolicy: IfNotPresent
+          command:
+            - install
+            - -m
+            - "0600"
+            - /run/secrets/launchway/database-url
+            - /run/secrets/launchway/erase-database-url
+            - /run/secrets/launchway/cursor-key
+            - /run/secrets/launchway/keyring
+            - /run/secrets/launchway/blob-credentials
+            - /run/keys/
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: 100m
+              memory: 16Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
+      containers:
+        - name: server
+          image: "registry.example.com/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-listen=0.0.0.0:8080"
+            - "-probe-listen=0.0.0.0:8081"
+            - "-cell=main"
+            - "-database-url-file=/run/keys/database-url"
+            - "-erase-database-url-file=/run/keys/erase-database-url"
+            - "-erase-login=lw_erase"
+            - "-cursor-key-file=/run/keys/cursor-key"
+            - "-keyring-file=/run/keys/keyring"
+            - "-key-ref=primary"
+            - "-public-origin=https://launchway.example.com"
+            - "-web-dir=/srv/web"
+            - "-web-headers-file=/srv/headers/security-headers.json"
+            - "-blob-s3-endpoint=https://objects.example.com"
+            - "-blob-s3-bucket=launchway"
+            - "-blob-s3-region=eu-example-1"
+            - "-blob-s3-credentials-file=/run/keys/blob-credentials"
+            - "-blob-s3-prefix=prod/"
+            - "-blob-region=eu-example-1"
+            - "-trusted-proxies=198.51.100.0/24"
+            - "-setting=pipelines.max_flights=100"
+            - "-project-depth=6"
+            - "-project-limit=5000"
+            - "-git-listen=0.0.0.0:8082"
+            - "-git-root=/var/lib/launchway/git/root"
+            - "-git-binary=/usr/bin/git"
+          lifecycle:
+            # Before the signal, the pod keeps serving while the endpoints that still name it are updated.
+            preStop:
+              sleep:
+                seconds: 5
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: probe
+              containerPort: 8081
+              protocol: TCP
+            - name: git
+              containerPort: 8082
+              protocol: TCP
+            - name: ssh
+              containerPort: 2222
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /v1/ready
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /v1/ready
+              port: http
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "2"
+              memory: 1Gi
+            requests:
+              cpu: 250m
+              memory: 512Mi
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: git-data
+              mountPath: /var/lib/launchway/git
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "launchway-app"
+                  items:
+                    - key: "database-url"
+                      path: "database-url"
+              - secret:
+                  name: "launchway-erase"
+                  items:
+                    - key: "database-url"
+                      path: "erase-database-url"
+              - secret:
+                  name: "launchway-keys"
+                  items:
+                    - key: "cursor-key"
+                      path: "cursor-key"
+              - secret:
+                  name: "launchway-keys"
+                  items:
+                    - key: "keyring"
+                      path: "keyring"
+              - secret:
+                  name: "launchway-blobs"
+                  items:
+                    - key: "credentials"
+                      path: "blob-credentials"
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: git-data
+        labels:
+          app.kubernetes.io/name: launchway
+          app.kubernetes.io/instance: lw
+          app.kubernetes.io/component: git
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: "20Gi"
+
+---
+# Source: launchway/templates/httproute.yaml
+# The public address through a Gateway whose listener terminates TLS (gateway.listenerIsHttps).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: lw-launchway
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  parentRefs:
+    - name: public
+      namespace: gateways
+      sectionName: https
+  hostnames:
+    - "launchway.example.com"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: "/git"
+      backendRefs:
+        - name: lw-launchway-git
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: lw-launchway-server
+          port: 80
+---
+# Source: launchway/templates/migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lw-launchway-migrate
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: migrate
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: launchway
+        app.kubernetes.io/instance: lw
+        app.kubernetes.io/component: migrate
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: launchway
+        helm.sh/chart: launchway-0.1.0
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      
+      initContainers:
+        # migrate refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
+        # group: this copies the owner's address, owner-only, into memory.
+        - name: secrets
+          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          imagePullPolicy: IfNotPresent
+          command: ["install", "-m", "0600", "/run/secrets/launchway/owner-database-url", "/run/keys/"]
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: 100m
+              memory: 16Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
+      containers:
+        - name: migrate
+          image: "registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          imagePullPolicy: IfNotPresent
+          args:
+            - migrate
+            - "-owner-database-url-file=/run/keys/owner-database-url"
+            - "-owner-login=lw_owner"
+            - "-app-login=lw_app"
+            - "-read-login=lw_read"
+            - "-erase-login=lw_erase"
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "launchway-owner"
+                  items:
+                    - key: "database-url"
+                      path: "owner-database-url"
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+
+---
+# Source: launchway/templates/migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lw-launchway-migrate-removing
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: migrate-removing
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+  annotations:
+    helm.sh/hook: post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: launchway
+        app.kubernetes.io/instance: lw
+        app.kubernetes.io/component: migrate-removing
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: launchway
+        helm.sh/chart: launchway-0.1.0
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      
+      initContainers:
+        # migrate refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
+        # group: this copies the owner's address, owner-only, into memory.
+        - name: secrets
+          image: "docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+          imagePullPolicy: IfNotPresent
+          command: ["install", "-m", "0600", "/run/secrets/launchway/owner-database-url", "/run/keys/"]
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: 100m
+              memory: 16Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
+      containers:
+        - name: migrate
+          image: "registry.example.com/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          imagePullPolicy: IfNotPresent
+          args:
+            - migrate
+            - "-owner-database-url-file=/run/keys/owner-database-url"
+            - "-owner-login=lw_owner"
+            - "-app-login=lw_app"
+            - "-read-login=lw_read"
+            - "-erase-login=lw_erase"
+            - "-removing"
+            # The operator's word, which the command cannot check (migrate.removing.olderBuildsStopped).
+            - "-older-builds-stopped"
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "launchway-owner"
+                  items:
+                    - key: "database-url"
+                      path: "owner-database-url"
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+

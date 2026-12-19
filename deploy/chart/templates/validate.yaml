@@ -1,0 +1,3 @@
+{{- /* Renders nothing. It refuses, at render time, every setting that would run a part of the platform where it is not safe. The
+       schema (values.schema.json) refuses most of them first, with the same words; this runs when the schema is skipped. */ -}}
+{{- include "launchway.validate" . -}}

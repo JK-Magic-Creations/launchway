@@ -1,0 +1,217 @@
+# Launchway chart values.
+#
+# The chart never creates a secret and never takes one as a plain value: every password, key and token is a reference to a Secret
+# you made (name and key). It fails to render when an image has no digest, when a reference is missing, and when a setting would
+# run a part of the platform where it is not safe. values.schema.json refuses a misspelled or unknown value.
+#
+# Addresses and peers in this file that are examples use the documentation ranges (192.0.2.0/24, 198.51.100.0/24) and example.com.
+
+# The address browsers and Stations reach the installation at: https only, host and optional port, no path. Every passkey is bound to
+# its host: set it before the first operator registers one.
+publicOrigin: ""
+
+# Turns off the refusal of a public address with no TLS (an Ingress with no tls, a gateway listener that is not confirmed HTTPS).
+# For a laptop or a throw-away cluster only: NOTES.txt says so loudly. The server itself still needs an https public origin.
+insecureDevelopment: false
+
+# The name of this cell, and the key in the keyring file that wraps the keys of the Organizations (the reference, not a key).
+cell: main
+keyRef: primary
+
+# Every image is named registry/repository[:tag]@sha256:<digest>. None has a default except the helper, which is the base image of
+# the repository's own manifests. There is no latest.
+images:
+  # The server image (deploy/images/server/Containerfile): one static program and the web application.
+  server: ""
+  # The Git role's image: the server program and a Git program 2.55.1 or newer (the server image holds none). Needed with git.enabled.
+  git: ""
+  # The step that copies each secret owner-only into memory before the program starts: it needs sh and install.
+  helper: docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+imagePullSecrets: []
+
+# The four logins of the database. They are made by the database's administrator (server database-script prints the scripts) and are
+# four different names. The owner migrates and nothing else may use it: only the migrate Job holds its address. The server holds the
+# application and erase logins. The read login has no program that connects as it yet, so no pod holds it.
+database:
+  logins:
+    owner: lw_owner
+    app: lw_app
+    read: lw_read
+    erase: lw_erase
+  port: 5432
+
+# Where each secret is: the name of a Secret in this namespace and the key in it. The chart mounts only these keys, only into the
+# step that copies them owner-only, and the owner's address only into the migrate Job.
+secrets:
+  appDatabaseUrl: {name: "", key: database-url}
+  eraseDatabaseUrl: {name: "", key: erase-database-url}
+  cursorKey: {name: "", key: cursor-key}
+  keyring: {name: "", key: keyring}
+  # The owner login's address: the migrate Job only. Needed with migrate.enabled.
+  ownerDatabaseUrl: {name: "", key: owner-database-url}
+  # The object store's access key as JSON: needed with blobs.type s3.
+  blobCredentials: {name: "", key: credentials}
+
+# The migrations: a pre-install and pre-upgrade hook Job that adds (never removes) what this build needs, as the owner login.
+migrate:
+  enabled: true
+  activeDeadlineSeconds: 3600
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: "1", memory: 256Mi}
+  # The run after a rollout, that applies the migrations which remove. It is your word that no server of an older build is left, so it
+  # is never run for you: set run and olderBuildsStopped together on the upgrade that follows a finished rollout.
+  removing:
+    run: false
+    olderBuildsStopped: false
+
+# The bytes of the platform's objects. One store, which every server must see.
+blobs:
+  # pvc: a volume. Needs ReadWriteMany for more than one server pod (and for the Git role, which is a pod of its own); with
+  # ReadWriteOnce there is one server pod and the Deployment replaces it, never starts a second beside it.
+  # s3: an S3-compatible bucket over https, with the access key in secrets.blobCredentials.
+  type: pvc
+  region: ""
+  pvc:
+    # A claim you made. Empty makes one that helm uninstall keeps.
+    existingClaim: ""
+    size: 50Gi
+    storageClass: ""
+    accessModes: [ReadWriteMany]
+  s3:
+    endpoint: ""
+    bucket: ""
+    region: ""
+    prefix: ""
+    # Private networks (CIDR) the object store may be reached in; none refuses private addresses.
+    allowNetworks: []
+
+ports:
+  http: 8080
+  # The probe port: for the installation's monitoring only. No Service carries it.
+  probe: 8081
+  git: 8082
+
+# The programming interface and the web application. Stateless but for the blob store: it scales by replicas.
+server:
+  replicas: 2
+  # The networks (CIDR) whose X-Forwarded-For header is believed: the proxy or gateway in front. None believes none.
+  trustedProxies: []
+  # The cell's settings of modules, module.name: value (a change takes a rollout).
+  settings: {}
+  # The installation's limits of Projects; 0 or absent takes the part's default.
+  projects: {}
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: "2", memory: 512Mi}
+  # The wait before the signal, so the endpoints stop naming the pod. The grace period must hold it plus the server's whole stop (69 s).
+  preStopSeconds: 5
+  terminationGracePeriodSeconds: 75
+  strategy: {maxSurge: 1, maxUnavailable: 0}
+  # How many pods a voluntary disruption may take at once.
+  pdb: {maxUnavailable: 1}
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  topologySpread: true
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
+  # Seconds the server keeps its readiness answer: the probe settings below match what the server serves (/v1/ready, /v1/health).
+  # The drain (10 s) must outlast the readiness probe's period times its failure threshold plus the 2 seconds an answer is kept.
+  readiness: {periodSeconds: 2, failureThreshold: 2}
+
+# The Git role: the Git transport (-git-listen) on a listener of its own, apart from the API, in a pod of its own. Its repositories are
+# on a volume ONE process owns (the storage root and its directories are private to one server user and one process), so it is a
+# StatefulSet of one: it is replaced, never doubled, and a restart or an upgrade has a short stop of Git. It cannot be scaled out.
+git:
+  enabled: false
+  # Only 1 is accepted.
+  replicas: 1
+  # The absolute path of the Git program in images.git.
+  binary: /usr/bin/git
+  persistence:
+    size: 20Gi
+    storageClass: ""
+    # One pod owns it: ReadWriteOnce, or ReadWriteOncePod where the cluster has it.
+    accessModes: [ReadWriteOnce]
+  # The path the Git transport is mounted at on the public address. A request for any other path is refused by the listener.
+  pathPrefix: /git
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "2", memory: 1Gi}
+  terminationGracePeriodSeconds: 75
+  # SSH on port 22 through the Service, to an unprivileged container port. PLANNED: the server has no SSH listener yet. Off, nothing
+  # of this renders. On, the Service port, the container port and the network policy are rendered, and nothing listens behind them.
+  ssh:
+    enabled: false
+    servicePort: 22
+    containerPort: 2222
+    service:
+      type: ClusterIP
+      annotations: {}
+      loadBalancerSourceRanges: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
+
+# The step that copies secrets into memory.
+helper:
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {cpu: 100m, memory: 16Mi}
+
+# The user the programs run as: the image's own (deploy/images/server/Containerfile).
+podSecurity:
+  runAsUser: 10001
+  runAsGroup: 10001
+
+# A public address, one of the two. TLS is required unless insecureDevelopment is set.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # The Secret of the certificate (type kubernetes.io/tls), made by you or by your certificate manager.
+  tls: {secretName: ""}
+gateway:
+  enabled: false
+  annotations: {}
+  # The parent Gateways: [{name: ..., namespace: ..., sectionName: ...}].
+  parentRefs: []
+  # Your word that the listener of the parent terminates TLS (https). The chart cannot see the Gateway's listener.
+  listenerIsHttps: false
+
+# Traffic rules. The switch and the DNS peer are global.networkPolicy (the Station chart reads them too). A peer is
+# {cidr: 192.0.2.0/24, except: [...]} or {namespace: name, podLabels: {...}}.
+networkPolicy:
+  # A deny of everything for every pod of the namespace, so a pod no rule names reaches nothing and is reached by nothing.
+  defaultDeny: true
+  # Who may reach the public listeners: the ingress controller or the gateway. Needed with an ingress, a gateway or ssh.
+  ingressFrom: []
+  # Who may reach the probe port (the monitoring). None: nobody.
+  probeFrom: []
+  # Where the programs may connect. database is needed; objectStore with blobs.type s3.
+  egress:
+    database: []
+    objectStore: []
+
+# The Station, a chart of its own (charts/station): see its values for every setting. Everything under this key is its values.
+station:
+  enabled: false
+
+global:
+  # The one authority for traffic rules: kubernetes (standard NetworkPolicy) or cilium (CiliumNetworkPolicy), never both.
+  networkPolicy:
+    enabled: true
+    provider: kubernetes
+    dns:
+      namespace: kube-system
+      podLabels: {k8s-app: kube-dns}

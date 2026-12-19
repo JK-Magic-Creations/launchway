@@ -1,0 +1,4 @@
+# schema: images/server
+# template: not named by digest
+images:
+  server: ""

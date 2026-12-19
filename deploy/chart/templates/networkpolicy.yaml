@@ -1,0 +1,37 @@
+{{- $v := .Values -}}
+{{- $np := $v.networkPolicy -}}
+{{- if .Values.global.networkPolicy.enabled -}}
+{{- $name := include "launchway.fullname" . -}}
+{{- $db := dict "peers" $np.egress.database "ports" (list (dict "port" $v.database.port)) -}}
+{{- $egress := list $db -}}
+{{- if eq $v.blobs.type "s3" -}}
+{{- $port := (regexFind ":[0-9]+$" $v.blobs.s3.endpoint | trimPrefix ":") | default "443" -}}
+{{- $egress = append $egress (dict "peers" $np.egress.objectStore "ports" (list (dict "port" $port))) -}}
+{{- end -}}
+{{- if $np.defaultDeny }}
+{{ include "launchway.defaultDeny" . }}
+---
+{{- end }}
+{{- /* The API: from the ingress controller to the http port; from the monitoring to the probe port. */}}
+{{- $in := list -}}
+{{- if $np.ingressFrom }}{{ $in = append $in (dict "peers" $np.ingressFrom "ports" (list (dict "port" $v.ports.http))) }}{{ end -}}
+{{- if $np.probeFrom }}{{ $in = append $in (dict "peers" $np.probeFrom "ports" (list (dict "port" $v.ports.probe))) }}{{ end }}
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-server" $name) "component" "server" "ingress" $in "egress" $egress) }}
+---
+{{- if $v.git.enabled }}
+{{- $gin := list -}}
+{{- $gports := list (dict "port" $v.ports.git) -}}
+{{- if $v.git.ssh.enabled }}{{ $gports = append $gports (dict "port" $v.git.ssh.containerPort) }}{{ end -}}
+{{- if $np.ingressFrom }}{{ $gin = append $gin (dict "peers" $np.ingressFrom "ports" $gports) }}{{ end -}}
+{{- if $np.probeFrom }}{{ $gin = append $gin (dict "peers" $np.probeFrom "ports" (list (dict "port" $v.ports.probe))) }}{{ end }}
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-git" $name) "component" "git" "ingress" $gin "egress" $egress) }}
+---
+{{- end }}
+{{- if $v.migrate.enabled }}
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-migrate" $name) "component" "migrate" "ingress" (list) "egress" (list $db)) }}
+{{- if $v.migrate.removing.run }}
+---
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-migrate-removing" $name) "component" "migrate-removing" "ingress" (list) "egress" (list $db)) }}
+{{- end }}
+{{- end }}
+{{- end }}
