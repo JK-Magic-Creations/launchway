@@ -45,3 +45,20 @@ func TestADeclaredSealedColumnOfAnotherClassFailsTheGate(t *testing.T) {
 		t.Fatalf("a sealed personal column was accepted as a module's sealed secret: %v", got)
 	}
 }
+
+func TestASealedColumnNoManifestDeclaresFailsTheGate(t *testing.T) {
+	for _, fixture := range []string{"secret", "personal"} {
+		files := sealedMigrations(t, fixture)
+		got := CheckSealedUndeclared(files, nil)
+		if len(got) != 1 || got[0].Rule != RuleSealedUndeclared {
+			t.Errorf("%s: findings %v, want one of %s", fixture, got, RuleSealedUndeclared)
+		}
+		if got := CheckSealedUndeclared(files, []SealedDeclared{{"probe", "probe.t", "w_sealed"}}); len(got) != 0 {
+			t.Errorf("%s: a declared column was refused: %v", fixture, got)
+		}
+		// A declaration of the same column name in another table does not cover it.
+		if got := CheckSealedUndeclared(files, []SealedDeclared{{"probe", "probe.other", "w_sealed"}}); len(got) != 1 {
+			t.Errorf("%s: a declaration of another table covered it: %v", fixture, got)
+		}
+	}
+}

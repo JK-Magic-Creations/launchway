@@ -108,6 +108,9 @@ const (
 	// RuleSealedDeclared holds a column a module's manifest declares as sealed to the migrations: it must exist, as class secret with
 	// enc=sealed (CheckSealedDeclarations). It reads the manifests as well as the files, so it is not one of ClassRules.
 	RuleSealedDeclared = "sealed-declared"
+	// RuleSealedUndeclared holds a module's table to its manifest the other way: a column of a table outside the kernel's schema that is
+	// class secret with enc=sealed, or is named *_sealed, and that no manifest declares (CheckSealedUndeclared).
+	RuleSealedUndeclared = "sealed-undeclared"
 	// RuleClassCatalogue is the rule of the migrated database: what it holds of the classification is what the files declare.
 	RuleClassCatalogue = "class-catalogue"
 )

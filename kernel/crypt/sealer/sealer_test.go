@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +26,10 @@ import (
 const (
 	hookTable  = "ping.hooks"
 	hookColumn = "signing_sealed"
+	// A second column of the same table, and the same column of a second table: both declared, so that a value sealed for one is
+	// tried against the other.
+	otherColumn = "other_sealed"
+	otherTable  = "ping.keys"
 )
 
 // marker is a plaintext no log line of the key service may ever contain.
@@ -36,6 +41,8 @@ type unitsWorld struct {
 	svc  *crypt.Service
 	a, b tenancy.Scope
 	run  worktest.Units
+	ring *crypt.Keyring
+	cols []crypt.Column
 }
 
 func newUnitsWorld(t *testing.T, module string) (*unitsWorld, *sealer.Units) {
@@ -63,11 +70,15 @@ func newUnitsWorld(t *testing.T, module string) (*unitsWorld, *sealer.Units) {
 			t.Fatal(err)
 		}
 	}
-	col, err := crypt.SealedColumn(hookTable, hookColumn)
-	if err != nil {
-		t.Fatal(err)
+	u.ring = ring
+	for _, c := range [][2]string{{hookTable, hookColumn}, {hookTable, otherColumn}, {otherTable, hookColumn}} {
+		col, cerr := crypt.SealedColumn(c[0], c[1])
+		if cerr != nil {
+			t.Fatal(cerr)
+		}
+		u.cols = append(u.cols, col)
 	}
-	return u, sealer.For(svc, col)
+	return u, sealer.For(svc, u.cols...)
 }
 
 func (u *unitsWorld) do(scope tenancy.Scope, fn func(ctx context.Context, wu *work.Unit) error) error {
@@ -130,8 +141,8 @@ func TestAModuleCannotSealIntoAColumnItDidNotDeclareOrAnotherModulesSchema(t *te
 		forms         *sealer.Units
 		table, column string
 	}{
-		"a column it did not declare":   {forms, hookTable, "other_sealed"},
-		"a table it did not declare":    {forms, "ping.other", hookColumn},
+		"a column it did not declare":   {forms, hookTable, "third_sealed"},
+		"a table it did not declare":    {forms, "ping.nothing", hookColumn},
 		"a name that is not sealed":     {forms, hookTable, "signing"},
 		"a unit that declared nothing":  {other, hookTable, hookColumn},
 		"a table that is not qualified": {forms, "hooks", hookColumn},
@@ -201,4 +212,143 @@ func TestAFailedOpenLeavesNoPlaintextInTheLog(t *testing.T) {
 		t.Fatalf("err = %v, want ErrCannotOpen", err)
 	}
 	// The log of the service is scanned for the marker when the test ends (newWorld).
+}
+
+// seals one value for the Organization of the scope, in the column, and returns the bytes to store.
+func (u *unitsWorld) seal(scope tenancy.Scope, forms *sealer.Units, table, column string, row uuid.UUID, text string) []byte {
+	u.t.Helper()
+	var out []byte
+	err := u.do(scope, func(ctx context.Context, wu *work.Unit) (err error) {
+		out, err = forms.SealIn(ctx, wu, table, column, row, []byte(text))
+		return err
+	})
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return out
+}
+
+func (u *unitsWorld) open(scope tenancy.Scope, forms *sealer.Units, table, column string, row uuid.UUID, stored []byte) ([]byte, error) {
+	var out []byte
+	err := u.do(scope, func(ctx context.Context, wu *work.Unit) (err error) {
+		out, err = forms.OpenIn(ctx, wu, table, column, row, stored)
+		return err
+	})
+	return out, err
+}
+
+// A forms value that is nil (a module that declared nothing has Kit.Sealer() == nil) refuses, and does not panic.
+func TestNilFormsRefuseInsteadOfPanicking(t *testing.T) {
+	u, _ := newUnitsWorld(t, "ping")
+	var none *sealer.Units
+	err := u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
+		if _, err := none.SealIn(ctx, wu, hookTable, hookColumn, uuid.New(), []byte("test-only-not-a-secret")); !errors.Is(err, sealer.ErrNotDeclared) {
+			t.Errorf("SealIn on nil forms: %v", err)
+		}
+		if _, err := none.OpenIn(ctx, wu, hookTable, hookColumn, uuid.New(), []byte("x")); !errors.Is(err, sealer.ErrNotDeclared) {
+			t.Errorf("OpenIn on nil forms: %v", err)
+		}
+		return none.OpenWith(ctx, wu, hookTable, hookColumn, uuid.New(), []byte("x"), func([]byte) error { return nil })
+	})
+	if !errors.Is(err, sealer.ErrNotDeclared) {
+		t.Fatalf("OpenWith on nil forms: %v", err)
+	}
+}
+
+// A value sealed for one declared column does not open from another declared column, of the same table or of another table.
+func TestAValueDoesNotOpenFromAnotherDeclaredColumnOrTable(t *testing.T) {
+	u, forms := newUnitsWorld(t, "ping")
+	row := uuid.New()
+	stored := u.seal(u.a, forms, hookTable, hookColumn, row, "test-only-not-a-secret")
+	for name, c := range map[string][2]string{"another column": {hookTable, otherColumn}, "another table": {otherTable, hookColumn}} {
+		if _, err := u.open(u.a, forms, c[0], c[1], row, stored); !errors.Is(err, sealer.ErrCannotOpen) {
+			t.Errorf("%s: err = %v, want ErrCannotOpen", name, err)
+		}
+	}
+	if plain, err := u.open(u.a, forms, hookTable, hookColumn, row, stored); err != nil || string(plain) != "test-only-not-a-secret" {
+		t.Fatalf("its own column: %q, %v", plain, err)
+	}
+}
+
+// A key rotated after a value was sealed still opens it, and values sealed after the rotation open too.
+func TestARotatedKeyStillOpensOldValues(t *testing.T) {
+	u, forms := newUnitsWorld(t, "ping")
+	row := uuid.New()
+	old := u.seal(u.a, forms, hookTable, hookColumn, row, "test-only-old")
+	if err := u.svc.Rotate(t.Context(), u.a, crypt.PurposeData); err != nil {
+		t.Fatal(err)
+	}
+	fresh := u.seal(u.a, forms, hookTable, hookColumn, row, "test-only-new")
+	for name, c := range map[string]struct {
+		stored []byte
+		want   string
+	}{"old": {old, "test-only-old"}, "new": {fresh, "test-only-new"}} {
+		if plain, err := u.open(u.a, forms, hookTable, hookColumn, row, c.stored); err != nil || string(plain) != c.want {
+			t.Errorf("%s value after the rotation: %q, %v", name, plain, err)
+		}
+	}
+}
+
+// After the Organization's keys were destroyed (crypto-shred) its values are unreadable, and sealing fails the same way.
+func TestAShreddedOrganizationsValuesAreUnreadable(t *testing.T) {
+	u, forms := newUnitsWorld(t, "ping")
+	row := uuid.New()
+	stored := u.seal(u.a, forms, hookTable, hookColumn, row, "test-only-not-a-secret")
+	if err := u.svc.Shred(t.Context(), u.a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.open(u.a, forms, hookTable, hookColumn, row, stored); !errors.Is(err, sealer.ErrCannotOpen) {
+		t.Errorf("open after the shred: %v, want ErrCannotOpen", err)
+	}
+	err := u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
+		_, err := forms.SealIn(ctx, wu, hookTable, hookColumn, uuid.New(), []byte("test-only-not-a-secret"))
+		return err
+	})
+	if !errors.Is(err, sealer.ErrCannotOpen) {
+		t.Errorf("seal after the shred: %v, want ErrCannotOpen", err)
+	}
+}
+
+// downProvider is a key provider that fails to unwrap while it is down: the key service is unreachable.
+type downProvider struct {
+	crypt.KeyProvider
+	down *atomic.Bool
+}
+
+func (d downProvider) Unwrap(ctx context.Context, ref crypt.KeyRef, wrapped, bound []byte) ([]byte, error) {
+	if d.down.Load() {
+		return nil, errors.New("test: the key service is down")
+	}
+	return d.KeyProvider.Unwrap(ctx, ref, wrapped, bound)
+}
+
+// A key service that cannot be reached is ErrKeyUnavailable, which a module may retry; a malformed stored value is ErrCannotOpen.
+func TestAKeyServiceThatCannotBeReachedIsRetryableAndAMalformedValueIsNot(t *testing.T) {
+	u, forms := newUnitsWorld(t, "ping")
+	row := uuid.New()
+	stored := u.seal(u.a, forms, hookTable, hookColumn, row, "test-only-not-a-secret")
+	var down atomic.Bool
+	down.Store(true)
+	cold, err := crypt.New(crypt.Config{Provider: downProvider{u.ring, &down}, Store: keystore.New(), Refs: crypt.FixedRef("kek-1"),
+		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	coldForms := sealer.For(cold, u.cols...)
+	if _, err = u.open(u.a, coldForms, hookTable, hookColumn, row, stored); !errors.Is(err, sealer.ErrKeyUnavailable) {
+		t.Errorf("a key service that is down: %v, want ErrKeyUnavailable", err)
+	}
+	down.Store(false)
+	if plain, err := u.open(u.a, coldForms, hookTable, hookColumn, row, stored); err != nil || string(plain) != "test-only-not-a-secret" {
+		t.Errorf("the key service back: %q, %v", plain, err)
+	}
+	if _, err = u.open(u.a, forms, hookTable, hookColumn, row, []byte("not a sealed value")); !errors.Is(err, sealer.ErrCannotOpen) {
+		t.Errorf("a malformed value: %v, want ErrCannotOpen", err)
+	}
+	if err = u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
+		_, err := forms.SealIn(ctx, wu, hookTable, hookColumn, uuid.Nil, []byte("x"))
+		return err
+	}); !errors.Is(err, sealer.ErrInvalid) {
+		t.Errorf("a nil row: %v, want ErrInvalid", err)
+	}
 }

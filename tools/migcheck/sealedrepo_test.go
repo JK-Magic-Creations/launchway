@@ -70,6 +70,9 @@ func TestEverySealedColumnAServedModuleDeclaresIsASealedSecretInItsMigrations(t 
 	for _, f := range CheckSealedDeclarations(files, declared) {
 		t.Errorf("%s: %s: %s", f.Rule, f.Where, f.Message)
 	}
+	for _, f := range CheckSealedUndeclared(files, declared) {
+		t.Errorf("%s: %s: %s", f.Rule, f.Where, f.Message)
+	}
 	// The same check on the real migrations refuses a column no migration declares as sealed.
 	if got := CheckSealedDeclarations(files, []SealedDeclared{{Module: "ping", Table: "ping.echoes", Column: "secret_sealed"}}); len(got) != 1 {
 		t.Fatalf("a column no migration declares passed: %v", got)
