@@ -9,8 +9,8 @@ question: "How is a pipeline planned, run and recorded, from the start of a Flig
 
 **In short.** The server will read a pipeline file at the Flight's commit, plan it within visible limits, and write the Flight, its step attempts, the queued steps and the ledger entry in one transaction. Stations will claim steps under a lease and a fence, so a result counts only from the live claimant. Every wait, retry, cancel and re-run will be a recorded state with a reason, and a re-run will reuse the recorded commit, definition, library versions and image digests.
 
-::: warning Planned
-Only the pipeline record is built (the first slice, P1). The rest of this page is the specification that the pipeline code is written against. Every invariant on it is planned, and a name in a code span is the planned spelling of a key, a table or a message, not an identifier that exists in the repository.
+::: warning Building
+Built: the pipeline record, and the start of a Flight. A member or a token that holds `pipelines.run` starts a Flight of a pipeline at a ref, and reads it, lists the Flights of a pipeline and lists the steps of a Flight. The Flight is queued and says it waits for a Station of the pipeline's pool to read the definition; the work for that Station is queued with it. One package holds the statuses of a Flight and of a step attempt and every move between them. Planned: everything else on this page, which is the specification the pipeline code is written against. A name in a code span that the data model table does not mark as built is the planned spelling of a key, a table or a message, not an identifier that exists in the repository.
 :::
 
 **Up:** [Pipelines](../../concepts/next/pipelines.md) · [Architecture](../index.md)  
@@ -226,18 +226,18 @@ erDiagram
   PIPELINES ||--|| FLIGHT_COUNTERS : "numbers"
 ```
 
-*Figure: every table carries the Organization and is walled; Flights, attempts and files are partitioned by month and dropped by partition.*
+*Figure: every table carries the Organization and is walled; partitioning of Flights, attempts and files by month is planned.*
 
 | Table | Key columns | Partitioned | Notes |
 |---|---|---|---|
 | `pipelines.pipelines` | `org_id`, `id`, `name`, `repository_url`, `credential_store`, `credential_key`, `credential_field`, `default_branch`, `definition_path`, `settings`, `version`, `is_archived`, `state` | no | Built in P1. One row per pipeline of an Organization: where its definition is read from. The create operation makes it; planning does not. |
-| `pipelines.definitions` | `org_id`, `hash` | no | The body, stored once. |
-| `pipelines.flights` | `org_id`, `id`, `created_at`, `pipeline_id`, `number`, `status`, `ref`, `commit`, `definition_hash`, `started_by` | monthly | |
-| `pipelines.step_attempts` | `org_id`, `id`, `flight_id`, `step`, `attempt`, `status`, `image_digest`, `exit_code`, `cause`, `log_object_id` | monthly | Current state is the latest attempt. |
-| `pipelines.flight_counters` | `org_id`, `pipeline_id`, `next_number` | no | One row lock per pipeline. |
-| `pipelines.artifacts` | `org_id`, `flight_id`, `name`, `object_id` | monthly | Bytes are blob objects. |
+| `pipelines.definitions` | `org_id`, `id`, `sha256`, `body`, `schema_version` | no | Built. The body, stored once for each Organization by the SHA-256 of its canonical form. Nothing writes it until planning is built. |
+| `pipelines.flights` | `org_id`, `id`, `pipeline_id`, `number`, `status`, `wait_reason`, `ref`, `revision`, `definition_id`, `started_by_kind`, `started_by`, `deadline_at` | no | Built. One row per Flight; the start writes it queued with the reason `definition_pending`. Plain for now; monthly partitions are planned before the scale targets are measured. |
+| `pipelines.step_attempts` | `org_id`, `id`, `flight_id`, `step`, `attempt`, `status`, `needs`, `image_reference`, `exit_code`, `cause`, `skip_kind`, `log_object_id` | no | Built. Current state is the latest attempt. Nothing writes it until planning is built. |
+| `pipelines.flight_counters` | `org_id`, `pipeline_id`, `next_number` | no | Built. One row lock per pipeline. |
+| `pipelines.artifacts` | `org_id`, `flight_id`, `name`, `object_id` | monthly | Planned. Bytes are blob objects. |
 
-The first row is built in P1; the other rows are planned.
+The pipeline, definition, Flight, step attempt and Flight number tables are built; the artifact table is planned. A pipeline also names the pool of Stations that run its Flights, in `pool_id`.
 
 Queued steps are rows of the kernel queue in its remote-claim mode, deleted when the claim ends. Logs are blob objects, never rows.
 
@@ -279,7 +279,7 @@ Every limit is a visible setting with a default; none is a code constant. The de
 
 ## Verification
 
-Only the pipeline record is built, and its tests are in `modules/pipelines`. For the rest, no test exists yet. When it is built, the invariants above are held by integration tests against PostgreSQL in `modules/pipelines` and `modules/stations`, by the wall suite over their tables, and by an end-to-end test that runs a Station against a Kubernetes cluster. Plan tests at the scale targets must show that claiming costs the same with twenty or twenty thousand queued steps.
+The pipeline record and the start of a Flight are built, and their tests are in `modules/pipelines`, with the start through the real server in `cmd/server`. They include every pair of statuses of the state machine, concurrent starts that must take distinct numbers, and the wall suite over every table. For the rest, no test exists yet. When it is built, the invariants above are held by integration tests against PostgreSQL in `modules/pipelines` and `modules/stations`, by the wall suite over their tables, and by an end-to-end test that runs a Station against a Kubernetes cluster. Plan tests at the scale targets must show that claiming costs the same with twenty or twenty thousand queued steps.
 
 ## Known limits
 

@@ -16,7 +16,7 @@ question: "Which capabilities does the platform specify in pipelines, and where 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Planning a Flight creates it, gives it a Flight number and admits it to a queue or lane in one transaction | The number comes from a counter per pipeline, so Flights of different pipelines never wait on one lock | [Pipelines: Planning](../../architecture/pipelines/index.md#planning) | Planned |
-| Start a Flight by hand and receive the created Flight | - | [Pipelines: Planning](../../architecture/pipelines/index.md#planning) | Planned |
+| Start a Flight by hand and receive the created Flight | The Flight is queued and says it waits for a Station to read its definition; planning is next | [Pipelines: Planning](../../architecture/pipelines/index.md#planning) | Building |
 | Trigger record on the Flight: event, ref, branch, tag, commit, commit time, actor, message, author, pull request details, fork flag, target branch, inputs, schedule, webhook and changed files | Recorded in state rows with the trigger and its reason | [Pipelines: Planning](../../architecture/pipelines/index.md#planning) | Planned |
 | Source record: Git or directory source, outside-host credential, resolved addresses pinned by the egress check, and the libraries with their commits | Credentials resolved on the Station from a reference, never stored | [Pipelines: Planning](../../architecture/pipelines/index.md#planning) | Planned |
 
@@ -25,13 +25,13 @@ question: "Which capabilities does the platform specify in pipelines, and where 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Engine state as rows keyed by Organization with a snapshot per Flight and a notify channel | State in rows, partitioned history and an outbox for wake-ups | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
-| Flight statuses: queued, running, succeeded, failed, canceled | - | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
+| Flight statuses: queued, running, succeeded, failed, canceled | One package holds every move between them and the finish rule | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Built |
 | Step statuses: pending, queued, claimed, running, waiting, succeeded, failed, skipped, canceled | - | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
 | Flight created with all steps pending, moving to running on the first normal step claim; a deploy-kind claim does not start it | - | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
 | Advance rules queue a step when its needs are met, condition matches, no hold applies, policy and gates pass, resources are available and secrets are allowed | - | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
 | Finish rule: failed if any step not allowed to fail failed, canceled if any canceled, else succeeded | - | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
 | Structured failure cause per step in a closed list: exit, timeout or infrastructure, with the exit code | - | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
-| One row per step attempt, so earlier attempts are never lost | Attempts are kept | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
+| One row per step attempt, so earlier attempts are never lost | The table and the list of a Flight's steps exist; nothing writes attempts yet | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Building |
 | A step that never started shows no start or end time | No false times | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
 | Lease per step attempt with expiry and loss detection | - | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
 | Log ordering across servers by a per-lease sequence | - | [Pipelines: Flight lifecycle](../../architecture/pipelines/index.md#flight-lifecycle) | Planned |
