@@ -67,14 +67,40 @@ seccompProfile:
   type: RuntimeDefault
 {{- end -}}
 
-{{/* The namespace the step pods are made in. It has no default and is never the release's own: a Station that may create pods where
-     the platform runs could mount any Secret there (the owner login, the keyring) in a pod of its own. */}}
+{{/* What is wrong with a namespace as the step namespace, as text; empty when nothing is. The chart lays a deny-all policy over every pod
+     of that namespace and lets a Station create pods in it, so it must be a namespace made for steps alone: not one of the cluster's
+     (kube-system would lose its DNS), not the release's own (a Station that can create pods where the platform runs could mount any
+     Secret there), not one the operator listed in forbiddenNamespaces (the platform's, when this chart is installed alone, and any
+     namespace that holds secrets), and, when the cluster can be asked (.object is what lookup returned: empty in helm template and in
+     tools that do not talk to the cluster), one the operator prepared on purpose: the Pod Security label restricted, and the label
+     launchway/steps "true". */}}
+{{- define "station.stepNamespaceProblem" -}}
+{{- $ns := .ns -}}
+{{- if not $ns -}}
+executor.kubernetes.namespace is required with executor.kubernetes.enabled: the namespace step pods are made in, a namespace of its own
+{{- else if or (has $ns (list "kube-system" "kube-public" "kube-node-lease" "default")) (hasPrefix "kube-" $ns) -}}
+{{ printf "the step namespace %s is a namespace of the cluster: the chart denies every pod of it all traffic, which would cut off what the cluster runs there" $ns }}
+{{- else if eq $ns .release -}}
+{{ printf "the step namespace is the release's own namespace (%s): a Station that can create pods there can mount any Secret there. Name a namespace for steps alone" $ns }}
+{{- else if has $ns (.forbidden | default list) -}}
+{{ printf "the step namespace %s is in forbiddenNamespaces: it is the platform's, or holds secrets" $ns }}
+{{- else if .object -}}
+{{- $labels := dig "metadata" "labels" dict .object -}}
+{{- if ne (get $labels "pod-security.kubernetes.io/enforce") "restricted" -}}
+{{ printf "the namespace %s lacks the label pod-security.kubernetes.io/enforce: restricted. Steps run only in a namespace that enforces the restricted Pod Security standard" $ns }}
+{{- else if ne (get $labels "launchway/steps") "true" -}}
+{{ printf "the namespace %s lacks the label launchway/steps: \"true\", which you set on purpose: the chart lays a deny-all policy over every pod of the namespace it is given, and never over one that was not prepared for steps" $ns }}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The namespace the step pods are made in: no default, and refused (stepNamespaceProblem) unless it is a namespace for steps. */}}
 {{- define "station.executorNamespace" -}}
 {{- $ns := .Values.executor.kubernetes.namespace -}}
-{{- if not $ns -}}{{- fail "executor.kubernetes.namespace is required with executor.kubernetes.enabled: the namespace step pods are made in, a namespace of its own" -}}{{- end -}}
-{{- if eq $ns .Release.Namespace -}}
-{{- fail (printf "executor.kubernetes.namespace is the release's own namespace (%s): a Station that can create pods there can mount any Secret there. Name a namespace for steps alone" $ns) -}}
-{{- end -}}
+{{- $found := dict -}}
+{{- if $ns -}}{{- $found = lookup "v1" "Namespace" "" $ns -}}{{- end -}}
+{{- $problem := include "station.stepNamespaceProblem" (dict "ns" $ns "release" .Release.Namespace "forbidden" .Values.executor.kubernetes.forbiddenNamespaces "object" $found) -}}
+{{- if $problem -}}{{- fail $problem -}}{{- end -}}
 {{- $ns -}}
 {{- end -}}
 
@@ -91,11 +117,7 @@ seccompProfile:
 {{- $_ = include "station.image" $v.helperImage -}}
 {{- if $v.executor.kubernetes.enabled -}}
 {{- $_ = include "station.executorNamespace" . -}}
-{{- range $v.executor.kubernetes.stepNetwork.egress -}}
-{{- range .peers -}}
-{{- if and .cidr (hasSuffix "/0" .cidr) (not .except) -}}{{- fail (printf "executor.kubernetes.stepNetwork.egress: the peer %s is every address; give the networks of the cluster in except, or name the place" .cidr) -}}{{- end -}}
-{{- end -}}
-{{- end -}}
+{{- $_ = include "station.stepEgress" . -}}
 {{- end -}}
 {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]+)?$" ($v.server.url | default "")) -}}
 {{- fail "server.url must be https://host[:port]: a Station refuses a server that is not https" -}}

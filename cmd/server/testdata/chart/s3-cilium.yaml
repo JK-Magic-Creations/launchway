@@ -320,6 +320,7 @@ spec:
               path: /v1/ready
               port: http
             periodSeconds: 2
+            timeoutSeconds: 1
             failureThreshold: 2
           livenessProbe:
             httpGet:
@@ -626,6 +627,7 @@ spec:
               path: /v1/ready
               port: http
             periodSeconds: 2
+            timeoutSeconds: 1
             failureThreshold: 2
           livenessProbe:
             httpGet:

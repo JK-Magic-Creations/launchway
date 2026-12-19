@@ -1,0 +1,34 @@
+station:
+  helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555
+  image: registry.internal.example/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333
+  server: {url: https://launchway.example.com, organization: acme}
+  join: {enabled: false}
+  networkPolicy: {serverPeers: [{namespace: ingress-nginx}]}
+cases:
+  - {name: cluster not asked, ns: steps, want: ""}
+  - name: prepared namespace
+    ns: steps
+    object: {metadata: {labels: {pod-security.kubernetes.io/enforce: restricted, launchway/steps: "true"}}}
+    want: ""
+  - name: no labels at all
+    ns: steps
+    object: {metadata: {name: steps}}
+    want: "pod-security.kubernetes.io/enforce"
+  - name: baseline is not restricted
+    ns: steps
+    object: {metadata: {labels: {pod-security.kubernetes.io/enforce: baseline, launchway/steps: "true"}}}
+    want: "restricted"
+  - name: restricted but not marked for steps
+    ns: steps
+    object: {metadata: {labels: {pod-security.kubernetes.io/enforce: restricted}}}
+    want: "launchway/steps"
+  - name: marker not true
+    ns: steps
+    object: {metadata: {labels: {pod-security.kubernetes.io/enforce: restricted, launchway/steps: "false"}}}
+    want: "launchway/steps"
+  - {name: kube-system, ns: kube-system, want: "namespace of the cluster"}
+  - {name: default, ns: default, want: "namespace of the cluster"}
+  - {name: kube prefix, ns: kube-steps, want: "namespace of the cluster"}
+  - {name: the release's own, ns: platform, want: "release's own namespace"}
+  - {name: listed, ns: payments, forbidden: [payments], want: "forbiddenNamespaces"}
+  - {name: empty, ns: "", want: "is required"}

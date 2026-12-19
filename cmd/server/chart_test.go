@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -180,6 +181,7 @@ type (
 			Port string `yaml:"port"`
 		} `yaml:"httpGet"`
 		PeriodSeconds    int `yaml:"periodSeconds"`
+		TimeoutSeconds   int `yaml:"timeoutSeconds"`
 		FailureThreshold int `yaml:"failureThreshold"`
 	}
 	chartVolume struct {
@@ -828,7 +830,7 @@ func TestChartTheServersProbesAndStopMatchWhatItDoes(t *testing.T) {
 			return []string{"the probes are not readiness (/v1/ready) and health (/v1/health)"}
 		}
 		var out []string
-		if seen := time.Duration(c.Readiness.PeriodSeconds*c.Readiness.FailureThreshold)*time.Second + readyCacheFor; seen >= drainDefault {
+		if seen := time.Duration(c.Readiness.PeriodSeconds*c.Readiness.FailureThreshold+c.Readiness.TimeoutSeconds)*time.Second + readyCacheFor; seen >= drainDefault {
 			out = append(out, fmt.Sprintf("the readiness probe sees the server not ready after up to %s, and the drain is %s", seen, drainDefault))
 		}
 		wait := c.Lifecycle.PreStop.Sleep.Seconds
@@ -1243,7 +1245,67 @@ func stepPolicyProblems(p chartObject) []string {
 	if found, allExcept := everyAddress(p.Spec.Egress); found && !allExcept {
 		out = append(out, p.label()+" lets a step reach every address, the cluster's included")
 	}
+	return append(out, metadataProblems(p)...)
+}
+
+// metadataProblems check that no rule of the step namespace reaches the link-local addresses (the cloud's metadata service): a network
+// that contains them has them in its except, whatever the operator wrote, and none is inside them.
+func metadataProblems(p chartObject) []string {
+	var out []string
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if cidr, ok := x["cidr"].(string); ok {
+				out = append(out, linkLocalProblems(p.label(), cidr, x["except"])...)
+			}
+			for _, e := range x {
+				walk(e)
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case []map[string]any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(p.Spec.Egress)
 	return out
+}
+
+// linkLocalProblems check one network of a rule against the link-local addresses.
+func linkLocalProblems(label, cidr string, except any) []string {
+	has := func(want string) bool {
+		list, _ := except.([]any)
+		return slices.Contains(list, any(want))
+	}
+	_, prefix, _ := strings.Cut(cidr, "/")
+	bits, err := strconv.Atoi(prefix)
+	if err != nil {
+		return []string{label + " has a network with no prefix"}
+	}
+	switch {
+	case strings.Contains(cidr, ":") && bits == 0:
+		if !has("fd00:ec2::254/128") || !has("fe80::/10") {
+			return []string{label + " lets a step reach the IPv6 metadata and link-local addresses: " + cidr}
+		}
+	case !strings.Contains(cidr, ":") && bits <= 16:
+		if !has("169.254.0.0/16") && link16(cidr, bits) {
+			return []string{label + " lets a step reach the metadata service at 169.254.169.254: " + cidr}
+		}
+	case strings.HasPrefix(cidr, "169.254.") || strings.HasPrefix(strings.ToLower(cidr), "fe8"):
+		return []string{label + " names a link-local network: " + cidr}
+	}
+	return nil
+}
+
+// link16 says an IPv4 network of at most 16 bits contains 169.254.0.0/16.
+func link16(cidr string, bits int) bool {
+	addr, err := netip.ParsePrefix(cidr)
+	return err == nil && addr.Bits() == bits && addr.Contains(netip.MustParseAddr("169.254.169.254"))
 }
 
 // stepObjectProblems check what a render puts in a namespace other than the release's: only the Station's Role and binding and the
@@ -1364,29 +1426,27 @@ func TestChartMigrateJobsRunTheBuildTheServerRuns(t *testing.T) {
 	})
 }
 
-// chartHash is the hash of every file of deploy/chart that deploy/chart-tests/check.sh writes beside the renders: the sha256 of the
-// lines "<sha256 of the file>  ./<path>" of all files, in byte order of the paths.
+// chartHash is the hash of every file of deploy/chart and deploy/chart-tests that deploy/chart-tests/check.sh writes beside the renders: the
+// sha256 of the lines "<sha256 of the file>  <path>" of all files, in byte order of the paths (relative to deploy).
 func chartHash(t *testing.T) string {
 	t.Helper()
-	root := filepath.Join(testlib.Root(t), "deploy", "chart")
+	deploy := os.DirFS(filepath.Join(testlib.Root(t), "deploy"))
 	var paths []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			rel, rerr := filepath.Rel(root, p)
-			if rerr != nil {
-				return rerr
+	for _, dir := range []string{"chart", "chart-tests"} {
+		err := fs.WalkDir(deploy, dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				paths = append(paths, p)
 			}
-			paths = append(paths, "./"+filepath.ToSlash(rel))
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	slices.Sort(paths)
 	var lines []string
 	for _, rel := range paths {
-		raw, rerr := fs.ReadFile(os.DirFS(root), strings.TrimPrefix(rel, "./"))
+		raw, rerr := fs.ReadFile(deploy, rel)
 		if rerr != nil {
 			t.Fatal(rerr)
 		}
@@ -1404,7 +1464,7 @@ func TestChartRendersAreOfTheChartAsItIs(t *testing.T) {
 		t.Fatal("the hash of the chart is missing: run deploy/chart-tests/check.sh update")
 	}
 	if got, want := chartHash(t), strings.TrimSpace(string(raw)); got != want {
-		t.Fatal("deploy/chart changed since the renders were made: run deploy/chart-tests/check.sh update, and read the renders' diff")
+		t.Fatal("deploy/chart or deploy/chart-tests changed since the renders were made: run deploy/chart-tests/check.sh update, and read the renders' diff")
 	}
 }
 

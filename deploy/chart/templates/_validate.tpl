@@ -57,8 +57,8 @@
 {{- fail "git.persistence.accessModes is ReadWriteOncePod or ReadWriteOnce: the Git storage root belongs to one pod, never ReadWriteMany" -}}
 {{- end -}}
 {{- /* The readiness probe sees the server not ready within the drain, with the 2 seconds an answer is kept. */ -}}
-{{- if ge (add (mul (int $v.server.readiness.periodSeconds) (int $v.server.readiness.failureThreshold)) 2) 10 -}}
-{{- fail "server.readiness: the period times the failure threshold plus the 2 seconds an answer is kept must stay under the server's 10 second drain, or the pod takes requests it can no longer serve" -}}
+{{- if ge (add (mul (int $v.server.readiness.periodSeconds) (int $v.server.readiness.failureThreshold)) (int $v.server.readiness.timeoutSeconds) 2) 10 -}}
+{{- fail "server.readiness: the period times the failure threshold, plus the timeout, plus the 2 seconds an answer is kept must stay under the server's 10 second drain, or the pod takes requests it can no longer serve" -}}
 {{- end -}}
 {{- /* A public address needs TLS. */ -}}
 {{- if and $v.ingress.enabled $v.gateway.enabled -}}{{- fail "ingress.enabled and gateway.enabled: choose one way in" -}}{{- end -}}

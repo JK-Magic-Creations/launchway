@@ -1,5 +1,5 @@
 # schema: except
-# template: is every address
+# template: is shorter than /8
 station:
   enabled: true
   helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555

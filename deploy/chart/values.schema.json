@@ -389,6 +389,10 @@
             "failureThreshold": {
               "type": "integer",
               "minimum": 1
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           "additionalProperties": false

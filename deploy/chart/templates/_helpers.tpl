@@ -297,6 +297,7 @@ containers:
         path: /v1/ready
         port: http
       periodSeconds: {{ $v.server.readiness.periodSeconds }}
+      timeoutSeconds: {{ $v.server.readiness.timeoutSeconds }}
       failureThreshold: {{ $v.server.readiness.failureThreshold }}
     livenessProbe:
       httpGet:

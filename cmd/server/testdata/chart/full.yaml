@@ -85,6 +85,13 @@ spec:
             except:
               - "198.51.100.0/24"
               - "203.0.113.0/24"
+              - "169.254.0.0/16"
+        - ipBlock:
+            cidr: "::/0"
+            except:
+              - "2001:db8::/32"
+              - "fd00:ec2::254/128"
+              - "fe80::/10"
       ports:
         - protocol: TCP
           port: 443
@@ -605,6 +612,7 @@ spec:
               path: /v1/ready
               port: http
             periodSeconds: 2
+            timeoutSeconds: 1
             failureThreshold: 2
           livenessProbe:
             httpGet:
@@ -1063,6 +1071,7 @@ spec:
               path: /v1/ready
               port: http
             periodSeconds: 2
+            timeoutSeconds: 1
             failureThreshold: 2
           livenessProbe:
             httpGet:

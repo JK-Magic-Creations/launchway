@@ -1,0 +1,8 @@
+apiVersion: v2
+name: lookupcheck
+description: Calls the Station chart's namespace check with namespaces as lookup would return them, which helm template cannot
+version: 0.0.0
+dependencies:
+  - name: station
+    version: 0.1.0
+    repository: file://STATION_CHART_DIRECTORY

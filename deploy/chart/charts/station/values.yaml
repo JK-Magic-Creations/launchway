@@ -58,15 +58,24 @@ secretStores:
 executor:
   kubernetes:
     enabled: false
-    # The namespace the step pods are made in: required, a namespace for steps alone, never this release's own (the chart refuses it: a
-    # Station that may create pods where the platform runs could mount any Secret there). The Role and its binding are in that
-    # namespace alone. It needs the Pod Security label pod-security.kubernetes.io/enforce: restricted, which you set; this chart makes
-    # no Namespace.
+    # The namespace the step pods are made in: required, a namespace for steps alone. The chart refuses an empty name, a namespace of the
+    # cluster (kube-system, kube-public, kube-node-lease, default, anything starting kube-), this release's own namespace (a Station
+    # that may create pods where the platform runs could mount any Secret there) and any in forbiddenNamespaces. The Role and its
+    # binding are in that namespace alone. You make the namespace and set two labels on it: pod-security.kubernetes.io/enforce:
+    # restricted, and launchway/steps: "true" (your word that it is for steps: the chart lays a deny-all policy over every pod of it).
+    # When the cluster can be asked (helm install, helm upgrade) the chart refuses a namespace without both; helm template and tools
+    # that do not talk to the cluster cannot ask, and render. This chart makes no Namespace.
     namespace: ""
-    # Rules for that namespace, rendered into it (needs global.networkPolicy.enabled): every pod there is denied everything, and may
-    # reach DNS and the places named in egress, and nothing reaches it. So a step cannot reach the database, the server's internal ports,
-    # the Kubernetes API or another step. egress is [{peers: [peer], ports: [{port: 443, protocol: TCP}]}]; a peer of every address
-    # (/0) must carry except: the networks of the cluster. Off, the rules of the step namespace are yours to make.
+    # Namespaces that may never be the step namespace: put the platform's own here when this chart is installed alone (installed with
+    # the launchway chart its release namespace is refused automatically), and every namespace that holds secrets.
+    forbiddenNamespaces: []
+    # Rules for that namespace, rendered into it (needs global.networkPolicy.enabled). What the chart guarantees: every pod there is
+    # denied everything inbound; outbound is DNS to the cluster's DNS and what egress names, and nothing else; every rule it renders
+    # has the link-local addresses (169.254.0.0/16, fe80::/10, fd00:ec2::254/128: the cloud's metadata service) taken out of its
+    # except; a rule with a prefix shorter than /8 (IPv6: /16) is refused unless it carries an except. What it cannot guarantee: a
+    # wide rule such as 0.0.0.0/0 also reaches the nodes, the API server, the pods, the services and the database unless YOU list their
+    # networks in its except. The chart does not know them. Name the places a step needs where you can (a registry, a Git host).
+    # egress is [{peers: [peer], ports: [{port: 443, protocol: TCP}]}]. Off, the rules of the step namespace are yours to make.
     stepNetwork:
       enabled: true
       egress: []

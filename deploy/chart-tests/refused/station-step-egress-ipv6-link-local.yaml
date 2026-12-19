@@ -1,0 +1,16 @@
+# schema: -
+# template: link-local
+station:
+  enabled: true
+  helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555
+  image: registry.internal.example/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333
+  server: {url: https://launchway.example.com, organization: acme}
+  join: {enabled: true, codeSecret: {name: station-join, key: join-code}}
+  networkPolicy:
+    serverPeers: [{namespace: ingress-nginx}]
+    apiPeers: [{cidr: 192.0.2.1/32}]
+  executor:
+    kubernetes:
+      enabled: true
+      namespace: launchway-steps
+      stepNetwork: {egress: [{peers: [{cidr: "fe80::/64"}], ports: [{port: 443}]}]}

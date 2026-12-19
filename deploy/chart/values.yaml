@@ -128,8 +128,9 @@ server:
   podAnnotations: {}
   podLabels: {}
   # Seconds the server keeps its readiness answer: the probe settings below match what the server serves (/v1/ready, /v1/health).
-  # The drain (10 s) must outlast the readiness probe's period times its failure threshold plus the 2 seconds an answer is kept.
-  readiness: {periodSeconds: 2, failureThreshold: 2}
+  # The drain (10 s) must outlast the readiness probe's period times its failure threshold, plus its timeout (the last probe may take
+  # that long to fail), plus the 2 seconds an answer is kept.
+  readiness: {periodSeconds: 2, timeoutSeconds: 1, failureThreshold: 2}
 
 # The Git role: the Git transport (-git-listen) on a listener of its own, apart from the API, in a pod of its own. Its repositories are
 # on a volume ONE process owns (the storage root and its directories are private to one server user and one process), so it is a

@@ -1,11 +1,14 @@
 {{- /* The step namespace's rules, rendered into that namespace (not the release's): every pod there is denied everything, and may
-       reach DNS and what executor.kubernetes.stepNetwork.egress names, and nothing reaches it. A step pod then cannot reach the
-       database, the server's internal ports, the Kubernetes API (unless the values say so) or another step. The step namespace
-       also needs the Pod Security label "restricted" (the install page says how); this chart renders no Namespace. */}}
+       reach DNS (the cluster's DNS only) and what executor.kubernetes.stepNetwork.egress names, with the link-local addresses (the
+       cloud's metadata service) always taken out, and nothing reaches it. The chart cannot know the networks of the nodes, the
+       API server, the pods, the services and the database: a wide rule must carry them in its except (the chart refuses a wide rule
+       with none). The policy selects every pod of the namespace, and not only the pods the executor labels, because the Station may
+       create pods without its labels. So the namespace must be prepared for steps alone: the Pod Security label restricted and the
+       label launchway/steps "true", which the chart checks when the cluster can be asked (this chart renders no Namespace). */}}
 {{- $k := .Values.executor.kubernetes -}}
 {{- $g := .Values.global.networkPolicy -}}
 {{- if and $k.enabled $k.stepNetwork.enabled $g.enabled -}}
-{{- $out := prepend $k.stepNetwork.egress (include "station.dnsEgress" . | fromJson) -}}
+{{- $out := prepend (include "station.stepEgress" . | fromJsonArray) (include "station.dnsEgress" . | fromJson) -}}
 {{- if eq $g.provider "cilium" }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

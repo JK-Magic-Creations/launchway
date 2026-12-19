@@ -1,0 +1,4 @@
+# schema: -
+# template: must stay under the server's 10 second drain
+server:
+  readiness: {periodSeconds: 2, timeoutSeconds: 5, failureThreshold: 2}
