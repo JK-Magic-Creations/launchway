@@ -513,6 +513,17 @@ func TestTheTrustedProxiesAreReadAsNetworksAndABadOneIsRefused(t *testing.T) {
 	if _, err = parseProxies("10.0.0.1"); err == nil {
 		t.Error("an address with no prefix length was accepted")
 	}
+	for _, wide := range []string{"0.0.0.0/0", "::/0", "0.0.0.0/7", "128.0.0.0/1", "2000::/15", "10.0.0.0/8,0.0.0.0/0", "::ffff:10.0.0.0/104"} {
+		if got, err = parseProxies(wide); err == nil {
+			t.Errorf("%s was accepted as a list of proxies: %v", wide, got)
+		}
+	}
+	if got, err = parseProxies("10.0.0.0/8,fd00::/16,192.0.2.7/32"); err != nil || len(got) != 3 {
+		t.Errorf("the widest networks allowed: %v %v", got, err)
+	}
+	if got, err = parseProxies("10.1.2.3/8"); err != nil || got[0].String() != "10.0.0.0/8" {
+		t.Errorf("a network written with host bits is its network: %v %v", got, err)
+	}
 }
 
 // namedPart is a participant that keeps nothing, under a name of the server's participants: a deletion begun with it records

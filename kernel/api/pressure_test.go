@@ -2,11 +2,13 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -335,5 +337,40 @@ func TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull(t *testing.
 	}
 	if got := w.from("203.0.113.77:1", "alice"); got.Code != 200 {
 		t.Errorf("a good credential from an address the table could not hold: %d", got.Code)
+	}
+}
+
+// forwardedTable is the table of cases kept in testdata/forwarded.json, which the Git transport's tests read too, so that the two
+// places that read X-Forwarded-For answer alike.
+type forwardedTable struct {
+	Trusted []string `json:"trusted"`
+	Cases   []struct {
+		Name      string   `json:"name"`
+		Peer      string   `json:"peer"`
+		Forwarded []string `json:"forwarded"`
+		Want      string   `json:"want"`
+		Key       string   `json:"key"`
+	} `json:"cases"`
+}
+
+func TestTheSharedTableOfForwardedAddressesHolds(t *testing.T) {
+	raw, err := os.ReadFile("testdata/forwarded.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table forwardedTable
+	if err = json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	w, lim, _ := addressWorld(t, api.BucketConfig{Caller: generous(), Organization: generous(), Address: generous(), AuthFailure: generous(), MaxKeys: 100}, table.Trusted...)
+	for _, c := range table.Cases {
+		var headers []string
+		for _, h := range c.Forwarded {
+			headers = append(headers, "X-Forwarded-For", h)
+		}
+		w.from(c.Peer, "", headers...)
+		if got := lim.last(); got != c.Key {
+			t.Errorf("%s: counted against %q, want %q", c.Name, got, c.Key)
+		}
 	}
 }

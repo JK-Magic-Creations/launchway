@@ -2,9 +2,11 @@ package role
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -292,29 +294,32 @@ func (a *anonymous) Authorize(ctx context.Context, acc Access) (Decision, error)
 }
 
 func TestTheClientAddressIsReadOnlyThroughTrustedProxiesFromTheRightHand(t *testing.T) {
-	trusted := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")}
-	for name, tc := range map[string]struct {
-		peer, forwarded string
-		want            string
-	}{
-		"no proxy":                     {"192.0.2.9:1234", "", "192.0.2.9"},
-		"a header from a stranger":     {"192.0.2.9:1234", "203.0.113.5", "192.0.2.9"},
-		"one proxy":                    {"10.1.1.1:80", "203.0.113.5", "203.0.113.5"},
-		"a chain through two proxies":  {"10.1.1.1:80", "203.0.113.5, 10.2.2.2", "203.0.113.5"},
-		"a client that claims another": {"10.1.1.1:80", "198.51.100.1, 203.0.113.5", "203.0.113.5"},
-		"a hop that is not an address": {"10.1.1.1:80", "203.0.113.5, nonsense", "10.1.1.1"},
-		"only proxies":                 {"10.1.1.1:80", "10.3.3.3", "10.1.1.1"},
-		"an IPv4 address in IPv6 form": {"[::ffff:192.0.2.9]:80", "", "192.0.2.9"},
-		"an IPv6 proxy":                {"[fd00::1]:80", "2001:db8::7", "2001:db8::7"},
-		"no port":                      {"192.0.2.9", "", "192.0.2.9"},
-	} {
+	// The table is the one the API's tests read (kernel/api/testdata/forwarded.json): the two places that read X-Forwarded-For
+	// answer alike.
+	raw, err := os.ReadFile("../../../kernel/api/testdata/forwarded.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Trusted []netip.Prefix `json:"trusted"`
+		Cases   []struct {
+			Name      string   `json:"name"`
+			Peer      string   `json:"peer"`
+			Forwarded []string `json:"forwarded"`
+			Want      string   `json:"want"`
+		} `json:"cases"`
+	}
+	if err = json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range table.Cases {
 		r := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
-		r.RemoteAddr = tc.peer
-		if tc.forwarded != "" {
-			r.Header.Set("X-Forwarded-For", tc.forwarded)
+		r.RemoteAddr = tc.Peer
+		for _, h := range tc.Forwarded {
+			r.Header.Add("X-Forwarded-For", h)
 		}
-		if got := clientAddress(r, trusted).String(); got != tc.want {
-			t.Errorf("%s: the client is %s, want %s", name, got, tc.want)
+		if got := clientAddress(r, table.Trusted).String(); got != tc.Want {
+			t.Errorf("%s: the client is %s, want %s", tc.Name, got, tc.Want)
 		}
 	}
 	if got := addressKey(netip.MustParseAddr("2001:db8:1:2:3:4:5:6")); got != "2001:db8:1:2::/64" {

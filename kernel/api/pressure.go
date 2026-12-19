@@ -40,6 +40,7 @@ func addressOf(r *http.Request, trustedProxies []netip.Prefix) string {
 		for i := len(hops) - 1; i >= 0; i-- {
 			hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
 			if err != nil {
+				addr = peer // a hop that is not an address ends what can be believed: the peer itself is the client
 				break
 			}
 			addr = hop.Unmap()
