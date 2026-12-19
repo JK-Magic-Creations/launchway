@@ -86,6 +86,9 @@ type fileCheck struct {
 	added map[string]colInfo
 	// removes counts what a removing file removes or tightens.
 	removes int
+	// pending are the constraints, as schema.table.name, this file adds NOT VALID to a table an earlier file made: the file may not
+	// validate them, because VALIDATE CONSTRAINT in the transaction that adds the constraint holds the table's lock through the scan.
+	pending map[string]bool
 	// functions are the functions this file makes or replaces.
 	functions map[string]bool
 	// triggers are the names of the triggers this file creates.
@@ -104,7 +107,7 @@ func CheckStatements(files []data.Migration, rules Rules) []Finding {
 		}
 		st := states[m.Source]
 		fc := &fileCheck{m: m, where: m.Source + "/" + m.File(), sql: m.SQL, schema: m.Source, rules: rules, st: st,
-			fresh: map[string]bool{}, partitioned: map[string]bool{}, attached: map[string]bool{}, added: map[string]colInfo{}, functions: map[string]bool{}, triggers: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
+			fresh: map[string]bool{}, partitioned: map[string]bool{}, attached: map[string]bool{}, pending: map[string]bool{}, added: map[string]colInfo{}, functions: map[string]bool{}, triggers: map[string]bool{}, contract: strings.HasPrefix(m.Name, "contract_")}
 		out = append(out, fc.run()...)
 		for t := range fc.fresh {
 			st.tables[t] = true
@@ -533,8 +536,14 @@ func (fc *fileCheck) alterCommand(raw *pg.RawStmt, key string, cmd *pg.AlterTabl
 	switch cmd.Subtype {
 	case pg.AlterTableType_AT_ValidateConstraint:
 		fc.removal()
+		if fc.pending[key+"."+cmd.Name] {
+			fc.add(RuleConstraintNotValid, raw, "%s is validated in the file that adds it NOT VALID: the scan then runs under the lock the file holds on %s until it commits. VALIDATE CONSTRAINT in a later file", cmd.Name, key)
+		}
 		fc.validate(key, cmd.Name)
 	case pg.AlterTableType_AT_AddConstraint:
+		if con := cmd.Def.GetConstraint(); con != nil && con.SkipValidation && !fresh {
+			fc.pending[key+"."+con.Conname] = true
+		}
 		fc.st.shape.constraint(key, cmd.Def.GetConstraint(), "")
 		fc.constraint(raw, key, cmd.Def.GetConstraint(), fresh)
 		fc.tightens(raw, key, cmd.Def.GetConstraint(), fresh, "")
