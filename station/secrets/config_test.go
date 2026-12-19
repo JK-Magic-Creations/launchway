@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 )
 
@@ -25,12 +27,12 @@ const storeBody = `{"stores":[{"name":"inline","kind":"inline","values":{"deploy
 
 func TestAStoreFileOthersCanReadOrWriteIsRefused(t *testing.T) {
 	for _, mode := range []os.FileMode{0o640, 0o604, 0o644, 0o620, 0o602, 0o666, 0o660} {
-		if _, err := LoadStores(writeConfig(t, mode, storeBody)); !errors.Is(err, ErrConfig) {
+		if _, err := LoadStores(writeConfig(t, mode, storeBody), StoreOptions{}); !errors.Is(err, ErrConfig) {
 			t.Errorf("mode %o: a store file anyone but its owner can read or write is refused, got %v", mode, err)
 		}
 	}
 	for _, mode := range []os.FileMode{0o600, 0o400} {
-		stores, err := LoadStores(writeConfig(t, mode, storeBody))
+		stores, err := LoadStores(writeConfig(t, mode, storeBody), StoreOptions{})
 		if err != nil {
 			t.Fatalf("mode %o: %v", mode, err)
 		}
@@ -64,11 +66,11 @@ func TestAConfigFileOfAnotherUserIsRefusedUnlessRootOwnsIt(t *testing.T) {
 	if !known {
 		t.Fatal("this system tells who owns a file")
 	}
-	if _, ownErr := loadStores(p, int(owner)); ownErr != nil {
+	if _, ownErr := loadStores(p, int(owner), StoreOptions{}); ownErr != nil {
 		t.Fatalf("a file of the Station's own user is read: %v", ownErr)
 	}
 	// Another user id makes the file's owner a stranger, unless the owner is root, whose files are always accepted.
-	_, err = loadStores(p, int(owner)+1)
+	_, err = loadStores(p, int(owner)+1, StoreOptions{})
 	if owner == 0 {
 		if err != nil {
 			t.Fatalf("a file of root is read: %v", err)
@@ -92,7 +94,7 @@ func TestAConfigFileInADirectoryOthersCanWriteIsRefused(t *testing.T) {
 		if err := os.Chmod(filepath.Dir(p), tc.mode); err != nil {
 			t.Fatal(err)
 		}
-		_, err := LoadStores(p)
+		_, err := LoadStores(p, StoreOptions{})
 		if (err == nil) != tc.ok {
 			t.Errorf("directory %o: expected ok=%v, got %v", tc.mode, tc.ok, err)
 		}
@@ -114,14 +116,14 @@ func TestAStoreFileThatIsNotWhatItSaysIsRefused(t *testing.T) {
 		"inline with a dir":   `{"stores":[{"name":"a","kind":"inline","dir":"/x","values":{"k":"v"}}]}`,
 		"inline without any":  `{"stores":[{"name":"a","kind":"inline"}]}`,
 	} {
-		if _, err := LoadStores(writeConfig(t, 0o600, body)); !errors.Is(err, ErrConfig) {
+		if _, err := LoadStores(writeConfig(t, 0o600, body), StoreOptions{}); !errors.Is(err, ErrConfig) {
 			t.Errorf("%s: expected ErrConfig, got %v", name, err)
 		}
 	}
-	if _, err := LoadStores(filepath.Join(dir, "missing.json")); !errors.Is(err, ErrConfig) {
+	if _, err := LoadStores(filepath.Join(dir, "missing.json"), StoreOptions{}); !errors.Is(err, ErrConfig) {
 		t.Errorf("a missing file is ErrConfig, got %v", err)
 	}
-	if _, err := LoadStores(dir); !errors.Is(err, ErrConfig) {
+	if _, err := LoadStores(dir, StoreOptions{}); !errors.Is(err, ErrConfig) {
 		t.Errorf("a directory is ErrConfig, got %v", err)
 	}
 }
@@ -155,7 +157,7 @@ func TestAFileStoreFromAFileIsReadThroughTheLayer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("test-only-not-a-secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stores, err := LoadStores(writeConfig(t, 0o600, `{"stores":[{"name":"files","kind":"file","dir":`+quote(dir)+`}]}`))
+	stores, err := LoadStores(writeConfig(t, 0o600, `{"stores":[{"name":"files","kind":"file","dir":`+quote(dir)+`}]}`), StoreOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,3 +168,52 @@ func TestAFileStoreFromAFileIsReadThroughTheLayer(t *testing.T) {
 }
 
 func quote(s string) string { return `"` + s + `"` }
+
+func TestAnEnvStoreIsOpenedOnlyWhereTheProgramGaveAnEnvironment(t *testing.T) {
+	body := `{"stores":[{"name":"vars","kind":"env","prefix":"CI_"}]}`
+	if _, err := LoadStores(writeConfig(t, 0o600, body), StoreOptions{}); !errors.Is(err, ErrConfig) {
+		t.Fatalf("no environment: %v", err)
+	}
+	stores, err := LoadStores(writeConfig(t, 0o600, body), StoreOptions{Lookup: env(map[string]string{"CI_TOKEN": "test-only-not-a-secret"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := stores["vars"].Read(t.Context(), "TOKEN", ""); err != nil || v != "test-only-not-a-secret" {
+		t.Fatalf("%q, %v", v, err)
+	}
+}
+
+func TestAFieldThatAStoresKindDoesNotTakeIsRefused(t *testing.T) {
+	for name, body := range map[string]string{
+		"a prefix on a file store":      `{"stores":[{"name":"a","kind":"file","dir":"/x","prefix":"P"}]}`,
+		"an address on an env store":    `{"stores":[{"name":"a","kind":"env","address":"https://v"}]}`,
+		"values on a vault store":       `{"stores":[{"name":"a","kind":"vault","address":"https://v","token_file":"/t","values":{"k":"v"}}]}`,
+		"a token on an inline store":    `{"stores":[{"name":"a","kind":"inline","values":{"k":"v"},"token_file":"/t"}]}`,
+		"a vault with no way to log in": `{"stores":[{"name":"a","kind":"vault","address":"https://v"}]}`,
+		"a vault with a bad network":    `{"stores":[{"name":"a","kind":"vault","address":"https://v","token_file":"/t","allow_networks":["not-a-net"]}]}`,
+		"a vault with a missing CA":     `{"stores":[{"name":"a","kind":"vault","address":"https://v","token_file":"/t","ca_file":"/no/such/ca.pem"}]}`,
+	} {
+		if _, err := LoadStores(writeConfig(t, 0o600, body), StoreOptions{Lookup: env(nil), Clock: clock.NewFake(time.Now())}); !errors.Is(err, ErrConfig) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestACeilingFileCarriesTheLimitsOfItsRules(t *testing.T) {
+	body := `{"rules":[{"stores":["vault"],"keys":["apps/*"],"uses":["env"],"repositories":["acme/*"],"branches":["main"],"events":["push"]}]}`
+	c, err := LoadCeiling(writeConfig(t, 0o600, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := NewLayer(map[string]Reader{"vault": &spyReader{}}, c)
+	ref := keys.SecretRef{Store: "vault", Key: "apps/harbor", Field: "password"}
+	if _, err = l.Resolve(t.Context(), Request{Ref: ref, Use: UseEnv, Repository: "acme/api", Branch: "main", Event: "push"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = l.Resolve(t.Context(), Request{Ref: ref, Use: UseEnv, Repository: "acme/api", Branch: "dev", Event: "push"}); !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("another branch: %v", err)
+	}
+	if _, err = LoadCeiling(writeConfig(t, 0o600, `{"rules":[{"stores":["a"],"keys":["*"],"uses":["env"],"branches":["main"]}]}`)); !errors.Is(err, ErrConfig) {
+		t.Fatalf("a branch limit with no event is refused: %v", err)
+	}
+}

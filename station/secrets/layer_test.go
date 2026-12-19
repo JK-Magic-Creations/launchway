@@ -190,3 +190,76 @@ func TestACeilingRuleThatIsIncompleteIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func limitedRule(repos, branches, events []string) Rule {
+	return Rule{Stores: []string{"files"}, Keys: []string{"*"}, Uses: []Use{UseEnv}, Repositories: repos, Branches: branches, Events: events}
+}
+
+func envRequest(repo, branch, event string) Request {
+	return Request{Ref: keys.SecretRef{Store: "files", Key: "deploy"}, Use: UseEnv, Repository: repo, Branch: branch, Event: event}
+}
+
+func TestARuleLimitedByRepositoryBranchAndEventAllowsOnlyThatRun(t *testing.T) {
+	c := mustCeiling(t, limitedRule([]string{"acme/*"}, []string{"main", "release/*"}, []string{EventPush}))
+	l := NewLayer(map[string]Reader{"files": &spyReader{}}, c)
+	for _, ok := range []Request{envRequest("acme/api", "main", "push"), envRequest("acme/web", "release/1.2", "push")} {
+		if _, err := l.Resolve(t.Context(), ok); err != nil {
+			t.Errorf("%+v: %v", ok, err)
+		}
+	}
+	for name, bad := range map[string]Request{
+		"another repository": envRequest("other/api", "main", "push"),
+		"a nested name":      envRequest("acme/api/x", "main", "push"),
+		"another branch":     envRequest("acme/api", "feature/x", "push"),
+		"another event":      envRequest("acme/api", "main", "pull_request"),
+		"no branch":          envRequest("acme/api", "", "push"),
+		"no event":           envRequest("acme/api", "main", ""),
+		"no repository":      envRequest("", "main", "push"),
+		"no run at all":      envRequest("", "", ""),
+	} {
+		if _, err := l.Resolve(t.Context(), bad); !errors.Is(err, ErrNotAllowed) {
+			t.Errorf("%s: %v, want ErrNotAllowed", name, err)
+		}
+	}
+}
+
+func TestARuleLimitedByRepositoryOnlyNeedsNoBranchOrEvent(t *testing.T) {
+	l := NewLayer(map[string]Reader{"files": &spyReader{}}, mustCeiling(t, limitedRule([]string{"acme/api"}, nil, nil)))
+	if _, err := l.Resolve(t.Context(), envRequest("acme/api", "", "")); err != nil {
+		t.Fatalf("a repository limit alone: %v", err)
+	}
+	if _, err := l.Resolve(t.Context(), envRequest("acme/web", "main", "push")); !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("another repository: %v", err)
+	}
+}
+
+func TestAnotherRuleWithNoLimitStillAllowsWhatALimitedOneRefuses(t *testing.T) {
+	c := mustCeiling(t, limitedRule([]string{"acme/api"}, []string{"main"}, []string{EventPush}),
+		Rule{Stores: []string{"files"}, Keys: []string{"open-*"}, Uses: []Use{UseEnv}})
+	l := NewLayer(map[string]Reader{"files": &spyReader{}}, c)
+	req := Request{Ref: keys.SecretRef{Store: "files", Key: "open-key"}, Use: UseEnv}
+	if _, err := l.Resolve(t.Context(), req); err != nil {
+		t.Fatalf("an unlimited rule beside a limited one: %v", err)
+	}
+	if _, err := l.Resolve(t.Context(), envRequest("", "", "")); !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("the limited key with no run: %v", err)
+	}
+}
+
+// A store limited by branch or event is for pushes to listed branches of listed repositories, and for nothing else: the old rule.
+func TestALimitByBranchOrEventNeedsPushBranchesAndRepositories(t *testing.T) {
+	for name, r := range map[string]Rule{
+		"a branch and no event":                    limitedRule([]string{"a/b"}, []string{"main"}, nil),
+		"an event and no branch":                   limitedRule([]string{"a/b"}, nil, []string{EventPush}),
+		"an event other than push":                 limitedRule([]string{"a/b"}, []string{"main"}, []string{EventPush, "pull_request"}),
+		"a branch limit and no repository":         limitedRule(nil, []string{"main"}, []string{EventPush}),
+		"an empty branch pattern":                  limitedRule([]string{"a/b"}, []string{""}, []string{EventPush}),
+		"a branch pattern that does not parse":     limitedRule([]string{"a/b"}, []string{"[x"}, []string{EventPush}),
+		"an empty repository pattern":              limitedRule([]string{""}, nil, nil),
+		"a repository pattern that does not parse": limitedRule([]string{"[x"}, nil, nil),
+	} {
+		if _, err := NewCeiling([]Rule{r}); !errors.Is(err, ErrBadLimit) {
+			t.Errorf("%s: %v, want ErrBadLimit", name, err)
+		}
+	}
+}
