@@ -129,8 +129,11 @@ func TestAForeignRootIsRefused(t *testing.T) {
 	if err := s.Verify(t.Context(), foreign, "git", "platform", now); !errors.Is(err, storageid.ErrForeignRoot) {
 		t.Errorf("the root of another installation: %v, want ErrForeignRoot", err)
 	}
-	if err := s.Verify(t.Context(), root, "git", "other", now); err != nil {
+	if err := s.Verify(t.Context(), &fakeRoot{}, "git", "other", now); err != nil {
 		t.Errorf("a second holder with a root of its own: %v", err)
+	}
+	if err := s.Verify(t.Context(), root, "git", "other", now); !errors.Is(err, storageid.ErrForeignRoot) {
+		t.Errorf("the root of the platform holder used by another holder that has a root of its own: %v, want ErrForeignRoot", err)
 	}
 	if err := s.Verify(t.Context(), root, "git", "third", now); !errors.Is(err, storageid.ErrForeignRoot) {
 		t.Errorf("the root of the platform holder used by a third holder: %v, want ErrForeignRoot", err)

@@ -24,7 +24,7 @@ CREATE TABLE kernel.storage_roots (
 
 COMMENT ON TABLE kernel.storage_roots IS 'class=operational; about=the id of the root directory one holder of one kind keeps its data on, the database half of the marker in the root';
 COMMENT ON COLUMN kernel.storage_roots.id IS 'class=operational; note=the id written into the marker of the root';
-COMMENT ON COLUMN kernel.storage_roots.kind IS 'class=operational; note=what the root holds: git, or blob:<placement>';
+COMMENT ON COLUMN kernel.storage_roots.kind IS 'class=operational; note=what the root holds, git or a blob placement';
 COMMENT ON COLUMN kernel.storage_roots.holder IS 'class=operational; note=the server or placement that keeps the disk';
 COMMENT ON COLUMN kernel.storage_roots.in_use IS 'class=operational; note=data was put on the root, so it is never empty again unless an operator says so';
 COMMENT ON COLUMN kernel.storage_roots.created_at IS 'class=operational';

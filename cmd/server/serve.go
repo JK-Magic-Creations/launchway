@@ -401,6 +401,8 @@ func participants(keys *crypt.Service, store tenancy.Participant) []tenancy.Part
 
 // parts are the pieces of the server that serve builds from the configuration, before it listens.
 type parts struct {
+	// pool is the application's database pool, for the parts that check what the database says before they serve.
+	pool    *data.Pool
 	cell    *admin.Cell
 	keys    *crypt.Service
 	ring    crypt.KeyProvider
@@ -686,6 +688,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
+	p.pool = pool
 	if w.composed != nil {
 		w.composed(p)
 	}

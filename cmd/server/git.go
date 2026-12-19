@@ -45,6 +45,11 @@ type gitArgs struct {
 	trusted []netip.Prefix
 	// ssh is Git over SSH, which is served beside the transport in the same Git role.
 	ssh sshArgs
+	// holder names who keeps this root: the identity under which the storage-root record is kept (default "platform"). A second server that
+	// keeps its own root is given its own holder; servers that share one volume share the holder.
+	holder string
+	// pool is the database the storage-root record is kept in; serve sets it, and nil checks and records nothing (tests of the transport alone).
+	pool *data.Pool
 }
 
 // prefixList is a flag that may be given many times, once for each address prefix the transport answers at besides the bare form.
@@ -97,6 +102,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.root, "git-root", "", "the absolute directory the Git repositories are kept in; required with -git-listen")
 	fs.StringVar(&g.binary, "git-binary", "/usr/bin/git", "the absolute path of the git program; it must be 2.55.1 or newer")
 	fs.StringVar(&g.trustClock, "git-removed-trust-clock", "", "YYYY-MM-DD (UTC, today): the clock is right, so removed repositories are erased by it even when it is more than a day ahead of the last time the storage trusted it, or the mark is lost; on any other day it is ignored")
+	fs.StringVar(&g.holder, "git-holder", "", "who keeps the Git storage root, the name its storage-root record is kept under (default platform); servers that share one volume share the name, and a server with a root of its own gives it another")
 	fs.Var(&g.prefixes, "git-address-prefix", "an extra address prefix of the transport besides the bare form /{organization}/{repository}.git, such as /git for deployments whose addresses are written with it; repeatable; the word must be one no Organization can hold")
 	g.ssh.register(fs)
 	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
@@ -112,6 +118,9 @@ func (g gitArgs) validate() error {
 	}
 	if _, err := time.Parse(time.DateOnly, g.trustClock); g.trustClock != "" && err != nil {
 		return fmt.Errorf("server: -git-removed-trust-clock is a date as YYYY-MM-DD, not %q", g.trustClock)
+	}
+	if err := g.checkHolder(); err != nil {
+		return err
 	}
 	if g.listen != "" && g.retention != 0 && g.retention < role.MinRetention {
 		return fmt.Errorf("server: -git-removed-retention is at least %s, not %s", role.MinRetention, g.retention)

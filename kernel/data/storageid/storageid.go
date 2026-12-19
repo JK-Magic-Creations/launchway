@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/internal/dbq"
@@ -271,7 +272,7 @@ func (s *Store) Adopt(ctx context.Context, root Root, kind, holder string, dir D
 			}
 		}
 		inUse := occupied && !rootIsEmpty
-		if _, err = s.q.AdoptStorageRoot(ctx, dbq.AdoptStorageRootParams{ID: marker.ID, InUse: inUse, At: &now, Kind: kind, Holder: holder}); err != nil {
+		if _, err = s.q.AdoptStorageRoot(ctx, dbq.AdoptStorageRootParams{ID: marker.ID, InUse: inUse, At: pgtype.Timestamptz{Time: now, Valid: true}, Kind: kind, Holder: holder}); err != nil {
 			return out, err
 		}
 		out.DatabaseAfter, out.RootAfter, out.InUseAfter = marker.ID, marker.ID, inUse
@@ -291,7 +292,7 @@ func (s *Store) Adopt(ctx context.Context, root Root, kind, holder string, dir D
 			return out, err
 		}
 		inUse := rec.InUse && !rootIsEmpty
-		if _, err = s.q.AdoptStorageRoot(ctx, dbq.AdoptStorageRootParams{ID: rec.ID, InUse: inUse, At: &now, Kind: kind, Holder: holder}); err != nil {
+		if _, err = s.q.AdoptStorageRoot(ctx, dbq.AdoptStorageRootParams{ID: rec.ID, InUse: inUse, At: pgtype.Timestamptz{Time: now, Valid: true}, Kind: kind, Holder: holder}); err != nil {
 			return out, err
 		}
 		out.DatabaseAfter, out.RootAfter, out.InUseAfter = rec.ID, rec.ID, inUse
