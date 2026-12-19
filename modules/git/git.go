@@ -151,6 +151,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool) error {
 		api.HandleOrg(r, "gitCreateRepository", h.createRepository),
 		api.HandleOrg(r, "gitGetRepository", h.getRepository),
 		api.HandleOrg(r, "gitUpdateRepository", h.updateRepository),
+		api.HandleOrg(r, "gitSetRepositoryVisibility", h.setVisibility),
 		api.HandleOrg(r, "gitDeleteRepository", h.deleteRepository),
 		api.HandleOrg(r, "gitListTrash", h.listTrash),
 		api.HandleOrg(r, "gitRestoreRepository", h.restoreRepository),

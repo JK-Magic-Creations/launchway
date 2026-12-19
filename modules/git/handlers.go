@@ -76,9 +76,13 @@ type NewServerBody struct {
 // ChangeBody is the body of gitUpdateRepository.
 type ChangeBody struct {
 	Name          *string `json:"name,omitempty"`
-	Visibility    *string `json:"visibility,omitempty"`
 	DefaultBranch *string `json:"default_branch,omitempty"`
 	Archived      *bool   `json:"archived,omitempty"`
+}
+
+// VisibilityBody is the body of gitSetRepositoryVisibility.
+type VisibilityBody struct {
+	Visibility string `json:"visibility"`
 }
 
 // ReleaseBody is the body of gitReleaseOldName.
@@ -223,11 +227,20 @@ func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in Ch
 		return RepositoryBody{}, err
 	}
 	c := Change{Name: in.Name, DefaultBranch: in.DefaultBranch, Archived: in.Archived}
-	if in.Visibility != nil {
-		v := Visibility(*in.Visibility)
-		c.Visibility = &v
-	}
 	r, err = h.Update(ctx, call.Unit, r.ID, r.Version, c)
+	if err != nil {
+		return RepositoryBody{}, problem(err)
+	}
+	call.SetETag(etagOf(r))
+	return bodyOf(r), nil
+}
+
+func (h *Hosting) setVisibility(ctx context.Context, call *api.OrgCall, in VisibilityBody) (RepositoryBody, error) {
+	r, err := h.current(ctx, call)
+	if err != nil {
+		return RepositoryBody{}, err
+	}
+	r, err = h.SetVisibility(ctx, call.Unit, r.ID, r.Version, Visibility(in.Visibility))
 	if err != nil {
 		return RepositoryBody{}, problem(err)
 	}

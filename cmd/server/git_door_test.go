@@ -145,7 +145,10 @@ func (w *gitDoorWorld) create(t *testing.T, name string, visibility gitmodule.Vi
 	ctx := actortest.User(t.Context(), uuid.New(), uuid.New())
 	if err := units.Do(ctx, w.scope, false, func(ctx context.Context, u *work.Unit) error {
 		var err error
-		made, err = w.hosting.Create(ctx, u, gitmodule.NewRepository{Name: name, Visibility: visibility})
+		made, err = w.hosting.Create(ctx, u, gitmodule.NewRepository{Name: name})
+		if err == nil && visibility != gitmodule.Private {
+			made, err = w.hosting.SetVisibility(ctx, u, made.ID, made.Version, visibility)
+		}
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -162,7 +165,7 @@ func (w *gitDoorWorld) setVisibility(parent context.Context, r gitmodule.Reposit
 	units := worktest.Units{Module: gitmodule.Name, Recorder: w.rec, Checker: w.units}
 	ctx := actortest.User(parent, uuid.New(), uuid.New())
 	return units.Do(ctx, w.scope, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.hosting.Update(ctx, u, r.ID, r.Version, gitmodule.Change{Visibility: &visibility})
+		_, err := w.hosting.SetVisibility(ctx, u, r.ID, r.Version, visibility)
 		return err
 	})
 }

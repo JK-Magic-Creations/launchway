@@ -14,10 +14,11 @@ import (
 
 // The callers of the Git module's tests, one for each role of the contract's table, and one who holds nothing.
 const (
-	viewer     = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
-	developer  = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62"
-	maintainer = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63"
-	outsider   = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64"
+	viewer          = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+	developer       = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62"
+	maintainer      = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63"
+	outsider        = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64"
+	visibilityOwner = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a65"
 )
 
 // repos is the address of the repositories of the Organization acme.
@@ -52,9 +53,10 @@ func startGitRoles(t *testing.T) gitRoles {
 	ctx, stop := context.WithCancel(t.Context())
 	s := prepared(t, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", testlib.NeedTool(t, "git"))
 	r := launch(ctx, t, s, wiring{gitRunner: versionRunner{}, clock: gitDoorClock{}, authenticator: bearer{}, authorizer: holds{asked: asked, byCaller: map[string][]string{
-		viewer:     {"git.read"},
-		developer:  {"git.read", "git.create"},
-		maintainer: {"git.read", "git.create", "git.admin"},
+		viewer:          {"git.read"},
+		developer:       {"git.read", "git.create"},
+		maintainer:      {"git.read", "git.create", "git.admin"},
+		visibilityOwner: {"git.read", "git.create", "git.admin", "git.visibility"},
 	}}}, stop)
 	g := gitRoles{running: r, asked: asked}
 	if status := g.create(developer, "payments"); status != 201 {
@@ -157,6 +159,41 @@ func TestARefusedGitOperationAnswersAsAnOrganizationThatDoesNotExist(t *testing.
 				t.Errorf("%s of a repository that does not exist, by a caller without the permission: %s\nthe same for an Organization that does not exist: %s", c.what, got, want)
 			}
 		}
+	}
+	g.stop()
+	<-g.done
+}
+
+// Visibility has a permission of its own: a maintainer, who changes everything else, is refused it and the repository stays
+// private; the one who holds git.visibility sets it; a creation takes no other value than private, and a change no longer
+// carries the field.
+func TestTheVisibilityNeedsItsOwnPermissionAndNeitherCreateNorChangeSetsIt(t *testing.T) {
+	g := startGitRoles(t)
+	visibility := func(who, value string) int {
+		g.t.Helper()
+		status, _, _ := g.call("PUT", repos+"/payments/visibility", who, `{"visibility":"`+value+`"}`, "If-Match", "*")
+		return status
+	}
+	if status := visibility(maintainer, "public"); status != 404 {
+		t.Errorf("visibility set by a maintainer: %d, want 404 (refused as a missing operation)", status)
+	}
+	if status, body, _ := g.call("GET", repos+"/payments", visibilityOwner, ""); status != 200 || !strings.Contains(body, `"visibility":"private"`) {
+		t.Errorf("the repository after the refusal: %d %s", status, body)
+	}
+	if status := visibility(visibilityOwner, "public"); status != 200 {
+		t.Errorf("visibility set by the one who holds git.visibility: %d", status)
+	}
+	if status, body, _ := g.call("GET", repos+"/payments", visibilityOwner, ""); status != 200 || !strings.Contains(body, `"visibility":"public"`) {
+		t.Errorf("the repository after the change: %d %s", status, body)
+	}
+	if status, _, _ := g.call("POST", repos, developer, `{"name":"open","visibility":"public"}`, "Idempotency-Key", "key-open"); status < 400 || status >= 500 {
+		t.Errorf("a repository made public: %d, want a refusal", status)
+	}
+	if status, _, _ := g.call("PATCH", repos+"/payments", maintainer, `{"visibility":"private"}`, "If-Match", "*"); status < 400 || status >= 500 {
+		t.Errorf("a change that names the visibility: %d, want a refusal", status)
+	}
+	if !slices.Contains(*g.asked, "gitSetRepositoryVisibility git.visibility") {
+		t.Errorf("the authorizer was never asked for git.visibility: %q", *g.asked)
 	}
 	g.stop()
 	<-g.done

@@ -144,8 +144,8 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 	if err := h.ValidBranch(in.DefaultBranch); err != nil {
 		return Repository{}, invalid(err)
 	}
-	if err := checkVisibility(in.Visibility); err != nil {
-		return Repository{}, err
+	if in.Visibility != Private {
+		return Repository{}, refuse(ErrInvalid, "a repository is made private; its visibility is changed afterward, by its own operation")
 	}
 	q, org, key := gitdb.New(u.Tx()), u.Organization(), nameKey(in.Name)
 	server, err := holder(ctx, u, q, in.GitServer)
@@ -271,7 +271,6 @@ func (h *Hosting) Find(ctx context.Context, u *work.Unit, name string) (r Reposi
 // Change is a change of a repository: each field that is not nil is the new value.
 type Change struct {
 	Name          *string
-	Visibility    *Visibility
 	DefaultBranch *string
 	Archived      *bool
 }
@@ -321,6 +320,32 @@ func (h *Hosting) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	return fromRow(updated), nil
 }
 
+// SetVisibility sets who may read a live repository of the unit's Organization, made against version, and records the change. It
+// is its own operation, apart from Update, because it is the one change that can show a repository's code to people who were never
+// given it. Setting the value the repository has changes nothing and records nothing.
+func (*Hosting) SetVisibility(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, v Visibility) (Repository, error) {
+	if err := checkVisibility(v); err != nil {
+		return Repository{}, err
+	}
+	q, org := gitdb.New(u.Tx()), u.Organization()
+	row, err := lockLive(ctx, q, org, id, version)
+	if err != nil {
+		return Repository{}, err
+	}
+	if string(v) == row.Visibility {
+		return fromRow(row), nil
+	}
+	updated, err := q.UpdateRepository(ctx, gitdb.UpdateRepositoryParams{
+		OrgID: org, ID: id, Version: version, Name: row.Name, NameKey: row.NameKey, Visibility: string(v),
+		DefaultBranch: row.DefaultBranch, IsArchived: row.IsArchived,
+	})
+	if err != nil {
+		return Repository{}, err
+	}
+	return fromRow(updated), u.Record(ctx, entry.Entry{Kind: KindVisibilityChanged, Target: target(id),
+		Facts: map[string]any{"from": row.Visibility, "to": string(v)}})
+}
+
 // lockLive locks a live repository at the version a change was made against.
 func lockLive(ctx context.Context, q *gitdb.Queries, org, id uuid.UUID, version int64) (gitdb.GitRepository, error) {
 	row, err := q.LockLive(ctx, gitdb.LockLiveParams{OrgID: org, ID: id})
@@ -345,13 +370,6 @@ func (h *Hosting) apply(row gitdb.GitRepository, c Change) (gitdb.GitRepository,
 		}
 		next.Name = *c.Name
 		out = append(out, entry.Entry{Kind: KindRenamed, Facts: map[string]any{"from": row.Name, "to": *c.Name}})
-	}
-	if c.Visibility != nil && string(*c.Visibility) != row.Visibility {
-		if err := checkVisibility(*c.Visibility); err != nil {
-			return row, nil, err
-		}
-		next.Visibility = string(*c.Visibility)
-		out = append(out, entry.Entry{Kind: KindVisibilityChanged, Facts: map[string]any{"from": row.Visibility, "to": next.Visibility}})
 	}
 	if c.DefaultBranch != nil && *c.DefaultBranch != row.DefaultBranch {
 		if err := h.ValidBranch(*c.DefaultBranch); err != nil {

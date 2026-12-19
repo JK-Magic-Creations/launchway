@@ -632,8 +632,8 @@ export interface Schemas {
     readonly default_branch?: string;
     /** The Git server that holds the repository's data, chosen once. The Organization's default Git server when not given; a Git server that is not the Organization's, or not ready, is refused. */
     readonly git_server?: string;
-    /** Who may read the repository. Private when not given. */
-    readonly visibility?: "private" | "internal" | "public";
+    /** Who may read the repository. A repository is made private, the only value accepted here; gitSetRepositoryVisibility changes it afterward. */
+    readonly visibility?: "private";
   };
   /** A Git server to register. */
   readonly GitNewServer: {
@@ -684,8 +684,6 @@ export interface Schemas {
     readonly archived?: boolean;
     /** The new default branch, without refs/heads/. */
     readonly default_branch?: string;
-    /** Who may read the repository. */
-    readonly visibility?: "private" | "internal" | "public";
   };
   /** A page of repositories. */
   readonly GitRepositoryPage: {
@@ -693,6 +691,11 @@ export interface Schemas {
     readonly items: readonly Schemas["GitRepository"][];
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
+  };
+  /** Who may read the repository. */
+  readonly GitRepositoryVisibility: {
+    /** Public lets anyone fetch the repository over the Git transport without signing in. Private and internal are read only by those who hold the read permission of the Organization's repositories. */
+    readonly visibility: "private" | "internal" | "public";
   };
   /** How to restore a repository from the trash. */
   readonly GitRestore: {
@@ -2888,6 +2891,26 @@ export interface Operations {
     readonly body: Schemas["GitReleaseOldName"];
     readonly result: Schemas["GitRepository"];
   };
+  /** Set who may read a repository */
+  readonly gitSetRepositoryVisibility: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitRepositoryVisibility"];
+    readonly result: Schemas["GitRepository"];
+  };
   /** List the Git servers */
   readonly gitListServers: {
     readonly path: {
@@ -4923,6 +4946,17 @@ export const operations = {
   gitReleaseOldName: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/release-old-name",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitSetRepositoryVisibility: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/visibility",
     pathParams: ["organization", "repository"],
     queryParams: [],
     headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],

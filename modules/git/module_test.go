@@ -266,10 +266,10 @@ func TestTheChangeOperationNeedsTheVersionReadAndKeepsTheOldName(t *testing.T) {
 	if renamed.etag == "" || renamed.etag == got.etag {
 		t.Errorf("the version: %q after %q", renamed.etag, got.etag)
 	}
-	expect(t, "a change at the old version", w.call(t, "PATCH", "/repositories/billing", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key()), 412)
+	expect(t, "a change at the old version", w.call(t, "PATCH", "/repositories/billing", `{"archived":true}`, "If-Match", got.etag, "Idempotency-Key", key()), 412)
 	expect(t, "the old name", w.call(t, "GET", "/repositories/payments", ""), 200, "name", "billing")
 	// A change addressed by an old name is refused with the current name, so a script cannot change the wrong repository unseen.
-	expect(t, "a change at the old name", w.call(t, "PATCH", "/repositories/payments", `{"visibility":"public"}`, "If-Match", renamed.etag, "Idempotency-Key", key()), 409, "code", "conflict", "detail~", `"billing"`)
+	expect(t, "a change at the old name", w.call(t, "PATCH", "/repositories/payments", `{"archived":true}`, "If-Match", renamed.etag, "Idempotency-Key", key()), 409, "code", "conflict", "detail~", `"billing"`)
 	expect(t, "a deletion at the old name", w.call(t, "DELETE", "/repositories/payments", "", "If-Match", renamed.etag), 409, "detail~", `"billing"`)
 	expect(t, "a creation at the old name", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 409, "detail~", "release")
 	released := w.call(t, "POST", "/repositories/billing/release-old-name", `{"name":"payments"}`, "If-Match", renamed.etag, "Idempotency-Key", key())
@@ -280,6 +280,26 @@ func TestTheChangeOperationNeedsTheVersionReadAndKeepsTheOldName(t *testing.T) {
 	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("entries\n got %v\nwant %v", got, want)
 	}
+}
+
+// The visibility is set by its own operation, with the version read, and by no other: creation takes only private and a change
+// that names the visibility is not in the contract.
+func TestTheVisibilityIsSetByItsOwnOperationOnly(t *testing.T) {
+	w := newServerWorld(t)
+	expect(t, "a repository made public", w.call(t, "POST", "/repositories", `{"name":"open","visibility":"public"}`, "Idempotency-Key", key()), 400)
+	made := w.call(t, "POST", "/repositories", `{"name":"payments","visibility":"private"}`, "Idempotency-Key", key())
+	expect(t, "create", made, 201, "visibility", "private")
+	got := w.call(t, "GET", "/repositories/payments", "")
+	expect(t, "a change that names the visibility", w.call(t, "PATCH", "/repositories/payments", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key()), 400)
+	expect(t, "the visibility without If-Match", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "Idempotency-Key", key()), 428)
+	expect(t, "a value that is none", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"secret"}`, "If-Match", got.etag, "Idempotency-Key", key()), 400)
+	set := w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key())
+	expect(t, "set public", set, 200, "visibility", "public", "name", "payments")
+	if set.etag == "" || set.etag == got.etag {
+		t.Errorf("the version: %q after %q", set.etag, got.etag)
+	}
+	expect(t, "the visibility at the old version", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"private"}`, "If-Match", got.etag, "Idempotency-Key", key()), 412)
+	expect(t, "read back", w.call(t, "GET", "/repositories/payments", ""), 200, "visibility", "public")
 }
 
 // Ported from the original's trash test: a deleted repository goes to the trash, is restored under another name when its own is

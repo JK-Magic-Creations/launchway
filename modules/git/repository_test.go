@@ -116,6 +116,16 @@ func (w *world) change(t *testing.T, scope tenancy.Scope, r git.Repository, c gi
 	return out, err
 }
 
+func (w *world) setVisibility(t *testing.T, scope tenancy.Scope, r git.Repository, v git.Visibility) (git.Repository, error) {
+	t.Helper()
+	var out git.Repository
+	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+		out, err = w.h.SetVisibility(ctx, u, r.ID, r.Version, v)
+		return err
+	})
+	return out, err
+}
+
 func (w *world) trash(t *testing.T, scope tenancy.Scope, r git.Repository) (git.Repository, error) {
 	t.Helper()
 	var out git.Repository
@@ -211,7 +221,7 @@ func TestACreationWithABadNameBranchOrVisibilityWritesNothing(t *testing.T) {
 	for _, in := range []git.NewRepository{
 		{Name: "a/b"}, {Name: "x.git"}, {Name: "settings"},
 		{Name: "ok", DefaultBranch: "a..b"}, {Name: "ok", DefaultBranch: "refs/heads/main"},
-		{Name: "ok", Visibility: "secret"},
+		{Name: "ok", Visibility: "secret"}, {Name: "ok", Visibility: git.Public}, {Name: "ok", Visibility: git.Internal},
 	} {
 		if _, err := w.create(t, w.a, in); !errors.Is(err, git.ErrInvalid) {
 			t.Errorf("%+v: %v", in, err)
@@ -367,7 +377,7 @@ func TestARenameBackToAnOldNameLeavesNoAliasOfIt(t *testing.T) {
 func TestAChangeAtAnOldVersionIsRefusedAndChangesNothing(t *testing.T) {
 	w := newWorld(t)
 	r := w.mustCreate(t, w.a, "shop")
-	if _, err := w.change(t, w.a, r, git.Change{Visibility: ptr(git.Public)}); err != nil {
+	if _, err := w.setVisibility(t, w.a, r, git.Public); err != nil {
 		t.Fatal(err)
 	}
 	before := len(w.rec.Entries())
@@ -388,14 +398,14 @@ func TestAChangeAtAnOldVersionIsRefusedAndChangesNothing(t *testing.T) {
 func TestEachChangeOfARepositoryIsItsOwnEntry(t *testing.T) {
 	w := newWorld(t)
 	r := w.mustCreate(t, w.a, "shop")
-	r, err := w.change(t, w.a, r, git.Change{Visibility: ptr(git.Internal), DefaultBranch: ptr("trunk"), Archived: ptr(true)})
+	r, err := w.change(t, w.a, r, git.Change{DefaultBranch: ptr("trunk"), Archived: ptr(true)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Visibility != git.Internal || r.DefaultBranch != "trunk" || !r.Archived || r.Version != 2 {
+	if r.Visibility != git.Private || r.DefaultBranch != "trunk" || !r.Archived || r.Version != 2 {
 		t.Errorf("changed: %+v", r)
 	}
-	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, git.KindVisibilityChanged, git.KindDefaultBranchChanged, git.KindArchived}
+	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, git.KindDefaultBranchChanged, git.KindArchived}
 	if !slices.Equal(w.kinds(), want) {
 		t.Errorf("entries %v, want %v", w.kinds(), want)
 	}
@@ -404,7 +414,7 @@ func TestEachChangeOfARepositoryIsItsOwnEntry(t *testing.T) {
 		t.Errorf("unarchive: %+v %v %v", r, err, w.kinds())
 	}
 	n := len(w.rec.Entries())
-	same, err := w.change(t, w.a, r, git.Change{Visibility: ptr(git.Internal), Name: ptr("shop")})
+	same, err := w.change(t, w.a, r, git.Change{Name: ptr("shop")})
 	if err != nil || same.Version != r.Version || len(w.rec.Entries()) != n {
 		t.Errorf("a change to the same values changed something: %+v %v %v", same, err, w.kinds())
 	}
@@ -679,5 +689,36 @@ func TestAGivenUpCreationIsSurfacedAndLooksAgainAndAGivenUpRemovalOnlySurfaces(t
 	}
 	if gaveUp != 2 {
 		t.Errorf("%d give-up entries, want 2: %v", gaveUp, w.kinds())
+	}
+}
+
+// The visibility is its own operation: it changes only the visibility, records it once with what it was and what it is, takes the
+// version like any change, changes nothing when it is already so, and refuses a value that is none.
+func TestTheVisibilityIsSetByItsOwnOperationAndRecordedOnce(t *testing.T) {
+	w := newWorld(t)
+	r := w.mustCreate(t, w.a, "shop")
+	if r.Visibility != git.Private {
+		t.Fatalf("a repository is made %q, want private", r.Visibility)
+	}
+	set, err := w.setVisibility(t, w.a, r, git.Public)
+	if err != nil || set.Visibility != git.Public || set.Version != r.Version+1 || set.Name != r.Name || set.DefaultBranch != r.DefaultBranch {
+		t.Fatalf("set public: %+v %v", set, err)
+	}
+	if got := w.kinds(); got[len(got)-1] != git.KindVisibilityChanged {
+		t.Errorf("entries %v", got)
+	}
+	n := len(w.rec.Entries())
+	same, err := w.setVisibility(t, w.a, set, git.Public)
+	if err != nil || same.Version != set.Version || len(w.rec.Entries()) != n {
+		t.Errorf("the same visibility changed something: %+v %v %v", same, err, w.kinds())
+	}
+	if _, err = w.setVisibility(t, w.a, set, "secret"); !errors.Is(err, git.ErrInvalid) {
+		t.Errorf("a value that is none: %v", err)
+	}
+	if _, err = w.setVisibility(t, w.a, r, git.Internal); !errors.Is(err, git.ErrVersion) {
+		t.Errorf("a change at an old version: %v", err)
+	}
+	if _, err = w.setVisibility(t, w.b, set, git.Private); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("another Organization's repository: %v", err)
 	}
 }

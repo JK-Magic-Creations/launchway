@@ -14,6 +14,10 @@ x-launchway-permissions:
     description: "Lets a member rename, archive, change, delete and restore the Organization's repositories, and see its trash."
     held: organization
     roles: [maintainer, owner]
+  git.visibility:
+    description: "Lets a member set who may read a repository of the Organization, including showing it to people outside the Organization."
+    held: organization
+    roles: [owner]
   git.servers:
     description: "Lets a member register a Git server the Organization runs on its own side."
     held: organization
@@ -97,7 +101,7 @@ paths:
     post:
       operationId: gitCreateRepository
       summary: Make a repository
-      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. With no visibility it is private, and with no default branch it is main. Send an Idempotency-Key to make a retry safe.
+      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. It is made private, and with no default branch it is main; its visibility is set afterward by gitSetRepositoryVisibility. Send an Idempotency-Key to make a retry safe.
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -189,7 +193,7 @@ paths:
     patch:
       operationId: gitUpdateRepository
       summary: Change a repository
-      description: "Changes the name, visibility, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. If-Match: * skips the version check."
+      description: "Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -333,6 +337,61 @@ paths:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                 name: payments
                 visibility: private
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-03T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/git/repositories/{repository}/visibility:
+    put:
+      operationId: gitSetRepositoryVisibility
+      summary: Set who may read a repository
+      description: Sets the visibility of a live repository to private, internal or public, when If-Match holds the ETag of the version that was read. It is the one operation that can show a repository's code to people outside the Organization, so it has a permission of its own (git.visibility), held by owners. Setting the value the repository has changes nothing and records nothing; a change is recorded on the repository. Address the repository by its current name. Send an Idempotency-Key to make a retry safe.
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.visibility
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitRepositoryVisibility"
+            example:
+              visibility: internal
+      responses:
+        "200":
+          description: The repository as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepository"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                name: payments
+                visibility: internal
                 default_branch: main
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
@@ -693,8 +752,8 @@ components:
           maxLength: 100
         visibility:
           type: string
-          description: Who may read the repository. Private when not given.
-          enum: [private, internal, public]
+          description: Who may read the repository. A repository is made private, the only value accepted here; gitSetRepositoryVisibility changes it afterward.
+          enum: [private]
         default_branch:
           type: string
           description: The default branch, without refs/heads/. main when not given.
@@ -714,10 +773,6 @@ components:
           description: The new name.
           minLength: 1
           maxLength: 100
-        visibility:
-          type: string
-          description: Who may read the repository.
-          enum: [private, internal, public]
         default_branch:
           type: string
           description: The new default branch, without refs/heads/.
@@ -726,6 +781,16 @@ components:
         archived:
           type: boolean
           description: Whether the repository is archived.
+    GitRepositoryVisibility:
+      type: object
+      description: Who may read the repository.
+      additionalProperties: false
+      required: [visibility]
+      properties:
+        visibility:
+          type: string
+          description: Public lets anyone fetch the repository over the Git transport without signing in. Private and internal are read only by those who hold the read permission of the Organization's repositories.
+          enum: [private, internal, public]
     GitRestore:
       type: object
       description: How to restore a repository from the trash.
