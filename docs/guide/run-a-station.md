@@ -114,7 +114,7 @@ rules:
     verbs: ["get"]
 ```
 
-bound to the Station's service account with a `RoleBinding` in each namespace. A role that can `list` or `watch` Secrets, or that is not limited by `resourceNames`, gives the Station more than it needs. A Secret that is missing, one the API refuses (401, 403 or 404) and one that is not on the list all answer the same, as a missing secret; an API that is down or throttling is an unavailable store, and nothing the API says is passed on.
+bound to the Station's service account with a `RoleBinding` in each namespace. A role that can `list` or `watch` Secrets, or that is not limited by `resourceNames`, gives the Station more than it needs. A Secret that is missing, one the API answers 404 for and one that is not on the list all answer the same, as a missing secret; an API that is down, throttling, or refusing the Pod's token (401 or 403, which the operator must fix) is an unavailable store, and nothing the API says is passed on.
 
 The **ceiling file** (`--ceiling`) says what this Station will ever read, whatever the server allows:
 

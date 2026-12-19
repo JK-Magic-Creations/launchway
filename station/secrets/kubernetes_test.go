@@ -121,7 +121,7 @@ func TestAMissingKeyAndARefusalAreNotFoundAndAnOutageIsUnavailable(t *testing.T)
 		}
 	}
 	for status, want := range map[int]error{
-		http.StatusUnauthorized: ErrReaderNotFound, http.StatusForbidden: ErrReaderNotFound, http.StatusNotFound: ErrReaderNotFound,
+		http.StatusUnauthorized: ErrReaderUnavailable, http.StatusForbidden: ErrReaderUnavailable, http.StatusNotFound: ErrReaderNotFound,
 		http.StatusBadRequest: ErrReaderNotFound, http.StatusTooManyRequests: ErrReaderUnavailable, http.StatusServiceUnavailable: ErrReaderUnavailable,
 		http.StatusInternalServerError: ErrReaderUnavailable,
 	} {
@@ -134,7 +134,7 @@ func TestAMissingKeyAndARefusalAreNotFoundAndAnOutageIsUnavailable(t *testing.T)
 }
 
 func TestADataKeyThatIsNotBase64OrANonObjectAnswerIsUnavailable(t *testing.T) {
-	for name, body := range map[string]string{"not base64": `{"data":{"password":"***"}}`, "not json": `nonsense`} {
+	for name, body := range map[string]string{"not base64": `{"data":{"password":"***"}}`, "trailing bits set": `{"data":{"password":"YR=="}}`, "not json": `nonsense`} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { serve(w, http.StatusOK, body) }))
 		t.Cleanup(srv.Close)
 		r, err := NewKubernetesReader(KubernetesConfig{Address: "https://x.example.invalid", TokenFile: tokenFile(t, "test-only-token-file"), Secrets: []string{"ci/harbor"}, Client: loopbackClient(t)})

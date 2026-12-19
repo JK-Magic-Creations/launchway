@@ -108,7 +108,7 @@ func (k *KubernetesReader) Read(ctx context.Context, key, field string) (string,
 	if !ok {
 		return "", ErrReaderNotFound
 	}
-	v, err := base64.StdEncoding.DecodeString(enc)
+	v, err := base64.StdEncoding.Strict().DecodeString(enc)
 	if err != nil {
 		return "", ErrReaderUnavailable
 	}
@@ -116,8 +116,9 @@ func (k *KubernetesReader) Read(ctx context.Context, key, field string) (string,
 	return string(v), nil
 }
 
-// get makes one request and gives the body of a 200. The refusals (401, 403, 404) and every other answer that is not the API being
-// down or throttling mean "not for this Station": ErrReaderNotFound. A 429 or a 5xx is a store that is not available.
+// get makes one request and gives the body of a 200. A 401 or a 403 means the Pod's token is expired or not allowed to read: that is for
+// the operator to fix, so it is ErrReaderUnavailable, as is a 429 or a 5xx. A 404 and every other answer mean "not for this Station":
+// ErrReaderNotFound.
 func (k *KubernetesReader) get(ctx context.Context, path, token string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, vaultTimeout)
 	defer cancel()
@@ -139,7 +140,7 @@ func (k *KubernetesReader) get(ctx context.Context, path, token string) ([]byte,
 	switch {
 	case resp.StatusCode == http.StatusOK:
 		return b, nil
-	case resp.StatusCode == http.StatusTooManyRequests, resp.StatusCode >= 500:
+	case resp.StatusCode == http.StatusTooManyRequests, resp.StatusCode >= 500, resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
 		clear(b)
 		return nil, ErrReaderUnavailable
 	}
