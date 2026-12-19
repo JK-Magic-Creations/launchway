@@ -84,19 +84,22 @@ func handlerIdleInItsTransaction(t *testing.T, transport testlib.Transport) {
 	}
 }
 
+// The pool keeps its own idle limit: one cut short to make a held transaction fail fast also ends the short transactions of the
+// cell's own setup and of the queue when a loaded machine stalls between their statements.
 func TestALongHandlerWorksWithNoTransactionAndItsResultIsWrittenInAShortOne(t *testing.T) {
 	var held atomic.Int64
-	w := newWorldIn(t, wall.Pool{IdleInTx: 300 * time.Millisecond}, func(w *world) {
+	w := newWorld(t, func(w *world) {
 		watch := testlib.Watch(t, w.url)
 		if err := w.reg.registerLong("slow", func(ctx context.Context, lease Lease, _ []byte) (txRecord, error) {
-			// No transaction is held while the work goes on: none sits idle, and the pool's idle limit has nothing to end.
+			// No transaction is held while the work goes on: the work waits until none sits idle, and one held across it would sit
+			// idle until the wait gave up (or the pool ended it, failing the record that came after).
 			await(ctx, t, "the idle transactions to end", func(ctx context.Context) bool { return !watch.IdleInTransaction(ctx) })
 			held.Add(1)
 			return func(ctx context.Context, tx tenancy.Tx) error { return addNote(ctx, tx, lease.Scope, "done") }, nil
 		}, KindOptions{}); err != nil {
 			t.Fatal(err)
 		}
-	}, func(c *Config) { c.TxLimit = 300 * time.Millisecond })
+	}, nil)
 	a := w.org("long-a")
 	w.enqueue(a, "slow", nil)
 	if n := w.drain(w.q); n != 1 {
