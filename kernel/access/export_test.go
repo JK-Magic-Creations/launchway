@@ -732,7 +732,25 @@ type RoleSeenMemory struct{ m roleSeen }
 func (r *RoleSeenMemory) Due(id uuid.UUID, now time.Time) bool { return r.m.due(id, now) }
 
 // Holds is how many replicas the memory remembers.
-func (r *RoleSeenMemory) Holds() int { return len(r.m.last) }
+func (r *RoleSeenMemory) Holds() int { return len(r.m.at) }
 
-// RoleSeenLimit is the most replicas the memory holds before it forgets them all.
+// RoleSeenLimit is the most replicas the memory holds before it forgets the one used least recently.
 const RoleSeenLimit = roleSeenMemory
+
+// ReplayMemory is a memory of assertion ids, for the tests of its bounds.
+type ReplayMemory struct{ m *replays }
+
+// NewReplayMemory makes a memory of at most limit ids and share for each principal.
+func NewReplayMemory(limit, share int) *ReplayMemory {
+	return &ReplayMemory{m: newReplays(limit, share)}
+}
+
+// Take is the one question the memory answers: whether the id is new for the principal.
+func (r *ReplayMemory) Take(owner, id string, until, now time.Time) bool {
+	return r.m.take(owner, id, until, now)
+}
+
+// ReplayMemories are the memories of the Stations' assertions and of the replicas' of a server.
+func (s *Service) ReplayMemories() (stations, roles *ReplayMemory) {
+	return &ReplayMemory{m: s.replays}, &ReplayMemory{m: s.roleReplays}
+}

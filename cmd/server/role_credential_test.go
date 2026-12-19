@@ -48,7 +48,7 @@ func (w *stationWorld) joinReplica(r *running, confirm bool) *replica {
 		w.t.Fatalf("issue the code: %d %s", status, body)
 	}
 	p := newProgram(w.t, w.clk, "acme")
-	p.scheme = "Role "
+	p.scheme, p.typ = "Role ", "role"
 	join := jsonOf(w.t, access.RoleJoin{Code: code.Code, PublicKey: b64(p.pub), Proof: proof("join", code.Code, p.pub, p.key), Role: "devices", Versions: []string{"core 1.0", "devices 1.0"}})
 	req, err := http.NewRequestWithContext(w.t.Context(), "POST", r.base+"/v1/role-servers/join", bytes.NewReader(join))
 	req.Header.Set("Content-Type", "application/json")
@@ -89,7 +89,7 @@ func (rep *replica) rotation(path string) (token, proofText string, nextPub ed25
 	claims := rep.claims("PUT", path, "", "", jsonOf(rep.t, map[string]any{}))
 	claims["new_key"] = b64(pub)
 	token = rep.jws(claims)
-	return token, stationkey.RotateProof(key, token), pub, key
+	return token, stationkey.RoleRotateProof(key, token), pub, key
 }
 
 // rotate moves the replica to a new key and returns the status and body of the answer; on success the program signs with the new key.
@@ -209,7 +209,7 @@ func TestARevokedReplicaIsRefusedOnItsNextCall(t *testing.T) {
 	}
 }
 
-// A replica that is pending may read its own state and nothing else: a rotation is refused as not in a state that allows it, until a
+// A replica that is pending may read its own state and nothing else: a rotation is refused as not allowed to it, until a
 // person confirms the replica.
 func TestAPendingReplicaMayOnlyAskItsOwnState(t *testing.T) {
 	w, servers := startStations(t, 1)
@@ -221,7 +221,7 @@ func TestAPendingReplicaMayOnlyAskItsOwnState(t *testing.T) {
 		t.Errorf("the state is %q", got.State)
 	}
 	status, body = rep.rotate(r)
-	check(t, status, body, 409, "a pending replica's rotation")
+	check(t, status, body, 403, "a pending replica's rotation")
 	w.confirmReplica(r, rep)
 	status, body = rep.rotate(r)
 	check(t, status, body, 200, "the same rotation once it is confirmed")
@@ -263,7 +263,9 @@ func TestAnOldKeyVersionIsRefusedAndRecorded(t *testing.T) {
 	if n, _, _ := w.ledgerKinds("access.role_replica.old_key_used"); n != 0 {
 		t.Fatalf("a use of the old key was recorded before there was one")
 	}
-	old := &replica{program: &program{t: t, clk: w.clk, pub: oldPub, key: oldKey, org: rep.org, id: rep.id, version: 1, slug: "acme", scheme: "Role "}}
+	// A call of the old key issued after the rotation, and past the skew, is not the replica's own.
+	w.clk.Advance(3 * time.Minute)
+	old := &replica{program: &program{t: t, clk: w.clk, pub: oldPub, key: oldKey, org: rep.org, id: rep.id, version: 1, slug: "acme", scheme: "Role ", typ: "role"}}
 	for name, s := range map[string]*running{"first": a, "second": b} {
 		status, body = old.self(s)
 		check(t, status, body, 401, "a read signed with the old key on the "+name+" server")
@@ -386,4 +388,137 @@ func TestAReplicasSeenTimeIsStoredAtMostOncePerPeriodAcrossServers(t *testing.T)
 		s.stop()
 		<-s.done
 	}
+}
+
+// oldKeyUses is what is counted of the uses of the key a replica left, and whether anything is.
+func (w *stationWorld) oldKeyUses(replica uuid.UUID) (access.RoleOldKeyUses, bool) {
+	w.t.Helper()
+	w.mu.Lock()
+	ids := w.ids[0]
+	w.mu.Unlock()
+	got, found, err := ids.OldKeyUses(w.t.Context(), replica)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return got, found
+}
+
+// the key a replica left, as someone who copied it signs: a program with the old key and the old version.
+func (rep *replica) left(w *stationWorld, key ed25519.PrivateKey, pub ed25519.PublicKey) *replica {
+	return &replica{program: &program{t: rep.t, clk: w.clk, pub: pub, key: key, org: rep.org, id: rep.id, version: 1, slug: "acme", scheme: "Role ", typ: "role"}}
+}
+
+// A rotation sent again, to this server or another, and a call signed just before the rotation are the replica's own and raise no
+// alarm; a call of the old key issued after the rotation does, once as an entry, and each later one is counted, at most once a minute,
+// so repeated use stays visible and floods nothing.
+func TestOnlyACallOfTheOldKeyIssuedAfterTheRotationIsAnAlarm(t *testing.T) {
+	w, servers := startStations(t, 2)
+	a, b := servers[0], servers[1]
+	rep := w.joinReplica(a, true)
+	oldKey, oldPub := rep.key, rep.pub
+	inFlight := rep.token("GET", "/v1/role/self", nil)
+	const path = "/v1/role/key"
+	rot, pr, pub, next := rep.rotation(path)
+	status, body := rep.send(a, rot, "PUT", path, map[string]any{}, "Role-Key-Proof", pr)
+	check(t, status, body, 200, "the rotation")
+	rep.key, rep.pub, rep.version = next, pub, 2
+	status, body = rep.send(b, rot, "PUT", path, map[string]any{}, "Role-Key-Proof", pr)
+	check(t, status, body, 401, "the rotation sent again to the other server")
+	status, body = rep.send(a, rot, "PUT", path, map[string]any{}, "Role-Key-Proof", pr)
+	check(t, status, body, 401, "the rotation sent again to the same server")
+	status, body = rep.send(b, inFlight, "GET", "/v1/role/self", nil)
+	check(t, status, body, 401, "a call signed before the rotation")
+	if n, _, _ := w.ledgerKinds("access.role_replica.old_key_used"); n != 0 {
+		t.Fatalf("%d alarms for calls the replica made itself", n)
+	}
+	if _, found := w.oldKeyUses(rep.id); found {
+		t.Fatal("a use was counted for calls the replica made itself")
+	}
+	thief := rep.left(w, oldKey, oldPub)
+	w.clk.Advance(3 * time.Minute)
+	status, body = thief.self(a)
+	check(t, status, body, 401, "a call of the old key issued after the rotation")
+	if n, _, _ := w.ledgerKinds("access.role_replica.old_key_used"); n != 1 {
+		t.Fatalf("%d alarms for the first call of the old key", n)
+	}
+	if got, found := w.oldKeyUses(rep.id); !found || got.Uses != 1 || got.KeyVersion != 1 {
+		t.Fatalf("the count after the first use is %+v, %v", got, found)
+	}
+	w.clk.Advance(10 * time.Second)
+	status, body = thief.self(b)
+	check(t, status, body, 401, "a second call of the old key within the minute")
+	if got, _ := w.oldKeyUses(rep.id); got.Uses != 1 {
+		t.Errorf("a second use within the minute was counted: %+v", got)
+	}
+	w.clk.Advance(time.Minute)
+	status, body = thief.self(b)
+	check(t, status, body, 401, "a call of the old key a minute later")
+	if got, _ := w.oldKeyUses(rep.id); got.Uses != 2 || !got.LastUsedAt.Equal(w.clk.Now()) {
+		t.Errorf("the count a minute later is %+v, want 2 uses last at %v", got, w.clk.Now())
+	}
+	if n, _, _ := w.ledgerKinds("access.role_replica.old_key_used"); n != 1 {
+		t.Errorf("%d alarms in the ledger after repeated use, want the first only", n)
+	}
+	status, body = rep.self(a)
+	check(t, status, body, 200, "the replica, still on its new key")
+	for _, s := range servers {
+		s.stop()
+		<-s.done
+	}
+}
+
+// The time a replica was seen is stored by a call that was authenticated and whose body is the one it was signed for, and by no
+// other: a call refused for its body leaves nothing.
+func TestARefusedCallLeavesNoSeenTime(t *testing.T) {
+	w, servers := startStations(t, 1)
+	r := servers[0]
+	rep := w.joinReplica(r, true)
+	const path = "/v1/role/key"
+	token, pr, _, _ := rep.rotation(path)
+	status, body := rep.send(r, token, "PUT", path, map[string]any{"changed": true}, "Role-Key-Proof", pr)
+	check(t, status, body, 401, "a rotation with a changed body")
+	if _, found := w.seenAt(rep.id); found {
+		t.Error("a call refused for its body stored the time the replica was seen")
+	}
+	status, body = rep.self(r)
+	check(t, status, body, 200, "a call as it was signed")
+	if _, found := w.seenAt(rep.id); !found {
+		t.Error("an accepted call stored no time")
+	}
+	r.stop()
+	<-r.done
+}
+
+// An assertion of one kind is refused at the routes of the other by its typ claim whatever else it holds: a replica's without it, a
+// Station's with it, and a rotation whose proof was made for a Station's rotation.
+func TestTheKindOfAnAssertionAndOfARotationProofIsChecked(t *testing.T) {
+	w, servers := startStations(t, 1)
+	r := servers[0]
+	rep := w.joinReplica(r, true)
+	rep.typ = ""
+	status, body := rep.self(r)
+	check(t, status, body, 401, "a replica's assertion with no typ")
+	rep.typ = "role"
+	status, body = rep.self(r)
+	check(t, status, body, 200, "a replica's assertion with its typ")
+	st, _ := w.joined(r, "acme")
+	if status, _ := st.claim(r, "?wait=0"); status != 200 {
+		t.Fatalf("a Station's own claim is %d", status)
+	}
+	st.typ = "role"
+	if status, _ := st.claim(r, "?wait=0"); status != 401 {
+		t.Errorf("a Station's assertion that says it is a replica's is %d, want 401", status)
+	}
+	const path = "/v1/role/key"
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := rep.claims("PUT", path, "", "", jsonOf(t, map[string]any{}))
+	claims["new_key"] = b64(pub)
+	token := rep.jws(claims)
+	status, body = rep.send(r, token, "PUT", path, map[string]any{}, "Role-Key-Proof", stationkey.RotateProof(key, token))
+	check(t, status, body, 401, "a rotation proved with the proof of a Station's rotation")
+	r.stop()
+	<-r.done
 }

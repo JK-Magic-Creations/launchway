@@ -46,9 +46,15 @@ type Claims struct {
 	Expires  int64 `json:"exp"`
 	// ID is unique; a server accepts each once.
 	ID string `json:"jti"`
+	// Type says whose assertion it is when it is not a Station's: TypeRole for a replica of a role server. A Station's assertion has
+	// none, and a server refuses the assertion of one kind at the routes of the other, whatever else it holds.
+	Type string `json:"typ,omitempty"`
 	// NewKey, in the assertion of a rotation, is the public key the Station moves to, so the old key vouches for exactly that key.
 	NewKey string `json:"new_key,omitempty"`
 }
+
+// TypeRole is the Type of an assertion of a replica of a role server.
+const TypeRole = "role"
 
 // Limits bound the times of an assertion. Both are settings of the server.
 type Limits struct {
@@ -341,7 +347,23 @@ func VerifyRotateProof(newKey ed25519.PublicKey, assertion, proof string) bool {
 	return err == nil && ValidKey(newKey) && ed25519.Verify(newKey, proofMessage("rotate", assertion, EncodeKey(newKey)), sig)
 }
 
+// RoleRotateProof is the RotateProof of a replica of a role server: it signs another message, so a proof made for a Station's rotation
+// is no proof for a replica's, and the reverse.
+func RoleRotateProof(newKey ed25519.PrivateKey, assertion string) string {
+	return b64().EncodeToString(ed25519.Sign(newKey, proofMessage("role-rotate", assertion, EncodeKey(publicOf(newKey)))))
+}
+
+// VerifyRoleRotateProof checks a RoleRotateProof.
+func VerifyRoleRotateProof(newKey ed25519.PublicKey, assertion, proof string) bool {
+	sig, err := b64().Strict().DecodeString(proof)
+	return err == nil && ValidKey(newKey) && ed25519.Verify(newKey, proofMessage("role-rotate", assertion, EncodeKey(newKey)), sig)
+}
+
 func proofMessage(kind, bound, key string) []byte {
 	sum := sha256.Sum256([]byte(bound))
-	return []byte("launchway-station-" + kind + "\n" + b64().EncodeToString(sum[:]) + "\n" + key)
+	prefix := "launchway-station-"
+	if kind == "role-rotate" {
+		prefix = "launchway-"
+	}
+	return []byte(prefix + kind + "\n" + b64().EncodeToString(sum[:]) + "\n" + key)
 }

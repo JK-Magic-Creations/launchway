@@ -4175,7 +4175,7 @@ export interface Operations {
     readonly path: Record<string, never>;
     readonly query: Record<string, never>;
     readonly headers: {
-      /** The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request, for a minute. */
+      /** The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request: it lives a minute, and a server accepts it once, for about five minutes in all. */
       readonly Authorization: string;
       /** The new key's signature, in base64url without padding, over the token of the Authorization header. */
       readonly "Role-Key-Proof": string;
@@ -4188,7 +4188,7 @@ export interface Operations {
     readonly path: Record<string, never>;
     readonly query: Record<string, never>;
     readonly headers: {
-      /** The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request, for a minute. */
+      /** The replica's signed assertion: the word Role, a space and the token. It names the replica, its server and its key version, and binds the method, the path, the query, the body and the Idempotency-Key of this one request; it is good for one request: it lives a minute, and a server accepts it once, for about five minutes in all. */
       readonly Authorization: string;
     };
     readonly body: undefined;

@@ -12,8 +12,36 @@ import (
 	"github.com/google/uuid"
 )
 
+const countRoleOldKeyUse = `-- name: CountRoleOldKeyUse :one
+INSERT INTO kernel.role_old_key_uses (replica_id, key_version, uses, last_used_at) VALUES ($1, $2::int4, 1, $3::timestamptz)
+ON CONFLICT (replica_id) DO UPDATE SET uses = kernel.role_old_key_uses.uses + 1, last_used_at = excluded.last_used_at
+WHERE kernel.role_old_key_uses.key_version = excluded.key_version AND kernel.role_old_key_uses.last_used_at < $4::timestamptz
+RETURNING uses
+`
+
+type CountRoleOldKeyUseParams struct {
+	ReplicaID   uuid.UUID
+	KeyVersion  int32
+	Now         time.Time
+	StaleBefore time.Time
+}
+
+// Counts a use of the key a replica left, on the version given, when the last was counted before the time given: a count of an earlier
+// version is not touched here. Nothing when the use is not to be counted (too soon, or a count of another version).
+func (q *Queries) CountRoleOldKeyUse(ctx context.Context, arg CountRoleOldKeyUseParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countRoleOldKeyUse,
+		arg.ReplicaID,
+		arg.KeyVersion,
+		arg.Now,
+		arg.StaleBefore,
+	)
+	var uses int32
+	err := row.Scan(&uses)
+	return uses, err
+}
+
 const getRoleCaller = `-- name: GetRoleCaller :one
-SELECT r.id, r.server_id, r.public_key, r.key_version, r.key_expires_at, r.state, r.previous_public_key, coalesce(r.previous_key_version, 0)::int4 AS previous_key_version, r.previous_key_used_at,
+SELECT r.id, r.server_id, r.public_key, r.key_version, r.key_expires_at, r.state, r.previous_public_key, coalesce(r.previous_key_version, 0)::int4 AS previous_key_version, r.previous_key_used_at, r.rotated_at,
        s.state AS server_state, s.role, s.owner_org_id
 FROM kernel.role_replicas r JOIN kernel.role_servers s ON s.id = r.server_id
 WHERE r.id = $1
@@ -29,6 +57,7 @@ type GetRoleCallerRow struct {
 	PreviousPublicKey  []byte
 	PreviousKeyVersion int32
 	PreviousKeyUsedAt  *time.Time
+	RotatedAt          *time.Time
 	ServerState        string
 	Role               string
 	OwnerOrgID         *uuid.UUID
@@ -48,9 +77,27 @@ func (q *Queries) GetRoleCaller(ctx context.Context, id uuid.UUID) (GetRoleCalle
 		&i.PreviousPublicKey,
 		&i.PreviousKeyVersion,
 		&i.PreviousKeyUsedAt,
+		&i.RotatedAt,
 		&i.ServerState,
 		&i.Role,
 		&i.OwnerOrgID,
+	)
+	return i, err
+}
+
+const getRoleOldKeyUses = `-- name: GetRoleOldKeyUses :one
+SELECT replica_id, key_version, uses, last_used_at FROM kernel.role_old_key_uses WHERE replica_id = $1
+`
+
+// How often the key a replica left was used since, and when last; nothing when it never was.
+func (q *Queries) GetRoleOldKeyUses(ctx context.Context, replicaID uuid.UUID) (KernelRoleOldKeyUse, error) {
+	row := q.db.QueryRow(ctx, getRoleOldKeyUses, replicaID)
+	var i KernelRoleOldKeyUse
+	err := row.Scan(
+		&i.ReplicaID,
+		&i.KeyVersion,
+		&i.Uses,
+		&i.LastUsedAt,
 	)
 	return i, err
 }
@@ -125,16 +172,36 @@ func (q *Queries) MarkRolePreviousKeyUsed(ctx context.Context, arg MarkRolePrevi
 	return result.RowsAffected(), nil
 }
 
+const restartRoleOldKeyUses = `-- name: RestartRoleOldKeyUses :one
+UPDATE kernel.role_old_key_uses SET key_version = $1::int4, uses = 1, last_used_at = $2::timestamptz
+WHERE replica_id = $3 AND key_version < $1::int4
+RETURNING uses
+`
+
+type RestartRoleOldKeyUsesParams struct {
+	KeyVersion int32
+	Now        time.Time
+	ReplicaID  uuid.UUID
+}
+
+// Starts the count again for the key of a later rotation: one use of the version given; nothing when the count is of that version.
+func (q *Queries) RestartRoleOldKeyUses(ctx context.Context, arg RestartRoleOldKeyUsesParams) (int32, error) {
+	row := q.db.QueryRow(ctx, restartRoleOldKeyUses, arg.KeyVersion, arg.Now, arg.ReplicaID)
+	var uses int32
+	err := row.Scan(&uses)
+	return uses, err
+}
+
 const rotateRoleKey = `-- name: RotateRoleKey :execrows
-UPDATE kernel.role_replicas SET previous_public_key = public_key, previous_key_version = key_version, previous_key_used_at = NULL,
-    public_key = $1, key_version = key_version + 1, key_expires_at = $2, version = version + 1, updated_at = $3::timestamptz
+UPDATE kernel.role_replicas SET previous_public_key = public_key, previous_key_version = key_version, previous_key_used_at = NULL, rotated_at = $1::timestamptz,
+    public_key = $2, key_version = key_version + 1, key_expires_at = $3, version = version + 1, updated_at = $1::timestamptz
 WHERE id = $4 AND state = 'active' AND key_version = $5 AND key_expires_at > $6::timestamptz
 `
 
 type RotateRoleKeyParams struct {
+	Now          time.Time
 	PublicKey    []byte
 	KeyExpiresAt time.Time
-	Now          time.Time
 	ID           uuid.UUID
 	KeyVersion   int32
 	GraceFloor   time.Time
@@ -144,9 +211,9 @@ type RotateRoleKeyParams struct {
 // another version, or whose key ended before the grace floor.
 func (q *Queries) RotateRoleKey(ctx context.Context, arg RotateRoleKeyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, rotateRoleKey,
+		arg.Now,
 		arg.PublicKey,
 		arg.KeyExpiresAt,
-		arg.Now,
 		arg.ID,
 		arg.KeyVersion,
 		arg.GraceFloor,

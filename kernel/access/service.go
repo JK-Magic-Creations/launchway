@@ -174,11 +174,14 @@ type Service struct {
 	joinTries     *addressTries
 	roleJoinTries *addressTries
 	replays       *replays
-	// roleSeen remembers when this server stored the time each replica was seen.
-	roleSeen roleSeen
-	queue    *stations.Queue
-	waiters  *stations.Waiters
-	jobs     SweepSubscriber
+	// roleReplays is the memory of the replicas' assertions, apart from the Stations'.
+	roleReplays *replays
+	// roleSeen remembers when this server stored the time each replica was seen, and roleOldKey when it counted a use of the key a
+	// replica left.
+	roleSeen, roleOldKey roleSeen
+	queue                *stations.Queue
+	waiters              *stations.Waiters
+	jobs                 SweepSubscriber
 	// beforeAdmission is a test's: told, with the stage, after an assertion was verified ("verified") and again just before its
 	// record is made in the database ("recording"): the gaps in which time passes.
 	beforeAdmission func(stage string)
@@ -235,7 +238,8 @@ func New(cfg Config) (*Service, error) {
 		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	s.stationLimits = cfg.Stations.withDefaults()
-	s.joinTries, s.roleJoinTries, s.replays, s.queue, s.waiters = newAddressTries(), newAddressTries(), newReplays(s.stationLimits.ReplayMemory), cfg.Queue, cfg.Waiters
+	s.joinTries, s.roleJoinTries, s.queue, s.waiters = newAddressTries(), newAddressTries(), cfg.Queue, cfg.Waiters
+	s.replays, s.roleReplays = newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare), newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare)
 	s.jobs = cfg.Jobs
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {

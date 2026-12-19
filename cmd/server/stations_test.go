@@ -218,6 +218,8 @@ type program struct {
 	slug          string
 	// scheme is the word before the token in the Authorization header: "Station " when it is empty, "Role " for a replica.
 	scheme string
+	// typ is the typ claim of its assertions: "role" for a replica, none for a Station.
+	typ string
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
@@ -268,6 +270,9 @@ func (p *program) claims(method, path, rawQuery, idem string, body []byte) map[s
 	}
 	if idem != "" {
 		c["ik"] = idem
+	}
+	if p.typ != "" {
+		c["typ"] = p.typ
 	}
 	return c
 }
