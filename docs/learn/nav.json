@@ -387,6 +387,10 @@
           "title": "Guides"
         },
         {
+          "slug": "guide/command-line",
+          "title": "Using the command line"
+        },
+        {
           "slug": "guide/pipelines",
           "title": "Using pipelines"
         },
@@ -583,6 +587,10 @@
         {
           "slug": "reference/api-contract",
           "title": "API contract"
+        },
+        {
+          "slug": "reference/cli",
+          "title": "Command-line reference"
         },
         {
           "slug": "reference/api-explorer",
