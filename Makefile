@@ -96,6 +96,7 @@ help:
 	@echo "make bench-api    the benchmarks of the API framework that are too slow for make check (the rate limiter at a million keys)"
 	@echo "make judge     the judge against local main: the gates of main over main's protected files and this change's others"
 	@echo "make judge-go  the judge in Go, built from main's commit, against local main"
+	@echo "make docs-site   the whole documentation site check (needs Node); not part of make check"
 	@echo "make tools     install the pinned tools into bin/tools"
 	@echo "make GATE      one gate, for any GATE above"
 	@echo "make timing    the periodic check of time of the expression package (every wall-clock bound, and the time of every function); not a gate"
@@ -241,14 +242,16 @@ lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(GOTOOLCHAIN) $(GATE_STA
 lint-shell: $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
 	sh scripts/quality/lint-shell.sh
 
-# Relative links and anchors in the Markdown, spelling, and the whole documentation site: its status file, build, links,
-# outside loads and spelling (npm run check in docs/). The packages are the ones pinned in docs/package-lock.json, installed
-# without running their install scripts, from the registry the lock file names (the one the publish workflow uses), and removed
-# again afterward whatever the result, so no gate that reads the whole tree ever sees them (docs/tools/site-check.sh).
+# Relative links and anchors in the Markdown, and spelling.
 docs: $(STAMPS)/misspell-$(MISSPELL_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
-	rm -rf docs/node_modules
 	$(TOOLBIN)/doccheck .
 	sh scripts/quality/spell.sh
+
+# The whole documentation site: its status file, build, links, outside loads and spelling (npm run check in docs/). It needs Node
+# and installs the packages pinned in docs/package-lock.json without running their install scripts, then removes them again
+# whatever the result (docs/tools/site-check.sh). It is not part of check: it runs on pull requests and before every deploy of the
+# site (.github/workflows/docs.yml and docs-pages.yml).
+docs-site:
 	sh docs/tools/site-check.sh
 
 vulncheck: $(STAMPS)/govulncheck-$(GOVULNCHECK_VERSION)-$(GOTOOLCHAIN)

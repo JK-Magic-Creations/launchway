@@ -54,6 +54,8 @@ The site is built from the `docs` folder with VitePress. Every page is a Markdow
 
 `make docs` adds `tools/doccheck`, which reads the Markdown of the whole repository, and `scripts/quality/spell.sh`. The `docs` gate runs in `make check`, and the pipeline runs it as its own step.
 
+The site check (`make docs-site`, which is `npm run check` after an install from the lock file) is a separate target and is not part of `make check`. It runs on every pull request and before every deploy of the site, in the two GitHub workflows. Running it in the repository's own pipeline is planned, not built: it needs the check image to carry Node and the packages to come through intake first.
+
 The reviewer's list of banned phrases is on [Writing documentation pages](../contributing/writing-pages.md#phrases-a-page-does-not-contain). The scripts do not check it; a page that contains a phrase fails review.
 
 ## Checks on the content of the pages
@@ -71,7 +73,7 @@ A page on code that is not on `main` is not held to the tree by the quoted-ident
 
 ## Done when
 
-- `npm run check` passes in `docs` and `make docs` passes at the root.
+- `npm run check` passes in `docs` and `make docs` passes at the root. `make docs-site` runs the whole site check from the root.
 - The page has a place in the sidebar, an `Up` link to its parent and, when it has children, a `Down` line.
 - Every number on the page names its source: a constant, a migration, a default or a test assertion.
 - Each diagram has a caption that states a claim, and its SVG pair is committed.
@@ -80,4 +82,4 @@ A page on code that is not on `main` is not held to the tree by the quoted-ident
 
 ## Local installs
 
-`make docs` installs the site's packages into `docs/node_modules`, runs the whole check, and removes the install again, whether the check passed or failed. A preview install you made yourself with `npm ci` is removed the same way when you run it. The gates read the whole tree on purpose, with no exclusion for installed packages, so an install left in the tree would fail them. Install again for a preview, and remove it before you run the gates.
+`make docs-site` installs the site's packages into `docs/node_modules`, runs the whole check, and removes the install again, whether the check passed or failed. A preview install you made yourself with `npm ci` is removed the same way when you run it. The gates read the whole tree on purpose, with no exclusion for installed packages, so an install left in the tree would fail them. Install again for a preview, and remove it before you run the gates; `make docs-site` removes it itself.
