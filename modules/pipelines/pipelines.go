@@ -67,6 +67,8 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),
 		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
+		api.HandleOrg(r, "pipelinesHeldStep", h.heldStep),
+		api.HandleOrg(r, "pipelinesFinishStep", h.finishStep),
 		api.HandleOrg(r, "pipelinesListPipelines", h.listPipelines),
 		api.HandleOrg(r, "pipelinesCreatePipeline", h.createPipeline),
 		api.HandleOrg(r, "pipelinesGetPipeline", h.getPipeline),

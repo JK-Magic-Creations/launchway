@@ -387,3 +387,55 @@ func (f flightsWorld) readPlanned(id string) {
 		f.t.Errorf("the steps: %v: %s", err, stepsText)
 	}
 }
+
+// A fake Station runs a three-step graph through the module's step routes on the real server: it reads each step, reports the first as
+// succeeded and the second as failed, and the third, which needed the second, is skipped; the Flight ends failed with the step's cause.
+func TestAStationRunsAGraphWithOneFailureToFailedWithTheRightSkips(t *testing.T) {
+	f := startFlights(t)
+	st, pool := f.joined(f.r, "acme")
+	f.makePipeline(pool)
+	_, text := f.start(developer, "start-run-1", ``)
+	started := f.decode(text)
+	status, claimed := st.claim(f.r, "?wait=0")
+	if status != 200 || len(claimed) != 1 {
+		t.Fatalf("claim: %d %+v", status, claimed)
+	}
+	base := "/v1/organizations/acme/flight-work/" + claimed[0].Item.String()
+	src := "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n  test: {run: make test, needs: build}\n  ship: {run: make ship, needs: test}\n"
+	if status, body := st.do(f.r, "PUT", base+"/plan-result", map[string]any{"fence": claimed[0].Fence, "outcome": "succeeded", "code": "read",
+		"commit": strings.Repeat("cd", 20), "ref_kind": "branch", "definition": src}); status != 200 {
+		t.Fatalf("plan: %d %s", status, body)
+	}
+	f.runStep(st, "build", map[string]any{"outcome": "succeeded", "code": "ok", "image_digest": "sha256:" + strings.Repeat("0a", 32)})
+	f.runStep(st, "test", map[string]any{"outcome": "failed", "code": "script_exit", "exit_code": 2})
+	_, stepsText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID+"/steps", viewer, "")
+	for _, want := range []string{`"step":"ship"`, `"skip_kind":"upstream"`, `"cause":"script_exit"`, `"exit_code":2`} {
+		if !strings.Contains(strings.ReplaceAll(stepsText, " ", ""), want) {
+			t.Errorf("the steps lack %s: %s", want, stepsText)
+		}
+	}
+	_, flightText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID, viewer, "")
+	if flat := strings.ReplaceAll(flightText, " ", ""); !strings.Contains(flat, `"status":"failed"`) || !strings.Contains(flat, `"cause":"step_failed"`) {
+		t.Errorf("the Flight: %s", flightText)
+	}
+	f.r.stop()
+	<-f.r.done
+}
+
+// runStep claims the next step item, reads it, checks it is the step named, and reports the result.
+func (f flightsWorld) runStep(st *program, name string, result map[string]any) {
+	f.t.Helper()
+	status, claimed := st.claim(f.r, "?wait=0")
+	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.step" {
+		f.t.Fatalf("claim %s: %d %+v", name, status, claimed)
+	}
+	base := "/v1/organizations/acme/flight-work/" + claimed[0].Item.String()
+	status, held := st.do(f.r, "PUT", base+"/step", map[string]int64{"fence": claimed[0].Fence})
+	if status != 200 || !strings.Contains(string(held), `"step":"`+name+`"`) || !strings.Contains(string(held), strings.Repeat("cd", 20)) {
+		f.t.Fatalf("read %s: %d %s", name, status, held)
+	}
+	result["fence"] = claimed[0].Fence
+	if status, body := st.do(f.r, "PUT", base+"/step-result", result); status != 200 {
+		f.t.Fatalf("report %s: %d %s", name, status, body)
+	}
+}

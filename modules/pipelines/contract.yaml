@@ -930,6 +930,127 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/flight-work/{item}/step:
+    put:
+      operationId: pipelinesHeldStep
+      summary: Read the step work a Station holds
+      description: "Answers everything a Station needs to run one attempt of a step, for a step item it holds under the fence it names: the repository address and commit to clone, the clone options, the image, the commands, the environment, the secrets as references (store, key and field, never a value; the Station resolves them), the time limit and the files to keep. The first read moves the attempt to running, records the Station that took it and starts the Flight; a read again answers the same work. It is a PUT, not a GET, because the Station is held for the read by a share lock on its row in the route's transaction, which a read-only unit cannot take. An item the Station does not hold under that fence, one that is not step work, and an attempt that ended already are a conflict."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.step_started]
+      x-launchway-error-codes: [conflict, not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: item
+          in: path
+          required: true
+          description: The id of the queue's item.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanFence"
+            example:
+              fence: 1
+      responses:
+        "200":
+          description: What to run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StepWork"
+              example:
+                flight: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                step: build
+                attempt: 1
+                repository_url: https://git.example.com/acme/payments.git
+                commit: 0123456789abcdef0123456789abcdef01234567
+                checkout: {enabled: true, depth: 1, sparse: [], submodules: "off", large_files: false}
+                image: {ref: "registry.example.com/base/go:1.27"}
+                run: go build ./...
+                env: []
+                secrets: []
+                timeout_seconds: 3600
+                artifacts: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/flight-work/{item}/step-result:
+    put:
+      operationId: pipelinesFinishStep
+      summary: Report how a step ended
+      description: "Ends the step attempt a Station holds under the fence it names. A success carries the code ok and the digest of the image the step ran in; a failure carries a code that says why (script_exit, timeout, could_not_run, refused, secret_unavailable or other), with the exit code and the digest when it has them. In the same transaction the platform records the end of the attempt, queues each step whose needs all succeeded, skips each step that can no longer run or whose condition is false, and ends the Flight when every step has ended. The same report sent again under the same fence changes nothing and answers replayed. A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.step_finished, pipelines.flight_finished, access.station_item.finished]
+      x-launchway-error-codes: [conflict, unprocessable, not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: item
+          in: path
+          required: true
+          description: The id of the queue's item.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StepResult"
+            example:
+              fence: 1
+              outcome: succeeded
+              code: ok
+              exit_code: 0
+              image_digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      responses:
+        "200":
+          description: The report was applied, or it was a repeat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanFinished"
+              example:
+                replayed: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
 components:
   parameters:
     PipelineName:
@@ -1331,6 +1452,166 @@ components:
           type: string
           description: What to write instead, when that is cheap to know.
           maxLength: 2048
+    StepWork:
+      type: object
+      description: Everything a Station needs to run one attempt of a step.
+      additionalProperties: false
+      required: [flight, step, attempt, repository_url, commit, checkout, image, run, env, secrets, timeout_seconds, artifacts]
+      properties:
+        flight:
+          type: string
+          format: uuid
+          description: The Flight the step belongs to.
+        step:
+          type: string
+          description: The name of the step.
+          maxLength: 64
+        attempt:
+          type: integer
+          minimum: 1
+          description: The attempt of the step, from one.
+        repository_url:
+          type: string
+          description: The address of the repository to clone.
+          maxLength: 2048
+        credential:
+          $ref: "#/components/schemas/PlanCredentialRef"
+        commit:
+          type: string
+          description: The full commit id to check out, the one the definition was read at.
+          maxLength: 64
+        checkout:
+          type: object
+          description: How to clone.
+          additionalProperties: false
+          required: [enabled, depth, sparse, submodules, large_files]
+          properties:
+            enabled:
+              type: boolean
+              description: False when the definition turned the clone step off.
+            depth:
+              type: integer
+              minimum: 0
+              description: The number of commits to fetch; zero for the whole history.
+            sparse:
+              type: array
+              description: The paths of a sparse checkout.
+              maxItems: 256
+              items:
+                type: string
+                maxLength: 512
+            submodules:
+              type: string
+              enum: ["off", "on", recursive]
+              description: Whether and how submodules are fetched.
+            large_files:
+              type: boolean
+              description: Whether Git LFS files are fetched.
+        image:
+          type: object
+          description: The image the step runs in.
+          additionalProperties: false
+          required: [ref]
+          properties:
+            ref:
+              type: string
+              description: The reference as written. A tag is pinned to a digest by the Station when the step starts.
+              maxLength: 512
+            digest:
+              type: string
+              description: The digest, when the reference carries one.
+              maxLength: 80
+        run:
+          type: string
+          description: The commands, run with sh -e.
+          maxLength: 262144
+        env:
+          type: array
+          description: The environment the author wrote, by name. These are text, not secrets.
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, value]
+            properties:
+              name:
+                type: string
+                maxLength: 256
+              value:
+                type: string
+                maxLength: 4096
+        secrets:
+          type: array
+          description: The secrets the step reads, by the name of the variable, as references to resolve on the Station.
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, store, key]
+            properties:
+              name:
+                type: string
+                maxLength: 256
+              store:
+                type: string
+                maxLength: 128
+              key:
+                type: string
+                maxLength: 512
+              field:
+                type: string
+                maxLength: 128
+        timeout_seconds:
+          type: integer
+          minimum: 0
+          description: How long the step may run.
+        artifacts:
+          type: array
+          description: The files to keep after the step.
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, paths]
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              paths:
+                type: array
+                maxItems: 64
+                items:
+                  type: string
+                  maxLength: 512
+    StepResult:
+      type: object
+      description: What a Station reports of the step it held.
+      additionalProperties: false
+      required: [fence, outcome, code]
+      properties:
+        fence:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+          description: The fence of the Station's claim.
+        outcome:
+          type: string
+          enum: [succeeded, failed]
+          description: How the step ended.
+        code:
+          type: string
+          enum: [ok, script_exit, timeout, could_not_run, refused, secret_unavailable, other]
+          description: ok with the outcome succeeded; with failed, why the step did not succeed.
+        exit_code:
+          type: integer
+          minimum: 0
+          maximum: 255
+          description: The exit code of the commands, when they ran.
+        image_digest:
+          type: string
+          pattern: "^sha256:[0-9a-f]{64}$"
+          description: The digest of the image the step ran in. Required with the outcome succeeded.
     FlightPrincipal:
       type: object
       description: Who started a Flight.

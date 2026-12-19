@@ -1575,6 +1575,74 @@ export interface Schemas {
     /** The reason, from a closed list. */
     readonly reason: "billing" | "abuse" | "security" | "legal" | "owner_request" | "maintenance" | "resolved";
   };
+  /** What a Station reports of the step it held. */
+  readonly StepResult: {
+    /** ok with the outcome succeeded; with failed, why the step did not succeed. */
+    readonly code: "ok" | "script_exit" | "timeout" | "could_not_run" | "refused" | "secret_unavailable" | "other";
+    /** The exit code of the commands, when they ran. */
+    readonly exit_code?: number;
+    /** The fence of the Station's claim. */
+    readonly fence: number;
+    /** The digest of the image the step ran in. Required with the outcome succeeded. */
+    readonly image_digest?: string;
+    /** How the step ended. */
+    readonly outcome: "succeeded" | "failed";
+  };
+  /** Everything a Station needs to run one attempt of a step. */
+  readonly StepWork: {
+    /** The files to keep after the step. */
+    readonly artifacts: readonly {
+      readonly paths: readonly string[];
+      readonly name: string;
+    }[];
+    /** The attempt of the step, from one. */
+    readonly attempt: number;
+    /** How to clone. */
+    readonly checkout: {
+      /** The number of commits to fetch; zero for the whole history. */
+      readonly depth: number;
+      /** False when the definition turned the clone step off. */
+      readonly enabled: boolean;
+      /** Whether Git LFS files are fetched. */
+      readonly large_files: boolean;
+      /** The paths of a sparse checkout. */
+      readonly sparse: readonly string[];
+      /** Whether and how submodules are fetched. */
+      readonly submodules: "off" | "on" | "recursive";
+    };
+    /** The full commit id to check out, the one the definition was read at. */
+    readonly commit: string;
+    readonly credential?: Schemas["PlanCredentialRef"];
+    /** The environment the author wrote, by name. These are text, not secrets. */
+    readonly env: readonly {
+      readonly name: string;
+      readonly value: string;
+    }[];
+    /** The Flight the step belongs to. */
+    readonly flight: string;
+    /** The image the step runs in. */
+    readonly image: {
+      /** The digest, when the reference carries one. */
+      readonly digest?: string;
+      /** The reference as written. A tag is pinned to a digest by the Station when the step starts. */
+      readonly ref: string;
+    };
+    /** The address of the repository to clone. */
+    readonly repository_url: string;
+    /** The commands, run with sh -e. */
+    readonly run: string;
+    /** The secrets the step reads, by the name of the variable, as references to resolve on the Station. */
+    readonly secrets: readonly {
+      readonly name: string;
+      readonly field?: string;
+      readonly key: string;
+      readonly store: string;
+    }[];
+    /** The name of the step. */
+    readonly step: string;
+    /** How long the step may run. */
+    readonly timeout_seconds: number;
+  };
   /** One place where a request did not fit the contract. */
   readonly Violation: {
     /** What is wrong. It never repeats the value that was sent. */
@@ -2826,6 +2894,32 @@ export interface Operations {
     readonly query: Record<string, never>;
     readonly headers: Record<string, never>;
     readonly body: Schemas["PlanResult"];
+    readonly result: Schemas["PlanFinished"];
+  };
+  /** Read the step work a Station holds */
+  readonly pipelinesHeldStep: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["PlanFence"];
+    readonly result: Schemas["StepWork"];
+  };
+  /** Report how a step ended */
+  readonly pipelinesFinishStep: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StepResult"];
     readonly result: Schemas["PlanFinished"];
   };
   /** Read a Flight */
@@ -4962,6 +5056,28 @@ export const operations = {
   pipelinesFinishPlan: {
     method: "PUT",
     path: "/v1/organizations/{organization}/flight-work/{item}/plan-result",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesHeldStep: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/flight-work/{item}/step",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesFinishStep: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/flight-work/{item}/step-result",
     pathParams: ["organization", "item"],
     queryParams: [],
     headerParams: [],

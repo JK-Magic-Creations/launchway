@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"CountFlightHoldings", "CountOpenFlights", "CreatePipeline", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "FailStepAttempt", "GetDefinition", "GetFlight", "GetPipelineByID", "GetStepAttempt", "InsertFlight", "InsertStepAttempt", "KeepDefinition", "LatestAttempts", "ListFlightSteps", "ListFlights", "ListLive", "ListTrashed", "LiveByKey", "LockFlight", "LockLive", "LockLiveShared", "LockTrashed", "PlanFlight", "PurgePipeline", "QueueStepAttempt", "ReleaseSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "TakeFlightNumber", "TrashPipeline", "UpdatePipeline"},
+		Names: []string{"CountFlightHoldings", "CountOpenFlights", "CreatePipeline", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "FailStepAttempt", "FinishStepAttempt", "GetDefinition", "GetFlight", "GetPipelineByID", "GetStepAttempt", "InsertFlight", "InsertStepAttempt", "KeepDefinition", "LatestAttempts", "ListFlightSteps", "ListFlights", "ListLive", "ListTrashed", "LiveByKey", "LockFlight", "LockLive", "LockLiveShared", "LockTrashed", "PlanFlight", "PurgePipeline", "QueueStepAttempt", "ReleaseSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "UpdatePipeline"},
 		Calls: []call.Call[pipelinesdb.Queries]{
 			{Name: "CountFlightHoldings", Run: runCountFlightHoldings},
 			{Name: "CountOpenFlights", Run: runCountOpenFlights},
@@ -25,6 +25,7 @@ func Calls() call.Table[pipelinesdb.Queries] {
 			{Name: "EraseFlightCounters", Run: runEraseFlightCounters},
 			{Name: "EraseFlights", Run: runEraseFlights},
 			{Name: "FailStepAttempt", Run: runFailStepAttempt},
+			{Name: "FinishStepAttempt", Run: runFinishStepAttempt, Unsupported: []string{"pipelinesdb.FinishStepAttemptParams"}},
 			{Name: "GetDefinition", Run: runGetDefinition},
 			{Name: "GetFlight", Run: runGetFlight},
 			{Name: "GetPipelineByID", Run: runGetPipelineByID},
@@ -49,6 +50,8 @@ func Calls() call.Table[pipelinesdb.Queries] {
 			{Name: "ReserveSlot", Run: runReserveSlot},
 			{Name: "RestorePipeline", Run: runRestorePipeline},
 			{Name: "SkipStepAttempt", Run: runSkipStepAttempt},
+			{Name: "StartFlight", Run: runStartFlight},
+			{Name: "StartStepAttempt", Run: runStartStepAttempt},
 			{Name: "TakeFlightNumber", Run: runTakeFlightNumber},
 			{Name: "TrashPipeline", Run: runTrashPipeline},
 			{Name: "UpdatePipeline", Run: runUpdatePipeline},
@@ -172,6 +175,17 @@ func runFailStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.Val
 	call.Tune(tune, "FailStepAttempt", &a1)
 	collectpipelinesdbFailStepAttemptParams(&out.Given, a1)
 	r0, err := qr.FailStepAttempt(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesStepAttempt(&out.Returned, r0)
+	return out
+}
+
+func runFinishStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	var a1 pipelinesdb.FinishStepAttemptParams
+	call.Tune(tune, "FinishStepAttempt", &a1)
+	collectpipelinesdbFinishStepAttemptParams(&out.Given, a1)
+	r0, err := qr.FinishStepAttempt(ctx, a1)
 	out.Err = err
 	collectpipelinesdbPipelinesStepAttempt(&out.Returned, r0)
 	return out
@@ -441,6 +455,28 @@ func runSkipStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.Val
 	return out
 }
 
+func runStartFlight(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbStartFlightParams(v)
+	call.Tune(tune, "StartFlight", &a1)
+	collectpipelinesdbStartFlightParams(&out.Given, a1)
+	r0, err := qr.StartFlight(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesFlight(&out.Returned, r0)
+	return out
+}
+
+func runStartStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbStartStepAttemptParams(v)
+	call.Tune(tune, "StartStepAttempt", &a1)
+	collectpipelinesdbStartStepAttemptParams(&out.Given, a1)
+	r0, err := qr.StartStepAttempt(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesStepAttempt(&out.Returned, r0)
+	return out
+}
+
 func runTakeFlightNumber(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbTakeFlightNumberParams(v)
@@ -659,6 +695,14 @@ func collectpipelinesdbPipelinesStepAttempt(dst *[]string, v pipelinesdb.Pipelin
 	call.TextPtr(dst, v.SkipKind)
 	call.IDPtr(dst, v.LogObjectID)
 	call.IDPtr(dst, v.StationID)
+}
+
+func collectpipelinesdbFinishStepAttemptParams(dst *[]string, v pipelinesdb.FinishStepAttemptParams) {
+	call.Text(dst, v.Status)
+	call.TextPtr(dst, v.ImageReference)
+	call.TextPtr(dst, v.Cause)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makepipelinesdbGetDefinitionParams(v call.Values) pipelinesdb.GetDefinitionParams {
@@ -986,6 +1030,32 @@ func makepipelinesdbSkipStepAttemptParams(v call.Values) pipelinesdb.SkipStepAtt
 
 func collectpipelinesdbSkipStepAttemptParams(dst *[]string, v pipelinesdb.SkipStepAttemptParams) {
 	call.TextPtr(dst, v.SkipKind)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makepipelinesdbStartFlightParams(v call.Values) pipelinesdb.StartFlightParams {
+	var out pipelinesdb.StartFlightParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbStartFlightParams(dst *[]string, v pipelinesdb.StartFlightParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makepipelinesdbStartStepAttemptParams(v call.Values) pipelinesdb.StartStepAttemptParams {
+	var out pipelinesdb.StartStepAttemptParams
+	out.StationID = call.Ptr(v.ID())
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbStartStepAttemptParams(dst *[]string, v pipelinesdb.StartStepAttemptParams) {
+	call.IDPtr(dst, v.StationID)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
