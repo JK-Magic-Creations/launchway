@@ -2,12 +2,16 @@ package secrets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/mask"
 )
+
+type ctxKey struct{}
 
 type fakeReader func(context.Context, string, string) (string, error)
 
@@ -17,7 +21,7 @@ func (f fakeReader) Read(ctx context.Context, key, field string) (string, error)
 
 func TestResolveDispatchesExactReference(t *testing.T) {
 	for _, field := range []string{"", " Field/Name "} {
-		ctx := t.Context()
+		ctx := context.WithValue(t.Context(), ctxKey{}, "mine")
 		ref := Ref{Store: "local", Key: " apps/example/Name ", Field: field}
 		value := strings.Repeat("界", mask.MinMask)
 		r := New(map[string]Reader{
@@ -26,8 +30,8 @@ func TestResolveDispatchesExactReference(t *testing.T) {
 				return "", nil
 			}),
 			ref.Store: fakeReader(func(readCtx context.Context, key, field string) (string, error) {
-				if readCtx != ctx || key != ref.Key || field != ref.Field {
-					t.Fatal("read did not receive the exact context, key and field")
+				if readCtx.Value(ctxKey{}) != "mine" || key != ref.Key || field != ref.Field {
+					t.Fatal("read did not receive the caller's context, key and field")
 				}
 				return value, nil
 			}),
@@ -131,5 +135,82 @@ func TestResolveReadsCurrentValueEachTime(t *testing.T) {
 	current = "test-only-second-value"
 	if got, err := r.Resolve(t.Context(), ref); got != current || err != nil || reads != 2 {
 		t.Fatalf("second resolution did not read the current value (reads: %d, error: %v)", reads, err)
+	}
+}
+
+func readerOf(value string, err error) map[string]Reader {
+	return map[string]Reader{"local": fakeReader(func(context.Context, string, string) (string, error) { return value, err })}
+}
+
+func TestANotFoundAndAnUnavailableStoreAreTwoCauses(t *testing.T) {
+	ref := Ref{Store: "local", Key: "name"}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want error
+		not  error
+	}{
+		{"not found", fmt.Errorf("x: %w", NotFound), ErrNotFound, ErrUnavailable},
+		{"unavailable", fmt.Errorf("x: %w", Unavailable), ErrUnavailable, ErrNotFound},
+		{"unclassified", errors.New("boom"), ErrRead, ErrNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := New(readerOf("", tc.err)).Resolve(t.Context(), ref)
+			if !errors.Is(err, tc.want) || errors.Is(err, tc.not) || errors.Is(err, ErrRefused) {
+				t.Fatalf("expected %v alone, got %v", tc.want, err)
+			}
+		})
+	}
+	_, err := New(readerOf("", nil)).Resolve(t.Context(), ref)
+	if !errors.Is(err, ErrRefused) || errors.Is(err, ErrNotFound) {
+		t.Fatalf("a refusal must be its own class, got %v", err)
+	}
+}
+
+func TestAReaderErrorsTextNeverReachesTheCaller(t *testing.T) {
+	const sensitive = "test-only-not-a-secret"
+	for _, base := range []error{NotFound, Unavailable, errors.New("plain")} {
+		_, err := New(readerOf("", fmt.Errorf("%s %w", sensitive, base))).Resolve(t.Context(), Ref{Store: "local", Key: "k"})
+		if err == nil || strings.Contains(err.Error(), sensitive) || errors.Is(err, base) {
+			t.Fatalf("the reader's text or error reached the caller: %v", err)
+		}
+	}
+}
+
+func TestAValueOver64KiBIsRefused(t *testing.T) {
+	ref := Ref{Store: "local", Key: "k"}
+	if _, err := New(readerOf(strings.Repeat("a", MaxValueBytes), nil)).Resolve(t.Context(), ref); err != nil {
+		t.Fatalf("a value of exactly the limit must pass, got %v", err)
+	}
+	_, err := New(readerOf(strings.Repeat("a", MaxValueBytes+1), nil)).Resolve(t.Context(), ref)
+	if !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrRefused) {
+		t.Fatalf("expected ErrTooLarge, got %v", err)
+	}
+}
+
+func TestASlowReaderIsCutAtItsDeadline(t *testing.T) {
+	r := New(map[string]Reader{"local": fakeReader(func(ctx context.Context, _, _ string) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	})})
+	r.timeout = 20 * time.Millisecond
+	_, err := r.Resolve(t.Context(), Ref{Store: "local", Key: "k"})
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable, got %v", err)
+	}
+	if ReadTimeout != 10*time.Second {
+		t.Fatalf("the default deadline is 10 s, got %v", ReadTimeout)
+	}
+}
+
+func TestTheResolverAndTheMaskerAgreeOnWhatCanBeMasked(t *testing.T) {
+	for _, v := range []string{"abc", "abcd", "界界界界", "界界界", "a\nbcdef", "a\rbcdef", strings.Repeat("x", 100)} {
+		_, err := New(readerOf(v, nil)).Resolve(t.Context(), Ref{Store: "local", Key: "k"})
+		if (err == nil) != mask.Maskable(v) {
+			t.Fatalf("the resolver and the masker disagree on %q", v)
+		}
+		if mask.Maskable(v) != (mask.New(v).Mask(v) == "***") {
+			t.Fatalf("Maskable disagrees with what the masker does with %q", v)
+		}
 	}
 }
