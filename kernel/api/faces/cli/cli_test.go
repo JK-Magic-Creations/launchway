@@ -661,10 +661,10 @@ func TestACreateSendsTheBodyAndAKey(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"name":"x","default_branch":"trunk"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errOut = w.run("", "git", "create-repository", "--yes", "--body", file, "--visibility", "public"); code != 0 {
+	if code, _, errOut = w.run("", "git", "create-repository", "--yes", "--body", file, "--visibility", "private"); code != 0 {
 		t.Fatal(code, errOut)
 	}
-	if got = f.last(); got.body != `{"default_branch":"trunk","name":"x","visibility":"public"}` {
+	if got = f.last(); got.body != `{"default_branch":"trunk","name":"x","visibility":"private"}` {
 		t.Errorf("body %q", got.body)
 	}
 	if code, _, _ = w.run(`{"name":"fromstdin"}`, "git", "create-repository", "--yes", "--body", "-"); code != 0 || f.last().body != `{"name":"fromstdin"}` {
@@ -685,7 +685,7 @@ func TestHelpComesFromTheContract(t *testing.T) {
 	f, w := newFake(t), newWorld(t)
 	w.login(f)
 	code, out, _ := w.run("", "git", "create-repository", "--help")
-	if code != 0 || !strings.Contains(out, "Make a repository") || !strings.Contains(out, "--visibility string (one of private|internal|public)") || !strings.Contains(out, "Example body") {
+	if code != 0 || !strings.Contains(out, "Make a repository") || !strings.Contains(out, "--visibility string (one of private)") || !strings.Contains(out, "Example body") {
 		t.Errorf("command help: %d %q", code, out)
 	}
 }
@@ -766,7 +766,9 @@ func TestEscapesFromTheContractAndFromAnswersNeverReachTheTerminal(t *testing.T)
 	dirty := "\\u001b[2J\\u009b31m\\u007f\\u202e"
 	f.contract = edit(t, f.contract, `"summary": "Make a repository"`, `"summary": "Make `+dirty+` a repository"`)
 	f.contract = edit(t, f.contract, `"description": "The most repositories a page holds."`, `"description": "The most `+dirty+` a page holds."`)
-	f.contract = edit(t, f.contract, `"internal",`, `"in`+dirty+`ternal",`)
+	// A repository is made private only, so "private" is the one value of the flag; it is changed wherever the contract names it, in the
+	// examples too, which must fit the schema.
+	f.contract = edit(t, f.contract, `"private"`, `"priv`+dirty+`ate"`)
 	for _, args := range [][]string{{"git", "create-repository", "--help"}, {"git"}, {"git", "list-repositories", "--help"}, {"help"}} {
 		code, out, errOut := w.run("", args...)
 		if code != 0 || (strings.Contains(strings.Join(args, " "), "create-repository") && !strings.Contains(out, "Make")) {

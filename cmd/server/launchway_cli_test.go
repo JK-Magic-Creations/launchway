@@ -26,15 +26,20 @@ func (c runCLI) run(stdin string, args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
+// startWithGitDisk starts the real server with the Git transport on. The platform's Git server keeps its repositories on disk, so the
+// server refuses to make one it could not keep.
+func startWithGitDisk(t *testing.T) *running {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	s := prepared(t, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", testlib.NeedTool(t, "git"))
+	return launch(ctx, t, s, wiring{gitRunner: versionRunner{}, clock: gitDoorClock{}, authenticator: bearer{}, authorizer: allowAll{}}, stop)
+}
+
 // The command line works against the real server end to end: it reads the contract the server serves, signs in with a token (the test's
 // authenticator takes the token as the caller's id, and the caller holds every permission), and makes a repository, lists it and
 // archives it, each through the server's own door, with the answers the contract describes.
 func TestTheCommandLineMakesListsAndArchivesARepositoryOnTheRealServer(t *testing.T) {
-	// The platform's Git server keeps its repositories on disk, so the server runs with the transport on: it refuses a repository it
-	// could not keep.
-	ctx, stop := context.WithCancel(t.Context())
-	s := prepared(t, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", testlib.NeedTool(t, "git"))
-	r := launch(ctx, t, s, wiring{gitRunner: versionRunner{}, clock: gitDoorClock{}, authenticator: bearer{}, authorizer: allowAll{}}, stop)
+	r := startWithGitDisk(t)
 	c := runCLI{t: t, config: t.TempDir(), cache: t.TempDir()}
 	if code, _, errOut := c.run(maintainer+"\n", "auth", "login", "--server", r.base, "--org", "acme", "--token-stdin"); code != 0 {
 		t.Fatalf("login: %d %s", code, errOut)
@@ -81,7 +86,7 @@ func refusals(t *testing.T, c runCLI) {
 // The command line reads every page of a list, makes a retry the same change, reads an ETag before it changes, and asks before it
 // removes: each against the real server and its own door, not a stand-in.
 func TestTheCommandLinePagesRetriesFetchesETagsAndConfirmsOnTheRealServer(t *testing.T) {
-	r := start(t, wiring{authenticator: bearer{}, authorizer: allowAll{}})
+	r := startWithGitDisk(t)
 	c := runCLI{t: t, config: t.TempDir(), cache: t.TempDir()}
 	if code, _, errOut := c.run(maintainer+"\n", "auth", "login", "--server", r.base, "--org", "acme", "--token-stdin"); code != 0 {
 		t.Fatalf("login: %d %s", code, errOut)
