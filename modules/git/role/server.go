@@ -75,6 +75,9 @@ type Server struct {
 	pushes    chan *pushJob
 	stopped   <-chan struct{}
 	auditLife context.Context
+	// tell is notifyPush. A push notice does not run on the caller's context but on the audit life, which outlives it, so it is called
+	// through this field and takes no context from its caller.
+	tell      func(*pushJob, PushResult)
 	workers   []*spawn.Task
 	storage   *Storage
 	auth      Authorizer
@@ -113,6 +116,7 @@ func NewServer(c Config) (*Server, error) {
 	}
 	s := &Server{pushes: make(chan *pushJob), stopped: c.Context.Done(), auditLife: c.AuditContext, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
 		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, trusted: trusted, slots: newLimiter(limits, c.Clock)}
+	s.tell = s.notifyPush
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
 	}

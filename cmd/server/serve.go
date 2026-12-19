@@ -704,7 +704,7 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 // auxiliaryDrain stops the Git listener on the signal, alongside the API's drain, and the probe listener only after the API and the
 // Git listener have drained, as the probe always stayed up until then. The function it returns is called once the API has drained;
 // on an early return it is called without a signal and starts the Git stop itself. Each listener has one grace, taken once.
-func auxiliaryDrain(ctx, base context.Context, git, probe func(context.Context) error) func() error {
+func auxiliaryDrain(ctx, base context.Context, stopGit, stopProbe func(context.Context) error) func() error {
 	trigger, stop := context.WithCancel(ctx)
 	gitStop := spawn.Go(base, "git listener shutdown", func(parent context.Context) error {
 		select {
@@ -713,14 +713,14 @@ func auxiliaryDrain(ctx, base context.Context, git, probe func(context.Context) 
 		}
 		grace, cancel := context.WithTimeout(parent, shutdownGrace)
 		defer cancel()
-		return errors.Join(git(grace), grace.Err())
+		return errors.Join(stopGit(grace), grace.Err())
 	})
 	return func() error {
 		stop()
 		err := gitStop.Wait(base)
 		grace, cancel := context.WithTimeout(base, shutdownGrace)
 		defer cancel()
-		return errors.Join(err, probe(grace))
+		return errors.Join(err, stopProbe(grace))
 	}
 }
 

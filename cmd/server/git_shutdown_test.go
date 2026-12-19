@@ -135,8 +135,8 @@ func stopBegun(t *testing.T, address string, stop func(context.Context) error) <
 	refused := false
 	probe, endProbe := context.WithTimeout(t.Context(), 10*time.Second)
 	defer endProbe()
-	err := wait.Every(probe, time.Millisecond, func(context.Context) {
-		conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), "tcp", address)
+	err := wait.Every(probe, time.Millisecond, func(ctx context.Context) {
+		conn, dialErr := (&net.Dialer{}).DialContext(ctx, "tcp", address)
 		if dialErr != nil {
 			refused = true
 			endProbe()

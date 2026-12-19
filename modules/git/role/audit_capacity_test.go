@@ -108,8 +108,10 @@ func TestAuditAfterAdmissionDoesNotNeedGenericCallbackCapacity(t *testing.T) {
 
 // busyRefusal holds a push whose audit life ends while its notice is outstanding, and checks that a second push is refused before Git
 // with the protocol's own busy answer and leaves nothing staged. It returns the job, to be released by the caller.
-func busyRefusal(t *testing.T, h *harness, j *pushJob, entered <-chan struct{}, endAudit context.CancelFunc, ctx context.Context) {
+func busyRefusal(t *testing.T, h *harness, j *pushJob, entered <-chan struct{}, endAudit context.CancelFunc) {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
 	select {
 	case <-entered:
 	case <-ctx.Done():
@@ -158,7 +160,7 @@ func TestOutstandingAuditRefusesHeldPushBeforeGitAndIsDrainedByWait(t *testing.T
 	ctx, cancelWait := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancelWait()
 	go h.srv.runJob(t.Context(), j)
-	busyRefusal(t, h, j, entered, endAudit, ctx)
+	busyRefusal(t, h, j, entered, endAudit)
 	stop()
 	for _, w := range h.srv.workers {
 		if err := w.Wait(ctx); err != nil {

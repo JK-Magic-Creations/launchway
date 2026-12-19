@@ -214,7 +214,7 @@ func (s *Server) runJob(life context.Context, job *pushJob) {
 		s.log.Error("a push job ended badly", "organization", c.req.org, "repository", c.req.repo, "error", err)
 		c.push, c.outcome = PushUnknown, OutcomeUnknown
 		if job.audit != nil { // a panic after dispatch must not notify twice
-			s.notifyPush(job, PushResult{State: PushUnknown, Unknown: append([]RefUpdate(nil), job.held.req.updates...)})
+			s.tell(job, PushResult{State: PushUnknown, Unknown: append([]RefUpdate(nil), job.held.req.updates...)})
 		}
 		if w.status != 0 {
 			c.abort = true
@@ -329,7 +329,7 @@ func (s *Server) runPush(life context.Context, j *pushJob) {
 	}
 	res := rep.result(j.held.req.updates)
 	c.push = res.State
-	s.notifyPush(j, res)
+	s.tell(j, res)
 	if runErr != nil {
 		s.failed(ctx, w, r, c, nil, errors.Join(runErr, out.err), stderr, j.limit)
 		if res.State == PushUnknown && (c.outcome == OutcomeBadRequest || c.outcome == OutcomeError) {
@@ -428,7 +428,7 @@ func prepareAnswer(w http.ResponseWriter, out *streamWriter, req request, protoc
 	}
 }
 
-// notifyPush tells the Notifier, within the server's own life and not the request's, which may be over, what Git reported of a push:
+// notifyPush tells the Notifier, within the audit life (which outlives the server's own life) and not the request's, which may be over, what Git reported of a push:
 // the commands it acknowledged, the ones it refused, and the ones it said nothing of if it stopped. A push with no acknowledgment
 // and nothing unknown is not told.
 func (s *Server) notifyPush(j *pushJob, res PushResult) {
