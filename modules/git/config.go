@@ -86,7 +86,9 @@ type Hosting struct {
 	// disk and jobs are set when the module keeps repositories on disk (Module.Disk); a Hosting made with New alone keeps records only.
 	disk Disk
 	jobs Queue
-	log  *slog.Logger
+	// recordsOnly lets a repository of the platform's Git server be made with no disk (the tests of the records ask for it).
+	recordsOnly bool
+	log         *slog.Logger
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

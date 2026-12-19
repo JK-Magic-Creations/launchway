@@ -10,18 +10,30 @@ import (
 // a lock can be lost without either process knowing. The root needs a local volume or a block device.
 var ErrRootVolume = errors.New("role: the storage root is on a file system that cannot hold its lock reliably; use a local or block volume")
 
-// Magic numbers of the file systems whose locks are not to be trusted (statfs f_type): NFS, SMB and CIFS, FUSE, 9p, Ceph, AFS,
-// Lustre, GPFS and the like.
-var unreliableFilesystems = map[int64]string{
-	0x6969:     "nfs",
-	0xFF534D42: "cifs",
-	0xFE534D42: "smb2",
-	0x65735546: "fuse",
-	0x01021997: "9p",
-	0x00C36400: "ceph",
-	0x5346414F: "afs",
-	0x0BD00BD0: "lustre",
-	0x47504653: "gpfs",
+// unreliableFilesystem names the file system, by its magic number (statfs f_type), when its locks are not to be trusted: NFS, SMB and
+// CIFS, FUSE, 9p, Ceph, AFS, Lustre, GPFS and the like. It is "" for a file system whose locks hold.
+func unreliableFilesystem(typ int64) string {
+	switch typ {
+	case 0x6969:
+		return "nfs"
+	case 0xFF534D42:
+		return "cifs"
+	case 0xFE534D42:
+		return "smb2"
+	case 0x65735546:
+		return "fuse"
+	case 0x01021997:
+		return "9p"
+	case 0x00C36400:
+		return "ceph"
+	case 0x5346414F:
+		return "afs"
+	case 0x0BD00BD0:
+		return "lustre"
+	case 0x47504653:
+		return "gpfs"
+	}
+	return ""
 }
 
 // lockRoot takes the exclusive lock on the storage root directory itself, which lasts until Close or the end of the process. The lock
@@ -48,7 +60,7 @@ func (s *Storage) checkVolume(fd int) error {
 	if err != nil {
 		return fmt.Errorf("role: look at the file system of the storage root: %w", err)
 	}
-	if name, bad := unreliableFilesystems[typ]; bad {
+	if name := unreliableFilesystem(typ); name != "" {
 		return fmt.Errorf("%w (%s)", ErrRootVolume, name)
 	}
 	return nil

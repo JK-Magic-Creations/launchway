@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -31,3 +32,11 @@ func (h *Hosting) Reconcile(ctx context.Context, ref work.Ref, payload []byte) (
 
 // DiskAttempts is how many attempts a disk job has.
 const DiskAttempts = diskAttempts
+
+type recordsOnlyModule struct{ Module }
+
+func (m recordsOnlyModule) Start(_ context.Context, kit *module.Kit) error { return m.start(kit, true) }
+
+// RecordsOnly is the module started so a repository of the platform's Git server is made with no disk: for the tests of the module's
+// API, which look at the records and not at the directories.
+func RecordsOnly(m Module) module.Module { return recordsOnlyModule{m} }

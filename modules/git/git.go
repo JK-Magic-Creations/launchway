@@ -125,10 +125,17 @@ func (m Module) Manifest() module.Manifest {
 
 // Start binds a handler to every operation of the contract.
 func (m Module) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, false)
+}
+
+// start is Start; recordsOnly lets a repository of the platform's Git server be made with no disk, which only the tests of the
+// module's records ask for (export_test.go): the server never does.
+func (m Module) start(kit *module.Kit, recordsOnly bool) error {
 	h, err := New(m.Config)
 	if err != nil {
 		return err
 	}
+	h.recordsOnly = recordsOnly
 	if m.Disk != nil {
 		if kit.Jobs() == nil {
 			return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")

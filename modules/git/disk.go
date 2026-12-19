@@ -161,6 +161,9 @@ func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, rep
 		return nil
 	}
 	if h.disk == nil {
+		if h.recordsOnly {
+			return nil
+		}
 		return h.noDisk()
 	}
 	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch})
