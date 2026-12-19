@@ -3,16 +3,16 @@ title: "Role server operations"
 level: reference
 status: in-development
 branch: r0b
-question: "Which operations enroll, confirm and revoke the replicas of a role server, who may call each, and what do they answer?"
+question: "Which operations enroll, confirm, revoke and serve the replicas of a role server, who may call each, and what do they answer?"
 ---
 
 # Role server operations
 
-**Question.** Which operations enroll, confirm and revoke the replicas of a role server, who may call each, and what do they answer?
+**Question.** Which operations enroll, confirm, revoke and serve the replicas of a role server, who may call each, and what do they answer?
 
 **Up:** [Server roles and placement](../architecture/server-roles.md)
 
-The operations are in `kernel/access/contract.yaml`, merged into `api/openapi.yaml`. They register a role server, issue the join codes that let its replicas enroll, and let a person confirm each replica by the fingerprint of its key. No replica is served anything until a person has confirmed it. A role server is a server that runs one role (Git hosting, device management) apart from the main server; the page above says why and how.
+The operations are in `kernel/access/contract.yaml`, merged into `api/openapi.yaml`. They register a role server, issue the join codes that let its replicas enroll, and let a person confirm each replica by the fingerprint of its key. No replica is served anything until a person has confirmed it. Once a replica is active it calls two operations of its own, with a call it signs: it reads its own state and moves to a new key ([The replica's signed call](#the-replicas-signed-call)). A role server is a server that runs one role (Git hosting, device management) apart from the main server; the page above says why and how.
 
 ## Who calls them
 
@@ -49,6 +49,23 @@ Today the routes accept a person's or an operator's signed-in session. Bearer to
 
 Issuing and voiding a code, like revoking and refusing, are for the owner's own kinds of caller in the in-process service as well as at the API: an operator or the system for a platform server, a member, service or agent of the Organization for its own. Under the installation the routes are `/v1/installation/role-servers/...`, `/v1/installation/role-replicas/...` and `/v1/installation/role-join-codes/{code}`.
 
+## The replica's signed call
+
+A replica calls its own two operations with `Authorization: Role <assertion>`. The assertion is a compact signed token (`EdDSA`) made with the key the replica enrolled; no secret that anyone could capture and reuse exists. Its claims name the replica (issuer and subject), its server (in the claim that names the Organization for a Station), the version of its key, and bind the one request it is for: the method, the path with the query sorted and percent-encoded, a digest of the body, and the `Idempotency-Key` when there is one. It lives a minute, with two minutes allowed for a clock that is off. A request with any of those changed is refused, and so is an assertion a server has accepted once before, on that server. Every refusal is the same `unauthenticated`, whatever the cause.
+
+What the replica may do is read from the database on every call, so a revocation holds from its commit on, on every server.
+
+| Operation | Method and path | Needs | Answers |
+|---|---|---|---|
+| `getRoleSelf` | `GET /v1/role/self` | `roles.replica` | The replica's own state, its server's role and state, the version of its key, when the key ends and the last instant it may still rotate. It works while the replica is pending and while its key is past its end within fourteen days; a revoked replica is refused. |
+| `rotateRoleKey` | `PUT /v1/role/key` | `roles.replica` | `{"key_version": n}`. The assertion, signed by the current key, names the new key, and the `Role-Key-Proof` header is the new key's signature over that assertion, so each key vouches for the other. `conflict` for a replica that is not active. |
+
+A key lives 90 days. After its end the replica may still read itself and rotate for fourteen days; after that it is refused everywhere and joins again with a new code. A rotation makes the version one higher and starts the new key's 90 days. The key the replica left is kept: a call signed with it is refused, and the first such call after each rotation is recorded as `access.role_replica.old_key_used`, so a key that was copied before a rotation shows when it is used. The call of a Station is refused on these routes and the call of a replica on a Station's, whichever word it is sent under.
+
+A replica that acts in an Organization's ledger is named there as an actor of the kind `role` that came in the way `role`. The rotation of a replica of a server an Organization runs is in its ledger; one of a server the platform runs is in the installation's trail, which names the system as the actor and the replica in the entry.
+
+The time each replica was last seen is stored, at most once a minute for each server of the cell, and read by the operator's tools in a later slice.
+
 ## Confirming by fingerprint
 
 A replica makes its own key pair and shows the fingerprint of the public key on the role server. The person who confirms reads that fingerprint and sends it in the body of `confirmRoleReplica`, as eight groups of four hexadecimal digits; the dashes and the case do not matter. A fingerprint that is not the replica's key is `unprocessable` and nothing changes, even for a replica that is active already. Only a member of the owning Organization confirms a replica of its server, and only an operator confirms a replica of a platform server.
@@ -75,8 +92,8 @@ A revoked replica is removed 30 days after it was revoked, and an expired code a
 
 ## Ledger and trail entries
 
-`access.role_server.registered`, `access.role_server.revoked`, `access.role_code.issued`, `access.role_code.voided`, `access.role_replica.joined`, `access.role_replica.confirmed`, `access.role_replica.rejected`, `access.role_replicas.pending_rejected` and `access.role_replica.revoked`. No entry holds a code or a key.
+`access.role_server.registered`, `access.role_server.revoked`, `access.role_code.issued`, `access.role_code.voided`, `access.role_replica.joined`, `access.role_replica.confirmed`, `access.role_replica.rejected`, `access.role_replicas.pending_rejected`, `access.role_replica.revoked`, `access.role_replica.key_rotated` and `access.role_replica.old_key_used`. No entry holds a code or a key.
 
 ## Not built yet
 
-A replica is not served anything after it is active: the signed calls of a replica, the moves of a server to ready and the placement of a server for an Organization are later slices of the build order. Bearer tokens on these routes wait for the token slices.
+A replica can read itself and rotate its key, and nothing else: the move of a server to ready by the self-check of its first replica, the placement of a server for an Organization and the versions a replica supports (`getRoleSelf` does not yet list the supported pairs, and the assertion does not yet carry the versions in use) are later slices of the build order. A shared record of the assertions a server accepted is not kept: the one operation that changes the replica is refused for a key version that is no longer the replica's, so a repeat on another server has no effect. An operation that a repeat would move will need it. Bearer tokens on the enrollment routes wait for the token slices.
