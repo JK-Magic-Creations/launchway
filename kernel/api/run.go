@@ -159,15 +159,14 @@ func (p *pipe) limitCaller(ctx context.Context) *Error {
 	if p.principal.IsZero() {
 		return nil
 	}
-	if e := p.limit(ctx, RateKey{Caller: p.principal.ID.String()}); e != nil {
-		return e
+	if p.principal.Via == entry.ViaToken && p.principal.TokenRef != uuid.Nil {
+		// A token has a limit of its own, asked first: a request it refuses spends nothing of its holder's, so one program that loops
+		// uses up neither what the same person's other tokens nor their browser may do.
+		if e := p.limit(ctx, RateKey{Token: p.principal.TokenRef.String()}); e != nil {
+			return e
+		}
 	}
-	if p.principal.Via != entry.ViaToken || p.principal.TokenRef == uuid.Nil {
-		return nil
-	}
-	// A token has a limit of its own, so that one program that loops does not use up what the same person's other tokens or their
-	// browser may do.
-	return p.limit(ctx, RateKey{Token: p.principal.TokenRef.String()})
+	return p.limit(ctx, RateKey{Caller: p.principal.ID.String()})
 }
 
 func (p *pipe) limitOrganization(ctx context.Context) *Error {
