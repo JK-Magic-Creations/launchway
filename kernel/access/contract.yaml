@@ -3223,6 +3223,7 @@ paths:
       x-launchway-role-standing: limited
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found]
       parameters:
         - name: Authorization
@@ -3268,6 +3269,8 @@ paths:
       x-launchway-replay-gate: key-version
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_replica.key_rotated]
       x-launchway-error-codes: [forbidden, conflict]
       parameters:
         - name: Authorization

@@ -104,14 +104,15 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	want := []string{
 		"beginOrganizationDeletion", "changeMemberRole", "confirmInstallationRoleReplica", "confirmRoleReplica",
 		"createInstallationRoleServer", "createOrganization", "createPersonalToken", "createRoleServer", "createServiceAccount",
-		"createServiceAccountToken", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion", "devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion",
-		"devicesUpdateAssignment", "devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateRepository",
-		"gitPurgeRepository", "gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateRepository",
-		"issueInstallationRoleJoinCode", "issueRoleJoinCode", "issueStationJoinCode", "pipelinesPurgePipeline",
-		"reissueOwnerInvitation", "rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas",
-		"rejectPendingRoleReplicas", "rejectRoleReplica", "removeMemberPasskey", "removeOperatorPasskey", "resumeOrganization",
-		"revokeInstallationRoleReplica", "revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession",
-		"revokeRoleReplica", "revokeRoleServer", "revokeStation", "rotateStationKey", "suspendOrganization", "updateProjectSettings",
+		"createServiceAccountToken", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion",
+		"devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion", "devicesUpdateAssignment",
+		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateRepository", "gitPurgeRepository",
+		"gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateRepository", "issueInstallationRoleJoinCode",
+		"issueRoleJoinCode", "issueStationJoinCode", "pipelinesPurgePipeline", "reissueOwnerInvitation",
+		"rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas", "rejectPendingRoleReplicas", "rejectRoleReplica",
+		"removeMemberPasskey", "removeOperatorPasskey", "resumeOrganization", "revokeInstallationRoleReplica",
+		"revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession", "revokeRoleReplica", "revokeRoleServer",
+		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "updateProjectSettings",
 		"voidInstallationRoleJoinCode", "voidRoleJoinCode",
 	}
 	var got []string
