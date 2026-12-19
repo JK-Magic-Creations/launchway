@@ -78,7 +78,8 @@ func (s *scrubber) attr(a slog.Attr) slog.Attr {
 		}
 		return slog.Group(a.Key, clean...)
 	case slog.KindAny:
-		// An error or a value that prints itself is written as its text, which may quote a credential; any other value is not text.
+		// An error is written as its text, which may quote a credential, and so is a value that prints itself; any other value is not
+		// text. An error is wrapped, so that its text is hidden when it is written and its chain is kept.
 		switch t := v.Any().(type) {
 		case http.Header:
 			return slog.Any(a.Key, s.fields(t))
@@ -91,12 +92,10 @@ func (s *scrubber) attr(a slog.Attr) slog.Attr {
 			}
 			return slog.Any(a.Key, clean)
 		case error:
-			if s.re.MatchString(t.Error()) {
-				return slog.String(a.Key, s.re.ReplaceAllString(t.Error(), Redacted))
-			}
+			return slog.Any(a.Key, hiddenError{err: t, re: s.re})
 		case interface{ String() string }:
-			if s.re.MatchString(t.String()) {
-				return slog.String(a.Key, s.re.ReplaceAllString(t.String(), Redacted))
+			if text := printOf(t); s.re.MatchString(text) {
+				return slog.String(a.Key, s.re.ReplaceAllString(text, Redacted))
 			}
 		}
 	}
@@ -122,4 +121,26 @@ func (s *scrubber) text(name, value string) string {
 		return Redacted
 	}
 	return s.re.ReplaceAllString(value, Redacted)
+}
+
+// hiddenError is an error whose text has the credentials in it hidden when it is written. It unwraps to the error it wraps, so a
+// handler that looks into the chain sees the same errors.
+type hiddenError struct {
+	err error
+	re  *regexp.Regexp
+}
+
+func (e hiddenError) Error() string { return e.re.ReplaceAllString(e.err.Error(), Redacted) }
+
+func (e hiddenError) Unwrap() error { return e.err }
+
+// printOf is what a value that prints itself says, or nothing when printing it fails (a nil value of a pointer type, say): such a
+// value is written by the handler as it would be without Scrub.
+func printOf(t interface{ String() string }) (text string) {
+	defer func() {
+		if recover() != nil {
+			text = ""
+		}
+	}()
+	return t.String()
 }

@@ -214,7 +214,7 @@ func (s *Service) writeTokenUse(ctx context.Context, org uuid.UUID, batch []used
 					return err
 				}
 				err = q.UpsertTokenUse(ctx, tokendb.UpsertTokenUseParams{
-					OrgID: org, ID: b.id, UsedAt: b.lastAt, Uses: b.pending, HourAt: b.hour, LastAddrSealed: sealed.Bytes(),
+					OrgID: org, ID: b.id, UsedAt: b.lastAt, Uses: b.pending, HourAt: b.hour, LastAddrSealed: sealed,
 				})
 				if err != nil {
 					return err

@@ -34,10 +34,9 @@ RETURNING id, scheme;
 -- name: UpsertTokenUse :exec
 -- What a server noted of the use of a token since it last wrote: when it was last used, from where, and how many requests were
 -- made in the hour the count is for (added to what another server wrote for the same hour, replacing the count of an earlier
--- hour). No row is made for a token that is not there.
+-- hour).
 INSERT INTO kernel.token_use (org_id, id, used_at, uses_hour, hour_at, last_addr_sealed)
-SELECT t.org_id, t.id, @used_at::timestamptz, @uses::bigint, @hour_at::timestamptz, @last_addr_sealed::bytea
-FROM kernel.tokens t WHERE t.org_id = @org_id AND t.id = @id
+VALUES (@org_id, @id, @used_at, @uses, @hour_at, @last_addr_sealed)
 ON CONFLICT (org_id, id) DO UPDATE SET
     used_at = GREATEST(kernel.token_use.used_at, excluded.used_at),
     uses_hour = CASE
@@ -45,15 +44,9 @@ ON CONFLICT (org_id, id) DO UPDATE SET
         WHEN kernel.token_use.hour_at < excluded.hour_at THEN excluded.uses_hour
         ELSE kernel.token_use.uses_hour END,
     hour_at = GREATEST(kernel.token_use.hour_at, excluded.hour_at),
-    last_addr_sealed = CASE WHEN excluded.used_at >= kernel.token_use.used_at THEN excluded.last_addr_sealed ELSE kernel.token_use.last_addr_sealed END;
+    last_addr_sealed = excluded.last_addr_sealed;
 
 -- name: GetTokenUse :one
 -- When a token was last used, and how often in its current hour.
 SELECT used_at, uses_hour, hour_at FROM kernel.token_use WHERE org_id = @org_id AND id = @id;
 
--- name: DisableServiceAccount :one
--- Disables an active service account of the Organization, and says it did; no row when it is disabled already or not there. The
--- account's tokens end with it (EndHolderAuths), in the same transaction.
-UPDATE kernel.service_accounts SET state = 'disabled', disabled_at = @now::timestamptz
-WHERE org_id = @org_id AND id = @id AND state = 'active'
-RETURNING id;

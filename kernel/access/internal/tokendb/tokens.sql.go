@@ -14,27 +14,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
-const disableServiceAccount = `-- name: DisableServiceAccount :one
-UPDATE kernel.service_accounts SET state = 'disabled', disabled_at = $1::timestamptz
-WHERE org_id = $2 AND id = $3 AND state = 'active'
-RETURNING id
-`
-
-type DisableServiceAccountParams struct {
-	Now   time.Time
-	OrgID uuid.UUID
-	ID    uuid.UUID
-}
-
-// Disables an active service account of the Organization, and says it did; no row when it is disabled already or not there. The
-// account's tokens end with it (EndHolderAuths), in the same transaction.
-func (q *Queries) DisableServiceAccount(ctx context.Context, arg DisableServiceAccountParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, disableServiceAccount, arg.Now, arg.OrgID, arg.ID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const endHolderAuths = `-- name: EndHolderAuths :many
 UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = $2::text
 WHERE org_id = $3 AND holder_kind = $4 AND holder_id = $5 AND revoked_at IS NULL
@@ -281,8 +260,7 @@ func (q *Queries) RevokeAuth(ctx context.Context, arg RevokeAuthParams) (RevokeA
 
 const upsertTokenUse = `-- name: UpsertTokenUse :exec
 INSERT INTO kernel.token_use (org_id, id, used_at, uses_hour, hour_at, last_addr_sealed)
-SELECT t.org_id, t.id, $1::timestamptz, $2::bigint, $3::timestamptz, $4::bytea
-FROM kernel.tokens t WHERE t.org_id = $5 AND t.id = $6
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (org_id, id) DO UPDATE SET
     used_at = GREATEST(kernel.token_use.used_at, excluded.used_at),
     uses_hour = CASE
@@ -290,29 +268,29 @@ ON CONFLICT (org_id, id) DO UPDATE SET
         WHEN kernel.token_use.hour_at < excluded.hour_at THEN excluded.uses_hour
         ELSE kernel.token_use.uses_hour END,
     hour_at = GREATEST(kernel.token_use.hour_at, excluded.hour_at),
-    last_addr_sealed = CASE WHEN excluded.used_at >= kernel.token_use.used_at THEN excluded.last_addr_sealed ELSE kernel.token_use.last_addr_sealed END
+    last_addr_sealed = excluded.last_addr_sealed
 `
 
 type UpsertTokenUseParams struct {
+	OrgID          uuid.UUID
+	ID             uuid.UUID
 	UsedAt         time.Time
 	Uses           int64
 	HourAt         time.Time
-	LastAddrSealed []byte
-	OrgID          uuid.UUID
-	ID             uuid.UUID
+	LastAddrSealed crypt.Sealed
 }
 
 // What a server noted of the use of a token since it last wrote: when it was last used, from where, and how many requests were
 // made in the hour the count is for (added to what another server wrote for the same hour, replacing the count of an earlier
-// hour). No row is made for a token that is not there.
+// hour).
 func (q *Queries) UpsertTokenUse(ctx context.Context, arg UpsertTokenUseParams) error {
 	_, err := q.db.Exec(ctx, upsertTokenUse,
+		arg.OrgID,
+		arg.ID,
 		arg.UsedAt,
 		arg.Uses,
 		arg.HourAt,
 		arg.LastAddrSealed,
-		arg.OrgID,
-		arg.ID,
 	)
 	return err
 }
