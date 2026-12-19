@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -147,7 +148,7 @@ type run struct {
 	freed      chan struct{}
 
 	mu    sync.Mutex
-	tasks map[uuid.UUID]*spawn.Task
+	tasks map[uuid.UUID]*live
 	err   error
 }
 
@@ -180,7 +181,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	defer hardCancel()
 	r := &run{
 		a: a, root: ctx, hard: hard, hardCancel: hardCancel, stopCtx: stopCtx, stopCancel: stopCancel,
-		sem: make(chan struct{}, a.cfg.Slots), freed: make(chan struct{}, 1), tasks: map[uuid.UUID]*spawn.Task{},
+		sem: make(chan struct{}, a.cfg.Slots), freed: make(chan struct{}, 1), tasks: map[uuid.UUID]*live{},
 	}
 	if err := r.claims(); err != nil {
 		r.fail(err)
@@ -225,11 +226,10 @@ func (r *run) claims() error {
 			continue
 		}
 		attempt = 0
-		busy := r.begin(claimed, r.a.cfg.Clock.Now())
-		if r.stopCtx.Err() == nil && len(claimed) > 0 && r.unknownKinds(claimed) && !r.pause("a kind of work this Station does not run", unknownPause) {
-			return nil
-		}
-		if r.stopCtx.Err() == nil && busy && !r.pause("an item's running attempt to end", unknownPause) {
+		started, reason := r.begin(claimed, r.a.cfg.Clock.Now())
+		// A round that started nothing would claim the same items again at once, so only such a round waits; one that started any item
+		// continues, however many of its items were handed back.
+		if started == 0 && reason != "" && r.stopCtx.Err() == nil && !r.pause(reason, unknownPause) {
 			return nil
 		}
 	}
@@ -259,33 +259,31 @@ func ended(ctx context.Context) bool {
 	}
 }
 
-// begin takes the items a claim gave: each is handed back when the loop is stopping, and otherwise started in its own task. It
-// reports whether an item was handed back because its earlier attempt is still running here, so the loop waits before it claims
-// the same item again.
-func (r *run) begin(claimed []client.Item, claimedAt time.Time) bool {
-	busy := false
+// begin takes the items a claim gave: each is handed back when the loop is stopping, when its kind has no handler or when its earlier
+// attempt still runs here, and otherwise started in its own task. It returns how many items it started and, when it handed back an
+// item for a reason the next claim would meet again, that reason.
+func (r *run) begin(claimed []client.Item, claimedAt time.Time) (int, string) {
+	started, reason := 0, ""
 	for _, it := range claimed {
 		if r.stopCtx.Err() != nil {
 			// Stopping: an item claimed as the Station stops is handed back, not started.
 			r.handBack(it)
 			continue
 		}
-		if !r.start(it, claimedAt) {
-			busy = true
-		}
-	}
-	return busy
-}
-
-// unknownKinds says whether a claim gave an item of a kind with no handler, which is handed back: the loop waits before it claims
-// again, or the same item is claimed and handed back in a loop.
-func (r *run) unknownKinds(items []client.Item) bool {
-	for _, it := range items {
 		if _, ok := r.a.handlers[it.Kind]; !ok {
-			return true
+			r.a.cfg.Log.Warn("no handler for this kind of work; handing the item back", "item", it.Item.String(), "kind", it.Kind)
+			r.handBack(it)
+			reason = "a kind of work this Station does not run"
+			continue
+		}
+		switch r.start(it, claimedAt) {
+		case startedItem:
+			started++
+		case busyItem:
+			reason = "an item's running attempt to end"
 		}
 	}
-	return false
+	return started, reason
 }
 
 // pause waits for d, for a reason, unless the handlers are cancelled first. It reports whether the wait ran its full length.
@@ -298,40 +296,70 @@ func (r *run) backoff(n int) time.Duration {
 	return r.a.cfg.Jitter(wait.Backoff(n, backoffFirst, backoffLimit))
 }
 
+// live is a running attempt of an item on this Station.
+type live struct {
+	task  *spawn.Task
+	fence int64
+	// cancel ends the task's context. superseded is set before it is called when the server has given the item to this Station again
+	// under a higher fence: the attempt is fenced out, so it writes nothing.
+	cancel     context.CancelFunc
+	superseded atomic.Bool
+}
+
+// started says what start did with an item.
+type started int
+
+const (
+	startedItem started = iota // the item runs in its own task
+	busyItem                   // the item's earlier attempt still runs here; the claim was handed back
+	handedBack                 // the loop is stopping; the claim was handed back
+)
+
 // start takes a slot and runs the item in its own task. An item that still has a task on this Station is never started a second
 // time: both attempts would use the same workspace. Such a claim is handed back, so the server offers the item again later; a hand
-// back does not count the claim, so the attempt is not lost. It reports false only when the item was handed back for that reason.
-func (r *run) start(it client.Item, claimedAt time.Time) bool {
+// back does not count the claim, so the attempt is not lost. A claim under a higher fence than the running attempt's means the
+// server has fenced that attempt out, so it is cancelled and writes nothing: an old handler that ignores its context cannot make the
+// item cycle for ever.
+func (r *run) start(it client.Item, claimedAt time.Time) started {
 	select {
 	case r.sem <- struct{}{}:
 	case <-r.stopCtx.Done():
 		r.handBack(it)
-		return true
+		return handedBack
 	}
 	name := fmt.Sprintf("item %s", it.Item)
 	// The check and the entry are one step under the lock, and the task is entered before it can end: done takes the same lock, so
 	// it cannot remove an entry that is not yet there.
 	r.mu.Lock()
-	if _, live := r.tasks[it.Item]; live {
+	if old, busy := r.tasks[it.Item]; busy {
+		if it.Fence > old.fence && old.superseded.CompareAndSwap(false, true) {
+			old.cancel()
+		}
 		r.mu.Unlock()
 		<-r.sem
-		r.a.cfg.Log.Warn("the item still has a running attempt on this Station; handing the claim back", "item", it.Item.String(), "fence", it.Fence)
+		r.a.cfg.Log.Warn("the item still has a running attempt on this Station; handing the claim back", "item", it.Item.String(), "fence", it.Fence, "running_fence", old.fence)
 		r.handBack(it)
-		return false
+		return busyItem
 	}
-	r.tasks[it.Item] = spawn.Go(r.hard, name, func(c context.Context) error {
-		defer r.done(it.Item)
-		r.item(c, r.root, it, claimedAt)
+	tctx, cancel := context.WithCancel(r.hard)
+	l := &live{fence: it.Fence, cancel: cancel}
+	l.task = spawn.Go(tctx, name, func(c context.Context) error {
+		defer r.done(it.Item, l)
+		r.item(c, r.root, it, claimedAt, l)
 		return nil
 	})
+	r.tasks[it.Item] = l
 	r.mu.Unlock()
-	return true
+	return startedItem
 }
 
-// done frees the slot of an item and removes its task.
-func (r *run) done(item uuid.UUID) {
+// done frees the slot of an item and removes its entry, if the entry is still the one of the task that ended.
+func (r *run) done(item uuid.UUID, l *live) {
+	l.cancel()
 	r.mu.Lock()
-	delete(r.tasks, item)
+	if r.tasks[item] == l {
+		delete(r.tasks, item)
+	}
 	r.mu.Unlock()
 	<-r.sem
 	select {
@@ -348,14 +376,9 @@ type handled struct {
 
 // item runs one item: its handler, the renewal of its lease while the handler runs, and its end. It is a task of the agent, so a
 // refusal it meets ends the loop through fail.
-func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Time) {
+func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Time, l *live) {
 	log := r.a.cfg.Log.With("item", it.Item.String(), "kind", it.Kind, "fence", it.Fence)
-	h, ok := r.a.handlers[it.Kind]
-	if !ok {
-		log.Warn("no handler for this kind of work; handing the item back")
-		r.handBack(it)
-		return
-	}
+	h := r.a.handlers[it.Kind]
 	hctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	dropped := make(chan struct{})
@@ -397,6 +420,10 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 	case <-dropped:
 		return
 	default:
+	}
+	if l.superseded.Load() {
+		log.Warn("the item was given to this Station again under a higher fence; this attempt is fenced out and writes nothing")
+		return
 	}
 	var res Result
 	select {
@@ -511,8 +538,8 @@ func (a *Agent) shutdown(ctx context.Context) {
 func (r *run) drain(root context.Context) {
 	r.mu.Lock()
 	tasks := make([]*spawn.Task, 0, len(r.tasks))
-	for _, t := range r.tasks {
-		tasks = append(tasks, t)
+	for _, l := range r.tasks {
+		tasks = append(tasks, l.task)
 	}
 	r.mu.Unlock()
 	graceCtx, cancelGrace := context.WithTimeout(root, r.a.cfg.Grace)

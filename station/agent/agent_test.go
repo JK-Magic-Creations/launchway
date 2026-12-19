@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
@@ -557,7 +556,7 @@ func TestAClaimOfAnItemWhoseEarlierAttemptIsRunningIsHandedBackAndNotStarted(t *
 	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
 	first := item(clk, "test.step")
 	again := first
-	again.Fence = 8
+	again.Fence = first.Fence // not higher, so the running attempt is not fenced out
 	again.Attempt = 2
 	base := &fakeServer{script: [][]client.Item{{first}, {again}, {again}}}
 	srv := &gatedServer{fakeServer: base, gateAt: 3, gate: make(chan struct{})}
@@ -625,15 +624,15 @@ func TestTheTaskOfARunningAttemptIsNotOverwrittenByAClaimOfTheSameItem(t *testin
 	hard, hardCancel := context.WithCancel(ctx)
 	defer hardCancel()
 	r := &run{a: a, root: ctx, hard: hard, hardCancel: hardCancel, stopCtx: ctx, stopCancel: cancel,
-		sem: make(chan struct{}, 2), freed: make(chan struct{}, 1), tasks: map[uuid.UUID]*spawn.Task{}}
-	if !r.start(it, clk.Now()) {
+		sem: make(chan struct{}, 2), freed: make(chan struct{}, 1), tasks: map[uuid.UUID]*live{}}
+	if r.start(it, clk.Now()) != startedItem {
 		t.Fatal("the first start was refused")
 	}
 	<-running
 	r.mu.Lock()
 	before := r.tasks[it.Item]
 	r.mu.Unlock()
-	if r.start(it, clk.Now()) {
+	if r.start(it, clk.Now()) == startedItem {
 		t.Fatal("a second start of a running item was accepted")
 	}
 	r.mu.Lock()
@@ -647,4 +646,75 @@ func TestTheTaskOfARunningAttemptIsNotOverwrittenByAClaimOfTheSameItem(t *testin
 	}
 	close(end)
 	until(t, "the entry to be removed", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.tasks) == 0 })
+}
+
+func TestARoundThatStartedAnItemDoesNotWaitBecauseAnotherWasHandedBack(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	first := item(clk, "test.step")
+	again := first
+	again.Fence = 8
+	fresh := item(clk, "test.step")
+	srv := &fakeServer{script: [][]client.Item{{first}, {again, fresh}}}
+	w := &waits{}
+	a := newAgent(t, srv, clk, Config{Slots: 3, Wait: w.wait})
+	end := make(chan struct{})
+	var mu sync.Mutex
+	ran := map[uuid.UUID]bool{}
+	a.Register("test.step", handle(func(_ context.Context, w Work) (Result, error) {
+		mu.Lock()
+		ran[w.Item] = true
+		mu.Unlock()
+		<-end
+		return Result{}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	until(t, "the new item to run and the busy one to be handed back", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		_, _, rel := srv.counts()
+		return ran[fresh.Item] && rel == 1
+	})
+	until(t, "the loop to claim again", func() bool { srv.mu.Lock(); defer srv.mu.Unlock(); return srv.claims >= 3 })
+	if got := w.list(); len(got) != 0 {
+		t.Fatalf("the loop waited %v after a round that started an item; it must claim again at once", got)
+	}
+	close(end)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAClaimUnderAHigherFenceCancelsTheFencedOutAttemptWhichWritesNothing(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	first := item(clk, "test.step")
+	again := first
+	again.Fence = 8
+	srv := &fakeServer{script: [][]client.Item{{first}, {again}}}
+	a := newAgent(t, srv, clk, Config{Slots: 2})
+	cancelled := make(chan struct{})
+	a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
+		<-ctx.Done()
+		close(cancelled)
+		return Result{}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	until(t, "the fenced-out handler to be cancelled", func() bool { return closed(cancelled) })
+	until(t, "the new claim to be handed back", func() bool { _, _, rel := srv.counts(); return rel == 1 })
+	until(t, "the old attempt to end", func() bool {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return srv.claims >= 3
+	})
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, f, rel := srv.counts(); f != 0 || rel != 1 {
+		t.Fatalf("%d finishes and %d hand-backs; the fenced-out attempt must write nothing and only the new claim is handed back", f, rel)
+	}
 }
