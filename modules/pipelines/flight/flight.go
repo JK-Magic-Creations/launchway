@@ -81,31 +81,15 @@ func (s StepStatus) Valid() bool {
 // ErrIllegal is wrapped by the refusal of a move the state machine does not have.
 var ErrIllegal = errors.New("flight: the status cannot move that way")
 
-// flightMoves are the moves of a Flight. A queued Flight starts running when its first step begins, ends failed when its definition
-// cannot be planned, and ends canceled when it is canceled before any step ran; a running Flight ends in any of the three. A
-// Flight that is queued does not end succeeded: it runs first.
-var flightMoves = map[Status][]Status{
-	Queued:  {Running, Failed, Canceled},
-	Running: {Succeeded, Failed, Canceled},
-}
-
-// stepMoves are the moves of a step attempt. A pending step waits for its needs: it is queued when they are met, skipped when they
-// cannot be or its condition is false, failed when it cannot be made ready and canceled with its Flight. A queued step is claimed by
-// a Station, and goes back to queued when the Station hands it back before it began. A claimed step begins running, ends when the
-// Station reports its end before it began, or is canceled. A running step ends in any of the three.
-var stepMoves = map[StepStatus][]StepStatus{
-	StepPending: {StepQueued, StepSkipped, StepFailed, StepCanceled},
-	StepQueued:  {StepClaimed, StepCanceled},
-	StepClaimed: {StepRunning, StepQueued, StepSucceeded, StepFailed, StepCanceled},
-	StepRunning: {StepSucceeded, StepFailed, StepCanceled},
-}
-
-// CanMove says a Flight may move from one status to another.
+// CanMove says a Flight may move from one status to another. A queued Flight starts running when its first step begins, ends failed
+// when its definition cannot be planned, and ends canceled when it is canceled before any step ran; a running Flight ends in any of
+// the three. A Flight that is queued does not end succeeded: it runs first. No move leaves a final status.
 func CanMove(from, to Status) bool {
-	for _, t := range flightMoves[from] {
-		if t == to {
-			return true
-		}
+	switch from {
+	case Queued:
+		return to == Running || to == Failed || to == Canceled
+	case Running:
+		return to == Succeeded || to == Failed || to == Canceled
 	}
 	return false
 }
@@ -118,12 +102,21 @@ func Move(from, to Status) (Status, error) {
 	return to, nil
 }
 
-// CanMoveStep says a step attempt may move from one status to another.
+// CanMoveStep says a step attempt may move from one status to another. A pending step waits for its needs: it is queued when they are
+// met, skipped when they cannot be or its condition is false, failed when it cannot be made ready and canceled with its Flight. A queued
+// step is claimed by a Station, or canceled. A claimed step begins running, goes back to queued when the Station hands it back before
+// it began, ends when the Station reports its end before it began, or is canceled. A running step ends in any of the three. No move
+// leaves a final status.
 func CanMoveStep(from, to StepStatus) bool {
-	for _, t := range stepMoves[from] {
-		if t == to {
-			return true
-		}
+	switch from {
+	case StepPending:
+		return to == StepQueued || to == StepSkipped || to == StepFailed || to == StepCanceled
+	case StepQueued:
+		return to == StepClaimed || to == StepCanceled
+	case StepClaimed:
+		return to == StepRunning || to == StepQueued || to == StepSucceeded || to == StepFailed || to == StepCanceled
+	case StepRunning:
+		return to == StepSucceeded || to == StepFailed || to == StepCanceled
 	}
 	return false
 }
