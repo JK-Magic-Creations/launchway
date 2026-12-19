@@ -1,0 +1,190 @@
+package pipelines
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+)
+
+// StartFlightBody is the body of pipelinesStartFlight: the ref to run at, the pipeline's default branch when it is empty.
+type StartFlightBody struct {
+	Ref string `json:"ref,omitempty"`
+}
+
+// PrincipalBody names who started a Flight.
+type PrincipalBody struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+}
+
+// FlightBody is a Flight as the API shows it. The wait is present only while the Flight waits.
+type FlightBody struct {
+	ID              string        `json:"id"`
+	PipelineID      string        `json:"pipeline_id"`
+	Number          int64         `json:"number"`
+	Status          string        `json:"status"`
+	WaitReason      string        `json:"wait_reason,omitempty"`
+	Wait            string        `json:"wait,omitempty"`
+	Ref             string        `json:"ref"`
+	Commit          string        `json:"commit,omitempty"`
+	DefinitionID    string        `json:"definition_id,omitempty"`
+	StartedBy       PrincipalBody `json:"started_by"`
+	CancelRequested bool          `json:"cancel_requested"`
+	CancelReason    string        `json:"cancel_reason,omitempty"`
+	Deadline        time.Time     `json:"deadline"`
+	CreatedAt       time.Time     `json:"created_at"`
+	StartedAt       *time.Time    `json:"started_at,omitempty"`
+	FinishedAt      *time.Time    `json:"finished_at,omitempty"`
+}
+
+// FlightPage is a page of Flights, newest first.
+type FlightPage struct {
+	Items      []FlightBody `json:"items"`
+	NextCursor *string      `json:"next_cursor,omitempty"`
+}
+
+// StepBody is one attempt of one step as the API shows it.
+type StepBody struct {
+	ID          string     `json:"id"`
+	Step        string     `json:"step"`
+	Attempt     int        `json:"attempt"`
+	Status      string     `json:"status"`
+	Needs       []string   `json:"needs"`
+	ImageDigest string     `json:"image_digest,omitempty"`
+	ExitCode    *int       `json:"exit_code,omitempty"`
+	Cause       string     `json:"cause,omitempty"`
+	SkipKind    string     `json:"skip_kind,omitempty"`
+	StationID   string     `json:"station_id,omitempty"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
+	FinishedAt  *time.Time `json:"finished_at,omitempty"`
+}
+
+// StepList is every attempt of the steps of a Flight.
+type StepList struct {
+	Items []StepBody `json:"items"`
+}
+
+func flightBodyOf(f Flight) FlightBody {
+	out := FlightBody{
+		ID: f.ID.String(), PipelineID: f.PipelineID.String(), Number: f.Number, Status: string(f.Status), WaitReason: f.WaitReason,
+		Ref: f.Ref, Commit: f.Commit, StartedBy: PrincipalBody{Kind: string(f.StartedByKind), ID: f.StartedBy.String()},
+		CancelRequested: f.CancelRequested, CancelReason: f.CancelReason, Deadline: f.Deadline.UTC(), CreatedAt: f.CreatedAt.UTC(),
+		StartedAt: utc(f.StartedAt), FinishedAt: utc(f.FinishedAt),
+	}
+	if f.WaitReason != "" {
+		out.Wait = flight.WaitSentence(f.WaitReason)
+	}
+	if f.DefinitionID != uuid.Nil {
+		out.DefinitionID = f.DefinitionID.String()
+	}
+	return out
+}
+
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
+}
+
+func stepBodyOf(s Step) StepBody {
+	out := StepBody{
+		ID: s.ID.String(), Step: s.Name, Attempt: s.Attempt, Status: string(s.Status), Needs: s.Needs, ImageDigest: s.ImageDigest,
+		ExitCode: s.ExitCode, Cause: s.Cause, SkipKind: s.SkipKind, StartedAt: utc(s.StartedAt), FinishedAt: utc(s.FinishedAt),
+	}
+	if out.Needs == nil {
+		out.Needs = []string{}
+	}
+	if s.StationID != uuid.Nil {
+		out.StationID = s.StationID.String()
+	}
+	return out
+}
+
+// flightProblem turns the Flights' errors into the API's, and the pipeline's errors as the pipeline routes do.
+func flightProblem(err error) error {
+	switch {
+	case errors.Is(err, ErrNoFlight):
+		return api.NewError("not_found", "There is no such Flight.")
+	case errors.Is(err, ErrNoPool), errors.Is(err, ErrFlightLimit):
+		return api.NewError("unprocessable", sentence(err))
+	}
+	return problem(err)
+}
+
+func (h *handlers) startFlight(ctx context.Context, call *api.OrgCall, in StartFlightBody) (FlightBody, error) {
+	f, err := h.Start(ctx, call.Unit, call.Path("pipeline"), in.Ref)
+	if err != nil {
+		return FlightBody{}, flightProblem(err)
+	}
+	call.SetStatus(201)
+	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/flights/" + f.ID.String())
+	return flightBodyOf(f), nil
+}
+
+func (h *handlers) listFlights(ctx context.Context, call *api.OrgCall, _ api.None) (FlightPage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return FlightPage{}, err
+	}
+	var before int64
+	if len(page.After) > 0 {
+		if before, err = strconv.ParseInt(page.After[0], 10, 64); err != nil || before < 1 {
+			return FlightPage{}, api.ErrCursor
+		}
+	}
+	rows, err := h.ListFlights(ctx, call.Unit, call.Path("pipeline"), before, page.Fetch())
+	if err != nil {
+		return FlightPage{}, flightProblem(err)
+	}
+	rows, next, err := api.Paginate(page, rows, func(f Flight) []string { return []string{strconv.FormatInt(f.Number, 10)} })
+	out := FlightPage{Items: make([]FlightBody, 0, len(rows)), NextCursor: next}
+	for _, f := range rows {
+		out.Items = append(out.Items, flightBodyOf(f))
+	}
+	return out, err
+}
+
+// flightID is the id of the Flight of a route; an id that is not one names no Flight.
+func flightID(call *api.OrgCall) (uuid.UUID, error) {
+	id, err := uuid.Parse(call.Path("flight"))
+	if err != nil {
+		return uuid.Nil, flightProblem(ErrNoFlight)
+	}
+	return id, nil
+}
+
+func (h *handlers) getFlight(ctx context.Context, call *api.OrgCall, _ api.None) (FlightBody, error) {
+	id, err := flightID(call)
+	if err != nil {
+		return FlightBody{}, err
+	}
+	f, err := h.GetFlight(ctx, call.Unit, id)
+	if err != nil {
+		return FlightBody{}, flightProblem(err)
+	}
+	return flightBodyOf(f), nil
+}
+
+func (h *handlers) listFlightSteps(ctx context.Context, call *api.OrgCall, _ api.None) (StepList, error) {
+	id, err := flightID(call)
+	if err != nil {
+		return StepList{}, err
+	}
+	steps, err := h.FlightSteps(ctx, call.Unit, id)
+	if err != nil {
+		return StepList{}, flightProblem(err)
+	}
+	out := StepList{Items: make([]StepBody, 0, len(steps))}
+	for _, s := range steps {
+		out.Items = append(out.Items, stepBodyOf(s))
+	}
+	return out, nil
+}

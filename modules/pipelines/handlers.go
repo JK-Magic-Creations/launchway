@@ -17,6 +17,7 @@ import (
 // handlers are the module's handlers of the API: they decode, ask the records, and show what comes back.
 type handlers struct {
 	*Records
+	*Flights
 }
 
 // PipelineBody is a pipeline as the API shows it. The credential is a reference, present only when one is set.
@@ -28,6 +29,7 @@ type PipelineBody struct {
 	DefaultBranch  string          `json:"default_branch"`
 	DefinitionPath string          `json:"definition_path"`
 	Settings       json.RawMessage `json:"settings"`
+	PoolID         string          `json:"pool_id,omitempty"`
 	Archived       bool            `json:"archived"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
@@ -61,6 +63,7 @@ type NewPipelineBody struct {
 	DefaultBranch  string          `json:"default_branch,omitempty"`
 	DefinitionPath string          `json:"definition_path,omitempty"`
 	Settings       json.RawMessage `json:"settings,omitempty"`
+	PoolID         string          `json:"pool_id,omitempty"`
 }
 
 // ChangeBody is the body of pipelinesUpdatePipeline. A credential given as an empty object clears the reference.
@@ -70,6 +73,8 @@ type ChangeBody struct {
 	DefaultBranch  *string         `json:"default_branch,omitempty"`
 	DefinitionPath *string         `json:"definition_path,omitempty"`
 	Settings       json.RawMessage `json:"settings,omitempty"`
+	// PoolID names the pool of Stations that run the Flights; an empty string clears it.
+	PoolID *string `json:"pool_id,omitempty"`
 }
 
 // RestoreBody is the body of pipelinesRestorePipeline; a restore is under the name the pipeline had.
@@ -84,6 +89,9 @@ func bodyOf(p Pipeline) PipelineBody {
 	out := PipelineBody{
 		ID: p.ID.String(), Name: p.Name, RepositoryURL: p.RepositoryURL, DefaultBranch: p.DefaultBranch,
 		DefinitionPath: p.DefinitionPath, Settings: p.Settings, Archived: p.Archived, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
+	}
+	if p.PoolID != uuid.Nil {
+		out.PoolID = p.PoolID.String()
 	}
 	if p.Credential != (keys.SecretRef{}) {
 		ref := p.Credential
@@ -112,6 +120,8 @@ func problem(err error) error {
 		return api.NewError("not_found", "There is no such pipeline.")
 	case errors.Is(err, ErrTaken):
 		return api.NewError("already_exists", sentence(err))
+	case errors.Is(err, ErrOpenFlights):
+		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConfirm), errors.Is(err, ErrLimit):
 		return api.NewError("unprocessable", sentence(err))
 	case errors.Is(err, ErrVersion):
@@ -150,9 +160,13 @@ func (h *handlers) listPipelines(ctx context.Context, call *api.OrgCall, _ api.N
 }
 
 func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in NewPipelineBody) (PipelineBody, error) {
+	pool, err := parsePool(in.PoolID)
+	if err != nil {
+		return PipelineBody{}, problem(err)
+	}
 	p, err := h.Create(ctx, call.Unit, NewPipeline{
 		Name: in.Name, RepositoryURL: in.RepositoryURL, Credential: credentialOfBody(in.Credential), DefaultBranch: in.DefaultBranch,
-		DefinitionPath: in.DefinitionPath, Settings: in.Settings,
+		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool,
 	})
 	if err != nil {
 		return PipelineBody{}, problem(err)
@@ -161,6 +175,18 @@ func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in New
 	call.SetETag(etagOf(p))
 	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/pipelines/" + p.Name)
 	return bodyOf(p), nil
+}
+
+// parsePool reads the pool a body names: the nil id for none, and a refusal for text that is not an id.
+func parsePool(s string) (uuid.UUID, error) {
+	if s == "" {
+		return uuid.Nil, nil
+	}
+	id, err := uuid.Parse(s)
+	if err != nil || id == uuid.Nil {
+		return uuid.Nil, refuse(ErrInvalid, "the pool is the id of a pool of Stations")
+	}
+	return id, nil
 }
 
 // credentialOfBody is the reference the body names, empty when it names none.
@@ -198,6 +224,13 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 	if in.Credential != nil {
 		ref := *in.Credential
 		c.Credential = &ref
+	}
+	if in.PoolID != nil {
+		pool, perr := parsePool(*in.PoolID)
+		if perr != nil {
+			return PipelineBody{}, problem(perr)
+		}
+		c.PoolID = &pool
 	}
 	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, c)
 	if err != nil {

@@ -32,6 +32,8 @@ var (
 	ErrLimit = errors.New("pipelines: the Organization holds its limit of pipelines")
 	// ErrConfirm means a removal for good was not confirmed by typing the pipeline's name.
 	ErrConfirm = errors.New("pipelines: type the name of the pipeline to remove it for good")
+	// ErrOpenFlights means a pipeline still has a Flight that has not ended, so it cannot be removed for good.
+	ErrOpenFlights = errors.New("pipelines: the pipeline has a Flight that has not ended")
 )
 
 // Pipeline is a pipeline as the module shows it: where its definition is read from. The credential is a reference, never a value.
@@ -43,10 +45,12 @@ type Pipeline struct {
 	DefaultBranch  string
 	DefinitionPath string
 	Settings       json.RawMessage
-	Archived       bool
-	Version        int64
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// PoolID is the pool of Stations that run the pipeline's Flights; the nil id when none is named yet.
+	PoolID    uuid.UUID
+	Archived  bool
+	Version   int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
 	// TrashedAt is when the pipeline was moved to the trash; nil for a live one.
 	TrashedAt *time.Time
 }
@@ -60,6 +64,8 @@ type NewPipeline struct {
 	DefaultBranch  string
 	DefinitionPath string
 	Settings       json.RawMessage
+	// PoolID is the pool of Stations that run the pipeline's Flights; the nil id names none, and a Flight cannot start until one is named.
+	PoolID uuid.UUID
 }
 
 // Change is a change of a pipeline: each field that is not nil is the new value. A credential that is empty clears the reference.
@@ -69,7 +75,9 @@ type Change struct {
 	DefaultBranch  *string
 	DefinitionPath *string
 	Settings       json.RawMessage
-	Archived       *bool
+	// PoolID is the new pool; a pointer to the nil id clears it.
+	PoolID   *uuid.UUID
+	Archived *bool
 }
 
 // The kinds of entry the module records, and the kind of target of each.
@@ -122,6 +130,22 @@ func nullable(s string) *string {
 	return &s
 }
 
+// poolOf is the pool a column holds, the nil id when it holds none.
+func poolOf(id *uuid.UUID) uuid.UUID {
+	if id == nil {
+		return uuid.Nil
+	}
+	return *id
+}
+
+// poolColumn is the value of the pool column for a pool: no value for the nil id.
+func poolColumn(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
 func credentialOf(store, key, field *string) keys.SecretRef {
 	var ref keys.SecretRef
 	if store != nil {
@@ -139,7 +163,7 @@ func credentialOf(store, key, field *string) keys.SecretRef {
 func fromRow(r pipelinesdb.PipelinesPipeline) Pipeline {
 	return Pipeline{
 		ID: r.ID, Name: r.Name, RepositoryURL: r.RepositoryUrl, Credential: credentialOf(r.CredentialStore, r.CredentialKey, r.CredentialField),
-		DefaultBranch: r.DefaultBranch, DefinitionPath: r.DefinitionPath, Settings: json.RawMessage(r.Settings), Archived: r.IsArchived,
+		DefaultBranch: r.DefaultBranch, DefinitionPath: r.DefinitionPath, Settings: json.RawMessage(r.Settings), PoolID: poolOf(r.PoolID), Archived: r.IsArchived,
 		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
 	}
 }
@@ -190,7 +214,7 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 	row, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
 		OrgID: org, ID: id, Name: in.Name, NameKey: nameKey(in.Name), RepositoryUrl: in.RepositoryURL,
 		CredentialStore: nullable(in.Credential.Store), CredentialKey: nullable(in.Credential.Key), CredentialField: nullable(in.Credential.Field),
-		DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: settings,
+		DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: settings, PoolID: poolColumn(in.PoolID),
 	})
 	if err != nil {
 		if tenancy.IsDuplicate(err) {
@@ -264,7 +288,7 @@ func (*Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version 
 		OrgID: org, ID: id, Version: version, RepositoryUrl: next.RepositoryURL,
 		CredentialStore: nullable(next.Credential.Store), CredentialKey: nullable(next.Credential.Key),
 		CredentialField: nullable(next.Credential.Field), DefaultBranch: next.DefaultBranch, DefinitionPath: next.DefinitionPath,
-		Settings: next.Settings, IsArchived: next.Archived,
+		Settings: next.Settings, PoolID: poolColumn(next.PoolID), IsArchived: next.Archived,
 	})
 	if err != nil {
 		return Pipeline{}, err
@@ -282,7 +306,7 @@ func (*Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version 
 func apply(p Pipeline, c Change) (Pipeline, []entry.Entry, error) {
 	var out []entry.Entry
 	for _, step := range []func(*Pipeline, Change) (string, bool, error){
-		setRepositoryURL, setCredential, setDefaultBranch, setDefinitionPath, setSettings,
+		setRepositoryURL, setCredential, setDefaultBranch, setDefinitionPath, setSettings, setPool,
 	} {
 		field, changed, err := step(&p, c)
 		if err != nil {
@@ -365,6 +389,14 @@ func setSettings(p *Pipeline, c Change) (string, bool, error) {
 	return "settings", true, nil
 }
 
+func setPool(p *Pipeline, c Change) (string, bool, error) {
+	if c.PoolID == nil || *c.PoolID == p.PoolID {
+		return "", false, nil
+	}
+	p.PoolID = *c.PoolID
+	return "pool", true, nil
+}
+
 // sameJSON says whether two JSON objects hold the same values, whatever their spacing and order of keys: each is decoded and
 // encoded again, and an encoding sorts its keys.
 func sameJSON(a, b json.RawMessage) bool {
@@ -440,6 +472,14 @@ func (*Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 	}
 	if confirm != row.Name {
 		return ErrConfirm
+	}
+	// A Flight that has not ended keeps its pipeline; the final ones go with it, through the foreign key.
+	open, err := q.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: org, PipelineID: id, Most: 1})
+	if err != nil {
+		return err
+	}
+	if open > 0 {
+		return refuse(ErrOpenFlights, "the pipeline has a Flight that has not ended: cancel it or wait for it, then remove the pipeline")
 	}
 	if _, err = q.PurgePipeline(ctx, pipelinesdb.PurgePipelineParams{OrgID: org, ID: id}); err != nil {
 		return err

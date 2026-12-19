@@ -18,6 +18,10 @@ x-launchway-permissions:
     description: "Lets a member remove a deleted pipeline of the Organization for good."
     held: organization
     roles: [owner]
+  pipelines.run:
+    description: "Lets a member start a Flight of one of the Organization's pipelines."
+    held: organization
+    roles: [developer, maintainer, owner]
 paths:
   /v1/organizations/{organization}/pipelines:
     get:
@@ -573,6 +577,194 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/pipelines/{pipeline}/flights:
+    get:
+      operationId: pipelinesListFlights
+      summary: List the Flights of a pipeline
+      description: Returns a page of the Flights of a live pipeline, newest first, with a cursor for the next page. A Flight is one run of the pipeline at a ref.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [number]
+        default-sort: number
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most Flights a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list, newest first.
+          schema:
+            type: string
+            enum: [number]
+      responses:
+        "200":
+          description: A page of Flights.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlightPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                    pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                    number: 7
+                    status: queued
+                    wait_reason: definition_pending
+                    wait: Waiting for a Station of the pool to read the definition at the ref.
+                    ref: main
+                    started_by:
+                      kind: person
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    cancel_requested: false
+                    deadline: "2026-01-03T03:04:05Z"
+                    created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: pipelinesStartFlight
+      summary: Start a Flight of a pipeline
+      description: "Starts a Flight of a live pipeline at a ref: a branch, a tag or a full commit id, the pipeline's default branch when none is given. The Flight is queued and waits, with a reason, for a Station of the pipeline's pool to read the definition at the ref; the platform itself never reaches the repository. The pipeline must name a pool, and an archived or deleted pipeline starts no Flight. Each pipeline holds a limit of Flights that have not ended, and a Flight is canceled when it passes its deadline. An Idempotency-Key is required: sending the same request again with the same key returns the first Flight and starts no second one."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.run
+      x-launchway-idempotency: required
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlightStart"
+            example:
+              ref: main
+      responses:
+        "201":
+          description: The Flight was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Flight"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                number: 7
+                status: queued
+                wait_reason: definition_pending
+                wait: Waiting for a Station of the pool to read the definition at the ref.
+                ref: main
+                started_by:
+                  kind: person
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                cancel_requested: false
+                deadline: "2026-01-03T03:04:05Z"
+                created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/flights/{flight}:
+    get:
+      operationId: pipelinesGetFlight
+      summary: Read a Flight
+      description: "Returns a Flight of the Organization by its id: its status, the ref it runs at, why it waits while it waits, and the commit and definition once a Station has read them."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/FlightID"
+      responses:
+        "200":
+          description: The Flight.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Flight"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                number: 7
+                status: queued
+                wait_reason: definition_pending
+                wait: Waiting for a Station of the pool to read the definition at the ref.
+                ref: main
+                started_by:
+                  kind: person
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                cancel_requested: false
+                deadline: "2026-01-03T03:04:05Z"
+                created_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/flights/{flight}/steps:
+    get:
+      operationId: pipelinesListFlightSteps
+      summary: List the steps of a Flight
+      description: Returns every attempt of every step of a Flight, at most 500, ordered by step name and attempt. A Flight has no steps until a Station has read its definition and the platform has planned it.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/FlightID"
+      responses:
+        "200":
+          description: The attempts of the Flight's steps.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlightStepList"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                    step: build
+                    attempt: 1
+                    status: queued
+                    needs: []
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
     PipelineName:
@@ -589,6 +781,16 @@ components:
       in: path
       required: true
       description: The id of the pipeline in the trash.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    FlightID:
+      name: flight
+      in: path
+      required: true
+      description: The id of the Flight.
       schema:
         type: string
         format: uuid
@@ -656,6 +858,11 @@ components:
           maxLength: 256
         settings:
           $ref: "#/components/schemas/PipelineSettings"
+        pool_id:
+          type: string
+          description: The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one.
+          minLength: 36
+          maxLength: 36
     PipelineChange:
       type: object
       description: The changes to make; a field left out is not changed.
@@ -692,6 +899,10 @@ components:
           maxLength: 256
         settings:
           $ref: "#/components/schemas/PipelineSettings"
+        pool_id:
+          type: string
+          description: The id of the pool of Stations that run the pipeline's Flights; an empty string clears it.
+          maxLength: 36
     PipelinePurge:
       type: object
       description: The confirmation of a removal for good.
@@ -729,6 +940,10 @@ components:
           description: The path of the definition file in the repository.
         settings:
           $ref: "#/components/schemas/PipelineSettings"
+        pool_id:
+          type: string
+          format: uuid
+          description: The id of the pool of Stations that run the pipeline's Flights; absent until one is named.
         archived:
           type: boolean
           description: Whether the pipeline is archived.
@@ -766,6 +981,10 @@ components:
           description: The path of the definition file in the repository.
         settings:
           $ref: "#/components/schemas/PipelineSettings"
+        pool_id:
+          type: string
+          format: uuid
+          description: The id of the pool of Stations that run the pipeline's Flights; absent until one is named.
         archived:
           type: boolean
           description: Whether the pipeline was archived.
@@ -812,3 +1031,166 @@ components:
         next_cursor:
           type: string
           description: The cursor of the next page, absent on the last one.
+    FlightStart:
+      type: object
+      description: What a Flight is started with.
+      additionalProperties: false
+      properties:
+        ref:
+          type: string
+          description: The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref starts with a letter or digit and uses only letters, digits and . _ / @ + -.
+          minLength: 1
+          maxLength: 256
+    FlightPrincipal:
+      type: object
+      description: Who started a Flight.
+      additionalProperties: false
+      required: [kind, id]
+      properties:
+        kind:
+          type: string
+          description: The kind of principal.
+          enum: [person, service, agent, system, operator]
+        id:
+          type: string
+          format: uuid
+          description: The id of the principal.
+    Flight:
+      type: object
+      description: One run of a pipeline at a ref.
+      additionalProperties: false
+      required: [id, pipeline_id, number, status, ref, started_by, cancel_requested, deadline, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the Flight; it never changes.
+        pipeline_id:
+          type: string
+          format: uuid
+          description: The id of the pipeline the Flight runs.
+        number:
+          type: integer
+          format: int64
+          description: The number of the Flight among those of its pipeline, from one. A number is never reused.
+        status:
+          type: string
+          description: Queued until a step begins, running while any step is open, then one of the three final statuses.
+          enum: [queued, running, succeeded, failed, canceled]
+        wait_reason:
+          type: string
+          description: A code that says why a queued Flight waits. Absent when it does not.
+          enum: [definition_pending, no_station]
+        wait:
+          type: string
+          description: The reason in words. Absent when the Flight does not wait.
+        ref:
+          type: string
+          description: The branch, tag or commit the Flight was asked to run at, as given.
+        commit:
+          type: string
+          description: The commit the ref named when a Station read the definition. Absent before that.
+        definition_id:
+          type: string
+          format: uuid
+          description: The definition the Flight was planned from. Absent before that.
+        started_by:
+          $ref: "#/components/schemas/FlightPrincipal"
+        cancel_requested:
+          type: boolean
+          description: Whether a cancel was asked for.
+        cancel_reason:
+          type: string
+          description: Why a cancel was asked for. Absent when none was.
+        deadline:
+          type: string
+          format: date-time
+          description: When the Flight is canceled if it has not ended.
+        created_at:
+          type: string
+          format: date-time
+          description: When the Flight was started.
+        started_at:
+          type: string
+          format: date-time
+          description: When the first step began. Absent before that.
+        finished_at:
+          type: string
+          format: date-time
+          description: When the Flight ended. Absent while it is open.
+    FlightPage:
+      type: object
+      description: A page of Flights, newest first.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The Flights of the page.
+          items:
+            $ref: "#/components/schemas/Flight"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last one.
+    FlightStep:
+      type: object
+      description: One attempt of one step of a Flight. The current state of a step is its latest attempt.
+      additionalProperties: false
+      required: [id, step, attempt, status, needs]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the attempt.
+        step:
+          type: string
+          description: The name of the step in the definition.
+        attempt:
+          type: integer
+          description: Which try of the step this is, from one.
+        status:
+          type: string
+          description: Where the attempt is.
+          enum: [pending, queued, claimed, running, succeeded, failed, skipped, canceled]
+        needs:
+          type: array
+          description: The names of the steps this one waits for.
+          items:
+            type: string
+        image_digest:
+          type: string
+          description: The digest of the image the step ran in, as the Station pulled it.
+        exit_code:
+          type: integer
+          description: The exit code of the step's script.
+        cause:
+          type: string
+          description: A code that says why the attempt failed.
+        skip_kind:
+          type: string
+          description: Why a step was skipped.
+          enum: [condition, upstream]
+        station_id:
+          type: string
+          format: uuid
+          description: The Station that ran the attempt.
+        started_at:
+          type: string
+          format: date-time
+          description: When the attempt began.
+        finished_at:
+          type: string
+          format: date-time
+          description: When the attempt ended.
+    FlightStepList:
+      type: object
+      description: The attempts of the steps of a Flight, at most 500.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The attempts, ordered by step name and attempt.
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/FlightStep"

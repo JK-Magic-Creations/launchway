@@ -1,0 +1,364 @@
+package pipelines
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+// The errors of the Flights. Match them with errors.Is.
+var (
+	// ErrNoFlight means there is no such Flight in the Organization.
+	ErrNoFlight = errors.New("pipelines: no such Flight")
+	// ErrNoPool means the pipeline names no pool of Stations, so no Station could run its Flight.
+	ErrNoPool = errors.New("pipelines: the pipeline names no pool of Stations")
+	// ErrNoQueue means the server has no queue of Station work, so a Flight could not be given to a Station.
+	ErrNoQueue = errors.New("pipelines: the server has no queue of Station work")
+	// ErrFlightLimit means the pipeline already has as many Flights that have not ended as the Organization's setting allows.
+	ErrFlightLimit = errors.New("pipelines: the pipeline holds its limit of open Flights")
+)
+
+// The settings of the Flights.
+const (
+	// SettingMaxFlightHours is how long a Flight may take, in hours, before it is canceled.
+	SettingMaxFlightHours = "max_flight_hours"
+	// SettingMaxOpenFlights is how many Flights of one pipeline may be open at once.
+	SettingMaxOpenFlights = "max_open_flights"
+)
+
+// KindFlightStarted is the kind of entry of a Flight that was started; TargetFlight is the kind of its target.
+const (
+	KindFlightStarted entry.Kind = "pipelines.flight_started"
+	TargetFlight                 = "pipelines.flight"
+)
+
+// KindPlanItem is the kind of Station work that reads the definition of a Flight at its ref. The Station reports it to the module's own
+// route, which finishes it.
+const KindPlanItem = "pipelines.plan"
+
+// planAttempts is how many times a plan item is offered before it is lost: reading a definition changes nothing, so it may run again.
+const planAttempts = 3
+
+// stepLimit is the most step attempts a Flight's list shows: the most steps a definition may have, counting one attempt each.
+const stepLimit = 500
+
+// refBound is the longest ref a Flight is asked to run at, in bytes.
+const refBound = 256
+
+// mayStart says a kind of principal may start a Flight: a Station never does.
+func mayStart(kind entry.ActorKind) bool {
+	switch kind {
+	case entry.ActorPerson, entry.ActorService, entry.ActorAgent, entry.ActorSystem, entry.ActorOperator:
+		return true
+	}
+	return false
+}
+
+var refPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/@+-]*$`)
+
+// Flight is a Flight as the module shows it: one run of a pipeline at a ref.
+type Flight struct {
+	ID         uuid.UUID
+	PipelineID uuid.UUID
+	// Number is the Flight's number among those of its pipeline, from one.
+	Number int64
+	Status flight.Status
+	// WaitReason is the code that says why a queued Flight waits; empty when it does not.
+	WaitReason string
+	Ref        string
+	// Commit is the commit the ref named when a Station read the definition; empty before that.
+	Commit string
+	// DefinitionID is the definition the Flight was planned from; the nil id before that.
+	DefinitionID    uuid.UUID
+	StartedByKind   entry.ActorKind
+	StartedBy       uuid.UUID
+	CancelRequested bool
+	CancelReason    string
+	// Deadline is when the Flight is canceled if it has not ended.
+	Deadline   time.Time
+	Version    int64
+	CreatedAt  time.Time
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+}
+
+// Step is one attempt of one step of a Flight.
+type Step struct {
+	ID          uuid.UUID
+	FlightID    uuid.UUID
+	Name        string
+	Attempt     int
+	Status      flight.StepStatus
+	Needs       []string
+	ImageDigest string
+	ExitCode    *int
+	Cause       string
+	SkipKind    string
+	StationID   uuid.UUID
+	CreatedAt   time.Time
+	StartedAt   *time.Time
+	FinishedAt  *time.Time
+}
+
+// Flights is the module's work on Flights: it starts them and reads them. It holds the queue of Station work, which is nil on a server that
+// has none; a start then fails.
+type Flights struct {
+	records *Records
+	units   *stations.Units
+}
+
+// NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the
+// module.
+func NewFlights(records *Records, units *stations.Units) *Flights {
+	return &Flights{records: records, units: units}
+}
+
+func flightTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetFlight, ID: id} }
+
+func flightKinds() []entry.Spec {
+	return []entry.Spec{{
+		Kind: KindFlightStarted, Explain: "A Flight of a pipeline was started at a ref; its number and ref are kept, and the plan work was queued for a Station of the pipeline's pool.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "pipeline", Type: entry.FieldUUID}, {Name: "number", Type: entry.FieldInt},
+			{Name: "ref", Type: entry.FieldString, Max: refBound},
+		},
+	}}
+}
+
+func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
+	f := Flight{
+		ID: r.ID, PipelineID: r.PipelineID, Number: r.Number, Status: flight.Status(r.Status), Ref: r.Ref,
+		StartedByKind: entry.ActorKind(r.StartedByKind), StartedBy: r.StartedBy, CancelRequested: r.IsCancelRequested,
+		Deadline: r.DeadlineAt, Version: r.Version, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
+	}
+	if r.WaitReason != nil {
+		f.WaitReason = *r.WaitReason
+	}
+	if r.Revision != nil {
+		f.Commit = *r.Revision
+	}
+	if r.DefinitionID != nil {
+		f.DefinitionID = *r.DefinitionID
+	}
+	if r.CancelReason != nil {
+		f.CancelReason = *r.CancelReason
+	}
+	return f
+}
+
+func fromStepRow(r pipelinesdb.PipelinesStepAttempt) (Step, error) {
+	s := Step{
+		ID: r.ID, FlightID: r.FlightID, Name: r.Step, Attempt: int(r.Attempt), Status: flight.StepStatus(r.Status),
+		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
+	}
+	if err := json.Unmarshal(r.Needs, &s.Needs); err != nil {
+		return Step{}, fmt.Errorf("the needs of a step attempt: %w", err)
+	}
+	if r.ImageReference != nil {
+		s.ImageDigest = *r.ImageReference
+	}
+	if r.ExitCode.Valid {
+		code := int(r.ExitCode.Int32)
+		s.ExitCode = &code
+	}
+	if r.Cause != nil {
+		s.Cause = *r.Cause
+	}
+	if r.SkipKind != nil {
+		s.SkipKind = *r.SkipKind
+	}
+	if r.StationID != nil {
+		s.StationID = *r.StationID
+	}
+	return s, nil
+}
+
+// validRef checks the ref a Flight is asked to run at: a branch, a tag or a full commit id, as Git names them, with nothing a command
+// line or a path would take for more. Only a Station resolves it.
+func validRef(ref string) error {
+	switch {
+	case len(ref) > refBound:
+		return refuse(ErrInvalid, fmt.Sprintf("a ref is at most %d bytes", refBound))
+	case !refPattern.MatchString(ref):
+		return refuse(ErrInvalid, "a ref starts with a letter or digit and uses only letters, digits and . _ / @ + -")
+	case strings.Contains(ref, "..") || strings.Contains(ref, "//") || strings.Contains(ref, "@{") || strings.HasSuffix(ref, "/") ||
+		strings.HasSuffix(ref, ".") || strings.HasSuffix(ref, ".lock"):
+		return refuse(ErrInvalid, "a ref cannot hold '..', '//', '@{' or end with '/', '.' or '.lock'")
+	}
+	return nil
+}
+
+// Start starts a Flight of the live pipeline of the unit's Organization with the name given, at ref (the pipeline's default branch when
+// ref is empty), and records it. The Flight waits, queued, for a Station of the pipeline's pool to read its definition: the plan work is
+// queued in the same unit, so a Flight and its work exist together or not at all. An archived, trashed or missing pipeline is
+// ErrNotFound; a pipeline with no pool is ErrNoPool; one that holds its limit of open Flights is ErrFlightLimit.
+func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string) (Flight, error) {
+	by := u.Actor()
+	if !mayStart(by.Kind) {
+		return Flight{}, refuse(ErrInvalid, "only a person, a service account or an agent starts a Flight")
+	}
+	found, err := f.records.Find(ctx, u, pipeline)
+	if err != nil {
+		return Flight{}, err
+	}
+	q, org := pipelinesdb.New(u.Tx()), u.Organization()
+	// The pipeline is held while the Flight is made, so a pipeline moved to the trash or archived meanwhile waits for this start.
+	row, err := q.LockLiveShared(ctx, pipelinesdb.LockLiveSharedParams{OrgID: org, ID: found.ID})
+	if tenancy.IsNoRows(err) || err == nil && row.IsArchived {
+		return Flight{}, ErrNotFound
+	}
+	if err != nil {
+		return Flight{}, err
+	}
+	pool := poolOf(row.PoolID)
+	if pool == uuid.Nil {
+		return Flight{}, refuse(ErrNoPool, "the pipeline names no pool of Stations: name one in the pipeline before starting a Flight")
+	}
+	if ref == "" {
+		ref = row.DefaultBranch
+	}
+	if err = validRef(ref); err != nil {
+		return Flight{}, err
+	}
+	hours, err := f.records.settings.Int(ctx, u, SettingMaxFlightHours)
+	if err != nil {
+		return Flight{}, err
+	}
+	most, err := f.records.settings.Int(ctx, u, SettingMaxOpenFlights)
+	if err != nil {
+		return Flight{}, err
+	}
+	// The number is taken first: the counter row is locked until this unit ends, so the count of open Flights below is of a pipeline
+	// no other start is changing, and two starts at once cannot both take the last place.
+	counter, err := uuid.NewV7()
+	if err != nil {
+		return Flight{}, err
+	}
+	number, err := q.TakeFlightNumber(ctx, pipelinesdb.TakeFlightNumberParams{OrgID: org, ID: counter, PipelineID: row.ID})
+	if tenancy.IsNoRows(err) {
+		return Flight{}, ErrNotFound
+	}
+	if err != nil {
+		return Flight{}, err
+	}
+	open, err := q.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: org, PipelineID: row.ID, Most: clampInt32(most)})
+	if err != nil {
+		return Flight{}, err
+	}
+	if open >= most {
+		return Flight{}, refuse(ErrFlightLimit, fmt.Sprintf("the pipeline already holds its limit of %d Flights that have not ended", most))
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Flight{}, err
+	}
+	wait := flight.WaitDefinitionPending
+	inserted, err := q.InsertFlight(ctx, pipelinesdb.InsertFlightParams{
+		OrgID: org, ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
+		DeadlineAt: u.Now().Add(time.Duration(hours) * time.Hour),
+	})
+	if tenancy.IsNoRows(err) {
+		return Flight{}, ErrNotFound
+	}
+	if err != nil {
+		return Flight{}, err
+	}
+	if f.units == nil {
+		return Flight{}, ErrNoQueue
+	}
+	if _, err = f.units.EnqueueIn(ctx, u, stations.Item{Pool: pool, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts}); err != nil {
+		return Flight{}, err
+	}
+	err = u.Record(ctx, entry.Entry{Kind: KindFlightStarted, Target: flightTarget(id), Facts: map[string]any{
+		"flight": id, "pipeline": row.ID, "number": number, "ref": ref,
+	}})
+	return fromFlightRow(inserted), err
+}
+
+// clampInt32 holds a setting, which its declaration bounds far below the limit, to the size of a statement's argument.
+func clampInt32(n int64) int32 {
+	if n > 1<<30 {
+		return 1 << 30
+	}
+	if n < 0 {
+		return 0
+	}
+	return int32(n)
+}
+
+// GetFlight reads a Flight of the unit's Organization by its id.
+func (*Flights) GetFlight(ctx context.Context, u *work.Unit, id uuid.UUID) (Flight, error) {
+	row, err := pipelinesdb.New(u.Tx()).GetFlight(ctx, pipelinesdb.GetFlightParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return Flight{}, ErrNoFlight
+	}
+	if err != nil {
+		return Flight{}, err
+	}
+	return fromFlightRow(row), nil
+}
+
+// ListFlights reads a page of the Flights of the live pipeline with the name given, newest first: those with a number below before (zero
+// for the first page), at most size of them.
+func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string, before int64, size int32) ([]Flight, error) {
+	found, err := f.records.Find(ctx, u, pipeline)
+	if err != nil {
+		return nil, err
+	}
+	if before <= 0 {
+		before = 1<<63 - 1
+	}
+	rows, err := pipelinesdb.New(u.Tx()).ListFlights(ctx, pipelinesdb.ListFlightsParams{
+		OrgID: u.Organization(), PipelineID: found.ID, Before: before, PageSize: size,
+	})
+	out := make([]Flight, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, fromFlightRow(r))
+	}
+	return out, err
+}
+
+// FlightSteps reads every attempt of every step of a Flight of the unit's Organization, at most stepLimit of them.
+func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID) ([]Step, error) {
+	if _, err := f.GetFlight(ctx, u, id); err != nil {
+		return nil, err
+	}
+	rows, err := pipelinesdb.New(u.Tx()).ListFlightSteps(ctx, pipelinesdb.ListFlightStepsParams{
+		OrgID: u.Organization(), FlightID: id, PageSize: stepLimit,
+	})
+	out := make([]Step, 0, len(rows))
+	for _, r := range rows {
+		step, serr := fromStepRow(r)
+		if serr != nil {
+			return nil, serr
+		}
+		out = append(out, step)
+	}
+	return out, err
+}
+
+// flightSettings are the module's settings of the Flights.
+func flightSettings() []module.Setting {
+	return []module.Setting{{
+		Name: SettingMaxFlightHours, Explain: "How long a Flight may take, in hours, before it is canceled.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "24", Min: 1, Max: 720, Organization: true,
+	}, {
+		Name: SettingMaxOpenFlights, Explain: "How many Flights of one pipeline may be open at once: queued or running. A start past it is refused.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "100", Min: 1, Max: 10000, Organization: true,
+	}}
+}

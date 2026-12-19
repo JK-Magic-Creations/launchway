@@ -537,6 +537,91 @@ export interface Schemas {
   };
   /** No fields. */
   readonly Empty: Record<string, never>;
+  /** One run of a pipeline at a ref. */
+  readonly Flight: {
+    /** Why a cancel was asked for. Absent when none was. */
+    readonly cancel_reason?: string;
+    /** Whether a cancel was asked for. */
+    readonly cancel_requested: boolean;
+    /** The commit the ref named when a Station read the definition. Absent before that. */
+    readonly commit?: string;
+    /** When the Flight was started. */
+    readonly created_at: string;
+    /** When the Flight is canceled if it has not ended. */
+    readonly deadline: string;
+    /** The definition the Flight was planned from. Absent before that. */
+    readonly definition_id?: string;
+    /** When the Flight ended. Absent while it is open. */
+    readonly finished_at?: string;
+    /** The id of the Flight; it never changes. */
+    readonly id: string;
+    /** The number of the Flight among those of its pipeline, from one. A number is never reused. */
+    readonly number: number;
+    /** The id of the pipeline the Flight runs. */
+    readonly pipeline_id: string;
+    /** The branch, tag or commit the Flight was asked to run at, as given. */
+    readonly ref: string;
+    /** When the first step began. Absent before that. */
+    readonly started_at?: string;
+    readonly started_by: Schemas["FlightPrincipal"];
+    /** Queued until a step begins, running while any step is open, then one of the three final statuses. */
+    readonly status: "queued" | "running" | "succeeded" | "failed" | "canceled";
+    /** The reason in words. Absent when the Flight does not wait. */
+    readonly wait?: string;
+    /** A code that says why a queued Flight waits. Absent when it does not. */
+    readonly wait_reason?: "definition_pending" | "no_station";
+  };
+  /** A page of Flights, newest first. */
+  readonly FlightPage: {
+    /** The Flights of the page. */
+    readonly items: readonly Schemas["Flight"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
+  /** Who started a Flight. */
+  readonly FlightPrincipal: {
+    /** The id of the principal. */
+    readonly id: string;
+    /** The kind of principal. */
+    readonly kind: "person" | "service" | "agent" | "system" | "operator";
+  };
+  /** What a Flight is started with. */
+  readonly FlightStart: {
+    /** The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref starts with a letter or digit and uses only letters, digits and . _ / @ + -. */
+    readonly ref?: string;
+  };
+  /** One attempt of one step of a Flight. The current state of a step is its latest attempt. */
+  readonly FlightStep: {
+    /** Which try of the step this is, from one. */
+    readonly attempt: number;
+    /** A code that says why the attempt failed. */
+    readonly cause?: string;
+    /** The exit code of the step's script. */
+    readonly exit_code?: number;
+    /** When the attempt ended. */
+    readonly finished_at?: string;
+    /** The id of the attempt. */
+    readonly id: string;
+    /** The digest of the image the step ran in, as the Station pulled it. */
+    readonly image_digest?: string;
+    /** The names of the steps this one waits for. */
+    readonly needs: readonly string[];
+    /** Why a step was skipped. */
+    readonly skip_kind?: "condition" | "upstream";
+    /** When the attempt began. */
+    readonly started_at?: string;
+    /** The Station that ran the attempt. */
+    readonly station_id?: string;
+    /** Where the attempt is. */
+    readonly status: "pending" | "queued" | "claimed" | "running" | "succeeded" | "failed" | "skipped" | "canceled";
+    /** The name of the step in the definition. */
+    readonly step: string;
+  };
+  /** The attempts of the steps of a Flight, at most 500. */
+  readonly FlightStepList: {
+    /** The attempts, ordered by step name and attempt. */
+    readonly items: readonly Schemas["FlightStep"][];
+  };
   /** What a repository is made with. */
   readonly GitNewRepository: {
     /** The name, the last segment of the clone address. Letters, digits, dot, dash and underscore, starting with a letter or digit. */
@@ -851,6 +936,8 @@ export interface Schemas {
     readonly definition_path: string;
     /** The id of the pipeline; it never changes. */
     readonly id: string;
+    /** The id of the pool of Stations that run the pipeline's Flights; absent until one is named. */
+    readonly pool_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
     readonly settings: Schemas["PipelineSettings"];
@@ -869,6 +956,8 @@ export interface Schemas {
     readonly default_branch?: string;
     /** The new path of the definition file. */
     readonly definition_path?: string;
+    /** The id of the pool of Stations that run the pipeline's Flights; an empty string clears it. */
+    readonly pool_id?: string;
     /** The new address of the repository. */
     readonly repository_url?: string;
     readonly settings?: Schemas["PipelineSettings"];
@@ -884,6 +973,8 @@ export interface Schemas {
     readonly default_branch?: string;
     /** The path of the definition file in the repository, relative to its root. .launchway/pipeline.yaml when not given. */
     readonly definition_path?: string;
+    /** The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one. */
+    readonly pool_id?: string;
     /** The address of the repository, https or ssh, kept as given. */
     readonly repository_url: string;
     readonly settings?: Schemas["PipelineSettings"];
@@ -926,6 +1017,8 @@ export interface Schemas {
     readonly etag: string;
     /** The id of the pipeline; restore and purge name it by this. */
     readonly id: string;
+    /** The id of the pool of Stations that run the pipeline's Flights; absent until one is named. */
+    readonly pool_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
     readonly settings: Schemas["PipelineSettings"];
@@ -2325,6 +2418,32 @@ export interface Operations {
     readonly body: Schemas["EchoRequest"];
     readonly result: Schemas["Echo"];
   };
+  /** Read a Flight */
+  readonly pipelinesGetFlight: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["Flight"];
+  };
+  /** List the steps of a Flight */
+  readonly pipelinesListFlightSteps: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["FlightStepList"];
+  };
   /** List the repositories of an Organization */
   readonly gitListRepositories: {
     readonly path: {
@@ -2720,6 +2839,44 @@ export interface Operations {
     };
     readonly body: Schemas["PipelineEmpty"];
     readonly result: Schemas["Pipeline"];
+  };
+  /** List the Flights of a pipeline */
+  readonly pipelinesListFlights: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most Flights a page holds. */
+      readonly limit?: number;
+      /** The order of the list, newest first. */
+      readonly sort?: "number";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["FlightPage"];
+  };
+  /** Start a Flight of a pipeline */
+  readonly pipelinesStartFlight: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["FlightStart"];
+    readonly result: Schemas["Flight"];
   };
   /** Take a pipeline out of the archive */
   readonly pipelinesUnarchivePipeline: {
@@ -3994,6 +4151,28 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  pipelinesGetFlight: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flights/{flight}",
+    pathParams: ["organization", "flight"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesListFlightSteps: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flights/{flight}/steps",
+    pathParams: ["organization", "flight"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   gitListRepositories: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories",
@@ -4234,6 +4413,28 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesListFlights: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights",
+    pathParams: ["organization", "pipeline"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesStartFlight: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "required",
     timeoutMs: 15000,
   },
   pipelinesUnarchivePipeline: {

@@ -36,18 +36,22 @@ func (Module) Manifest() module.Manifest {
 		Explain:    "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
-		Records:    kinds(),
-		Settings: []module.Setting{{
+		Records:    append(kinds(), flightKinds()...),
+		Items: []module.ItemKind{{
+			Kind: KindPlanItem, Explain: "Reading the definition of a Flight at its ref: a Station of the pipeline's pool reads the file and reports what it found to the module's own route, which finishes the item.",
+		}},
+		Settings: append([]module.Setting{{
 			Name: SettingMaxPipelines, Explain: "How many pipelines an Organization may hold: live, archived and in the trash alike, until each is removed for good.",
 			Class: blob.ClassOperational, Type: module.SettingInt, Default: "200", Min: 1, Max: 10000, Organization: true,
-		}},
+		}}, flightSettings()...),
 		Participant: participant{},
 	}
 }
 
 // Start binds a handler to every operation of the contract.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	h := &handlers{Records: New(kit.Settings())}
+	records := New(kit.Settings())
+	h := &handlers{Records: records, Flights: NewFlights(records, kit.Stations())}
 	r := kit.API()
 	return errors.Join(
 		api.HandleOrg(r, "pipelinesListPipelines", h.listPipelines),
@@ -60,6 +64,10 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesListTrash", h.listTrash),
 		api.HandleOrg(r, "pipelinesRestorePipeline", h.restorePipeline),
 		api.HandleOrg(r, "pipelinesPurgePipeline", h.purgePipeline),
+		api.HandleOrg(r, "pipelinesStartFlight", h.startFlight),
+		api.HandleOrg(r, "pipelinesListFlights", h.listFlights),
+		api.HandleOrg(r, "pipelinesGetFlight", h.getFlight),
+		api.HandleOrg(r, "pipelinesListFlightSteps", h.listFlightSteps),
 	)
 }
 
@@ -72,12 +80,33 @@ func (participant) Refuse(context.Context, *work.Unit) error { return nil }
 func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err error) {
 	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q, org := pipelinesdb.New(tx), e.Organization()
-		n, eraseErr := q.EraseBatch(ctx, pipelinesdb.EraseBatchParams{OrgID: org, Batch: eraseBatch})
-		if eraseErr != nil || n == eraseBatch {
-			return eraseErr
+		// What hangs on a pipeline goes first, a batch of one kind at a time, so a pipeline's removal never cascades over more rows than a
+		// batch: the attempts, the Flights, the definitions the Flights named, the Flight numbers, then the pipelines.
+		for _, erase := range []func() (int64, error){
+			func() (int64, error) {
+				return q.EraseAttempts(ctx, pipelinesdb.EraseAttemptsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseFlights(ctx, pipelinesdb.EraseFlightsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseDefinitions(ctx, pipelinesdb.EraseDefinitionsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseFlightCounters(ctx, pipelinesdb.EraseFlightCountersParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseBatch(ctx, pipelinesdb.EraseBatchParams{OrgID: org, Batch: eraseBatch})
+			},
+		} {
+			n, eraseErr := erase()
+			if eraseErr != nil || n > 0 {
+				// A batch was removed (or failed): the call ends, and the next one carries on with what is left.
+				return eraseErr
+			}
 		}
 		// The rows are gone, so the count goes with them.
-		_, eraseErr = q.EraseCounts(ctx, org)
+		_, eraseErr := q.EraseCounts(ctx, org)
 		done = eraseErr == nil
 		return eraseErr
 	})
