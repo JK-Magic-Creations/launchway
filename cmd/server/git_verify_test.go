@@ -46,7 +46,7 @@ func TestThePresenceWalkLooksForEveryRepositoryOfEveryOrganization(t *testing.T)
 	var logged bytes.Buffer
 	census := &gitCensus{cell: w.cell, clock: w.clk, log: slog.New(slog.NewTextHandler(&logged, nil))}
 	looked := map[uuid.UUID]int{}
-	walk := census.presence(func(org, repo uuid.UUID) (bool, error) {
+	walk := census.presence(func(_, repo uuid.UUID) (bool, error) {
 		looked[repo]++
 		return repo != two.ID && repo != far.ID, nil
 	})
@@ -92,7 +92,7 @@ func TestTheGateAnswersStorageNotVerifiedUntilTheCheckPasses(t *testing.T) {
 	h := gate.wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached++ }))
 	ask := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/acme/one.git/info/refs?service=git-upload-pack", nil))
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/acme/one.git/info/refs?service=git-upload-pack", nil))
 		return rec
 	}
 	if rec := ask(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "Storage not verified") || rec.Header().Get("Retry-After") == "" || reached != 0 {

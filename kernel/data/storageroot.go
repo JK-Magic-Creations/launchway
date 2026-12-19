@@ -130,60 +130,49 @@ func (s *StorageRoots) MarkInUse(ctx context.Context, kind, holder string) error
 //
 // It does not detect an older copy of the right root: the same marker with the newer pushes missing passes.
 func (s *StorageRoots) Verify(ctx context.Context, root StorageRoot, kind, holder string, now time.Time, presence StoragePresence) error {
-	rec, hasRecord, err := s.Find(ctx, kind, holder)
+	st, err := s.survey(ctx, root, kind, holder)
 	if err != nil {
 		return err
 	}
-	raw, hasMarker, err := root.ReadMarker()
-	if err != nil {
-		return err
-	}
-	var marker StorageMarker
-	if hasMarker {
-		if marker, err = DecodeStorageMarker(raw); err != nil {
-			return err
-		}
-	}
+	rec, marker := st.rec, st.marker
 	switch {
-	case !hasRecord && !hasMarker:
-		if err = s.refuseSecondHolder(ctx, kind, holder); err != nil {
-			return err
-		}
-		if err = checkPresence(ctx, presence, true); err != nil {
-			return err
-		}
-		_, err = s.claim(ctx, root, kind, holder, now)
-		return err
-	case !hasRecord:
-		if err = checkPresence(ctx, presence, true); err != nil {
-			return err
-		}
-		return s.recordMarker(ctx, root, marker, kind, holder)
-	case !hasMarker:
+	case !st.hasRecord:
+		return s.first(ctx, root, st, kind, holder, now, presence)
+	case !st.hasMarker:
 		return fmt.Errorf("%w: the database recorded %s and the root has no marker", ErrForeignRoot, rec.ID)
 	case marker.ID != rec.ID || marker.Kind != kind || marker.Holder != holder:
 		return fmt.Errorf("%w: the database recorded %s and the root's marker says %s (%s of %s)", ErrForeignRoot, rec.ID, marker.ID, marker.Kind, marker.Holder)
-	}
-	occupied, err := root.Occupied()
-	if err != nil {
-		return err
-	}
-	switch {
-	case rec.InUse && !occupied:
+	case rec.InUse && !st.occupied:
 		return fmt.Errorf("%w: %s", ErrEmptyRoot, rec.ID)
-	case !rec.InUse && occupied:
+	case !rec.InUse && st.occupied:
 		// The record fell behind the root (a crash between a repository and its mark, or a record made before the mark): data is on
 		// the root, so an empty one is a fault from now on.
-		if err = s.q.MarkStorageRootInUse(ctx, dbq.MarkStorageRootInUseParams{Kind: kind, Holder: holder}); err != nil {
-			return err
-		}
+		return s.q.MarkStorageRootInUse(ctx, dbq.MarkStorageRootInUseParams{Kind: kind, Holder: holder})
 	}
 	return nil
 }
 
-// checkPresence runs the presence check, when the server gave one: a repository the database lists and the root lacks is a refusal
-// at every start. A claim also needs the list proved to its end (complete), since nothing else yet vouches for the root.
-func checkPresence(ctx context.Context, presence StoragePresence, complete bool) error {
+// first is the start of a holder that has no record: the claim of a root with no marker, or the record of a marker that was made
+// without one (a crash between the two). Both need no other holder's row and every listed repository on the root.
+func (s *StorageRoots) first(ctx context.Context, root StorageRoot, st survey, kind, holder string, now time.Time, presence StoragePresence) error {
+	if !st.hasMarker {
+		if err := s.refuseSecondHolder(ctx, kind, holder); err != nil {
+			return err
+		}
+	}
+	if err := checkPresence(ctx, presence); err != nil {
+		return err
+	}
+	if st.hasMarker {
+		return s.recordMarker(ctx, root, st.marker, kind, holder)
+	}
+	_, err := s.claim(ctx, root, kind, holder, now)
+	return err
+}
+
+// checkPresence runs the presence check, when the server gave one: a repository the database lists and the root lacks is a refusal, and
+// so is a list the check could not finish, since nothing else vouches for the root.
+func checkPresence(ctx context.Context, presence StoragePresence) error {
 	if presence == nil {
 		return nil
 	}
@@ -194,7 +183,7 @@ func checkPresence(ctx context.Context, presence StoragePresence, complete bool)
 	switch {
 	case r.Missing > 0:
 		return fmt.Errorf("%w: %d of the %d checked are missing", ErrRepositoriesMissing, r.Missing, r.Listed)
-	case complete && r.Truncated && r.Listed > 0:
+	case r.Truncated && r.Listed > 0:
 		return fmt.Errorf("%w: %d are listed and more than the start checks, so the root cannot be proved the right one; adopt it with storage-adopt", ErrRepositoriesMissing, r.Listed)
 	}
 	return nil
@@ -204,7 +193,7 @@ func checkPresence(ctx context.Context, presence StoragePresence, complete bool)
 // must be proved to its end. The server runs it after Verify with the transport held back (a walk of a large installation takes
 // minutes), and serves nothing from the root until it passes. It does nothing when there is no check.
 func CheckStoragePresence(ctx context.Context, presence StoragePresence) error {
-	return checkPresence(ctx, presence, true)
+	return checkPresence(ctx, presence)
 }
 
 // refuseSecondHolder refuses the claim of a holder when another holder of the kind has a root already: a new holder goes only through

@@ -77,14 +77,14 @@ func (p *presenceWalk) Check(ctx context.Context) (data.PresenceReport, error) {
 		}
 		for _, o := range page.Items {
 			if p.over() {
-				return p.finish(true), nil
+				return p.finish(ctx, true), nil
 			}
 			if err = p.organization(ctx, o); err != nil {
 				return p.report, err
 			}
 		}
 		if page.Next == uuid.Nil {
-			return p.finish(false), nil
+			return p.finish(ctx, false), nil
 		}
 		after = page.Next
 	}
@@ -156,13 +156,13 @@ func (p *presenceWalk) progress(at uuid.UUID) {
 }
 
 // finish logs the result and the time it took, and returns the report. A run cut at the budget says so, with how far it got.
-func (p *presenceWalk) finish(truncated bool) data.PresenceReport {
+func (p *presenceWalk) finish(ctx context.Context, truncated bool) data.PresenceReport {
 	p.report.Truncated = truncated
 	level := slog.LevelInfo
 	if p.report.Missing > 0 || truncated {
 		level = slog.LevelError
 	}
-	p.log.Log(context.Background(), level, "the Git storage was checked against the records", "organizations", p.orgs, "repositories", p.report.Listed,
+	p.log.Log(ctx, level, "the Git storage was checked against the records", "organizations", p.orgs, "repositories", p.report.Listed,
 		"missing", p.report.Missing, "first_missing", p.named, "truncated", truncated, "elapsed", p.clock.Since(p.started).Round(time.Millisecond).String())
 	return p.report
 }
@@ -189,6 +189,8 @@ func newVerifyGate(open bool) *verifyGate {
 }
 
 func (g *verifyGate) open() { g.state.Store(gateOpen) }
+
+func (g *verifyGate) isOpen() bool { return g.state.Load() == gateOpen }
 
 func (g *verifyGate) fail(err error) {
 	msg := err.Error()

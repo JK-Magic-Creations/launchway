@@ -193,6 +193,37 @@ func completeStorage(ctx context.Context, log *slog.Logger, g gitArgs, storage *
 	return bindDisk(log, storage, g.disk, g.pool, g.holderOrDefault())
 }
 
+// prepareGate makes the gate of the transport. With a census the check is a walk of every Organization's records and takes as long as
+// the installation is large, so the gate starts closed and startVerification opens it; without one the check ends here, before
+// anything listens, and the gate is open.
+func prepareGate(ctx context.Context, log *slog.Logger, g gitArgs, storage *role.Storage) (*verifyGate, error) {
+	if g.census != nil && g.pool != nil {
+		return newVerifyGate(false), nil
+	}
+	if err := completeStorage(ctx, log, g, storage); err != nil {
+		return nil, err
+	}
+	return newVerifyGate(true), nil
+}
+
+// startVerification runs the check that prepareGate left for later, when there is one: it opens the gate when the storage is verified
+// and fails it, for good, when it is not. It returns the task to wait for, or nil when the gate was open from the start.
+func startVerification(life context.Context, log *slog.Logger, g gitArgs, storage *role.Storage, gate *verifyGate) *spawn.Task {
+	if g.census == nil || g.pool == nil {
+		return nil
+	}
+	return spawn.Go(life, "git storage verification", func(ctx context.Context) error {
+		if err := completeStorage(ctx, log, g, storage); err != nil {
+			gate.fail(err)
+			log.LogAttrs(ctx, slog.LevelError, "the Git storage failed its check and the transport serves nothing", slog.Any("error", err))
+			return nil
+		}
+		gate.open()
+		log.LogAttrs(ctx, slog.LevelInfo, "the Git storage is verified and the transport serves")
+		return nil
+	})
+}
+
 // startGit serves the Git transport on the listener named by g, until the stop it returns is called. Off, it does nothing and
 // returns a stop that does nothing. wrap puts the role behind the kernel's transport door before the listener serves anything.
 func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs, runner role.Runner,
@@ -232,14 +263,9 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	if err != nil {
 		return nil, rollback(fmt.Errorf("the Git transport door: %w", err))
 	}
-	// With a census the check is a walk of every Organization's records and takes as long as the installation is large, so the
-	// transport listens at once and answers "storage not verified" until the check ends; without one it ends before anything listens.
-	asynchronous := g.census != nil && g.pool != nil
-	gate := newVerifyGate(!asynchronous)
-	if !asynchronous {
-		if err = completeStorage(life, log, g, storage); err != nil {
-			return nil, rollback(fmt.Errorf("the Git transport: %w", err))
-		}
+	gate, err := prepareGate(life, log, g, storage)
+	if err != nil {
+		return nil, rollback(fmt.Errorf("the Git transport: %w", err))
 	}
 	hs := &http.Server{Handler: gate.wrap(gitRoutes(handler, clk, log, network)), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
 	stopSSH, err := startSSH(base, log, clk, g.ssh, srv, handler)
@@ -253,20 +279,8 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		return nil, rollback(errors.Join(fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err), stopSSH(base)))
 	}
 	task := serveGitHTTP(life, hs, ln)
-	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()), slog.Bool("verified", !asynchronous))
-	var verified *spawn.Task
-	if asynchronous {
-		verified = spawn.Go(life, "git storage verification", func(ctx context.Context) error {
-			if err := completeStorage(ctx, log, g, storage); err != nil {
-				gate.fail(err)
-				log.LogAttrs(ctx, slog.LevelError, "the Git storage failed its check and the transport serves nothing", slog.Any("error", err))
-				return nil
-			}
-			gate.open()
-			log.LogAttrs(ctx, slog.LevelInfo, "the Git storage is verified and the transport serves")
-			return nil
-		})
-	}
+	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()), slog.Bool("verified", gate.isOpen()))
+	verified := startVerification(life, log, g, storage, gate)
 	return func(ctx context.Context) error {
 		// The order is the point. The listener first stops taking connections and lets the requests in flight finish, until ctx ends;
 		// what is left is then cut. Only after that does the transport's life end, so no fetch or push is canceled inside its grace.
