@@ -244,11 +244,11 @@ func TestAnonymousPublicFetchEndsItsUnitBeforeTheFakeRunnerStreams(t *testing.T)
 		return err
 	})
 	h := w.handler(t)
-	status, body := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
+	status, body := transportRequest(t, h, http.MethodGet, host+"/acme/open/info/refs?service=git-upload-pack", "", nil)
 	if status != http.StatusOK || !strings.Contains(body, "# service=git-upload-pack") {
 		t.Fatalf("the public advertisement answered %d %q", status, body)
 	}
-	status, body = transportRequest(t, h, http.MethodPost, host+"/git/acme/open.git/git-upload-pack", "0000",
+	status, body = transportRequest(t, h, http.MethodPost, host+"/acme/open.git/git-upload-pack", "0000",
 		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
 	if status != http.StatusOK || w.runner.runs.Load() != 2 {
 		t.Fatalf("the public fetch answered %d %q after %d runs", status, body, w.runner.runs.Load())
@@ -322,10 +322,10 @@ func TestAVisibilityChangePastTheDecisionStartBoundIsRefusedLikeAMissingReposito
 	}
 	h := w.server(t, nil, api.DenyAll(), tune)
 	body := "0000"
-	expired := transportResponse(t, h, http.MethodPost, host+"/git/acme/open/git-upload-pack", body,
+	expired := transportResponse(t, h, http.MethodPost, host+"/acme/open/git-upload-pack", body,
 		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
 	decided := decisions
-	missing := transportResponse(t, h, http.MethodPost, host+"/git/acme/missing/git-upload-pack", body,
+	missing := transportResponse(t, h, http.MethodPost, host+"/acme/missing/git-upload-pack", body,
 		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
 	if expired.Code != http.StatusUnauthorized || expired.Body.String() != missing.Body.String() || expired.Header().Get("WWW-Authenticate") != missing.Header().Get("WWW-Authenticate") {
 		t.Fatalf("revoked decision: %d %q %#v; missing: %d %q %#v", expired.Code, expired.Body, expired.Header(), missing.Code, missing.Body, missing.Header())
@@ -359,7 +359,7 @@ func TestASlowPublicFetchPastTheStartBoundIsRefreshedAndServed(t *testing.T) {
 	h := w.server(t, nil, api.DenyAll(), tune)
 	body := "0000"
 	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
-	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-upload-pack", slow, int64(len(body)),
+	res := transportResponseReader(t, h, http.MethodPost, host+"/acme/open/git-upload-pack", slow, int64(len(body)),
 		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
 	if res.Code != http.StatusOK || w.runner.runs.Load() != 1 || decisions != 2 {
 		t.Fatalf("the slow public fetch answered %d %q after %d runs and %d decisions", res.Code, res.Body.String(), w.runner.runs.Load(), decisions)
@@ -387,7 +387,7 @@ func TestTimeSpentDecidingCountsTowardTheStartBound(t *testing.T) {
 	h := w.server(t, nil, api.DenyAll(), tune)
 	body := "0000"
 	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(1 * time.Second) }}
-	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-upload-pack", slow, int64(len(body)),
+	res := transportResponseReader(t, h, http.MethodPost, host+"/acme/open/git-upload-pack", slow, int64(len(body)),
 		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
 	if res.Code != http.StatusOK || res.Body.String() != "0000" || w.runner.runs.Load() != 1 || decisions != 2 {
 		t.Fatalf("a fetch whose decision took four seconds and whose body took one answered %d %q after %d runs and %d decisions",
@@ -418,7 +418,7 @@ func TestASlowFetchThroughMakeGitDoorPastTheStartBoundIsRefreshedAndServed(t *te
 	})
 	body := "0000"
 	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
-	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/private/git-upload-pack", slow, int64(len(body)),
+	res := transportResponseReader(t, h, http.MethodPost, host+"/acme/private/git-upload-pack", slow, int64(len(body)),
 		map[string]string{"Content-Type": "application/x-git-upload-pack-request", "Authorization": "test-only-not-a-secret"})
 	if res.Code != http.StatusOK || res.Body.String() != "0000" || w.runner.runs.Load() != 1 || authz.calls.Load() != 2 {
 		t.Fatalf("the slow fetch through makeGitDoor answered %d %q after %d runs and %d authorizations",
@@ -451,7 +451,7 @@ func TestARefreshThatFailsIsRefusedLikeTheStart(t *testing.T) {
 	})
 	body := "0000"
 	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
-	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/private/git-upload-pack", slow, int64(len(body)),
+	res := transportResponseReader(t, h, http.MethodPost, host+"/acme/private/git-upload-pack", slow, int64(len(body)),
 		map[string]string{"Content-Type": "application/x-git-upload-pack-request", "Authorization": "test-only-not-a-secret"})
 	want := "Access to this repository could not be checked just now. Try again in a minute.\n"
 	if res.Code != http.StatusServiceUnavailable || res.Body.String() != want || w.runner.runs.Load() != 0 || authz.calls.Load() != 2 {
@@ -483,7 +483,7 @@ func TestARefreshedDecisionForAnotherRepositoryIsRefusedBeforeGit(t *testing.T) 
 	h := w.server(t, nil, api.DenyAll(), tune)
 	body := "0000"
 	slow := &firstReadHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
-	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-upload-pack", slow, int64(len(body)),
+	res := transportResponseReader(t, h, http.MethodPost, host+"/acme/open/git-upload-pack", slow, int64(len(body)),
 		map[string]string{"Content-Type": "application/x-git-upload-pack-request"})
 	want := "Access to this repository could not be checked just now. Try again in a minute.\n"
 	if res.Code != http.StatusServiceUnavailable || res.Body.String() != want || w.runner.runs.Load() != 0 || decisions.Load() != 2 {
@@ -502,7 +502,7 @@ func TestAStagedPushPastTheStartBoundIsRefreshedAndServed(t *testing.T) {
 	body := pushBody("refs/heads/main")
 	reader := &eofHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
-	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", reader, int64(len(body)),
+	res := transportResponseReader(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", reader, int64(len(body)),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "ERR") || w.runner.runs.Load() != 1 {
 		t.Fatalf("the staged push answered %d %q after %d runs", res.Code, res.Body.String(), w.runner.runs.Load())
@@ -536,7 +536,7 @@ func TestAStagedPushWhoseAccessIsRevokedDuringStagingIsRefusedBeforeGit(t *testi
 	}}
 	h := w.server(t, gitDoorAuthn{}, permission, tune)
 	before := doorRefs(t, w, w.scope.Organization().ID(), made.ID)
-	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", reader, int64(len(body)),
+	res := transportResponseReader(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", reader, int64(len(body)),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "ERR Repository not found") {
 		t.Fatalf("the revoked staged push answered %d %q", res.Code, res.Body.String())
@@ -584,7 +584,7 @@ func TestARefreshedPushDecisionRecordsThePushUnderItsFreshVersion(t *testing.T) 
 		w.clk.Advance(6 * time.Second)
 	}}
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, tune)
-	res := transportResponseReader(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", reader, int64(len(body)),
+	res := transportResponseReader(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", reader, int64(len(body)),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "ERR") || w.runner.runs.Load() != 1 {
 		t.Fatalf("the refreshed push answered %d %q after %d runs", res.Code, res.Body.String(), w.runner.runs.Load())
@@ -631,7 +631,7 @@ func TestAVisibilityChangeAfterTheRunnerStartedDoesNotRevokeTheStream(t *testing
 		_, err := io.WriteString(p.Stdout, "0000")
 		return err
 	})
-	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
+	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/acme/open/info/refs?service=git-upload-pack", "", nil)
 	if status != http.StatusOK || !strings.Contains(body, "# service=git-upload-pack") || w.runner.runs.Load() != 1 {
 		t.Fatalf("the started stream did not complete: %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
@@ -643,7 +643,7 @@ func TestAnOnDiskRepositoryThatIsGoneBeforeStartIsRefusedWithoutRunningGit(t *te
 	if err := w.storage.Delete(t.Context(), w.scope.Organization().ID(), made.ID); err != nil {
 		t.Fatal(err)
 	}
-	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
+	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/acme/open/info/refs?service=git-upload-pack", "", nil)
 	if status != http.StatusNotFound || !strings.Contains(body, "Repository not found") || w.runner.runs.Load() != 0 {
 		t.Fatalf("the missing on-disk repository answered %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
@@ -659,7 +659,7 @@ func TestAnOldPublicMarkOnDiskDoesNotGrantAPrivateRepository(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, made.ID.String()), []byte("public\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/git/acme/private/info/refs?service=git-upload-pack", "", nil)
+	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/acme/private/info/refs?service=git-upload-pack", "", nil)
 	if status != http.StatusUnauthorized || !strings.Contains(body, "Authentication is required") || w.runner.runs.Load() != 0 {
 		t.Fatalf("the old public mark granted a read: %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
@@ -682,8 +682,8 @@ func TestADeletingOrganizationIsAnsweredExactlyLikeAnUnknownSlug(t *testing.T) {
 		if c.contentType != "" {
 			header = map[string]string{"Content-Type": c.contentType}
 		}
-		gone := transportResponse(t, h, c.method, host+"/git/acme/open"+c.tail, c.body, header)
-		unknown := transportResponse(t, h, c.method, host+"/git/unknown/open"+c.tail, c.body, header)
+		gone := transportResponse(t, h, c.method, host+"/acme/open"+c.tail, c.body, header)
+		unknown := transportResponse(t, h, c.method, host+"/unknown/open"+c.tail, c.body, header)
 		if gone.Code != unknown.Code || gone.Body.String() != unknown.Body.String() || gone.Header().Get("Content-Type") != unknown.Header().Get("Content-Type") || gone.Header().Get("WWW-Authenticate") != unknown.Header().Get("WWW-Authenticate") {
 			t.Errorf("%s: deleting answered %d %q %#v; unknown answered %d %q %#v", c.name, gone.Code, gone.Body, gone.Header(), unknown.Code, unknown.Body, unknown.Header())
 		}
@@ -693,7 +693,7 @@ func TestADeletingOrganizationIsAnsweredExactlyLikeAnUnknownSlug(t *testing.T) {
 func TestACookieIsRefusedOnTheTransportEvenForAPublicRepository(t *testing.T) {
 	w := newGitDoorWorld(t)
 	w.create(t, "open", gitmodule.Public)
-	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "",
+	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/acme/open/info/refs?service=git-upload-pack", "",
 		map[string]string{"Cookie": "launchway_person=test-only-not-a-secret"})
 	if status != http.StatusForbidden || !strings.Contains(body, "Cookies are not accepted") || w.runner.runs.Load() != 0 {
 		t.Fatalf("a cookie-bearing request answered %d %q, %d runs", status, body, w.runner.runs.Load())
@@ -711,7 +711,7 @@ func TestAnonymousReceiveIsRefusedBeforeGitRuns(t *testing.T) {
 	w.create(t, "open", gitmodule.Public)
 	// Even a permission hook that allows everything cannot turn the zero principal into a pusher.
 	h := w.server(t, nil, allowTransportPermissions{}, allowPush)
-	status, body := transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", "0000",
+	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", "0000",
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request"})
 	if status != http.StatusUnauthorized || !strings.Contains(body, "Authentication is required") || w.runner.runs.Load() != 0 {
 		t.Fatalf("anonymous receive answered %d %q, %d runs", status, body, w.runner.runs.Load())
@@ -744,7 +744,7 @@ func TestAProtocolRejectionNeverReachesTheOrganizationResolver(t *testing.T) {
 	resolver := &resolverSpy{}
 	tune := func(cfg *api.TransportConfig) { cfg.Organizations = resolver }
 	h := w.server(t, nil, api.DenyAll(), tune)
-	status, _ := transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", "0000",
+	status, _ := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", "0000",
 		map[string]string{"Content-Type": "text/plain"})
 	if status != http.StatusUnsupportedMediaType || resolver.calls != 0 {
 		t.Fatalf("the rejection answered %d and resolved %d Organizations", status, resolver.calls)
@@ -756,11 +756,11 @@ func TestInvalidOrganizationAndRepositoryNamesNeverReachTheResolver(t *testing.T
 	resolver := &resolverSpy{}
 	h := w.server(t, nil, api.DenyAll(), func(cfg *api.TransportConfig) { cfg.Organizations = resolver })
 	for _, target := range []string{
-		host + "/git/Acme/open/info/refs?service=git-upload-pack",
-		host + "/git/ab/open/info/refs?service=git-upload-pack",
-		host + "/git/../open/info/refs?service=git-upload-pack",
-		host + "/git/acme/../info/refs?service=git-upload-pack",
-		host + "/git/acme/con/info/refs?service=git-upload-pack",
+		host + "/Acme/open/info/refs?service=git-upload-pack",
+		host + "/ab/open/info/refs?service=git-upload-pack",
+		host + "/../open/info/refs?service=git-upload-pack",
+		host + "/acme/../info/refs?service=git-upload-pack",
+		host + "/acme/con/info/refs?service=git-upload-pack",
 	} {
 		status, _ := transportRequest(t, h, http.MethodGet, target, "", nil)
 		if status != http.StatusBadRequest {
@@ -798,12 +798,12 @@ func TestASuspendedOrganizationCannotStartAReceive(t *testing.T) {
 	}
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, tune)
 	header := map[string]string{"Authorization": "test-only-not-a-secret"}
-	status, body := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-receive-pack", "", header)
+	status, body := transportRequest(t, h, http.MethodGet, host+"/acme/open/info/refs?service=git-receive-pack", "", header)
 	if status != http.StatusNotFound || !strings.Contains(body, "Repository not found") {
 		t.Fatalf("a suspended receive advertisement answered %d %q", status, body)
 	}
 	header["Content-Type"] = "application/x-git-receive-pack-request"
-	status, body = transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
+	status, body = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
 	if status != http.StatusOK || !strings.Contains(body, "ERR Repository not found") || decisions != 0 || w.runner.runs.Load() != 0 {
 		t.Fatalf("a suspended receive answered %d %q, %d decisions, %d runs", status, body, decisions, w.runner.runs.Load())
 	}
@@ -822,7 +822,7 @@ func TestAReaderWithoutPushPermissionIsToldTheyMayReadButNotWrite(t *testing.T) 
 	w := newGitDoorWorld(t)
 	w.create(t, "private", gitmodule.Private)
 	h := w.server(t, gitDoorAuthn{}, readPermission{}, allowPush)
-	status, body := transportRequest(t, h, http.MethodPost, host+"/git/acme/private/git-receive-pack", pushBody("refs/heads/main"),
+	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/private/git-receive-pack", pushBody("refs/heads/main"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if status != http.StatusOK || !strings.Contains(body, "may read this repository but not push") || w.runner.runs.Load() != 0 {
 		t.Fatalf("a reader's push answered %d %q, %d runs", status, body, w.runner.runs.Load())
@@ -834,12 +834,12 @@ func TestAReceiveIsRefusedByDefaultEvenForAPrincipalWhoMayPush(t *testing.T) {
 	w.create(t, "open", gitmodule.Public)
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
 	header := map[string]string{"Authorization": "test-only-not-a-secret"}
-	status, body := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-receive-pack", "", header)
+	status, body := transportRequest(t, h, http.MethodGet, host+"/acme/open/info/refs?service=git-receive-pack", "", header)
 	if status != http.StatusNotFound || !strings.Contains(body, "Repository not found") || w.runner.runs.Load() != 0 {
 		t.Fatalf("a default-refused receive advertisement answered %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
 	header["Content-Type"] = "application/x-git-receive-pack-request"
-	status, body = transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
+	status, body = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
 	if status != http.StatusOK || !strings.Contains(body, "ERR Repository not found") || w.runner.runs.Load() != 0 {
 		t.Fatalf("a default-refused receive answered %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
@@ -862,7 +862,7 @@ func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) 
 		return err
 	})
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
-	status, body := transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"),
+	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if status != http.StatusOK {
 		t.Fatalf("receive answered %d %q", status, body)
@@ -885,7 +885,7 @@ func TestAnAbnormalEndAfterAnAcknowledgmentStillRecordsTheRef(t *testing.T) {
 		return errors.Join(err, errors.New("the fake process ended before its terminal report"))
 	})
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
-	_, _ = transportRequest(t, h, http.MethodPost, host+"/git/acme/open/git-receive-pack", pushBody("refs/heads/main"),
+	_, _ = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	entries := pushEntries(w.rec.Entries())
 	if len(entries) != 1 || decodePushRef(t, entryFacts(t, entries[0])) != "refs/heads/main" {
@@ -944,7 +944,7 @@ func TestTheDecideUnitHasItsOwnDeadline(t *testing.T) {
 		}
 	}
 	h := w.server(t, nil, api.DenyAll(), tune)
-	status, body := transportRequest(t, h, http.MethodGet, host+"/git/acme/open/info/refs?service=git-upload-pack", "", nil)
+	status, body := transportRequest(t, h, http.MethodGet, host+"/acme/open/info/refs?service=git-upload-pack", "", nil)
 	if status != http.StatusServiceUnavailable || w.runner.runs.Load() != 0 {
 		t.Fatalf("a decide past its deadline answered %d %q and ran %d processes", status, body, w.runner.runs.Load())
 	}
@@ -955,8 +955,8 @@ func TestAnAuthenticatedPrivateAndMissingRepositoryAreBothNotFound(t *testing.T)
 	w.create(t, "private", gitmodule.Private)
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
 	header := map[string]string{"Authorization": "test-only-not-a-secret"}
-	a, ba := transportRequest(t, h, http.MethodGet, host+"/git/acme/private/info/refs?service=git-upload-pack", "", header)
-	b, bb := transportRequest(t, h, http.MethodGet, host+"/git/acme/missing/info/refs?service=git-upload-pack", "", header)
+	a, ba := transportRequest(t, h, http.MethodGet, host+"/acme/private/info/refs?service=git-upload-pack", "", header)
+	b, bb := transportRequest(t, h, http.MethodGet, host+"/acme/missing/info/refs?service=git-upload-pack", "", header)
 	if a != http.StatusNotFound || a != b || ba != bb {
 		t.Fatalf("private answered %d %q and missing %d %q", a, ba, b, bb)
 	}
@@ -968,7 +968,7 @@ func TestTheOuterWrapperChecksTheEscapedPathBeforeItsDecodedPrefix(t *testing.T)
 		called = true
 		w.WriteHeader(http.StatusOK)
 	}), gitDoorClock{}, slog.New(slog.DiscardHandler))
-	for _, target := range []string{host + "/%2Fgit/acme/open/info/refs", host + "/%2e%2e/git/acme/open/info/refs", host + "/git/%252e%252e/open/info/refs"} {
+	for _, target := range []string{host + "/%2F/acme/open/info/refs", host + "/%2e%2e/acme/open/info/refs", host + "/%252e%252e/open/info/refs"} {
 		status, _ := transportRequest(t, h, http.MethodGet, target, "", nil)
 		if status != http.StatusBadRequest {
 			t.Errorf("%s answered %d", target, status)
@@ -984,9 +984,9 @@ func TestTheWrapperRefusesEscapedMountAndPathFormsBeforeRewriting(t *testing.T) 
 	w.create(t, "open", gitmodule.Public)
 	h := w.handler(t)
 	for _, target := range []string{
-		host + "/%2Fgit/acme/open/info/refs?service=git-upload-pack",
-		host + "/git/acme/%2e%2e/info/refs?service=git-upload-pack",
-		host + "/git/acme/%252e%252e/info/refs?service=git-upload-pack",
+		host + "/%2F/acme/open/info/refs?service=git-upload-pack",
+		host + "/acme/%2e%2e/info/refs?service=git-upload-pack",
+		host + "/acme/%252e%252e/info/refs?service=git-upload-pack",
 	} {
 		status, body := transportRequest(t, h, http.MethodGet, target, "", nil)
 		if status != http.StatusBadRequest || w.runner.runs.Load() != 0 {
@@ -1071,7 +1071,7 @@ func TestAnAnonymousGitCloneOfAPublicRepositoryWorksThroughTheRealListener(t *te
 	w.runner.set(true, nil)
 	address := startTestListener(t, w, w.root, w.runner)
 	destination := filepath.Join(t.TempDir(), "copy")
-	_, err := proc.Run(t.Context(), proc.Command{Program: w.binary, Args: []string{"clone", "--quiet", "http://" + address + "/git/acme/open.git", destination},
+	_, err := proc.Run(t.Context(), proc.Command{Program: w.binary, Args: []string{"clone", "--quiet", "http://" + address + "/acme/open.git", destination},
 		Env: []string{"PATH=" + filepath.Dir(w.binary), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}, Timeout: 20 * time.Second})
 	if err != nil {
 		t.Fatalf("anonymous clone through the door: %v", err)
@@ -1098,7 +1098,7 @@ func TestARealListenerServesPublicFetchThroughTheDoorAndFakeRunner(t *testing.T)
 			t.Errorf("closing the test connection: %v", closeErr)
 		}
 	}()
-	res := socketResponse(t, conn, http.MethodGet, "/git/acme/open/info/refs?service=git-upload-pack")
+	res := socketResponse(t, conn, http.MethodGet, "/acme/open/info/refs?service=git-upload-pack")
 	defer func() {
 		if closeErr := res.Body.Close(); closeErr != nil {
 			t.Errorf("closing the response body: %v", closeErr)

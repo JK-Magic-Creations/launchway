@@ -197,7 +197,7 @@ func TestAPushAcknowledgedBeforeTheStopIsRecordedEvenWhileItsRecordIsStillBeingW
 	parts.rec = gate
 	w.runner.set(false, func(_ context.Context, p role.Process) error { return acknowledgment(p) })
 	address, stop := shutdownListener(t, w, parts, w.runner)
-	push := send(t, address, http.MethodPost, "/git/acme/open/git-receive-pack", pushBody("refs/heads/main"))
+	push := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody("refs/heads/main"))
 	<-gate.entered // Git has acknowledged the push; its record is not yet written
 	done := stopBegun(t, address, stop)
 	notDone(t, done, "an acknowledged push had no record")
@@ -234,8 +234,8 @@ func TestAFetchAndAPushInFlightWhenTheStopBeginsBothCompleteWithinTheGrace(t *te
 		return err
 	})
 	address, stop := shutdownListener(t, w, w.parts, w.runner)
-	fetch := send(t, address, http.MethodGet, "/git/acme/open/info/refs?service=git-upload-pack", "")
-	push := send(t, address, http.MethodPost, "/git/acme/open/git-receive-pack", pushBody("refs/heads/main"))
+	fetch := send(t, address, http.MethodGet, "/acme/open/info/refs?service=git-upload-pack", "")
+	push := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody("refs/heads/main"))
 	<-fetching
 	<-pushing
 	done := stopBegun(t, address, stop)
@@ -295,7 +295,7 @@ func realFetch(t *testing.T, address string) int {
 	if err != nil {
 		t.Fatalf("the Git listener did not take the connection: %v", err)
 	}
-	res := socketResponse(t, conn, http.MethodGet, "/git/acme/open/info/refs?service=git-upload-pack")
+	res := socketResponse(t, conn, http.MethodGet, "/acme/open/info/refs?service=git-upload-pack")
 	if closeErr := errors.Join(res.Body.Close(), conn.Close()); closeErr != nil {
 		t.Error(closeErr)
 	}
@@ -354,7 +354,7 @@ func TestAPushWhoseRecordIsStillBeingWrittenWhenTheGraceExpiresIsRecordedInTheAu
 	parts.rec = gate
 	w.runner.set(false, func(_ context.Context, p role.Process) error { return acknowledgment(p) })
 	address, stop := shutdownListener(t, w, parts, w.runner)
-	push := send(t, address, http.MethodPost, "/git/acme/open/git-receive-pack", pushBody("refs/heads/main"))
+	push := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody("refs/heads/main"))
 	<-gate.entered
 	grace, expire := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -396,7 +396,7 @@ func TestTheLongestAcknowledgedRefNameIsRecordedInTheRealLedger(t *testing.T) {
 		return writeErr
 	})
 	address, stop := shutdownListener(t, w, parts, w.runner)
-	x := send(t, address, http.MethodPost, "/git/acme/open/git-receive-pack", pushBody(ref))
+	x := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody(ref))
 	x.must(t, "the push")
 	stopCtx, endStop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer endStop()

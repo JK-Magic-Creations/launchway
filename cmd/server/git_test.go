@@ -98,8 +98,8 @@ func TestTheGitTransportStartsAndStopsOnItsListener(t *testing.T) {
 func TestTheTransportRefusesWhatItDoesNotServeWithoutARedirect(t *testing.T) {
 	h := transport(t)
 	org, repo := "acme", "missing"
-	base := host + "/git/" + org + "/" + repo + ".git"
-	encoded := host + "/git/" + org + "/%6dissing.git"
+	base := host + "/" + org + "/" + repo + ".git"
+	encoded := host + "/" + org + "/%6dissing.git"
 	cases := []struct {
 		name, method, url string
 		header            map[string]string
@@ -113,7 +113,9 @@ func TestTheTransportRefusesWhatItDoesNotServeWithoutARedirect(t *testing.T) {
 		{"an escaped name is refused, not redirected", "GET", encoded + "/info/refs?service=git-upload-pack", nil, http.StatusBadRequest},
 		{"Basic credentials are refused over plain HTTP", "GET", base + "/info/refs?service=git-upload-pack", map[string]string{"Authorization": "Basic dXNlcjpwYXNz"}, http.StatusBadRequest},
 		{"a credential in the address is refused", "GET", base + "/info/refs?service=git-upload-pack&token=x", nil, http.StatusBadRequest},
-		{"a path outside the prefix is not the transport's", "GET", host + "/gitx/" + org + "/" + repo + ".git/info/refs", nil, http.StatusNotFound},
+		{"the old /git/ prefix is gone", "GET", host + "/git/" + org + "/" + repo + ".git/info/refs?service=git-upload-pack", nil, http.StatusNotFound},
+		{"a path that is no address is not the transport's", "GET", host + "/" + org + "/" + repo + "/readme", nil, http.StatusNotFound},
+		{"a reserved word is never read as an Organization", "GET", host + "/api/" + repo + ".git/info/refs?service=git-upload-pack", nil, http.StatusNotFound},
 		{"the root is not the transport's", "GET", host + "/", nil, http.StatusNotFound},
 	}
 	for _, c := range cases {
@@ -132,8 +134,8 @@ func TestAPrivateAndAMissingRepositoryAreAnsweredAlikeByTheTransport(t *testing.
 	world := newGitDoorWorld(t)
 	world.create(t, "private", gitmodule.Private)
 	h := world.handler(t)
-	a := host + "/git/acme/private/info/refs?service=git-upload-pack"
-	b := host + "/git/acme/missing.git/info/refs?service=git-upload-pack"
+	a := host + "/acme/private/info/refs?service=git-upload-pack"
+	b := host + "/acme/missing.git/info/refs?service=git-upload-pack"
 	sa, _, ba := do(t, h, "GET", a, nil)
 	sb, _, bb := do(t, h, "GET", b, nil)
 	if sa != sb || ba != bb || !strings.Contains(ba, "Authentication is required") {

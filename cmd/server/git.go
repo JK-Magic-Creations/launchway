@@ -184,11 +184,9 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 // gitHeaderTimeout bounds how long a client may take to send its headers; it is the role's default, which ConfigureHTTP applies too.
 const gitHeaderTimeout = 20 * time.Second
 
-// gitPrefix is the path the transport is mounted at; the role's own addresses follow it.
-const gitPrefix = "/git"
-
-// gitRoutes mounts the door-wrapped transport at gitPrefix. A request for anything else is refused here, and no path is redirected:
-// an address that is not the one the server writes is answered as it is, never sent somewhere else. Basic credentials are refused
+// gitRoutes serves the door-wrapped transport at the bare address /{organization}/{repository}.git, as the whole of the Git host: the
+// door answers a path that is not an address, and no path is redirected, so an address that is not the one the server writes is
+// answered as it is, never sent somewhere else. Basic credentials are refused
 // when the request did not come over TLS, because the transport's server does not terminate TLS itself.
 func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -203,10 +201,6 @@ func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger) http.H
 		// cannot turn another mount into this one, and double encoding is never cleaned into an address the role would serve.
 		if raw := r.URL.EscapedPath(); strings.ContainsAny(raw, "%\\") || strings.Contains(r.URL.Path, "\\") {
 			refuse(http.StatusBadRequest, "The Git transport address is not canonical; no character needs escaping.")
-			return
-		}
-		if r.URL.Path != gitPrefix && !strings.HasPrefix(r.URL.Path, gitPrefix+"/") {
-			refuse(http.StatusNotFound, "Not found.")
 			return
 		}
 		if r.TLS == nil && hasBasic(r.Header.Get("Authorization")) {

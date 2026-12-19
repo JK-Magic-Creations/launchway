@@ -131,10 +131,16 @@ func NewTransport(cfg TransportConfig) (http.Handler, error) {
 	return &transportDoor{cfg: cfg, prefix: prefix, routes: slices.Clone(cfg.Routes)}, nil
 }
 
+// transportPrefix reads the path a module mounts its transport at: /{org}/{name}, the bare form, or /<prefix>/{org}/{name}. The
+// bare form has an empty prefix, so the door is the only handler of the host it is served on and every path is read as an
+// Organization and a repository or refused.
 func transportPrefix(path string) (string, error) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) == 2 && parts[0] == "{org}" && parts[1] == "{name}" {
+		return "", nil
+	}
 	if len(parts) != 3 || parts[0] == "" || parts[1] != "{org}" || parts[2] != "{name}" {
-		return "", fmt.Errorf("api: a transport path must be /<prefix>/{org}/{name}, not %q", path)
+		return "", fmt.Errorf("api: a transport path must be /{org}/{name} or /<prefix>/{org}/{name}, not %q", path)
 	}
 	return "/" + parts[0], nil
 }
@@ -235,7 +241,7 @@ func (d *transportDoor) address(w http.ResponseWriter, r *http.Request) (transpo
 	if !ok {
 		status := http.StatusNotFound
 		message := "Not found."
-		if strings.HasPrefix(r.URL.Path, d.prefix+"/") && r.Method == http.MethodGet {
+		if d.underPrefix(r.URL.Path) && r.Method == http.MethodGet {
 			status, message = http.StatusForbidden, "This transport speaks the smart protocol only."
 		}
 		d.refuse(w, message, status)
@@ -255,6 +261,16 @@ func (d *transportDoor) address(w http.ResponseWriter, r *http.Request) (transpo
 		return transportAddress{}, false
 	}
 	return a, true
+}
+
+// underPrefix says a path has the shape of a transport address, whose route is wrong: below the prefix, or for the bare form with
+// an Organization and a name ending in .git, so that "/", "/x" and an address of the old /git/ prefix are plain not-found answers.
+func (d *transportDoor) underPrefix(path string) bool {
+	if d.prefix != "" {
+		return strings.HasPrefix(path, d.prefix+"/")
+	}
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	return len(parts) >= 3 && parts[0] != "" && strings.HasSuffix(parts[1], ".git") && parts[1] != ".git"
 }
 
 func (d *transportDoor) namedAddress(path string) (transportAddress, bool) {

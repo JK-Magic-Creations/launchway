@@ -158,7 +158,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool) error {
 		api.HandleOrg(r, "gitReleaseOldName", h.releaseOldName),
 		api.HandleOrg(r, "gitListServers", h.listServers),
 		api.HandleOrg(r, "gitRegisterServer", h.registerServer),
-		kit.Transport("/git/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.ValidName, h.decideTransport, h.recordTransport),
+		kit.Transport("/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.ValidName, h.decideTransport, h.recordTransport),
 	)
 }
 
