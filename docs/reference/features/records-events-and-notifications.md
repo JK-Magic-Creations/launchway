@@ -7,26 +7,35 @@ question: "Which capabilities does the platform specify in graph reads, events a
 
 # Feature ledger: Graph reads, events and notifications
 
-**In short.** 10 capabilities in this area. Every row is planned: the graph has no writer and no reader yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 14 capabilities in this area. Every row is planned. Writing graph nodes and reading what depends on what, and the past-time reads, are rows of [Kernel parts](kernel-parts.md) and are not repeated here. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
-### Graph reads and inventory
+### Graph questions and inventory
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| A module writes the nodes and edges of its records in the same unit of work that changes the record | - | [Software graph: Model](../../architecture/graph/index.md#model) | Planned |
-| Read what a node depends on, what depends on it, and what held at a past time | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
-| Ask which running releases a vulnerability reaches, in one query | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
-| An inventory lists applications, services and their owners, with where each runs | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
-| Every repository has a code graph of its own, read by the same interfaces | - | [Software graph: Known limits](../../architecture/graph/index.md#known-limits) | Planned |
-| A connector brings records from an outside configuration database into the graph | - | [Software graph: Known limits](../../architecture/graph/index.md#known-limits) | Planned |
+| From a commit or a library version, list the Flights, images, Launches and environments that it reaches | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
+| List the running releases that contain a package named in a new advisory, from the stored bills of materials | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
+| An inventory lists each application and service with its owner, its repository, its environments and the Launch now running in each | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
+| The owner of a node comes from an owners file or is set by hand, and the page shows which | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
+| Every repository has a code graph of files, symbols and callers, read through the same operations | - | [Software graph: Known limits](../../architecture/graph/index.md#known-limits) | Planned |
+| A connector reads records from an outside configuration database into the graph, each marked with its source | - | [Software graph: Known limits](../../architecture/graph/index.md#known-limits) | Planned |
+| Every graph read is an operation of the API, the command line and the MCP server, with the same permission check | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
 
-### Events and notifications
+### Events
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| An event stream of everything that is recorded, read by a cursor that survives restarts | - | [Delivery: Notifications](../../architecture/pipelines/delivery.md#notifications) | Planned |
-| Signed webhooks for events of an Organization, with a delivery log and redelivery | - | [Git access and integration: Webhooks](../../architecture/git/access.md#webhooks) | Planned |
-| Notification channels for chat, e-mail and a generic webhook, sent when a Flight fails, an approval is requested or a Launch rolls back | - | [Delivery: Notifications](../../architecture/pipelines/delivery.md#notifications) | Planned |
-| Each person sets what they watch and receive, and can take a digest instead of single notices | - | [Pull requests and review: Inbox and notifications](../../architecture/git/review.md#inbox-and-notifications) | Planned |
+| An event stream of everything the Organization records, read with a cursor that continues where it stopped after a restart | - | [Delivery: Notifications](../../architecture/pipelines/delivery.md#notifications) | Planned |
+| A webhook for an Organization or a repository names the event kinds it wants and signs each delivery | - | [Git access and integration: Webhooks](../../architecture/git/access.md#webhooks) | Planned |
+| Each webhook has a delivery log with the response, and a delivery can be sent again | - | [Git access and integration: Webhooks](../../architecture/git/access.md#webhooks) | Planned |
+| A failed delivery is retried with growing waits, and the webhook shows its recent failures | - | [Git access and integration: Webhooks](../../architecture/git/access.md#webhooks) | Planned |
+
+### Notifications
+
+| Capability | Design note | Specified in | Status |
+|---|---|---|---|
+| A channel sends to chat, to e-mail or to a generic webhook | - | [Delivery: Notifications](../../architecture/pipelines/delivery.md#notifications) | Planned |
+| A rule sends a notice when a Flight fails, an approval is requested, a Launch rolls back or an accepted finding expires | - | [Delivery: Notifications](../../architecture/pipelines/delivery.md#notifications) | Planned |
+| A person chooses what they watch, the channel for each kind, and whether to get a digest instead of single notices | - | [Pull requests and review: Inbox and notifications](../../architecture/git/review.md#inbox-and-notifications) | Planned |

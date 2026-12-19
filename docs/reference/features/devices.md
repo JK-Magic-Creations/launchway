@@ -35,7 +35,7 @@ question: "Which capabilities does the platform specify in device management, an
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| A phone or tablet from the Apple vendor enrolls through its device management protocol, with automated enrollment for devices the Organization bought | - | [Device management: Enrollment](../../architecture/devices/index.md#enrollment) | Planned |
+| Apple phones and tablets enroll through Apple's device management protocol, with automated enrollment for devices the Organization bought | - | [Device management: Enrollment](../../architecture/devices/index.md#enrollment) | Planned |
 | A phone or tablet running Android enrolls through the Android enterprise program, as a work profile or a fully managed device | - | [Device management: Enrollment](../../architecture/devices/index.md#enrollment) | Planned |
 | A configuration profile sets settings, required apps and update rules for a group of devices, and a new version replaces the old one | - | [Device management: Configuration profiles](../../architecture/devices/index.md#configuration-profiles) | Planned |
 | Install and remove apps and packages on a device, with the result reported back | - | [Device management: Apps and updates](../../architecture/devices/index.md#apps-and-updates) | Planned |

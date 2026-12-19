@@ -24,7 +24,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 |---|---|---|---|---|
 | [Image build, scanning and signing](features/build-scan-and-sign.md) | 24 | 0 | 0 | 24 |
 | [Command line, MCP server and skills](features/command-line-mcp-and-skills.md) | 22 | 0 | 6 | 16 |
-| [Delivery](features/delivery.md) | 24 | 1 | 0 | 23 |
+| [Delivery](features/delivery.md) | 24 | 0 | 0 | 24 |
 | [Device management](features/devices.md) | 19 | 3 | 0 | 16 |
 | [Fan-out, services and caches](features/fan-out-services-and-caches.md) | 13 | 0 | 0 | 13 |
 | [Git access and integration](features/git-access-and-integration.md) | 20 | 3 | 2 | 15 |
@@ -36,13 +36,13 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Pipeline execution](features/pipeline-execution.md) | 90 | 20 | 2 | 68 |
 | [Pipelines](features/pipelines.md) | 21 | 1 | 1 | 19 |
 | [Pull requests and review](features/pull-requests.md) | 24 | 0 | 0 | 24 |
-| [Graph reads, events and notifications](features/records-events-and-notifications.md) | 10 | 0 | 0 | 10 |
-| [Registry, Helm and packages](features/registry-and-packages.md) | 16 | 0 | 0 | 16 |
+| [Graph reads, events and notifications](features/records-events-and-notifications.md) | 14 | 0 | 0 | 14 |
+| [Registry, Helm and packages](features/registry-and-packages.md) | 15 | 0 | 0 | 15 |
 | [Shared pipeline library](features/shared-library.md) | 16 | 0 | 0 | 16 |
 | [Triggers and schedules](features/triggers-and-schedules.md) | 13 | 0 | 0 | 13 |
 | [Vault and secret connectors](features/vault.md) | 15 | 0 | 0 | 15 |
-| [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 12 | 0 | 0 | 12 |
-| **All areas** | **496** | **93** | **39** | **364** |
+| [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
+| **All areas** | **503** | **92** | **39** | **372** |
 <!-- /status:areas -->
 
 There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.

@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in delivery, and where i
 
 # Feature ledger: Delivery
 
-**In short.** 24 capabilities in this area. Each row carries its own status: the Clearance policy is built, and the rest is planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 24 capabilities in this area. Every row is planned: no Clearance, environment or Launch exists yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -15,7 +15,7 @@ question: "Which capabilities does the platform specify in delivery, and where i
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Organization change policy: weighted risk rules with CEL conditions, editable thresholds, who may give a Clearance, and a board; every condition checked before saving | CEL conditions in every risk rule | [Delivery: Clearances](../../architecture/pipelines/delivery.md#clearances) | Built |
+| Organization change policy: weighted risk rules with CEL conditions, editable thresholds, who may give a Clearance, and a board; every condition checked before saving | CEL conditions in every risk rule | [Delivery: Clearances](../../architecture/pipelines/delivery.md#clearances) | Planned |
 
 ### Approvals and environments
 

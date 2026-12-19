@@ -28,8 +28,8 @@ question: "Which capabilities does the platform specify in git: SSH, mirrors, im
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| A push mirror sends a repository to an outside Git host after every change | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
-| The credential of a mirror is a vault entry bound to the target host, never kept in the mirror record | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
+| A push mirror sends a repository to an outside Git host after every change; a Station does the push, never the server | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
+| The credential of a mirror is a vault entry bound to the target host, opened only on the Station that pushes, and never kept in the mirror record | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
 | Each mirror shows its last success, its lag and its last failure on the repository and in the graph | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
 | A failed mirror push is retried with backoff and reported through notifications | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
 | A pull mirror keeps a read-only repository in step with an outside repository, on a schedule or on demand | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
