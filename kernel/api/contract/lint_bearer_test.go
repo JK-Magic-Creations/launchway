@@ -1,14 +1,14 @@
 package contract_test
 
 import (
-	"regexp"
-
-	"gopkg.in/yaml.v3"
 	"io/fs"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 )
