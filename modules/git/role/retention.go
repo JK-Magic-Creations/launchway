@@ -93,10 +93,10 @@ func removedName(label string, at time.Time) string {
 	return filepath.Join(".removed", at.UTC().Format(removedDay), label+"-"+uuid.NewString())
 }
 
-// erasingName is where a repository of an Organization that is being erased waits for its files to be erased at once: not a day
-// directory, so a crash that leaves one is erased by the next Sweep whatever the clock says.
+// erasingName is where a repository of an Organization that is being erased waits for its files to be erased at once: a directory
+// of its own, so a crash that leaves one is erased by the next Sweep whatever the clock says, and .removed holds only day directories.
 func erasingName(label string) string {
-	return filepath.Join(".removed", "erasing-"+label+"-"+uuid.NewString())
+	return filepath.Join(".erasing", label+"-"+uuid.NewString())
 }
 
 // removedScan is the most names the sweep reads from a directory in one call, so a sweep of a large .removed is bounded in time and

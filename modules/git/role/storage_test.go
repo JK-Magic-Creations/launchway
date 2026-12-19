@@ -177,7 +177,7 @@ func TestARepositoryThatIsALinkIsNotServed(t *testing.T) {
 func TestSweepErasesWhatACrashLeftBehindButKeepsWhatWasRemovedForTheRetention(t *testing.T) {
 	clk := clock.NewFake(time.Now())
 	s := newStorageWith(t, WithRetention(clk, DefaultRetention))
-	for _, d := range []string{".removed/x", ".removed/erasing-y-1", ".tmp/new-1", ".staging/push-1"} {
+	for _, d := range []string{".removed/x", ".erasing/y-1", ".tmp/new-1", ".staging/push-1"} {
 		if err := os.MkdirAll(filepath.Join(s.root, d, "sub"), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -185,7 +185,7 @@ func TestSweepErasesWhatACrashLeftBehindButKeepsWhatWasRemovedForTheRetention(t 
 	if err := s.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	for d, want := range map[string]int{".removed": 1, ".tmp": 0, ".staging": 0} {
+	for d, want := range map[string]int{".removed": 1, ".erasing": 0, ".tmp": 0, ".staging": 0} {
 		if entries, err := os.ReadDir(filepath.Join(s.root, d)); err != nil || len(entries) != want {
 			t.Fatalf("%s holds %d entries (%v), want %d", d, len(entries), err, want)
 		}

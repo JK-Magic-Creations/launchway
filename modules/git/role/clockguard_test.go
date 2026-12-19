@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
@@ -72,7 +71,7 @@ func TestAClockFarAheadOfWhatTheStorageTrustedErasesNothingUntilTheOperatorTrust
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s = openStorage(t, root, WithRetention(clk, DefaultRetention), WithTrustedClock())
+	s = openStorage(t, root, WithRetention(clk, DefaultRetention), WithTrustedClock(today(clk)))
 	if err := s.Sweep(); err != nil {
 		t.Fatal(err)
 	}
@@ -153,15 +152,110 @@ func TestTheMarkIsFlushedAndKeptAcrossARestart(t *testing.T) {
 	}
 }
 
-// A mark that is not a time is not guessed at: the storage says the clock cannot be trusted.
-func TestAMarkThatIsNotATimeIsRefused(t *testing.T) {
-	root := storageRoot(t)
-	if err := os.WriteFile(filepath.Join(root, highWaterFile), []byte("tomorrow\n"), 0o600); err != nil {
+// today is the date the operator names to trust the clock: today's, in UTC.
+func today(clk clock.Clock) string { return clk.Now().UTC().Format(time.DateOnly) }
+
+// reopen closes the storage and opens the same root again, as a restart does.
+func reopen(t *testing.T, s *Storage, opts ...StorageOption) *Storage {
+	t.Helper()
+	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	gitPath := testlib.NeedTool(t, "git")
-	_, err := NewStorage(t.Context(), root, gitPath, execRunner{binary: gitPath}, WithRetention(clock.NewFake(time.Now()), DefaultRetention))
-	if !errors.Is(err, ErrClock) {
-		t.Fatalf("a mark that is not a time: %v, want ErrClock", err)
+	return openStorage(t, s.root, opts...)
+}
+
+// A mark that is not a time does not stop the server and is not guessed at: it opens, the sweep refuses, and the operator's trust
+// for today writes the mark again.
+func TestAMarkThatIsNotATimeOpensTheStorageButNoSweepErases(t *testing.T) {
+	clk := clock.NewFake(time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC))
+	s := newStorageWith(t, WithRetention(clk, DefaultRetention))
+	removeOne(t, s)
+	if err := os.WriteFile(filepath.Join(s.root, highWaterFile), []byte("tomorrow\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = reopen(t, s, WithRetention(clk, DefaultRetention))
+	elapse(t, s, clk, DefaultRetention+ClockGap+3*24*time.Hour)
+	if _, err := s.SweepRemoved(10); !errors.Is(err, ErrClock) || len(removedEntries(t, s)) != 1 {
+		t.Fatalf("a sweep on a mark that is not a time: %v, %v", err, removedEntries(t, s))
+	}
+	s = reopen(t, s, WithRetention(clk, DefaultRetention), WithTrustedClock(today(clk)))
+	if b, err := os.ReadFile(filepath.Clean(filepath.Join(s.root, highWaterFile))); err != nil || string(b) != strconv.FormatInt(clk.Now().Unix(), 10)+"\n" {
+		t.Fatalf("the trust did not rewrite the mark: %q, %v", b, err)
+	}
+	if _, err := s.SweepRemoved(10); err != nil || len(removedEntries(t, s)) != 0 {
+		t.Fatalf("a sweep after the operator's trust: %v, %v", err, removedEntries(t, s))
+	}
+}
+
+// A mark that is missing from a root that has removed repositories is not trusted: the clock could be anything. A root with nothing
+// removed has nothing to erase early, so there the clock sets the mark.
+func TestAMissingMarkOnARootWithRemovalsIsNotTrustedButOnAnEmptyOneIs(t *testing.T) {
+	clk := clock.NewFake(time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC))
+	empty := newStorageWith(t, WithRetention(clk, DefaultRetention))
+	if err := os.Remove(filepath.Join(empty.root, highWaterFile)); err != nil {
+		t.Fatal(err)
+	}
+	empty = reopen(t, empty, WithRetention(clk, DefaultRetention))
+	if _, err := empty.SweepRemoved(10); err != nil {
+		t.Fatalf("a missing mark on a root with nothing removed: %v", err)
+	}
+	s := newStorageWith(t, WithRetention(clk, DefaultRetention))
+	removeOne(t, s)
+	if err := os.Remove(filepath.Join(s.root, highWaterFile)); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(30 * 24 * time.Hour) // the root was restored a month on: the clock cannot be checked against anything
+	s = reopen(t, s, WithRetention(clk, DefaultRetention))
+	if _, err := s.SweepRemoved(10); !errors.Is(err, ErrClock) || len(removedEntries(t, s)) != 1 {
+		t.Fatalf("a sweep with the mark lost: %v, %v", err, removedEntries(t, s))
+	}
+}
+
+// The operator's trust names a date, and holds only on that day: left in a manifest it does nothing, and says so.
+func TestTheTrustOfTheClockHoldsOnlyOnTheDateItNames(t *testing.T) {
+	clk := clock.NewFake(time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC))
+	s := newStorageWith(t, WithRetention(clk, DefaultRetention))
+	removeOne(t, s)
+	clk.Advance(30 * 24 * time.Hour)
+	s = reopen(t, s, WithRetention(clk, DefaultRetention), WithTrustedClock("2027-03-01"))
+	if w := s.Warnings(); len(w) != 1 {
+		t.Fatalf("warnings %v, want one that says the date is not today", w)
+	}
+	if _, err := s.SweepRemoved(10); !errors.Is(err, ErrClock) || len(removedEntries(t, s)) != 1 {
+		t.Fatalf("a trust of another day: %v, %v", err, removedEntries(t, s))
+	}
+	s = reopen(t, s, WithRetention(clk, DefaultRetention), WithTrustedClock(today(clk)))
+	if w := s.Warnings(); len(w) != 0 {
+		t.Fatalf("warnings %v for today's date", w)
+	}
+	if _, err := s.SweepRemoved(10); err != nil || len(removedEntries(t, s)) != 0 {
+		t.Fatalf("a trust of today: %v, %v", err, removedEntries(t, s))
+	}
+}
+
+// stepClock reads a wall clock that is stepped forward at will and counts elapsed time on its own, as a machine's clock does with
+// its monotonic reading.
+type stepClock struct {
+	*clock.Fake
+	elapsed time.Duration
+}
+
+func (c *stepClock) Since(time.Time) time.Duration { return c.elapsed }
+
+// A clock stepped forward by less than the gap, again and again, does not carry the mark with it: the mark moves only as far as the
+// process's own count, so the steps add up to a clock too far ahead.
+func TestAClockSteppedForwardAgainAndAgainDoesNotCarryTheMark(t *testing.T) {
+	c := &stepClock{Fake: clock.NewFake(time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC))}
+	s := newStorageWith(t, WithRetention(c, DefaultRetention))
+	removeOne(t, s)
+	for range 3 {
+		c.Advance(20 * time.Hour) // a step of the wall clock; the process counted a minute
+		c.elapsed += time.Minute
+		if _, err := s.stamp(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.SweepRemoved(10); !errors.Is(err, ErrClock) || len(removedEntries(t, s)) != 1 {
+		t.Fatalf("a sweep after three steps of 20 hours: %v, %v", err, removedEntries(t, s))
 	}
 }

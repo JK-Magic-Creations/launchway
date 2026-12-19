@@ -20,6 +20,8 @@ func unreliableFilesystem(typ int64) string {
 		return "cifs"
 	case 0xFE534D42:
 		return "smb2"
+	case 0x517B:
+		return "smbfs"
 	case 0x65735546:
 		return "fuse"
 	case 0x01021997:

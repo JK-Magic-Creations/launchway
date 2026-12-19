@@ -858,7 +858,7 @@ func TestAClockThatCannotBeTrustedKeepsTheRemovedAndNotTheServerFromStarting(t *
 	for _, c := range []struct {
 		name string
 		g    gitArgs
-	}{{"the clock is not trusted", gitArgs{}}, {"the operator trusts it", gitArgs{trustClock: true}}} {
+	}{{"the clock is not trusted", gitArgs{}}, {"the operator trusts it", gitArgs{trustClock: gitTestClock().Now().UTC().Format(time.DateOnly)}}} {
 		name, g := c.name, c.g
 		storage, err := role.NewStorage(t.Context(), root, "/usr/bin/git", versionRunner{}, g.storageOptions(clk)...)
 		if err != nil {
@@ -869,7 +869,7 @@ func TestAClockThatCannotBeTrustedKeepsTheRemovedAndNotTheServerFromStarting(t *
 			t.Fatalf("%s: the server did not start: %v", name, err)
 		}
 		warned := strings.Contains(log.String(), "cannot be trusted")
-		if warned == g.trustClock {
+		if warned == (g.trustClock != "") {
 			t.Errorf("%s: warned %v, log %q", name, warned, log.String())
 		}
 		if err = storage.Close(); err != nil {

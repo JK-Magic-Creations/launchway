@@ -71,15 +71,19 @@ type Storage struct {
 
 	// lock is the exclusive hold on the storage root; clk and retention date and keep what Delete moves aside; syncer, when set,
 	// replaces the flushing of files and directories (a seam for tests that count the flushes).
-	lock      *os.File
-	closed    bool
-	clk       clock.Clock
-	retention time.Duration
-	syncer    func(rel string) error
-	statfs    func(fd int) (int64, error)
-	trust     bool
-	mark      time.Time // the latest time the clock was trusted (clockguard.go), and marked the latest written
-	marked    time.Time
+	lock       *os.File
+	closed     bool
+	clk        clock.Clock
+	retention  time.Duration
+	syncer     func(rel string) error
+	statfs     func(fd int) (int64, error)
+	trustDate  string
+	warnings   []string
+	untrusted  error     // why the clock cannot be trusted since the storage opened (clockguard.go)
+	openedAt   time.Time // the clock when it opened, and the mark it opened with
+	openedMark time.Time
+	mark       time.Time // the latest time the clock was trusted (clockguard.go), and marked the latest written
+	marked     time.Time
 
 	mu     sync.Mutex
 	leases map[repoKey]*leaseGroup
@@ -87,7 +91,7 @@ type Storage struct {
 
 // storageDirectories are the housekeeping directories the service itself owns directly below its root.
 func storageDirectories() []string {
-	return []string{"repositories", ".tmp", ".removed", ".home", ".staging"}
+	return []string{"repositories", ".tmp", ".removed", ".erasing", ".home", ".staging"}
 }
 
 // NewStorage opens the storage under root, making its directories, to run Git at the absolute path binary through runner. The root
@@ -682,20 +686,20 @@ func (s *Storage) Sweep() error {
 	return errors.Join(append(errs, err)...)
 }
 
-// sweepErasing erases what an erasure of an Organization left when it was cut short: the entries of .removed made to be erased at
-// once, whatever the clock says. At most removedScan are read.
+// sweepErasing erases what an erasure of an Organization left when it was cut short: everything under .erasing, whatever the clock
+// says. It reads a bounded number of names at a time and goes on until none is left.
 func (s *Storage) sweepErasing() error {
-	names, err := s.readDir(".removed", removedScan)
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, n := range names {
-		if strings.HasPrefix(n, "erasing-") {
-			errs = append(errs, s.dirs.RemoveAll(filepath.Join(".removed", n)))
+	for {
+		names, err := s.readDir(".erasing", removedScan)
+		if err != nil || len(names) == 0 {
+			return err
+		}
+		for _, n := range names {
+			if err = s.dirs.RemoveAll(filepath.Join(".erasing", n)); err != nil {
+				return err
+			}
 		}
 	}
-	return errors.Join(errs...)
 }
 
 // sweepStartLimit is how many expired entries of .removed Sweep erases when the server starts; the rest wait for SweepRemoved.

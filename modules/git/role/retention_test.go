@@ -76,7 +76,7 @@ func TestARemovedRepositoryIsKeptWholeForTheRetentionThroughARestartAndErasedAft
 		t.Fatal(err)
 	}
 	clk.Advance(DefaultRetention - time.Hour)
-	s = openStorage(t, root, WithRetention(clk, DefaultRetention), WithTrustedClock())
+	s = openStorage(t, root, WithRetention(clk, DefaultRetention), WithTrustedClock(today(clk)))
 	if err := s.Sweep(); err != nil {
 		t.Fatal(err)
 	}

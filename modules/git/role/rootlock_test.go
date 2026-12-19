@@ -38,7 +38,7 @@ func TestTheRootIsLockedThroughItsDirectoryAndNoLockFileIsMade(t *testing.T) {
 // A root on a file system whose locks cannot be trusted is refused when the storage is opened, and one on an ordinary file system is not.
 func TestARootOnAFileSystemThatCannotHoldItsLockIsRefused(t *testing.T) {
 	gitPath := testlib.NeedTool(t, "git")
-	for _, typ := range []int64{0x6969, 0xFF534D42, 0xFE534D42, 0x65735546, 0x01021997, 0x00C36400, 0x5346414F, 0x0BD00BD0, 0x47504653} {
+	for _, typ := range []int64{0x6969, 0xFF534D42, 0xFE534D42, 0x517B, 0x65735546, 0x01021997, 0x00C36400, 0x5346414F, 0x0BD00BD0, 0x47504653} {
 		name := unreliableFilesystem(typ)
 		root := storageRoot(t)
 		_, err := NewStorage(t.Context(), root, gitPath, execRunner{binary: gitPath}, func(s *Storage) {

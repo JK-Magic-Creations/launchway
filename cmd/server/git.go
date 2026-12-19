@@ -32,7 +32,7 @@ type gitArgs struct {
 	// retention is how long a removed repository is kept whole under .removed before it is erased; zero is role.DefaultRetention.
 	retention time.Duration
 	// trustClock says the operator has checked the clock, so a long gap since the storage last trusted it is accepted once.
-	trustClock bool
+	trustClock string
 }
 
 // newDisk is the link to the disk of the transport: none when the transport is off, so the module keeps records only.
@@ -66,7 +66,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.listen, "git-listen", "", "the address of the Git transport (clone and fetch of public repositories); empty leaves it off")
 	fs.StringVar(&g.root, "git-root", "", "the absolute directory the Git repositories are kept in; required with -git-listen")
 	fs.StringVar(&g.binary, "git-binary", "/usr/bin/git", "the absolute path of the git program; it must be 2.55.1 or newer")
-	fs.BoolVar(&g.trustClock, "git-removed-trust-clock", false, "the clock is right: erase removed repositories by it even when it is more than a day ahead of the last time the storage trusted it (a server that was off for days)")
+	fs.StringVar(&g.trustClock, "git-removed-trust-clock", "", "YYYY-MM-DD (UTC, today): the clock is right, so removed repositories are erased by it even when it is more than a day ahead of the last time the storage trusted it, or the mark is lost; on any other day it is ignored")
 	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
 }
 
@@ -74,6 +74,9 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 func (g gitArgs) validate() error {
 	if g.listen != "" && g.root == "" {
 		return errGitRoot
+	}
+	if _, err := time.Parse(time.DateOnly, g.trustClock); g.trustClock != "" && err != nil {
+		return fmt.Errorf("server: -git-removed-trust-clock is a date as YYYY-MM-DD, not %q", g.trustClock)
 	}
 	if g.listen != "" && g.retention != 0 && g.retention < role.MinRetention {
 		return fmt.Errorf("server: -git-removed-retention is at least %s, not %s", role.MinRetention, g.retention)
@@ -84,8 +87,8 @@ func (g gitArgs) validate() error {
 // storageOptions are the options the storage of the transport is opened with.
 func (g gitArgs) storageOptions(clk clock.Clock) []role.StorageOption {
 	opts := []role.StorageOption{role.WithRetention(clk, g.retentionOrDefault())}
-	if g.trustClock {
-		opts = append(opts, role.WithTrustedClock())
+	if g.trustClock != "" {
+		opts = append(opts, role.WithTrustedClock(g.trustClock))
 	}
 	return opts
 }
@@ -112,6 +115,9 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	if err != nil {
 		endLife()
 		return nil, fmt.Errorf("the Git transport: %w", err)
+	}
+	for _, w := range storage.Warnings() {
+		log.Warn("the storage of the Git repositories", "warning", w)
 	}
 	if err = bindDisk(log, storage, g.disk); err != nil {
 		endLife()
