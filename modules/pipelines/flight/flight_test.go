@@ -10,6 +10,7 @@ import (
 // allowedFlight lists every move a Flight has, and no other: the table is written out in full so a change of the machine shows here.
 var allowedFlight = map[[2]flight.Status]bool{
 	{flight.Queued, flight.Running}:    true,
+	{flight.Queued, flight.Succeeded}:  true,
 	{flight.Queued, flight.Failed}:     true,
 	{flight.Queued, flight.Canceled}:   true,
 	{flight.Running, flight.Succeeded}: true,
@@ -23,6 +24,7 @@ var allowedStep = map[[2]flight.StepStatus]bool{
 	{flight.StepPending, flight.StepFailed}:    true,
 	{flight.StepPending, flight.StepCanceled}:  true,
 	{flight.StepQueued, flight.StepClaimed}:    true,
+	{flight.StepQueued, flight.StepFailed}:     true,
 	{flight.StepQueued, flight.StepCanceled}:   true,
 	{flight.StepClaimed, flight.StepRunning}:   true,
 	{flight.StepClaimed, flight.StepQueued}:    true,
@@ -111,30 +113,36 @@ func TestTheStepStateMachineAllowsOnlyItsTransitions(t *testing.T) {
 }
 
 // The outcome of the steps is failed when any failed, else canceled when any was canceled, else succeeded, and a Flight with a step
-// still open or with no step has none yet. A skipped step is done.
+// still open or with no step has none yet. A skipped step is done, and so is a failed step whose failure is allowed.
 func TestTheFlightOutcomeIsFailedThenCanceledThenSucceeded(t *testing.T) {
-	const (
-		ok, bad, stop, skip = flight.StepSucceeded, flight.StepFailed, flight.StepCanceled, flight.StepSkipped
-	)
+	r := func(s flight.StepStatus) flight.StepResult { return flight.StepResult{Status: s} }
+	allowed := flight.StepResult{Status: flight.StepFailed, AllowedFailure: true}
+	ok, bad, stop, skip := r(flight.StepSucceeded), r(flight.StepFailed), r(flight.StepCanceled), r(flight.StepSkipped)
 	for _, c := range []struct {
 		name  string
-		steps []flight.StepStatus
+		steps []flight.StepResult
 		want  flight.Status
 		done  bool
 	}{
-		{"all succeeded", []flight.StepStatus{ok, ok}, flight.Succeeded, true},
-		{"a skipped step is done", []flight.StepStatus{ok, skip}, flight.Succeeded, true},
-		{"only skipped", []flight.StepStatus{skip}, flight.Succeeded, true},
-		{"one failed", []flight.StepStatus{ok, bad, ok}, flight.Failed, true},
-		{"one canceled", []flight.StepStatus{ok, stop}, flight.Canceled, true},
-		{"failed beats canceled", []flight.StepStatus{stop, bad, ok}, flight.Failed, true},
-		{"failed with a skipped downstream", []flight.StepStatus{bad, skip}, flight.Failed, true},
-		{"a pending step", []flight.StepStatus{ok, flight.StepPending}, "", false},
-		{"a queued step", []flight.StepStatus{bad, flight.StepQueued}, "", false},
-		{"a claimed step", []flight.StepStatus{stop, flight.StepClaimed}, "", false},
-		{"a running step", []flight.StepStatus{ok, flight.StepRunning}, "", false},
+		{"all succeeded", []flight.StepResult{ok, ok}, flight.Succeeded, true},
+		{"a skipped step is done", []flight.StepResult{ok, skip}, flight.Succeeded, true},
+		{"only skipped", []flight.StepResult{skip}, flight.Succeeded, true},
+		{"one failed", []flight.StepResult{ok, bad, ok}, flight.Failed, true},
+		{"one canceled", []flight.StepResult{ok, stop}, flight.Canceled, true},
+		{"failed beats canceled", []flight.StepResult{stop, bad, ok}, flight.Failed, true},
+		{"failed with a skipped downstream", []flight.StepResult{bad, skip}, flight.Failed, true},
+		{"an allowed failure does not fail the Flight", []flight.StepResult{ok, allowed}, flight.Succeeded, true},
+		{"only an allowed failure", []flight.StepResult{allowed}, flight.Succeeded, true},
+		{"an allowed failure beside a failure", []flight.StepResult{allowed, bad}, flight.Failed, true},
+		{"an allowed failure beside a cancel", []flight.StepResult{allowed, stop}, flight.Canceled, true},
+		{"the allowance is for a failure only", []flight.StepResult{{Status: flight.StepCanceled, AllowedFailure: true}}, flight.Canceled, true},
+		{"a pending step", []flight.StepResult{ok, r(flight.StepPending)}, "", false},
+		{"a queued step", []flight.StepResult{bad, r(flight.StepQueued)}, "", false},
+		{"a claimed step", []flight.StepResult{stop, r(flight.StepClaimed)}, "", false},
+		{"a running step", []flight.StepResult{ok, r(flight.StepRunning)}, "", false},
+		{"an allowed failure still leaves an open step open", []flight.StepResult{allowed, r(flight.StepRunning)}, "", false},
 		{"no steps", nil, "", false},
-		{"an unknown status", []flight.StepStatus{ok, "waiting"}, "", false},
+		{"an unknown status", []flight.StepResult{ok, r("waiting")}, "", false},
 	} {
 		got, done := flight.Outcome(c.steps)
 		if got != c.want || done != c.done {

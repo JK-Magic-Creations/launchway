@@ -82,12 +82,12 @@ func (s StepStatus) Valid() bool {
 var ErrIllegal = errors.New("flight: the status cannot move that way")
 
 // CanMove says a Flight may move from one status to another. A queued Flight starts running when its first step begins, ends failed
-// when its definition cannot be planned, and ends canceled when it is canceled before any step ran; a running Flight ends in any of
-// the three. A Flight that is queued does not end succeeded: it runs first. No move leaves a final status.
+// when its definition cannot be planned, and ends canceled when it is canceled before any step ran, and ends succeeded
+// at once when every step was skipped and none ever ran; a running Flight ends in any of the three. No move leaves a final status.
 func CanMove(from, to Status) bool {
 	switch from {
 	case Queued:
-		return to == Running || to == Failed || to == Canceled
+		return to == Running || to == Succeeded || to == Failed || to == Canceled
 	case Running:
 		return to == Succeeded || to == Failed || to == Canceled
 	}
@@ -104,7 +104,7 @@ func Move(from, to Status) (Status, error) {
 
 // CanMoveStep says a step attempt may move from one status to another. A pending step waits for its needs: it is queued when they are
 // met, skipped when they cannot be or its condition is false, failed when it cannot be made ready and canceled with its Flight. A queued
-// step is claimed by a Station, or canceled. A claimed step begins running, goes back to queued when the Station hands it back before
+// step is claimed by a Station, fails when it is refused before any claim (no Station can run it), or is canceled. A claimed step begins running, goes back to queued when the Station hands it back before
 // it began, ends when the Station reports its end before it began, or is canceled. A running step ends in any of the three. No move
 // leaves a final status.
 func CanMoveStep(from, to StepStatus) bool {
@@ -112,7 +112,7 @@ func CanMoveStep(from, to StepStatus) bool {
 	case StepPending:
 		return to == StepQueued || to == StepSkipped || to == StepFailed || to == StepCanceled
 	case StepQueued:
-		return to == StepClaimed || to == StepCanceled
+		return to == StepClaimed || to == StepFailed || to == StepCanceled
 	case StepClaimed:
 		return to == StepRunning || to == StepQueued || to == StepSucceeded || to == StepFailed || to == StepCanceled
 	case StepRunning:
@@ -129,19 +129,27 @@ func MoveStep(from, to StepStatus) (StepStatus, error) {
 	return to, nil
 }
 
+// StepResult is what one step says of the Flight: the status of its latest attempt, and whether a failure of it is allowed (the step is
+// declared to let the Flight go on when it fails).
+type StepResult struct {
+	Status         StepStatus
+	AllowedFailure bool
+}
+
 // Outcome is what a Flight's steps say about the Flight: the status it ends in, and whether it ends at all. The latest attempt of
-// each step is given. A step still open leaves the Flight open. Once every step has ended the Flight is failed if any step failed,
-// else canceled if any was canceled, else succeeded. A skipped step counts as done. A Flight with no step has no outcome.
-func Outcome(steps []StepStatus) (Status, bool) {
+// each step is given. A step still open leaves the Flight open. Once every step has ended the Flight is failed if any step failed
+// whose failure is not allowed, else canceled if any was canceled, else succeeded. A skipped step, and a failed step whose failure is
+// allowed, count as done. A Flight with no step has no outcome.
+func Outcome(steps []StepResult) (Status, bool) {
 	if len(steps) == 0 {
 		return "", false
 	}
 	failed, canceled := false, false
 	for _, s := range steps {
-		switch s {
+		switch s.Status {
 		case StepSucceeded, StepSkipped:
 		case StepFailed:
-			failed = true
+			failed = failed || !s.AllowedFailure
 		case StepCanceled:
 			canceled = true
 		default:
