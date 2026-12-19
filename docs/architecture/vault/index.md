@@ -20,7 +20,7 @@ On the main branch: the secret reference type, and the Station's resolver, which
 
 ## Problem and scope
 
-A secret kept where the server can open it is a secret the server can lose. A secret pasted into a pipeline file is in every clone. A store configured only on each runner cannot be shown, tested or limited by the platform. The design keeps the value with the customer, gives the platform the catalogue and the rules, and checks the rules twice: when a Flight is planned and again when the value is handed out.
+A secret kept where the server can open it is a secret the server can lose. A secret pasted into a pipeline file is in every clone. A store configured only on each runner cannot be shown, tested or limited by the platform. The design keeps the value with the customer, gives the platform the catalog and the rules, and checks the rules twice: when a Flight is planned and again when the value is handed out.
 
 In scope: vault entries and their bindings, the Station's store layer and ceiling, hand-out, masking, audit, the connectors, and the platform's own store. Out of scope: how a module names a secret ([Secrets and keys](../keys/index.md)), the sealing of the platform's own columns ([Encryption at rest](../crypt/index.md)), and cloud identity tokens ([Pipeline execution: Secrets](../pipelines/execution.md#secrets)).
 
