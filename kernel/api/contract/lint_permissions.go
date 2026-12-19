@@ -171,7 +171,7 @@ func (l *linter) bearer(id string, op Operation) {
 	case mintsACredential(op):
 		l.add(id, "bearer", "an operation that makes a credential accepts no bearer token: a token never makes one")
 	case op.Scope == "organization" && op.Credential == CredentialPerson, op.Scope == "global" && op.Credential == CredentialOperator:
-		if strings.HasPrefix(op.Path, "/v1/access/") || op.Path == "/v1/me" || strings.HasPrefix(op.Path, "/v1/me/") {
+		if ownsIdentity(op.Path) {
 			l.add(id, "bearer", "a route of the identity part or of the caller's own account accepts no bearer token")
 		}
 	default:
@@ -224,4 +224,9 @@ func isTrue(v any) bool {
 // named here.
 func mintsACredential(op Operation) bool {
 	return op.ID == "issueStationJoinCode" || op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
+}
+
+// ownsIdentity says whether the path is a route of the identity part or of the caller's own account.
+func ownsIdentity(path string) bool {
+	return strings.HasPrefix(path, "/v1/access/") || path == "/v1/me" || strings.HasPrefix(path, "/v1/me/")
 }
