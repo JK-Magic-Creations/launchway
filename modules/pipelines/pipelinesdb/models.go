@@ -8,7 +8,76 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+// class=operational; about=the definitions Flights were planned from, each kept once
+type PipelinesDefinition struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the SHA-256 of the canonical JSON of the definition
+	Sha256 []byte
+	// class=operational; note=the canonical JSON of the definition: its steps and the references to its secrets, never a value
+	Body []byte
+	// class=operational; note=the version of the canonical form
+	SchemaVersion int32
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=the Flights of a pipeline: one run at a ref, its status and why it waits
+type PipelinesFlight struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational; note=the number of the Flight among those of its pipeline, from one, never reused
+	Number int64
+	// class=operational; note=queued, running, succeeded, failed or canceled
+	Status string
+	// class=operational; note=a code that says why a queued Flight waits
+	WaitReason *string
+	// class=operational; note=the branch, tag or commit the Flight was asked to run at, as given
+	Ref string
+	// class=operational; note=the commit the ref named when a Station read the definition
+	Revision *string
+	// class=operational; note=the definition the Flight was planned from
+	DefinitionID *uuid.UUID
+	// class=operational; note=the kind of the principal that started the Flight
+	StartedByKind string
+	// class=operational; note=the id of the principal that started the Flight
+	StartedBy uuid.UUID
+	// class=operational
+	IsCancelRequested bool
+	// class=operational; note=why a cancel was asked for, in words of the member or a code of the platform
+	CancelReason *string
+	// class=operational; note=when the Flight is canceled if it has not finished
+	DeadlineAt time.Time
+	// class=operational
+	Version int64
+	// class=operational
+	CreatedAt time.Time
+	// class=operational; note=when the first step began
+	StartedAt *time.Time
+	// class=operational
+	FinishedAt *time.Time
+}
+
+// class=operational; about=the number the next Flight of each pipeline takes
+type PipelinesFlightCounter struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational; note=the number of the next Flight, one more than the last one taken
+	NextNumber int64
+}
 
 // class=operational; about=how many pipelines each Organization holds against its limit
 type PipelinesOrgCount struct {
@@ -56,4 +125,44 @@ type PipelinesPipeline struct {
 	CreatedAt time.Time
 	// class=operational
 	UpdatedAt time.Time
+	// class=operational; note=the pool of Stations that run the Flights of the pipeline, empty until one is named
+	PoolID *uuid.UUID
+}
+
+// class=operational; about=the tries of the steps of a Flight, each with its status and how it ended
+type PipelinesStepAttempt struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	FlightID uuid.UUID
+	// class=operational; note=the name of the step in the definition
+	Step string
+	// class=operational; note=which try of the step this is, from one
+	Attempt int32
+	// class=operational; note=pending, queued, claimed, running, succeeded, failed, skipped or canceled
+	Status string
+	// class=operational; note=the names of the steps this one waits for, a JSON array
+	Needs []byte
+	// class=operational; note=the queue item a Station holds for the attempt
+	ItemID *uuid.UUID
+	// class=operational; note=the image the step ran in, named by the digest the Station pulled it at
+	ImageReference *string
+	// class=operational
+	ExitCode pgtype.Int4
+	// class=operational; note=a code that says why the attempt failed
+	Cause *string
+	// class=operational; note=why a step was skipped: condition or upstream
+	SkipKind *string
+	// class=operational; note=the stored object that holds the log of the attempt
+	LogObjectID *uuid.UUID
+	// class=operational; note=the Station that ran the attempt
+	StationID *uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	StartedAt *time.Time
+	// class=operational
+	FinishedAt *time.Time
 }

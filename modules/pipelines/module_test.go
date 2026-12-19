@@ -1,8 +1,11 @@
 package pipelines_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -25,10 +28,14 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 				return err
 			}
 			for _, name := range []string{tag + "-one", tag + "-two"} {
-				if _, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
+				p, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
 					OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), RepositoryUrl: "https://git.example.com/" + name + ".git",
 					DefaultBranch: "main", DefinitionPath: ".launchway/pipeline.yaml", Settings: []byte("{}"),
-				}); err != nil {
+				})
+				if err != nil {
+					return err
+				}
+				if err = seedFlight(ctx, q, org, p.ID, tag+"-"+name); err != nil {
 					return err
 				}
 			}
@@ -44,7 +51,43 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 			case *pipelinesdb.UpdatePipelineParams:
 				p.RepositoryUrl, p.DefaultBranch, p.DefinitionPath, p.Settings = "https://git.example.com/tuned.git", "main", ".launchway/pipeline.yaml", []byte("{}")
 				p.CredentialStore, p.CredentialKey, p.CredentialField = nil, nil, nil
+			case *pipelinesdb.InsertFlightParams:
+				p.Number, p.Ref, p.StartedByKind = 1, "main", "person"
+			case *pipelinesdb.KeepDefinitionParams:
+				p.Sha256, p.Body, p.SchemaVersion = bytes.Repeat([]byte{7}, 32), []byte("{}"), 1
+			case *pipelinesdb.InsertStepAttemptParams:
+				p.Step, p.Attempt, p.Status, p.Needs = "build", 1, "pending", []byte("[]")
 			}
 		},
 	})
+}
+
+// seedFlight writes a Flight of a pipeline, a definition and a step attempt of the Flight.
+func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.UUID, tag string) error {
+	number, err := q.TakeFlightNumber(ctx, pipelinesdb.TakeFlightNumberParams{OrgID: org, ID: uuid.New(), PipelineID: pipeline})
+	if err != nil {
+		return err
+	}
+	wait := "definition_pending"
+	f, err := q.InsertFlight(ctx, pipelinesdb.InsertFlightParams{
+		OrgID: org, ID: uuid.New(), PipelineID: pipeline, Number: number, WaitReason: &wait, Ref: tag, StartedByKind: "person",
+		StartedBy: uuid.New(), DeadlineAt: time.Now().Add(time.Hour),
+	})
+	if err != nil {
+		return err
+	}
+	if _, err = q.KeepDefinition(ctx, pipelinesdb.KeepDefinitionParams{
+		OrgID: org, ID: uuid.New(), Sha256: sha256Of(tag), Body: []byte("{}"), SchemaVersion: 1,
+	}); err != nil {
+		return err
+	}
+	_, err = q.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
+		OrgID: org, ID: uuid.New(), FlightID: f.ID, Step: "build", Attempt: 1, Status: "pending", Needs: []byte("[]"),
+	})
+	return err
+}
+
+func sha256Of(s string) []byte {
+	sum := sha256.Sum256([]byte(s))
+	return sum[:]
 }

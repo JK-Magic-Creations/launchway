@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-84 tables and 800 columns.
+88 tables and 846 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 763 |
+| operational | 809 |
 | public | 2 |
 
 ## Tables
@@ -111,8 +111,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.tokens` | secret | the API tokens of an Organization, each held by a member or a service account |
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
+| `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
+| `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
+| `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
 | `pipelines.pipelines` | operational | the pipelines of an Organization: where each one reads its definition from |
+| `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
 
 ## Columns
 
@@ -898,6 +902,34 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `ping.station_echoes` | `result_code` | operational | clear | - | - | the result code the Station reported, never text it read |
 | `ping.station_echoes` | `created_at` | operational | clear | - | - | - |
 | `ping.station_echoes` | `finished_at` | operational | clear | - | - | - |
+| `pipelines.definitions` | `org_id` | operational | clear | - | - | - |
+| `pipelines.definitions` | `id` | operational | clear | - | - | - |
+| `pipelines.definitions` | `sha256` | operational | clear | - | - | the SHA-256 of the canonical JSON of the definition |
+| `pipelines.definitions` | `body` | operational | clear | - | - | the canonical JSON of the definition: its steps and the references to its secrets, never a value |
+| `pipelines.definitions` | `schema_version` | operational | clear | - | - | the version of the canonical form |
+| `pipelines.definitions` | `created_at` | operational | clear | - | - | - |
+| `pipelines.flight_counters` | `org_id` | operational | clear | - | - | - |
+| `pipelines.flight_counters` | `id` | operational | clear | - | - | - |
+| `pipelines.flight_counters` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.flight_counters` | `next_number` | operational | clear | - | - | the number of the next Flight, one more than the last one taken |
+| `pipelines.flights` | `org_id` | operational | clear | - | - | - |
+| `pipelines.flights` | `id` | operational | clear | - | - | - |
+| `pipelines.flights` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.flights` | `number` | operational | clear | - | - | the number of the Flight among those of its pipeline, from one, never reused |
+| `pipelines.flights` | `status` | operational | clear | - | - | queued, running, succeeded, failed or canceled |
+| `pipelines.flights` | `wait_reason` | operational | clear | - | - | a code that says why a queued Flight waits |
+| `pipelines.flights` | `ref` | operational | clear | - | - | the branch, tag or commit the Flight was asked to run at, as given |
+| `pipelines.flights` | `revision` | operational | clear | - | - | the commit the ref named when a Station read the definition |
+| `pipelines.flights` | `definition_id` | operational | clear | - | - | the definition the Flight was planned from |
+| `pipelines.flights` | `started_by_kind` | operational | clear | - | - | the kind of the principal that started the Flight |
+| `pipelines.flights` | `started_by` | operational | clear | - | - | the id of the principal that started the Flight |
+| `pipelines.flights` | `is_cancel_requested` | operational | clear | - | - | - |
+| `pipelines.flights` | `cancel_reason` | operational | clear | - | - | why a cancel was asked for, in words of the member or a code of the platform |
+| `pipelines.flights` | `deadline_at` | operational | clear | - | - | when the Flight is canceled if it has not finished |
+| `pipelines.flights` | `version` | operational | clear | - | - | - |
+| `pipelines.flights` | `created_at` | operational | clear | - | - | - |
+| `pipelines.flights` | `started_at` | operational | clear | - | - | when the first step began |
+| `pipelines.flights` | `finished_at` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `held` | operational | clear | - | - | the pipelines held, the trash included until each is removed for good |
@@ -918,6 +950,24 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | `trashed_at` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `created_at` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `updated_at` | operational | clear | - | - | - |
+| `pipelines.pipelines` | `pool_id` | operational | clear | - | - | the pool of Stations that run the Flights of the pipeline, empty until one is named |
+| `pipelines.step_attempts` | `org_id` | operational | clear | - | - | - |
+| `pipelines.step_attempts` | `id` | operational | clear | - | - | - |
+| `pipelines.step_attempts` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.step_attempts` | `step` | operational | clear | - | - | the name of the step in the definition |
+| `pipelines.step_attempts` | `attempt` | operational | clear | - | - | which try of the step this is, from one |
+| `pipelines.step_attempts` | `status` | operational | clear | - | - | pending, queued, claimed, running, succeeded, failed, skipped or canceled |
+| `pipelines.step_attempts` | `needs` | operational | clear | - | - | the names of the steps this one waits for, a JSON array |
+| `pipelines.step_attempts` | `item_id` | operational | clear | - | - | the queue item a Station holds for the attempt |
+| `pipelines.step_attempts` | `image_reference` | operational | clear | - | - | the image the step ran in, named by the digest the Station pulled it at |
+| `pipelines.step_attempts` | `exit_code` | operational | clear | - | - | - |
+| `pipelines.step_attempts` | `cause` | operational | clear | - | - | a code that says why the attempt failed |
+| `pipelines.step_attempts` | `skip_kind` | operational | clear | - | - | why a step was skipped: condition or upstream |
+| `pipelines.step_attempts` | `log_object_id` | operational | clear | - | - | the stored object that holds the log of the attempt |
+| `pipelines.step_attempts` | `station_id` | operational | clear | - | - | the Station that ran the attempt |
+| `pipelines.step_attempts` | `created_at` | operational | clear | - | - | - |
+| `pipelines.step_attempts` | `started_at` | operational | clear | - | - | - |
+| `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
 
 ## Stores of objects
 
