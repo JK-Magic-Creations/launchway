@@ -749,3 +749,34 @@ func TestACredentialWithNoStoreLayerIsRefusedBeforeAnyCommand(t *testing.T) {
 		t.Fatalf("no layer, no credential: %v, commands %d", err, len(r.calls()))
 	}
 }
+
+// A credential limited to a repository, a branch and an event is read only for the run that Auth names.
+func TestACredentialLimitedToARunIsReadOnlyForThatRun(t *testing.T) {
+	ceiling, err := secrets.NewCeiling([]secrets.Rule{{Stores: []string{"inline"}, Keys: []string{"deploy"}, Uses: []secrets.Use{secrets.UseGit}, Hosts: []string{"*"},
+		Repositories: []string{"acme/app"}, Branches: []string{"main"}, Events: []string{secrets.EventPush}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(context.Background(), Config{Runner: versioned{next: credentialRunner(t)}, Program: testGit, Scratch: t.TempDir(),
+		Secrets: secrets.NewLayer(map[string]secrets.Reader{"inline": inlineFor(map[string]string{"deploy": testSecret})}, ceiling), AllowLocal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := func(a Auth) Source {
+		a.Credential, a.Hosts = "inline:deploy", []string{testHost}
+		return Source{URL: "https://git.example.invalid/acme/app.git", Ref: "main", Auth: a}
+	}
+	if _, err = c.session(context.Background(), src(Auth{Repository: "acme/app", Branch: "main", Event: "push"})); err != nil {
+		t.Fatalf("the run the rule names: %v", err)
+	}
+	for name, a := range map[string]Auth{
+		"no run":         {},
+		"another branch": {Repository: "acme/app", Branch: "dev", Event: "push"},
+		"another event":  {Repository: "acme/app", Branch: "main", Event: "manual"},
+		"another repo":   {Repository: "acme/other", Branch: "main", Event: "push"},
+	} {
+		if _, err = c.session(context.Background(), src(a)); err == nil {
+			t.Errorf("%s was allowed", name)
+		}
+	}
+}

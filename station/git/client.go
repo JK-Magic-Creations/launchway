@@ -35,7 +35,7 @@ var (
 	// ErrNoFile is returned when the file is not in the repository at the ref.
 	ErrNoFile = errors.New("git: the file is not in the repository at that ref")
 	// ErrTooLarge is returned by FetchFile for a file larger than MaxFile.
-	ErrTooLarge = errors.New("git: the file is larger than 64 KiB")
+	ErrTooLarge = errors.New("git: the file is larger than 256 KiB")
 	// ErrNotEmpty is returned when the directory a checkout goes into already has files in it.
 	ErrNotEmpty = errors.New("git: the workspace directory is not empty")
 	// ErrPath is returned for a path that is not a relative path inside the repository.
@@ -72,7 +72,7 @@ var (
 )
 
 // MaxFile is the largest file FetchFile returns.
-const MaxFile = 64 << 10
+const MaxFile = 256 << 10
 
 const (
 	// maxOutput is the most standard output one command may write into memory.
@@ -215,6 +215,10 @@ type Auth struct {
 	// path is the prefix or is under it at a segment boundary. An empty list sends the credential nowhere. The Station's ceiling
 	// narrows it further and the header is scoped to the narrower prefix.
 	Hosts []string
+	// Repository, Branch and Event say which run asks for the credential, for the rules of the Station's ceiling that limit a credential to
+	// a repository, a branch and an event. They are the bare names the ceiling documents (the branch is main, never refs/heads/main); empty
+	// ones match no limited rule.
+	Repository, Branch, Event string
 }
 
 // History is how much of the repository's history a checkout fetches.
@@ -340,42 +344,64 @@ func (s *session) clone(ctx context.Context, dir string, t target, history Histo
 // FetchFile writes the file at name, at the source's ref, to w, and returns the commit it was read from. It fetches that commit at
 // depth one into a temporary repository of its own, which is removed when FetchFile returns. A file larger than MaxFile is refused.
 func (c *Client) FetchFile(ctx context.Context, src Source, name string, w io.Writer) (sha string, err error) {
+	got, err := c.FetchFileRef(ctx, src, name, w)
+	return got.Commit, err
+}
+
+// RefKind says what a ref named: a branch (the remote's HEAD is a branch), a tag, or a commit id.
+type RefKind string
+
+// The kinds of ref.
+const (
+	RefBranch RefKind = "branch"
+	RefTag    RefKind = "tag"
+	RefCommit RefKind = "commit"
+)
+
+// FileRef is where FetchFileRef read a file: the commit, and the kind of ref that named it.
+type FileRef struct {
+	Commit string
+	Kind   RefKind
+}
+
+// FetchFileRef is FetchFile that also says what kind of ref the source's ref was.
+func (c *Client) FetchFileRef(ctx context.Context, src Source, name string, w io.Writer) (got FileRef, err error) {
 	if !validRelPath(name) {
-		return "", fmt.Errorf("%w: %q", ErrPath, name)
+		return FileRef{}, fmt.Errorf("%w: %q", ErrPath, name)
 	}
 	s, err := c.session(ctx, src)
 	if err != nil {
-		return "", err
+		return FileRef{}, err
 	}
 	t, err := s.resolve(ctx, src.Ref)
 	if err != nil {
-		return "", err
+		return FileRef{}, err
 	}
 	dir, err := os.MkdirTemp(c.cfg.Scratch, "fetch-")
 	if err != nil {
-		return "", fmt.Errorf("git: making the temporary repository: %w", err)
+		return FileRef{}, fmt.Errorf("git: making the temporary repository: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	if err = s.initRepo(ctx, dir); err != nil {
-		return "", err
+		return FileRef{}, err
 	}
 	if _, err = s.fetchCommit(ctx, dir, t.sha, false); err != nil {
-		return "", err
+		return FileRef{}, err
 	}
 	if err = s.commitExists(ctx, dir, t.sha); err != nil {
-		return "", err
+		return FileRef{}, err
 	}
 	if err = s.checkFileSize(ctx, dir, t.sha, name); err != nil {
-		return "", err
+		return FileRef{}, err
 	}
 	data, err := s.git(ctx, dir, localTimeout, "cat-file", "blob", t.sha+":"+name)
 	if err != nil {
-		return "", err
+		return FileRef{}, err
 	}
 	if _, err = w.Write(data); err != nil {
-		return "", err
+		return FileRef{}, err
 	}
-	return t.sha, nil
+	return FileRef{Commit: t.sha, Kind: t.kind}, nil
 }
 
 // checkFileSize refuses a path that is not one file of the commit, or a file larger than MaxFile. ls-tree names the entry without

@@ -97,7 +97,7 @@ const (
 	// assertionLife is how long an assertion is valid. The server checks it once, when the request arrives.
 	assertionLife = 30 * time.Second
 	// maxAnswer bounds an answer that is read whole.
-	maxAnswer = 64 << 10
+	maxAnswer = 1 << 20
 	// maxEvent bounds an event of a claim's stream, as the contract does.
 	maxEvent = 64 << 10
 )
@@ -319,6 +319,27 @@ func claimEvent(event, data string) ([]Item, bool, error) {
 		return nil, false, ErrStreamEnded
 	}
 	return nil, false, nil
+}
+
+// ErrModulePath is returned by Module for a path that is not a route of a module under the Station's Organization.
+var ErrModulePath = errors.New("client: a module route is a path under the Organization, with no query, no dot segment and no empty segment")
+
+// Module makes a signed request to a route of a module under the Station's own Organization, such as a module's own route for the work
+// of an item it holds, and returns the body of a success. tail is the path after the Organization's, starting with a slash. The Station
+// can reach no other path with it: no query, no dot segment, no empty segment and no escaped slash. A refusal of the server is an *Error.
+func (c *Client) Module(ctx context.Context, method, tail string, body []byte) ([]byte, error) {
+	if method != http.MethodGet && method != http.MethodPut && method != http.MethodPost {
+		return nil, ErrModulePath
+	}
+	if !strings.HasPrefix(tail, "/") || strings.ContainsAny(tail, "?#\\%") || len(tail) > 512 {
+		return nil, ErrModulePath
+	}
+	for _, seg := range strings.Split(tail[1:], "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return nil, ErrModulePath
+		}
+	}
+	return c.call(ctx, method, c.orgPath(tail), "", nil, body)
 }
 
 // Renew extends the lease of an item the Station holds under the fence, and answers the new end of the lease.
