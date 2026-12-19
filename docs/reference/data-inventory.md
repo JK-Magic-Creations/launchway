@@ -15,15 +15,15 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-90 tables and 856 columns.
+91 tables and 864 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 819 |
-| public | 2 |
+| operational | 825 |
+| public | 4 |
 
 ## Tables
 
