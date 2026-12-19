@@ -115,22 +115,40 @@ func TestAnImportIsTargetedThenWrittenThenRecorded(t *testing.T) {
 	}); err != nil || tg.Repository != repo.ID || tg.DefaultBranch != repo.DefaultBranch || tg.Organization == uuid.Nil {
 		t.Fatalf("the target: %+v %v", tg, err)
 	}
-	if err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, e := w.h.ImportTarget(ctx, u, uuid.New())
-		return e
-	}); !errors.Is(err, git.ErrNotFound) {
+	targetOf := func(id uuid.UUID) error {
+		return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			_, e := w.h.ImportTarget(ctx, u, id)
+			return e
+		})
+	}
+	if err = targetOf(uuid.New()); !errors.Is(err, git.ErrNotFound) {
 		t.Errorf("a repository that is not there: %v, want ErrNotFound", err)
 	}
 	if _, err = w.trash(t, w.a, repo); err != nil {
 		t.Fatal(err)
 	}
-	if err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, e := w.h.ImportTarget(ctx, u, repo.ID)
-		return e
-	}); !errors.Is(err, git.ErrNotFound) {
+	if err = targetOf(repo.ID); !errors.Is(err, git.ErrNotFound) {
 		t.Errorf("a repository in the trash: %v, want ErrNotFound", err)
 	}
+}
+
+// The proof of an import is recorded once every ref was compared, and not before.
+func TestAnImportIsWrittenThenItsProofRecorded(t *testing.T) {
+	w := newWorld(t)
+	d := &importDisk{}
+	h, err := git.NewOnDisk(git.Config{}, d, &fakeQueue{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.h = h
+	var tg git.ImportTarget
 	live := w.mustCreate(t, w.a, "live")
+	if err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
+		tg, err = w.h.ImportTarget(ctx, u, live.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	req := git.ImportRequest{Refs: []git.ImportedRef{{Name: "refs/heads/main", ID: strings.Repeat("b", 40)}}}
 	proof, err := w.h.ImportToDisk(t.Context(), git.ImportTarget{Organization: tg.Organization, Repository: live.ID}, req)
 	if err != nil || d.repo != live.ID || proof.Refs != 1 {

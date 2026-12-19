@@ -97,7 +97,7 @@ func (h *Hosting) ImportToDisk(ctx context.Context, t ImportTarget, in ImportReq
 }
 
 // RecordImport records that a repository was imported and proved. It refuses a proof that does not say every ref was compared.
-func (h *Hosting) RecordImport(ctx context.Context, u *work.Unit, repo uuid.UUID, p ImportProof) error {
+func (*Hosting) RecordImport(ctx context.Context, u *work.Unit, repo uuid.UUID, p ImportProof) error {
 	if p.Refs != p.Compared {
 		return ErrImportUnproved
 	}

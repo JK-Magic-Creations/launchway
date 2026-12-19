@@ -88,7 +88,7 @@ type ImportReport struct {
 // import writes is flushed before it returns.
 func (s *Storage) Import(ctx context.Context, org, repo uuid.UUID, in ImportInput) (ImportReport, error) {
 	var rep ImportReport
-	if err := s.checkImportInput(in); err != nil {
+	if err := checkImportInput(in); err != nil {
 		return rep, err
 	}
 	l, err := s.acquire(org, repo)
@@ -111,7 +111,7 @@ func (s *Storage) Import(ctx context.Context, org, repo uuid.UUID, in ImportInpu
 }
 
 // checkImportInput checks what needs no repository: the count, the names, the namespaces, the duplicates, the head.
-func (s *Storage) checkImportInput(in ImportInput) error {
+func checkImportInput(in ImportInput) error {
 	if len(in.Refs) > MaxImportRefs {
 		return fmt.Errorf("%w: %d refs, at most %d", ErrImportInput, len(in.Refs), MaxImportRefs)
 	}
@@ -197,7 +197,7 @@ func (w importWork) write(in ImportInput) (int64, error) {
 		case n > limit:
 			return n, ErrImportTooLarge
 		case err != nil:
-			return n, fmt.Errorf("%w: %v: %s", ErrImportPack, err, firstLine(stderr.String()))
+			return n, fmt.Errorf("%w: %w: %s", ErrImportPack, err, firstLine(stderr.String()))
 		}
 	}
 	if err := w.checkObjects(in.Refs); err != nil {
@@ -263,7 +263,7 @@ func (w importWork) prove(want map[string]string) (int, error) {
 	}
 	var stderr bytes.Buffer
 	if err = w.run1(nil, nil, &stderr, "fsck", "--full", "--strict", "--no-dangling", "--no-progress"); err != nil {
-		return 0, fmt.Errorf("%w: %v: %s", ErrImportFsck, err, firstLine(stderr.String()))
+		return 0, fmt.Errorf("%w: %w: %s", ErrImportFsck, err, firstLine(stderr.String()))
 	}
 	return len(have), nil
 }

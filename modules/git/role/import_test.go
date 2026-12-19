@@ -239,7 +239,11 @@ func TestImportAsksGitToFlushEverythingItWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() {
+		if cerr := s.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
 	src := newSource(t, s)
 	org, repo, _ := target(t, s)
 	if _, err = s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); err != nil {
@@ -288,7 +292,11 @@ func TestImportFailsWhenTheRefsOnDiskAreNotTheRefsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() {
+		if cerr := s.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
 	src := newSource(t, s)
 	org, repo, path := target(t, s)
 	if _, err = s.Import(t.Context(), org, repo, ImportInput{Refs: src.refs(), Pack: bytes.NewReader(src.pack(t))}); !errors.Is(err, ErrImportMismatch) {

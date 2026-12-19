@@ -239,7 +239,11 @@ func TestTheServersDiskImportsThroughTheRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = storage.Close() })
+	t.Cleanup(func() {
+		if cerr := storage.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
 	disk, org, repo := importingDisk{storage}, uuid.New(), uuid.New()
 	if err = disk.Ensure(t.Context(), org, repo, "main"); err != nil {
 		t.Fatal(err)
