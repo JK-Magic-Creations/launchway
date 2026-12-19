@@ -70,6 +70,9 @@ func read(body []byte) (message, kind, *answer) {
 	var m message
 	if err := json.Unmarshal(trimmed, &m); err != nil {
 		a := fail(nil, codeParse, "The body is not one JSON object.")
+		if json.Valid(trimmed) {
+			a = fail(nil, codeInvalidRequest, "The message is not a JSON-RPC 2.0 request.")
+		}
 		return message{}, kindRequest, &a
 	}
 	if m.JSONRPC != "2.0" || !idShape(m.ID) {

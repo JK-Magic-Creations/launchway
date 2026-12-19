@@ -92,7 +92,7 @@ func (t *tool) request(args map[string]any, slug string) (faces.Request, string)
 		if !given {
 			continue
 		}
-		s, ok := flagText(raw)
+		s, ok := flagText(raw, f.List)
 		if !ok {
 			return faces.Request{}, fmt.Sprintf("The argument %s is not of the type the tool takes.", name)
 		}
@@ -151,7 +151,7 @@ func (t *tool) takes(name string) bool {
 
 // flagText writes a value of an argument as the text of a flag: text, a number, true or false, and a list as its items separated by
 // commas.
-func flagText(v any) (string, bool) {
+func flagText(v any, list bool) (string, bool) {
 	switch x := v.(type) {
 	case string:
 		return x, true
@@ -160,9 +160,12 @@ func flagText(v any) (string, bool) {
 	case bool:
 		return strconv.FormatBool(x), true
 	case []any:
+		if !list {
+			return "", false
+		}
 		parts := make([]string, len(x))
 		for i, item := range x {
-			s, ok := flagText(item)
+			s, ok := flagText(item, false)
 			if !ok {
 				return "", false
 			}

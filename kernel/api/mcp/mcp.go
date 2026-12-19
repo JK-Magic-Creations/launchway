@@ -108,6 +108,10 @@ func (e *Endpoint) Serve(ctx context.Context, in *api.Inner, body []byte) (int, 
 		return http.StatusAccepted, nil, nil
 	}
 	status, a := e.dispatch(ctx, in, m)
+	if status == http.StatusBadRequest {
+		// The specification asks for 400 on a version it does not speak; the door writes it, as it writes every refusal.
+		return 0, nil, api.NewError("invalid_request", a.Error.Message)
+	}
 	return reply(status, a)
 }
 

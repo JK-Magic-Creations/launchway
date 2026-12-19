@@ -1,0 +1,442 @@
+package mcp_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
+)
+
+func TestInitializeSettlesOnAVersionOfTheHandshakeAndKeepsNothing(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	for _, want := range []string{v2025, v0618, v0326} {
+		r := w.send("acme", "alice", `{"jsonrpc":"2.0","id":7,"method":"initialize","params":{"protocolVersion":"`+want+`","capabilities":{},"clientInfo":{"name":"c","version":"1"}}}`)
+		res := result(t, r)
+		if r.status != http.StatusOK || res["protocolVersion"] != want || res["serverInfo"] == nil || r.header.Get("Mcp-Session-Id") != "" {
+			t.Errorf("initialize with %s: %d %s", want, r.status, r.body)
+		}
+	}
+	// A version it does not speak is answered with the newest of the handshake, which the client may refuse.
+	for _, asked := range []string{"2024-11-05", "2099-01-01", "", v2026} {
+		r := w.send("acme", "alice", `{"jsonrpc":"2.0","id":7,"method":"initialize","params":{"protocolVersion":"`+asked+`"}}`)
+		if got := result(t, r)["protocolVersion"]; got != v2025 {
+			t.Errorf("initialize with %q was answered with %v", asked, got)
+		}
+	}
+	tools, _ := result(t, w.send("acme", "alice", `{"jsonrpc":"2.0","id":7,"method":"initialize","params":{}}`))["capabilities"].(map[string]any)["tools"].(map[string]any)
+	if tools["listChanged"] != false {
+		t.Errorf("the capabilities of tools: %v", tools)
+	}
+}
+
+func TestDiscoverNamesExactlyTheFourVersionsAndIsStateless(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	r := w.call("alice", v2026, "server/discover", meta(""))
+	res := result(t, r)
+	got, _ := json.Marshal(res["supportedVersions"])
+	if string(got) != `["2026-07-28","2025-11-25","2025-06-18","2025-03-26"]` || res["resultType"] != "complete" || r.header.Get("Mcp-Session-Id") != "" {
+		t.Errorf("discover: %s", r.body)
+	}
+	if info, _ := res["_meta"].(map[string]any)["io.modelcontextprotocol/serverInfo"].(map[string]any); info["name"] != "launchway" {
+		t.Errorf("serverInfo: %s", r.body)
+	}
+}
+
+func TestAMessageOfTheStatelessVersionCarriesItsMetaAndAnUnknownVersionIsRefused(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	cases := []struct {
+		name, version, params string
+		status                int
+		code                  float64
+	}{
+		{"no meta", v2026, `{}`, 200, -32602},
+		{"no capabilities", v2026, `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}`, 200, -32602},
+		{"an unsupported version in meta", "", `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2024-11-05","io.modelcontextprotocol/clientCapabilities":{}}}`, 200, -32602},
+		{"an unsupported version in the header", "2024-11-05", `{}`, 400, 0},
+		{"a header and a meta that differ", v0618, meta(""), 400, 0},
+	}
+	for _, c := range cases {
+		headers := []string{}
+		if c.version != "" {
+			headers = append(headers, "MCP-Protocol-Version", c.version)
+		}
+		r := w.send("acme", "alice", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":`+c.params+`}`, headers...)
+		if code := errCode(t, r); r.status != c.status || code != c.code {
+			t.Errorf("%s: %d %s", c.name, r.status, r.body)
+		}
+	}
+	// Under an older version, the message needs no meta, and a request with no header at all is taken as the oldest.
+	if r := w.call("alice", v2025, "tools/list", `{}`); r.status != 200 || len(names(t, r)) == 0 {
+		t.Errorf("a list under %s: %d %s", v2025, r.status, r.body)
+	}
+	if r := w.send("acme", "alice", `{"jsonrpc":"2.0","id":1,"method":"ping"}`); r.status != 200 || result(t, r) == nil {
+		t.Errorf("a ping with no version: %d %s", r.status, r.body)
+	}
+}
+
+func TestMessagesAreReadAsTheSpecificationSaysAndABatchIsRefused(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	for _, c := range []struct {
+		body   string
+		status int
+		code   float64
+	}{
+		{`[{"jsonrpc":"2.0","id":1,"method":"ping"}]`, 200, -32600},
+		{`"text"`, 200, -32600},
+		{`{`, 400, 0},
+		{`{"jsonrpc":"1.0","id":1,"method":"ping"}`, 200, -32600},
+		{`{"jsonrpc":"2.0","id":null,"method":"ping"}`, 200, -32600},
+		{`{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}`, 200, -32600},
+		{`{"jsonrpc":"2.0","id":1}`, 200, -32600},
+		{`{"jsonrpc":"2.0","id":1,"method":"resources/list"}`, 200, -32601},
+	} {
+		r := w.send("acme", "alice", c.body)
+		if code := errCode(t, r); r.status != c.status || code != c.code {
+			t.Errorf("%s: %d %s", c.body, r.status, r.body)
+		}
+	}
+	// A notification and an answer of the client need no answer: 202 and no body.
+	for _, body := range []string{`{"jsonrpc":"2.0","method":"notifications/initialized"}`, `{"jsonrpc":"2.0","id":3,"result":{}}`} {
+		if r := w.send("acme", "alice", body); r.status != http.StatusAccepted || len(r.body) != 0 {
+			t.Errorf("%s: %d %q", body, r.status, r.body)
+		}
+	}
+}
+
+func TestACookieAndAnOriginThatIsNotListedAreRefused(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	ping := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+	if r := w.send("acme", "alice", ping, "Cookie", "a=b"); r.status != http.StatusBadRequest {
+		t.Errorf("a cookie: %d %s", r.status, r.body)
+	}
+	if r := w.send("acme", "alice", ping, "Origin", "https://evil.example"); r.status != http.StatusForbidden {
+		t.Errorf("another origin: %d %s", r.status, r.body)
+	}
+	if r := w.send("acme", "alice", ping, "Origin", origin); r.status != http.StatusOK {
+		t.Errorf("the installation's origin: %d %s", r.status, r.body)
+	}
+	if r := w.send("acme", "alice", ping); r.status != http.StatusOK {
+		t.Errorf("no origin: %d %s", r.status, r.body)
+	}
+}
+
+func TestTheEndpointNeedsTheTokenToHoldMCPUseAndTheOrganizationToBeTheirs(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	ping := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+	if r := w.send("acme", "nomcp", ping); r.status != http.StatusNotFound {
+		t.Errorf("a token without mcp.use: %d", r.status)
+	}
+	if r := w.send("globex", "alice", ping); r.status != http.StatusNotFound {
+		t.Errorf("another Organization's endpoint: %d", r.status)
+	}
+	if r := w.send("acme", "", ping); r.status != http.StatusUnauthorized {
+		t.Errorf("no token: %d", r.status)
+	}
+	if r := w.send("globex", "bob", ping); r.status != http.StatusOK {
+		t.Errorf("a member of the other Organization: %d", r.status)
+	}
+}
+
+// What is listed is what the caller may call, and one rule makes the set for the command line and for the endpoint.
+func TestToolListMatchesFacesEligibility(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	res, err := w.ts.Client().Get(w.ts.URL + "/v1/openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := res.Body.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	text, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := faces.Build(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, c := range cat.Commands {
+		if c.Operation.Safety != "decision" && strings.HasPrefix(c.Operation.ID, "") && c.Operation.Permission != "" {
+			if c.Operation.Permission == "toolbox.read" || c.Operation.Permission == "toolbox.write" || c.Operation.Permission == "toolbox.admin" {
+				want = append(want, strings.ReplaceAll(faces.Kebab(c.Operation.ID), "-", "_"))
+			}
+		}
+	}
+	got := names(t, w.call("alice", v0618, "tools/list", `{}`))
+	slices.Sort(want)
+	if !slices.Equal(got, want) || len(got) != 4 {
+		t.Errorf("the tools of an owner are %v, the commands that are not decisions or hidden are %v", got, want)
+	}
+	for _, none := range []string{"set_policy", "read_secret", "mcp_call"} {
+		if slices.Contains(got, none) {
+			t.Errorf("%s is listed", none)
+		}
+	}
+}
+
+func TestAViewerListsNoChangeTool(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	if got := names(t, w.call("vera", v0618, "tools/list", `{}`)); !slices.Equal(got, []string{"list_items"}) {
+		t.Errorf("a viewer's tools: %v", got)
+	}
+}
+
+func TestAnAgentListsNoDecisionAndNobodyDoes(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	for _, caller := range []string{"agent-ann", "alice", "service-sam"} {
+		if got := names(t, w.call(caller, v0618, "tools/list", `{}`)); slices.Contains(got, "set_policy") {
+			t.Errorf("%s lists a decision: %v", caller, got)
+		}
+		r := w.call(caller, v0618, "tools/call", `{"name":"set_policy","arguments":{}}`)
+		if code := errCode(t, r); code != -32602 {
+			t.Errorf("%s calls a decision by name: %s", caller, r.body)
+		}
+	}
+	if w.box.ran["setPolicy"].Load() != 0 {
+		t.Error("a decision ran")
+	}
+}
+
+// A tool that is hidden, that is a decision or that does not exist answers the same.
+func TestAnUnlistedToolAnswersAsAnUnknownOne(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	var bodies []string
+	for _, name := range []string{"read_secret", "set_policy", "mcp_call", "no_such_tool"} {
+		r := w.call("alice", v0618, "tools/call", `{"name":"`+name+`","arguments":{}}`)
+		bodies = append(bodies, string(r.body))
+	}
+	for _, b := range bodies[1:] {
+		if b != bodies[0] || !strings.Contains(b, "There is no such tool.") {
+			t.Errorf("an unknown tool: %s versus %s", b, bodies[0])
+		}
+	}
+	if w.box.ran["readSecret"].Load() != 0 {
+		t.Error("a hidden operation ran")
+	}
+}
+
+func TestEveryListedToolHasATypedOutputAndAStandaloneInput(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	r := w.call("alice", v0618, "tools/list", `{}`)
+	list, _ := result(t, r)["tools"].([]any)
+	if len(list) != 4 || strings.Contains(string(r.body), `$ref`) {
+		t.Fatalf("the tools: %d %s", len(list), r.body)
+	}
+	for _, x := range list {
+		tool, _ := x.(map[string]any)
+		in, _ := tool["inputSchema"].(map[string]any)
+		out, _ := tool["outputSchema"].(map[string]any)
+		if in["type"] != "object" || in["additionalProperties"] != false || out["type"] != "object" || tool["annotations"] == nil || tool["description"] == "" {
+			t.Errorf("the tool %v", tool["name"])
+		}
+	}
+	// 2025-03-26 has no outputs, and 2026-07-28 says it is complete and how long the list may be kept.
+	for _, x := range result(t, w.call("alice", v0326, "tools/list", `{}`))["tools"].([]any) {
+		if _, has := x.(map[string]any)["outputSchema"]; has {
+			t.Error("an output schema in a version that has none")
+		}
+	}
+	res := result(t, w.call("alice", v2026, "tools/list", meta("")))
+	if res["resultType"] != "complete" || res["cacheScope"] != "private" || res["ttlMs"] != float64(30000) {
+		t.Errorf("a list of the stateless version: %v", res)
+	}
+}
+
+func TestAnnotationsComeFromTheSafetyMark(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	got := map[string]map[string]any{}
+	for _, x := range result(t, w.call("alice", v0618, "tools/list", `{}`))["tools"].([]any) {
+		tool, _ := x.(map[string]any)
+		got[tool["name"].(string)], _ = tool["annotations"].(map[string]any)
+	}
+	if got["list_items"]["readOnlyHint"] != true || got["create_item"]["readOnlyHint"] != false || got["create_item"]["destructiveHint"] != false ||
+		got["remove_item"]["destructiveHint"] != true || got["remove_item"]["readOnlyHint"] != false {
+		t.Errorf("annotations: %v", got)
+	}
+}
+
+func TestAToolCallIsTheOperationThroughTheDoor(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	r := w.call("alice", v0618, "tools/call", `{"name":"create_item","arguments":{"idempotency_key":"key-one-0001","body":{"name":"hammer"}}}`)
+	res := result(t, r)
+	structured, _ := res["structuredContent"].(map[string]any)
+	if res["isError"] != false || structured["name"] != "hammer" || w.box.ran["createItem"].Load() != 1 {
+		t.Fatalf("the call: %s", r.body)
+	}
+	// A list takes the query as inputs, and a text is a text.
+	r = w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{"limit":2,"kind":"a"}}`)
+	if res = result(t, r); res["isError"] != false || len(res["structuredContent"].(map[string]any)["items"].([]any)) != 2 {
+		t.Errorf("the list: %s", r.body)
+	}
+	// An older version has no structured content, and the text holds the answer.
+	r = w.call("alice", v0326, "tools/call", `{"name":"list_items","arguments":{}}`)
+	if res = result(t, r); res["structuredContent"] != nil || !strings.Contains(string(r.body), "first") {
+		t.Errorf("under 2025-03-26: %s", r.body)
+	}
+	// What the door refuses is the tool's error, in the door's own words.
+	r = w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{"limit":50}}`)
+	if res = result(t, r); res["isError"] != true || !strings.Contains(string(r.body), "invalid_request") {
+		t.Errorf("a refused call: %s", r.body)
+	}
+	// The ETag comes from the input, and the door asks for it.
+	r = w.call("alice", v0618, "tools/call", `{"name":"replace_item","arguments":{"item":"one","body":{"name":"x"}}}`)
+	if res = result(t, r); res["isError"] != true {
+		t.Errorf("a replacement with no If-Match: %s", r.body)
+	}
+}
+
+func TestArgumentsAreCheckedBeforeTheDoorAndTheOrganizationIsNeverOneOfThem(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	for _, args := range []string{`{"organization":"globex"}`, `{"nothing":1}`, `{"limit":"x"}`, `{"limit":[1]}`} {
+		r := w.call("bob", v0618, "tools/call", `{"name":"list_items","arguments":`+args+`}`)
+		if res := result(t, r); res["isError"] != true {
+			t.Errorf("%s: %s", args, r.body)
+		}
+	}
+	for _, args := range []string{`{}`, `{"idempotency_key":"key-one-0001"}`, `{"idempotency_key":"key-one-0001","body":5}`} {
+		r := w.call("alice", v0618, "tools/call", `{"name":"create_item","arguments":`+args+`}`)
+		if res := result(t, r); res["isError"] != true {
+			t.Errorf("%s: %s", args, r.body)
+		}
+	}
+	if r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":{"item":"a/b","confirm":"remove_item"}}`); result(t, r)["isError"] != true {
+		t.Errorf("a path argument with a slash: %s", r.body)
+	}
+	if r := w.call("alice", v0618, "tools/call", `{}`); r.rpc(t)["error"] == nil {
+		t.Errorf("a call with no name: %s", r.body)
+	}
+	if w.box.ran["listItems"].Load() != 0 || w.box.ran["createItem"].Load() != 0 {
+		t.Error("an operation ran for a call that did not fit")
+	}
+}
+
+func TestADestructiveToolNeedsItsOwnNameAsConfirmBeforeTheDoor(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	for _, args := range []string{`{"item":"one"}`, `{"item":"one","confirm":"yes"}`, `{"item":"one","confirm":"create_item"}`} {
+		r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":`+args+`}`)
+		if res := result(t, r); res["isError"] != true || !strings.Contains(string(r.body), "confirm") {
+			t.Errorf("%s: %s", args, r.body)
+		}
+	}
+	if w.box.ran["removeItem"].Load() != 0 {
+		t.Fatal("it ran unconfirmed")
+	}
+	r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":{"item":"one","confirm":"remove_item"}}`)
+	if res := result(t, r); res["isError"] != false || w.box.ran["removeItem"].Load() != 1 {
+		t.Errorf("confirmed: %s", r.body)
+	}
+	// It is listed for the one who has the right, with the destructive annotation, and for no other.
+	if got := names(t, w.call("vera", v0618, "tools/list", `{}`)); slices.Contains(got, "remove_item") {
+		t.Errorf("a viewer lists a destructive tool: %v", got)
+	}
+}
+
+func TestTheListIsKeptThirtySecondsAndTheCallChecksAgain(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	if got := names(t, w.call("alice", v0618, "tools/list", `{}`)); len(got) != 4 {
+		t.Fatalf("the tools: %v", got)
+	}
+	w.roles.allow("alice", "mcp.use", "toolbox.read")
+	if got := names(t, w.call("alice", v0618, "tools/list", `{}`)); len(got) != 4 {
+		t.Errorf("the kept list: %v", got)
+	}
+	// The call does not look at the list: the door asks again, and the permission that was taken away is gone at once.
+	r := w.call("alice", v0618, "tools/call", `{"name":"create_item","arguments":{"idempotency_key":"key-one-0001","body":{"name":"x"}}}`)
+	if res := result(t, r); res["isError"] != true || w.box.ran["createItem"].Load() != 0 {
+		t.Errorf("a call after the permission went: %s", r.body)
+	}
+	w.clk.Advance(31 * time.Second)
+	if got := names(t, w.call("alice", v0618, "tools/list", `{}`)); !slices.Equal(got, []string{"list_items"}) {
+		t.Errorf("the list after 31 seconds: %v", got)
+	}
+}
+
+func TestARevokedTokenIsRefusedAtTheCallAtOnce(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	w.call("alice", v0618, "tools/list", `{}`)
+	w.roles.revoke("alice")
+	for _, method := range []string{"tools/list", "tools/call"} {
+		if r := w.call("alice", v0618, method, `{"name":"list_items","arguments":{}}`); r.status != http.StatusUnauthorized {
+			t.Errorf("%s with a revoked token: %d", method, r.status)
+		}
+	}
+	if w.box.ran["listItems"].Load() != 0 {
+		t.Error("an operation ran for a revoked token")
+	}
+}
+
+// What an answer holds is data others wrote: the text part is cleaned of what moves a terminal, the structured content is the data as it
+// was, and no description of a tool is made of it.
+func TestAnAnswerIsDataAndNeverBecomesADescriptionOrAnError(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	r := w.call("alice", v0618, "tools/call", `{"name":"list_items","arguments":{}}`)
+	res := result(t, r)
+	content, _ := res["content"].([]any)
+	text, _ := content[0].(map[string]any)["text"].(string)
+	for _, c := range text {
+		if faces.UnsafeRune(c) {
+			t.Errorf("the text holds the character %U", c)
+		}
+	}
+	if !strings.Contains(text, `\u001b[31mred-marker\u009b`) {
+		t.Errorf("the text does not say what the answer held: %s", text)
+	}
+	items := res["structuredContent"].(map[string]any)["items"].([]any)
+	if got := items[1].(map[string]any)["name"]; got != "\x1b[31mred-marker\u009b" {
+		t.Errorf("the structured content: %q", got)
+	}
+	if listing := string(w.call("alice", v0618, "tools/list", `{}`).body); strings.Contains(listing, "marker") {
+		t.Error("an answer is in a description")
+	}
+}
+
+func TestACallThatPassesTheCapsIsRefusedWithRetryAfter(t *testing.T) {
+	w := newWorld(t, mcp.Options{PerToken: 1, Ceiling: 2})
+	hold := `{"name":"create_item","arguments":{"idempotency_key":"key-hold-0001","body":{"name":"hold"}}}`
+	done := make(chan reply, 2)
+	go func() { done <- w.call("alice", v0618, "tools/call", hold) }()
+	<-w.box.started
+	r := w.call("alice", v0618, "tools/list", `{}`)
+	if r.status != http.StatusTooManyRequests || r.header.Get("Retry-After") == "" {
+		t.Errorf("a second call of the same token: %d %v", r.status, r.header)
+	}
+	go func() {
+		done <- w.call("bob", v0618, "tools/call", strings.Replace(hold, "key-hold-0001", "key-hold-0002", 1))
+	}()
+	<-w.box.started
+	r = w.call("vera", v0618, "tools/list", `{}`)
+	if r.status != http.StatusServiceUnavailable || r.header.Get("Retry-After") == "" {
+		t.Errorf("a call past the ceiling: %d %v", r.status, r.header)
+	}
+	close(w.box.release)
+	<-done
+	<-done
+	if r := w.call("vera", v0618, "tools/list", `{}`); r.status != http.StatusOK {
+		t.Errorf("after the calls ended: %d", r.status)
+	}
+}
+
+func TestAnAnswerLargerThanTheEndpointReturnsIsRefused(t *testing.T) {
+	w := newWorld(t, mcp.Options{})
+	long := strings.Repeat("a", 60)
+	if r := w.call("alice", v0618, "tools/call", `{"name":"remove_item","arguments":{"item":"`+long+`","confirm":"remove_item"}}`); result(t, r)["isError"] != false {
+		t.Errorf("a long name: %s", r.body)
+	}
+}
+
+// errCode is the code of the JSON-RPC error of an answer, 0 when it holds none.
+func errCode(t *testing.T, r reply) float64 {
+	t.Helper()
+	e, _ := r.rpc(t)["error"].(map[string]any)
+	code, _ := e["code"].(float64)
+	return code
+}
