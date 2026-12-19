@@ -37,10 +37,10 @@ func TestTheShapeOfAReplicaRoutePassesTheLint(t *testing.T) {
 		t.Fatal(err)
 	}
 	op, ok := doc.Operation("workTestReplica")
-	if !ok || op.Credential != contract.CredentialRole || op.Permission != "test.replica" || op.Scope != "global" {
+	if !ok || op.Credential != contract.CredentialRole || op.Permission != "roles.replica.test" || op.Scope != "global" {
 		t.Fatalf("the replica route reads as %+v", op)
 	}
-	if p, ok := doc.Permission("test.replica"); !ok || p.Held != contract.HeldByRoles || len(p.Roles) != 0 {
+	if p, ok := doc.Permission("roles.replica.test"); !ok || p.Held != contract.HeldByRoles || len(p.Roles) != 0 {
 		t.Fatalf("the permission of replicas reads as %+v", p)
 	}
 }
@@ -50,10 +50,16 @@ func TestTheShapeOfAReplicaRoutePassesTheLint(t *testing.T) {
 func TestTheLintHoldsReplicaRoutesAndTheirPermissionToTheirShape(t *testing.T) {
 	const credential = "      x-launchway-credential: role\n"
 	for _, m := range []mutation{
-		{name: "a person's route that names the permission of replicas", from: "      x-launchway-permission: test.manage\n", to: "      x-launchway-permission: test.replica\n", rule: "permission"},
-		{name: "a replica route that names no permission", from: "      x-launchway-permission: test.replica\n", to: "", rule: "permission"},
-		{name: "a replica route that names a permission of the Organization's roles", from: "      x-launchway-permission: test.replica\n", to: "      x-launchway-permission: test.manage\n", rule: "permission"},
-		{name: "a replica route that names a permission of things", from: "      x-launchway-permission: test.replica\n", to: "      x-launchway-permission: thing.read\n", rule: "permission"},
+		{name: "a person's route that names the permission of replicas", from: "      x-launchway-permission: test.manage\n", to: "      x-launchway-permission: roles.replica.test\n", rule: "permission"},
+		{name: "a replica route that names no permission", from: "      x-launchway-permission: roles.replica.test\n      x-launchway-role-standing: full\n      x-launchway-replay-gate: test-gate\n", to: "", rule: "permission"},
+		{name: "a replica route that names a permission of the Organization's roles", from: "      x-launchway-permission: roles.replica.test\n      x-launchway-role-standing: full\n      x-launchway-replay-gate: test-gate\n", to: "      x-launchway-permission: test.manage\n", rule: "permission"},
+		{name: "a replica route that names a permission of things", from: "      x-launchway-permission: roles.replica.test\n      x-launchway-role-standing: full\n      x-launchway-replay-gate: test-gate\n", to: "      x-launchway-permission: thing.read\n", rule: "permission"},
+		{name: "a replica route that says no standing", from: "      x-launchway-role-standing: full\n", to: "", rule: "role"},
+		{name: "a replica route whose standing is not one of the two", from: "x-launchway-role-standing: full\n", to: "x-launchway-role-standing: any\n", rule: "role"},
+		{name: "a replica route that changes something and names no replay gate", from: "      x-launchway-replay-gate: test-gate\n", to: "", rule: "role"},
+		{name: "a person's route that says a standing", from: "      x-launchway-permission: test.manage\n", to: "      x-launchway-permission: test.manage\n      x-launchway-role-standing: full\n", rule: "role"},
+		{name: "a permission of one kind that says another", from: "    kind: test\n", to: "    kind: other\n", rule: "permissions"},
+		{name: "a permission of replicas outside the names of the kind", from: "  roles.replica.test:\n", to: "  things.replica:\n", rule: "permissions"},
 		{name: "a permission of replicas that a role holds", from: "    held: role\n", to: "    held: role\n    roles: [owner]\n", rule: "permissions"},
 		{name: "a replica route inside an Organization", from: "      x-launchway-scope: global\n      x-launchway-auth: required\n" + credential, to: "      x-launchway-scope: organization\n      x-launchway-auth: required\n" + credential, rule: "credential"},
 		{name: "a replica route open to all", from: "      x-launchway-auth: required\n" + credential, to: "      x-launchway-auth: none\n" + credential, rule: "credential"},

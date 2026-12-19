@@ -2,9 +2,10 @@ tags:
   - name: role-tests
     description: A made-up route a role replica calls, that the tests of the lint use.
 x-launchway-permissions:
-  test.replica:
+  roles.replica.test:
     description: "Lets a replica call the made-up route of the tests: held by replicas of role servers only, never by a role."
     held: role
+    kind: test
   test.manage:
     description: "Lets a member call the made-up route of the tests for people."
     held: organization
@@ -20,7 +21,9 @@ paths:
       x-launchway-scope: global
       x-launchway-auth: required
       x-launchway-credential: role
-      x-launchway-permission: test.replica
+      x-launchway-permission: roles.replica.test
+      x-launchway-role-standing: full
+      x-launchway-replay-gate: test-gate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-error-codes: [not_found]
