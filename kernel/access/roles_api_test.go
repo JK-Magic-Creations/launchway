@@ -255,7 +255,7 @@ func TestAnOrganizationSeesOnlyItsOwnServers(t *testing.T) {
 		"revoke replica": {f.s.do(ob, "POST", gx("/role-replicas/"+j.Replica.String()+"/revoke"), map[string]any{}), f.s.do(ob, "POST", gx("/role-replicas/"+missing+"/revoke"), map[string]any{})},
 		"void":           {f.s.do(ob, "DELETE", gx("/role-join-codes/"+code.ID.String()), nil), f.s.do(ob, "DELETE", gx("/role-join-codes/"+missing), nil)},
 	} {
-		if pair[0].status != 404 || pair[1].status != 404 || problemOf(t, pair[0]) != problemOf(t, pair[1]) {
+		if pair[0].status != 404 || pair[1].status != 404 || roleProblemOf(t, pair[0]) != roleProblemOf(t, pair[1]) {
 			t.Errorf("%s: %d %s, but a missing id answers %d %s", name, pair[0].status, pair[0].body, pair[1].status, pair[1].body)
 		}
 	}
@@ -271,8 +271,8 @@ func TestAnOrganizationSeesOnlyItsOwnServers(t *testing.T) {
 	}
 }
 
-// problemOf is a problem document without the id of its request.
-func problemOf(t *testing.T, r reply) string {
+// roleProblemOf is a problem document without the id of its request.
+func roleProblemOf(t *testing.T, r reply) string {
 	t.Helper()
 	var fields map[string]any
 	if err := json.Unmarshal(r.body, &fields); err != nil {
@@ -325,7 +325,7 @@ func TestJoinRoleAnswersEveryFailureAlike(t *testing.T) {
 	apiJoins++
 	b := newBrowser(fmt.Sprintf("198.19.%d.%d", apiJoins/250%250, apiJoins%250))
 	wrongProof := f.s.do(b, "POST", "/v1/role-servers/join", map[string]any{"code": good.Code, "public_key": stationkey.EncodeKey(st.pub), "proof": stationkey.JoinProof(newStationKey(t).key, good.Code), "role": "devices", "versions": []string{"core 1.0"}}, access.CSRFHeader, "")
-	want := problemOf(t, wrongProof)
+	want := roleProblemOf(t, wrongProof)
 	if wrongProof.status != 401 {
 		t.Fatalf("a wrong proof: %d %s", wrongProof.status, wrongProof.body)
 	}
@@ -338,12 +338,12 @@ func TestJoinRoleAnswersEveryFailureAlike(t *testing.T) {
 		"revoked server": f.join(onRevoked.Code, newStationKey(t), "devices"),
 		"a Station code": f.join("lwj_"+good.Code[4:], newStationKey(t), "devices"),
 	} {
-		if r.status != 401 || problemOf(t, r) != want {
+		if r.status != 401 || roleProblemOf(t, r) != want {
 			t.Errorf("%s: %d %s, want the answer %d %s", name, r.status, r.body, wrongProof.status, want)
 		}
 	}
 	f.w.clk.Advance(access.RoleCodeLife + time.Second)
-	if r := f.join(expiring.Code, newStationKey(t), "devices"); r.status != 401 || problemOf(t, r) != want {
+	if r := f.join(expiring.Code, newStationKey(t), "devices"); r.status != 401 || roleProblemOf(t, r) != want {
 		t.Errorf("expired: %d %s", r.status, r.body)
 	}
 }
@@ -359,12 +359,12 @@ func TestAJoinToASuspendedOrDeletedOrganizationAnswersAsAnyOther(t *testing.T) {
 	apiJoins++
 	b := newBrowser(fmt.Sprintf("198.19.%d.%d", apiJoins/250%250, apiJoins%250))
 	wrong := f.s.do(b, "POST", "/v1/role-servers/join", map[string]any{"code": good.Code, "public_key": stationkey.EncodeKey(newStationKey(t).pub), "proof": stationkey.JoinProof(newStationKey(t).key, good.Code), "role": "devices", "versions": []string{"core 1.0"}}, access.CSRFHeader, "")
-	want := problemOf(t, wrong)
+	want := roleProblemOf(t, wrong)
 	org := f.scope.Organization().ID()
 	if _, err := f.w.cell.Suspend(t.Context(), org); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.join(suspended.Code, newStationKey(t), "devices"); r.status != 401 || problemOf(t, r) != want {
+	if r := f.join(suspended.Code, newStationKey(t), "devices"); r.status != 401 || roleProblemOf(t, r) != want {
 		t.Errorf("a suspended Organization's server: %d %s, want the answer %s", r.status, r.body, want)
 	}
 	// The refusal took no use of the code: once the Organization is active again the same code joins.
@@ -375,7 +375,7 @@ func TestAJoinToASuspendedOrDeletedOrganizationAnswersAsAnyOther(t *testing.T) {
 		t.Errorf("the same code after the Organization is active again: %d %s", r.status, r.body)
 	}
 	f.w.deleteOrganization(org)
-	if r := f.join(deleted.Code, newStationKey(t), "devices"); r.status != 401 || problemOf(t, r) != want {
+	if r := f.join(deleted.Code, newStationKey(t), "devices"); r.status != 401 || roleProblemOf(t, r) != want {
 		t.Errorf("a deleted Organization's server: %d %s, want the answer %s", r.status, r.body, want)
 	}
 }
