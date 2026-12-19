@@ -22,17 +22,32 @@ type Ref struct {
 	Store, Key, Field string
 }
 
-// cause is an error of a fixed text that belongs to a class. It never holds text from a store.
-type cause struct {
-	text  string
-	class error
-}
+// Refusal is an error of a fixed text that comes from the Station's own rules; it is in the class ErrRefused and never holds text
+// from a store.
+type Refusal string
 
-func (c *cause) Error() string        { return c.text }
-func (c *cause) Is(target error) bool { return c.class != nil && target == c.class }
+// Error returns the fixed text.
+func (r Refusal) Error() string { return string(r) }
+
+// Is puts every Refusal in the class ErrRefused.
+func (Refusal) Is(target error) bool { return target == ErrRefused }
+
+// The refusals the resolver makes before it asks a store, or after it has an answer it will not use.
+const (
+	// ErrInvalidReference means the store or key is empty.
+	ErrInvalidReference Refusal = "secrets: a reference needs a store and key"
+	// ErrUnknownStore means no reader is configured for the named store.
+	ErrUnknownStore Refusal = "secrets: the store is not configured on this Station"
+	// ErrEmptyValue means the store returned an empty value.
+	ErrEmptyValue Refusal = "secrets: the secret is empty"
+	// ErrTooLarge means the value is over MaxValueBytes.
+	ErrTooLarge Refusal = "secrets: the secret is larger than the Station accepts"
+	// ErrUnmaskableValue means the value cannot be hidden by the Station's masker.
+	ErrUnmaskableValue Refusal = "secrets: the secret cannot be masked"
+)
 
 var (
-	// ErrRefused is the class of every refusal that comes from the Station's own rules, before or after the store is asked.
+	// ErrRefused is the class of every Refusal.
 	ErrRefused = errors.New("secrets: refused")
 	// ErrNotFound means the store answered and has no such secret. The step fails; asking again will not help.
 	ErrNotFound = errors.New("secrets: the store has no such secret")
@@ -40,17 +55,6 @@ var (
 	ErrUnavailable = errors.New("secrets: the store is not available")
 	// ErrRead means the reader failed in a way it did not classify. Its error may contain sensitive text and is not returned.
 	ErrRead = errors.New("secrets: the store could not read the secret")
-
-	// ErrInvalidReference means the store or key is empty.
-	ErrInvalidReference error = &cause{"secrets: a reference needs a store and key", ErrRefused}
-	// ErrUnknownStore means no reader is configured for the named store.
-	ErrUnknownStore error = &cause{"secrets: the store is not configured on this Station", ErrRefused}
-	// ErrEmptyValue means the store returned an empty value.
-	ErrEmptyValue error = &cause{"secrets: the secret is empty", ErrRefused}
-	// ErrTooLarge means the value is over MaxValueBytes.
-	ErrTooLarge error = &cause{"secrets: the secret is larger than the Station accepts", ErrRefused}
-	// ErrUnmaskableValue means the value cannot be hidden by the Station's masker.
-	ErrUnmaskableValue error = &cause{"secrets: the secret cannot be masked", ErrRefused}
 
 	// ErrReaderNotFound is what a reader wraps to say the store has no such secret. Resolve turns it into ErrNotFound.
 	ErrReaderNotFound = errors.New("secrets: not found")
