@@ -451,11 +451,18 @@ func (s *Server) notifyPush(j *pushJob, res PushResult) {
 	// given back when it ends, even if this wait ends first.
 	task := spawn.Go(s.auditLife, "git notify", func(ctx context.Context) error {
 		defer audit.done()
-		ctx, cancel := context.WithTimeout(ctx, notifyTimeout)
+		ctx, cancel := context.WithTimeout(ctx, s.noticeTimeout)
 		defer cancel()
 		return notify.PushReceived(ctx, res)
 	})
-	if err := task.Wait(s.auditLife); err != nil {
+	// The wait is bounded too: a notifier that ignores its context keeps its count, and does not hold the worker and the handler.
+	// It is a task of its own on the audit life, so its bound is made from that task's context.
+	bounded := spawn.Go(s.auditLife, "git notice bound", func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, s.noticeTimeout)
+		defer cancel()
+		return task.Wait(ctx)
+	})
+	if err := bounded.Wait(s.auditLife); err != nil {
 		s.log.Error("telling that a push was received", "organization", c.req.org, "repository", c.req.repo, "error", err)
 	}
 }

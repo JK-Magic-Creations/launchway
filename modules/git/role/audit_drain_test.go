@@ -64,3 +64,39 @@ func TestWithoutAnAuditLifeTheNoticeEndsWithTheServer(t *testing.T) {
 	}
 	stop()
 }
+
+// A notifier that never returns, and ignores its context, holds the push handler no longer than the notice's own bound.
+func TestANotifierThatNeverReturnsReleasesThePushHandlerAtTheNoticeBound(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	h := newHarness(t, func(c *Config) {
+		c.Notifier = auditNotifier(func(context.Context, PushResult) error {
+			close(entered)
+			<-release // ignores its context
+			return nil
+		})
+	})
+	defer close(release)
+	h.srv.noticeTimeout = 100 * time.Millisecond
+	org, repo := newID(t), newID(t)
+	h.repository(org, repo, "main", policy{writers: people("alice")})
+	h.storage.git.runner = auditRunner(func(_ context.Context, p Process) error {
+		_, err := io.WriteString(p.Stdout, pkt("unpack ok\n")+pkt("ok refs/heads/main\n")+"0000")
+		return err
+	})
+	body := commandPacket(zeroID, strings.Repeat("a", 40), "refs/heads/main", "report-status") + "0000"
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		if _, _, err := h.try(t, "POST", h.url(org, repo)+"/git-receive-pack", pushHeader("alice", nil), strings.NewReader(body)); err != nil {
+			t.Errorf("the push: %v", err)
+		}
+	}()
+	<-entered
+	limit, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	select {
+	case <-answered:
+	case <-limit.Done():
+		t.Fatal("a notifier that never returns held the push handler past the notice's bound")
+	}
+}

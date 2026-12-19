@@ -271,8 +271,9 @@ func TestTheGitStopBeginsOnlyWhenTheAPIsStopBegins(t *testing.T) {
 	}
 }
 
-// Told to stop, the server keeps serving Git through the drain, as it keeps serving the API, while routing settles.
-func TestTheGitListenerStillServesWhileTheAPIDrains(t *testing.T) {
+// freeAddress is an address on the machine's own interface that nothing listens on just now.
+func freeAddress(t *testing.T) string {
+	t.Helper()
 	var lc net.ListenConfig
 	hold, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -282,6 +283,44 @@ func TestTheGitListenerStillServesWhileTheAPIDrains(t *testing.T) {
 	if err = hold.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return address
+}
+
+// realFetch asks the Git listener at address for the advertisement of a repository that does not exist, as a client that is not
+// signed in, and returns the answer's status. The door answers it the same as a private repository: a request to sign in.
+func realFetch(t *testing.T, address string) int {
+	t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address)
+	if err != nil {
+		t.Fatalf("the Git listener did not take the connection: %v", err)
+	}
+	res := socketResponse(t, conn, http.MethodGet, "/git/acme/open/info/refs?service=git-upload-pack")
+	if closeErr := errors.Join(res.Body.Close(), conn.Close()); closeErr != nil {
+		t.Error(closeErr)
+	}
+	return res.StatusCode
+}
+
+// The full server, with the Git listener on, answers a fetch of a repository that is not there with the door's refusal, well formed.
+// Its clock moves with the machine's: the transport sets deadlines on real connections from it, and a fixed clock puts them in the past.
+func TestTheFullServerRefusesAFetchOfAMissingRepositoryWithAWellFormedAnswer(t *testing.T) {
+	address := freeAddress(t)
+	w := newGitDoorWorld(t)
+	s := prepared(t, "-git-listen", address, "-git-root", privateRoot(t), "-git-binary", w.binary)
+	ctx, stop := context.WithCancel(t.Context())
+	r := launch(ctx, t, s, wiring{gitRunner: versionRunner{}, clock: gitDoorClock{}}, stop)
+	if status := realFetch(t, address); status != http.StatusUnauthorized {
+		t.Errorf("the fetch of a missing repository was answered %d, want 401", status)
+	}
+	r.stop()
+	if code := <-r.done; code != 0 {
+		t.Errorf("the server stopped with %d", code)
+	}
+}
+
+// Told to stop, the server keeps serving Git through the drain, as it keeps serving the API, while routing settles.
+func TestTheGitListenerStillServesWhileTheAPIDrains(t *testing.T) {
+	address := freeAddress(t)
 	release := make(chan struct{})
 	pause := func(ctx context.Context, _ time.Duration) error {
 		select {
@@ -292,23 +331,14 @@ func TestTheGitListenerStillServesWhileTheAPIDrains(t *testing.T) {
 		}
 	}
 	w := newGitDoorWorld(t)
-	_, steps := signalled(t, wiring{pause: pause, gitRunner: versionRunner{}}, "-drain", "5s",
+	_, steps := signalled(t, wiring{pause: pause, gitRunner: versionRunner{}, clock: gitDoorClock{}}, "-drain", "5s",
 		"-git-listen", address, "-git-root", privateRoot(t), "-git-binary", w.binary)
 	terminate(t)
 	if step := <-steps; step != "drain" {
 		t.Fatalf("the first step of the stop is %q", step)
 	}
-	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address)
-	if err != nil {
-		t.Fatalf("the Git listener refused a connection during the drain: %v", err)
-	}
-	// The listener answers an address it does not serve with its own 404, which shows it is accepting and answering.
-	res := socketResponse(t, conn, http.MethodGet, "/gitx/acme/open/info/refs?service=git-upload-pack")
-	if closeErr := errors.Join(res.Body.Close(), conn.Close()); closeErr != nil {
-		t.Error(closeErr)
-	}
-	if res.StatusCode != http.StatusNotFound {
-		t.Fatalf("the Git listener answered %d during the drain, want its 404", res.StatusCode)
+	if status := realFetch(t, address); status != http.StatusUnauthorized {
+		t.Fatalf("the fetch during the drain was answered %d, want the door's 401", status)
 	}
 	close(release)
 }

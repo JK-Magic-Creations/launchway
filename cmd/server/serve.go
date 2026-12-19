@@ -47,7 +47,8 @@ const (
 	// shutdownGrace is how long the requests in flight have to finish after the server is told to stop.
 	shutdownGrace = 20 * time.Second
 	// jobsGrace is how long the running jobs then have to finish before they are cancelled and their leases handed back. The two,
-	// and the closing of the pools, fit in the time an orchestrator gives a stopping process (60 seconds in deploy/kubernetes).
+	// and the closing of the pools, fit, with the rest of the stop (stopBudget), in the time an orchestrator gives a stopping process
+	// (75 seconds in deploy/kubernetes, the wait before the signal included).
 	jobsGrace = 25 * time.Second
 	// auditGrace is the window the Git transport's audit has to finish its writes once the grace for requests and pushes in flight is
 	// over: a record of a push Git acknowledged is not cut off at that instant. It is no longer than the role's own bound on one

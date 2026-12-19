@@ -75,22 +75,24 @@ type Server struct {
 	pushes    chan *pushJob
 	stopped   <-chan struct{}
 	auditLife context.Context
-	workers   []*spawn.Task
-	storage   *Storage
-	auth      Authorizer
-	notify    Notifier
-	gate      Gate
-	observe   Observer
-	clock     clock.Clock
-	pacer     wait.Pacer
-	log       *slog.Logger
-	limits    Limits
-	realm     string
-	trusted   []netip.Prefix
-	slots     *limiter
-	requests  activity
-	callbacks activity
-	audits    activity
+	// noticeTimeout bounds one push notice and the wait for it: notifyTimeout, which a test shortens.
+	noticeTimeout time.Duration
+	workers       []*spawn.Task
+	storage       *Storage
+	auth          Authorizer
+	notify        Notifier
+	gate          Gate
+	observe       Observer
+	clock         clock.Clock
+	pacer         wait.Pacer
+	log           *slog.Logger
+	limits        Limits
+	realm         string
+	trusted       []netip.Prefix
+	slots         *limiter
+	requests      activity
+	callbacks     activity
+	audits        activity
 }
 
 // NewServer makes a Server.
@@ -111,7 +113,7 @@ func NewServer(c Config) (*Server, error) {
 	if c.AuditContext == nil {
 		c.AuditContext = c.Context
 	}
-	s := &Server{pushes: make(chan *pushJob), stopped: c.Context.Done(), auditLife: c.AuditContext, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
+	s := &Server{pushes: make(chan *pushJob), stopped: c.Context.Done(), auditLife: c.AuditContext, noticeTimeout: notifyTimeout, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
 		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, trusted: trusted, slots: newLimiter(limits, c.Clock)}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
