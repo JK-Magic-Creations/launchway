@@ -14,14 +14,8 @@ trap 'rm -rf "$work"' EXIT
 failed=0
 mkdir -p "$golden"
 
-render() { # name, chart directory, values files...
-	name=$1
-	dir=$2
-	shift 2
-	args=""
-	for f in "$@"; do args="$args -f $f"; done
-	# shellcheck disable=SC2086
-	helm template lw "$dir" --namespace launchway $args >"$work/$name.yaml"
+render() { # name, chart directory, values file
+	helm template lw "$2" --namespace launchway -f "$3" >"$work/$1.yaml"
 }
 
 for values in "$chart"/ci/*.yaml; do

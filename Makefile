@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -98,6 +98,7 @@ help:
 	@echo "make judge-go  the judge in Go, built from main's commit, against local main"
 	@echo "make docs-site   the whole documentation site check (needs Node); not part of make check"
 	@echo "make tools     install the pinned tools into bin/tools"
+	@echo "make chart-check   helm lint, the committed renders and the refusals of deploy/chart; needs Helm, so not a gate"
 	@echo "make GATE      one gate, for any GATE above"
 	@echo "make timing    the periodic check of time of the expression package (every wall-clock bound, and the time of every function); not a gate"
 	@echo "make fuzz      the fuzz tests of the expression package, FUZZTIME each (default 30s); not a gate"
@@ -121,6 +122,10 @@ gates:
 # Fails at once, with the reason, when the toolchain go.mod names cannot be run.
 toolchain:
 	@sh scripts/ci/toolchain.sh check
+
+# Not a gate: the check image has no Helm. The tests of the chart's renders are in `make test`; this renders the chart again.
+chart-check:
+	@sh deploy/chart/check.sh
 
 tools: toolchain $(TOOL_STAMPS) $(GATE_STAMP) web-tools
 

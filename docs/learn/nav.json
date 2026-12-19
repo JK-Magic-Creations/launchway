@@ -403,6 +403,10 @@
           "title": "Run a Station"
         },
         {
+          "slug": "guide/install-on-kubernetes",
+          "title": "Install on Kubernetes"
+        },
+        {
           "slug": "guide/library",
           "title": "Using the shared library"
         },
