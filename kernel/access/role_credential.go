@@ -145,21 +145,30 @@ func (s *Service) authenticateRole(ctx context.Context, r *http.Request) (api.Pr
 	if !found || row.ServerID != server || row.State == RoleReplicaRevoked || row.ServerState == RoleServerRevoked || !bound {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
+	if err = s.checkRoleKey(ctx, token, c, row, audience); err != nil {
+		return api.Principal{}, err
+	}
+	return api.Principal{ID: replica, Kind: entry.ActorRole, Via: entry.ViaRole, TokenRef: roleKeyRef(replica, row.KeyVersion)}, nil
+}
+
+// checkRoleKey judges the key a replica's assertion was signed with: the current key, within its life and the grace, passes; the key the
+// replica left is refused (and recorded when it is a use after the rotation); an older one is refused; any other is not the replica's.
+func (s *Service) checkRoleKey(ctx context.Context, token string, c stationkey.Claims, row roledb.GetRoleCallerRow, audience string) error {
 	now := s.clock.Now()
 	switch {
 	case c.KeyVersion == row.KeyVersion:
 		_, verr := stationkey.Verify(token, ed25519.PublicKey(row.PublicKey), audience, now, s.assertionLimits())
 		if verr != nil || !now.Before(row.KeyExpiresAt.Add(RoleRotateGrace)) {
-			return api.Principal{}, api.ErrUnauthenticated
+			return api.ErrUnauthenticated
 		}
+		return nil
 	case row.PreviousKeyVersion > 0 && c.KeyVersion == row.PreviousKeyVersion:
-		return api.Principal{}, s.refuseOldKey(ctx, row, token, audience, now)
+		return s.refuseOldKey(ctx, row, token, audience, now)
 	case row.PreviousKeyVersion > 0 && c.KeyVersion > 0 && c.KeyVersion < row.PreviousKeyVersion:
-		return api.Principal{}, s.refuseStaleKey(ctx, replica, c.KeyVersion)
+		return s.refuseStaleKey(ctx, row.ID, c.KeyVersion)
 	default:
-		return api.Principal{}, api.ErrUnauthenticated
+		return api.ErrUnauthenticated
 	}
-	return api.Principal{ID: replica, Kind: entry.ActorRole, Via: entry.ViaRole, TokenRef: roleKeyRef(replica, row.KeyVersion)}, nil
 }
 
 // roleRequestBound is the audience the request names and whether the assertion was signed for its query and its Idempotency-Key.
