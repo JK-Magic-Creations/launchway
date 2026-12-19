@@ -12,8 +12,9 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"CountOpenFlights", "CreatePipeline", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "GetFlight", "InsertFlight", "InsertStepAttempt", "KeepDefinition", "ListFlightSteps", "ListFlights", "ListLive", "ListTrashed", "LiveByKey", "LockLive", "LockLiveShared", "LockTrashed", "PurgePipeline", "ReleaseSlot", "ReserveSlot", "RestorePipeline", "TakeFlightNumber", "TrashPipeline", "UpdatePipeline"},
+		Names: []string{"CountFlightHoldings", "CountOpenFlights", "CreatePipeline", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "GetFlight", "InsertFlight", "InsertStepAttempt", "KeepDefinition", "ListFlightSteps", "ListFlights", "ListLive", "ListTrashed", "LiveByKey", "LockLive", "LockLiveShared", "LockTrashed", "PurgePipeline", "ReleaseSlot", "ReserveSlot", "RestorePipeline", "TakeFlightNumber", "TrashPipeline", "UpdatePipeline"},
 		Calls: []call.Call[pipelinesdb.Queries]{
+			{Name: "CountFlightHoldings", Run: runCountFlightHoldings},
 			{Name: "CountOpenFlights", Run: runCountOpenFlights},
 			{Name: "CreatePipeline", Run: runCreatePipeline},
 			{Name: "EraseAttempts", Run: runEraseAttempts},
@@ -43,6 +44,17 @@ func Calls() call.Table[pipelinesdb.Queries] {
 			{Name: "UpdatePipeline", Run: runUpdatePipeline},
 		},
 	}
+}
+
+func runCountFlightHoldings(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "CountFlightHoldings", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.CountFlightHoldings(ctx, a1)
+	out.Err = err
+	collectpipelinesdbCountFlightHoldingsRow(&out.Returned, r0)
+	return out
 }
 
 func runCountOpenFlights(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
@@ -342,6 +354,9 @@ func runUpdatePipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Valu
 	return out
 }
 
+func collectpipelinesdbCountFlightHoldingsRow(dst *[]string, v pipelinesdb.CountFlightHoldingsRow) {
+}
+
 func makepipelinesdbCountOpenFlightsParams(v call.Values) pipelinesdb.CountOpenFlightsParams {
 	var out pipelinesdb.CountOpenFlightsParams
 	out.OrgID = v.OrgID()
@@ -564,6 +579,8 @@ func makepipelinesdbListFlightStepsParams(v call.Values) pipelinesdb.ListFlightS
 	var out pipelinesdb.ListFlightStepsParams
 	out.OrgID = v.OrgID()
 	out.FlightID = v.ID()
+	out.AfterStep = v.Text()
+	out.AfterAttempt = int32(100)
 	out.PageSize = int32(100)
 	return out
 }
@@ -571,6 +588,7 @@ func makepipelinesdbListFlightStepsParams(v call.Values) pipelinesdb.ListFlightS
 func collectpipelinesdbListFlightStepsParams(dst *[]string, v pipelinesdb.ListFlightStepsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.FlightID)
+	call.Text(dst, v.AfterStep)
 }
 
 func makepipelinesdbListFlightsParams(v call.Values) pipelinesdb.ListFlightsParams {

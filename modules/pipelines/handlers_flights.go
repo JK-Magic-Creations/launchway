@@ -67,7 +67,8 @@ type StepBody struct {
 
 // StepList is every attempt of the steps of a Flight.
 type StepList struct {
-	Items []StepBody `json:"items"`
+	Items      []StepBody `json:"items"`
+	NextCursor *string    `json:"next_cursor,omitempty"`
 }
 
 func flightBodyOf(f Flight) FlightBody {
@@ -178,13 +179,29 @@ func (h *handlers) listFlightSteps(ctx context.Context, call *api.OrgCall, _ api
 	if err != nil {
 		return StepList{}, err
 	}
-	steps, err := h.FlightSteps(ctx, call.Unit, id)
+	page, err := call.Page()
+	if err != nil {
+		return StepList{}, err
+	}
+	var afterStep string
+	var afterAttempt int64
+	if len(page.After) > 0 {
+		if len(page.After) != 2 {
+			return StepList{}, api.ErrCursor
+		}
+		afterStep = page.After[0]
+		if afterAttempt, err = strconv.ParseInt(page.After[1], 10, 32); err != nil || afterAttempt < 1 {
+			return StepList{}, api.ErrCursor
+		}
+	}
+	steps, err := h.FlightSteps(ctx, call.Unit, id, afterStep, int32(afterAttempt), page.Fetch())
 	if err != nil {
 		return StepList{}, flightProblem(err)
 	}
-	out := StepList{Items: make([]StepBody, 0, len(steps))}
+	steps, next, err := api.Paginate(page, steps, func(s Step) []string { return []string{s.Name, strconv.Itoa(s.Attempt)} })
+	out := StepList{Items: make([]StepBody, 0, len(steps)), NextCursor: next}
 	for _, s := range steps {
 		out.Items = append(out.Items, stepBodyOf(s))
 	}
-	return out, nil
+	return out, err
 }

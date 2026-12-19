@@ -54,9 +54,6 @@ const KindPlanItem = "pipelines.plan"
 // planAttempts is how many times a plan item is offered before it is lost: reading a definition changes nothing, so it may run again.
 const planAttempts = 3
 
-// stepLimit is the most step attempts a Flight's list shows: the most steps a definition may have, counting one attempt each.
-const stepLimit = 500
-
 // refBound is the longest ref a Flight is asked to run at, in bytes.
 const refBound = 256
 
@@ -210,7 +207,7 @@ func validRef(ref string) error {
 func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string) (Flight, error) {
 	by := u.Actor()
 	if !mayStart(by.Kind) {
-		return Flight{}, refuse(ErrInvalid, "only a person, a service account or an agent starts a Flight")
+		return Flight{}, refuse(ErrInvalid, "only a person, a service account, an agent, the system or an operator starts a Flight")
 	}
 	row, pool, err := f.live(ctx, u, pipeline)
 	if err != nil {
@@ -221,6 +218,9 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	}
 	if err = validRef(ref); err != nil {
 		return Flight{}, err
+	}
+	if f.units == nil {
+		return Flight{}, ErrNoQueue
 	}
 	hours, number, err := f.admit(ctx, u, row.ID)
 	if err != nil {
@@ -240,9 +240,6 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	}
 	if err != nil {
 		return Flight{}, err
-	}
-	if f.units == nil {
-		return Flight{}, ErrNoQueue
 	}
 	if _, err = f.units.EnqueueIn(ctx, u, stations.Item{Pool: pool, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts}); err != nil {
 		return Flight{}, err
@@ -350,13 +347,14 @@ func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string
 	return out, err
 }
 
-// FlightSteps reads every attempt of every step of a Flight of the unit's Organization, at most stepLimit of them.
-func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID) ([]Step, error) {
+// FlightSteps reads a page of the attempts of the steps of a Flight of the unit's Organization, by step name and attempt: those after the
+// step and attempt given (no step name for the first page), at most size of them.
+func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID, afterStep string, afterAttempt, size int32) ([]Step, error) {
 	if _, err := f.GetFlight(ctx, u, id); err != nil {
 		return nil, err
 	}
 	rows, err := pipelinesdb.New(u.Tx()).ListFlightSteps(ctx, pipelinesdb.ListFlightStepsParams{
-		OrgID: u.Organization(), FlightID: id, PageSize: stepLimit,
+		OrgID: u.Organization(), FlightID: id, AfterStep: afterStep, AfterAttempt: afterAttempt, PageSize: size,
 	})
 	out := make([]Step, 0, len(rows))
 	for _, r := range rows {

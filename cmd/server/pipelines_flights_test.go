@@ -35,7 +35,7 @@ func startFlights(t *testing.T) flightsWorld {
 		clock: w.clk,
 		hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
-				alice:     {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.run"},
+				alice:     {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run"},
 				developer: {"pipelines.read", "pipelines.create", "pipelines.run"},
 				viewer:    {"pipelines.read"},
 			}}
@@ -267,4 +267,52 @@ func TestAViewerCannotStartAFlight(t *testing.T) {
 	if asks["pipelinesStartFlight"] != "pipelines.run" || asks["pipelinesGetFlight"] != "pipelines.read" {
 		t.Errorf("what the Flight operations ask for: %v", asks)
 	}
+}
+
+// A pipeline with a Flight that has not ended is moved to the trash but not removed for good: the purge answers 409 as a conflict (not
+// an internal error), says so in the problem, and leaves the pipeline in the trash. A cursor that is not one is refused on the lists.
+func TestAPurgeOfAPipelineWithAnOpenFlightAnswersConflict(t *testing.T) {
+	f := startFlights(t)
+	_, pool := f.joined(f.r, "acme")
+	f.makePipeline(pool)
+	if status, text := f.start(developer, "start-before-purge", ``); status != 201 {
+		t.Fatalf("start: %d %s", status, text)
+	}
+	_, _, head := f.r.call("GET", pipelinesPath+"/payments", alice, "")
+	status, text, _ := f.r.call("DELETE", pipelinesPath+"/payments", alice, "", "If-Match", head.Get("ETag"))
+	var trashed struct {
+		ID   string `json:"id"`
+		ETag string `json:"etag"`
+	}
+	if err := json.Unmarshal([]byte(text), &trashed); status != 200 || err != nil || trashed.ID == "" {
+		t.Fatalf("trash: %d %s %v", status, text, err)
+	}
+	status, text, _ = f.r.call("POST", pipelinesPath+"/trash/"+trashed.ID+"/purge", alice, `{"confirm":"payments"}`, "If-Match", trashed.ETag)
+	if status != 409 || !strings.Contains(text, "conflict") {
+		t.Errorf("a purge with an open Flight: %d %s", status, text)
+	}
+	if _, text, _ = f.r.call("GET", pipelinesPath+"/trash", alice, ""); !strings.Contains(text, trashed.ID) {
+		t.Errorf("the pipeline left the trash: %s", text)
+	}
+	f.r.stop()
+	<-f.r.done
+}
+
+// A cursor that is not one is refused on the list of Flights and on the list of steps, as a bad request.
+func TestACursorThatIsNotOneIsRefusedOnTheFlightLists(t *testing.T) {
+	f := startFlights(t)
+	_, pool := f.joined(f.r, "acme")
+	f.makePipeline(pool)
+	status, text := f.start(developer, "start-for-cursors", ``)
+	if status != 201 {
+		t.Fatalf("start: %d %s", status, text)
+	}
+	started := f.decode(text)
+	for _, path := range []string{pipelinesPath + "/payments/flights", "/v1/organizations/acme/flights/" + started.ID + "/steps"} {
+		if status, text, _ = f.r.call("GET", path+"?cursor=not-a-cursor", alice, ""); status != 400 || !strings.Contains(text, "invalid_cursor") {
+			t.Errorf("%s with a bad cursor: %d %s", path, status, text)
+		}
+	}
+	f.r.stop()
+	<-f.r.done
 }

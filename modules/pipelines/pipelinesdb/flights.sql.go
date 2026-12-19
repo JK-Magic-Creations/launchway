@@ -12,6 +12,34 @@ import (
 	"github.com/google/uuid"
 )
 
+const countFlightHoldings = `-- name: CountFlightHoldings :one
+SELECT
+    (SELECT count(*) FROM pipelines.definitions d WHERE d.org_id = $1::uuid)::bigint AS definitions,
+    (SELECT count(*) FROM pipelines.flights f WHERE f.org_id = $1::uuid)::bigint AS flights,
+    (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = $1::uuid)::bigint AS step_attempts,
+    (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = $1::uuid)::bigint AS flight_counters
+`
+
+type CountFlightHoldingsRow struct {
+	Definitions    int64
+	Flights        int64
+	StepAttempts   int64
+	FlightCounters int64
+}
+
+// How many rows of each table of Flights the Organization holds, for a test that reads them as the owner after a deletion.
+func (q *Queries) CountFlightHoldings(ctx context.Context, orgID uuid.UUID) (CountFlightHoldingsRow, error) {
+	row := q.db.QueryRow(ctx, countFlightHoldings, orgID)
+	var i CountFlightHoldingsRow
+	err := row.Scan(
+		&i.Definitions,
+		&i.Flights,
+		&i.StepAttempts,
+		&i.FlightCounters,
+	)
+	return i, err
+}
+
 const countOpenFlights = `-- name: CountOpenFlights :one
 SELECT count(*)::bigint AS open FROM (
     SELECT 1 FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 AND status IN ('queued', 'running') LIMIT $3::int
@@ -290,19 +318,29 @@ func (q *Queries) KeepDefinition(ctx context.Context, arg KeepDefinitionParams) 
 
 const listFlightSteps = `-- name: ListFlightSteps :many
 SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
-ORDER BY created_at, step, attempt
-LIMIT $3::int
+  AND ($3::text = '' OR (step, attempt) > ($3::text, $4::int))
+ORDER BY step, attempt
+LIMIT $5::int
 `
 
 type ListFlightStepsParams struct {
-	OrgID    uuid.UUID
-	FlightID uuid.UUID
-	PageSize int32
+	OrgID        uuid.UUID
+	FlightID     uuid.UUID
+	AfterStep    string
+	AfterAttempt int32
+	PageSize     int32
 }
 
-// The attempts of the steps of a Flight, by step name and attempt, at most limit of them.
+// A page of the attempts of the steps of a Flight, by step name and attempt: those after the step and attempt given (no step name for
+// the first page), at most page_size of them.
 func (q *Queries) ListFlightSteps(ctx context.Context, arg ListFlightStepsParams) ([]PipelinesStepAttempt, error) {
-	rows, err := q.db.Query(ctx, listFlightSteps, arg.OrgID, arg.FlightID, arg.PageSize)
+	rows, err := q.db.Query(ctx, listFlightSteps,
+		arg.OrgID,
+		arg.FlightID,
+		arg.AfterStep,
+		arg.AfterAttempt,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}

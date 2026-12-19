@@ -50,9 +50,11 @@ ORDER BY number DESC
 LIMIT @page_size::int;
 
 -- name: ListFlightSteps :many
--- The attempts of the steps of a Flight, by step name and attempt, at most limit of them.
+-- A page of the attempts of the steps of a Flight, by step name and attempt: those after the step and attempt given (no step name for
+-- the first page), at most page_size of them.
 SELECT * FROM pipelines.step_attempts WHERE org_id = @org_id AND flight_id = @flight_id
-ORDER BY created_at, step, attempt
+  AND (@after_step::text = '' OR (step, attempt) > (@after_step::text, @after_attempt::int))
+ORDER BY step, attempt
 LIMIT @page_size::int;
 
 -- name: EraseAttempts :execrows
@@ -82,3 +84,11 @@ DELETE FROM pipelines.flight_counters
 WHERE pipelines.flight_counters.org_id = @org_id::uuid AND pipelines.flight_counters.id IN (
     SELECT c.id FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid ORDER BY c.id LIMIT @batch::int
 );
+
+-- name: CountFlightHoldings :one
+-- How many rows of each table of Flights the Organization holds, for a test that reads them as the owner after a deletion.
+SELECT
+    (SELECT count(*) FROM pipelines.definitions d WHERE d.org_id = @org_id::uuid)::bigint AS definitions,
+    (SELECT count(*) FROM pipelines.flights f WHERE f.org_id = @org_id::uuid)::bigint AS flights,
+    (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id::uuid)::bigint AS step_attempts,
+    (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid)::bigint AS flight_counters;

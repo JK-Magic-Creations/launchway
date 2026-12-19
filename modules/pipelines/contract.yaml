@@ -541,7 +541,7 @@ paths:
     post:
       operationId: pipelinesPurgePipeline
       summary: Remove a pipeline from the trash for good
-      description: Removes a pipeline of the trash for good. The body names the pipeline, typed exactly as it is shown. It needs If-Match with the ETag of the version read. There is no undo. The place the pipeline held in the Organization's limit is free from then on.
+      description: Removes a pipeline of the trash for good. The body names the pipeline, typed exactly as it is shown. It needs If-Match with the ETag of the version read. There is no undo. A pipeline with a Flight that has not ended is not removed, and the answer is a conflict until the Flight ends or is canceled. The place the pipeline held in the Organization's limit is free from then on.
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -549,7 +549,7 @@ paths:
       x-launchway-permission: pipelines.purge
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
-      x-launchway-error-codes: [precondition_failed, precondition_required, unprocessable, organization_suspended, not_found]
+      x-launchway-error-codes: [precondition_failed, precondition_required, conflict, unprocessable, organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -571,6 +571,8 @@ paths:
           $ref: "#/components/responses/Suspended"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "412":
           $ref: "#/components/responses/PreconditionFailed"
         "422":
@@ -737,7 +739,7 @@ paths:
     get:
       operationId: pipelinesListFlightSteps
       summary: List the steps of a Flight
-      description: Returns every attempt of every step of a Flight, at most 500, ordered by step name and attempt. A Flight has no steps until a Station has read its definition and the platform has planned it.
+      description: Returns a page of the attempts of the steps of a Flight, ordered by step name and attempt, with a cursor for the next page. A Flight has no steps until a Station has read its definition and the platform has planned it.
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -745,10 +747,31 @@ paths:
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-error-codes: [not_found]
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [step]
+        default-sort: step
+        default-limit: 100
+        max-limit: 200
       parameters:
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/FlightID"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most attempts a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list, by step name and attempt.
+          schema:
+            type: string
+            enum: [step]
       responses:
         "200":
           description: The attempts of the Flight's steps.
@@ -763,6 +786,8 @@ paths:
                     attempt: 1
                     status: queued
                     needs: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
 components:
@@ -1184,13 +1209,15 @@ components:
           description: When the attempt ended.
     FlightStepList:
       type: object
-      description: The attempts of the steps of a Flight, at most 500.
+      description: A page of the attempts of the steps of a Flight.
       additionalProperties: false
       required: [items]
       properties:
         items:
           type: array
           description: The attempts, ordered by step name and attempt.
-          maxItems: 500
           items:
             $ref: "#/components/schemas/FlightStep"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last one.

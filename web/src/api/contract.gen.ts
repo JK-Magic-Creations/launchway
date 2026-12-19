@@ -617,10 +617,12 @@ export interface Schemas {
     /** The name of the step in the definition. */
     readonly step: string;
   };
-  /** The attempts of the steps of a Flight, at most 500. */
+  /** A page of the attempts of the steps of a Flight. */
   readonly FlightStepList: {
     /** The attempts, ordered by step name and attempt. */
     readonly items: readonly Schemas["FlightStep"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
   };
   /** What a repository is made with. */
   readonly GitNewRepository: {
@@ -2439,7 +2441,14 @@ export interface Operations {
       /** The id of the Flight. */
       readonly flight: string;
     };
-    readonly query: Record<string, never>;
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most attempts a page holds. */
+      readonly limit?: number;
+      /** The order of the list, by step name and attempt. */
+      readonly sort?: "step";
+    };
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["FlightStepList"];
@@ -4166,7 +4175,7 @@ export const operations = {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/steps",
     pathParams: ["organization", "flight"],
-    queryParams: [],
+    queryParams: ["cursor", "limit", "sort"],
     headerParams: [],
     answer: "json",
     status: 200,

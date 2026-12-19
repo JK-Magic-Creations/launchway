@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -14,14 +15,17 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix/ledgerfixdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -37,6 +41,7 @@ var fixedNow = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 // the module's own code, and the plan work they queue is claimed by a Station of the pool the pipelines name.
 type flightWorld struct {
 	cell    *wall.Cell
+	appURL  string
 	a, b    tenancy.Scope
 	rec     *recordtest.MemoryRecorder
 	units   worktest.Units
@@ -53,7 +58,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(fixedNow))...)
 	man := pipelines.Module{}.Manifest()
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: started.Set},
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: started.Set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	a, b := wall.NewOrganization(t, cell, "flights-a"), wall.NewOrganization(t, cell, "flights-b")
 	crypttest.Provision(t, keys, a)
@@ -66,7 +71,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	pool, st := fix.Provision(t)
 	records := pipelines.New(started.Set.Settings(pipelines.Name))
 	return &flightWorld{
-		cell: cell, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units()), fix: fix, pool: pool, station: st,
+		cell: cell, appURL: appURL, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units()), fix: fix, pool: pool, station: st,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clock.NewFake(fixedNow)},
 	}
 }
@@ -333,7 +338,7 @@ func TestAFlightOfAnotherOrganizationIsNotFound(t *testing.T) {
 		if _, err := w.flights.GetFlight(ctx, u, f.ID); !errors.Is(err, pipelines.ErrNoFlight) {
 			t.Errorf("read of another Organization's Flight: %v", err)
 		}
-		if _, err := w.flights.FlightSteps(ctx, u, f.ID); !errors.Is(err, pipelines.ErrNoFlight) {
+		if _, err := w.flights.FlightSteps(ctx, u, f.ID, "", 0, 100); !errors.Is(err, pipelines.ErrNoFlight) {
 			t.Errorf("the steps of another Organization's Flight: %v", err)
 		}
 		if _, err := w.flights.GetFlight(ctx, u, uuid.New()); !errors.Is(err, pipelines.ErrNoFlight) {
@@ -468,7 +473,7 @@ func TestTheStepsOfAFlightAreListedByStepAndAttempt(t *testing.T) {
 	w.pipeline(t, w.a, "payments")
 	f := w.mustStart(t, w.a, "payments", "")
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
-		steps, err := w.flights.FlightSteps(ctx, u, f.ID)
+		steps, err := w.flights.FlightSteps(ctx, u, f.ID, "", 0, 100)
 		if err != nil || len(steps) != 0 {
 			t.Errorf("the steps of a Flight not planned yet: %v, %v", steps, err)
 		}
@@ -495,16 +500,42 @@ func TestTheStepsOfAFlightAreListedByStepAndAttempt(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
-		steps, err := w.flights.FlightSteps(ctx, u, f.ID)
-		var got []string
+	w.readStepsInPages(t, f.ID)
+}
+
+// readStepsInPages reads the attempts of the steps of a Flight at once and one at a time, following the position of the last one read:
+// the pages join to the whole, in order, with nothing twice and nothing cut.
+func (w *flightWorld) readStepsInPages(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	want := []string{"build/1/pending/[]", "build/2/pending/[]", "test/1/pending/[build]"}
+	describe := func(steps []pipelines.Step) (out []string) {
 		for _, s := range steps {
-			got = append(got, fmt.Sprintf("%s/%d/%s/%v", s.Name, s.Attempt, s.Status, s.Needs))
+			out = append(out, fmt.Sprintf("%s/%d/%s/%v", s.Name, s.Attempt, s.Status, s.Needs))
 		}
-		if want := []string{"build/1/pending/[]", "build/2/pending/[]", "test/1/pending/[build]"}; err != nil || !slices.Equal(got, want) {
+		return out
+	}
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		steps, err := w.flights.FlightSteps(ctx, u, id, "", 0, 100)
+		if got := describe(steps); err != nil || !slices.Equal(got, want) {
 			t.Errorf("the steps: %v, %v", got, err)
 		}
-		return err
+		var paged []string
+		step, attempt := "", int32(0)
+		for range 5 {
+			page, err := w.flights.FlightSteps(ctx, u, id, step, attempt, 1)
+			if err != nil || len(page) > 1 {
+				t.Fatalf("a page of one: %v, %v", page, err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			paged = append(paged, describe(page)...)
+			step, attempt = page[0].Name, int32(page[0].Attempt)
+		}
+		if !slices.Equal(paged, want) {
+			t.Errorf("the steps in pages of one: %v, want %v", paged, want)
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -543,6 +574,7 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 	w.pipeline(t, w.b, "kept")
 	keptFlight := w.mustStart(t, w.b, "kept", "")
 	p := w.pipeline(t, w.a, "gone")
+	w.pipeline(t, w.a, "gone-started")
 	const flights = 520
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
 		q := pipelinesdb.New(u.Tx())
@@ -568,7 +600,19 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	wall.DeleteOrganization(t, w.cell, w.a, 60)
+	w.mustStart(t, w.a, "gone-started", "")
+	before := w.holdings(t, w.a)
+	if want := (holdings{Definitions: 1, Flights: flights + 1, StepAttempts: flights, FlightCounters: 1}); before != want {
+		t.Fatalf("what the Organization holds before its deletion: %+v, want %+v", before, want)
+	}
+	kept := w.holdings(t, w.b)
+	w.deleteStepByStep(t, w.a, before)
+	if after := w.holdings(t, w.a); after != (holdings{}) {
+		t.Errorf("what the deleted Organization still holds: %+v", after)
+	}
+	if after := w.holdings(t, w.b); after != kept {
+		t.Errorf("what the other Organization holds after the deletion: %+v, want %+v", after, kept)
+	}
 	if err := w.do(t, w.b, true, func(ctx context.Context, u *work.Unit) error {
 		rows, err := w.flights.ListFlights(ctx, u, "kept", 0, 10)
 		if err != nil || len(rows) != 1 || rows[0].ID != keptFlight.ID {
@@ -577,5 +621,97 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// holdings is how many rows of the tables of Flights an Organization holds.
+type holdings struct{ Definitions, Flights, StepAttempts, FlightCounters int64 }
+
+// holdings counts the Organization's rows as the owner login does, which the wall does not stop, so it reads an Organization that is
+// being deleted or is deleted as the module's own doors cannot.
+func (w *flightWorld) holdings(t *testing.T, scope tenancy.Scope) holdings {
+	t.Helper()
+	org := scope.Organization().ID()
+	var out holdings
+	testlib.AsOwner(t, w.appURL, func(ctx context.Context, tx data.DBTX) error {
+		if err := ledgerfixdb.New(tx).BindOrganization(ctx, org.String()); err != nil {
+			return err
+		}
+		row, err := pipelinesdb.New(tx).CountFlightHoldings(ctx, org)
+		out = holdings{row.Definitions, row.Flights, row.StepAttempts, row.FlightCounters}
+		return err
+	})
+	return out
+}
+
+// sweepOnce is one call of the sweep of an Organization that is being deleted, with the options of the wall's own helper (none): it says
+// whether the sweep is done and which participant it still waits for. The admin part is not one a module's test imports, so the options
+// and the result are met through their methods' types.
+func (w *flightWorld) sweepOnce(t *testing.T, id uuid.UUID) (done bool, waiting string) {
+	t.Helper()
+	method := reflect.ValueOf(w.cell.Sweep)
+	opts := reflect.New(method.Type().In(2)).Elem()
+	opts.FieldByName("MaxBatches").SetInt(1)
+	out := method.Call([]reflect.Value{reflect.ValueOf(t.Context()), reflect.ValueOf(id), opts})
+	if err, _ := out[1].Interface().(error); err != nil {
+		t.Fatalf("a call of the sweep: %v", err)
+	}
+	return out[0].FieldByName("Done").Bool(), out[0].FieldByName("Waiting").String()
+}
+
+// deleteStepByStep deletes the Organization and sweeps it one batch at a time until it is done, counting what it holds after each call.
+// The module erases the attempts before the Flights, the Flights before the definitions they name, and ends with the pipelines, so a
+// count never shows a parent gone while a child it holds is still there. The kernel removes what is left of an Organization's rows only
+// once every participant says it is done, so the rows of these tables must be gone by then: it is the module that erased them.
+func (w *flightWorld) deleteStepByStep(t *testing.T, scope tenancy.Scope, before holdings) {
+	t.Helper()
+	id := scope.Organization().ID()
+	if _, err := w.cell.BeginDeletion(actortest.Operator(t.Context(), uuid.New(), uuid.New()), id); err != nil {
+		t.Fatalf("begin the deletion: %v", err)
+	}
+	waited, clear, held := false, false, before
+	for batch := range 200 {
+		done, waiting := w.sweepOnce(t, id)
+		now := w.holdings(t, scope)
+		if now.Flights < before.Flights && now.StepAttempts != 0 {
+			t.Errorf("batch %d: Flights were erased while %d attempts were still held", batch, now.StepAttempts)
+		}
+		if now.Definitions < before.Definitions && now.Flights != 0 {
+			t.Errorf("batch %d: definitions were erased while %d Flights still named them", batch, now.Flights)
+		}
+		if waiting != "" {
+			waited = true
+		}
+		if waiting == "" && !clear {
+			clear = true
+			if held != (holdings{}) {
+				t.Errorf("batch %d: every participant said it was done while the module's rows were still held: %+v", batch, held)
+			}
+		}
+		held = now
+		if done {
+			if !waited {
+				t.Errorf("no participant ever kept the deletion waiting")
+			}
+			return
+		}
+	}
+	t.Fatal("the deletion did not end in 200 batches")
+}
+
+// A module started with no queue of Station work refuses a start before it takes a Flight number, so the next start, with a queue, is
+// number one.
+func TestAStartWithNoQueueTakesNoNumber(t *testing.T) {
+	w := newFlightWorld(t)
+	w.pipeline(t, w.a, "payments")
+	bare := pipelines.NewFlights(w.records, nil)
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := bare.Start(ctx, u, "payments", "")
+		return err
+	}); !errors.Is(err, pipelines.ErrNoQueue) {
+		t.Errorf("a start with no queue: %v", err)
+	}
+	if f := w.mustStart(t, w.a, "payments", ""); f.Number != 1 {
+		t.Errorf("the first Flight after a refused start is number %d", f.Number)
 	}
 }

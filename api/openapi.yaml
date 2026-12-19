@@ -4041,10 +4041,27 @@ paths:
         - pipelines
       operationId: pipelinesListFlightSteps
       summary: List the steps of a Flight
-      description: Returns every attempt of every step of a Flight, at most 500, ordered by step name and attempt. A Flight has no steps until a Station has read its definition and the platform has planned it.
+      description: Returns a page of the attempts of the steps of a Flight, ordered by step name and attempt, with a cursor for the next page. A Flight has no steps until a Station has read its definition and the platform has planned it.
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/FlightID'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most attempts a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            minimum: 1
+        - description: The order of the list, by step name and attempt.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - step
       responses:
         "200":
           description: The attempts of the Flight's steps.
@@ -4059,14 +4076,23 @@ paths:
                     needs: []
                     status: queued
                     step: build
+        "400":
+          $ref: '#/components/responses/BadRequest'
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
+        - invalid_cursor
         - not_found
       x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 100
+        default-sort: step
+        max-limit: 200
+        sorts:
+          - step
       x-launchway-permission: pipelines.read
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories:
@@ -5021,7 +5047,7 @@ paths:
         - pipelines
       operationId: pipelinesPurgePipeline
       summary: Remove a pipeline from the trash for good
-      description: Removes a pipeline of the trash for good. The body names the pipeline, typed exactly as it is shown. It needs If-Match with the ETag of the version read. There is no undo. The place the pipeline held in the Organization's limit is free from then on.
+      description: Removes a pipeline of the trash for good. The body names the pipeline, typed exactly as it is shown. It needs If-Match with the ETag of the version read. There is no undo. A pipeline with a Flight that has not ended is not removed, and the answer is a conflict until the Flight ends or is canceled. The place the pipeline held in the Organization's limit is free from then on.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -5043,6 +5069,8 @@ paths:
           $ref: '#/components/responses/Suspended'
         "404":
           $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
         "412":
           $ref: '#/components/responses/PreconditionFailed'
         "422":
@@ -5055,6 +5083,7 @@ paths:
       x-launchway-error-codes:
         - precondition_failed
         - precondition_required
+        - conflict
         - unprocessable
         - organization_suspended
         - not_found
@@ -8961,7 +8990,7 @@ components:
           description: The name of the step in the definition.
           type: string
     FlightStepList:
-      description: The attempts of the steps of a Flight, at most 500.
+      description: A page of the attempts of the steps of a Flight.
       required:
         - items
       type: object
@@ -8972,7 +9001,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FlightStep'
-          maxItems: 500
+        next_cursor:
+          description: The cursor of the next page, absent on the last one.
+          type: string
     GitNewRepository:
       description: What a repository is made with.
       required:
