@@ -655,25 +655,31 @@ func TestAServerHoldsNoMoreReplicasThanItMay(t *testing.T) {
 	}
 }
 
-// A server that is revoked takes no place against the owner's limit: a registered server is replaced after it is revoked, for ever.
+// A server that is revoked takes no place against the owner's limit, the platform's or an Organization's: a revoked one is replaced.
 func TestARevokedServerTakesNoPlaceAgainstTheLimit(t *testing.T) {
 	r := newRoleRig(t)
-	var first access.RoleServer
-	for i := range access.MaxRoleServers {
-		srv := r.server(r.org, "devices", fmt.Sprintf("s%d", i))
-		if i == 0 {
-			first = srv
+	for _, owner := range []uuid.UUID{uuid.Nil, r.org} {
+		runBy := access.RunByPlatform
+		if owner != uuid.Nil {
+			runBy = access.RunByCustomer
 		}
-	}
-	if _, err := r.s.svc.RegisterRoleServer(r.member, "devices", "one-more", access.RunByCustomer, r.org); !errors.Is(err, access.ErrRoleLimit) {
-		t.Fatalf("a server beyond the limit: %v", err)
-	}
-	if _, err := r.s.svc.RevokeRoleServer(r.member, r.org, first.ID); err != nil {
-		t.Fatal(err)
-	}
-	r.server(r.org, "devices", "replacement")
-	if _, err := r.s.svc.RegisterRoleServer(r.member, "devices", "one-more", access.RunByCustomer, r.org); !errors.Is(err, access.ErrRoleLimit) {
-		t.Fatalf("a server beyond the limit again: %v", err)
+		var first access.RoleServer
+		for i := range access.MaxRoleServers {
+			srv := r.server(owner, "devices", fmt.Sprintf("s%d", i))
+			if i == 0 {
+				first = srv
+			}
+		}
+		if _, err := r.s.svc.RegisterRoleServer(r.caller(owner), "devices", "one-more", runBy, owner); !errors.Is(err, access.ErrRoleLimit) {
+			t.Fatalf("a server beyond the limit: %v", err)
+		}
+		if _, err := r.s.svc.RevokeRoleServer(r.caller(owner), owner, first.ID); err != nil {
+			t.Fatal(err)
+		}
+		r.server(owner, "devices", "replacement")
+		if _, err := r.s.svc.RegisterRoleServer(r.caller(owner), "devices", "one-more", runBy, owner); !errors.Is(err, access.ErrRoleLimit) {
+			t.Fatalf("a server beyond the limit again: %v", err)
+		}
 	}
 }
 

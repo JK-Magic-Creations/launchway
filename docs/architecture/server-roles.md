@@ -328,12 +328,12 @@ The link is down when a role server cannot complete a signed request. The role k
 When the link returns: the replica fetches the manifest, claims the backlog (items past their expiry are marked `expired`, not run late), replays its outbox in order, and reports the interval of the outage. The control plane records one ledger entry for the outage with its start, its end and the count of events replayed, so an audit sees a gap and not a silence.
 
 ```mermaid
-%% alt: A role server's readiness is pending after join, ready once a replica is confirmed and has reported a self-check, and revoked when its replicas are revoked; reachability and compatibility are separate diagnostics.
+%% alt: A role server's readiness is pending after join, ready once a replica is confirmed and has reported a self-check, and revoked only by an explicit revocation; reachability and compatibility are separate diagnostics.
 stateDiagram-v2
   [*] --> pending: server registered
   pending --> ready: replica confirmed, self-check reported
-  pending --> revoked: every replica revoked
-  ready --> revoked: every replica revoked
+  pending --> revoked: explicit revocation
+  ready --> revoked: explicit revocation
 ```
 
 *Figure: readiness is the only state that gates a replica, so a role that was unreachable or behind still replays its reports when it authenticates.*
@@ -691,5 +691,7 @@ A report is as trustworthy as the role server that sends it. A taken role server
 Ref names, commit identifiers and pack digests are records in the control plane even when the code is on a customer's side. They show the shape of a repository, not its content.
 
 If the erasure direction holds, an erase is verified only by the role server's own statement, and a customer-run holder that never reconnects within `EraseOwedLife` leaves its data in place and is recorded as unverified.
+
+The role records (R0a, built) have these limits. The cap of 256 servers per owner counts the servers that are not revoked and is checked without a lock on the owner, so registrations made at the very same moment by one owner can pass it by as many as were in flight; the name stays exact. A revoked server stays as a record until the erasure step of a deleted Organization removes it, and the sweep removes a revoked replica 30 days after its revocation. The `version` column of a server and of a replica is bumped on every change but nothing compares it yet; the routes of R0b take it as a condition of a change.
 
 Moving what a role holds from one role server to another is a procedure of each role on top of ROLE-18. A role server's own store, replication and backup are on the role's page.
