@@ -259,6 +259,12 @@ func TestTheCreateOperationMakesARepositoryAndRefusesWhatItCannotMake(t *testing
 	}
 }
 
+// The reconcile operation answers that a pass is queued.
+func TestTheReconcileOperationQueuesAPass(t *testing.T) {
+	w := newServerWorld(t)
+	expect(t, "reconcile", w.call(t, "POST", "/disk/reconcile", `{}`, "Idempotency-Key", key()), 202, "queued", "true")
+}
+
 // A change needs the version read (If-Match), answers with a new version, and the old name keeps leading to the repository.
 func TestTheChangeOperationNeedsTheVersionReadAndKeepsTheOldName(t *testing.T) {
 	w := newServerWorld(t)
@@ -358,11 +364,7 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 	other := wall.NewOrganization(t, w.cell, "other")
 	man := git.Module{}.Manifest()
 	units := worktest.Units{Module: man.Name, Recorder: w.rec, Checker: w.units}
-	h, err := git.New(git.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	keepOnDisk(h)
+	h, _ := onDisk(t, git.Config{})
 	person := actortest.User(t.Context(), uuid.New(), uuid.New())
 	if err := units.Do(person, w.scope, false, func(ctx context.Context, u *work.Unit) error {
 		for i := range 600 {

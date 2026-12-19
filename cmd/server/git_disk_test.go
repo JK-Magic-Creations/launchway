@@ -807,11 +807,15 @@ func TestAPurgedRepositoryIsKeptWholeUnderRemoved(t *testing.T) {
 	w.finished(t, 1)
 	w.purge(t, "acme", "kept-a-while", id)
 	w.finished(t, 1)
-	entries, err := os.ReadDir(filepath.Join(w.root, ".removed"))
-	if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), id.String()+"-") {
-		t.Fatalf(".removed holds %v (%v), want the purged repository, whole", entries, err)
+	days, err := os.ReadDir(filepath.Join(w.root, ".removed"))
+	if err != nil || len(days) != 1 {
+		t.Fatalf(".removed holds %v (%v), want one day directory", days, err)
 	}
-	if _, err = os.Stat(filepath.Join(w.root, ".removed", entries[0].Name(), "HEAD")); err != nil {
+	kept, err := os.ReadDir(filepath.Join(w.root, ".removed", days[0].Name()))
+	if err != nil || len(kept) != 1 || !strings.HasPrefix(kept[0].Name(), id.String()+"-") {
+		t.Fatalf("the day holds %v (%v), want the purged repository, whole", kept, err)
+	}
+	if _, err = os.Stat(filepath.Join(w.root, ".removed", days[0].Name(), kept[0].Name(), "HEAD")); err != nil {
 		t.Errorf("the kept directory is not whole: %v", err)
 	}
 }

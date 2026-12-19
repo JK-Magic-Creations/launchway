@@ -1,0 +1,246 @@
+package git_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+)
+
+// scriptDisk is a disk the test tells what to answer, and that keeps what it was asked.
+type scriptDisk struct {
+	mu        sync.Mutex
+	calls     []string
+	ensureErr error
+	removeErr error
+	sweepErr  error
+	existsErr error
+	missing   map[uuid.UUID]bool // repositories the disk does not have
+	listed    []uuid.UUID        // the directories the disk has for any Organization
+}
+
+func (d *scriptDisk) note(call string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calls = append(d.calls, call)
+}
+
+func (d *scriptDisk) called(call string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := 0
+	for _, c := range d.calls {
+		if c == call {
+			n++
+		}
+	}
+	return n
+}
+
+func (d *scriptDisk) Ensure(context.Context, uuid.UUID, uuid.UUID, string) error {
+	d.note("ensure")
+	return d.ensureErr
+}
+
+func (d *scriptDisk) Remove(context.Context, uuid.UUID, uuid.UUID) error {
+	d.note("remove")
+	return d.removeErr
+}
+
+func (d *scriptDisk) Exists(_, repo uuid.UUID) (bool, error) {
+	d.note("exists")
+	return !d.missing[repo], d.existsErr
+}
+
+func (d *scriptDisk) List(uuid.UUID, int) ([]uuid.UUID, error) {
+	d.note("list")
+	return d.listed, nil
+}
+
+func (d *scriptDisk) SweepRemoved(int) (bool, error) {
+	d.note("sweep")
+	return false, d.sweepErr
+}
+
+func (d *scriptDisk) RemoveOrganization(context.Context, uuid.UUID, int) (bool, error) {
+	d.note("erase")
+	return true, nil
+}
+
+// jobWorld is the world with a disk the test controls in the place of the one that does nothing.
+type jobWorld struct {
+	*world
+	disk *scriptDisk
+}
+
+func newJobWorld(t *testing.T) *jobWorld {
+	t.Helper()
+	w := newWorld(t)
+	disk := &scriptDisk{missing: map[uuid.UUID]bool{}}
+	h, err := git.NewOnDisk(git.Config{ReconcilePage: 2}, disk, w.queue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.h = h
+	return &jobWorld{world: w, disk: disk}
+}
+
+// run runs a job's handler for the Organization a with the given attempt, and the unit it returns, as the queue does.
+func (w *jobWorld) run(t *testing.T, handler func(context.Context, uuid.UUID, int, []byte) (jobs.Record, error), attempt int, payload string) (handlerErr, unitErr error) {
+	t.Helper()
+	rec, err := handler(t.Context(), w.a.Organization().ID(), attempt, []byte(payload))
+	if err != nil || rec == nil {
+		return err, nil
+	}
+	return nil, w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return rec(ctx, u) })
+}
+
+func diskPayload(repo uuid.UUID, wanted string) string {
+	return fmt.Sprintf(`{"repository":%q,"wanted":%q,"branch":"main"}`, repo, wanted)
+}
+
+func (w *jobWorld) count(kind string) int {
+	n := 0
+	for _, k := range w.kinds() {
+		if string(k) == kind {
+			n++
+		}
+	}
+	return n
+}
+
+// A job that makes a repository whose record is there ends at that; one whose record has gone queues the removal of what it made.
+func TestAMakingJobEndsWhenTheRecordIsThereAndQueuesItsRemovalWhenTheRecordIsGone(t *testing.T) {
+	w := newJobWorld(t)
+	repo := w.mustCreate(t, w.a, "shop")
+	before := len(w.queue.kinds())
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(repo.ID, git.WantPresent)); herr != nil || uerr != nil {
+		t.Fatalf("a making job for a record that exists: %v, %v", herr, uerr)
+	}
+	if w.disk.called("ensure") != 1 || w.disk.called("sweep") != 1 || len(w.queue.kinds()) != before {
+		t.Errorf("the job did %v and queued %v more", w.disk.calls, w.queue.kinds()[before:])
+	}
+	gone := uuid.New() // no record
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(gone, git.WantPresent)); herr != nil || uerr != nil {
+		t.Fatalf("a making job for a record that is gone: %v, %v", herr, uerr)
+	}
+	if got := w.queue.kinds()[before:]; fmt.Sprint(got) != fmt.Sprint([]string{git.KindDiskSync}) {
+		t.Errorf("a making job whose record is gone queued %v, want the removal", got)
+	}
+}
+
+// A removal reads the record first: a record in any state refuses it and says so; with no record the disk removes.
+func TestARemovalJobRemovesOnlyWhenNoRecordExistsAndRefusesInTheLedgerOtherwise(t *testing.T) {
+	w := newJobWorld(t)
+	repo := w.mustCreate(t, w.a, "shop")
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(repo.ID, git.WantAbsent)); herr != nil || uerr != nil {
+		t.Fatalf("%v, %v", herr, uerr)
+	}
+	if w.disk.called("remove") != 0 || w.count(string(git.KindDiskRefused)) != 1 {
+		t.Errorf("a removal for a record that exists: disk %v, refused entries %d", w.disk.calls, w.count(string(git.KindDiskRefused)))
+	}
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(uuid.New(), git.WantAbsent)); herr != nil || uerr != nil {
+		t.Fatalf("%v, %v", herr, uerr)
+	}
+	if w.disk.called("remove") != 1 {
+		t.Errorf("a removal for a record that is gone did not remove: %v", w.disk.calls)
+	}
+}
+
+// A job that fails is told to try again until its last attempt, which gives up in the ledger; a creation that gave up looks again by
+// the reconciler, a removal that gave up does not.
+func TestAFailingDiskJobTriesAgainUntilItsLastAttemptAndThenGivesUp(t *testing.T) {
+	w := newJobWorld(t)
+	w.disk.ensureErr, w.disk.removeErr = errors.New("the disk is full"), errors.New("the disk is full")
+	repo := w.mustCreate(t, w.a, "shop")
+	before := len(w.queue.kinds())
+	for _, wanted := range []string{git.WantPresent, git.WantAbsent} {
+		id := repo.ID
+		if wanted == git.WantAbsent {
+			id = uuid.New() // no record, so the removal is tried
+		}
+		if herr, _ := w.run(t, w.h.DiskSync, git.DiskAttempts-1, diskPayload(id, wanted)); wanted == git.WantPresent && herr == nil {
+			t.Errorf("%s: a job that is not on its last attempt did not ask to be tried again", wanted)
+		}
+		if _, uerr := w.run(t, w.h.DiskSync, git.DiskAttempts-1, diskPayload(id, wanted)); wanted == git.WantAbsent && uerr == nil {
+			t.Errorf("%s: a removal that is not on its last attempt did not ask to be tried again", wanted)
+		}
+		if herr, uerr := w.run(t, w.h.DiskSync, git.DiskAttempts, diskPayload(id, wanted)); herr != nil || uerr != nil {
+			t.Errorf("%s: the last attempt ended in an error, %v, %v, want a recorded give-up", wanted, herr, uerr)
+		}
+	}
+	if n := w.count(string(git.KindDiskGaveUp)); n != 2 {
+		t.Errorf("%d give-up entries, want 2", n)
+	}
+	if got := w.queue.kinds()[before:]; slices.Contains(got, git.KindDiskSync) || fmt.Sprint(got) != fmt.Sprint([]string{git.KindReconcile}) {
+		t.Errorf("the give-ups queued %v, want one reconcile", got)
+	}
+}
+
+// A job whose payload names nothing, or something the job does not do, fails; a sweep that fails does not fail the job.
+func TestADiskJobWithABadPayloadFailsAndAFailingSweepDoesNot(t *testing.T) {
+	w := newJobWorld(t)
+	for _, payload := range []string{`{`, `{"repository":"nothing","wanted":"present"}`, diskPayload(uuid.New(), "invented")} {
+		if herr, _ := w.run(t, w.h.DiskSync, 1, payload); herr == nil {
+			t.Errorf("%s was accepted", payload)
+		}
+	}
+	w.disk.sweepErr = errors.New("cannot erase")
+	repo := w.mustCreate(t, w.a, "shop")
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(repo.ID, git.WantPresent)); herr != nil || uerr != nil {
+		t.Errorf("a sweep that failed failed the job: %v, %v", herr, uerr)
+	}
+}
+
+// The reconciler queues the making of what the disk lacks, reports a directory with no record, pages, and removes nothing.
+func TestTheReconcilerQueuesWhatTheDiskLacksReportsWhatHasNoRecordAndPages(t *testing.T) {
+	w := newJobWorld(t)
+	var made []git.Repository
+	for i := range 3 {
+		made = append(made, w.mustCreate(t, w.a, fmt.Sprintf("repo-%d", i)))
+	}
+	orphan := uuid.New()
+	w.disk.listed = []uuid.UUID{made[0].ID, orphan}
+	w.disk.missing[made[0].ID] = true
+	before := len(w.queue.kinds())
+	if herr, uerr := w.run(t, w.reconcile, 1, `{}`); herr != nil || uerr != nil {
+		t.Fatalf("%v, %v", herr, uerr)
+	}
+	// A page is two records: the first lacks its directory, so one making job; the page is full, so the next page is queued.
+	if got := w.queue.kinds()[before:]; fmt.Sprint(got) != fmt.Sprint([]string{git.KindDiskSync, git.KindReconcile}) {
+		t.Errorf("the first page queued %v", got)
+	}
+	if facts := w.facts(t); facts["missing"] != float64(1) || facts["orphans"] != float64(1) || facts["orphan_ids"] != orphan.String() {
+		t.Errorf("the report is %v", facts)
+	}
+	if w.disk.called("remove") != 0 {
+		t.Errorf("the reconciler removed something: %v", w.disk.calls)
+	}
+	// A page that has a directory that cannot be read counts it and queues nothing for it.
+	w.disk.existsErr = errors.New("not as the server made it")
+	w.disk.missing = map[uuid.UUID]bool{}
+	if herr, uerr := w.run(t, w.reconcile, 1, fmt.Sprintf(`{"after":%q}`, made[1].ID)); herr != nil || uerr != nil {
+		t.Fatalf("%v, %v", herr, uerr)
+	}
+	if facts := w.facts(t); facts["unreadable"] != float64(1) || facts["orphans"] != float64(0) {
+		t.Errorf("the report of a page with a directory that cannot be read: %v", facts)
+	}
+	for _, payload := range []string{`{`, `{"after":"nothing"}`} {
+		if herr, _ := w.run(t, w.reconcile, 1, payload); herr == nil {
+			t.Errorf("%s was accepted", payload)
+		}
+	}
+}
+
+// reconcile is the handler of the reconcile job, which takes the job's reference for nothing the test needs.
+func (w *jobWorld) reconcile(ctx context.Context, _ uuid.UUID, _ int, payload []byte) (jobs.Record, error) {
+	return w.h.Reconcile(ctx, work.Ref{}, payload)
+}

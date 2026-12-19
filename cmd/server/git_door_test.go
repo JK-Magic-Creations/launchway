@@ -32,6 +32,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -118,7 +119,7 @@ func newGitDoorWorld(t *testing.T) *gitDoorWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hosting, err := gitmodule.New(gitmodule.Config{})
+	hosting, err := gitmodule.NewOnDisk(gitmodule.Config{}, doorDisk{}, doorQueue{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1153,4 +1154,23 @@ func TestAnEarlyRefusalOverARealSocketDoesNotDrainASlowBody(t *testing.T) {
 	if n, err := reader.Read(one[:]); n != 0 || !errors.Is(err, io.EOF) {
 		t.Fatalf("the server kept draining the slow body: read %d, %v", n, err)
 	}
+}
+
+// doorDisk and doorQueue are what the door tests give the module's work where the server gives it a disk and a queue: the tests of
+// the door make the directories themselves (create), and what they look at is the decision, not the jobs.
+type doorDisk struct{}
+
+func (doorDisk) Ensure(context.Context, uuid.UUID, uuid.UUID, string) error { return nil }
+func (doorDisk) Remove(context.Context, uuid.UUID, uuid.UUID) error         { return nil }
+func (doorDisk) Exists(uuid.UUID, uuid.UUID) (bool, error)                  { return true, nil }
+func (doorDisk) List(uuid.UUID, int) ([]uuid.UUID, error)                   { return nil, nil }
+func (doorDisk) SweepRemoved(int) (bool, error)                             { return false, nil }
+func (doorDisk) RemoveOrganization(context.Context, uuid.UUID, int) (bool, error) {
+	return true, nil
+}
+
+type doorQueue struct{}
+
+func (doorQueue) EnqueueFor(context.Context, *work.Unit, string, any, ...jobs.Option) (jobs.JobID, error) {
+	return jobs.JobID{}, nil
 }

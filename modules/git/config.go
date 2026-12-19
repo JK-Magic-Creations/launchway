@@ -85,7 +85,7 @@ type Hosting struct {
 	cfg Config
 	// disk and jobs are set when the module keeps repositories on disk (Module.Disk); a Hosting made with New alone keeps records only.
 	disk Disk
-	jobs diskQueue
+	jobs Queue
 	log  *slog.Logger
 }
 
@@ -97,6 +97,21 @@ func New(cfg Config) (*Hosting, error) {
 		return nil, err
 	}
 	return &Hosting{cfg: cfg}, nil
+}
+
+// NewOnDisk is New for a Hosting that keeps the repositories of the platform's Git server on the disk, which it makes and removes by
+// jobs it adds to queue: what the module is given when the server starts it with a disk. A Hosting made with New alone keeps no
+// disk, and refuses to create a repository on the platform's Git server.
+func NewOnDisk(cfg Config, disk Disk, queue Queue) (*Hosting, error) {
+	if disk == nil || queue == nil {
+		return nil, errors.New("git: a Hosting that keeps a disk needs the disk and the queue of its jobs")
+	}
+	h, err := New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	h.disk, h.jobs = disk, queue
+	return h, nil
 }
 
 // Config is the Config the module works with, defaults included.

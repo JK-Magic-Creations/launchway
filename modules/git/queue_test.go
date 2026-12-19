@@ -3,6 +3,7 @@ package git_test
 import (
 	"context"
 	"sync"
+	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -39,9 +40,13 @@ func (q *fakeQueue) kinds() []string {
 	return out
 }
 
-// keepOnDisk gives a Hosting a disk that does nothing and a queue that keeps what it is given.
-func keepOnDisk(h *git.Hosting) *fakeQueue {
+// onDisk makes a Hosting that keeps a disk that does nothing and a queue that keeps what it is given.
+func onDisk(t *testing.T, cfg git.Config) (*git.Hosting, *fakeQueue) {
+	t.Helper()
 	q := &fakeQueue{}
-	h.KeepOnDisk(&nothingDisk{}, q)
-	return q
+	h, err := git.NewOnDisk(cfg, &nothingDisk{}, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, q
 }

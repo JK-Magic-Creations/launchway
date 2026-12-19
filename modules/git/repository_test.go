@@ -38,13 +38,9 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	man := git.Module{}.Manifest()
 	cell, url := wall.NewCellAt(t, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
-	h, err := git.New(git.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	queue := keepOnDisk(h)
+	h, queue := onDisk(t, git.Config{})
 	rec := recordtest.Memory()
-	if err = rec.Registry().Declare(man.Name, man.Records...); err != nil {
+	if err := rec.Registry().Declare(man.Name, man.Records...); err != nil {
 		t.Fatal(err)
 	}
 	return &world{
@@ -307,23 +303,19 @@ func TestAnOldNameEndsWhenItIsReleasedAndTheReleaseIsRecorded(t *testing.T) {
 // it records that it ended on the repository it led to.
 func TestAnOldNameEndsAfterTheDaysSetAndItsEndIsRecorded(t *testing.T) {
 	w := newWorld(t)
-	h, err := git.New(git.Config{OldNameDays: 30})
-	if err != nil {
-		t.Fatal(err)
-	}
+	h, queue := onDisk(t, git.Config{OldNameDays: 30})
 	clk := clock.NewFake(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
-	w.queue = keepOnDisk(h)
-	w.h, w.units.Clock = h, clk
+	w.h, w.queue, w.units.Clock = h, queue, clk
 	store := w.mustChange(t, w.a, w.mustCreate(t, w.a, "shop"), git.Change{Name: ptr("store")})
 	clk.Advance(29 * 24 * time.Hour)
 	if _, moved, ferr := w.find(t, w.a, "shop"); ferr != nil || !moved {
 		t.Errorf("an old name before its end: moved=%v %v", moved, ferr)
 	}
-	if _, err = w.create(t, w.a, git.NewRepository{Name: "shop"}); !errors.Is(err, git.ErrTaken) {
+	if _, err := w.create(t, w.a, git.NewRepository{Name: "shop"}); !errors.Is(err, git.ErrTaken) {
 		t.Errorf("an old name before its end is taken: %v", err)
 	}
 	clk.Advance(2 * 24 * time.Hour)
-	if _, _, err = w.find(t, w.a, "shop"); !errors.Is(err, git.ErrNotFound) {
+	if _, _, err := w.find(t, w.a, "shop"); !errors.Is(err, git.ErrNotFound) {
 		t.Errorf("an old name after its end: %v", err)
 	}
 	w.mustCreate(t, w.a, "shop")

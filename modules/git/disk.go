@@ -139,8 +139,8 @@ const (
 	wantAbsent  = "absent"
 )
 
-// diskQueue is the part of the kernel's job queue the module uses: it adds a job in the unit's transaction (module.Jobs).
-type diskQueue interface {
+// Queue is the part of the kernel's job queue the module uses: it adds a job in the unit's transaction (module.Jobs).
+type Queue interface {
 	EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error)
 }
 
@@ -194,6 +194,11 @@ const sweepEvery = 16
 // A job that has failed its last attempt gives up in the open: an entry in the ledger and a line in the log, and the repository is
 // left as it is (a removal keeps nothing to lose; a missing repository is made by the reconciler).
 func (h *Hosting) diskSync(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
+	return h.diskSyncFor(ctx, ref.Organization(), ref.Attempt(), payload)
+}
+
+// diskSyncFor is diskSync for the Organization and the attempt the job's reference says.
+func (h *Hosting) diskSyncFor(ctx context.Context, org uuid.UUID, attempt int, payload []byte) (jobs.Record, error) {
 	var t diskTask
 	if err := json.Unmarshal(payload, &t); err != nil {
 		return nil, fmt.Errorf("git: the disk job's payload is not one: %w", err)
@@ -205,9 +210,7 @@ func (h *Hosting) diskSync(ctx context.Context, ref work.Ref, payload []byte) (j
 	if h.disk == nil {
 		return nil, ErrDiskNotReady
 	}
-	last := ref.Attempt() >= diskAttempts
-	// The Organization is the job's own.
-	org := ref.Organization()
+	last := attempt >= diskAttempts
 	switch t.Wanted {
 	case wantPresent:
 		if err = h.disk.Ensure(ctx, org, repo, t.Branch); err != nil {
