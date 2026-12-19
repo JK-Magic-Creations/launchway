@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+
 	"github.com/google/uuid"
 )
 
@@ -88,8 +90,17 @@ func (d *Dir) Lock(ctx context.Context, shared bool) (unlock func() error, err e
 	if shared {
 		how = syscall.LOCK_SH
 	}
-	got := make(chan error, 1)
-	go func() { got <- syscall.Flock(int(f.Fd()), how) }()
+	got := make(chan error)
+	abandoned := make(chan struct{})
+	spawn.Go(ctx, "lock the state directory", func(context.Context) error {
+		ferr := syscall.Flock(int(f.Fd()), how)
+		select {
+		case got <- ferr:
+		case <-abandoned:
+			return f.Close() // nobody is waiting any more: let go of the lock at once
+		}
+		return nil
+	})
 	select {
 	case ferr := <-got:
 		if ferr != nil {
@@ -97,12 +108,7 @@ func (d *Dir) Lock(ctx context.Context, shared bool) (unlock func() error, err e
 		}
 		return f.Close, nil
 	case <-ctx.Done():
-		go func() {
-			<-got
-			if cerr := f.Close(); cerr != nil {
-				return
-			}
-		}()
+		close(abandoned)
 		return nil, errors.Join(ErrLocked, ctx.Err())
 	}
 }
