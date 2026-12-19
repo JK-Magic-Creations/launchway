@@ -97,7 +97,12 @@ func (d *Dir) Lock(ctx context.Context, shared bool) (unlock func() error, err e
 		}
 		return f.Close, nil
 	case <-ctx.Done():
-		go func() { <-got; _ = f.Close() }()
+		go func() {
+			<-got
+			if cerr := f.Close(); cerr != nil {
+				return
+			}
+		}()
 		return nil, errors.Join(ErrLocked, ctx.Err())
 	}
 }
