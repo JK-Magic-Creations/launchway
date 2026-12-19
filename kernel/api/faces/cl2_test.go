@@ -2,11 +2,17 @@ package faces_test
 
 import (
 	"encoding/json"
-	"strings"
+	"errors"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
 )
+
+// usageIs says whether the error is a usage error of the kind, with what is expected.
+func usageIs(err error, kind faces.UsageKind, expect string) bool {
+	var ue *faces.UsageError
+	return errors.As(err, &ue) && ue.Kind == kind && ue.Expect == expect
+}
 
 // The key and the ETag are the caller's own inputs: each goes out as its header when the operation takes it, and is refused when it does
 // not, before anything is sent.
@@ -17,12 +23,12 @@ func TestTheKeyAndTheETagGoOutAsHeadersOrAreRefused(t *testing.T) {
 		t.Fatalf("a key for an operation that takes one: %v %v", req.Header, err)
 	}
 	for _, bad := range []string{"a/b", "a\\b", "a\nb"} {
-		if _, err = create.Request(faces.Input{Organization: "acme", Flags: map[string]string{"name": "x"}, IdempotencyKey: bad}); err == nil {
+		if _, err = create.Request(faces.Input{Organization: "acme", Flags: map[string]string{"name": "x"}, IdempotencyKey: bad}); !usageIs(err, faces.UsageKey, "valid") {
 			t.Errorf("the key %q was let through", bad)
 		}
 	}
 	list := command(t, "gitListRepositories")
-	if _, err = list.Request(faces.Input{Organization: "acme", IdempotencyKey: "my-key-0001"}); err == nil || !strings.Contains(err.Error(), "takes no idempotency key") {
+	if _, err = list.Request(faces.Input{Organization: "acme", IdempotencyKey: "my-key-0001"}); !usageIs(err, faces.UsageKey, "none") {
 		t.Errorf("a key for a read: %v", err)
 	}
 }
@@ -31,15 +37,15 @@ func TestTheKeyAndTheETagGoOutAsHeadersOrAreRefused(t *testing.T) {
 // read that gets one is the same address.
 func TestAnETagIsRequiredForAnUpdateAndRefusedForARead(t *testing.T) {
 	list := command(t, "gitListRepositories")
-	if _, err := list.Request(faces.Input{Organization: "acme", IfMatch: `"v1"`}); err == nil || !strings.Contains(err.Error(), "takes no --if-match") {
+	if _, err := list.Request(faces.Input{Organization: "acme", IfMatch: `"v1"`}); !usageIs(err, faces.UsageETag, "none") {
 		t.Errorf("an ETag for a read: %v", err)
 	}
 	update := command(t, "gitUpdateRepository")
 	_, err := update.Request(faces.Input{Organization: "acme", Args: []string{"r1"}, Flags: map[string]string{"archived": "true"}})
-	if err == nil || !strings.Contains(err.Error(), "--if-match") || !strings.Contains(err.Error(), "--fetch-etag") {
+	if !usageIs(err, faces.UsageRequired, "") {
 		t.Errorf("an update with no ETag: %v", err)
 	}
-	if _, err = update.Request(faces.Input{Organization: "acme", Args: []string{"r1"}, IfMatch: "a\nb"}); err == nil {
+	if _, err = update.Request(faces.Input{Organization: "acme", Args: []string{"r1"}, IfMatch: "a\nb"}); !usageIs(err, faces.UsageETag, "valid") {
 		t.Error("an ETag with a control character was let through")
 	}
 	read, err := update.ReadRequest(faces.Input{Organization: "acme", Args: []string{"r1"}})

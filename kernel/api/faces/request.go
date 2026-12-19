@@ -39,6 +39,10 @@ const (
 	UsageArgument UsageKind = "argument"
 	// UsageBody: the body is not JSON, or not an object where flags are laid over it.
 	UsageBody UsageKind = "body"
+	// UsageKey: the idempotency key is not one the operation takes (Expect "none") or is not a usable key (Expect "valid").
+	UsageKey UsageKind = "key"
+	// UsageETag: the ETag is for an operation that has nothing to match (Expect "none") or is not usable (Expect "valid").
+	UsageETag UsageKind = "etag"
 	// UsageOther is any other refusal.
 	UsageOther UsageKind = "other"
 )
@@ -126,23 +130,23 @@ func (c Command) Request(in Input) (Request, error) {
 func (c Command) concurrency(in Input, req *Request) error {
 	if in.IdempotencyKey != "" {
 		if c.Idempotency == "none" || c.Idempotency == "" {
-			return usage("%s takes no idempotency key", c.Name())
+			return usageOf(UsageKey, FromHeader, "Idempotency-Key", "none", "%s takes no idempotency key", c.Name())
 		}
 		if bad(in.IdempotencyKey) {
-			return usage("--idempotency-key is empty or holds a slash, a backslash or a control character")
+			return usageOf(UsageKey, FromHeader, "Idempotency-Key", "valid", "--idempotency-key is empty or holds a slash, a backslash or a control character")
 		}
 		req.Header.Set("Idempotency-Key", in.IdempotencyKey)
 	}
 	switch {
 	case in.IfMatch != "" && !c.NeedsIfMatch:
-		return usage("%s takes no --if-match: it is not an update of something with an ETag", c.Name())
+		return usageOf(UsageETag, FromHeader, "If-Match", "none", "%s takes no --if-match: it is not an update of something with an ETag", c.Name())
 	case in.IfMatch != "":
 		if strings.ContainsFunc(in.IfMatch, func(r rune) bool { return r < ' ' || r == 0x7f }) {
-			return usage("--if-match holds a control character")
+			return usageOf(UsageETag, FromHeader, "If-Match", "valid", "--if-match holds a control character")
 		}
 		req.Header.Set("If-Match", in.IfMatch)
 	case c.NeedsIfMatch && req.Header.Get("If-Match") == "":
-		return usage("%s changes something that has an ETag: give --if-match with the ETag you read%s", c.Name(), fetchHint(c))
+		return usageOf(UsageRequired, FromHeader, "If-Match", "", "%s changes something that has an ETag: give --if-match with the ETag you read%s", c.Name(), fetchHint(c))
 	}
 	return nil
 }
