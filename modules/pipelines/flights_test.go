@@ -21,8 +21,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -571,32 +569,5 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The role table of the contract gives the permission to start a Flight to a developer and above and never to a viewer, and a viewer
-// still reads. (The real server's door refuses a caller without the permission: cmd/server tests it.)
-func TestAViewerCannotStartAFlight(t *testing.T) {
-	started := moduletest.Start(t, pipelines.Module{})
-	mods := started.API()
-	if len(mods) != 1 {
-		t.Fatalf("%d modules", len(mods))
-	}
-	doc, err := contract.Merge(api.CoreContract(), mods[0].Contract())
-	if err != nil {
-		t.Fatal(err)
-	}
-	run, ok := doc.Permission("pipelines.run")
-	if !ok || run.Held != contract.HeldInOrganization || !slices.Equal(run.Roles, []string{"developer", "maintainer", "owner"}) {
-		t.Errorf("the permission to start a Flight: %+v, %v", run, ok)
-	}
-	read, ok := doc.Permission("pipelines.read")
-	if !ok || !slices.Contains(read.Roles, "viewer") {
-		t.Errorf("a viewer reads Flights: %+v, %v", read, ok)
-	}
-	for _, op := range doc.Operations() {
-		if op.ID == "pipelinesStartFlight" && op.Permission != "pipelines.run" {
-			t.Errorf("starting a Flight asks for %q", op.Permission)
-		}
 	}
 }

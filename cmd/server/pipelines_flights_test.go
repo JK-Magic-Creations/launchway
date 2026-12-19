@@ -12,7 +12,9 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 // flightsWorld is the real server over a database with two Organizations, whose callers hold the permissions listed: Alice runs the
@@ -219,4 +221,32 @@ func TestTheRealServerRefusesAFlightStartToACallerWithoutPipelinesRun(t *testing
 	}
 	f.r.stop()
 	<-f.r.done
+}
+
+// The role table of the served contract gives the permission to start a Flight to a developer and above and never to a viewer, who
+// still reads, and the operation that starts a Flight asks for it.
+func TestAViewerCannotStartAFlight(t *testing.T) {
+	set, err := module.Load(modules()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := servedContract(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, ok := doc.Permission("pipelines.run")
+	if !ok || run.Held != contract.HeldInOrganization || !slices.Equal(run.Roles, []string{"developer", "maintainer", "owner"}) {
+		t.Errorf("the permission to start a Flight: %+v, %v", run, ok)
+	}
+	read, ok := doc.Permission("pipelines.read")
+	if !ok || !slices.Contains(read.Roles, "viewer") {
+		t.Errorf("a viewer reads Flights: %+v, %v", read, ok)
+	}
+	asks := map[string]string{}
+	for _, op := range doc.Operations() {
+		asks[op.ID] = op.Permission
+	}
+	if asks["pipelinesStartFlight"] != "pipelines.run" || asks["pipelinesGetFlight"] != "pipelines.read" {
+		t.Errorf("what the Flight operations ask for: %v", asks)
+	}
 }
