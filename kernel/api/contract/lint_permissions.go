@@ -219,12 +219,9 @@ func isTrue(v any) bool {
 	return ok && on
 }
 
-// credentialMakers are the operations that hand out a credential and are not step-up operations, so the contract does not mark them
-// as one: the contract has no mark for an operation that makes a credential, so they are named here. Making an API token is a
-// step-up operation and is refused as one.
-var credentialMakers = []string{"issueStationJoinCode"}
-
-// mintsACredential says whether the operation makes a credential: a join code, or an API token.
+// mintsACredential says whether the operation makes a credential: a join code, or an API token. The contract has no mark for an
+// operation that makes a credential (making an API token is a step-up operation and is refused as one as well), so a join code's is
+// named here.
 func mintsACredential(op Operation) bool {
-	return slices.Contains(credentialMakers, op.ID) || op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
+	return op.ID == "issueStationJoinCode" || op.Method == "POST" && strings.HasSuffix(op.Path, "/tokens")
 }
