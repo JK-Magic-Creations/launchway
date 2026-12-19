@@ -3239,6 +3239,26 @@ type KernelSchemaMigration struct {
 	DurationMs int64
 }
 
+// class=operational; about=the service accounts and agents of an Organization, the principals that hold API tokens and are no members
+type KernelServiceAccount struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Kind string
+	// class=operational; note=an address of lower-case letters, digits and dashes, chosen by the Organization for a program, never a person
+	Name string
+	// class=operational; note=the built-in role that is the most a token of the account can hold
+	Role string
+	// class=operational
+	State string
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	DisabledAt *time.Time
+}
+
 // class=secret; about=the sessions of the operators
 type KernelSession struct {
 	// class=operational
@@ -3377,4 +3397,70 @@ type KernelStationSeen struct {
 	ID uuid.UUID
 	// class=operational
 	SeenAt time.Time
+}
+
+// class=secret; about=the API tokens of an Organization, each held by a member or a service account
+type KernelToken struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id the token text carries: a token is found by it, never by its secret
+	ID uuid.UUID
+	// class=operational
+	HolderKind string
+	// class=operational; note=the id of a member or of a service account of the same Organization, which holder_kind says
+	HolderID uuid.UUID
+	// class=operational; note=lwp for a token held by a member and lws for one held by a service account: the start of its text
+	Scheme string
+	// class=operational; note=what the maker called the token, so they can tell it from their others
+	Name string
+	// class=operational; note=the grant: the built-in role that is the most the token may do
+	Role string
+	// class=secret; enc=sealed; purpose=checking the secret of an API token; retention=row-lifetime; note=the SHA-256 of the secret, sealed under the Organization key with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	RevokedAt *time.Time
+	// class=operational
+	RevokeReason pgtype.Text
+	// class=operational
+	CreatedByKind string
+	// class=operational; note=the member who made the token, and none for a token the host made
+	CreatedBy pgtype.UUID
+}
+
+// class=operational; about=the API tokens and holders whose tokens ended, read by every server of the cell to drop them from memory
+type KernelTokenFeed struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	TxnAt time.Time
+	// class=operational
+	Txid int64
+	// class=operational
+	Kind string
+	// class=operational
+	OrganizationID uuid.UUID
+	// class=operational
+	TokenID pgtype.UUID
+	// class=operational; note=the id of a member or of a service account, which is no person
+	HolderID pgtype.UUID
+}
+
+// class=personal; about=when each API token was last used, how often in the current hour, and from where
+type KernelTokenUse struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the token
+	ID uuid.UUID
+	// class=operational
+	UsedAt time.Time
+	// class=operational
+	UsesHour int64
+	// class=operational
+	HourStart time.Time
+	// class=personal; enc=sealed; purpose=showing where a token was last used; retention=row-lifetime; note=the network address the last request came from, sealed under the Organization key with the row id as the row
+	LastAddrSealed crypt.Sealed
 }

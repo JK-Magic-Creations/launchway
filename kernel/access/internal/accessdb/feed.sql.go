@@ -53,6 +53,31 @@ func (q *Queries) InsertFeedRow(ctx context.Context, arg InsertFeedRowParams) er
 	return err
 }
 
+const insertTokenFeedRow = `-- name: InsertTokenFeedRow :exec
+INSERT INTO kernel.token_feed (id, kind, organization_id, token_id, holder_id, txid)
+VALUES ($1, $2, $3, $4, $5, pg_current_xact_id()::text::int8)
+`
+
+type InsertTokenFeedRowParams struct {
+	ID             uuid.UUID
+	Kind           string
+	OrganizationID uuid.UUID
+	TokenID        *uuid.UUID
+	HolderID       *uuid.UUID
+}
+
+// A row of the tokens' feed, written in the transaction that ends a token or the tokens of a holder, with that transaction's id.
+func (q *Queries) InsertTokenFeedRow(ctx context.Context, arg InsertTokenFeedRowParams) error {
+	_, err := q.db.Exec(ctx, insertTokenFeedRow,
+		arg.ID,
+		arg.Kind,
+		arg.OrganizationID,
+		arg.TokenID,
+		arg.HolderID,
+	)
+	return err
+}
+
 const readFeed = `-- name: ReadFeed :many
 SELECT id, txid, kind, session_id, operator_id
 FROM kernel.access_feed
@@ -100,4 +125,68 @@ func (q *Queries) ReadFeed(ctx context.Context, arg ReadFeedParams) ([]ReadFeedR
 		return nil, err
 	}
 	return items, nil
+}
+
+const readTokenFeed = `-- name: ReadTokenFeed :many
+SELECT id, txid, kind, organization_id, token_id, holder_id
+FROM kernel.token_feed
+WHERE txid > $1 OR (txid = $1 AND id > $2)
+ORDER BY txid, id
+LIMIT $3
+`
+
+type ReadTokenFeedParams struct {
+	AfterTxid int64
+	AfterID   uuid.UUID
+	RowLimit  int32
+}
+
+type ReadTokenFeedRow struct {
+	ID             uuid.UUID
+	Txid           int64
+	Kind           string
+	OrganizationID uuid.UUID
+	TokenID        *uuid.UUID
+	HolderID       *uuid.UUID
+}
+
+// The rows of the tokens' feed after the key (after_txid, after_id), in the order of the transactions that wrote them: at most row_limit.
+func (q *Queries) ReadTokenFeed(ctx context.Context, arg ReadTokenFeedParams) ([]ReadTokenFeedRow, error) {
+	rows, err := q.db.Query(ctx, readTokenFeed, arg.AfterTxid, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReadTokenFeedRow{}
+	for rows.Next() {
+		var i ReadTokenFeedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Txid,
+			&i.Kind,
+			&i.OrganizationID,
+			&i.TokenID,
+			&i.HolderID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sweepTokenFeed = `-- name: SweepTokenFeed :execrows
+DELETE FROM kernel.token_feed WHERE txn_at < now() - make_interval(secs => 3600)
+`
+
+// Removes the rows of the tokens' feed older than an hour.
+func (q *Queries) SweepTokenFeed(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, sweepTokenFeed)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

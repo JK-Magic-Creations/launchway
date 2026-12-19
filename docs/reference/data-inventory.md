@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-77 tables and 728 columns.
+81 tables and 763 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 10 |
-| personal | 13 |
+| secret | 11 |
+| personal | 14 |
 | customer-content | 9 |
-| operational | 694 |
+| operational | 727 |
 | public | 2 |
 
 ## Tables
@@ -95,6 +95,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
 | `kernel.resources` | operational | which Project each resource of a module lives in, and who may read it beyond its grants |
 | `kernel.schema_migrations` | operational | the ledger of the migrations that have been applied, with a checksum of each file |
+| `kernel.service_accounts` | operational | the service accounts and agents of an Organization, the principals that hold API tokens and are no members |
 | `kernel.sessions` | secret | the sessions of the operators |
 | `kernel.station_claim_assertions` | operational | the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again |
 | `kernel.station_items` | operational | the work queued for the Stations of an Organization and its claims |
@@ -102,6 +103,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | operational | the pools an Organization keeps its Stations in |
 | `kernel.station_seen` | operational | when each Station of an Organization was last seen |
 | `kernel.stations` | operational | the Stations of an Organization and the public keys they sign their requests with |
+| `kernel.token_feed` | operational | the API tokens and holders whose tokens ended, read by every server of the cell to drop them from memory |
+| `kernel.token_use` | personal | when each API token was last used, how often in the current hour, and from where |
+| `kernel.tokens` | secret | the API tokens of an Organization, each held by a member or a service account |
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
@@ -752,6 +756,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.schema_migrations` | `is_transactional` | operational | clear | - | - | - |
 | `kernel.schema_migrations` | `applied_at` | operational | clear | - | - | - |
 | `kernel.schema_migrations` | `duration_ms` | operational | clear | - | - | - |
+| `kernel.service_accounts` | `org_id` | operational | clear | - | - | - |
+| `kernel.service_accounts` | `id` | operational | clear | - | - | - |
+| `kernel.service_accounts` | `kind` | operational | clear | - | - | - |
+| `kernel.service_accounts` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, chosen by the Organization for a program, never a person |
+| `kernel.service_accounts` | `role` | operational | clear | - | - | the built-in role that is the most a token of the account can hold |
+| `kernel.service_accounts` | `state` | operational | clear | - | - | - |
+| `kernel.service_accounts` | `created_at` | operational | clear | - | - | - |
+| `kernel.service_accounts` | `disabled_at` | operational | clear | - | - | - |
 | `kernel.sessions` | `id` | operational | clear | - | - | - |
 | `kernel.sessions` | `operator_id` | operational | clear | - | - | - |
 | `kernel.sessions` | `verifier_sealed` | secret | sealed | checking the secret of a session cookie | `1d` | the SHA-256 of the secret, sealed with the row id as the row |
@@ -808,6 +820,33 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.stations` | `joined_at` | operational | clear | - | - | - |
 | `kernel.stations` | `rotated_at` | operational | clear | - | - | - |
 | `kernel.stations` | `revoked_at` | operational | clear | - | - | - |
+| `kernel.token_feed` | `id` | operational | clear | - | - | - |
+| `kernel.token_feed` | `txn_at` | operational | clear | - | - | - |
+| `kernel.token_feed` | `txid` | operational | clear | - | - | - |
+| `kernel.token_feed` | `kind` | operational | clear | - | - | - |
+| `kernel.token_feed` | `organization_id` | operational | clear | - | - | - |
+| `kernel.token_feed` | `token_id` | operational | clear | - | - | - |
+| `kernel.token_feed` | `holder_id` | operational | clear | - | - | the id of a member or of a service account, which is no person |
+| `kernel.token_use` | `org_id` | operational | clear | - | - | - |
+| `kernel.token_use` | `id` | operational | clear | - | - | the id of the token |
+| `kernel.token_use` | `used_at` | operational | clear | - | - | - |
+| `kernel.token_use` | `uses_hour` | operational | clear | - | - | - |
+| `kernel.token_use` | `hour_start` | operational | clear | - | - | - |
+| `kernel.token_use` | `last_addr_sealed` | personal | sealed | showing where a token was last used | `row-lifetime` | the network address the last request came from, sealed under the Organization key with the row id as the row |
+| `kernel.tokens` | `org_id` | operational | clear | - | - | - |
+| `kernel.tokens` | `id` | operational | clear | - | - | the id the token text carries: a token is found by it, never by its secret |
+| `kernel.tokens` | `holder_kind` | operational | clear | - | - | - |
+| `kernel.tokens` | `holder_id` | operational | clear | - | - | the id of a member or of a service account of the same Organization, which holder_kind says |
+| `kernel.tokens` | `scheme` | operational | clear | - | - | lwp for a token held by a member and lws for one held by a service account: the start of its text |
+| `kernel.tokens` | `name` | operational | clear | - | - | what the maker called the token, so they can tell it from their others |
+| `kernel.tokens` | `role` | operational | clear | - | - | the grant: the built-in role that is the most the token may do |
+| `kernel.tokens` | `verifier_sealed` | secret | sealed | checking the secret of an API token | `row-lifetime` | the SHA-256 of the secret, sealed under the Organization key with the row id as the row |
+| `kernel.tokens` | `created_at` | operational | clear | - | - | - |
+| `kernel.tokens` | `expires_at` | operational | clear | - | - | - |
+| `kernel.tokens` | `revoked_at` | operational | clear | - | - | - |
+| `kernel.tokens` | `revoke_reason` | operational | clear | - | - | - |
+| `kernel.tokens` | `created_by_kind` | operational | clear | - | - | - |
+| `kernel.tokens` | `created_by` | operational | clear | - | - | the member who made the token, and none for a token the host made |
 | `ping.echoes` | `org_id` | operational | clear | - | - | - |
 | `ping.echoes` | `id` | operational | clear | - | - | - |
 | `ping.echoes` | `message_length` | operational | clear | - | - | the length of the message in characters, not the message |
