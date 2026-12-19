@@ -24,6 +24,7 @@ const TABLE_WORD = { built: 'Built', building: 'Building', planned: 'Planned' } 
 const FRONT = { built: 'exists', building: 'in-development', planned: 'next' } // the words of a page's `status:`
 // A count typed by hand: a number followed by a word that counts, or by a status word.
 const TYPED_COUNT = /\b\d+\s+(of\s+\d+|parts?|areas?|rows?|capabilit(?:y|ies)|built|building|planned)\b/i
+const STATE_WORD = { building: 'Building', planned: 'Planned', continuing: 'Continuing' }
 const DENY = /\b(rewrite|rewrote|rebuild|rebuilt|port|ported|porting)\b|https?:\/\/|\b\d{4}-\d{2}-\d{2}\b/i
 const only = (obj, keys, where) => { for (const k of Object.keys(obj)) if (!keys.includes(k)) bad(`status.json: ${where}: unknown field "${k}"`) }
 only(src, ['updated', 'scopeTo', 'parts', 'fourWeeks', 'changes'], 'top level')
@@ -42,7 +43,8 @@ for (const p of parts) {
   }
 }
 for (const f of src.fourWeeks ?? []) {
-  only(f, ['area', 'scope', 'state'], `fourWeeks "${f.area}"`)
+  only(f, ['area', 'scope', 'status', 'state', 'builtRows', 'openRows'], `fourWeeks "${f.area}"`)
+  if (!STATE_WORD[f.status]) bad(`status.json: fourWeeks "${f.area}": status must be building, planned or continuing`)
   for (const k of ['area', 'scope', 'state']) if (typeof f[k] !== 'string' || f[k].trim() === '') bad(`status.json: a fourWeeks entry has no ${k}`)
   for (const k of ['scope', 'state']) if (DENY.test(f[k] ?? '')) bad(`status.json: fourWeeks "${f.area}": ${k} holds text that must not appear (${DENY.exec(f[k])[0]})`)
 }
@@ -114,13 +116,14 @@ const countsSentence = () => `Of ${parts.length} parts of the platform, ${of('bu
 const featDir = join(docs, 'reference/features')
 const featOrder = readdirSync(featDir).filter((f) => f.endsWith('.md'))
 const areaCounts = []
+const ledgerRows = []
 for (const f of featOrder) {
   const lines = readFileSync(join(featDir, f), 'utf8').split('\n')
   const c = { built: 0, building: 0, planned: 0 }
   for (const l of lines) {
     if (!l.startsWith('|') || /^\|\s*(Capability|---)/.test(l)) continue
     const st = /\|\s*(Built|Building|Planned)\s*\|\s*$/.exec(l)?.[1]
-    if (st) c[st.toLowerCase()]++
+    if (st) { c[st.toLowerCase()]++; ledgerRows.push({ cap: l.split('|')[1].trim(), status: st, file: f }) }
     else if (/^\|.*\|\s*$/.test(l) && l.split('|').length > 4) bad(`reference/features/${f}: a row has no status in its last column: ${l.slice(0, 70)}`)
   }
   const title = /^title:\s*"?Feature ledger: ([^"\n]+)"?/m.exec(lines.join('\n'))?.[1]
@@ -131,6 +134,17 @@ const ledgerTable = () => ['| Area | Rows | Built | Building | Planned |', '|---
   ...areaCounts.map((c) => row([`[${c.title}](features/${c.f})`, c.rows, c.built, c.building, c.planned])),
   row(['**All areas**', `**${sum('rows')}**`, `**${sum('built')}**`, `**${sum('building')}**`, `**${sum('planned')}**`])].join('\n')
 
+// The roadmap and the ledger cannot disagree about a capability both name: a four-week entry lists, by the start of the ledger
+// row's text, the rows it says are built (builtRows) and the rows it says are not (openRows).
+for (const f of src.fourWeeks ?? []) {
+  for (const [key, want] of [['builtRows', true], ['openRows', false]]) {
+    for (const pre of f[key] ?? []) {
+      const hit = ledgerRows.filter((r) => r.cap.startsWith(pre))
+      if (hit.length !== 1) { bad(`status.json: fourWeeks "${f.area}": ${key} "${pre}" matches ${hit.length} ledger rows, not one`); continue }
+      if ((hit[0].status === 'Built') !== want) bad(`status.json: fourWeeks "${f.area}" says "${pre}" is ${want ? 'built' : 'not built'}, and the ledger row in ${hit[0].file} is ${hit[0].status}`)
+    }
+  }
+}
 // Every table of a ledger page has the same number of cells in every row as its header row.
 for (const f of featOrder) {
   let width = 0
@@ -156,7 +170,7 @@ const blocks = {
   'roadmap.md': {
     counts: countsSentence,
     now: () => ['| Area | Status | What it provides |', '|---|---|---|', ...parts.filter((p) => p.status !== 'planned').map((p) => row([`[${p.name}](${p.page})`, TABLE_WORD[p.status], p.provides ?? p.sentence]))].join('\n'),
-    fourweeks: () => ['| Area | Scope | State |', '|---|---|---|', ...src.fourWeeks.map((f) => row([f.area, f.scope, f.state]))].join('\n'),
+    fourweeks: () => ['| Area | Scope | State |', '|---|---|---|', ...src.fourWeeks.map((f) => row([f.area, f.scope, `${STATE_WORD[f.status]}. ${f.state}`]))].join('\n'),
     changes: () => ['| Date | What changed |', '|---|---|', ...changes.map((c) => row([c.date, c.text]))].join('\n'),
     window: () => `The scope below covers the next four weeks, to ${src.scopeTo}.`,
   },

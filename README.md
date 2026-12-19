@@ -78,7 +78,7 @@ The [feature ledger](docs/reference/feature-ledger.md) lists every capability ro
 - **The Station** (`cmd/station`) joins a pool with a join code, signs its own requests, claims work, renews its lease and reports the result. See [Run a Station](docs/guide/run-a-station.md).
 - **Git hosting** holds repository records. With the Git listener on (`-git-listen`), it serves clone and fetch of public repositories over HTTPS with its limits. Push and private fetch wait for a credential.
 
-Pipelines do not yet run from end to end, and push, SSH, pull requests and most ref rules are not built. The [roadmap](docs/roadmap.md) says what is scheduled next.
+Pipelines do not yet run from end to end. Push waits for a credential, and SSH, pull requests and most ref rules are not built. The [roadmap](docs/roadmap.md) says what is scheduled next.
 
 ## Developing Launchway
 

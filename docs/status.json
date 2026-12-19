@@ -172,27 +172,67 @@
     {
       "area": "Git hosting",
       "scope": "Clone and push over HTTPS. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Basic repository pages.",
-      "state": "In development. The repository record and its creation, reading, renaming, archiving, trash and restore are built, and so is the smart HTTP transport for clone and fetch of public repositories, with its limits, when the Git listener is turned on. A push is refused until the transport accepts a credential. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. Push rules for force pushes and tags, repository pages and SSH are next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md)."
+      "state": "The repository record and its creation, reading, renaming, archiving, trash and restore are built, and so is the smart HTTP transport for clone and fetch of public repositories, with its limits, when the Git listener is turned on. A push is refused until the transport accepts a credential. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. Push rules for force pushes and tags, repository pages and SSH are next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md).",
+      "status": "building",
+      "builtRows": [
+        "Create a repository with owner",
+        "Rename a repository; the old name",
+        "Delete a repository to a trash",
+        "Read one repository",
+        "Same answer for a missing"
+      ],
+      "openRows": [
+        "Smart push over HTTPS and SSH",
+        "Force push to a branch",
+        "Moving or deleting a tag",
+        "Old-address redirects for Git"
+      ]
     },
     {
       "area": "Pipelines",
       "scope": "The first ability end to end: a Station runs a step in the user's image, clones a repository, shows logs, and uploads to platform storage or to an outside registry, started by hand.",
-      "state": "In development. The pipeline file is read and checked, and the Station has a container executor. Planning a Flight and running a step end to end are next. See [Pipelines](concepts/next/pipelines.md) and [Pipeline definition](architecture/pipelines/definition.md)."
+      "state": "The pipeline file is read and checked, and the Station has a container executor. Planning a Flight and running a step end to end are next. See [Pipelines](concepts/next/pipelines.md) and [Pipeline definition](architecture/pipelines/definition.md).",
+      "status": "building"
     },
     {
       "area": "Stations",
       "scope": "Join with a code, claim work, run it.",
-      "state": "In development. Joining with a code and a key proof, signed requests, revocation, leases and the loop that claims, runs and finishes work are built. Running a pipeline step through it is next. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity)."
+      "state": "Joining with a code and a key proof, signed requests, revocation, leases with fencing, fair waking and the loop that claims, runs and finishes work are built. Listing join codes, the Station's kind, single use of every assertion across servers and handing back a step that has not started are not. Running a pipeline step through it is next. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity).",
+      "status": "building",
+      "builtRows": [
+        "Leases with a time to live",
+        "Fair wake:",
+        "Station requests are signed with a short validity",
+        "Join code names a pool",
+        "Create a join code with labels",
+        "Station identity record keeps",
+        "A Station hands back an item",
+        "Revocation checked on every request"
+      ],
+      "openRows": [
+        "Enrollment returns the Station's kind",
+        "List unexpired join codes",
+        "Every signed assertion is accepted once across",
+        "Hand back a step that has not started"
+      ]
     },
     {
       "area": "Device management",
       "scope": "Device records (slice D0); the role-server foundation (slices R0 to R3), with the device server skeleton (D1) as its integration deliverable; desktop agent enrollment on Linux, macOS and Windows laptops (D2).",
-      "state": "In development. The device records and the role-server records (servers, replicas and join codes, with a service and no route yet) are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md)."
+      "state": "The device records and the role-server records (servers, replicas and join codes, with a service and no route yet) are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md).",
+      "status": "building",
+      "builtRows": [
+        "Every device fact carries its source"
+      ],
+      "openRows": [
+        "Every device view says"
+      ]
     },
     {
       "area": "Kernel",
       "scope": "Fixes as the work above needs them.",
-      "state": "Continuing. The module interface is on `main`; see [Modules](concepts/modules.md)."
+      "state": "The module interface is on `main`; see [Modules](concepts/modules.md).",
+      "status": "continuing"
     }
   ],
   "changes": [
