@@ -139,13 +139,10 @@ func (r *runner) checkFlags(cmd faces.Command, in faces.Input, g globals) int {
 }
 
 // checkInput refuses what the command would refuse for its own input (a missing argument, a value that does not fit, a key the operation
-// does not take) before anyone is asked and before anything is sent, the read of --fetch-etag included. The ETag that --fetch-etag will
+// does not take) before anyone is asked and before anything is sent. The read of --fetch-etag is made from the same input, so it needs no check of its own. The ETag that --fetch-etag will
 // read is stood in for by a placeholder, so that its absence is not the refusal.
 func (r *runner) checkInput(cmd faces.Command, in faces.Input, g globals) int {
 	if g.fetchETag {
-		if _, err := cmd.ReadRequest(in); err != nil {
-			return r.usageError(err)
-		}
 		if in.IfMatch == "" {
 			in.IfMatch = `"placeholder"`
 		}
