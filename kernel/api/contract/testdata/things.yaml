@@ -182,6 +182,7 @@ paths:
       x-launchway-permission: thing.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [name, created]

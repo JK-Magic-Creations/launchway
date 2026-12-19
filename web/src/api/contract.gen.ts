@@ -645,6 +645,13 @@ export interface Schemas {
     /** The name of the repository, typed exactly as it is shown. */
     readonly confirm: string;
   };
+  /** The request to compare the repositories with the disk; it takes no fields. */
+  readonly GitReconcile: Record<string, never>;
+  /** The answer to a request to compare the repositories with the disk. */
+  readonly GitReconcileQueued: {
+    /** True when the pass is queued; it has not run yet. */
+    readonly queued: boolean;
+  };
   /** The old name to release. */
   readonly GitReleaseOldName: {
     /** An old name of the repository, in any case. */
@@ -2758,6 +2765,22 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["FlightStepList"];
   };
+  /** Compare the repositories with the disk */
+  readonly gitReconcileDisk: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitReconcile"];
+    readonly result: Schemas["GitReconcileQueued"];
+  };
   /** List the repositories of an Organization */
   readonly gitListRepositories: {
     readonly path: {
@@ -4829,6 +4852,17 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitReconcileDisk: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/disk/reconcile",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 202,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   gitListRepositories: {

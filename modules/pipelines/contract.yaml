@@ -608,6 +608,7 @@ paths:
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [number]
@@ -670,6 +671,8 @@ paths:
       x-launchway-permission: pipelines.run
       x-launchway-idempotency: required
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.flight_started]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -725,6 +728,7 @@ paths:
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -764,6 +768,7 @@ paths:
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [step]

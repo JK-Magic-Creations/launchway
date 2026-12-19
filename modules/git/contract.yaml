@@ -523,6 +523,8 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.disk_reconciled]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"

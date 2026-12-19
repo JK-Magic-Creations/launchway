@@ -30,7 +30,7 @@ func builtDocument(t *testing.T) *contract.Document {
 // changes something writes for each call.
 func everyKind(t *testing.T, doc *contract.Document) map[string]bool {
 	t.Helper()
-	set, err := module.Load(modules()...)
+	set, err := module.Load(modules(nil)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,12 +102,16 @@ func TestEveryOperationOfTheBuiltContractCarriesItsMarks(t *testing.T) {
 // policy, and purging. A new decision, or one made a lesser kind of call, changes this list and so is seen by whoever reviews it.
 func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	want := []string{
-		"beginOrganizationDeletion", "changeMemberRole", "createOrganization", "devicesCreateAssignment", "devicesCreateProfile",
+		"beginOrganizationDeletion", "changeMemberRole", "confirmInstallationRoleReplica", "confirmRoleReplica",
+		"createInstallationRoleServer", "createOrganization", "createRoleServer", "devicesCreateAssignment", "devicesCreateProfile",
 		"devicesCreateProfileVersion", "devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion",
 		"devicesUpdateAssignment", "devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateRepository",
-		"gitPurgeRepository", "gitUpdateRepository", "issueStationJoinCode", "pipelinesPurgePipeline", "reissueOwnerInvitation",
-		"removeMemberPasskey", "removeOperatorPasskey", "resumeOrganization", "revokeMemberSession", "revokeOperatorSession",
-		"revokeStation", "rotateStationKey", "suspendOrganization", "updateProjectSettings",
+		"gitPurgeRepository", "gitUpdateRepository", "issueInstallationRoleJoinCode", "issueRoleJoinCode", "issueStationJoinCode",
+		"pipelinesPurgePipeline", "reissueOwnerInvitation", "rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas",
+		"rejectPendingRoleReplicas", "rejectRoleReplica", "removeMemberPasskey", "removeOperatorPasskey", "resumeOrganization",
+		"revokeInstallationRoleReplica", "revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession",
+		"revokeRoleReplica", "revokeRoleServer", "revokeStation", "rotateStationKey", "suspendOrganization", "updateProjectSettings",
+		"voidInstallationRoleJoinCode", "voidRoleJoinCode",
 	}
 	var got []string
 	for _, op := range builtDocument(t).Operations() {

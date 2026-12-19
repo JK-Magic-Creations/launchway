@@ -158,7 +158,11 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `beginOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `changeMemberRole` | the route does not take a bearer token |
 | `claimStationItems` | route of a Station, which signs its own requests |
+| `confirmInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `confirmRoleReplica` | the route does not take a bearer token |
+| `createInstallationRoleServer` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `createOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `createRoleServer` | the route does not take a bearer token |
 | `finishInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `finishMemberRecovery` | open route: it needs no credential and is not an operation of a signed-in caller |
@@ -172,15 +176,25 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `getContract` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `getHealth` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `getInstallation` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `getInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `getInstallationRoleServer` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `getInstallationTrailEntry` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `getMemberMe` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `getOperatorMe` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `getOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `getOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `getReadiness` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `getRoleReplica` | the route does not take a bearer token |
+| `getRoleServer` | the route does not take a bearer token |
 | `gitPurgeRepository` | the route does not take a bearer token |
+| `gitReconcileDisk` | the route does not take a bearer token |
+| `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `issueRoleJoinCode` | the route does not take a bearer token |
 | `issueStationJoinCode` | the route does not take a bearer token |
+| `joinRole` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `joinStation` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `listInstallationRoleReplicas` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `listInstallationRoleServers` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listInstallationTrail` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listInstallationTrailKinds` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listMemberPasskeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
@@ -189,19 +203,33 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `listOperatorSessions` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOrganizationOwners` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOrganizations` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `listRoleReplicas` | the route does not take a bearer token |
+| `listRoleServers` | the route does not take a bearer token |
 | `openAuditTrailEntryPrivate` | the route does not take a bearer token |
 | `ping` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `pingFinishStationEcho` | route of a Station, which signs its own requests |
 | `pingGetStationEcho` | route of a Station, which signs its own requests |
+| `pipelinesGetFlight` | the route does not take a bearer token |
+| `pipelinesListFlightSteps` | the route does not take a bearer token |
+| `pipelinesListFlights` | the route does not take a bearer token |
 | `pipelinesPurgePipeline` | the route does not take a bearer token |
+| `pipelinesStartFlight` | the route does not take a bearer token |
 | `reissueOwnerInvitation` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `rejectInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `rejectPendingInstallationRoleReplicas` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `rejectPendingRoleReplicas` | the route does not take a bearer token |
+| `rejectRoleReplica` | the route does not take a bearer token |
 | `releaseStationItem` | route of a Station, which signs its own requests |
 | `removeMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeOperatorPasskey` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `renewStationItem` | route of a Station, which signs its own requests |
 | `resumeOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `revokeInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `revokeInstallationRoleServer` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `revokeMemberSession` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `revokeOperatorSession` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `revokeRoleReplica` | the route does not take a bearer token |
+| `revokeRoleServer` | the route does not take a bearer token |
 | `rotateStationKey` | route of a Station, which signs its own requests |
 | `signOutMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -216,5 +244,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `startOperatorStepUp` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `suspendOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `updateProjectSettings` | the route does not take a bearer token |
+| `voidInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `voidRoleJoinCode` | the route does not take a bearer token |
 | `watch` | stream: it has no one-shot command |
 <!-- reference:end -->

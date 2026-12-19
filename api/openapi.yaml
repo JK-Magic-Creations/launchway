@@ -1553,6 +1553,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
+      x-launchway-records: []
+      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-replicas/{replica}:
     get:
@@ -1600,6 +1603,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/installation/role-replicas/{replica}/confirm:
     post:
@@ -1666,6 +1670,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
+      x-launchway-records: []
+      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/installation/role-replicas/{replica}/reject:
@@ -1727,6 +1734,9 @@ paths:
         - conflict
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
+      x-launchway-records: []
+      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-replicas/{replica}/revoke:
     post:
@@ -1784,6 +1794,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
+      x-launchway-records: []
+      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-servers:
     get:
@@ -1849,6 +1862,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: roles.operate
+      x-launchway-safety: read
       x-launchway-scope: global
     post:
       tags:
@@ -1904,6 +1918,9 @@ paths:
         - unprocessable
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
+      x-launchway-records: []
+      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-servers/{server}:
     get:
@@ -1948,6 +1965,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/installation/role-servers/{server}/join-codes:
     post:
@@ -2004,7 +2022,11 @@ paths:
         - conflict
         - step_up_required
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-permission: roles.operate
+      x-launchway-records: []
+      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/installation/role-servers/{server}/reject-pending:
@@ -2050,6 +2072,9 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
+      x-launchway-records: []
+      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-safety: decision
       x-launchway-scope: global
   /v1/installation/role-servers/{server}/replicas:
     get:
@@ -2122,6 +2147,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: roles.operate
+      x-launchway-safety: read
       x-launchway-scope: global
   /v1/installation/role-servers/{server}/revoke:
     post:
@@ -2180,6 +2206,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: none
       x-launchway-permission: roles.operate
+      x-launchway-records: []
+      x-launchway-records-reason: 'the operation is the platform''s own: it writes the one entry of the installation trail, not a kind of an Organization''s ledger'
+      x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
   /v1/installation/trail:
@@ -4883,6 +4912,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: pipelines.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/flights/{flight}/steps:
     get:
@@ -4943,6 +4973,54 @@ paths:
         sorts:
           - step
       x-launchway-permission: pipelines.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/disk/reconcile:
+    post:
+      tags:
+        - git
+      operationId: gitReconcileDisk
+      summary: Compare the repositories with the disk
+      description: Starts a pass that compares the Organization's repository records on the platform's Git server with what is on disk, a page at a time, as jobs. It queues the making of a repository that has a record and no directory, and it reports, in the ledger, directories that have no record (how many and the first ids). It never removes anything. It answers at once, before the pass has run. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitReconcile'
+            example: {}
+      responses:
+        "202":
+          description: The pass is queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitReconcileQueued'
+              example:
+                queued: true
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.admin
+      x-launchway-records:
+        - git.disk_reconciled
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories:
     get:
@@ -6359,6 +6437,7 @@ paths:
         sorts:
           - number
       x-launchway-permission: pipelines.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -6418,6 +6497,9 @@ paths:
         - not_found
       x-launchway-idempotency: required
       x-launchway-permission: pipelines.run
+      x-launchway-records:
+        - pipelines.flight_started
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/pipelines/{pipeline}/unarchive:
     post:
@@ -7002,6 +7084,9 @@ paths:
         - organization_suspended
       x-launchway-idempotency: none
       x-launchway-permission: roles.manage
+      x-launchway-records:
+        - access.role_code.voided
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-replicas/{replica}:
     get:
@@ -7048,6 +7133,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-replicas/{replica}/confirm:
     post:
@@ -7115,6 +7201,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: optional
       x-launchway-permission: roles.manage
+      x-launchway-records:
+        - access.role_replica.confirmed
+      x-launchway-safety: decision
       x-launchway-scope: organization
       x-launchway-step-up: 300
   /v1/organizations/{organization}/role-replicas/{replica}/reject:
@@ -7177,6 +7266,9 @@ paths:
         - conflict
       x-launchway-idempotency: optional
       x-launchway-permission: roles.manage
+      x-launchway-records:
+        - access.role_replica.rejected
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-replicas/{replica}/revoke:
     post:
@@ -7235,6 +7327,9 @@ paths:
         - organization_suspended
       x-launchway-idempotency: optional
       x-launchway-permission: roles.manage
+      x-launchway-records:
+        - access.role_replica.revoked
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-servers:
     get:
@@ -7303,6 +7398,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: roles.read
+      x-launchway-safety: read
       x-launchway-scope: organization
     post:
       tags:
@@ -7364,6 +7460,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: roles.manage
+      x-launchway-records:
+        - access.role_server.registered
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-servers/{server}:
     get:
@@ -7408,6 +7507,7 @@ paths:
         - not_found
       x-launchway-idempotency: none
       x-launchway-permission: roles.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-servers/{server}/join-codes:
     post:
@@ -7466,7 +7566,11 @@ paths:
         - conflict
         - step_up_required
       x-launchway-idempotency: optional
+      x-launchway-issues-credential: true
       x-launchway-permission: roles.manage
+      x-launchway-records:
+        - access.role_code.issued
+      x-launchway-safety: decision
       x-launchway-scope: organization
       x-launchway-step-up: 300
   /v1/organizations/{organization}/role-servers/{server}/reject-pending:
@@ -7517,6 +7621,9 @@ paths:
         - unprocessable
       x-launchway-idempotency: optional
       x-launchway-permission: roles.manage
+      x-launchway-records:
+        - access.role_replicas.pending_rejected
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-servers/{server}/replicas:
     get:
@@ -7588,6 +7695,7 @@ paths:
         sorts:
           - id
       x-launchway-permission: roles.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-servers/{server}/revoke:
     post:
@@ -7648,6 +7756,9 @@ paths:
         - step_up_required
       x-launchway-idempotency: optional
       x-launchway-permission: roles.manage
+      x-launchway-records:
+        - access.role_server.revoked
+      x-launchway-safety: decision
       x-launchway-scope: organization
       x-launchway-step-up: 300
   /v1/organizations/{organization}/station-claims:
@@ -8626,6 +8737,9 @@ paths:
       x-launchway-error-codes:
         - rate_limited
       x-launchway-idempotency: none
+      x-launchway-records:
+        - access.role_replica.joined
+      x-launchway-safety: change
       x-launchway-scope: global
   /v1/stations/join:
     post:
@@ -10781,6 +10895,21 @@ components:
           type: string
           maxLength: 100
           minLength: 1
+    GitReconcile:
+      description: The request to compare the repositories with the disk; it takes no fields.
+      type: object
+      additionalProperties: false
+      properties: {}
+    GitReconcileQueued:
+      description: The answer to a request to compare the repositories with the disk.
+      required:
+        - queued
+      type: object
+      additionalProperties: false
+      properties:
+        queued:
+          description: True when the pass is queued; it has not run yet.
+          type: boolean
     GitReleaseOldName:
       description: The old name to release.
       required:

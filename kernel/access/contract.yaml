@@ -1942,6 +1942,8 @@ paths:
       x-launchway-permission: roles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_server.registered]
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -1997,6 +1999,7 @@ paths:
       x-launchway-permission: roles.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [id]
@@ -2060,6 +2063,7 @@ paths:
       x-launchway-permission: roles.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -2103,6 +2107,8 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-step-up: 300
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_server.revoked]
       x-launchway-error-codes: [not_found, organization_suspended, conflict, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -2156,10 +2162,13 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-issues-credential: true
       x-launchway-permission: roles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-step-up: 300
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_code.issued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, conflict, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -2212,6 +2221,7 @@ paths:
       x-launchway-permission: roles.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [id]
@@ -2276,6 +2286,8 @@ paths:
       x-launchway-permission: roles.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_code.voided]
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -2304,6 +2316,7 @@ paths:
       x-launchway-permission: roles.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -2347,6 +2360,8 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-step-up: 300
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_replica.confirmed]
       x-launchway-error-codes: [not_found, organization_suspended, conflict, unprocessable, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -2406,6 +2421,8 @@ paths:
       x-launchway-permission: roles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_replica.rejected]
       x-launchway-error-codes: [not_found, organization_suspended, conflict]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -2462,6 +2479,8 @@ paths:
       x-launchway-permission: roles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_replica.revoked]
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -2517,6 +2536,9 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: []
+      x-launchway-records-reason: "the operation is the platform's own: it writes the one entry of the installation trail, not a kind of an Organization's ledger"
       x-launchway-error-codes: [forbidden, already_exists, unprocessable]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -2568,6 +2590,7 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden, invalid_cursor]
       x-launchway-list:
         sorts: [id]
@@ -2628,6 +2651,7 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
         - $ref: "#/components/parameters/RoleServerId"
@@ -2670,6 +2694,9 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-step-up: 300
+      x-launchway-safety: decision
+      x-launchway-records: []
+      x-launchway-records-reason: "the operation is the platform's own: it writes the one entry of the installation trail, not a kind of an Organization's ledger"
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -2720,11 +2747,15 @@ paths:
       x-launchway-class: default
       x-launchway-scope: global
       x-launchway-auth: required
+      x-launchway-issues-credential: true
       x-launchway-credential: operator
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-step-up: 300
+      x-launchway-safety: decision
+      x-launchway-records: []
+      x-launchway-records-reason: "the operation is the platform's own: it writes the one entry of the installation trail, not a kind of an Organization's ledger"
       x-launchway-error-codes: [forbidden, unprocessable, not_found, conflict, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -2776,6 +2807,7 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden, invalid_cursor, not_found]
       x-launchway-list:
         sorts: [id]
@@ -2840,6 +2872,9 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: []
+      x-launchway-records-reason: "the operation is the platform's own: it writes the one entry of the installation trail, not a kind of an Organization's ledger"
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -2868,6 +2903,7 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
         - $ref: "#/components/parameters/RoleReplicaId"
@@ -2911,6 +2947,9 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-step-up: 300
+      x-launchway-safety: decision
+      x-launchway-records: []
+      x-launchway-records-reason: "the operation is the platform's own: it writes the one entry of the installation trail, not a kind of an Organization's ledger"
       x-launchway-error-codes: [forbidden, not_found, conflict, unprocessable, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -2969,6 +3008,9 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: []
+      x-launchway-records-reason: "the operation is the platform's own: it writes the one entry of the installation trail, not a kind of an Organization's ledger"
       x-launchway-error-codes: [forbidden, not_found, conflict]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -3024,6 +3066,9 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: []
+      x-launchway-records-reason: "the operation is the platform's own: it writes the one entry of the installation trail, not a kind of an Organization's ledger"
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -3076,6 +3121,8 @@ paths:
       x-launchway-permission: roles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.role_replicas.pending_rejected]
       x-launchway-error-codes: [not_found, organization_suspended, idempotency_key_reuse, unprocessable]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -3122,6 +3169,9 @@ paths:
       x-launchway-permission: roles.operate
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: []
+      x-launchway-records-reason: "the operation is the platform's own: it writes the one entry of the installation trail, not a kind of an Organization's ledger"
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRF"
@@ -3163,6 +3213,8 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-ceremony: role_join
+      x-launchway-safety: change
+      x-launchway-records: [access.role_replica.joined]
       x-launchway-error-codes: [rate_limited]
       requestBody:
         required: true
