@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -43,6 +44,12 @@ func sourceKey(a netip.Addr) string {
 	return a.String()
 }
 
+// errRefused is all a client learns of a key that was not accepted.
+var errRefused = errors.New("refused")
+
+// identityKey is where the sign-in leaves who the connection is, in the permissions the handshake returns.
+type identityKey struct{}
+
 // admit applies the bound on connections and the ban of an address that keeps failing; the function it returns gives the place back.
 func (s *Server) admit(src string) (func(), string) {
 	s.mu.Lock()
@@ -50,6 +57,24 @@ func (s *Server) admit(src string) (func(), string) {
 	now := s.c.Clock.Now()
 	if f := s.fails[src]; f != nil && now.Before(f.until) {
 		return nil, "too many failed sign-ins from this address; try again later"
+	}
+	rate := s.rates[src][:0]
+	for _, t := range s.rates[src] {
+		if now.Sub(t) < s.c.FailWindow {
+			rate = append(rate, t)
+		}
+	}
+	if len(rate) >= s.c.ConnRate {
+		s.rates[src] = rate
+		return nil, "too many connections from this address in a short time; try again in a minute"
+	}
+	s.rates[src] = append(rate, now)
+	if len(s.rates) > 4096 { // addresses that went quiet are forgotten
+		for a, ts := range s.rates {
+			if len(ts) == 0 || now.Sub(ts[len(ts)-1]) >= s.c.FailWindow {
+				delete(s.rates, a)
+			}
+		}
 	}
 	if s.conns >= s.c.MaxConns {
 		return nil, "this server has too many SSH connections; try again in a minute"
@@ -117,27 +142,26 @@ func (s *Server) failed(src string) {
 
 // publicKey is the sign-in by a key: the handler says who it is. A refusal is logged with the fingerprint of the key and never the
 // key, and says nothing to the client.
-func (s *Server) publicKey(cm ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+func (s *Server) publicKey(parent context.Context, cm ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 	remote := addrOf(cm.RemoteAddr())
 	fp := ssh.FingerprintSHA256(key)
-	ctx, cancel := context.WithTimeout(s.life, 15*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	if cm.User() != User {
 		s.c.Log.Info("ssh: key refused", "remote", remote.String(), "fingerprint", fp, "why", "the user name is not "+User)
-		return nil, errors.New("refused")
+		return nil, errRefused
 	}
 	if _, isCert := key.(*ssh.Certificate); isCert {
 		s.c.Log.Info("ssh: key refused", "remote", remote.String(), "fingerprint", fp, "why", "certificates are not accepted")
-		return nil, errors.New("refused")
+		return nil, errRefused
 	}
 	id, err := s.c.Handler.Authenticate(ctx, key, remote)
 	if err != nil {
 		s.c.Log.Info("ssh: key refused", "remote", remote.String(), "fingerprint", fp, "why", err.Error())
-		return nil, errors.New("refused")
+		return nil, errRefused
 	}
 	id.Fingerprint = fp
-	s.ids.Store(string(cm.SessionID()), id)
-	return &ssh.Permissions{}, nil
+	return &ssh.Permissions{ExtraData: map[any]any{identityKey{}: id}}, nil
 }
 
 // deadlineConn moves the connection's deadline with every transfer, so that only a connection that has gone quiet times out.
@@ -176,19 +200,25 @@ func (s *Server) handle(parent context.Context, nc net.Conn) {
 	if err := nc.SetDeadline(s.c.Clock.Now().Add(s.c.LoginGrace)); err != nil {
 		return
 	}
-	sconn, chans, reqs, err := ssh.NewServerConn(dc, s.sc)
+	sconn, chans, reqs, err := ssh.NewServerConn(dc, s.serverConfig(parent))
 	if err != nil {
-		if !errors.Is(err, io.EOF) {
-			s.failed(src)
-			s.c.Log.Debug("ssh: the sign-in did not complete", "remote", remote.String(), "error", err)
-		}
+		// A connection that ends before it has signed in counts against its address however it ended, a clean hang-up included: a
+		// client that connects and leaves, over and over, costs this server a handshake each time.
+		s.failed(src)
+		s.c.Log.Debug("ssh: the sign-in did not complete", "remote", remote.String(), "error", err)
 		return
 	}
-	defer s.ids.Delete(string(sconn.SessionID()))
-	v, _ := s.ids.Load(string(sconn.SessionID()))
-	id, known := v.(Identity)
+	id, known := Identity{}, false
+	if sconn.Permissions != nil {
+		id, known = sconn.Permissions.ExtraData[identityKey{}].(Identity)
+	}
+	if !known {
+		s.c.Log.Error("ssh: a connection signed in without an identity", "remote", remote.String())
+		s.note("closing a connection", sconn.Close())
+		return
+	}
 	releaseKey, ok := s.admitKey(id.Fingerprint)
-	if !known || !ok {
+	if !ok {
 		s.c.Log.Info("ssh: too many connections of one key", "remote", remote.String(), "fingerprint", id.Fingerprint)
 		s.note("closing a connection", sconn.Close())
 		return
@@ -227,19 +257,27 @@ func (s *Server) serveChannels(parent context.Context, sconn *ssh.ServerConn, ch
 		return nil
 	})
 	var wg sync.WaitGroup
+	var open atomic.Int32
 	tasks := make([]*spawn.Task, 0, 4)
 	for nch := range chans {
 		if nch.ChannelType() != "session" {
 			s.note("rejecting a channel", nch.Reject(ssh.Prohibited, "only Git sessions are allowed"))
 			continue
 		}
+		if int(open.Add(1)) > s.c.MaxSessions {
+			open.Add(-1)
+			s.note("rejecting a channel", nch.Reject(ssh.ResourceShortage, "too many sessions on this connection"))
+			continue
+		}
 		ch, creqs, err := nch.Accept()
 		if err != nil {
+			open.Add(-1)
 			continue
 		}
 		wg.Add(1)
 		tasks = append(tasks, spawn.Go(ctx, "git ssh session", func(ctx context.Context) error {
 			defer wg.Done()
+			defer open.Add(-1)
 			s.session(ctx, ch, creqs, id, remote)
 			return nil
 		}))

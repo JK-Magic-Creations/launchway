@@ -216,6 +216,31 @@ func (q *Queries) DeletePersonKeys(ctx context.Context, personID uuid.UUID) ([]u
 	return items, nil
 }
 
+const deletePersonSSHKeys = `-- name: DeletePersonSSHKeys :many
+DELETE FROM kernel.person_ssh_keys WHERE person_id = $1 RETURNING id
+`
+
+// Removes every SSH key of the person (a recovery does), and returns their ids.
+func (q *Queries) DeletePersonSSHKeys(ctx context.Context, personID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deletePersonSSHKeys, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deletePersonSessions = `-- name: DeletePersonSessions :execrows
 DELETE FROM kernel.person_sessions WHERE person_id = $1
 `
@@ -229,8 +254,8 @@ func (q *Queries) DeletePersonSessions(ctx context.Context, personID uuid.UUID) 
 	return result.RowsAffected(), nil
 }
 
-const deleteSSHKey = `-- name: DeleteSSHKey :execrows
-DELETE FROM kernel.person_ssh_keys WHERE id = $1 AND person_id = $2
+const deleteSSHKey = `-- name: DeleteSSHKey :one
+DELETE FROM kernel.person_ssh_keys WHERE id = $1 AND person_id = $2 RETURNING key_sha256
 `
 
 type DeleteSSHKeyParams struct {
@@ -238,13 +263,12 @@ type DeleteSSHKeyParams struct {
 	PersonID uuid.UUID
 }
 
-// Removes an SSH key of the person; another person's key is not found.
-func (q *Queries) DeleteSSHKey(ctx context.Context, arg DeleteSSHKeyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteSSHKey, arg.ID, arg.PersonID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// Removes an SSH key of the person, and says its fingerprint; another person's key is not found.
+func (q *Queries) DeleteSSHKey(ctx context.Context, arg DeleteSSHKeyParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteSSHKey, arg.ID, arg.PersonID)
+	var key_sha256 string
+	err := row.Scan(&key_sha256)
+	return key_sha256, err
 }
 
 const endOrganizationSessions = `-- name: EndOrganizationSessions :execrows
@@ -566,6 +590,18 @@ func (q *Queries) GetSSHKeyByFingerprint(ctx context.Context, keySha256 string) 
 	var i GetSSHKeyByFingerprintRow
 	err := row.Scan(&i.ID, &i.PersonID, &i.LastUsedAt)
 	return i, err
+}
+
+const getSSHKeyPerson = `-- name: GetSSHKeyPerson :one
+SELECT person_id FROM kernel.person_ssh_keys WHERE id = $1
+`
+
+// The person who holds the key: asked for every command a connection over SSH runs, so that a removed key stops working at once.
+func (q *Queries) GetSSHKeyPerson(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getSSHKeyPerson, id)
+	var person_id uuid.UUID
+	err := row.Scan(&person_id)
+	return person_id, err
 }
 
 const insertMembership = `-- name: InsertMembership :exec

@@ -134,10 +134,20 @@ type recording struct {
 	known  map[string]bool
 	served []Command
 	used   int
+	asked  int
 	hold   chan struct{}
 }
 
+func (r *recording) looked() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.asked
+}
+
 func (r *recording) Authenticate(_ context.Context, key ssh.PublicKey, _ netip.Addr) (Identity, error) {
+	r.mu.Lock()
+	r.asked++
+	r.mu.Unlock()
 	if !r.known[ssh.FingerprintSHA256(key)] {
 		return Identity{}, errors.New("unknown key")
 	}
@@ -350,6 +360,8 @@ func TestAnAddressThatKeepsFailingIsBannedForAWhile(t *testing.T) {
 			closeIt(t, c)
 		}
 	}
+	// The server counts a failure when its side of the handshake ends, which may be after the client has seen it fail.
+	until(t, "the address is banned", func() bool { return refusedAtTheDoor(t, r.addr) })
 	if c, err := r.dial("git", r.client); err == nil {
 		closeIt(t, c)
 		t.Error("a banned address was let in")

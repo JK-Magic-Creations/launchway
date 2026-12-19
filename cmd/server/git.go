@@ -189,12 +189,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	if err != nil {
 		return nil, rollback(errors.Join(fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err), stopSSH(base)))
 	}
-	task := spawn.Go(life, "git transport listener", func(context.Context) error {
-		if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
-	})
+	task := serveGitHTTP(life, hs, ln)
 	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()))
 	return func(ctx context.Context) error {
 		// The order is the point. The listener first stops taking connections and lets the requests in flight finish, until ctx ends;
@@ -249,6 +244,16 @@ func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger, networ
 			return
 		}
 		transport.ServeHTTP(w, r)
+	})
+}
+
+// serveGitHTTP runs the HTTP server of the Git transport on its listener, until the server is shut down.
+func serveGitHTTP(life context.Context, hs *http.Server, ln net.Listener) *spawn.Task {
+	return spawn.Go(life, "git transport listener", func(context.Context) error {
+		if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
 	})
 }
 

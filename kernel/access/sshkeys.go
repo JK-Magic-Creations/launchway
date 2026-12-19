@@ -174,7 +174,7 @@ func (s *Service) AddMemberSSHKey(ctx context.Context, m Member, name, text stri
 		if ierr != nil {
 			return ctx, nil, ierr
 		}
-		return ctx, []entry.Entry{{Kind: KindMemberSSHKeyAdded, Target: memberRef(m.Member), Facts: map[string]any{"key_type": info.Type}}}, nil
+		return ctx, []entry.Entry{{Kind: KindMemberSSHKeyAdded, Target: memberRef(m.Member), Facts: map[string]any{"key": id, "key_type": info.Type, "fingerprint": info.Fingerprint}}}, nil
 	})
 	if err != nil {
 		return SSHKeyInfo{}, err
@@ -187,18 +187,18 @@ func (s *Service) AddMemberSSHKey(ctx context.Context, m Member, name, text stri
 func (s *Service) RemoveMemberSSHKey(ctx context.Context, m Member, key uuid.UUID) error {
 	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := accessdb.New(tx)
-		gone, err := q.DeleteSSHKey(ctx, accessdb.DeleteSSHKeyParams{ID: key, PersonID: m.Person})
-		switch {
-		case err != nil:
-			return ctx, nil, err
-		case gone != 1:
+		fingerprint, err := q.DeleteSSHKey(ctx, accessdb.DeleteSSHKeyParams{ID: key, PersonID: m.Person})
+		if tenancy.IsNoRows(err) {
 			return ctx, nil, ErrNotFound
+		}
+		if err != nil {
+			return ctx, nil, err
 		}
 		left, err := q.CountSSHKeys(ctx, m.Person)
 		if err != nil {
 			return ctx, nil, err
 		}
-		return ctx, []entry.Entry{{Kind: KindMemberSSHKeyGone, Target: memberRef(m.Member), Facts: map[string]any{"remaining": left}}}, nil
+		return ctx, []entry.Entry{{Kind: KindMemberSSHKeyGone, Target: memberRef(m.Member), Facts: map[string]any{"key": key, "fingerprint": fingerprint, "remaining": left}}}, nil
 	})
 }
 
@@ -241,6 +241,15 @@ func (s *Service) UsedSSHKey(ctx context.Context, key uuid.UUID) error {
 func (s *Service) SSHPrincipal(ctx context.Context, owner SSHKeyOwner, org uuid.UUID) (api.Principal, error) {
 	var member uuid.UUID
 	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		// The key is looked up again for every command: a connection that was signed in with a key that has been removed since (by its
+		// person, or by a recovery) is refused from then on, as a token that was revoked is.
+		holder, err := accessdb.New(tx).GetSSHKeyPerson(ctx, owner.Key)
+		if tenancy.IsNoRows(err) || err == nil && holder != owner.Person {
+			return ErrSSHKeyUnknown
+		}
+		if err != nil {
+			return err
+		}
 		m, err := accessdb.New(tx).GetMembership(ctx, accessdb.GetMembershipParams{PersonID: owner.Person, OrganizationID: org})
 		if tenancy.IsNoRows(err) {
 			return errNotMember

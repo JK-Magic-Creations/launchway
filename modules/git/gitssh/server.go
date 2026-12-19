@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -67,6 +68,11 @@ type Config struct {
 	// BanFor (5 minutes).
 	FailLimit          int
 	FailWindow, BanFor time.Duration
+	// ConnRate bounds the new connections from one source address within FailWindow (120): a flood of connections that never sign in
+	// is refused at the door, before any key is looked up.
+	ConnRate int
+	// MaxLookups bounds the key lookups one connection may cause (12), and MaxSessions the sessions it may hold open at once (10).
+	MaxLookups, MaxSessions int
 	// IdleTimeout ends a connection that moves no bytes (10 minutes); MaxDuration ends any connection (6 hours).
 	IdleTimeout, MaxDuration time.Duration
 }
@@ -74,14 +80,12 @@ type Config struct {
 // Server is the listener.
 type Server struct {
 	c      Config
-	sc     *ssh.ServerConfig
 	mu     sync.Mutex
 	conns  int
 	byAddr map[string]int
 	byKey  map[string]int
 	fails  map[string]*failures
-	ids    sync.Map // session id -> Identity
-	life   context.Context
+	rates  map[string][]time.Time
 	tasks  map[uint64]*spawn.Task
 	next   uint64
 	ln     net.Listener
@@ -122,7 +126,7 @@ func New(c Config) (*Server, error) {
 	if c.Log == nil {
 		c.Log = slog.New(slog.DiscardHandler)
 	}
-	for _, p := range []*int{&c.MaxConns, &c.MaxPerAddr, &c.MaxPerKey, &c.MaxAuthTries, &c.FailLimit} {
+	for _, p := range []*int{&c.MaxConns, &c.MaxPerAddr, &c.MaxPerKey, &c.MaxAuthTries, &c.FailLimit, &c.ConnRate, &c.MaxLookups, &c.MaxSessions} {
 		if *p < 0 {
 			return nil, errors.New("gitssh: a limit cannot be negative")
 		}
@@ -132,23 +136,39 @@ func New(c Config) (*Server, error) {
 	orInt(&c.MaxPerKey, 10)
 	orInt(&c.MaxAuthTries, 6)
 	orInt(&c.FailLimit, 10)
+	orInt(&c.ConnRate, 120)
+	orInt(&c.MaxLookups, 12)
+	orInt(&c.MaxSessions, 10)
 	orTime(&c.LoginGrace, 20*time.Second)
 	orTime(&c.FailWindow, time.Minute)
 	orTime(&c.BanFor, 5*time.Minute)
 	orTime(&c.IdleTimeout, 10*time.Minute)
 	orTime(&c.MaxDuration, 6*time.Hour)
-	s := &Server{c: c, tasks: map[uint64]*spawn.Task{}, byAddr: map[string]int{}, byKey: map[string]int{}, fails: map[string]*failures{}, done: make(chan struct{})}
-	s.sc = &ssh.ServerConfig{
+	s := &Server{c: c, tasks: map[uint64]*spawn.Task{}, byAddr: map[string]int{}, byKey: map[string]int{}, fails: map[string]*failures{}, rates: map[string][]time.Time{}, done: make(chan struct{})}
+	return s, nil
+}
+
+// serverConfig is the configuration of one connection: the same for all but the count of the key lookups the connection may cause,
+// which it keeps to itself, so that a client that asks over and over about keys is cut off by what it did and no one else.
+func (s *Server) serverConfig(ctx context.Context) *ssh.ServerConfig {
+	var lookups atomic.Int32
+	sc := &ssh.ServerConfig{
 		Config:                  ssh.Config{KeyExchanges: keyExchanges(), Ciphers: ciphers(), MACs: macs()},
 		PublicKeyAuthAlgorithms: signatureAlgorithms(),
-		MaxAuthTries:            c.MaxAuthTries,
-		PublicKeyCallback:       s.publicKey,
+		MaxAuthTries:            s.c.MaxAuthTries,
 		ServerVersion:           "SSH-2.0-Launchway",
 	}
-	for _, k := range c.HostKeys {
-		s.sc.AddHostKey(k)
+	sc.PublicKeyCallback = func(cm ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		if int(lookups.Add(1)) > s.c.MaxLookups {
+			s.c.Log.Info("ssh: key refused", "remote", addrOf(cm.RemoteAddr()).String(), "why", "too many key lookups on one connection")
+			return nil, errRefused
+		}
+		return s.publicKey(ctx, cm, key)
 	}
-	return s, nil
+	for _, k := range s.c.HostKeys {
+		sc.AddHostKey(k)
+	}
+	return sc
 }
 
 func orInt(p *int, def int) {
@@ -167,7 +187,7 @@ func orTime(p *time.Duration, def time.Duration) {
 // child of ctx.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.mu.Lock()
-	s.ln, s.life = ln, ctx
+	s.ln = ln
 	s.mu.Unlock()
 	select {
 	case <-s.done: // Close came before the listener was known to it

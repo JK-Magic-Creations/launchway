@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -380,4 +381,19 @@ type testLog struct{ t *testing.T }
 func (l testLog) Write(p []byte) (int, error) {
 	l.t.Log(strings.TrimSpace(string(p)))
 	return len(p), nil
+}
+
+// A host key that the server makes for itself is for a development server on this machine: with a listener that other machines reach,
+// the server refuses to start rather than present a key no client has ever seen.
+func TestAGeneratedHostKeyIsRefusedForAListenerOthersReach(t *testing.T) {
+	git := gitArgs{listen: "127.0.0.1:1", root: "/x"}
+	for address, refused := range map[string]bool{"127.0.0.1:2222": false, "[::1]:2222": false, ":2222": true, "0.0.0.0:2222": true, "10.0.0.5:2222": true, "localhost:2222": true, "nonsense": true} {
+		err := sshArgs{listen: address, hostKeyFile: "/k", generate: true}.validate(git)
+		if refused != errors.Is(err, errSSHGenerateNotLocal) {
+			t.Errorf("%s: refused is %v, got %v", address, refused, err)
+		}
+	}
+	if err := (sshArgs{listen: ":2222", hostKeyFile: "/k"}).validate(git); err != nil {
+		t.Errorf("a given host key on every interface: %v", err)
+	}
 }

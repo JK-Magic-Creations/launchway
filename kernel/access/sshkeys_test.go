@@ -8,7 +8,6 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -94,6 +93,7 @@ type keyWorld struct {
 	a, a2       *webauthntest.Authenticator
 	p, p2       *webauthntest.Passkey
 	line        string
+	found       access.SSHKeyOwner
 }
 
 func newKeyWorld(t *testing.T) *keyWorld {
@@ -168,6 +168,7 @@ func (k *keyWorld) signIn(added access.SSHKeyJSON) access.SSHKeyOwner {
 	if principal, err = k.s.svc.SSHPrincipal(k.t.Context(), found, third.Organization().ID()); err != nil || !principal.IsZero() {
 		k.t.Errorf("a person who is no member of an Organization stands for someone there: %+v %v", principal, err)
 	}
+	k.found = found
 	return found
 }
 
@@ -214,14 +215,24 @@ func (k *keyWorld) remove(added access.SSHKeyJSON) {
 	if kinds[access.KindMemberSSHKeyAdded] != 1 || kinds[access.KindMemberSSHKeyGone] != 1 {
 		k.t.Errorf("the ledger: %v", kinds)
 	}
-	if text := fmt.Sprint(k.w.ledger(k.scope)); strings.Contains(text, added.Fingerprint) || strings.Contains(text, strings.Fields(k.line)[1]) {
-		k.t.Error("the ledger names the key")
+	// A connection that was signed in with the key is refused at its next command: the key is looked up again every time.
+	if p, err := k.s.svc.SSHPrincipal(k.t.Context(), k.found, k.scope.Organization().ID()); !errors.Is(err, access.ErrSSHKeyUnknown) || !p.IsZero() {
+		k.t.Errorf("a removed key still stands for someone: %+v %v", p, err)
+	}
+	// The ledger names the key by its id and its fingerprint, which are no secret, and never by the key itself.
+	var facts strings.Builder
+	for _, row := range k.w.ledger(k.scope) {
+		facts.Write(row.Facts)
+	}
+	text := facts.String()
+	if !strings.Contains(text, added.Fingerprint) || !strings.Contains(text, added.ID.String()) || strings.Contains(text, strings.Fields(k.line)[1]) {
+		k.t.Errorf("the ledger does not name the key by its id and fingerprint, or carries the key: %s", text)
 	}
 }
 
 // A person adds a key after a step-up, sees it by its fingerprint, and the key is found by it for a sign-in over SSH; a key that is
 // registered is refused to everyone, a key is removed by its own person only, and the Organization's ledger names the member and the type
-// of the key but never its fingerprint.
+// of the key, its id and its fingerprint, never the key.
 func TestAMemberAddsListsAndRemovesAnSSHKey(t *testing.T) {
 	k := newKeyWorld(t)
 	added := k.add()

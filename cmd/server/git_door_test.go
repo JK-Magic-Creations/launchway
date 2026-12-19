@@ -867,6 +867,38 @@ func TestAReceiveIsRefusedWhenTheWiringSwitchesPushOffEvenForACallerWithTheRight
 	}
 }
 
+// A push over SSH is held by the same switch as a push over HTTPS: a caller whose key was checked, and who holds the right, is still
+// refused while the wiring has push off, and taken when it is on, by the same function.
+func TestAReceiveOverSSHIsRefusedWhenTheWiringSwitchesPushOffAndTakenWhenItIsOn(t *testing.T) {
+	w := newGitDoorWorld(t)
+	made := w.create(t, "open", gitmodule.Public)
+	who := func(context.Context, uuid.UUID) (api.Principal, error) { return gitDoorPrincipal, nil }
+	for name, c := range map[string]struct {
+		on   bool
+		want uuid.UUID
+	}{"push off": {false, uuid.NameSpaceOID}, "push on": {true, made.ID}} {
+		on := func(cfg *api.TransportConfig) { cfg.PushEnabled = c.on }
+		var resolver api.TransportResolver
+		_ = w.serverWith(t, func(srv *role.Server) (http.Handler, error) {
+			door, err := tuneGitDoor(w.parts, gitDoorAuthn{}, pushPermission{}, w.clk, srv, on)
+			if r, ok := door.(api.TransportResolver); ok {
+				resolver = r
+			}
+			return door, err
+		})
+		if resolver == nil {
+			t.Fatal("the door does not resolve named requests")
+		}
+		call, err := resolver.ResolveNamed("acme", "open", api.TransportReceive, who)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := call.Resolve(t.Context()); got.Err != nil || got.Repository != c.want {
+			t.Errorf("%s: the repository of the decision is %v (error %v), want %v", name, got.Repository, got.Err, c.want)
+		}
+	}
+}
+
 func pushBody(ref string) string {
 	old := strings.Repeat("0", 40)
 	next := strings.Repeat("1", 40)

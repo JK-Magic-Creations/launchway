@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
@@ -592,6 +593,7 @@ func TestAPersonRecoveryCodeReplacesThePasskeysAndEndsTheSessions(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	fingerprint := addSSHKey(t, s, owner, a, p)
 	code, err := s.svc.IssuePersonRecoveryCode(t.Context(), scope.Organization().ID(), me.Member, access.RecoveryLostPasskeys, "")
 	if err != nil {
 		t.Fatal(err)
@@ -623,6 +625,8 @@ func TestAPersonRecoveryCodeReplacesThePasskeysAndEndsTheSessions(t *testing.T) 
 	if n := w.ledgerKinds(scope)[access.KindMemberRecovered]; n != 1 {
 		t.Errorf("%d recoveries recorded", n)
 	}
+	// The SSH keys of the person go with the passkeys: a key that was copied cannot reach Git after a recovery.
+	requireNoSSHKey(t, s, fingerprint)
 	w.tick(s)
 	w.recoveryNamesOnlyTheMemberThere(beta, there, scope.Organization().ID(), me.Member)
 	// Each ledger counts the sessions that ended in its own Organization only: the person had one in acme and none in beta.
@@ -1156,5 +1160,28 @@ func TestAMemberSeesTheirSessionsWhateverTheyHoldElsewhere(t *testing.T) {
 	}
 	if r := s.do(owner, "GET", "/v1/access/member/sessions", nil); r.status != 200 || json.Unmarshal(r.body, &list) != nil || len(list.Sessions) != 1 || !list.Sessions[0].Current {
 		t.Errorf("the sessions in acme: %+v", list.Sessions)
+	}
+}
+
+// addSSHKey registers a new key as the person's, after a step-up, and returns its fingerprint.
+func addSSHKey(t *testing.T, s *server, who *browser, a *webauthntest.Authenticator, p *webauthntest.Passkey) string {
+	t.Helper()
+	s.memberStepUp(who, a, p)
+	line := newEd25519Line(t)
+	if r := s.do(who, "POST", "/v1/access/member/ssh-keys", map[string]string{"name": "laptop", "public_key": line}); r.status != 201 {
+		t.Fatalf("add a key: %d %s", r.status, r.body)
+	}
+	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ssh.FingerprintSHA256(key)
+}
+
+// requireNoSSHKey fails the test when a key with the fingerprint still has an owner.
+func requireNoSSHKey(t *testing.T, s *server, fingerprint string) {
+	t.Helper()
+	if _, err := s.svc.SSHKeyOwnerOf(t.Context(), fingerprint); !errors.Is(err, access.ErrSSHKeyUnknown) {
+		t.Errorf("an SSH key survived the recovery: %v", err)
 	}
 }

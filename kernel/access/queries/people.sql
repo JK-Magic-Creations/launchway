@@ -273,9 +273,17 @@ LIMIT 100;
 -- How many SSH keys a person has.
 SELECT count(*) FROM kernel.person_ssh_keys WHERE person_id = @person_id;
 
--- name: DeleteSSHKey :execrows
--- Removes an SSH key of the person; another person's key is not found.
-DELETE FROM kernel.person_ssh_keys WHERE id = @id AND person_id = @person_id;
+-- name: DeleteSSHKey :one
+-- Removes an SSH key of the person, and says its fingerprint; another person's key is not found.
+DELETE FROM kernel.person_ssh_keys WHERE id = @id AND person_id = @person_id RETURNING key_sha256;
+
+-- name: DeletePersonSSHKeys :many
+-- Removes every SSH key of the person (a recovery does), and returns their ids.
+DELETE FROM kernel.person_ssh_keys WHERE person_id = @person_id RETURNING id;
+
+-- name: GetSSHKeyPerson :one
+-- The person who holds the key: asked for every command a connection over SSH runs, so that a removed key stops working at once.
+SELECT person_id FROM kernel.person_ssh_keys WHERE id = @id;
 
 -- name: UseSSHKey :execrows
 -- A sign-in with the key: its last use is moved on only when the one kept is older than the hour (before), so a busy key writes once an
