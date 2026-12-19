@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
 // Errors of the storage of repositories.
@@ -67,6 +69,13 @@ type Storage struct {
 
 	version string
 
+	// lock is the exclusive hold on the storage root; clk and retention date and keep what Delete moves aside; syncer, when set,
+	// replaces the flushing of files and directories (a seam for tests that count the flushes).
+	lock      *os.File
+	clk       clock.Clock
+	retention time.Duration
+	syncer    func(rel string) error
+
 	mu     sync.Mutex
 	leases map[repoKey]*leaseGroup
 }
@@ -80,7 +89,7 @@ func storageDirectories() []string {
 // and every directory the service makes directly below it must be ordinary 0700 directories owned by the server's user, never
 // links; that is checked here and again before use. It asks the program its version and refuses one older than the minimum the
 // server runs (ErrGitVersion): a server must not serve repositories with a Git that lacks a security fix or a switch it relies on.
-func NewStorage(ctx context.Context, root, binary string, runner Runner) (_ *Storage, err error) {
+func NewStorage(ctx context.Context, root, binary string, runner Runner, opts ...StorageOption) (_ *Storage, err error) {
 	if !filepath.IsAbs(root) {
 		return nil, fmt.Errorf("role: the storage root must be an absolute path, not %q", root)
 	}
@@ -98,9 +107,24 @@ func NewStorage(ctx context.Context, root, binary string, runner Runner) (_ *Sto
 		}
 	}()
 	s := &Storage{root: root, dirs: dirs, leases: map[repoKey]*leaseGroup{}}
+	for _, o := range opts {
+		o(s)
+	}
+	if err = s.checkRetention(); err != nil {
+		return nil, err
+	}
 	if err = s.checkRoot(); err != nil {
 		return nil, err
 	}
+	if err = s.lockRoot(); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil && s.lock != nil {
+			err = errors.Join(err, s.lock.Close())
+			s.lock = nil
+		}
+	}()
 	for _, d := range storageDirectories() {
 		if info, lookErr := dirs.Lstat(d); lookErr == nil {
 			if err = privateDirectory(info, d); err != nil {
@@ -334,7 +358,14 @@ func (s *Storage) publish(key repoKey, built, final string) error {
 		}
 		return fmt.Errorf("role: put the repository in place: %w", err)
 	}
-	return nil
+	return s.syncPlaced(built, final)
+}
+
+// syncPlaced flushes a repository that was just put in place, with every name made on the way to it, so that a repository whose
+// creation was acknowledged is still there after a power cut: its files first (the tree is flushed in its place), then the
+// directories from its own up to the top of the repositories, and the one it was built in.
+func (s *Storage) syncPlaced(built, final string) error {
+	return errors.Join(s.syncTree(final), s.syncParents(final, "repositories"), s.syncParents(built, ".tmp"))
 }
 
 // build makes the bare repository at dir and leaves it as inspect wants it.
@@ -370,24 +401,18 @@ func (s *Storage) build(ctx context.Context, dir, defaultBranch string, f repoFo
 	return nil
 }
 
-// ErrLeftover is returned by Delete when the repository is gone from its address but erasing its files failed. The files wait under
-// .removed for Sweep, and the deletion is done as far as any request can tell.
-var ErrLeftover = errors.New("role: the repository was deleted, but its files could not all be erased yet")
-
 // errDeleted is the cause of a request ended because its repository was deleted.
 var errDeleted = errors.New("role: the repository was deleted")
 
-// drainTime is how long Delete waits for the requests that were using a repository to end, once it has ended them.
-const drainTime = 30 * time.Second
-
-// Delete removes a repository. It is gone from every address the moment the rename is done: every request that holds the
-// repository is ended (a push that is in the middle of its work is killed with the rest, and a request that waits for its turn
-// will find the repository gone), the directory is renamed out of the way, and what remains is erased once those requests have
-// ended. An erasure that fails returns ErrLeftover and leaves the renamed directory under .removed for Sweep.
+// Delete removes a repository from its address. It is gone from every address the moment the rename is done: every request that
+// holds the repository is ended (a push in the middle of its work is killed with the rest, and a request that waits for its turn
+// will find the repository gone), and the directory is renamed to .removed/<id>-<time>-<random>, flushed to disk, and left there.
+// Nothing is erased: the directory is intact for the retention (see WithRetention), so a repository deleted by mistake, by a record
+// restored from an older backup or by an import that kept ids, is moved back by hand. SweepRemoved erases it afterward.
 //
-// It waits up to drainTime for old requests after ending them. If that wait expires, their key remains reserved and Create returns
-// ErrExists until their starts and processes have actually drained. A repository made again with the same ids is another generation:
-// no request that began before the Delete can open it, including one already between its final verification and process start.
+// The key of the repository stays reserved until the requests that held it have ended, so Create returns ErrExists until they
+// have actually drained. A repository made again with the same ids is another generation: no request that began before the Delete
+// can open it, including one already between its final verification and process start.
 func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
 	final, err := s.path(org, repo)
 	if err != nil {
@@ -396,23 +421,17 @@ func (s *Storage) Delete(ctx context.Context, org, repo uuid.UUID) error {
 	if err = s.checkAncestors(final); err != nil {
 		return err
 	}
-	goneRel := filepath.Join(".removed", repo.String()+"-"+uuid.NewString())
-	group, err := s.move(repoKey{org, repo}, final, goneRel)
+	goneRel := s.removedName(repo.String())
+	if _, err = s.move(repoKey{org, repo}, final, goneRel); err != nil {
+		return err
+	}
+	// The directory is intact under .removed: nothing is erased here. Requests that still hold it keep their open files, and the
+	// key stays reserved until they end. SweepRemoved erases it when the retention has passed.
+	finalRel, err := s.relative(final)
 	if err != nil {
 		return err
 	}
-	if group != nil {
-		waitCtx, cancel := context.WithTimeout(ctx, drainTime)
-		select {
-		case <-group.drained:
-		case <-waitCtx.Done():
-		}
-		cancel()
-	}
-	if err = s.dirs.RemoveAll(goneRel); err != nil {
-		return fmt.Errorf("%w: %w", ErrLeftover, err)
-	}
-	return nil
+	return errors.Join(s.syncPath(".removed"), s.syncPath(filepath.Dir(finalRel)))
 }
 
 // move renames a repository out of its address and retires the leases on it, in one step with respect to acquire and publish: a
@@ -578,15 +597,16 @@ func unstage(f *os.File) error {
 	return errors.Join(f.Close(), os.Remove(f.Name()))
 }
 
-// Sweep erases what Delete and Create left behind after a crash or a failed erasure: the repositories waiting under .removed, the
-// unfinished ones under .tmp and the pushes that were being held under .staging. It must not run while a Create or a request is in
-// progress.
+// Sweep erases what a crash left behind: the unfinished repositories under .tmp and the pushes that were being held under .staging,
+// and the entries of .removed that are past the retention (at most sweepStartLimit; SweepRemoved does the rest). Entries of
+// .removed that are not old are never touched. It must not run while a Create or a request is in progress, so it runs once, after
+// the storage is opened and before anything is served, and the storage root's lock is what keeps a second process from running it.
 func (s *Storage) Sweep() error {
 	if err := s.checkRoots(); err != nil {
 		return err
 	}
 	var errs []error
-	for _, d := range []string{".removed", ".tmp", ".staging"} {
+	for _, d := range []string{".tmp", ".staging"} {
 		dir, err := s.dirs.Open(d)
 		if err != nil {
 			errs = append(errs, err)
@@ -599,8 +619,12 @@ func (s *Storage) Sweep() error {
 			errs = append(errs, s.dirs.RemoveAll(filepath.Join(d, e.Name())))
 		}
 	}
-	return errors.Join(errs...)
+	_, err := s.SweepRemoved(sweepStartLimit)
+	return errors.Join(append(errs, err)...)
 }
+
+// sweepStartLimit is how many expired entries of .removed Sweep erases when the server starts; the rest wait for SweepRemoved.
+const sweepStartLimit = 256
 
 // run runs one of the server's own short commands.
 func (s *Storage) run(ctx context.Context, c gitCommand, stdout, stderr *bytes.Buffer) error {

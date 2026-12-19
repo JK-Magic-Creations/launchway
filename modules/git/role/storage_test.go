@@ -9,19 +9,30 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
-func newStorage(t *testing.T) *Storage {
+func newStorage(t *testing.T) *Storage { return newStorageWith(t) }
+
+func newStorageWith(t *testing.T, opts ...StorageOption) *Storage {
+	t.Helper()
+	return openStorage(t, storageRoot(t), opts...)
+}
+
+// openStorage opens the storage under root, closing it when the test ends.
+func openStorage(t *testing.T, root string, opts ...StorageOption) *Storage {
 	t.Helper()
 	gitPath := testlib.NeedTool(t, "git")
-	s, err := NewStorage(t.Context(), storageRoot(t), gitPath, execRunner{binary: gitPath})
+	s, err := NewStorage(t.Context(), root, gitPath, execRunner{binary: gitPath}, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -82,8 +93,8 @@ func TestCreateExistsAndDeleteAnswerForEachRepositoryAlone(t *testing.T) {
 	if err := s.Delete(t.Context(), org, a); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a second Delete gave %v, want ErrNotFound", err)
 	}
-	if entries, err := os.ReadDir(filepath.Join(s.root, ".removed")); err != nil || len(entries) != 0 {
-		t.Fatalf("a delete left %d entries waiting under .removed (%v)", len(entries), err)
+	if entries, err := os.ReadDir(filepath.Join(s.root, ".removed")); err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), a.String()+"-") {
+		t.Fatalf("a delete left %d entries under .removed (%v), want the one directory of the deleted repository, kept", len(entries), err)
 	}
 	if err := s.Create(t.Context(), org, a, "main"); err != nil {
 		t.Fatalf("a deleted repository's id cannot be used again: %v", err)
@@ -161,9 +172,10 @@ func TestARepositoryThatIsALinkIsNotServed(t *testing.T) {
 	}
 }
 
-func TestSweepErasesWhatACrashLeftBehind(t *testing.T) {
-	s := newStorage(t)
-	for _, d := range []string{".removed/x", ".tmp/new-1"} {
+func TestSweepErasesWhatACrashLeftBehindButKeepsWhatWasRemovedForTheRetention(t *testing.T) {
+	clk := clock.NewFake(time.Now())
+	s := newStorageWith(t, WithRetention(clk, DefaultRetention))
+	for _, d := range []string{".removed/x", ".tmp/new-1", ".staging/push-1"} {
 		if err := os.MkdirAll(filepath.Join(s.root, d, "sub"), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -171,9 +183,9 @@ func TestSweepErasesWhatACrashLeftBehind(t *testing.T) {
 	if err := s.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range []string{".removed", ".tmp"} {
-		if entries, err := os.ReadDir(filepath.Join(s.root, d)); err != nil || len(entries) != 0 {
-			t.Fatalf("%s still holds %d entries (%v)", d, len(entries), err)
+	for d, want := range map[string]int{".removed": 1, ".tmp": 0, ".staging": 0} {
+		if entries, err := os.ReadDir(filepath.Join(s.root, d)); err != nil || len(entries) != want {
+			t.Fatalf("%s holds %d entries (%v), want %d", d, len(entries), err, want)
 		}
 	}
 }
