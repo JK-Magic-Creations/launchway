@@ -171,7 +171,8 @@ func TestTheVisibilityNeedsItsOwnPermissionAndNeitherCreateNorChangeSetsIt(t *te
 	g := startGitRoles(t)
 	visibility := func(who, value string) int {
 		g.t.Helper()
-		status, _, _ := g.call("PUT", repos+"/payments/visibility", who, `{"visibility":"`+value+`"}`, "If-Match", "*")
+		_, _, header := g.call("GET", repos+"/payments", visibilityOwner, "")
+		status, _, _ := g.call("PUT", repos+"/payments/visibility", who, `{"visibility":"`+value+`"}`, "If-Match", header.Get("ETag"))
 		return status
 	}
 	if status := visibility(maintainer, "public"); status != 404 {
