@@ -56,10 +56,3 @@ func (g *gate) enter(token string) (func(), *api.Error) {
 		})
 	}, nil
 }
-
-// heldBytes is how many bytes of answers the calls in progress may hold.
-func (g *gate) heldBytes() int64 {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.held
-}

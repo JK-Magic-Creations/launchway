@@ -136,11 +136,7 @@ func makeTool(doc *contract.Document, cmd faces.Command) (*tool, error) {
 		if !ok {
 			continue
 		}
-		if name == inputKey || name == inputMatch {
-			if _, dup := props[name]; dup {
-				return nil, fmt.Errorf("%w: %s has two inputs called %s", ErrTools, op.ID, name)
-			}
-		} else if err := taken(name); err != nil {
+		if err := freeName(op.ID, name, props, taken); err != nil {
 			return nil, err
 		}
 		props[name] = flagSchema(f)
@@ -170,6 +166,18 @@ func makeTool(doc *contract.Document, cmd faces.Command) (*tool, error) {
 	t.output = outputSchema(doc, op)
 	t.annotations = annotationsOf(op)
 	return t, nil
+}
+
+// freeName says whether an input may take name: the key and the ETag of the endpoint are the flags' own and only a second one is a clash,
+// any other name must not be taken by the endpoint's inputs or by another.
+func freeName(op, name string, props map[string]any, taken func(string) error) error {
+	if name != inputKey && name != inputMatch {
+		return taken(name)
+	}
+	if _, dup := props[name]; dup {
+		return fmt.Errorf("%w: %s has two inputs called %s", ErrTools, op, name)
+	}
+	return nil
 }
 
 func toAny(list []string) []any {

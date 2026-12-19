@@ -21,9 +21,9 @@ type MCPEndpoint interface {
 }
 
 // MCPPreparer is an endpoint that makes what it needs from the contract once, when the server is made, so that no request does and a
-// contract it cannot make tools from stops the server from starting. contract is the served contract as JSON.
+// contract it cannot make tools from stops the server from starting. document is the served contract as JSON.
 type MCPPreparer interface {
-	Prepare(contract []byte, version string) error
+	Prepare(document []byte, version string) error
 }
 
 // innerFact is what a request that the endpoint made in process carries in its context, and nothing outside the process can put

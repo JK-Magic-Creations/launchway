@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"io"
 	"net/http"
 	"slices"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 )
 
 func TestInitializeSettlesOnAVersionOfTheHandshakeAndKeepsNothing(t *testing.T) {
