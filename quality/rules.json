@@ -235,7 +235,8 @@
           {"table": "kernel.role_servers", "ops": ["select", "insert", "update"], "reason": "registered by an operator or an Organization's Owner, read and locked for every enrollment change and revoked; never removed in this part: a later erasure step removes it once the server has erased what it held"},
           {"table": "kernel.role_replicas", "ops": ["select", "insert", "update", "delete"], "reason": "made when a replica joins, read, confirmed and revoked; the sweep removes a batch of the replicas revoked a long time ago, and a later erasure step removes the rest with their server"},
           {"table": "kernel.role_join_codes", "ops": ["select", "insert", "update", "delete"], "reason": "issued, tried by each replica that joins, voided, and swept a day after they expire"},
-          {"table": "kernel.role_seen", "ops": ["select", "insert", "update"], "reason": "the time a replica was last seen, written by its calls at most once a minute for each server and read to show an operator whether a replica is alive; it goes with its replica"}
+          {"table": "kernel.role_seen", "ops": ["select", "insert", "update"], "reason": "the time a replica was last seen, written by its calls at most once a minute for each server and read to show an operator whether a replica is alive; it goes with its replica"},
+          {"table": "kernel.role_old_key_uses", "ops": ["select", "insert", "update"], "reason": "how often the key a replica left was used since, counted by a refused call at most once a minute for each replica and read to show an operator whether it is still being tried; it goes with its replica"}
         ]
       },
       {
@@ -493,6 +494,10 @@
       {
         "table": "kernel.role_seen",
         "reason": "the time a replica was last seen belongs to the replica's role server, which has no owning Organization when the platform runs it, and is written by a call that is authenticated before any Organization is bound"
+      },
+      {
+        "table": "kernel.role_old_key_uses",
+        "reason": "the count of uses of the key a replica left belongs to the replica's role server, which has no owning Organization when the platform runs it, and is written by a call that is refused before any Organization is bound"
       }
     ]
   }

@@ -132,6 +132,10 @@
     {
       "table": "kernel.role_seen",
       "reason": "when each replica of a role server was last seen"
+    },
+    {
+      "table": "kernel.role_old_key_uses",
+      "reason": "how often the key each replica of a role server left was used since"
     }
   ],
   "unscoped_indexes": [
