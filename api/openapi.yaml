@@ -5451,6 +5451,9 @@ paths:
         - not_found
       x-launchway-idempotency: optional
       x-launchway-permission: git.visibility
+      x-launchway-records:
+        - git.repository_visibility_changed
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/servers:
     get:

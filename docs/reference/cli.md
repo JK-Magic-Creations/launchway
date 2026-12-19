@@ -188,6 +188,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `getRoleServer` | the route does not take a bearer token |
 | `gitPurgeRepository` | the route does not take a bearer token |
 | `gitReconcileDisk` | the route does not take a bearer token |
+| `gitSetRepositoryVisibility` | the route does not take a bearer token |
 | `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `issueRoleJoinCode` | the route does not take a bearer token |
 | `issueStationJoinCode` | the route does not take a bearer token |
