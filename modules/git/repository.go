@@ -166,6 +166,9 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 	if err != nil {
 		return Repository{}, taken(err, "")
 	}
+	if err = h.wantDisk(ctx, u, server, id, wantPresent, in.DefaultBranch); err != nil {
+		return Repository{}, err
+	}
 	err = u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
 		"name": in.Name, "visibility": string(in.Visibility), "default_branch": in.DefaultBranch, "git_server": server.ID.String(),
 	}})
@@ -435,7 +438,7 @@ func (h *Hosting) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 }
 
 // Purge removes a repository of the trash for good, with its old names, when confirm is its name exactly as it is, and records it.
-func (*Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
+func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
@@ -445,6 +448,9 @@ func (*Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 		return ErrConfirm
 	}
 	if _, err = q.PurgeRepository(ctx, gitdb.PurgeRepositoryParams{OrgID: org, ID: id}); err != nil {
+		return err
+	}
+	if err = h.purgeDisk(ctx, u, q, row); err != nil {
 		return err
 	}
 	return u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name}})
@@ -478,4 +484,16 @@ func fromRows(rows []gitdb.GitRepository) []Repository {
 		out = append(out, fromRow(r))
 	}
 	return out
+}
+
+// purgeDisk enqueues the removal of a purged repository from disk, when its Git server is one the platform runs.
+func (h *Hosting) purgeDisk(ctx context.Context, u *work.Unit, q *gitdb.Queries, row gitdb.GitRepository) error {
+	if h.disk == nil {
+		return nil
+	}
+	server, err := q.ServerByID(ctx, gitdb.ServerByIDParams{OrgID: u.Organization(), ID: row.GitServerID})
+	if err != nil {
+		return err
+	}
+	return h.wantDisk(ctx, u, serverOf(server), row.ID, wantAbsent, "")
 }

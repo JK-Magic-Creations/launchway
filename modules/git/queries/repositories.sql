@@ -6,6 +6,10 @@ SELECT s.org_id, @id, @name, @name_key, @visibility, @default_branch, s.id, now(
 FROM git.servers s WHERE s.org_id = @org_id AND s.id = @git_server_id
 RETURNING *;
 
+-- name: RepositoryExists :one
+-- Whether the Organization has a repository of the id, live or in the trash.
+SELECT EXISTS (SELECT 1 FROM git.repositories WHERE org_id = @org_id AND id = @id) AS present;
+
 -- name: LiveByKey :one
 -- The live repository of a name.
 SELECT * FROM git.repositories WHERE org_id = @org_id AND name_key = @name_key AND state = 'live';

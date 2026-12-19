@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -86,18 +87,24 @@ func kinds() []entry.Spec {
 // fill what it leaves at zero.
 type Module struct {
 	Config Config
+	// Disk is the link to the disk of the platform's Git server (NewDiskLink), which the server sets once the Git transport has made
+	// its storage. With it the module makes and removes the repositories on disk, by jobs, as their records come and go, and erases
+	// an Organization's repositories from disk when the Organization is deleted. Nil keeps records only.
+	Disk *DiskLink
 }
 
 // Manifest says what the module brings: its tables, its part of the contract, its kinds of entry and its part in the deletion
 // of an Organization.
 func (m Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:        Name,
-		Explain:     "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
-		Migrations:  &module.Migrations{FS: migrations},
-		Contract:    contractYAML,
-		Records:     kinds(),
-		Participant: participant{batch: m.Config.withDefaults().EraseBatch},
+		Name:       Name,
+		Explain:    "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		Records:    kinds(),
+		Jobs: []module.JobKind{{Kind: KindDiskSync, Long: true,
+			Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."}},
+		Participant: m.participant(),
 	}
 }
 
@@ -107,8 +114,15 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if err != nil {
 		return err
 	}
+	if m.Disk != nil {
+		if kit.Jobs() == nil {
+			return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
+		}
+		h.disk, h.jobs = m.Disk, kit.Jobs()
+	}
 	r := kit.API()
 	return errors.Join(
+		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),
 		api.HandleOrg(r, "gitListRepositories", h.listRepositories),
 		api.HandleOrg(r, "gitCreateRepository", h.createRepository),
 		api.HandleOrg(r, "gitGetRepository", h.getRepository),
@@ -124,15 +138,46 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	)
 }
 
-// participant is the module's part in the deletion of an Organization: it never refuses, and erases the repositories and their
-// old names.
+// participant is the module's part in the deletion of an Organization: it never refuses, and erases the repositories, their old
+// names and, when the module keeps a disk, the repositories on disk.
 type participant struct {
-	batch int32
+	batch     int32
+	disk      Disk
+	diskBatch int
+}
+
+func (m Module) participant() participant {
+	cfg := m.Config.withDefaults()
+	p := participant{batch: cfg.EraseBatch, diskBatch: cfg.EraseDiskBatch}
+	if m.Disk != nil {
+		p.disk = m.Disk
+	}
+	return p
 }
 
 func (participant) Refuse(context.Context, *work.Unit) error { return nil }
 
+// Erase is one bounded step of the erasure: the disk first, then the rows, then the disk again. The disk is driven by its own
+// directory for the Organization, never by the rows, so it needs none of them and works the same after they are gone. The last
+// look at the disk catches a repository that a job already running when the deletion began made in the meantime.
 func (p participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err error) {
+	if done, err = p.eraseDisk(ctx, e); err != nil || !done {
+		return false, err
+	}
+	if done, err = p.eraseRows(ctx, e); err != nil || !done {
+		return false, err
+	}
+	return p.eraseDisk(ctx, e)
+}
+
+func (p participant) eraseDisk(ctx context.Context, e *work.Erasure) (bool, error) {
+	if p.disk == nil {
+		return true, nil
+	}
+	return p.disk.RemoveOrganization(ctx, e.Organization(), p.diskBatch)
+}
+
+func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool, err error) {
 	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := gitdb.New(tx)
 		aliases, aerr := q.EraseAliases(ctx, gitdb.EraseAliasesParams{OrgID: e.Organization(), Batch: p.batch})

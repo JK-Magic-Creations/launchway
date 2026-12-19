@@ -437,6 +437,23 @@ func (q *Queries) ReleaseAlias(ctx context.Context, arg ReleaseAliasParams) (int
 	return result.RowsAffected(), nil
 }
 
+const repositoryExists = `-- name: RepositoryExists :one
+SELECT EXISTS (SELECT 1 FROM git.repositories WHERE org_id = $1 AND id = $2) AS present
+`
+
+type RepositoryExistsParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Whether the Organization has a repository of the id, live or in the trash.
+func (q *Queries) RepositoryExists(ctx context.Context, arg RepositoryExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, repositoryExists, arg.OrgID, arg.ID)
+	var present bool
+	err := row.Scan(&present)
+	return present, err
+}
+
 const restoreRepository = `-- name: RestoreRepository :one
 UPDATE git.repositories
 SET state = 'live', trashed_at = NULL, name = $1, name_key = $2, version = version + 1, updated_at = now()
