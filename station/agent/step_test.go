@@ -258,6 +258,29 @@ func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails(t *testin
 	}
 }
 
+// TestAStepKilledBySignalHidesTheStartOfASecretItPrinted: exit 137 with no out-of-memory mark is not a clean end.
+func TestAStepKilledBySignalHidesTheStartOfASecretItPrinted(t *testing.T) {
+	const secret = "test-only-not-a-secret"
+	ex := newFakeExecutor()
+	ex.output = "x " + secret[:12]
+	ex.outcome = Outcome{Exit: 137}
+	h := stepHandler(t, ex)
+	h.Plan = func(Work) (Step, error) {
+		return Step{Image: "docker.io/library/alpine:3.20", Commands: []string{"true"}, Secrets: []string{secret}}, nil
+	}
+	w := work()
+	if _, err := h.Handle(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := os.ReadFile(filepath.Join(h.LogDir, w.Item.String()+".log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(logged), secret[:12]) || !strings.HasSuffix(string(logged), "x ***") {
+		t.Fatalf("log = %q: want the start of the secret hidden", logged)
+	}
+}
+
 // TestAStepThatWasCutShortHidesTheStartOfASecretItPrinted: a step that timed out may have been cut in the middle of a secret, and the
 // start of it that was held is hidden.
 func TestAStepThatWasCutShortHidesTheStartOfASecretItPrinted(t *testing.T) {

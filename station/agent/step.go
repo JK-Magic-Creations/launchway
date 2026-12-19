@@ -96,9 +96,9 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	run, runErr := h.Exec.Run(ctx, stdout, stderr, s)
 	// The executor has stopped the sources of output and waited for them before it returned. The writers are flushed next, and closed:
 	// a byte that still arrives is dropped, never written, so a late write cannot finish a match whose start has gone out. A step that
-	// was cut short may have been cut in the middle of a value, and its held tails are hidden.
+	// did not end with a clean exit 0 (any other exit, a signal, a kill, a timeout, a cancel, an out-of-memory stop, or a runtime error) may have been cut in the middle of a value, and its held tails are hidden.
 	var flushErr error
-	if runErr != nil || run.Canceled || run.TimedOut || run.OOM {
+	if runErr != nil || run.Exit != 0 || run.Canceled || run.TimedOut || run.OOM {
 		flushErr = errors.Join(stdout.FlushTruncated(), stderr.FlushTruncated())
 	} else {
 		flushErr = errors.Join(stdout.Flush(), stderr.Flush())
