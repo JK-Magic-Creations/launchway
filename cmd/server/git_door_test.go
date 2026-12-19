@@ -1071,10 +1071,16 @@ func startTestListener(t *testing.T, w *gitDoorWorld, root string, runner role.R
 
 func socketResponse(t *testing.T, conn net.Conn, method, target string) *http.Response {
 	t.Helper()
+	return socketResponseWith(t, conn, method, target, "")
+}
+
+// socketResponseWith is socketResponse with extra header lines, each ending in a carriage return and a line feed.
+func socketResponseWith(t *testing.T, conn net.Conn, method, target, headers string) *http.Response {
+	t.Helper()
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: transport.test\r\n\r\n", method, target); err != nil {
+	if _, err := fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: transport.test\r\n%s\r\n", method, target, headers); err != nil {
 		t.Fatal(err)
 	}
 	req, err := http.NewRequestWithContext(t.Context(), method, "http://transport.test"+target, nil)

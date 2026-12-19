@@ -423,17 +423,13 @@ func TestTheLongestAcknowledgedRefNameIsRecordedInTheRealLedger(t *testing.T) {
 // challenge the answer carries.
 func challengeFrom(t *testing.T, address, proto string) (int, string) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/acme/open/info/refs?service=git-upload-pack", nil)
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the Git listener did not take the connection: %v", err)
 	}
-	req.Header.Set("X-Forwarded-Proto", proto)
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = res.Body.Close(); err != nil {
-		t.Fatal(err)
+	res := socketResponseWith(t, conn, http.MethodGet, "/acme/open/info/refs?service=git-upload-pack", "X-Forwarded-Proto: "+proto+"\r\n")
+	if closeErr := errors.Join(res.Body.Close(), conn.Close()); closeErr != nil {
+		t.Error(closeErr)
 	}
 	return res.StatusCode, res.Header.Get("WWW-Authenticate")
 }
