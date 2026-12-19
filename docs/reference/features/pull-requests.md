@@ -47,7 +47,7 @@ question: "Which capabilities does the platform specify in pull requests and rev
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Merge methods per repository: merge commit, squash, and rebase with a fast-forward | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
-| A merge commit made by the platform is signed with the installation's own signing key, a platform key and not an entry of the Organization vault | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
+| A merge commit made by the platform is signed with the signing key of the Organization, a platform-managed key for each Organization kept by the server's key part, not an entry of the Organization's vault and not one key for the installation | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
 | A conflict with the target is shown on the pull request and blocks the merge | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
 | Auto-merge: a pull request merges by itself when its reviews and required checks are satisfied | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
 | A merge queue tests each pull request on top of those ahead of it before it merges | - | [Pull requests and review: Merge queue](../../architecture/git/review.md#merge-queue) | Planned |

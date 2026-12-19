@@ -36,9 +36,9 @@ question: "Which capabilities does the platform specify in image build, scanning
 |---|---|---|---|
 | A bill of materials in a standard format is made for every image and stored with it | - | [Delivery: Security scans and findings](../../architecture/pipelines/delivery.md#security-scans-and-findings) | Planned |
 | A provenance record names the commit, the pipeline, the Station and the builder image | - | [Delivery: Security scans and findings](../../architecture/pipelines/delivery.md#security-scans-and-findings) | Planned |
-| A Station signs an image with a signing key of the Organization that is opened only on that Station, and the signature is stored beside the image in the registry | - | [Delivery: Security scans and findings](../../architecture/pipelines/delivery.md#security-scans-and-findings) | Planned |
+| The Station signs an image with a key the step never sees, and the signature is stored beside the image in the registry | - | [Delivery: Security scans and findings](../../architecture/pipelines/delivery.md#security-scans-and-findings) | Planned |
 | A Launch verifies the signature and the provenance, and a policy can refuse an unsigned image | - | [Delivery: Policies and standing checks](../../architecture/pipelines/delivery.md#policies-and-standing-checks) | Planned |
-| Image and artifact signing keys are vault entries opened only on a Station; the platform never holds, shows or exports them | - | [Delivery: Security scans and findings](../../architecture/pipelines/delivery.md#security-scans-and-findings) | Planned |
+| Image and artifact signing keys are never visible to a step and are never shown or exported by the platform | - | [Delivery: Security scans and findings](../../architecture/pipelines/delivery.md#security-scans-and-findings) | Planned |
 
 ### Findings and policy
 
