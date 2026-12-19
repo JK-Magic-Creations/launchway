@@ -47,7 +47,8 @@ func systemHost() host {
 func (h host) run(ctx context.Context, args []string) int {
 	return cli.Run(ctx, cli.Env{
 		Stdin: h.stdin, Stdout: h.stdout, Stderr: h.stderr,
-		ConfigDir: folder(h.configDir), CacheDir: folder(h.cacheDir), Terminal: onTerminal(h.stdout.Stat), Version: versionOf(h.build),
+		ConfigDir: folder(h.configDir), CacheDir: folder(h.cacheDir), Terminal: onTerminal(h.stdout.Stat), StdinTerminal: isTerminal(h.stdin), StderrTerminal: isTerminal(h.stderr),
+		Version: versionOf(h.build),
 	}, args)
 }
 
@@ -73,4 +74,10 @@ func versionOf(build func() (*debug.BuildInfo, bool)) string {
 func onTerminal(stat func() (fs.FileInfo, error)) bool {
 	st, err := stat()
 	return err == nil && st.Mode()&os.ModeCharDevice != 0
+}
+
+// isTerminal says whether a stream is a terminal: a file that is a character device. A stream with no file behind it, as in a test, is not.
+func isTerminal(stream any) bool {
+	f, ok := stream.(interface{ Stat() (fs.FileInfo, error) })
+	return ok && onTerminal(f.Stat)
 }

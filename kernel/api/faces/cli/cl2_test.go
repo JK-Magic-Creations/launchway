@@ -3,6 +3,7 @@ package cli_test
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -49,11 +50,17 @@ func pages(forever bool) func(w http.ResponseWriter, r *http.Request) {
 		"c2": `{"items":[` + item("two") + `],"next_cursor":"c3"}`,
 		"c3": `{"items":[` + item("three") + `]}`,
 	}
-	endless := `{"items":[` + item("more") + `],"next_cursor":"more"}`
+	// without an end, each page names a next cursor of its own: a server that repeats one is the fault the client must stop at
+	if forever {
+		for i, c := range []string{"", "c2", "c3", "c4", "c5"} {
+			bodies[c] = `{"items":[` + item("more"+strconv.Itoa(i)) + `],"next_cursor":"c` + strconv.Itoa(i+2) + `"}`
+		}
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, known := bodies[r.URL.Query().Get("cursor")]
-		if forever || !known {
-			body = endless
+		if !known {
+			http.Error(w, "unknown cursor", http.StatusBadRequest)
+			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if _, err := w.Write([]byte(body)); err != nil {
@@ -304,7 +311,7 @@ func TestOnATerminalOnlyTheNameOfTheCommandConfirms(t *testing.T) {
 	f, w := newFake(t), newWorld(t)
 	f.answer = func(rw http.ResponseWriter, _ *http.Request) { f.reply(rw, 200, `{}`) }
 	w.login(f)
-	w.terminal = true
+	w.terminal, w.person = true, true
 	area, verb := commandOf(t, "gitDeleteRepository")
 	args := []string{area, verb, "r1", "--if-match", `"a"`}
 	for _, answer := range []string{"yes\n", "\n", "", area + " " + verb + "x\n"} {
@@ -338,5 +345,65 @@ func TestAReadAndAChangeNeverAsk(t *testing.T) {
 	w.terminal = true
 	if code, _, errOut := w.run("", "git", "list-repositories"); code != 0 || strings.Contains(errOut, "Type") {
 		t.Errorf("a read on a terminal: %d %q", code, errOut)
+	}
+}
+
+// An answer that comes down a pipe is not a person's: with output on a terminal but input from a pipe, the command is refused until
+// --yes, whatever the pipe says, and nothing is sent.
+func TestAPipedAnswerCannotConfirmARemoval(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	f.answer = func(rw http.ResponseWriter, _ *http.Request) { f.reply(rw, 200, `{}`) }
+	w.login(f)
+	w.terminal = true // standard output is a terminal; standard input and error are not
+	area, verb := commandOf(t, "gitDeleteRepository")
+	code, _, errOut := w.run(area+" "+verb+"\n", area, verb, "r1", "--if-match", `"a"`)
+	if code != 2 || !strings.Contains(errOut, "give --yes") || sent(f, "DELETE") != 0 {
+		t.Errorf("a piped answer: %d %q, %d deletions", code, errOut, sent(f, "DELETE"))
+	}
+}
+
+// Usage errors come before any question, with --fetch-etag as without it: a command that cannot be made is not asked about, and
+// nothing is read.
+// Either terminal missing is enough: the question is written to error and answered on input.
+func TestOneMissingTerminalIsEnoughToRefuse(t *testing.T) {
+	for name, lose := range map[string]func(w *world){"input": func(w *world) { w.lostIn = true }, "error": func(w *world) { w.lostErr = true }} {
+		t.Run(name, func(t *testing.T) {
+			f, w := newFake(t), newWorld(t)
+			f.answer = func(rw http.ResponseWriter, _ *http.Request) { f.reply(rw, 200, `{}`) }
+			w.login(f)
+			w.terminal, w.person = true, true
+			lose(w)
+			area, verb := commandOf(t, "gitDeleteRepository")
+			code, _, errOut := w.run(verb+"\n", area, verb, "r1", "--if-match", `"a"`)
+			if code != 2 || !strings.Contains(errOut, "give --yes") || sent(f, "DELETE") != 0 {
+				t.Errorf("%d %q, %d deletions", code, errOut, sent(f, "DELETE"))
+			}
+		})
+	}
+}
+
+func TestAUsageErrorComesBeforeTheQuestionAndTheRead(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	w.terminal, w.person = true, true
+	area, verb := commandOf(t, "gitDeleteRepository")
+	before := len(f.operations())
+	code, _, errOut := w.run("", area, verb, "--fetch-etag") // the repository argument is missing
+	if code != 2 || strings.Contains(errOut, "Type") || len(f.operations()) != before {
+		t.Errorf("a missing argument: %d %q, %d requests", code, errOut, len(f.operations())-before)
+	}
+}
+
+// A list whose server gives the cursor it was just asked for would not end: it stops at once, with the warning, not at --max-pages.
+func TestAllStopsWhenTheServerRepeatsTheCursor(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	item := `{"id":"x","name":"r","visibility":"private","default_branch":"main","git_server":"s","archived":false,"created_at":"x","updated_at":"y"}`
+	f.answer = func(rw http.ResponseWriter, _ *http.Request) {
+		f.reply(rw, 200, `{"items":[`+item+`],"next_cursor":"same"}`)
+	}
+	w.login(f)
+	code, _, errOut := w.run("", "git", "list-repositories", "--all", "-o", "json")
+	if code != 0 || len(listed(f)) != 2 || !strings.Contains(errOut, "the cursor it was just asked for") {
+		t.Errorf("a repeated cursor: %d, %d requests, %q", code, len(listed(f)), errOut)
 	}
 }

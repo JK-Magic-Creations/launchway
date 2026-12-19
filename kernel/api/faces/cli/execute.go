@@ -26,7 +26,7 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 	if code != exitOK {
 		return code
 	}
-	if code = r.checkFlags(cmd, g); code != exitOK {
+	if code = r.checkFlags(cmd, in, g); code != exitOK {
 		return code
 	}
 	in, code = r.withETag(ctx, s, cmd, in, g)
@@ -62,9 +62,9 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 	return r.print(cmd, res, format, g.columns)
 }
 
-// withETag reads the ETag first when --fetch-etag asks, and puts it in the input. What the command would do is asked about before anything
-// is sent, the read included; a command that can be refused for its own input is refused for that first, so that no one is asked about a
-// call that could not be made.
+// withETag reads the ETag first when --fetch-etag asks, and puts it in the input. What the command would do is asked about before
+// anything is sent, the read included. checkFlags has already refused what the command would refuse for its own input, so no one is asked
+// about a call that could not be made.
 func (r *runner) withETag(ctx context.Context, s *session, cmd faces.Command, in faces.Input, g globals) (faces.Input, int) {
 	if !g.fetchETag {
 		return in, exitOK
@@ -122,7 +122,7 @@ func (r *runner) format(cmd faces.Command, g globals) (string, int) {
 }
 
 // checkFlags refuses the flags that do not go with the command or with each other, before anything is sent.
-func (r *runner) checkFlags(cmd faces.Command, g globals) int {
+func (r *runner) checkFlags(cmd faces.Command, in faces.Input, g globals) int {
 	switch {
 	case g.all && !cmd.List:
 		r.log.Error("--all is for a list: this command does not answer with one")
@@ -133,9 +133,27 @@ func (r *runner) checkFlags(cmd faces.Command, g globals) int {
 	case g.fetchETag && !cmd.NeedsIfMatch:
 		r.log.Error("--fetch-etag is for an update that needs an ETag: this command does not")
 	default:
-		return exitOK
+		return r.checkInput(cmd, in, g)
 	}
 	return exitUsage
+}
+
+// checkInput refuses what the command would refuse for its own input (a missing argument, a value that does not fit, a key the operation
+// does not take) before anyone is asked and before anything is sent, the read of --fetch-etag included. The ETag that --fetch-etag will
+// read is stood in for by a placeholder, so that its absence is not the refusal.
+func (r *runner) checkInput(cmd faces.Command, in faces.Input, g globals) int {
+	if g.fetchETag {
+		if _, err := cmd.ReadRequest(in); err != nil {
+			return r.usageError(err)
+		}
+		if in.IfMatch == "" {
+			in.IfMatch = `"placeholder"`
+		}
+	}
+	if _, err := cmd.Request(in); err != nil {
+		return r.usageError(err)
+	}
+	return exitOK
 }
 
 // fetchETag reads what an update changes and returns its ETag, saying so on standard error: the update then goes out against what was
@@ -177,7 +195,7 @@ func (r *runner) confirm(cmd faces.Command, g globals) int {
 	if g.yes {
 		return exitOK
 	}
-	if !r.env.Terminal {
+	if !r.env.StdinTerminal || !r.env.StderrTerminal {
 		r.log.Error("this command " + what + ": give --yes to run it without being asked")
 		return exitUsage
 	}
@@ -211,6 +229,10 @@ func (r *runner) allPages(ctx context.Context, s *session, cmd faces.Command, re
 		}
 		items = append(items, got...)
 		if next == "" {
+			break
+		}
+		if next == req.Query.Get("cursor") {
+			r.log.Warn("stopped: the server gave the cursor it was just asked for, so the list would not end", slog.Int("pages", page), slog.String("--cursor", next))
 			break
 		}
 		if page >= g.maxPages {

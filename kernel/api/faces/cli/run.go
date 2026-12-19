@@ -25,6 +25,9 @@ type Env struct {
 	ConfigDir, CacheDir string
 	// Terminal says standard output is a terminal, so a table is the default output.
 	Terminal bool
+	// StdinTerminal and StderrTerminal say standard input and standard error are terminals. A person is asked to confirm a destructive
+	// command only when both are: an answer that comes from a pipe is not a person's, and a question nobody can see is not asked.
+	StdinTerminal, StderrTerminal bool
 	// Version is the build's version, for the User-Agent and "launchway version".
 	Version string
 }

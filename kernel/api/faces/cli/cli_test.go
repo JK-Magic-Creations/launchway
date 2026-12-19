@@ -155,6 +155,10 @@ type world struct {
 	t             *testing.T
 	config, cache string
 	terminal      bool
+	// person says standard input and standard error are terminals as well, so that a question is asked.
+	person bool
+	// lostIn and lostErr take one of the two terminals away from a person: input from a pipe, or error to a file.
+	lostIn, lostErr bool
 }
 
 func newWorld(t *testing.T) *world {
@@ -166,7 +170,7 @@ func (w *world) run(stdin string, args ...string) (code int, out, errOut string)
 	w.t.Helper()
 	var o, e bytes.Buffer
 	code = cli.Run(w.t.Context(), cli.Env{
-		Stdin: strings.NewReader(stdin), Stdout: &o, Stderr: &e, ConfigDir: w.config, CacheDir: w.cache, Terminal: w.terminal, Version: "test",
+		Stdin: strings.NewReader(stdin), Stdout: &o, Stderr: &e, ConfigDir: w.config, CacheDir: w.cache, Terminal: w.terminal, StdinTerminal: w.person && !w.lostIn, StderrTerminal: w.person && !w.lostErr, Version: "test",
 	}, args)
 	return code, o.String(), e.String()
 }
