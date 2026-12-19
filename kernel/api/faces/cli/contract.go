@@ -34,7 +34,7 @@ func cachePath(cacheDir, server string) string {
 // saved copy, so a server that changed is followed at once and an unchanged one costs a short answer; a 200 is saved by server. A
 // contract is parsed and linted before it is saved or used, and one that fails stops the program: it is never replaced by an older one.
 // When the server cannot be reached the saved copy is used and stale says so.
-func (c *conn) contractFor(ctx context.Context, cacheDir string) (cat *faces.Catalog, stale bool, err error) {
+func (c *conn) contractFor(ctx context.Context, cacheDir string) (contractResult, error) {
 	path := ""
 	var have saved
 	if cacheDir != "" {
@@ -52,28 +52,34 @@ func (c *conn) contractFor(ctx context.Context, cacheDir string) (cat *faces.Cat
 	res, err := plainConn.send(ctx, req)
 	switch {
 	case errors.Is(err, ErrUnreachable) && len(have.Contract) > 0:
-		cat, err = faces.Build(have.Contract)
-		return cat, true, err
+		cat, berr := faces.Build(have.Contract)
+		return contractResult{cat: cat, stale: true}, berr
 	case err != nil:
-		return nil, false, err
+		return contractResult{}, err
 	case res.status == http.StatusNotModified && len(have.Contract) > 0:
-		cat, err = faces.Build(have.Contract)
-		return cat, false, err
+		cat, berr := faces.Build(have.Contract)
+		return contractResult{cat: cat}, berr
 	case res.status != http.StatusOK:
-		return nil, false, fmt.Errorf("%w: the server answered %d", ErrNoContract, res.status)
+		return contractResult{}, fmt.Errorf("%w: the server answered %d", ErrNoContract, res.status)
 	}
-	cat, err = faces.Build(res.body)
+	cat, err := faces.Build(res.body)
 	if err != nil {
-		return nil, false, err
+		return contractResult{}, err
 	}
+	got := contractResult{cat: cat}
 	if path != "" {
 		// A server that sends no ETag is asked again in full every time, and the copy is replaced.
-		etag := res.header.Get("ETag")
-		if serr := keep(path, saved{ETag: etag, Contract: res.body}); serr != nil {
-			return cat, false, nil // the copy is a convenience: a folder that cannot be written does not stop a command
-		}
+		got.keepErr = keep(path, saved{ETag: res.header.Get("ETag"), Contract: res.body})
 	}
-	return cat, false, nil
+	return got, nil
+}
+
+// contractResult is the contract of a server made into commands: stale says the saved copy was used because the server could not be
+// reached, and keepErr that the copy could not be saved (which does not stop a command).
+type contractResult struct {
+	cat     *faces.Catalog
+	stale   bool
+	keepErr error
 }
 
 // keep writes the saved contract to its file, for its owner only.

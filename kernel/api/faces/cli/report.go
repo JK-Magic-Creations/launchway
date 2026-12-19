@@ -26,7 +26,7 @@ type plain struct {
 	attrs []slog.Attr
 }
 
-func (p plain) Enabled(context.Context, slog.Level) bool { return true }
+func (plain) Enabled(context.Context, slog.Level) bool { return true }
 
 func (p plain) Handle(_ context.Context, r slog.Record) error {
 	var b strings.Builder
@@ -70,7 +70,7 @@ func reporter(w io.Writer) *slog.Logger { return slog.New(observe.Scrub(plain{w:
 // capture keeps the message of the last record, so a text can be run through the scrubber.
 type capture struct{ text *string }
 
-func (c capture) Enabled(context.Context, slog.Level) bool { return true }
+func (capture) Enabled(context.Context, slog.Level) bool { return true }
 
 func (c capture) Handle(_ context.Context, r slog.Record) error {
 	*c.text = r.Message

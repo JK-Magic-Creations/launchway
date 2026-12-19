@@ -196,16 +196,9 @@ func (c Command) body(in Input, fields map[string]any, given bool) ([]byte, erro
 		}
 		return bytes.TrimSpace(in.Body), nil
 	}
-	object := map[string]any{}
-	if in.Body != nil {
-		dec := json.NewDecoder(bytes.NewReader(in.Body))
-		dec.UseNumber()
-		if err := dec.Decode(&object); err != nil {
-			return nil, usage("the body is not a JSON object, so flags cannot be laid over it")
-		}
-	}
-	for k, v := range fields {
-		object[k] = v
+	object, err := laid(in.Body, fields)
+	if err != nil {
+		return nil, err
 	}
 	for _, f := range c.Flags {
 		if _, ok := object[f.Wire]; f.Source == FromBody && f.Required && !ok {
@@ -217,4 +210,20 @@ func (c Command) body(in Input, fields map[string]any, given bool) ([]byte, erro
 		return nil, usage("the body cannot be written as JSON")
 	}
 	return out, nil
+}
+
+// laid is the object of the body file (empty when there is none) with the fields of the flags laid over it.
+func laid(file []byte, fields map[string]any) (map[string]any, error) {
+	object := map[string]any{}
+	if file != nil {
+		dec := json.NewDecoder(bytes.NewReader(file))
+		dec.UseNumber()
+		if err := dec.Decode(&object); err != nil {
+			return nil, usage("the body is not a JSON object, so flags cannot be laid over it")
+		}
+	}
+	for k, v := range fields {
+		object[k] = v
+	}
+	return object, nil
 }

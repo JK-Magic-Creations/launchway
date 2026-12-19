@@ -49,19 +49,11 @@ func scalarType(s map[string]any) string {
 }
 
 func enumOf(s map[string]any) []string {
-	list, _ := s["enum"].([]any)
-	var out []string
-	for _, e := range list {
-		if text, ok := e.(string); ok {
-			out = append(out, text)
-		}
-	}
-	return out
+	return textList(s["enum"])
 }
 
 func describe(s map[string]any) string {
-	d, _ := s["description"].(string)
-	return d
+	return asText(s["description"])
 }
 
 // paramFlag makes the flag of a query or header parameter. A header that is the server's own bookkeeping, and a cookie, are not flags.
@@ -81,9 +73,9 @@ func paramFlag(doc *contract.Document, p contract.Param) (Flag, bool) {
 		f.Type, f.Enum = t, enumOf(s)
 		return f, true
 	}
-	if items, ok := s["items"].(map[string]any); ok && p.In == "query" {
-		if t := scalarType(resolve(doc, items)); t != "" {
-			f.Type, f.List, f.Enum = t, true, enumOf(resolve(doc, items))
+	if items := resolve(doc, asMap(s["items"])); items != nil && p.In == "query" {
+		if t := scalarType(items); t != "" {
+			f.Type, f.List, f.Enum = t, true, enumOf(items)
 			return f, true
 		}
 	}
@@ -93,15 +85,14 @@ func paramFlag(doc *contract.Document, p contract.Param) (Flag, bool) {
 // bodyFlags makes a flag of each top-level property of the body that is a scalar.
 func bodyFlags(doc *contract.Document, schema map[string]any) []Flag {
 	s := resolve(doc, schema)
-	props, _ := s["properties"].(map[string]any)
-	required := stringList(s["required"])
+	props := asMap(s["properties"])
+	required := textList(s["required"])
 	var out []Flag
 	for name, v := range props {
-		prop, ok := v.(map[string]any)
-		if !ok {
+		prop := resolve(doc, asMap(v))
+		if prop == nil {
 			continue
 		}
-		prop = resolve(doc, prop)
 		t := scalarType(prop)
 		if t == "" {
 			continue
@@ -112,11 +103,11 @@ func bodyFlags(doc *contract.Document, schema map[string]any) []Flag {
 	return out
 }
 
-func stringList(v any) []string {
-	list, _ := v.([]any)
+// textList returns the texts of a list; what is not text is left out.
+func textList(v any) []string {
 	var out []string
-	for _, e := range list {
-		if text, ok := e.(string); ok {
+	for _, e := range asList(v) {
+		if text := asText(e); text != "" {
 			out = append(out, text)
 		}
 	}

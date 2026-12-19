@@ -2,12 +2,13 @@ package cli_test
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -73,7 +74,10 @@ func edit(t *testing.T, contract []byte, old, replacement string) []byte {
 
 func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	body, _ := io.ReadAll(r.Body)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		f.t.Error(err)
+	}
 	f.seen = append(f.seen, seen{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), r.Header.Get("X-Launchway-Via"), r.Header.Get("User-Agent"), r.Header.Get("Idempotency-Key"), r.Header.Get("If-None-Match"), string(body)})
 	contract, etag := f.contract, f.etag
 	f.mu.Unlock()
@@ -86,11 +90,13 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("ETag", etag)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(contract)
+		if _, err = w.Write(contract); err != nil {
+			f.t.Error(err)
+		}
 		return
 	}
 	if r.Header.Get("Authorization") != "Bearer "+f.token {
-		problem(w, 401, "unauthenticated", "Sign in")
+		f.problem(w, 401, "unauthenticated", "Sign in")
 		return
 	}
 	if f.answer != nil {
@@ -99,29 +105,32 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/v1/organizations/acme/whoami":
-		reply(w, 200, `{"organization":{"id":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b","slug":"acme"},"principal":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"}`)
+		f.reply(w, 200, `{"organization":{"id":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b","slug":"acme"},"principal":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"}`)
 	case r.URL.Path == "/v1/organizations/acme/git/repositories" && r.Method == "GET":
-		reply(w, 200, `{"items":[{"id":"1","name":"payments","visibility":"private","default_branch":"main","git_server":"s","archived":false,"created_at":"x","updated_at":"y"}],"next_cursor":"more"}`)
+		f.reply(w, 200, `{"items":[{"id":"1","name":"payments","visibility":"private","default_branch":"main","git_server":"s","archived":false,"created_at":"x","updated_at":"y"}],"next_cursor":"more"}`)
 	case r.URL.Path == "/v1/organizations/acme/git/repositories" && r.Method == "POST":
-		reply(w, 201, `{"id":"2","name":"billing","visibility":"private","default_branch":"main","git_server":"s","archived":false,"created_at":"x","updated_at":"y"}`)
+		f.reply(w, 201, `{"id":"2","name":"billing","visibility":"private","default_branch":"main","git_server":"s","archived":false,"created_at":"x","updated_at":"y"}`)
 	default:
-		problem(w, 404, "not_found", "Not found")
+		f.problem(w, 404, "not_found", "Not found")
 	}
 }
 
-func reply(w http.ResponseWriter, status int, body string) {
+func (f *fake) reply(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, body)
+	if _, err := io.WriteString(w, body); err != nil {
+		f.t.Error(err)
+	}
 }
 
-func problem(w http.ResponseWriter, status int, code, title string) {
+func (f *fake) problem(w http.ResponseWriter, status int, code, title string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, `{"type":"about:blank","title":"`+title+`","status":`+itoa(status)+`,"code":"`+code+`","detail":"it\nfailed","request_id":"req-123"}`)
+	body := `{"type":"about:blank","title":"` + title + `","status":` + strconv.Itoa(status) + `,"code":"` + code + `","detail":"it\nfailed","request_id":"req-123"}`
+	if _, err := io.WriteString(w, body); err != nil {
+		f.t.Error(err)
+	}
 }
-
-func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 func (f *fake) requests() []seen {
 	f.mu.Lock()
@@ -171,6 +180,14 @@ func (w *world) login(f *fake) {
 	}
 }
 
+// chmod changes the mode of a path; the modes the tests give are the ones the program must refuse.
+func chmod(t *testing.T, path string, mode fs.FileMode) {
+	t.Helper()
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (w *world) credentials() string { return filepath.Join(w.config, "launchway", "credentials.json") }
 
 func TestLoginKeepsTheTokenInAPrivateFileAndCommandsUseIt(t *testing.T) {
@@ -184,6 +201,11 @@ func TestLoginKeepsTheTokenInAPrivateFileAndCommandsUseIt(t *testing.T) {
 	if err != nil || dir.Mode().Perm() != 0o700 {
 		t.Fatalf("the folder: %v %v", dir, err)
 	}
+}
+
+func TestACommandSendsTheTokenTheViaHeaderAndTheFlags(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
 	code, out, errOut := w.run("", "git", "list-repositories", "--prefix", "pa", "--output", "json")
 	if code != 0 || !strings.Contains(out, `"payments"`) {
 		t.Fatalf("list: %d %q %q", code, out, errOut)
@@ -192,14 +214,19 @@ func TestLoginKeepsTheTokenInAPrivateFileAndCommandsUseIt(t *testing.T) {
 	if got.auth != "Bearer "+f.token || got.via != "cli" || got.ua != "launchway-cli/test" || got.path != "/v1/organizations/acme/git/repositories" || got.query != "prefix=pa" {
 		t.Errorf("the request was %+v", got)
 	}
-	code, out, _ = w.run("", "auth", "status")
+}
+
+func TestStatusListsTheProfileAndLogoutForgetsIt(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	code, out, _ := w.run("", "auth", "status")
 	if code != 0 || strings.Contains(out, f.token) || !strings.Contains(out, "Organization acme") || !strings.HasPrefix(out, "*") {
 		t.Errorf("status: %d %q", code, out)
 	}
 	if code, _, _ = w.run("", "auth", "logout"); code != 0 {
 		t.Fatalf("logout: %d", code)
 	}
-	if code, _, errOut = w.run("", "git", "list-repositories"); code != 2 || !strings.Contains(errOut, "not signed in") {
+	if code, _, errOut := w.run("", "git", "list-repositories"); code != 2 || !strings.Contains(errOut, "not signed in") {
 		t.Errorf("after logout: %d %q", code, errOut)
 	}
 }
@@ -262,14 +289,12 @@ func TestATokenIsNeverAcceptedAsAnArgument(t *testing.T) {
 func TestTheCredentialsFileMustBePrivate(t *testing.T) {
 	f, w := newFake(t), newWorld(t)
 	w.login(f)
-	for name, mod := range map[string]func() error{
-		"a file open to the group":   func() error { return os.Chmod(w.credentials(), 0o640) },
-		"a file open to others":      func() error { return os.Chmod(w.credentials(), 0o604) },
-		"a folder open to the group": func() error { return os.Chmod(filepath.Dir(w.credentials()), 0o750) },
+	for name, mod := range map[string]func(){
+		"a file open to the group":   func() { chmod(t, w.credentials(), 0o640) },
+		"a file open to others":      func() { chmod(t, w.credentials(), 0o604) },
+		"a folder open to the group": func() { chmod(t, filepath.Dir(w.credentials()), 0o750) },
 	} {
-		if err := mod(); err != nil {
-			t.Fatal(err)
-		}
+		mod()
 		before := len(f.requests())
 		code, out, errOut := w.run("", "git", "list-repositories")
 		if code != 2 || !strings.Contains(errOut, "open to the group or to others") || strings.Contains(out+errOut, f.token) || len(f.requests()) != before {
@@ -278,12 +303,8 @@ func TestTheCredentialsFileMustBePrivate(t *testing.T) {
 		if code, _, _ = w.run("", "auth", "status"); code != 2 {
 			t.Errorf("%s: status read it (%d)", name, code)
 		}
-		if err := os.Chmod(w.credentials(), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(filepath.Dir(w.credentials()), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		chmod(t, w.credentials(), 0o600)
+		chmod(t, filepath.Dir(w.credentials()), 0o700)
 	}
 	if code, _, errOut := w.run("", "git", "list-repositories"); code != 0 {
 		t.Errorf("a private file was refused: %d %q", code, errOut)
@@ -300,9 +321,7 @@ func TestATokenFileMustBePrivateToo(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "payments") {
 		t.Fatalf("a token file: %d %q %q", code, out, errOut)
 	}
-	if err := os.Chmod(file, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	chmod(t, file, 0o644)
 	if code, _, errOut = w.run("", "git", "list-repositories", "--token-file", file, "--server", f.srv.URL, "--org", "acme"); code != 2 || strings.Contains(errOut, f.token) {
 		t.Errorf("an open token file: %d %q", code, errOut)
 	}
@@ -461,11 +480,11 @@ func TestErrorsPrintTheCodeAndRequestID(t *testing.T) {
 		t.Errorf("unauthenticated: %d %q", code, errOut)
 	}
 	f.token = secret("s")
-	f.answer = func(w http.ResponseWriter, _ *http.Request) { problem(w, 503, "unavailable", "Unavailable") }
+	f.answer = func(w http.ResponseWriter, _ *http.Request) { f.problem(w, 503, "unavailable", "Unavailable") }
 	if code, _, _ = w.run("", "git", "list-repositories"); code != 3 {
 		t.Errorf("a server failure: %d", code)
 	}
-	f.answer = func(w http.ResponseWriter, _ *http.Request) { reply(w, 409, "not json") }
+	f.answer = func(w http.ResponseWriter, _ *http.Request) { f.reply(w, 409, "not json") }
 	if code, _, errOut = w.run("", "git", "list-repositories"); code != 1 || !strings.Contains(errOut, "Conflict") {
 		t.Errorf("a refusal with no problem document: %d %q", code, errOut)
 	}
@@ -494,7 +513,7 @@ func TestAnAnswerThatHoldsATokenIsPrintedWithItHidden(t *testing.T) {
 	f, w := newFake(t), newWorld(t)
 	w.login(f)
 	f.answer = func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, 200, `{"items":[{"id":"`+secret("p")+`","name":"x","visibility":"private","default_branch":"main","git_server":"s","archived":false}]}`)
+		f.reply(w, 200, `{"items":[{"id":"`+secret("p")+`","name":"x","visibility":"private","default_branch":"main","git_server":"s","archived":false}]}`)
 	}
 	for _, format := range []string{"json", "table", "yaml"} {
 		code, out, _ := w.run("", "git", "list-repositories", "-o", format)
@@ -521,7 +540,12 @@ func TestOutputFormatsAndColumns(t *testing.T) {
 	if code, _, _ = w.run("", "git", "list-repositories", "-o", "table", "--columns", "nothing"); code != 2 {
 		t.Errorf("an unknown column: %d", code)
 	}
-	code, out, _ = w.run("", "git", "list-repositories", "-o", "yaml")
+}
+
+func TestYAMLAndTheDefaultOutput(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	code, out, _ := w.run("", "git", "list-repositories", "-o", "yaml")
 	if code != 0 || !strings.HasPrefix(out, "items:\n") || !strings.Contains(out, "next_cursor: more") {
 		t.Errorf("yaml: %d %q", code, out)
 	}
@@ -582,7 +606,12 @@ func TestHelpComesFromTheContract(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Make a repository") || !strings.Contains(out, "--visibility string (one of private|internal|public)") || !strings.Contains(out, "Example body") {
 		t.Errorf("command help: %d %q", code, out)
 	}
-	code, out, _ = w.run("", "git")
+}
+
+func TestHelpOfAreasAndOfTheProgram(t *testing.T) {
+	f, w := newFake(t), newWorld(t)
+	w.login(f)
+	code, out, _ := w.run("", "git")
 	if code != 0 || !strings.Contains(out, "create-repository") || !strings.Contains(out, "list-repositories") {
 		t.Errorf("area help: %d %q", code, out)
 	}

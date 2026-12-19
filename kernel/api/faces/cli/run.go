@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -63,10 +64,9 @@ func Run(ctx context.Context, env Env, args []string) int {
 	words, rest := firstWords(args, 2)
 	switch {
 	case len(words) == 0 || words[0] == "help" || words[0] == "--help" || words[0] == "-h":
-		return r.top(ctx, rest)
+		return r.top(ctx)
 	case words[0] == "version":
-		_, _ = fmt.Fprintf(env.Stdout, "launchway %s\n", r.env.Version)
-		return exitOK
+		return r.say("launchway " + r.env.Version + "\n")
 	case words[0] == "auth":
 		return r.auth(ctx, words[1:], rest)
 	case len(words) == 1:
@@ -105,7 +105,7 @@ type flagValue struct {
 	isBool bool
 }
 
-func (v flagValue) String() string { return "" }
+func (flagValue) String() string { return "" }
 
 func (v flagValue) Set(s string) error {
 	v.into[v.name] = s
@@ -188,7 +188,7 @@ func (r *runner) usageError(err error) int {
 
 // top is "launchway", "launchway help": what the program is and what it can do. The areas come from the saved contract when the
 // program is signed in and has one.
-func (r *runner) top(ctx context.Context, rest []string) int {
+func (r *runner) top(ctx context.Context) int {
 	var b strings.Builder
 	b.WriteString(`launchway runs the operations of a Launchway server from the command line.
 
@@ -206,8 +206,7 @@ Exit codes: 0 success, 1 the server refused, 2 usage, 3 the server or the networ
 	if cat, _, code := r.catalog(ctx, globals{}); code == exitOK && cat != nil {
 		b.WriteString("\nAreas of the server you are signed in to: " + strings.Join(cat.Areas(), ", ") + "\n")
 	}
-	_, _ = io.WriteString(r.env.Stdout, scrubbed(b.String()))
-	return exitOK
+	return r.say(b.String())
 }
 
 // area lists the commands of one area.
@@ -232,28 +231,27 @@ func (r *runner) area(ctx context.Context, area string, rest []string) int {
 		r.log.Error("there is no such area; the areas are", slog.String("areas", strings.Join(cat.Areas(), ", ")))
 		return exitUsage
 	}
-	_, _ = io.WriteString(r.env.Stdout, scrubbed("launchway "+area+" <command>:\n"+b.String()))
+	return r.say("launchway " + area + " <command>:\n" + b.String())
+}
+
+// say writes text to standard output, through the scrubber, and returns the exit code: success, or failure when the text cannot be written.
+func (r *runner) say(text string) int {
+	if _, err := io.WriteString(r.env.Stdout, scrubbed(text)); err != nil {
+		return exitFailure
+	}
 	return exitOK
 }
 
 // readBody reads the --body argument: a file, or standard input for "-".
 func (r *runner) readBody(name string) ([]byte, error) {
 	const limit = 8 << 20
-	var src io.Reader = r.env.Stdin
-	if name != "-" {
-		f, err := os.Open(name)
-		if err != nil {
-			return nil, fmt.Errorf("cli: %w", err)
-		}
-		defer func() { _ = f.Close() }()
-		src = f
+	if name == "-" {
+		return readAll(r.env.Stdin, limit)
 	}
-	data, err := io.ReadAll(io.LimitReader(src, limit+1))
+	f, err := os.Open(filepath.Clean(name))
 	if err != nil {
 		return nil, fmt.Errorf("cli: %w", err)
 	}
-	if len(data) > limit {
-		return nil, ErrTooBig
-	}
-	return data, nil
+	data, err := readAll(f, limit)
+	return data, errors.Join(err, f.Close())
 }

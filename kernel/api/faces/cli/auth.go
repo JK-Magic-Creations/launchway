@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -34,7 +33,7 @@ func (r *runner) auth(ctx context.Context, words, rest []string) int {
 		}
 		return r.login(ctx, g, tokenStdin)
 	case "status":
-		return r.status(g)
+		return r.status()
 	case "switch":
 		if len(args) != 1 {
 			r.log.Error("auth switch takes the name of a profile (auth status lists them)")
@@ -77,12 +76,12 @@ func (r *runner) login(ctx context.Context, g globals, tokenStdin bool) int {
 	if g.debug {
 		c.debug = r.log
 	}
-	cat, _, err := c.contractFor(ctx, r.env.CacheDir)
+	got, err := c.contractFor(ctx, r.env.CacheDir)
 	if err != nil {
 		r.log.Error("the server's contract cannot be used", slog.Any("error", err))
 		return exitFailure
 	}
-	if code := r.verify(ctx, c, cat, g.org); code != exitOK {
+	if code := r.verify(ctx, c, got.cat, g.org); code != exitOK {
 		return code
 	}
 	s, err := load(r.env.ConfigDir)
@@ -100,8 +99,7 @@ func (r *runner) login(ctx context.Context, g globals, tokenStdin bool) int {
 		r.log.Error("the credentials cannot be kept", slog.Any("error", err))
 		return exitFailure
 	}
-	_, _ = fmt.Fprintf(r.env.Stdout, "signed in as profile %s: %s, Organization %s\n", name, addressOf(server), g.org)
-	return exitOK
+	return r.say("signed in as profile " + name + ": " + addressOf(server) + ", Organization " + g.org + "\n")
 }
 
 // verify asks the server who the token is, with the operation named whoami when the server has one. A server without it cannot be asked,
@@ -128,15 +126,14 @@ func (r *runner) verify(ctx context.Context, c *conn, cat *faces.Catalog, org st
 }
 
 // status lists the profiles and marks the current one. It prints no token.
-func (r *runner) status(g globals) int {
+func (r *runner) status() int {
 	s, err := load(r.env.ConfigDir)
 	if err != nil {
 		r.log.Error("the credentials cannot be read", slog.Any("error", err))
 		return exitUsage
 	}
 	if len(s.Profiles) == 0 {
-		_, _ = io.WriteString(r.env.Stdout, "not signed in\n")
-		return exitOK
+		return r.say("not signed in\n")
 	}
 	names := make([]string, 0, len(s.Profiles))
 	for n := range s.Profiles {
@@ -152,8 +149,7 @@ func (r *runner) status(g globals) int {
 		p := s.Profiles[n]
 		fmt.Fprintf(&b, "%s %s  %s  Organization %s\n", mark, n, addressOf(p.Server), p.Organization)
 	}
-	_, _ = io.WriteString(r.env.Stdout, scrubbed(b.String()))
-	return exitOK
+	return r.say(b.String())
 }
 
 // switchTo makes a profile the current one.
@@ -199,6 +195,5 @@ func (r *runner) logout(g globals) int {
 		r.log.Error("the credentials cannot be kept", slog.Any("error", err))
 		return exitFailure
 	}
-	_, _ = io.WriteString(r.env.Stdout, "signed out of profile "+name+"; the token still works at the server until it is revoked there\n")
-	return exitOK
+	return r.say("signed out of profile " + name + "; the token still works at the server until it is revoked there\n")
 }

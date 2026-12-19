@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -83,15 +82,18 @@ func (r *runner) catalog(ctx context.Context, g globals) (*faces.Catalog, *sessi
 	if code != exitOK {
 		return nil, nil, code
 	}
-	cat, stale, err := s.conn.contractFor(ctx, r.env.CacheDir)
+	got, err := s.conn.contractFor(ctx, r.env.CacheDir)
 	if err != nil {
 		r.log.Error("the server's contract cannot be used", slog.Any("error", err))
 		return nil, nil, exitFailure
 	}
-	if stale {
+	if got.stale {
 		r.log.Warn("the server could not be reached, so the contract saved earlier is used")
 	}
-	return cat, s, exitOK
+	if got.keepErr != nil {
+		r.log.Warn("the contract could not be saved for the next run", slog.Any("error", got.keepErr))
+	}
+	return got.cat, s, exitOK
 }
 
 // command runs "area verb ...".
@@ -100,7 +102,9 @@ func (r *runner) command(ctx context.Context, area, verb string, rest []string) 
 	probe := newFlagSet()
 	globalFlags(probe, &g)
 	// The first look decides the session and finds the command; the flags of the command are read once it is known.
-	_, _ = parse(probe, globalsOnly(rest), nil)
+	if _, err := parse(probe, globalsOnly(rest), nil); err != nil {
+		return r.usageError(err)
+	}
 	cat, s, code := r.catalog(ctx, g)
 	if code != exitOK {
 		return code
@@ -126,8 +130,7 @@ func (r *runner) command(ctx context.Context, area, verb string, rest []string) 
 		return r.usageError(err)
 	}
 	if g.help {
-		_, _ = io.WriteString(r.env.Stdout, scrubbed(cmd.Help()))
-		return exitOK
+		return r.say(cmd.Help())
 	}
 	in := faces.Input{Organization: s.org, Args: args, Flags: given}
 	if g.body != "" {

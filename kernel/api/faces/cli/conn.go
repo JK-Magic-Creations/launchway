@@ -60,7 +60,7 @@ type answer struct {
 }
 
 // send makes the request and reads the whole answer, up to maxAnswer. The token goes in the Authorization header and nowhere else.
-func (c *conn) send(ctx context.Context, req faces.Request) (answer, error) {
+func (c *conn) send(ctx context.Context, req faces.Request) (ans answer, err error) {
 	target := c.server + req.Path
 	if len(req.Query) > 0 {
 		target += "?" + req.Query.Encode()
@@ -92,18 +92,27 @@ func (c *conn) send(ctx context.Context, req faces.Request) (answer, error) {
 	if err != nil {
 		return answer{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
-	defer func() { _ = res.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
-	if err != nil {
-		return answer{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
-	}
-	if len(data) > maxAnswer {
+	defer func() { err = errors.Join(err, res.Body.Close()) }()
+	data, err := readAll(res.Body, maxAnswer)
+	switch {
+	case errors.Is(err, ErrTooBig):
 		return answer{}, ErrTooBig
+	case err != nil:
+		return answer{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	if c.debug != nil {
 		c.debug.Info("answer", slog.Int("status", res.StatusCode), slog.String("request_id", res.Header.Get("X-Request-Id")), slog.Int("bytes", len(data)))
 	}
 	return answer{status: res.StatusCode, header: res.Header, body: data}, nil
+}
+
+// readAll reads at most limit bytes; a longer text is ErrTooBig.
+func readAll(r io.Reader, limit int) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if err == nil && len(data) > limit {
+		return nil, ErrTooBig
+	}
+	return data, err
 }
 
 // freshKey makes an Idempotency-Key: 16 random bytes, in hex.

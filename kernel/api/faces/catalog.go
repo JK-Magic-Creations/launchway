@@ -179,10 +179,9 @@ func tagsOf(doc *contract.Document) (map[string][]string, error) {
 			if !ok {
 				continue
 			}
-			id, _ := op["operationId"].(string)
-			list, _ := op["tags"].([]any)
-			for _, t := range list {
-				if s, isText := t.(string); isText {
+			id := asText(op["operationId"])
+			for _, t := range asList(op["tags"]) {
+				if s := asText(t); s != "" {
 					out[id] = append(out[id], s)
 				}
 			}
@@ -256,8 +255,7 @@ func makeCommand(doc *contract.Document, op contract.Operation, area string) Com
 func describeParam(op contract.Operation, name, in string) string {
 	for _, p := range op.Params {
 		if p.Name == name && p.In == in {
-			d, _ := p.Schema["description"].(string)
-			return d
+			return asText(p.Schema["description"])
 		}
 	}
 	return ""

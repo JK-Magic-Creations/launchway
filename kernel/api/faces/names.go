@@ -18,12 +18,8 @@ func Kebab(name string) string {
 				b.WriteByte('-')
 			}
 		case unicode.IsUpper(r):
-			if i > 0 && b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
-				prev := runes[i-1]
-				nextLower := i+1 < len(runes) && unicode.IsLower(runes[i+1])
-				if unicode.IsLower(prev) || unicode.IsDigit(prev) || (unicode.IsUpper(prev) && nextLower) {
-					b.WriteByte('-')
-				}
+			if i > 0 && b.Len() > 0 && !strings.HasSuffix(b.String(), "-") && startsWord(runes, i) {
+				b.WriteByte('-')
 			}
 			b.WriteRune(unicode.ToLower(r))
 		default:
@@ -31,6 +27,14 @@ func Kebab(name string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// startsWord says whether the capital letter at runes[i] begins a new word: it follows a lower-case letter or a digit, or it is the last
+// capital of a run that is followed by a lower-case letter (the "R" of "HTTPRoute").
+func startsWord(runes []rune, i int) bool {
+	prev := runes[i-1]
+	nextLower := i+1 < len(runes) && unicode.IsLower(runes[i+1])
+	return unicode.IsLower(prev) || unicode.IsDigit(prev) || (unicode.IsUpper(prev) && nextLower)
 }
 
 // verbOf is the verb of an operation of an area: the operation id without the area as its prefix, in kebab case. An id that is the

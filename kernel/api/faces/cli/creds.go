@@ -80,7 +80,7 @@ func load(configDir string) (store, error) {
 	if err = checkPrivate(path, false); err != nil {
 		return store{}, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return store{}, fmt.Errorf("cli: %w", err)
 	}
@@ -141,7 +141,7 @@ func readTokenFile(path string) (string, error) {
 	if err := checkPrivate(path, false); err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return "", fmt.Errorf("cli: %w", err)
 	}

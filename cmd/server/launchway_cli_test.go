@@ -55,14 +55,19 @@ func TestTheCommandLineMakesListsAndArchivesARepositoryOnTheRealServer(t *testin
 	if status, body, _ := r.call("GET", repos+"/payments", maintainer, ""); status != 200 || !strings.Contains(body, `"archived":true`) {
 		t.Errorf("the server's own view of the repository: %d %s", status, body)
 	}
-	// A refusal of the server prints its code and request id, and exits 4 for a missing thing.
-	code, _, errOut = c.run("", "git", "get-repository", "missing")
+	refusals(t, c)
+	r.stop()
+	<-r.done
+}
+
+// refusals checks what the command line says of the server's refusals: the code and the request id, and the exit codes.
+func refusals(t *testing.T, c runCLI) {
+	t.Helper()
+	code, _, errOut := c.run("", "git", "get-repository", "missing")
 	if code != 4 || !strings.Contains(errOut, "code=not_found") || !strings.Contains(errOut, "request_id=") {
 		t.Errorf("a missing repository: %d %q", code, errOut)
 	}
 	if code, _, errOut = c.run("", "git", "create-repository", "--name", "payments"); code != 1 || !strings.Contains(errOut, "code=") {
 		t.Errorf("a repository made twice: %d %q", code, errOut)
 	}
-	r.stop()
-	<-r.done
 }

@@ -44,10 +44,9 @@ func columnsOf(doc *contract.Document, op contract.Operation) columns {
 	if items, isPage := pageItems(doc, row); isPage {
 		c.list, row = true, items
 	}
-	props, _ := row["properties"].(map[string]any)
-	required := stringList(row["required"])
-	for name, v := range props {
-		if p, isMap := v.(map[string]any); isMap && scalarType(resolve(doc, p)) != "" {
+	required := textList(row["required"])
+	for name, v := range asMap(row["properties"]) {
+		if p := asMap(v); p != nil && scalarType(resolve(doc, p)) != "" {
 			c.all = append(c.all, name)
 		}
 	}
@@ -65,17 +64,12 @@ func columnsOf(doc *contract.Document, op contract.Operation) columns {
 
 // pageItems returns the schema of the rows when the schema is a page: an object with an array "items".
 func pageItems(doc *contract.Document, s map[string]any) (map[string]any, bool) {
-	props, _ := s["properties"].(map[string]any)
-	items, _ := props["items"].(map[string]any)
-	items = resolve(doc, items)
+	items := resolve(doc, asMap(asMap(s["properties"])["items"]))
 	if items == nil || items["type"] != "array" {
 		return nil, false
 	}
-	row, ok := items["items"].(map[string]any)
-	if !ok {
-		return nil, false
-	}
-	return resolve(doc, row), true
+	row := resolve(doc, asMap(items["items"]))
+	return row, row != nil
 }
 
 // Columns returns the default columns of the command's table.
@@ -105,7 +99,7 @@ func (c Command) Table(body []byte, chosen []string) (text, next string, err err
 	switch t := v.(type) {
 	case map[string]any:
 		if rows, ok := t["items"].([]any); ok && c.cols.list {
-			next, _ = t["next_cursor"].(string)
+			next = asText(t["next_cursor"])
 			return grid(cols, rows), next, nil
 		}
 		return fields(t, chosen), "", nil
@@ -122,7 +116,7 @@ func grid(cols []string, rows []any) string {
 	}
 	table := [][]string{upper(cols)}
 	for _, r := range rows {
-		obj, _ := r.(map[string]any)
+		obj := asMap(r)
 		line := make([]string, len(cols))
 		for i, name := range cols {
 			line[i] = cell(obj[name])
@@ -141,7 +135,7 @@ func upper(names []string) []string {
 }
 
 func keysOf(row any) []string {
-	obj, _ := row.(map[string]any)
+	obj := asMap(row)
 	var out []string
 	for k, v := range obj {
 		switch v.(type) {

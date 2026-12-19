@@ -15,8 +15,15 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	configDir, _ := os.UserConfigDir()
-	cacheDir, _ := os.UserCacheDir()
+	// A user with no home has no folder to keep a token in: the program then says so when a command needs one.
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		configDir = ""
+	}
+	cacheDir, err := os.UserCacheDir()
+	if err != nil {
+		cacheDir = ""
+	}
 	version := "dev"
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		version = info.Main.Version
