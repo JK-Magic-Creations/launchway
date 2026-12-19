@@ -40,3 +40,19 @@ html:not(.dark) .diagram .dia-dark { display: none; }
 .dark .chip.building { color: #8ab8ff; }
 .reading-time { color: var(--vp-c-text-2); font-size: 14px; margin: -8px 0 16px; }
 .custom-block.tip .custom-block-title { font-weight: 700; }
+
+/* Keyboard focus is always visible, in both themes. */
+:where(a, button, summary, [tabindex]):focus-visible { outline: 3px solid var(--vp-c-brand-1); outline-offset: 2px; }
+/* Smooth motion only when the reader has not asked for less. */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; } }
+@media print { .chip { border-color: #000; color: #000 !important; } }
+/* Chips: a little more presence. */
+.chip { letter-spacing: .01em; }
+.chip.merged::before, .chip.review::before, .chip.building::before, .chip.planned::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; }
+.chip.planned::before { background: transparent; border: 1px solid currentColor; box-sizing: border-box; }
+/* Headings and doc typography. */
+.vp-doc h1 { letter-spacing: -0.02em; }
+.vp-doc h2 { letter-spacing: -0.01em; }
+.VPNavBar .title { font-weight: 700; letter-spacing: -0.01em; }
+.vp-doc a { text-underline-offset: 3px; }
+.vp-doc .custom-block { border-radius: 12px; }
