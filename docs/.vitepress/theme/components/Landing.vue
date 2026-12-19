@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { withBase } from 'vitepress'
 import { data as areas } from '../areas.data'
+import { icons } from './icons'
 
 const page = (path: string) => (path.endsWith('/') ? withBase(path) : withBase(path + '.html'))
 
@@ -46,29 +47,29 @@ const active = ref(-1)
 // ---- Tiles --------------------------------------------------------------------------------------------------------
 // A tile that names an area takes its status from the area; the others carry their own word.
 const differences = [
-  { title: 'Every Organization is walled off', area: 'Organizations and isolation', link: '/concepts/tenancy',
+  { icon: 'shield', title: 'Every Organization is walled off', area: 'Organizations and isolation', link: '/concepts/tenancy',
     text: 'A row-level policy in the database keeps each Organization\'s rows from every other. No query can leave it out, and a test proves it for every table.' },
-  { title: 'Every action is on the record', area: 'Entry ledger', link: '/concepts/ledger',
+  { icon: 'record', title: 'Every action is on the record', area: 'Entry ledger', link: '/concepts/ledger',
     text: 'A change writes its ledger entry in the same transaction as the change. The record exists exactly when the change does, with no logging to remember.' },
-  { title: 'Pipelines and libraries live in Git', area: 'Shared library and extensions', link: '/concepts/next/library',
+  { icon: 'branch', title: 'Pipelines and libraries live in Git', area: 'Shared library and extensions', link: '/concepts/next/library',
     text: 'A pipeline is a file at a commit. A shared library is used at an exact tag, stored once and never moved, so a re-run runs exactly what the first run ran.' },
-  { title: 'Secrets stay with you', area: 'Stations', link: '/concepts/next/stations',
+  { icon: 'key', title: 'Secrets stay with you', area: 'Stations', link: '/concepts/next/stations',
     text: 'The platform holds references, not values. Your Station resolves each secret on your side, and the value never reaches the platform.' },
-  { title: 'Nothing fetched from third parties at run time', area: 'Shared library and extensions', link: '/architecture/library/extensions',
+  { icon: 'package', title: 'Nothing fetched from third parties at run time', area: 'Shared library and extensions', link: '/architecture/library/extensions',
     text: 'Library versions and extensions are pulled in, scanned, approved and stored before they run. The platform has no path that downloads code while it works.' },
-  { title: 'Checks a change cannot edit', area: 'Pipelines', link: '/concepts/protected-pipeline-definitions',
+  { icon: 'lock', title: 'Checks a change cannot edit', area: 'Pipelines', link: '/concepts/protected-pipeline-definitions',
     text: 'Built for code written by people and by AI agents: a change that touches a protected pipeline or policy file is judged by the target branch\'s definitions and needs a Clearance.' },
-  { title: 'Every feature free, self-hosted or hosted', status: 'Decided', link: '/open-decisions',
+  { icon: 'gift', title: 'Every feature free, self-hosted or hosted', status: 'Decided', link: '/open-decisions',
     text: 'There are no tiers and no feature behind a license key. The hosted service charges for usage only: storage and Flight minutes, at visible limits.' },
 ].map((d) => ({ ...d, status: d.area ? statusOf(d.area) : d.status }))
 
 // ---- Reader paths: the three audiences ----------------------------------------------------------------------------
 const paths = [
-  { who: 'Deciding', title: 'Is this for us?', text: 'What Launchway is, who it is for, what it guarantees and how far it is built.',
+  { icon: 'compass', who: 'Deciding', title: 'Is this for us?', text: 'What Launchway is, who it is for, what it guarantees and how far it is built.',
     links: [{ text: 'Overview', to: '/overview/' }, { text: 'Roadmap', to: '/roadmap' }, { text: 'Open decisions', to: '/open-decisions' }] },
-  { who: 'Using', title: 'How do I do it?', text: 'Task-first guides for running the server, pipelines, the shared library and Git hosting.',
+  { icon: 'book', who: 'Using', title: 'How do I do it?', text: 'Task-first guides for running the server, pipelines, the shared library and Git hosting.',
     links: [{ text: 'Guides', to: '/guide/' }, { text: 'Reference', to: '/reference/' }, { text: 'Glossary', to: '/glossary' }] },
-  { who: 'Contributing', title: 'How is it built?', text: 'The design part by part, and the rules a change must pass before it merges.',
+  { icon: 'code', who: 'Contributing', title: 'How is it built?', text: 'The design part by part, and the rules a change must pass before it merges.',
     links: [{ text: 'Design', to: '/design/' }, { text: 'Contributing', to: '/development/' }, { text: 'Gates', to: '/gates' }] },
 ]
 </script>
@@ -78,7 +79,7 @@ const paths = [
     <section class="lw-hero" aria-labelledby="lw-hero-title">
       <div class="lw-hero-text">
         <p class="lw-eyebrow">Open source · Every feature free · Built in the open</p>
-        <h1 id="lw-hero-title">Git hosting, pipelines and delivery in one platform.</h1>
+        <h1 id="lw-hero-title">Git hosting, pipelines and delivery in <em>one platform</em>.</h1>
         <p class="lw-tagline">Every Organization walled off. Every action on the record.</p>
         <p class="lw-lead">
           One developer starts with no setup. An enterprise adds rules, Clearances and audits. Both write the same pipeline:
@@ -128,17 +129,18 @@ const paths = [
       </p>
       <div class="lw-tiles">
         <a v-for="d in differences" :key="d.title" class="lw-tile" :href="page(d.link)">
-          <span class="chip" :class="chipOf(d.status)">{{ labelOf(d.status) }}</span>
+          <span class="lw-tile-top"><svg class="lw-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path v-for="seg in icons[d.icon]" :key="seg" :d="seg" /></svg><span class="chip" :class="chipOf(d.status)">{{ labelOf(d.status) }}</span></span>
           <h3>{{ d.title }}</h3>
           <p>{{ d.text }}</p>
         </a>
       </div>
     </section>
 
-    <section class="lw-section" aria-labelledby="lw-start">
+    <section class="lw-section alt" aria-labelledby="lw-start">
       <h2 id="lw-start">Start where you are</h2>
       <div class="lw-tiles lw-paths">
         <div v-for="p in paths" :key="p.who" class="lw-path">
+          <svg class="lw-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path v-for="seg in icons[p.icon]" :key="seg" :d="seg" /></svg>
           <p class="lw-who">{{ p.who }}</p>
           <h3>{{ p.title }}</h3>
           <p>{{ p.text }}</p>
@@ -152,13 +154,13 @@ const paths = [
     <section class="lw-section" aria-labelledby="lw-shape">
       <h2 id="lw-shape">How it fits together</h2>
       <p class="lw-note">The server plans, stores and records. Only your Station touches your systems, and it opens every connection itself.</p>
-      <figure class="diagram">
-        <img class="dia-light" :src="withBase('/diagrams/c1202bce7f889e6e.light.svg')" alt="People, AI agents and Git events reach the Launchway server, which holds Git hosting, pipelines, the shared library and records; a Station on the customer's side connects out to it, claims steps and reaches the customer's secrets, registries and environments." loading="lazy">
-        <img class="dia-dark" :src="withBase('/diagrams/c1202bce7f889e6e.dark.svg')" alt="People, AI agents and Git events reach the Launchway server, which holds Git hosting, pipelines, the shared library and records; a Station on the customer's side connects out to it, claims steps and reaches the customer's secrets, registries and environments." loading="lazy">
+      <figure class="diagram lw-diagram">
+        <img class="dia-light" :src="withBase('/diagrams/c1202bce7f889e6e.light.svg')" alt="People, AI agents and Git events reach the Launchway server, which holds Git hosting, pipelines, the shared library and records; a Station on the customer's side connects out to it, claims steps and reaches the customer's secrets, registries and environments.">
+        <img class="dia-dark" :src="withBase('/diagrams/c1202bce7f889e6e.dark.svg')" alt="People, AI agents and Git events reach the Launchway server, which holds Git hosting, pipelines, the shared library and records; a Station on the customer's side connects out to it, claims steps and reaches the customer's secrets, registries and environments.">
       </figure>
     </section>
 
-    <section class="lw-section" aria-labelledby="lw-status">
+    <section class="lw-section alt" aria-labelledby="lw-status">
       <h2 id="lw-status">Where it stands</h2>
       <p class="lw-note">Each page carries its status at the top. The table below is read from the Concepts page, so there is one list.</p>
       <div class="lw-status">
@@ -172,6 +174,21 @@ const paths = [
       </div>
       <p class="lw-more"><a :href="page('/roadmap')">Read the roadmap</a>: this week's work and the order of what comes next.</p>
     </section>
+
+    <footer class="lw-footer">
+      <div>
+        <strong>Launchway</strong>
+        <p>Git hosting, pipelines and delivery in one platform. Open source, every feature free.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a :href="page('/roadmap')">Roadmap</a>
+        <a :href="page('/reference/feature-ledger')">Feature ledger</a>
+        <a :href="page('/open-decisions')">Open decisions</a>
+        <a :href="page('/development/')">Contributing</a>
+        <a :href="page('/contributing/licensing')">License</a>
+        <a href="https://github.com/JK-Magic-Creations/launchway">Repository</a>
+      </nav>
+    </footer>
   </div>
 </template>
 
@@ -180,7 +197,7 @@ const paths = [
 a { text-decoration: none; }
 
 /* Hero */
-.lw-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 40px; align-items: center; padding: 24px 0 40px; }
+.lw-hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 40px; align-items: center; padding: 24px 0 40px; }
 .lw-eyebrow { color: var(--vp-c-text-2); font-size: 14px; font-weight: 600; letter-spacing: .02em; margin: 0 0 12px; }
 .lw-hero h1 { font-size: 42px; line-height: 1.12; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 12px; color: var(--vp-c-text-1); }
 .lw-tagline { font-size: 20px; line-height: 1.4; font-weight: 600; margin: 0 0 14px; color: var(--vp-c-brand-1); }
@@ -195,19 +212,19 @@ a { text-decoration: none; }
 .lw-button:focus-visible, .lw-tile:focus-visible, .lw-node a:focus-visible, .lw-landing a:focus-visible { outline: 3px solid var(--vp-c-brand-1); outline-offset: 3px; border-radius: 6px; }
 
 /* The flow: an ordered list laid out along a track; a pulse travels along it. */
-.lw-flow { margin: 0; background: var(--vp-c-bg-soft); border: 1px solid var(--vp-c-divider); border-radius: 16px; padding: 28px 12px 16px; box-shadow: 0 10px 40px rgba(47, 91, 211, .08); }
+.lw-flow { margin: 0; background: var(--vp-c-bg-soft); border: 1px solid var(--vp-c-divider); border-radius: 16px; padding: 32px 12px 16px; box-shadow: 0 20px 60px rgba(47, 91, 211, .18); }
 .lw-track { list-style: none; margin: 0; padding: 0; position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); }
-.lw-track::before { content: ''; position: absolute; left: calc(50% / var(--n)); right: calc(50% / var(--n)); top: 22px; height: 4px; border-radius: 2px; background: var(--vp-c-divider); }
+.lw-track::before { content: ''; position: absolute; left: calc(50% / var(--n)); right: calc(50% / var(--n)); top: 26px; height: 4px; border-radius: 2px; background: var(--vp-c-divider); }
 .lw-node { position: relative; text-align: center; margin: 0; padding: 0 2px; }
 .lw-node a { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--vp-c-text-1); position: relative; }
-.lw-dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 16px; background: var(--vp-c-bg); border: 3px solid var(--vp-c-brand-1); color: var(--vp-c-text-1); transition: transform .2s, background .2s; position: relative; z-index: 1; }
+.lw-dot { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 18px; background: var(--vp-c-bg); border: 3px solid var(--vp-c-brand-1); color: var(--vp-c-text-1); transition: transform .2s, background .2s; position: relative; z-index: 1; }
 .lw-node.building .lw-dot { border-style: dotted; }
 .lw-node.planned .lw-dot { border-style: dashed; border-color: var(--vp-c-text-3); }
 .lw-node[data-on='true'] .lw-dot, .lw-node a:hover .lw-dot { background: var(--vp-c-brand-soft); transform: scale(1.1); }
 .lw-stage { font-weight: 600; font-size: 14px; }
 .lw-node .chip { font-size: 11px; padding: 0 7px; }
 .lw-cap { display: none; }
-.lw-pulse { position: absolute; top: 20px; left: calc(50% / var(--n)); width: 8px; height: 8px; margin: 0; border-radius: 50%; background: var(--vp-c-brand-1); box-shadow: 0 0 12px 3px var(--vp-c-brand-1); animation: lw-run 5s ease-in-out infinite; z-index: 0; }
+.lw-pulse { position: absolute; top: 22px; left: calc(50% / var(--n)); width: 12px; height: 12px; margin: 0; border-radius: 50%; background: var(--vp-c-brand-1); box-shadow: 0 0 0 4px var(--vp-c-brand-soft), 0 0 18px 6px var(--vp-c-brand-1); animation: lw-run 5s ease-in-out infinite; z-index: 0; }
 @keyframes lw-run { 0% { left: calc(50% / var(--n)); opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { left: calc(100% - 50% / var(--n)); opacity: 0; } }
 .lw-flow-note { min-height: 4.2em; padding: 14px 12px 0; font-size: 14px; line-height: 1.55; color: var(--vp-c-text-2); text-align: center; }
 @media (prefers-reduced-motion: reduce) { .lw-pulse { animation: none; display: none; } .lw-dot { transition: none; } .lw-tile, .lw-button { transition: none; } }
@@ -262,13 +279,59 @@ a { text-decoration: none; }
   .lw-tiles, .lw-status { grid-template-columns: minmax(0, 1fr); }
   .lw-flow { padding: 20px 14px 8px; }
   .lw-track { grid-template-columns: 1fr; gap: 14px; }
-  .lw-track::before { left: 21px; right: auto; top: 22px; bottom: 22px; width: 4px; height: auto; }
+  .lw-track::before { left: 26px; right: auto; top: 28px; bottom: 28px; width: 4px; height: auto; }
   .lw-node { text-align: left; padding: 0; }
   .lw-node a { flex-direction: row; align-items: center; gap: 12px; }
-  .lw-cap { display: block; margin: 4px 0 0 56px; font-size: 13px; line-height: 1.5; color: var(--vp-c-text-2); }
-  .lw-pulse { left: 18px; top: 22px; animation-name: lw-run-v; }
+  .lw-cap { display: block; margin: 4px 0 0 68px; font-size: 13px; line-height: 1.5; color: var(--vp-c-text-2); }
+  .lw-pulse { left: 22px; top: 22px; animation-name: lw-run-v; }
   .lw-flow-note { display: none; }
   .lw-strip { padding: 16px; }
 }
-@keyframes lw-run-v { 0% { top: 22px; opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { top: calc(100% - 22px); opacity: 0; } }
+@keyframes lw-run-v { 0% { top: 22px; opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { top: calc(100% - 34px); opacity: 0; } }
+
+/* Hero presence: a grid and a soft glow behind the flow card, drawn in CSS only. */
+.lw-hero > * { position: relative; z-index: 1; }
+.lw-hero::before { content: ''; position: absolute; z-index: 0; inset: -32px -48px 0; pointer-events: none;
+  background-image: linear-gradient(var(--lw-grid) 1px, transparent 1px), linear-gradient(90deg, var(--lw-grid) 1px, transparent 1px);
+  background-size: 36px 36px; -webkit-mask-image: radial-gradient(ellipse at 70% 40%, #000 0%, transparent 70%); mask-image: radial-gradient(ellipse at 70% 40%, #000 0%, transparent 70%); }
+.lw-hero::after { content: ''; position: absolute; z-index: 0; right: -6%; top: -10%; width: 60%; height: 120%; pointer-events: none;
+  background: radial-gradient(closest-side, var(--lw-glow), transparent); }
+.lw-landing { --lw-grid: rgba(47, 91, 211, .09); --lw-glow: rgba(47, 91, 211, .20); --lw-alt: rgba(47, 91, 211, .045); }
+:global(.dark) .lw-landing { --lw-grid: rgba(138, 168, 255, .09); --lw-glow: rgba(59, 103, 224, .30); --lw-alt: rgba(138, 168, 255, .05); }
+.lw-hero h1 { color: var(--vp-c-text-1); }
+.lw-hero h1 em { font-style: normal; color: var(--vp-c-brand-1); }
+
+/* Icons */
+.lw-icon { width: 28px; height: 28px; fill: none; stroke: var(--vp-c-brand-1); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.lw-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lw-tile-top .lw-icon, .lw-path > .lw-icon { padding: 8px; width: 44px; height: 44px; box-sizing: border-box; border-radius: 12px; background: var(--vp-c-brand-soft); }
+.lw-path > .lw-icon { margin-bottom: 10px; }
+
+/* Rhythm: alternate sections sit on a soft band that runs edge to edge. */
+.lw-landing { overflow-x: clip; }
+.lw-section.alt { position: relative; border-top: 0; padding-bottom: 24px; isolation: isolate; }
+.lw-section.alt::before { content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%); background: var(--lw-alt); }
+
+/* Diagram: readable on phones by scrolling sideways inside its own box. */
+.lw-diagram { overflow-x: auto; border: 1px solid var(--vp-c-divider); border-radius: 14px; padding: 12px; background: var(--vp-c-bg); }
+.lw-diagram img { min-width: 640px; display: block; margin: 0 auto; }
+
+/* Footer */
+.lw-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px 40px; margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--vp-c-divider); }
+.lw-footer p { margin: 4px 0 0; font-size: 14px; color: var(--vp-c-text-2); max-width: 26em; }
+.lw-footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: flex-start; }
+.lw-footer nav a { font-size: 14px; font-weight: 600; color: var(--vp-c-brand-1); }
+.lw-footer nav a:hover { text-decoration: underline; }
+
+/* Entrance and hover motion, only when the reader has not asked for less. */
+@media (prefers-reduced-motion: no-preference) {
+  .lw-hero-text, .lw-flow, .lw-tile, .lw-path, .lw-col, .lw-strip { animation: lw-rise .6s ease backwards; }
+  .lw-flow { animation-delay: .1s; }
+  .lw-tile:nth-child(3n+2), .lw-path:nth-child(2) { animation-delay: .06s; }
+  .lw-tile:nth-child(3n), .lw-path:nth-child(3) { animation-delay: .12s; }
+  .lw-tile:hover .lw-icon { transform: scale(1.08) rotate(-3deg); }
+  .lw-icon { transition: transform .25s; }
+}
+@keyframes lw-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (max-width: 640px) { .lw-hero::before { inset: -16px -16px 0; } .lw-diagram img { min-width: 820px; } }
 </style>
