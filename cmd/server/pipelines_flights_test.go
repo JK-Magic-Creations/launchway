@@ -251,7 +251,7 @@ func (f flightsWorld) askedFor() {
 // The role table of the served contract gives the permission to start a Flight to a developer and above and never to a viewer, who
 // still reads, and the operation that starts a Flight asks for it.
 func TestAViewerCannotStartAFlight(t *testing.T) {
-	set, err := module.Load(modules(nil)...)
+	set, err := module.Load(modules(nil, "")...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,12 +37,17 @@ type Module struct {
 // deletion of an Organization.
 func (Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:       Name,
-		Explain:    "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
-		Migrations: &module.Migrations{FS: migrations},
-		Contract:   contractYAML,
-		Records:    append(kinds(), flightKinds()...),
+		Name:          Name,
+		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
+		Migrations:    &module.Migrations{FS: migrations},
+		Contract:      contractYAML,
+		Records:       append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...),
+		Needs:         []string{"git"},
+		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
+			{Kind: JobUnlink, Explain: "Takes the link to a hosted repository off the pipelines linked to it, once the repository is removed for good, and records why."},
+			{Kind: JobPushStart, Explain: "Starts the Flight of one pipeline for one push, as the pusher, once; it records why when it starts none, and is retried when the pipeline or its repository is at a limit."},
+			{Kind: JobPush, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a push to one of its branches or tags, once for each pipeline however often the push is delivered."},
 			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
 			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
 		},
@@ -57,21 +62,24 @@ func (Module) Manifest() module.Manifest {
 		Settings: append([]module.Setting{{
 			Name: SettingMaxPipelines, Explain: "How many pipelines an Organization may hold: live, archived and in the trash alike, until each is removed for good.",
 			Class: blob.ClassOperational, Type: module.SettingInt, Default: "200", Min: 1, Max: 10000, Organization: true,
-		}}, append(flightSettings(), byteSettings()...)...),
+		}}, append(append(flightSettings(), grantSettings()...), byteSettings()...)...),
 		Participant: participant{},
 	}
 }
 
 // Start binds a handler to every operation of the contract.
 func (m Module) Start(_ context.Context, kit *module.Kit) error {
-	records := New(kit.Settings())
-	flights := NewFlights(records, kit.Stations()).WithBlobs(kit.Blobs())
+	records := New(kit.Settings()).WithLookups(kit.Lookups()).WithAuthorizer(kit)
+	flights := NewFlights(records, kit.Stations()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs())
 	if m.store != nil {
 		flights.blobs = m.store
 	}
 	h := &handlers{Records: records, Flights: flights}
 	r := kit.API()
 	return errors.Join(
+		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
+		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
+		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
 		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),
@@ -89,6 +97,11 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesRestorePipeline", h.restorePipeline),
 		api.HandleOrg(r, "pipelinesPurgePipeline", h.purgePipeline),
 		api.HandleOrg(r, "pipelinesStartFlight", h.startFlight),
+		api.HandleOrg(r, "pipelinesSetSecretRefs", h.setSecretRefs),
+		api.HandleOrg(r, "pipelinesSetCredential", h.setCredential),
+		api.HandleOrg(r, "pipelinesCreateSecretGrant", h.createSecretGrant),
+		api.HandleOrg(r, "pipelinesListSecretGrants", h.listSecretGrants),
+		api.HandleOrg(r, "pipelinesRevokeSecretGrant", h.revokeSecretGrant),
 		api.HandleOrg(r, "pipelinesListFlights", h.listFlights),
 		api.HandleOrg(r, "pipelinesGetFlight", h.getFlight),
 		api.HandleOrg(r, "pipelinesListFlightSteps", h.listFlightSteps),
@@ -124,6 +137,9 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 				return q.EraseFlightCounters(ctx, pipelinesdb.EraseFlightCountersParams{OrgID: org, Batch: eraseBatch})
 			},
 			func() (int64, error) {
+				return q.EraseGrants(ctx, pipelinesdb.EraseGrantsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
 				return q.EraseBatch(ctx, pipelinesdb.EraseBatchParams{OrgID: org, Batch: eraseBatch})
 			},
 		} {
@@ -133,7 +149,10 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 				return eraseErr
 			}
 		}
-		// The rows are gone, so the count goes with them.
+		// The rows are gone, so the counts go with them.
+		if _, eraseErr := q.EraseGrantCounts(ctx, org); eraseErr != nil {
+			return eraseErr
+		}
 		_, eraseErr := q.EraseCounts(ctx, org)
 		done = eraseErr == nil
 		return eraseErr

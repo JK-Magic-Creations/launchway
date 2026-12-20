@@ -4,6 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 // The bounds the tables keep, by the checks of the migration: a setting above them is refused, so the tables never refuse what
@@ -16,6 +21,10 @@ const (
 // Config holds the limits of the module, each a setting with a default. Until the kernel serves the values of a module's
 // settings per Organization, they are set for the whole installation when the module is made (Module.Config).
 type Config struct {
+	// CloneBase is the address clients reach the server's own Git at, with the prefix of the address if the server answers at one, such as
+	// "https://git.example.com" or "https://example.com/git"; a repository is read from CloneBase/<organization>/<repository>. Empty when the
+	// server does not know it, and then nothing can be linked to a repository of it.
+	CloneBase string
 	// MaxNameLength is the longest name of a repository or a Git server, in bytes (a name is ASCII); at most 100.
 	MaxNameLength int
 	// MaxBranchLength is the longest default branch, in bytes; at most 200.
@@ -29,11 +38,23 @@ type Config struct {
 	// OldNameDays is how many days an old name of a renamed repository keeps leading to it and stays reserved; zero keeps it
 	// until it is released.
 	OldNameDays int
+	// MaxMirrors is the most push mirrors one repository has.
+	MaxMirrors int
+	// MirrorBackoff is how long a push mirror waits after its first failed push; each failure in a row doubles it, up to
+	// MirrorBackoffMax.
+	MirrorBackoff, MirrorBackoffMax time.Duration
+	// MirrorSourceURL is the address a Station reads a repository from to push it to a mirror: the public address of this installation's Git
+	// transport, https, with no user part ("https://git.example.com"). The repository is read at it as /{organization}/{repository}.git.
+	// Empty means no mirror can be pushed: a Station is told there is no source.
+	MirrorSourceURL string
+	// The Station reads with a credential made for the push it holds: one repository, that item, read only, ending with the item
+	// (stations.Units.MintReadIn). No credential is configured or stored for it.
 }
 
 // DefaultConfig is the Config of a module made with none.
 func DefaultConfig() Config {
-	return Config{MaxNameLength: nameBound, MaxBranchLength: branchBound, EraseBatch: 500, EraseDiskBatch: 64, ReconcilePage: 200, OldNameDays: 0}
+	return Config{MaxNameLength: nameBound, MaxBranchLength: branchBound, EraseBatch: 500, EraseDiskBatch: 64, ReconcilePage: 200, OldNameDays: 0,
+		MaxMirrors: 16, MirrorBackoff: 30 * time.Second, MirrorBackoffMax: time.Hour}
 }
 
 // withDefaults is the Config with the default of every limit left at zero; OldNameDays has zero as its default.
@@ -53,6 +74,15 @@ func (c Config) withDefaults() Config {
 	}
 	if c.EraseDiskBatch == 0 {
 		c.EraseDiskBatch = d.EraseDiskBatch
+	}
+	if c.MaxMirrors == 0 {
+		c.MaxMirrors = d.MaxMirrors
+	}
+	if c.MirrorBackoff == 0 {
+		c.MirrorBackoff = d.MirrorBackoff
+	}
+	if c.MirrorBackoffMax == 0 {
+		c.MirrorBackoffMax = d.MirrorBackoffMax
 	}
 	return c
 }
@@ -77,6 +107,15 @@ func (c Config) check() error {
 	if c.OldNameDays < 0 {
 		errs = append(errs, fmt.Errorf("git: OldNameDays is zero (never) or more, not %d", c.OldNameDays))
 	}
+	if err := checkMirrorSource(c); err != nil {
+		errs = append(errs, err)
+	}
+	if c.MaxMirrors < 1 || c.MaxMirrors > 64 {
+		errs = append(errs, fmt.Errorf("git: MaxMirrors is from 1 to 64, not %d", c.MaxMirrors))
+	}
+	if c.MirrorBackoff < time.Second || c.MirrorBackoffMax < c.MirrorBackoff {
+		errs = append(errs, fmt.Errorf("git: MirrorBackoff is at least a second and no more than MirrorBackoffMax, not %v of %v", c.MirrorBackoff, c.MirrorBackoffMax))
+	}
 	return errors.Join(errs...)
 }
 
@@ -89,6 +128,10 @@ type Hosting struct {
 	// recordsOnly lets a repository of the platform's Git server be made with no disk (the tests of the records ask for it).
 	recordsOnly bool
 	log         *slog.Logger
+	// signals sends the signals the module declares (SignalRefUpdated); nil when the server gave the module no queue.
+	signals *module.Signals
+	// stations queues the Station items of push mirrors; nil for a Hosting that keeps records only, whose mirrors stay due.
+	stations *stations.Units
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are
@@ -124,3 +167,16 @@ func (h *Hosting) ValidName(s string) error { return validName(s, h.cfg.MaxNameL
 
 // ValidBranch says whether a default branch is allowed, and what is wrong with it when it is not.
 func (h *Hosting) ValidBranch(s string) error { return validBranch(s, h.cfg.MaxBranchLength) }
+
+// checkMirrorSource holds the address a Station reads from to an https address with no user part and a plain host, and its credential
+// reference to the form a credential reference has.
+func checkMirrorSource(c Config) error {
+	if c.MirrorSourceURL == "" {
+		return nil
+	}
+	u, err := url.Parse(c.MirrorSourceURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
+		return fmt.Errorf("git: MirrorSourceURL is an https address with a host only, not %q", c.MirrorSourceURL)
+	}
+	return nil
+}

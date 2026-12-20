@@ -22,7 +22,7 @@ import (
 // made, and an upload of a kind nobody declared is refused as an unknown kind.
 func TestAModulesBlobKindsReachTheBlobPart(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
-	p, err := composePartsOf(t, clk, slog.New(slog.NewTextHandler(io.Discard, nil)), participants, append(modules(nil), kindsModule{}))
+	p, err := composePartsOf(t, clk, slog.New(slog.NewTextHandler(io.Discard, nil)), participants, append(modules(nil, ""), kindsModule{}))
 	if err != nil {
 		t.Fatal(err)
 	}

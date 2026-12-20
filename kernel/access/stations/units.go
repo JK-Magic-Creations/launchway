@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -20,12 +21,48 @@ type Hold func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station 
 // item the module declared. A module is handed Units, never the Queue, whose other forms take a Scope and are the kernel's (rule
 // module-surface).
 type Units struct {
-	q    *Queue
-	hold Hold
+	q     *Queue
+	hold  Hold
+	pools PoolCheck
+}
+
+// PoolCheck says whether a pool of Stations exists in the Organization of a unit (PoolExists is the default).
+type PoolCheck func(ctx context.Context, u *work.Unit, pool uuid.UUID) (bool, error)
+
+// WithPools is the Units with another check of pools than PoolExists, for a test that needs a pool to go away.
+func (x *Units) WithPools(check PoolCheck) *Units {
+	if x == nil {
+		return nil
+	}
+	return &Units{q: x.q, hold: x.hold, pools: check}
+}
+
+// PoolExistsIn says whether a pool of Stations of the unit's Organization exists, as the unit's transaction sees it. A pool of another
+// Organization does not exist for the unit. A module checks a pool it was given before it queues work for it: an item queued for a pool
+// that is not there would wait for ever.
+func (x *Units) PoolExistsIn(ctx context.Context, u *work.Unit, pool uuid.UUID) (bool, error) {
+	if x == nil || x.pools == nil {
+		return false, ErrConfig
+	}
+	return x.pools(ctx, u, pool)
 }
 
 // Units is the queue as a module uses it. hold is the Station check of the server.
-func (q *Queue) Units(hold Hold) *Units { return &Units{q: q, hold: hold} }
+func (q *Queue) Units(hold Hold) *Units { return &Units{q: q, hold: hold, pools: PoolExists} }
+
+// PoolExists says whether a pool of Stations exists in the Organization of the unit: the check PoolExistsIn runs unless WithPools gives
+// another.
+func PoolExists(ctx context.Context, u *work.Unit, pool uuid.UUID) (bool, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	_, err = stationdb.New(k.Tx).GetPool(ctx, stationdb.GetPoolParams{OrgID: k.Scope.Organization().ID(), ID: pool})
+	if tenancy.IsNoRows(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
 
 // Held is an item a Station holds under a fence, as a module reads it.
 type Held struct {

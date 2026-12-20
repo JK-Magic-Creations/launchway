@@ -186,7 +186,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	pacer := wait.NewFakePacer()
 	polls, backlogs := make(chan error, 1), make(chan access.NoticeBacklog, 1)
 	waiters := stations.NewWaiters(stations.WaitLimits{})
-	queue, err := stations.New(stations.Config{Clock: w.clk, Recorder: rec, Wake: waiters.Wake})
+	queue, err := stations.New(stations.Config{Clock: w.clk, Recorder: rec, Wake: waiters.Wake, Keys: keys, ModuleKinds: map[string]string{"test.read": "git"}})
 	if err != nil {
 		w.t.Fatal(err)
 	}

@@ -234,6 +234,9 @@ func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	if p.Kind == entry.ActorDeployKey {
 		return s.authorizeDeployKey(ctx, p, req)
 	}
+	if p.Kind == entry.ActorItem {
+		return authorizeItem(p, req)
+	}
 	if role, err := s.authorizeRole(ctx, p, req); role {
 		return err
 	}

@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -43,12 +46,24 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // StepWork is what a Station is told of a step item it holds: everything to run, and nothing it must resolve beyond the references.
 type StepWork struct {
-	FlightID       uuid.UUID
-	Step           string
-	Attempt        int
-	RepositoryURL  string
-	Credential     *keys.SecretRef
-	Commit         string
+	FlightID      uuid.UUID
+	Step          string
+	Attempt       int
+	RepositoryURL string
+	Credential    *keys.SecretRef
+	Commit        string
+	// Ref, RefKind and Event say what the Flight is for: the branch or tag name (or the commit), what it is, and what started it (EventPush
+	// or EventManual). A rule of a Station that is limited by branch or event reads them.
+	Ref, RefKind, Event string
+	// SecretRefs are the patterns on full ref names the secrets may be used on; SecretsWithheld says why the step is given none of the
+	// secrets it names (WithheldUnlinked, WithheldRef), or is empty.
+	SecretRefs      []string
+	SecretsWithheld string
+	// CredentialWithheld says the pipeline names a credential for the clone and no grant of the use git covers it, so none is given.
+	CredentialWithheld string
+	// Withheld names the secrets the step was given none of, and GrantHint says how to give them: who may grant, and the route.
+	Withheld       []WithheldSecret
+	GrantHint      string
 	Checkout       definition.Checkout
 	Image          definition.Image
 	Run            string
@@ -182,10 +197,81 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if _, err = db.StartFlight(ctx, pipelinesdb.StartFlightParams{OrgID: u.Organization(), ID: s.flight.ID}); err != nil && !tenancy.IsNoRows(err) {
 		return StepWork{}, err
 	}
-	return stepWorkOf(s)
+	return f.stepWorkFor(ctx, u, s)
 }
 
-func stepWorkOf(s stepOf) (StepWork, error) {
+// stepWorkFor makes the work of a step a Station has read: what to run, and which of its secrets it is given, by the repository's default
+// branch as Git says it and the grants that cover the pipeline. When secrets were withheld the trail says so.
+func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf) (StepWork, error) {
+	gitDefault, grants, stale, err := f.linkAndGrants(ctx, u, s.pipe)
+	if err != nil {
+		return StepWork{}, err
+	}
+	out, err := stepWorkOf(s, gitDefault, grants, u.Slug())
+	withholdStale(&out.Credential, &out.CredentialWithheld, stale)
+	if err != nil || out.SecretsWithheld == "" {
+		return out, err
+	}
+	return out, u.Record(ctx, entry.Entry{Kind: KindSecretWithheld, Target: flightTarget(s.flight.ID), Facts: map[string]any{
+		"flight": s.flight.ID, "step": s.attempt.Step, "reason": out.SecretsWithheld, "withheld": int64(len(out.Withheld)), "first": firstWithheld(out.Withheld),
+	}})
+}
+
+// firstWithheld names the first secret reference a step was given none of, for the entry that says so.
+func firstWithheld(w []WithheldSecret) string {
+	if len(w) == 0 {
+		return ""
+	}
+	return truncate(w[0].Store+"/"+w[0].Key, 256)
+}
+
+// WithheldSecret is a secret a step names and was given none of.
+type WithheldSecret struct{ Name, Store, Key, Field string }
+
+// linkAndGrants reads what decides what a pipeline is given: the default branch of the repository it is linked to, as the Git module says it
+// now, and the grants that can cover it. The branch is empty, and the grants of the repository are left out, for a pipeline linked to
+// none, one whose repository the module no longer knows, and one whose address is no longer the repository's own (the repository was
+// renamed and the old name taken by another): it is treated as linked to nothing.
+func (f *Flights) linkAndGrants(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline) (gitDefault string, grants []Grant, stale bool, err error) {
+	grants, err = grantsFor(ctx, u, pr)
+	if err != nil {
+		return "", nil, false, err
+	}
+	if pr.RepositoryID == nil || f.records.lookups == nil {
+		return "", grantsOfPipeline(grants), false, nil
+	}
+	found, ok, err := f.records.lookups.Find(ctx, u, LookupRepository, *pr.RepositoryID)
+	if err != nil {
+		return "", nil, false, err
+	}
+	if !ok || found.Address == "" || strings.TrimSuffix(strings.TrimSuffix(pr.RepositoryUrl, "/"), ".git") != found.Address {
+		return "", grantsOfPipeline(grants), ok, nil // stale: the repository is there, and is not at the address the pipeline clones
+	}
+	return found.DefaultBranch, grants, false, nil
+}
+
+// withholdStale takes the clone credential from the work of a pipeline whose address is no longer its repository's own: the address may now
+// name another repository, which a credential must not be sent to.
+func withholdStale(credential **keys.SecretRef, why *string, stale bool) {
+	if stale && *credential != nil {
+		*credential, *why = nil, WithheldUnlinked
+	}
+}
+
+// grantsOfPipeline keeps the grants made to the pipeline itself.
+func grantsOfPipeline(grants []Grant) []Grant {
+	return slices.DeleteFunc(slices.Clone(grants), func(g Grant) bool { return g.TargetKind != GrantToPipeline })
+}
+
+// namedCredential is the credential reference a pipeline names, none when it names none.
+func namedCredential(pr pipelinesdb.PipelinesPipeline) (keys.SecretRef, bool) {
+	if pr.CredentialStore == nil || pr.CredentialKey == nil {
+		return keys.SecretRef{}, false
+	}
+	return keys.SecretRef{Store: *pr.CredentialStore, Key: *pr.CredentialKey, Field: deref(pr.CredentialField)}, true
+}
+
+func stepWorkOf(s stepOf, gitDefault string, grants []Grant, org string) (StepWork, error) {
 	var step *definition.Step
 	for i := range s.def.Steps {
 		if s.def.Steps[i].Name == s.attempt.Step {
@@ -197,11 +283,21 @@ func stepWorkOf(s stepOf) (StepWork, error) {
 	}
 	out := StepWork{
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
+		Ref: fullRefOf(s.flight), RefKind: refKindOf(s.flight), Event: eventOf(s.flight), SecretRefs: secretRefPatterns(s.pipe, gitDefault),
 		Checkout: s.def.Checkout, Image: step.Image, Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
 	}
-	if s.pipe.CredentialStore != nil && s.pipe.CredentialKey != nil {
-		ref := keys.SecretRef{Store: *s.pipe.CredentialStore, Key: *s.pipe.CredentialKey, Field: deref(s.pipe.CredentialField)}
-		out.Credential = &ref
+	if len(out.Secrets) > 0 {
+		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, gitDefault, grants, step.Secrets)
+		if out.SecretsWithheld == WithheldNoGrant {
+			out.GrantHint = grantHint(org, s.pipe, out.Withheld)
+		}
+	}
+	if ref, named := namedCredential(s.pipe); named {
+		if covered(grants, UseGit, ref) {
+			out.Credential = &ref // the credential to clone the repository is not one of the step's secrets, and is granted as the use git
+		} else {
+			out.CredentialWithheld = WithheldNoGrant
+		}
 	}
 	return out, nil
 }
@@ -305,4 +401,38 @@ func stepFinishedFacts(s stepOf, in StepResult, status string) map[string]any {
 		facts["exit_code"] = int64(*in.ExitCode)
 	}
 	return facts
+}
+
+// secretsGiven decides which of a step's secrets it is given: none when the pipeline file was read where its secrets may not be used (the
+// ref rule: unlinked, ref_not_allowed), and otherwise those a grant covers for the pipeline; the others are withheld with no_grant. It
+// answers what was given, why anything was withheld, and what was.
+func secretsGiven(s stepOf, gitDefault string, grants []Grant, named map[string]keys.SecretRef) (map[string]keys.SecretRef, string, []WithheldSecret) {
+	why := secretsWithheldFor(s.pipe, s.flight, gitDefault)
+	given := map[string]keys.SecretRef{}
+	var withheld []WithheldSecret
+	for _, name := range slices.Sorted(maps.Keys(named)) {
+		ref := named[name]
+		if why != "" || !covered(grants, UseSecret, ref) {
+			withheld = append(withheld, WithheldSecret{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field})
+			continue
+		}
+		given[name] = ref
+	}
+	if why == "" && len(withheld) > 0 {
+		why = WithheldNoGrant
+	}
+	if len(given) == 0 {
+		given = nil
+	}
+	return given, why, withheld
+}
+
+// grantHint says, for a step that was given no secret for want of a grant, exactly which grant is missing and how to make it.
+func grantHint(org string, pr pipelinesdb.PipelinesPipeline, withheld []WithheldSecret) string {
+	if len(withheld) == 0 {
+		return ""
+	}
+	w := withheld[0]
+	return fmt.Sprintf("No grant covers the secret %s/%s for the pipeline %s. A member who holds secrets.grant (an owner or a maintainer) grants it with POST /v1/organizations/%s/secret-grants, naming the store %q, the key %q and the pipeline %s as the target.",
+		w.Store, w.Key, pr.Name, org, w.Store, w.Key, pr.ID)
 }

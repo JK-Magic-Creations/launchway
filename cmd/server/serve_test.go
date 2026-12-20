@@ -338,7 +338,7 @@ func composeWith(t *testing.T, clk clock.Clock, participantsOf participantsFunc)
 // composeParts composes the server's parts on a fresh database; the pools are closed when the test ends.
 func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc) (*parts, error) {
 	t.Helper()
-	return composePartsOf(t, clk, log, participantsOf, modules(nil))
+	return composePartsOf(t, clk, log, participantsOf, modules(nil, ""))
 }
 
 // composePartsOf is composeParts with the modules given.

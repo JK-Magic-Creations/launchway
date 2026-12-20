@@ -377,7 +377,7 @@ func TestOverSSHEveryOtherWayInIsRefused(t *testing.T) {
 func TestAPushRecordCarriesTheWayAndTheKey(t *testing.T) {
 	var seen api.TransportVia
 	var found bool
-	record := func(ctx context.Context, _ map[string][2]string) error {
+	record := func(ctx context.Context, _ map[string]api.RefUpdate) error {
 		seen, found = api.TransportViaFrom(ctx)
 		return nil
 	}

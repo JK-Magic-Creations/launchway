@@ -1150,3 +1150,63 @@ func TestTheLifeOfTheKeysIsCountedFromBeforeTheirRead(t *testing.T) {
 		t.Fatalf("%d reads of the store, want 2: the keys outlived a TTL from the start of their read", n)
 	}
 }
+
+// A MAC is the Organization's keyed answer for one use of the key: the same parts give the same MAC, any other part, label, Organization or
+// blind index does not, and a MAC cut short or of another version is not one.
+func TestAMACIsOfOneUseOneOrganizationAndTheWholePartsAndIsNeverABlindIndex(t *testing.T) {
+	w, col, blind := blindWorld(t)
+	mac := func(scope tenancy.Scope, label string, parts ...string) []byte {
+		t.Helper()
+		var out []byte
+		if err := w.in(scope, func(ctx context.Context, tx tenancy.Tx) (e error) {
+			var bs [][]byte
+			for _, p := range parts {
+				bs = append(bs, []byte(p))
+			}
+			out, e = w.svc.MAC(ctx, tx, scope, label, bs...)
+			return e
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	check := func(scope tenancy.Scope, label string, got []byte, parts ...string) bool {
+		t.Helper()
+		var ok bool
+		if err := w.in(scope, func(ctx context.Context, tx tenancy.Tx) (e error) {
+			var bs [][]byte
+			for _, p := range parts {
+				bs = append(bs, []byte(p))
+			}
+			ok, e = w.svc.CheckMAC(ctx, tx, scope, label, got, bs...)
+			return e
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	x := mac(w.a, "launchway/item-read/v1", "a", "bc")
+	if len(x) != crypt.MACLen || x[0] != 1 || !check(w.a, "launchway/item-read/v1", x, "a", "bc") {
+		t.Fatalf("a MAC is %d bytes, version %d, and checks against its own parts", len(x), x[0])
+	}
+	for name, ok := range map[string]bool{
+		"other parts":                   check(w.a, "launchway/item-read/v1", x, "ab", "c"),
+		"another part":                  check(w.a, "launchway/item-read/v1", x, "a", "bd"),
+		"another label":                 check(w.a, "launchway/other/v1", x, "a", "bc"),
+		"another Organization":          check(w.b, "launchway/item-read/v1", x, "a", "bc"),
+		"a MAC cut short":               check(w.a, "launchway/item-read/v1", x[:crypt.MACLen-1], "a", "bc"),
+		"a MAC of a version nobody had": check(w.a, "launchway/item-read/v1", append([]byte{9}, x[1:]...), "a", "bc"),
+	} {
+		if ok {
+			t.Errorf("%s was taken for the MAC", name)
+		}
+	}
+	// Domain separation: a blind index of the same bytes is not this MAC, and this MAC is not that blind index.
+	b := blind(w.a, col, "a")
+	if crypt.EqualBlind(b, x) || check(w.a, "launchway/item-read/v1", b, "a") {
+		t.Error("a blind index and a MAC were confused")
+	}
+	if _, err := w.svc.MAC(t.Context(), nil, w.a, "Bad Label"); !errors.Is(err, crypt.ErrInvalid) {
+		t.Errorf("a label that is not one: %v", err)
+	}
+}

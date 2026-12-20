@@ -46,11 +46,15 @@ type flightWorld struct {
 	fix     *stationsfix.Fixture
 	pool    uuid.UUID
 	station stationsfix.Station
+	repos   *fakeRepos
+	clk     *clock.Fake
+	auth    *fakeAuth
+	queued  *recordedJobs
 }
 
 func newFlightWorld(t *testing.T) *flightWorld {
 	t.Helper()
-	started := moduletest.Start(t, pipelines.Module{})
+	started := moduletest.Start(t, pipelines.Module{}, gitStub{})
 	keys := crypttest.New(t)
 	erasure := &watched{}
 	participants := []tenancy.Participant{keys.Participant()}
@@ -72,10 +76,12 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	}
 	fix := stationsfix.New(t, cell, keys, a, map[string]string{pipelines.KindPlanItem: pipelines.Name, pipelines.KindStepItem: pipelines.Name})
 	pool, st := fix.Provision(t)
-	records := pipelines.New(started.Set.Settings(pipelines.Name))
+	clk := clock.NewFake(fixedNow)
+	repos, queued, auth := &fakeRepos{names: map[uuid.UUID]string{}, branch: map[uuid.UUID]string{}}, &recordedJobs{}, &fakeAuth{denied: map[string]bool{}}
+	records := pipelines.New(started.Set.Settings(pipelines.Name)).WithLookups(repos).WithAuthorizer(auth)
 	return &flightWorld{
-		cell: cell, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units()), fix: fix, pool: pool, station: st,
-		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clock.NewFake(fixedNow)},
+		cell: cell, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units()).WithJobs(queued), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
+		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clk}, clk: clk,
 	}
 }
 
@@ -347,7 +353,7 @@ func TestAFlightOfAnotherOrganizationIsNotFound(t *testing.T) {
 		if _, err := w.flights.GetFlight(ctx, u, uuid.New()); !errors.Is(err, pipelines.ErrNoFlight) {
 			t.Errorf("read of a Flight that is not there: %v", err)
 		}
-		rows, err := w.flights.ListFlights(ctx, u, "payments", 0, 10)
+		rows, err := w.flights.ListFlights(ctx, u, "payments", 0, 10, false)
 		if err != nil || len(rows) != 0 {
 			t.Errorf("the Flights of the other Organization's pipeline of the same name: %d, %v", len(rows), err)
 		}
@@ -359,7 +365,7 @@ func TestAFlightOfAnotherOrganizationIsNotFound(t *testing.T) {
 		t.Errorf("a start of the other Organization's own pipeline of that name has no pool, and no Flight of A's: %v", err)
 	}
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
-		rows, err := w.flights.ListFlights(ctx, u, "payments", 0, 10)
+		rows, err := w.flights.ListFlights(ctx, u, "payments", 0, 10, false)
 		if err != nil || len(rows) != 1 || rows[0].ID != f.ID {
 			t.Errorf("A's Flights: %d, %v", len(rows), err)
 		}
@@ -380,7 +386,7 @@ func TestTheFlightsOfAPipelineArePagedNewestFirst(t *testing.T) {
 	before := int64(0)
 	for range 3 {
 		if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
-			rows, err := w.flights.ListFlights(ctx, u, "payments", before, 2)
+			rows, err := w.flights.ListFlights(ctx, u, "payments", before, 2, false)
 			for _, r := range rows {
 				seen = append(seen, r.Number)
 				before = r.Number
@@ -625,7 +631,7 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 		t.Errorf("what the other Organization holds after the deletion: %+v, want %+v", after, kept)
 	}
 	if err := w.do(t, w.b, true, func(ctx context.Context, u *work.Unit) error {
-		rows, err := w.flights.ListFlights(ctx, u, "kept", 0, 10)
+		rows, err := w.flights.ListFlights(ctx, u, "kept", 0, 10, false)
 		if err != nil || len(rows) != 1 || rows[0].ID != keptFlight.ID {
 			t.Errorf("the other Organization's Flights after the deletion: %d, %v", len(rows), err)
 		}

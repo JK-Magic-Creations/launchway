@@ -20,6 +20,7 @@ blobs:
     allowNetworks: [10.20.0.0/16]
 git:
   enabled: true
+  publicURL: https://example.com/git
 ingress:
   enabled: true
   tls: {secretName: launchway-tls}

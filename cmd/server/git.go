@@ -45,6 +45,9 @@ type gitArgs struct {
 	trusted []netip.Prefix
 	// ssh is Git over SSH, which is served beside the transport in the same Git role.
 	ssh sshArgs
+	// publicURL is the address clients reach the server's own Git at, with its prefix if it has one (-git-public-url); a pipeline is linked
+	// to a repository only by an address that begins with it.
+	publicURL string
 	// holder names who keeps this root: the identity under which the storage-root record is kept (default "platform"). A second server that
 	// keeps its own root is given its own holder; servers that share one volume share the holder.
 	holder string
@@ -109,6 +112,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.holder, "git-holder", "", "who keeps the Git storage root, the name its storage-root record is kept under (default platform); servers that share one volume share the name, and a server with a root of its own gives it another")
 	fs.Var(&g.prefixes, "git-address-prefix", "an extra address prefix of the transport besides the bare form /{organization}/{repository}.git, such as /git for deployments whose addresses are written with it; repeatable; the word must be one no Organization can hold")
 	g.ssh.register(fs)
+	fs.StringVar(&g.publicURL, "git-public-url", "", "the address clients reach this server's Git at, with the address prefix if it has one, such as https://git.example.com or https://example.com/git; a pipeline is linked to a repository only by the address this makes of it")
 	fs.DurationVar(&g.verifyBudget, "git-verify-budget", defaultVerifyBudget, "how long the start's check that every repository the database lists is on the root may run; the transport serves nothing until it ends")
 	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
 }

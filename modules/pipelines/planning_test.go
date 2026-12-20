@@ -49,7 +49,8 @@ func (w *flightWorld) report(t *testing.T, item uuid.UUID, in pipelines.PlanResu
 // planned starts a Flight of a new pipeline and has the Station claim its plan item.
 func (w *flightWorld) planned(t *testing.T, name string) (pipelines.Flight, uuid.UUID, int64) {
 	t.Helper()
-	w.pipeline(t, w.a, name)
+	made := w.pipeline(t, w.a, name)
+	w.mustGrantUse(t, pipelines.UseGit, "vault", "apps/git/*", pipelines.GrantToPipeline, made.ID) // the clone credential is given by a grant
 	f := w.mustStart(t, w.a, name, "")
 	item, fence := w.fix.ClaimQueued(t, w.station)
 	return f, item, fence
@@ -312,7 +313,10 @@ func TestAPlanResultForAFlightThatEndedChangesNothing(t *testing.T) {
 // and the repository address, the ref and the path.
 func TestTheStationGetsAReferenceAndNeverAValue(t *testing.T) {
 	w := newFlightWorld(t)
-	_, item, fence := w.planned(t, "payments")
+	made := w.pipeline(t, w.a, "payments")
+	w.mustGrantUse(t, pipelines.UseGit, "vault", "apps/git/*", pipelines.GrantToPipeline, made.ID)
+	w.mustStart(t, w.a, "payments", "")
+	item, fence := w.fix.ClaimQueued(t, w.station)
 	var got pipelines.PlanWork
 	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
 		got, err = w.flights.HeldPlan(ctx, u, item, fence)

@@ -22,6 +22,10 @@ x-launchway-permissions:
     description: "Lets a member start a Flight of one of the Organization's pipelines."
     held: organization
     roles: [developer, maintainer, owner]
+  secrets.grant:
+    description: "Lets a member grant a pipeline or a repository the use of a secret reference, see the grants and take them away."
+    held: organization
+    roles: [maintainer, owner]
 paths:
   /v1/organizations/{organization}/pipelines:
     get:
@@ -196,7 +200,7 @@ paths:
     patch:
       operationId: pipelinesUpdatePipeline
       summary: Change a pipeline
-      description: "Changes the repository address, credential reference, default branch, definition path or settings of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A credential given as an empty object clears the reference. The name is not changed here."
+      description: "Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. The credential reference and the refs the pipeline's secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -596,6 +600,283 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/pipelines/{pipeline}/secret-refs:
+    put:
+      operationId: pipelinesSetSecretRefs
+      summary: Name the refs a pipeline's secrets may be used on
+      description: Replaces the patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the default branch of its repository. An empty list means the default branch only. This widens who is given secrets, so it is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [pipelines.pipeline_changed]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineSecretRefs"
+            example:
+              refs: ["refs/heads/release/*"]
+      responses:
+        "200":
+          description: The pipeline, with its refs changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                name: payments
+                repository_url: https://git.example.com/acme/payments.git
+                default_branch: main
+                definition_path: .launchway/pipeline.yaml
+                settings: {}
+                secret_refs: ["refs/heads/release/*"]
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/pipelines/{pipeline}/credential:
+    put:
+      operationId: pipelinesSetCredential
+      summary: Name the credential that clones a pipeline's repository
+      description: Replaces the reference to the credential the pipeline's Stations clone its repository with, or clears it with an empty object. It is a reference, never a value, and a step is given it only when a grant of the use git covers it. Changing it is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: pipelines.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [pipelines.pipeline_changed]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineCredential"
+            example:
+              credential:
+                store: vault
+                key: apps/git/robot
+                field: token
+      responses:
+        "200":
+          description: The pipeline, with its credential changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                name: payments
+                repository_url: https://git.example.com/acme/payments.git
+                credential:
+                  store: vault
+                  key: apps/git/robot
+                  field: token
+                default_branch: main
+                definition_path: .launchway/pipeline.yaml
+                settings: {}
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/secret-grants:
+    get:
+      operationId: pipelinesListSecretGrants
+      summary: List the grants of secrets
+      description: Returns a page of the grants of the Organization in the order of their ids, with a cursor for the next page. A grant names a secret reference (a store and a key, never a value) and the repository or pipeline it is granted to. Only a member who may grant sees them.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: secrets.grant
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most grants a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: A page of grants.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretGrantPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b10
+                    store: vault
+                    key: apps/payments/*
+                    use: secret
+                    any_pipeline: false
+                    definition_paths: [.launchway/pipeline.yaml]
+                    target:
+                      kind: repository
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a30
+                    granted_by:
+                      kind: person
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: pipelinesCreateSecretGrant
+      summary: Grant the use of a secret
+      description: Grants a repository or a pipeline the use of a secret reference, so that the steps of its pipelines are given the secret, at the refs it may be used on. The key is exact, or ends in /* to grant every key under a prefix; a field may be named, and any is granted when none is. Nothing is granted by default, and a grant holds the name of a secret, never a value. The target must exist in the Organization. Granting is a decision, which an agent may not make. Send an Idempotency-Key to make a retry safe.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: secrets.grant
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [pipelines.secret_granted]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecretGrantNew"
+            example:
+              store: vault
+              key: apps/payments/*
+              target:
+                kind: repository
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a30
+      responses:
+        "201":
+          description: The grant.
+          headers:
+            Location:
+              description: The address of the grant.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretGrant"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b10
+                store: vault
+                key: apps/payments/*
+                use: secret
+                any_pipeline: false
+                definition_paths: [.launchway/pipeline.yaml]
+                target:
+                  kind: repository
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a30
+                granted_by:
+                  kind: person
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/secret-grants/{grant_id}:
+    delete:
+      operationId: pipelinesRevokeSecretGrant
+      summary: Take a grant of a secret away
+      description: Takes a grant away. A step that is read after this is given no secret the grant covered, unless another grant covers it. The trail keeps who granted and who revoked, and names the reference, never a value.
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: secrets.grant
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [pipelines.secret_revoked]
+      x-launchway-error-codes: [organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GrantID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: The grant was taken away.
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/organizations/{organization}/pipelines/{pipeline}/flights:
     get:
       operationId: pipelinesListFlights
@@ -634,6 +915,12 @@ paths:
           schema:
             type: string
             enum: [number]
+        - name: include_skipped
+          in: query
+          required: false
+          description: Whether to list the Flights a push started that the definition did not want (cause not_triggered) or that a newer push to the same ref replaced (cause superseded); they are left out unless this is true.
+          schema:
+            type: boolean
       responses:
         "200":
           description: A page of Flights.
@@ -1140,6 +1427,9 @@ paths:
                   field: token
                 ref: main
                 definition_path: .launchway/pipeline.yml
+                flight_ref: refs/heads/main
+                ref_kind: branch
+                event: manual
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1255,6 +1545,9 @@ paths:
                 attempt: 1
                 repository_url: https://git.example.com/acme/payments.git
                 commit: 0123456789abcdef0123456789abcdef01234567
+                ref: refs/heads/main
+                ref_kind: branch
+                event: push
                 checkout: {enabled: true, depth: 1, sparse: [], submodules: "off", large_files: false}
                 image: {ref: "registry.example.com/base/go:1.27"}
                 run: go build ./...
@@ -1346,6 +1639,16 @@ components:
       in: path
       required: true
       description: The id of the pipeline in the trash.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    GrantID:
+      name: grant_id
+      in: path
+      required: true
+      description: The id of the grant.
       schema:
         type: string
         format: uuid
@@ -1447,6 +1750,11 @@ components:
           description: The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one.
           minLength: 36
           maxLength: 36
+        repository_id:
+          type: string
+          description: The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start.
+          minLength: 36
+          maxLength: 36
     PipelineChange:
       type: object
       description: The changes to make; a field left out is not changed.
@@ -1457,20 +1765,6 @@ components:
           description: The new address of the repository.
           minLength: 1
           maxLength: 2048
-        credential:
-          type: object
-          description: The new credential reference, with the fields of a SecretReference. An empty object clears it.
-          additionalProperties: false
-          properties:
-            store:
-              type: string
-              maxLength: 100
-            key:
-              type: string
-              maxLength: 200
-            field:
-              type: string
-              maxLength: 100
         default_branch:
           type: string
           description: The new default branch, without refs/heads/.
@@ -1486,6 +1780,10 @@ components:
         pool_id:
           type: string
           description: The id of the pool of Stations that run the pipeline's Flights; an empty string clears it.
+          maxLength: 36
+        repository_id:
+          type: string
+          description: The id of the hosted repository whose pushes start the pipeline; an empty string removes the link.
           maxLength: 36
     PipelinePurge:
       type: object
@@ -1528,6 +1826,15 @@ components:
           type: string
           format: uuid
           description: The id of the pool of Stations that run the pipeline's Flights; absent until one is named.
+        repository_id:
+          type: string
+          format: uuid
+          description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
+        secret_refs:
+          type: array
+          description: The refs the pipeline's secrets may be used on besides the default branch.
+          items:
+            type: string
         archived:
           type: boolean
           description: Whether the pipeline is archived.
@@ -1569,6 +1876,15 @@ components:
           type: string
           format: uuid
           description: The id of the pool of Stations that run the pipeline's Flights; absent until one is named.
+        repository_id:
+          type: string
+          format: uuid
+          description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
+        secret_refs:
+          type: array
+          description: The refs the pipeline's secrets may be used on besides the default branch.
+          items:
+            type: string
         archived:
           type: boolean
           description: Whether the pipeline was archived.
@@ -1659,7 +1975,7 @@ components:
       type: object
       description: Where the definition of a Flight is read from.
       additionalProperties: false
-      required: [repository_url, ref, definition_path]
+      required: [repository_url, ref, definition_path, flight_ref, event]
       properties:
         repository_url:
           type: string
@@ -1667,10 +1983,26 @@ components:
           maxLength: 2048
         credential:
           $ref: "#/components/schemas/PlanCredentialRef"
+        credential_withheld:
+          type: string
+          enum: [no_grant, unlinked]
+          description: Present when the pipeline names a credential for the clone and none is given, because no grant of the use git covers it (no_grant) or because the pipeline's address is no longer its repository's own (unlinked).
         ref:
           type: string
-          description: The branch, tag or commit the Flight runs at.
+          description: The branch, tag or commit the definition is read at; for a Flight a push started, the commit the push moved the ref to.
           maxLength: 256
+        flight_ref:
+          type: string
+          description: The full name of the ref the Flight runs for, as for a step; empty while it is not known what a ref asked for by hand is.
+          maxLength: 256
+        ref_kind:
+          type: string
+          enum: [branch, tag, commit]
+          description: What the ref of the Flight is; absent when it is not known yet (a Flight started by hand at a name the Station has not read).
+        event:
+          type: string
+          enum: [push, manual]
+          description: What started the Flight.
         definition_path:
           type: string
           description: The path of the definition file in the repository.
@@ -1754,7 +2086,7 @@ components:
       type: object
       description: Everything a Station needs to run one attempt of a step.
       additionalProperties: false
-      required: [flight, step, attempt, repository_url, commit, checkout, image, run, env, secrets, timeout_seconds, artifacts]
+      required: [flight, step, attempt, repository_url, commit, ref, event, checkout, image, run, env, secrets, timeout_seconds, artifacts]
       properties:
         flight:
           type: string
@@ -1774,10 +2106,26 @@ components:
           maxLength: 2048
         credential:
           $ref: "#/components/schemas/PlanCredentialRef"
+        credential_withheld:
+          type: string
+          enum: [no_grant, unlinked]
+          description: Present when the pipeline names a credential for the clone and none is given, because no grant of the use git covers it (no_grant) or because the pipeline's address is no longer its repository's own (unlinked).
         commit:
           type: string
           description: The full commit id to check out, the one the definition was read at.
           maxLength: 64
+        ref:
+          type: string
+          description: The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet.
+          maxLength: 256
+        ref_kind:
+          type: string
+          enum: [branch, tag, commit]
+          description: What the ref is; absent only for a Flight started by hand whose ref the Station has not told apart.
+        event:
+          type: string
+          enum: [push, manual]
+          description: What started the Flight.
         checkout:
           type: object
           description: How to clone.
@@ -1845,6 +2193,38 @@ components:
           items:
             type: object
             additionalProperties: false
+            required: [name, store, key, refs]
+            properties:
+              name:
+                type: string
+                maxLength: 256
+              store:
+                type: string
+                maxLength: 128
+              key:
+                type: string
+                maxLength: 512
+              field:
+                type: string
+                maxLength: 128
+              refs:
+                type: array
+                maxItems: 21
+                description: The patterns on full ref names the secret may be used on. A Station resolves the secret only when the ref of the step matches one of them, matching the whole name; a tag named main does not match refs/heads/main.
+                items:
+                  type: string
+                  maxLength: 256
+        secrets_withheld:
+          type: string
+          enum: [unlinked, ref_not_allowed, no_grant]
+          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline; withheld lists those it was given none of. Absent when the step was given its secrets.
+        withheld:
+          type: array
+          maxItems: 50
+          description: The secrets the step names and was given none of, when secrets_withheld says so.
+          items:
+            type: object
+            additionalProperties: false
             required: [name, store, key]
             properties:
               name:
@@ -1859,6 +2239,10 @@ components:
               field:
                 type: string
                 maxLength: 128
+        grant_hint:
+          type: string
+          maxLength: 1024
+          description: For secrets_withheld no_grant, exactly which grant is missing and how it is made.
         timeout_seconds:
           type: integer
           minimum: 0
@@ -2007,6 +2391,143 @@ components:
           type: string
           format: date-time
           description: When the Flight ended. Absent while it is open.
+    PipelineSecretRefs:
+      type: object
+      description: The refs a pipeline's secrets may be used on.
+      additionalProperties: false
+      required: [refs]
+      properties:
+        refs:
+          type: array
+          maxItems: 20
+          description: Patterns on full ref names (refs/heads/release/*, refs/tags/v*) besides the default branch of the repository. Empty means the default branch only.
+          items:
+            type: string
+            minLength: 11
+            maxLength: 256
+    PipelineCredential:
+      type: object
+      description: The credential reference that clones the repository.
+      additionalProperties: false
+      required: [credential]
+      properties:
+        credential:
+          type: object
+          description: The credential reference, with the fields of a SecretReference. An empty object clears it.
+          additionalProperties: false
+          properties:
+            store:
+              type: string
+              maxLength: 100
+            key:
+              type: string
+              maxLength: 200
+            field:
+              type: string
+              maxLength: 100
+    SecretGrantTarget:
+      type: object
+      description: What a grant is made to.
+      additionalProperties: false
+      required: [kind, id]
+      properties:
+        kind:
+          type: string
+          enum: [repository, pipeline]
+          description: A hosted repository, which covers the pipelines linked to it, or one pipeline.
+        id:
+          type: string
+          format: uuid
+          description: The id of the repository or the pipeline.
+    SecretGrantNew:
+      type: object
+      description: What a grant is made with.
+      additionalProperties: false
+      required: [store, key, target]
+      properties:
+        store:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The name of the store the secret is kept in.
+        key:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The key of the secret in its store, or a prefix that ends in /* to grant every key under it.
+        field:
+          type: string
+          maxLength: 100
+          description: The one field that is granted; any field when it is left out.
+        use:
+          type: string
+          enum: [secret, git]
+          description: What the grant is for. secret, the default, is a secret a step names; git is the credential that clones the repository.
+        any_pipeline:
+          type: boolean
+          description: For a grant to a repository, grant every pipeline linked to it, now and later. It is a choice made out loud and the trail shows it. When it is not set, the grant covers the definition paths below.
+        definition_paths:
+          type: array
+          maxItems: 50
+          description: For a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers. When none are given, the definition paths of the pipelines linked to the repository now.
+          items:
+            type: string
+            maxLength: 256
+        target:
+          $ref: "#/components/schemas/SecretGrantTarget"
+    SecretGrant:
+      type: object
+      description: A grant of the use of a secret reference. It holds the name of a secret, never a value.
+      additionalProperties: false
+      required: [id, store, key, use, any_pipeline, definition_paths, target, granted_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the grant.
+        store:
+          type: string
+          description: The name of the store.
+        key:
+          type: string
+          description: The key, or the prefix that ends in /*.
+        field:
+          type: string
+          description: The field that is granted; absent for any.
+        use:
+          type: string
+          enum: [secret, git]
+          description: What the grant is for.
+        any_pipeline:
+          type: boolean
+          description: Whether a grant to a repository covers every pipeline linked to it.
+        definition_paths:
+          type: array
+          description: The definition paths of the pipelines a grant to a repository covers, when it is not for any pipeline.
+          items:
+            type: string
+        target:
+          $ref: "#/components/schemas/SecretGrantTarget"
+        granted_by:
+          $ref: "#/components/schemas/FlightPrincipal"
+        created_at:
+          type: string
+          format: date-time
+          description: When the grant was made.
+    SecretGrantPage:
+      type: object
+      description: A page of grants.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The grants of the page.
+          items:
+            $ref: "#/components/schemas/SecretGrant"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last one.
     FlightPage:
       type: object
       description: A page of Flights, newest first.

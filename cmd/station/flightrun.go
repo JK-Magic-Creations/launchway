@@ -34,6 +34,8 @@ type flightFlags struct {
 	namespace, kubeconfig, kubectx string
 	helperImage                    string
 	workDir, gitProgram            string
+	// caFile is the bundle of certificate authorities Git verifies HTTPS servers with, made from --git-ca-file; empty when none was given.
+	caFile string
 }
 
 // addFlightFlags registers the flags of pipeline work on fs.
@@ -76,7 +78,7 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 		return err
 	}
 	scratch := filepath.Join(f.workDir, "git")
-	gc, err := git.New(ctx, git.Config{Runner: gitRunner{}, Program: f.gitProgram, Scratch: scratch, Secrets: layer})
+	gc, err := git.New(ctx, git.Config{Runner: gitRunner{}, Program: f.gitProgram, Scratch: scratch, Secrets: layer, CAFile: f.caFile})
 	if err != nil {
 		return fmt.Errorf("the git client: %w", err)
 	}

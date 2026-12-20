@@ -2,6 +2,6 @@
 # template: git.pathPrefix
 images:
   git: registry.internal.example/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
-git: {enabled: true, pathPrefix: /scm/git}
+git: {enabled: true, pathPrefix: /scm/git, publicURL: "https://git.example.com"}
 blobs:
   pvc: {accessModes: [ReadWriteMany]}

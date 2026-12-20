@@ -178,7 +178,8 @@ func (h *handlers) listFlights(ctx context.Context, call *api.OrgCall, _ api.Non
 			return FlightPage{}, api.ErrCursor
 		}
 	}
-	rows, err := h.ListFlights(ctx, call.Unit, call.Path("pipeline"), before, page.Fetch())
+	skipped, _ := call.Query("include_skipped")
+	rows, err := h.ListFlights(ctx, call.Unit, call.Path("pipeline"), before, page.Fetch(), skipped == "true")
 	if err != nil {
 		return FlightPage{}, flightProblem(err)
 	}

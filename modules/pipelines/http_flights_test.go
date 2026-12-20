@@ -53,7 +53,7 @@ func newFlightServer(t *testing.T) *flightServer { return newFlightServerWith(t,
 // newFlightServerWith is newFlightServer with the module as given: one with a store of bytes of its own, say.
 func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	t.Helper()
-	set, err := module.Load(mod, identityStub{})
+	set, err := module.Load(mod, gitStub{}, identityStub{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 		t.Fatal(err)
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
-		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{},
+		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{now: fixedNow},
 		Authorizer: flightRoles, Clock: clock.NewFake(fixedNow),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Recorder: rec, Crypt: keys, Ready: started.Ready(),

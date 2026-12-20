@@ -61,6 +61,8 @@ func tuneGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Aut
 		// door with none has only anonymous callers, and none of them may push.
 		PushEnabled: authn != nil,
 		Prefixes:    p.prefixes, Reserved: admin.CannotBeSlug,
+		// A push starts Flights of the pipelines linked to the repository, as far as the pusher could have started them (pipelines.run).
+		RecordPermissions: []string{"pipelines.run"},
 	}
 	if tune != nil {
 		tune(&cfg)
@@ -144,9 +146,13 @@ func (n transportNotifier) PushReceived(ctx context.Context, result role.PushRes
 	if result.RepositoryVersion != n.call.RepositoryVersion {
 		return errors.New("server: the push notice and door decision have different repository versions")
 	}
-	updates := make(map[string][2]string, len(result.Updates))
+	updates := make(map[string]api.RefUpdate, len(result.Updates))
 	for _, update := range result.Updates {
-		updates[update.Ref] = [2]string{update.Old, update.New}
+		moved := api.RefUpdate{Old: update.Old, New: update.New}
+		if changed, ok := result.Changed[update.Ref]; ok && changed.Known {
+			moved.Changed, moved.ChangedKnown = changed.Paths, true
+		}
+		updates[update.Ref] = moved
 	}
 	if n.via != nil {
 		ctx = api.WithTransportVia(ctx, *n.via)

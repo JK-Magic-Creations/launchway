@@ -90,6 +90,25 @@ func kinds() []entry.Spec {
 		{Kind: KindImported, Explain: "A repository was imported onto the disk and proved: every ref on disk equals the ref given, and Git's full check of the repository passed.",
 			Fields: []entry.Field{{Name: "refs", Type: entry.FieldInt}, {Name: "compared", Type: entry.FieldInt},
 				{Name: "pack_bytes", Type: entry.FieldInt}, {Name: "resumed", Type: entry.FieldBool}}},
+		{Kind: KindMirrorCreated, Explain: "A push mirror was made for a repository: where it pushes, the store its credential is in (never the credential) and the pool of Stations that pushes.",
+			Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}, {Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "pool", Type: entry.FieldUUID},
+				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}}},
+		{Kind: KindMirrorChanged, Explain: "The settings of a push mirror were changed.",
+			Fields: []entry.Field{{Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "pool", Type: entry.FieldUUID}, {Name: "enabled", Type: entry.FieldBool},
+				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}}},
+		{Kind: KindMirrorDeleted, Explain: "A push mirror was removed.", Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}}},
+		{Kind: KindMirrorDisabled, Explain: "A push mirror was turned off by the module, with the reason: its repository went to the trash.",
+			Fields: []entry.Field{{Name: "reason", Type: entry.FieldString, Max: 64}}},
+		{Kind: KindMirrorQueued, Explain: "The push of a mirror was queued for the Stations of its pool.",
+			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "repository", Type: entry.FieldUUID}, {Name: "attempt", Type: entry.FieldInt}}},
+		{Kind: KindMirrorNoPool, Explain: "A push mirror was put to rest because its pool of Stations is gone; it is pushed again when a person gives it another pool.",
+			Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}, {Name: "pool", Type: entry.FieldUUID}, {Name: "reason", Type: entry.FieldString, Max: 64}}},
+		{Kind: KindMirrorNoSource, Explain: "A push mirror was put to rest because the installation has no address its Stations read repositories from; it is pushed again when a person changes it or asks for a push.",
+			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "reason", Type: entry.FieldString, Max: 80}}},
+		{Kind: KindMirrorPushed, Explain: "A Station pushed a mirror and reported that it did.",
+			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result_code", Type: entry.FieldString, Max: 64}}},
+		{Kind: KindMirrorFailed, Explain: "The push of a mirror failed, or was lost; it is tried again after the backoff.",
+			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result_code", Type: entry.FieldString, Max: 64}, {Name: "attempts", Type: entry.FieldInt}, {Name: "next_due_at", Type: entry.FieldTime}}},
 		{Kind: KindDiskRefused, Explain: "A job asked to remove a repository from disk and its record exists, so nothing was removed."},
 		{Kind: KindDiskGaveUp, Explain: "A disk job failed its last attempt and gave up; the repository on disk is as it was, and the reconciler or an operator makes it right.",
 			Fields: []entry.Field{{Name: "wanted", Type: entry.FieldString, Max: 16}, {Name: "attempts", Type: entry.FieldInt}}},
@@ -118,12 +137,19 @@ func (m Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    kinds(),
+		Lookups:    []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
+		Signals:    []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{
 			{Kind: KindDiskSync, Long: true,
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
 			{Kind: KindReconcile, Long: true,
 				Explain: "Compares one Organization's repository records with its disk, a page at a time: queues the making of a repository that is missing, reports directories with no record, removes nothing."},
+			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
+			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
+			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
 		},
+		Items: []module.ItemKind{{Kind: KindMirrorPush, OnLost: KindMirrorLost,
+			Explain: "A push of one repository to a mirror: the Station reads the repository from this server with a credential for that repository and that item, resolves the mirror's credential in its own stores, pushes, and reports a result code."}},
 		Participant: m.participant(),
 	}
 }
@@ -147,8 +173,27 @@ func (m Module) start(kit *module.Kit, recordsOnly bool) error {
 		}
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
+	h.signals = kit.Signals()
+	h.stations = kit.Stations()
+	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
+		h.jobs, h.log = kj, kit.Logger()
+	}
+	if err = kit.Lookup(LookupRepository, h.lookupRepository); err != nil {
+		return err
+	}
 	r := kit.API()
 	return errors.Join(
+		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
+		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
+		kit.Job(KindMirrorResync, h.resyncMirror, jobs.KindOptions{}),
+		api.HandleOrg(r, "gitListMirrors", h.listMirrors),
+		api.HandleOrg(r, "gitCreateMirror", h.createMirror),
+		api.HandleOrg(r, "gitGetMirror", h.getMirror),
+		api.HandleOrg(r, "gitUpdateMirror", h.updateMirror),
+		api.HandleOrg(r, "gitDeleteMirror", h.deleteMirror),
+		api.HandleOrg(r, "gitSyncMirror", h.syncMirror),
+		api.HandleOrg(r, "gitGetMirrorPush", h.heldMirrorPush),
+		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),
 		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{}),
 		api.HandleOrg(r, "gitReconcileDisk", h.reconcileDisk),
@@ -220,8 +265,12 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		}
 		// Every repository is gone, so no row names a Git server any longer.
 		servers, serr := q.EraseServers(ctx, gitdb.EraseServersParams{OrgID: e.Organization(), Batch: p.batch})
+		if serr != nil {
+			return serr
+		}
+		_, cerr := q.ErasePushCounters(ctx, e.Organization())
 		done = aliases < int64(p.batch) && servers < int64(p.batch)
-		return serr
+		return cerr
 	})
 	return done, err
 }
