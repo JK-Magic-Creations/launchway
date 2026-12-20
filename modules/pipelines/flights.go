@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
@@ -81,7 +82,13 @@ type Flight struct {
 	// Commit is the commit the ref named when a Station read the definition; empty before that.
 	Commit string
 	// DefinitionID is the definition the Flight was planned from; the nil id before that.
-	DefinitionID    uuid.UUID
+	DefinitionID uuid.UUID
+	// RefKind is what the ref named when a Station read the definition: branch, tag or commit; empty before that.
+	RefKind string
+	// Cause says why a Flight ended failed before or without a step failing; empty otherwise.
+	Cause string
+	// Problems are the problems of a definition that could not be planned, at most a hundred, with their lines and columns.
+	Problems        []definition.Problem
 	StartedByKind   entry.ActorKind
 	StartedBy       uuid.UUID
 	CancelRequested bool
@@ -134,6 +141,37 @@ func flightKinds() []entry.Spec {
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "pipeline", Type: entry.FieldUUID}, {Name: "number", Type: entry.FieldInt},
 			{Name: "ref", Type: entry.FieldString, Max: refBound},
 		},
+	}, {
+		Kind: KindFlightPlanned, Explain: "The definition of a Flight was read at a commit and checked: its steps were made, and those that need nothing were queued.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "commit", Type: entry.FieldString, Max: 64},
+			{Name: "definition", Type: entry.FieldString, Max: 64}, {Name: "steps", Type: entry.FieldInt},
+		},
+	}, {
+		Kind: KindFlightFinished, Explain: "A Flight ended: its final status, and the cause when it failed before or without a step failing.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "status", Type: entry.FieldString, Max: 16}, {Name: "cause", Type: entry.FieldString, Max: 64},
+		},
+	}, {
+		Kind: KindStepFinished, Explain: "A step attempt ended: its status, the cause when it failed, its exit code and the digest of the image it ran in.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},
+			{Name: "status", Type: entry.FieldString, Max: 16}, {Name: "cause", Type: entry.FieldString, Max: 64}, {Name: "exit_code", Type: entry.FieldInt},
+			{Name: "image_digest", Type: entry.FieldString, Max: 80},
+		},
+	}, {
+		Kind: KindStepQueued, Explain: "A step attempt was queued for a Station: its needs all succeeded and its condition held.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt}},
+	}, {
+		Kind: KindStepStarted, Explain: "A Station took a step attempt to run: the attempt is running from now.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt}, {Name: "station", Type: entry.FieldUUID},
+		},
+	}, {
+		Kind: KindStepLost, Explain: "A step attempt was failed as lost: no Station finished it within its attempts.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt}, {Name: "fence", Type: entry.FieldInt},
+		},
 	}}
 }
 
@@ -154,6 +192,12 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 	}
 	if r.CancelReason != nil {
 		f.CancelReason = *r.CancelReason
+	}
+	f.RefKind, f.Cause = deref(r.RefKind), deref(r.Cause)
+	if len(r.Problems) > 0 {
+		if err := json.Unmarshal(r.Problems, &f.Problems); err != nil {
+			f.Problems = []definition.Problem{{Severity: definition.SeverityError, Code: "problems_unreadable", Message: "The problems of this definition could not be read."}}
+		}
 	}
 	return f
 }

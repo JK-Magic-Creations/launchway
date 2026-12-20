@@ -1,0 +1,88 @@
+package flight
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/git"
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
+)
+
+var _ agent.Handler = (*PlanHandler)(nil)
+
+// PlanHandler handles the items of kind pipelines.plan: it reads the definition file of a Flight at the Flight's ref and reports the
+// text, the commit and the kind of the ref to the module, which parses and plans it. The server never reaches the repository: only this
+// Station does, with a credential it resolves itself.
+type PlanHandler struct {
+	Git    Git
+	Caller CallerOf
+}
+
+// Handle reads the plan work the item holds, reads the file, and reports. A file that cannot be read is a result with a code, not an
+// error of the handler: the Flight fails with it. An error is a failure to reach the server, or a fence the server no longer honors.
+func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, error) {
+	c, err := callerOf(h.Caller, w)
+	if err != nil {
+		return agent.Result{}, err
+	}
+	var work planWork
+	if err = call(ctx, c, w.Item, "plan", fenceBody{Fence: w.Fence}, &work); err != nil {
+		return readFailed(err)
+	}
+	res := h.read(ctx, work)
+	res.Fence = w.Fence
+	if res.Code == planGitFailed && ctx.Err() != nil {
+		return agent.Result{Started: true}, ctx.Err() // the lease is lost or the Station is stopping: the item is not reported on
+	}
+	if err = report(ctx, c, w, "plan-result", res); err != nil {
+		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the plan: %w", err)
+	}
+	return agent.Result{Outcome: res.Outcome, Code: res.Code, Reported: true}, nil
+}
+
+// read fetches the file and says what came of it.
+func (h *PlanHandler) read(ctx context.Context, work planWork) planResult {
+	auth, err := authOf(work.Credential, work.RepositoryURL, secrets.Request{Repository: repositoryName(work.RepositoryURL)})
+	if err != nil {
+		return planFailed(planDenied)
+	}
+	var buf bytes.Buffer
+	got, err := h.Git.FetchFileRef(ctx, git.Source{URL: work.RepositoryURL, Ref: work.Ref, Auth: auth}, work.DefinitionPath, &buf)
+	if err != nil {
+		return planFailed(planCodeOf(err))
+	}
+	return planResult{Outcome: outcomeSucceeded, Code: planRead, Commit: got.Commit, RefKind: string(got.Kind), Definition: buf.String()}
+}
+
+func planFailed(code string) planResult { return planResult{Outcome: outcomeFailed, Code: code} }
+
+// planCodeOf is the code of a definition that could not be read. The text of a Git failure stays on the Station.
+func planCodeOf(err error) string {
+	switch {
+	case errors.Is(err, git.ErrNoRef), errors.Is(err, git.ErrNoCommit):
+		return planNoRef
+	case errors.Is(err, git.ErrNoFile), errors.Is(err, git.ErrPath):
+		return planNoFile
+	case errors.Is(err, git.ErrTooLarge):
+		return planFileTooLarge
+	case credentialRefused(err):
+		return planDenied
+	}
+	return planGitFailed
+}
+
+// credentialRefused says whether the failure is that a credential could not be had or may not go where it was asked to.
+func credentialRefused(err error) bool {
+	for _, target := range []error{
+		git.ErrNoCredential, git.ErrShortCredential, git.ErrUnknownStore, git.ErrCredentialHost, git.ErrCredentialScheme, git.ErrCredentialPath,
+		errCredentialField, secrets.ErrNotFound, secrets.ErrRefused, secrets.ErrUnavailable, secrets.ErrRead, secrets.ErrNotAllowed,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
+}

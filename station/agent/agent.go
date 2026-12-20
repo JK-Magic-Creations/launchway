@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"sync"
 	"sync/atomic"
@@ -34,6 +35,10 @@ type Work struct {
 	// Secrets is the Station's one store layer, the only way a handler reads a secret; nil when the Station was started with no
 	// store file.
 	Secrets *secrets.Layer
+	// Retry runs call under ctx and runs it again, with a growing wait, while it fails because the server cannot be reached or answers
+	// that it is in trouble (a 5xx or a 429), until it works, the server gives a final answer, or ctx ends. A handler that reports to a
+	// route of its own owner uses it for the report, which the server takes again under the same fence.
+	Retry func(ctx context.Context, what string, call func(context.Context) error) error
 }
 
 // Result is how a handler ended. Outcome is "succeeded" or "failed" and Code a result code of the work. Reported is true when the
@@ -43,6 +48,11 @@ type Result struct {
 	Outcome, Code string
 	Reported      bool
 	Digest        string
+	// Started is true when the handler has read or started the work at the server. The server refuses a release of work it has begun
+	// (a conflict), so such an item is never handed back, when the program stops or otherwise; the lease runs out and the server fails
+	// the item as lost. Release asks the agent to hand the item back, for a handler that failed before the server could have begun it.
+	Started bool
+	Release bool
 }
 
 // Handler runs an item. It returns when its work is done or when its context ends, and a context that ends is the agent's
@@ -407,7 +417,7 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 			}
 		})
 	})
-	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets}
+	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again}
 	// The handler delivers its result over fin, which it closes when it ends, so the result is never read from memory the handler may
 	// still be writing.
 	fin := make(chan handled, 1)
@@ -456,7 +466,15 @@ func (r *run) conclude(ctx context.Context, it client.Item, res Result, herr err
 	if res.Digest != "" {
 		log.Info("step ran", "digest", res.Digest)
 	}
+	if res.Release && !res.Started {
+		r.handBack(it)
+		return
+	}
 	if ctx.Err() != nil {
+		if res.Started {
+			log.Warn("the work had begun when the program stopped; the item is left to its lease")
+			return
+		}
 		r.handBack(it)
 		return
 	}
@@ -520,6 +538,30 @@ func (r *run) retry(what string, call func(context.Context) error) error {
 			return err
 		}
 	}
+}
+
+// again is the Retry of a handler's Work: the call is made under ctx, the item's own, so a lost lease ends it.
+func (r *run) again(ctx context.Context, what string, call func(context.Context) error) error {
+	for attempt := 1; ; attempt++ {
+		err := call(ctx)
+		if err == nil || !mayTryAgain(err) {
+			return err
+		}
+		r.a.cfg.Log.Warn("the server did not take it; trying again", "error", err, "for", what, "attempt", attempt)
+		if werr := r.a.cfg.Wait(ctx, what, r.backoff(attempt)); werr != nil {
+			return errors.Join(err, werr)
+		}
+	}
+}
+
+// mayTryAgain says whether a failed call can be made again: the server did not answer, or it answered that it is in trouble. Any other
+// answer (a refused fence, an item that is not there, a refused credential, a bad request) is final.
+func mayTryAgain(err error) bool {
+	var answer *client.Error
+	if errors.As(err, &answer) {
+		return answer.Status >= http.StatusInternalServerError || answer.Status == http.StatusTooManyRequests
+	}
+	return client.IsNetwork(err)
 }
 
 // shutdown ends the work the handlers hold outside the agent's calls, once the grace period is over. Each handler that is a Stopper is

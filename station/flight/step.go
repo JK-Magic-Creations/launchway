@@ -1,0 +1,226 @@
+package flight
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/git"
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
+)
+
+// StepHandler handles the items of kind pipelines.step. It reads what to run, makes the workspace (a checkout of the Flight's commit),
+// resolves the step's secrets on the Station, runs the step through the agent's step handler (pull to a digest, run, clean up), and
+// reports the result to the module's route. A clone or a secret that fails is a result with a code, not an error of the handler.
+type StepHandler struct {
+	Git    Git
+	Caller CallerOf
+	// Workspaces is the directory the step's workspace is made in, named after the item; the inner handler uses the same one.
+	Workspaces string
+	inner      *agent.StepHandler
+
+	mu       sync.Mutex
+	prepared map[uuid.UUID]agent.Step
+}
+
+// NewStepHandler returns a step handler over the executor. logDir is where the step's output is written, masked, until the server takes
+// logs.
+func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
+	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, prepared: map[uuid.UUID]agent.Step{}}
+	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
+	return h
+}
+
+// The handlers are the agent's: the step handler also stops what it runs.
+var (
+	_ agent.Stopper = (*StepHandler)(nil)
+	_ agent.Handler = (*StepHandler)(nil)
+)
+
+// StopAll ends the containers of the steps that run, under ctx. It makes the handler a Stopper.
+func (h *StepHandler) StopAll(ctx context.Context) error { return h.inner.StopAll(ctx) }
+
+// plan gives the inner handler the step this handler prepared for the item.
+func (h *StepHandler) plan(w agent.Work) (agent.Step, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s, ok := h.prepared[w.Item]
+	if !ok {
+		return agent.Step{}, errors.New("flight: no prepared step for the item")
+	}
+	return s, nil
+}
+
+func (h *StepHandler) setPrepared(item uuid.UUID, s *agent.Step) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s == nil {
+		delete(h.prepared, item)
+		return
+	}
+	h.prepared[item] = *s
+}
+
+// Handle runs the step work the item holds.
+func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Result, err error) {
+	c, err := callerOf(h.Caller, w)
+	if err != nil {
+		return agent.Result{}, err
+	}
+	var work stepWork
+	if err = call(ctx, c, w.Item, "step", fenceBody{Fence: w.Fence}, &work); err != nil {
+		return readFailed(err)
+	}
+	workspace := filepath.Join(h.Workspaces, w.Item.String())
+	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
+	defer func() { err = errors.Join(err, os.RemoveAll(workspace)) }()
+	step, failure := h.prepare(ctx, w, work, workspace)
+	var out stepResult
+	if failure != "" {
+		out = stepResult{Outcome: outcomeFailed, Code: failure}
+	} else {
+		h.setPrepared(w.Item, &step)
+		defer h.setPrepared(w.Item, nil)
+		inner, herr := h.inner.Handle(ctx, w)
+		if herr != nil && ctx.Err() != nil {
+			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
+		}
+		out = resultOf(inner, herr)
+	}
+	out.Fence = w.Fence
+	if err = report(ctx, c, w, "step-result", out); err != nil {
+		// The generic finish does not take a module's item, so whatever the agent does next, it must not try it: a lost lease leaves the
+		// item to its lease, and a final answer of the server is its own decision.
+		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the step: %w", err)
+	}
+	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, nil
+}
+
+// digestPattern is the form of an image digest the module takes.
+var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// envName is the form of the name of an environment variable of a step.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,254}$`)
+
+// prepare makes the step to run: the checkout, the environment and the secrets resolved into it. It returns a failure code instead when
+// the step cannot be made, and nothing has been started then.
+func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, workspace string) (agent.Step, string) {
+	if strings.TrimSpace(work.Run) == "" || work.Image.Ref == "" {
+		return agent.Step{}, stepCouldNotRun
+	}
+	run := secrets.Request{Repository: repositoryName(work.RepositoryURL), Event: work.Event}
+	if work.RefKind == "branch" {
+		run.Branch = work.Ref
+	}
+	step := agent.Step{Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second}
+	for _, e := range work.Env {
+		if !envName.MatchString(e.Name) || strings.ContainsRune(e.Value, 0) {
+			return agent.Step{}, stepCouldNotRun
+		}
+		step.Env = append(step.Env, e.Name+"="+e.Value)
+	}
+	for _, s := range work.Secrets {
+		value, ok := secret(ctx, w, s, run)
+		if !ok || !envName.MatchString(s.Name) {
+			return agent.Step{}, stepSecretUnavailable
+		}
+		step.Env = append(step.Env, s.Name+"="+value)
+		step.Secrets = append(step.Secrets, value)
+	}
+	if code := h.checkout(ctx, work, workspace, run); code != "" {
+		return agent.Step{}, code
+	}
+	return step, ""
+}
+
+// secret resolves one reference of the step through the Station's layer, as a value of its environment.
+func secret(ctx context.Context, w agent.Work, s secretWork, run secrets.Request) (string, bool) {
+	if w.Secrets == nil {
+		return "", false
+	}
+	run.Ref = secrets.Ref{Store: s.Store, Key: s.Key, Field: s.Field}
+	run.Use = secrets.UseEnv
+	grant, err := w.Secrets.Resolve(ctx, run)
+	if err != nil {
+		return "", false
+	}
+	return grant.Value, true
+}
+
+// checkout makes the workspace: a clone of the Flight's commit when the step asks for one, an empty directory when it does not.
+func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace string, run secrets.Request) string {
+	if !work.Checkout.Enabled {
+		if os.MkdirAll(workspace, 0o700) != nil {
+			return stepCouldNotRun
+		}
+		return ""
+	}
+	auth, err := authOf(work.Credential, work.RepositoryURL, run)
+	if err != nil {
+		return stepCouldNotRun
+	}
+	// What an earlier try of this item left is not a checkout of this one.
+	if os.RemoveAll(workspace) != nil {
+		return stepCouldNotRun
+	}
+	history := git.HistoryShallow
+	if work.Checkout.Depth == 0 {
+		history = git.HistoryFull
+	}
+	src := git.Source{URL: work.RepositoryURL, Ref: work.Commit, Auth: auth}
+	co := git.Checkout{History: history, Sparse: work.Checkout.Sparse, Submodules: work.Checkout.Submodules != "off", LargeFiles: work.Checkout.LargeFiles}
+	if _, err = h.Git.Clone(ctx, src, workspace, co); err != nil {
+		return stepCouldNotRun
+	}
+	return ""
+}
+
+// resultOf is the module's result for what the agent's step handler gave: the outcome, the code the module knows, the exit status and the
+// digest of the image.
+func resultOf(r agent.Result, err error) stepResult {
+	if err != nil {
+		return stepResult{Outcome: outcomeFailed, Code: stepCouldNotRun}
+	}
+	out := stepResult{}
+	if digestPattern.MatchString(r.Digest) {
+		out.ImageDigest = r.Digest
+	}
+	switch {
+	case r.Outcome == outcomeSucceeded && r.Code == "exit_0" && digestPattern.MatchString(r.Digest):
+		out.Outcome, out.Code = outcomeSucceeded, stepOK
+	case r.Code == "timed_out":
+		out.Outcome, out.Code = outcomeFailed, stepTimeout
+	case strings.HasPrefix(r.Code, "exit_"):
+		n, convErr := strconv.Atoi(strings.TrimPrefix(r.Code, "exit_"))
+		if convErr != nil || n <= 0 || n > 255 {
+			out.Outcome, out.Code = outcomeFailed, stepOther
+			break
+		}
+		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepScriptExit, &n
+	default:
+		out.Outcome, out.Code = outcomeFailed, stepOther
+	}
+	return out
+}
+
+// readFailed is the result of a read of the step that failed. A server that answered refused the read, so it knows what it decided and
+// nothing is written; one that could not be reached may not have heard it, and the item is handed back, which the server refuses if the
+// read did arrive and begun the step (the lease then ends it).
+func readFailed(err error) (agent.Result, error) {
+	var answer *client.Error
+	if errors.As(err, &answer) {
+		return agent.Result{Reported: true}, fmt.Errorf("flight: reading the step work: %w", err)
+	}
+	return agent.Result{Release: true}, fmt.Errorf("flight: reading the step work: %w", err)
+}

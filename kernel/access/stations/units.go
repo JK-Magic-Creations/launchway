@@ -108,6 +108,27 @@ func (x *Units) HeldIn(ctx context.Context, u *work.Unit, station, item uuid.UUI
 	return Held{Kind: row.Topic, Subject: row.Subject, Attempt: int(row.Attempts), LeaseExpires: *row.LeaseExpiresAt}, nil
 }
 
+// BeginIn marks an item of the module's kind that the Station holds under fence as begun, once: the Station read what to do, so the work
+// may have effects. From then on the item is not handed back (Queue.Release answers ErrBegun), a second BeginIn is ErrBegun, and the
+// Station's revocation fails it as lost with the code station_revoked. Every other case is ErrFence, as HeldIn's.
+func (x *Units) BeginIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64) error {
+	ctx, k, err := x.station(ctx, u, station)
+	if err != nil {
+		return err
+	}
+	if _, err = x.HeldIn(ctx, u, station, item, fence); err != nil {
+		return err
+	}
+	n, err := itemdb.New(k.Tx).BeginItem(ctx, itemdb.BeginItemParams{OrgID: k.Scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, Now: x.q.clock.Now()})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrBegun
+	}
+	return nil
+}
+
 // FinishIn finishes an item of the module's kind that the Station holds under fence, exactly once, as Queue.Finish does. It records no
 // entry: the module records its own, in the same unit.
 func (x *Units) FinishIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64, outcome, code string) (Finished, error) {

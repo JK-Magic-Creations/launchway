@@ -1,0 +1,588 @@
+package flight
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/git"
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
+)
+
+const (
+	fakeValue  = "test-only-not-a-secret"
+	goodDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	commitID   = "0123456789abcdef0123456789abcdef01234567"
+)
+
+// call is one request the handler made to a module route.
+type callRecord struct {
+	method, tail string
+	body         string
+}
+
+// fakeModule answers the module's routes with fixed work and records every request.
+type fakeModule struct {
+	mu      sync.Mutex
+	calls   []callRecord
+	plan    string
+	step    string
+	failure map[string]error // the route part that fails, by its last segment
+	// sequence is the answers of a route part, one for each request in turn (nil is an answer that works); after it the part works.
+	sequence map[string][]error
+}
+
+func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, callRecord{method, tail, string(body)})
+	part := tail[strings.LastIndex(tail, "/")+1:]
+	if err := f.failure[part]; err != nil {
+		return nil, err
+	}
+	if seq := f.sequence[part]; len(seq) > 0 {
+		f.sequence[part] = seq[1:]
+		if seq[0] != nil {
+			return nil, seq[0]
+		}
+	}
+	switch part {
+	case "plan":
+		return []byte(f.plan), nil
+	case "step":
+		return []byte(f.step), nil
+	}
+	return []byte(`{"replayed":false}`), nil
+}
+
+func (f *fakeModule) parts() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		out = append(out, c.tail[strings.LastIndex(c.tail, "/")+1:])
+	}
+	return out
+}
+
+func (f *fakeModule) last(t *testing.T) callRecord {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) == 0 {
+		t.Fatal("no call was made")
+	}
+	return f.calls[len(f.calls)-1]
+}
+
+func (f *fakeModule) allBodies() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var b strings.Builder
+	for _, c := range f.calls {
+		b.WriteString(c.tail + " " + c.body + "\n")
+	}
+	return b.String()
+}
+
+func callerOfModule(m *fakeModule) CallerOf { return func(agent.Work) Caller { return m } }
+
+// fakeGit answers FetchFileRef and Clone from fields, and records what it was asked.
+type fakeGit struct {
+	mu      sync.Mutex
+	file    string
+	ref     git.FileRef
+	fetchEr error
+	cloneEr error
+	sources []git.Source
+	clones  []string
+	co      []git.Checkout
+}
+
+func (g *fakeGit) FetchFileRef(_ context.Context, src git.Source, _ string, w io.Writer) (git.FileRef, error) {
+	g.mu.Lock()
+	g.sources = append(g.sources, src)
+	g.mu.Unlock()
+	if g.fetchEr != nil {
+		return git.FileRef{}, g.fetchEr
+	}
+	if _, err := io.WriteString(w, g.file); err != nil {
+		return git.FileRef{}, err
+	}
+	return g.ref, nil
+}
+
+func (g *fakeGit) Clone(_ context.Context, src git.Source, dir string, co git.Checkout) (string, error) {
+	g.mu.Lock()
+	g.sources = append(g.sources, src)
+	g.clones = append(g.clones, dir)
+	g.co = append(g.co, co)
+	g.mu.Unlock()
+	if g.cloneEr != nil {
+		return "", g.cloneEr
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return commitID, os.WriteFile(filepath.Join(dir, "README"), []byte("hello\n"), 0o600)
+}
+
+func work(t *testing.T, fence int64) agent.Work {
+	t.Helper()
+	return agent.Work{Item: uuid.New(), Subject: uuid.New(), Fence: fence}
+}
+
+const planJSON = `{"repository_url":"https://git.example.invalid/acme/payments.git","credential":{"store":"vault","key":"git/robot"},"ref":"main","definition_path":".launchway/pipeline.yml"}`
+
+func TestAReadDefinitionIsReportedWithItsCommitAndTheKindOfItsRef(t *testing.T) {
+	m := &fakeModule{plan: planJSON}
+	g := &fakeGit{file: "steps:\n  a:\n    image: x\n    run: y\n", ref: git.FileRef{Commit: commitID, Kind: git.RefTag}}
+	res, err := (&PlanHandler{Git: g, Caller: callerOfModule(m)}).Handle(t.Context(), work(t, 7))
+	if err != nil || !res.Reported {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if got := m.parts(); len(got) != 2 || got[0] != "plan" || got[1] != "plan-result" {
+		t.Fatalf("the calls were %v", got)
+	}
+	var sent planResult
+	if err = json.Unmarshal([]byte(m.last(t).body), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Fence != 7 || sent.Outcome != "succeeded" || sent.Code != "read" || sent.Commit != commitID || sent.RefKind != "tag" || sent.Definition != g.file {
+		t.Fatalf("the report was %+v", sent)
+	}
+}
+
+// The credential is a reference, sent to the repository's own address only, for the repository the work names.
+func TestThePlanReadsWithTheCredentialAsAReferenceForItsOwnRepositoryOnly(t *testing.T) {
+	m := &fakeModule{plan: planJSON}
+	g := &fakeGit{ref: git.FileRef{Commit: commitID, Kind: git.RefBranch}}
+	if _, err := (&PlanHandler{Git: g, Caller: callerOfModule(m)}).Handle(t.Context(), work(t, 1)); err != nil {
+		t.Fatal(err)
+	}
+	a := g.sources[0].Auth
+	if a.Credential != "vault:git/robot" || len(a.Hosts) != 1 || a.Hosts[0] != "git.example.invalid/acme/payments.git" || a.Repository != "acme/payments" {
+		t.Fatalf("the auth was %+v", a)
+	}
+	if g.sources[0].URL != "https://git.example.invalid/acme/payments.git" || g.sources[0].Ref != "main" {
+		t.Fatalf("the source was %+v", g.sources[0])
+	}
+}
+
+func TestAFileThatCannotBeReadIsAResultWithItsCodeAndNoText(t *testing.T) {
+	for want, cause := range map[string]error{
+		"no_ref":             git.ErrNoRef,
+		"no_file":            git.ErrNoFile,
+		"file_too_large":     git.ErrTooLarge,
+		"credential_refused": secrets.ErrNotAllowed,
+		"git_failed":         errors.New("exit status 128: fatal: " + fakeValue),
+	} {
+		m := &fakeModule{plan: planJSON}
+		g := &fakeGit{fetchEr: cause}
+		res, err := (&PlanHandler{Git: g, Caller: callerOfModule(m)}).Handle(t.Context(), work(t, 1))
+		if err != nil || !res.Reported {
+			t.Fatalf("%s: %+v, %v", want, res, err)
+		}
+		var sent planResult
+		if err = json.Unmarshal([]byte(m.last(t).body), &sent); err != nil {
+			t.Fatal(err)
+		}
+		if sent.Outcome != "failed" || sent.Code != want || sent.Commit != "" || sent.Definition != "" {
+			t.Errorf("%s: the report was %+v", want, sent)
+		}
+		if strings.Contains(m.allBodies(), fakeValue) {
+			t.Errorf("%s: text of the failure was sent to the server", want)
+		}
+	}
+}
+
+func TestAPlanWhoseServerRefusesTheFenceIsAnErrorNotAResult(t *testing.T) {
+	m := &fakeModule{plan: planJSON, failure: map[string]error{"plan-result": &client.Error{Status: http.StatusConflict}}}
+	if _, err := (&PlanHandler{Git: &fakeGit{ref: git.FileRef{Commit: commitID, Kind: git.RefBranch}}, Caller: callerOfModule(m)}).Handle(t.Context(), work(t, 1)); err == nil {
+		t.Fatal("a report the server refuses is an error")
+	}
+	m = &fakeModule{failure: map[string]error{"plan": &client.Error{Status: http.StatusConflict}}}
+	g := &fakeGit{}
+	if _, err := (&PlanHandler{Git: g, Caller: callerOfModule(m)}).Handle(t.Context(), work(t, 1)); err == nil || len(g.sources) != 0 {
+		t.Fatalf("the work the server will not give reads nothing: %v", err)
+	}
+}
+
+func TestAPlanReadThatTheLeaseEndedInIsNotReported(t *testing.T) {
+	m := &fakeModule{plan: planJSON}
+	ctx, cancel := context.WithCancel(t.Context())
+	g := &fakeGit{fetchEr: errors.New("canceled")}
+	cancel()
+	if _, err := (&PlanHandler{Git: g, Caller: callerOfModule(m)}).Handle(ctx, work(t, 1)); err == nil {
+		t.Fatal("an ended context is an error")
+	}
+	if got := m.parts(); len(got) != 1 {
+		t.Fatalf("calls after the context ended: %v", got)
+	}
+}
+
+// fakeExec is an executor that pulls to a fixed digest and runs a step by calling run.
+type fakeExec struct {
+	mu     sync.Mutex
+	pulls  int
+	steps  []agent.Step
+	run    func(w io.Writer, s agent.Step) (agent.Outcome, error)
+	digest string
+}
+
+func (e *fakeExec) Pull(context.Context, string) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.pulls++
+	return e.digest, nil
+}
+
+func (e *fakeExec) Run(_ context.Context, stdout, _ io.Writer, s agent.Step) (agent.Outcome, error) {
+	e.mu.Lock()
+	e.steps = append(e.steps, s)
+	e.mu.Unlock()
+	return e.run(stdout, s)
+}
+func (*fakeExec) Cancel(string)                                  {}
+func (*fakeExec) Cleanup(context.Context, agent.Step) error      { return nil }
+func (*fakeExec) ForceCleanup(context.Context, agent.Step) error { return nil }
+
+func stepJSON(t *testing.T, mutate func(*stepWork)) string {
+	t.Helper()
+	w := stepWork{
+		Flight: uuid.NewString(), Step: "build", Attempt: 1, RepositoryURL: "https://git.example.invalid/acme/payments.git", Commit: commitID,
+		Checkout: checkoutWork{Enabled: true, Depth: 1, Submodules: "off"}, Run: "echo hi", TimeoutSeconds: 60,
+		Credential: &credentialRef{Store: "vault", Key: "git/robot"},
+	}
+	w.Image.Ref = "registry.example.invalid/base/go:1.27"
+	if mutate != nil {
+		mutate(&w)
+	}
+	b, err := json.Marshal(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+type rig struct {
+	t    *testing.T
+	m    *fakeModule
+	g    *fakeGit
+	e    *fakeExec
+	h    *StepHandler
+	dirs struct{ ws, logs string }
+}
+
+func newRig(t *testing.T, mutate func(*stepWork), run func(io.Writer, agent.Step) (agent.Outcome, error)) *rig {
+	t.Helper()
+	r := &rig{t: t, m: &fakeModule{step: stepJSON(t, mutate)}, g: &fakeGit{}, e: &fakeExec{digest: goodDigest, run: run}}
+	if run == nil {
+		r.e.run = func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{}, nil }
+	}
+	r.dirs.ws, r.dirs.logs = t.TempDir(), t.TempDir()
+	r.h = NewStepHandler(r.e, r.g, callerOfModule(r.m), r.dirs.ws, r.dirs.logs)
+	return r
+}
+
+func (r *rig) layer() *secrets.Layer {
+	r.t.Helper()
+	return r.layerFor(secrets.Rule{Stores: []string{"inline"}, Keys: []string{"*"}, Uses: []secrets.Use{secrets.UseEnv}})
+}
+
+func (r *rig) layerFor(rule secrets.Rule) *secrets.Layer {
+	r.t.Helper()
+	ceiling, err := secrets.NewCeiling([]secrets.Rule{rule})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return secrets.NewLayer(map[string]secrets.Reader{"inline": secrets.InlineReader{Values: map[string]string{"deploy": fakeValue}}}, ceiling)
+}
+
+func (r *rig) handle(w agent.Work) (agent.Result, stepResult, error) {
+	r.t.Helper()
+	res, err := r.h.Handle(r.t.Context(), w)
+	var sent stepResult
+	if err == nil {
+		if jerr := json.Unmarshal([]byte(r.m.last(r.t).body), &sent); jerr != nil {
+			r.t.Fatal(jerr)
+		}
+	}
+	return res, sent, err
+}
+
+func TestAStepIsClonedAtTheCommitRunAndReportedWithItsDigest(t *testing.T) {
+	r := newRig(t, nil, nil)
+	w := work(t, 5)
+	res, sent, err := r.handle(w)
+	if err != nil || !res.Reported {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if got := r.m.parts(); len(got) != 2 || got[0] != "step" || got[1] != "step-result" {
+		t.Fatalf("the calls were %v", got)
+	}
+	if sent.Fence != 5 || sent.Outcome != "succeeded" || sent.Code != "ok" || sent.ImageDigest != goodDigest {
+		t.Fatalf("the report was %+v", sent)
+	}
+	checkRun(t, r, w)
+}
+
+func TestAStepThatExitsNonZeroIsAScriptExitWithItsStatus(t *testing.T) {
+	r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{Exit: 3}, nil })
+	_, sent, err := r.handle(work(t, 1))
+	if err != nil || sent.Outcome != "failed" || sent.Code != "script_exit" || sent.ExitCode == nil || *sent.ExitCode != 3 || sent.ImageDigest != goodDigest {
+		t.Fatalf("%+v, %v", sent, err)
+	}
+}
+
+func TestATimedOutOrKilledStepHasItsOwnCode(t *testing.T) {
+	for name, c := range map[string]struct {
+		o    agent.Outcome
+		code string
+	}{
+		"timeout": {agent.Outcome{Exit: 137, TimedOut: true}, "timeout"},
+		"oom":     {agent.Outcome{Exit: 137, OOM: true}, "other"},
+	} {
+		r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) { return c.o, nil })
+		_, sent, err := r.handle(work(t, 1))
+		if err != nil || sent.Outcome != "failed" || sent.Code != c.code || sent.ExitCode != nil {
+			t.Errorf("%s: %+v, %v", name, sent, err)
+		}
+	}
+}
+
+// The value is resolved on the Station, put in the step's environment and in the masker, and is in no request to the server and no log.
+func TestASecretValueNeverLeavesTheStation(t *testing.T) {
+	r := newRig(t, func(w *stepWork) {
+		w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy"}}
+	}, func(out io.Writer, _ agent.Step) (agent.Outcome, error) {
+		_, err := io.WriteString(out, "the key is "+fakeValue+"\n")
+		return agent.Outcome{}, err
+	})
+	w := work(t, 1)
+	w.Secrets = r.layer()
+	res, sent, err := r.handle(w)
+	if err != nil || sent.Outcome != "succeeded" || !res.Reported {
+		t.Fatalf("%+v, %+v, %v", res, sent, err)
+	}
+	if got := r.e.steps[0].Env; len(got) != 1 || got[0] != "DEPLOY_KEY="+fakeValue {
+		t.Fatalf("the environment of the step was %v", got)
+	}
+	if strings.Contains(r.m.allBodies(), fakeValue) {
+		t.Fatalf("the value reached the server: %s", r.m.allBodies())
+	}
+	log, err := os.ReadFile(filepath.Join(r.dirs.logs, w.Item.String()+".log"))
+	if err != nil || strings.Contains(string(log), fakeValue) || !strings.Contains(string(log), "the key is ***") {
+		t.Fatalf("the log was %q, %v", log, err)
+	}
+}
+
+func TestAMissingSecretFailsTheStepBeforeAnythingIsCloned(t *testing.T) {
+	for name, w := range map[string]func(*rig) agent.Work{
+		"a store that has no such key": func(r *rig) agent.Work { x := work(t, 1); x.Secrets = r.layer(); return x },
+		"a Station with no stores":     func(*rig) agent.Work { return work(t, 1) },
+	} {
+		key := "absent"
+		r := newRig(t, func(s *stepWork) { s.Secrets = []secretWork{{Name: "K", Store: "inline", Key: key}} }, nil)
+		_, sent, err := r.handle(w(r))
+		if err != nil || sent.Outcome != "failed" || sent.Code != "secret_unavailable" {
+			t.Errorf("%s: %+v, %v", name, sent, err)
+		}
+		if len(r.g.sources) != 0 || r.e.pulls != 0 || len(r.e.steps) != 0 {
+			t.Errorf("%s: something started: clones %d pulls %d", name, len(r.g.sources), r.e.pulls)
+		}
+	}
+}
+
+func TestACloneThatFailsIsCouldNotRunAndTheImageIsNeverPulled(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.g.cloneEr = errors.New("fatal: " + fakeValue)
+	_, sent, err := r.handle(work(t, 1))
+	if err != nil || sent.Outcome != "failed" || sent.Code != "could_not_run" || r.e.pulls != 0 {
+		t.Fatalf("%+v, %v, pulls %d", sent, err, r.e.pulls)
+	}
+	if strings.Contains(r.m.allBodies(), fakeValue) {
+		t.Fatal("text of the failure reached the server")
+	}
+}
+
+func TestAStepThatAsksForNoCheckoutGetsAnEmptyWorkspace(t *testing.T) {
+	r := newRig(t, func(w *stepWork) { w.Checkout.Enabled = false }, nil)
+	_, sent, err := r.handle(work(t, 1))
+	if err != nil || sent.Outcome != "succeeded" || len(r.g.sources) != 0 {
+		t.Fatalf("%+v, %v, clones %d", sent, err, len(r.g.sources))
+	}
+}
+
+func TestTheCheckoutOptionsReachTheClone(t *testing.T) {
+	r := newRig(t, func(w *stepWork) {
+		w.Checkout = checkoutWork{Enabled: true, Depth: 0, Sparse: []string{"cmd"}, Submodules: "recursive", LargeFiles: true}
+	}, nil)
+	if _, _, err := r.handle(work(t, 1)); err != nil {
+		t.Fatal(err)
+	}
+	co := r.g.co[0]
+	if co.History != git.HistoryFull || len(co.Sparse) != 1 || co.Sparse[0] != "cmd" || !co.Submodules || !co.LargeFiles {
+		t.Fatalf("the checkout was %+v", co)
+	}
+}
+
+func TestAStepThatIsNotRunnableIsCouldNotRun(t *testing.T) {
+	for name, mutate := range map[string]func(*stepWork){
+		"no commands":               func(w *stepWork) { w.Run = " " },
+		"no image":                  func(w *stepWork) { w.Image.Ref = "" },
+		"a variable name that lies": func(w *stepWork) { w.Env = []envWork{{Name: "A=B;rm", Value: "x"}} },
+		"a credential with a field": func(w *stepWork) { w.Credential = &credentialRef{Store: "v", Key: "k", Field: "f"} },
+	} {
+		r := newRig(t, mutate, nil)
+		_, sent, err := r.handle(work(t, 1))
+		if err != nil || sent.Outcome != "failed" || sent.Code != "could_not_run" || r.e.pulls != 0 {
+			t.Errorf("%s: %+v, %v", name, sent, err)
+		}
+	}
+}
+
+func TestASuccessWithNoDigestIsNotReportedAsOne(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.e.digest = "not-a-digest"
+	_, sent, err := r.handle(work(t, 1))
+	if err != nil || sent.Outcome != "failed" || sent.Code != "other" || sent.ImageDigest != "" {
+		t.Fatalf("%+v, %v", sent, err)
+	}
+}
+
+func TestAStepThatTheLeaseEndedInIsNotReported(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
+		cancel()
+		return agent.Outcome{}, ctx.Err()
+	})
+	res, err := r.h.Handle(ctx, work(t, 1))
+	if err == nil {
+		t.Fatal("an ended context is an error")
+	}
+	if !res.Started {
+		t.Fatal("a step that was read is Started: the agent must not hand it back")
+	}
+	if got := r.m.parts(); len(got) != 1 {
+		t.Fatalf("a result was reported after the lease ended: %v", got)
+	}
+}
+
+func TestAResultTheServerRefusesIsAnError(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusConflict}}
+	if _, err := r.h.Handle(t.Context(), work(t, 1)); err == nil {
+		t.Fatal("a fence the server refuses is an error")
+	}
+}
+
+// checkRun holds what a step's run left behind: the clone at the commit, the step the executor was given, and no workspace.
+func checkRun(t *testing.T, r *rig, w agent.Work) {
+	t.Helper()
+	if len(r.g.sources) != 1 || r.g.sources[0].Ref != commitID || r.g.sources[0].Auth.Credential != "vault:git/robot" {
+		t.Fatalf("the clone was %+v", r.g.sources)
+	}
+	if len(r.e.steps) != 1 || r.e.steps[0].Commands[0] != "echo hi" || r.e.steps[0].Timeout != time.Minute || !strings.Contains(r.e.steps[0].Image, goodDigest) {
+		t.Fatalf("the step was %+v", r.e.steps)
+	}
+	if _, serr := os.Stat(filepath.Join(r.dirs.ws, w.Item.String())); !errors.Is(serr, os.ErrNotExist) {
+		t.Fatalf("the workspace stays after the result: %v", serr)
+	}
+}
+
+// retries is the Retry of a test: it counts the calls made through it and makes each once.
+type retries struct{ calls []string }
+
+func (r *retries) retry(ctx context.Context, what string, call func(context.Context) error) error {
+	r.calls = append(r.calls, what)
+	return call(ctx)
+}
+
+func TestTheResultOfAStepAndOfAPlanGoThroughTheAgentsRetry(t *testing.T) {
+	r := newRig(t, nil, nil)
+	var seen retries
+	w := work(t, 1)
+	w.Retry = seen.retry
+	if _, err := r.h.Handle(t.Context(), w); err != nil || len(seen.calls) != 1 || !strings.Contains(seen.calls[0], "step-result") {
+		t.Fatalf("the step: %v, %v", seen.calls, err)
+	}
+	seen = retries{}
+	w.Retry = seen.retry
+	m := &fakeModule{plan: planJSON}
+	if _, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m)}).Handle(t.Context(), w); err != nil || len(seen.calls) != 1 || !strings.Contains(seen.calls[0], "plan-result") {
+		t.Fatalf("the plan: %v, %v", seen.calls, err)
+	}
+}
+
+func TestAStepResultTheServerAnswersFinallyEndsInNoGenericFinish(t *testing.T) {
+	for _, status := range []int{http.StatusConflict, http.StatusNotFound, http.StatusUnauthorized} {
+		r := newRig(t, nil, nil)
+		r.m.failure = map[string]error{"step-result": &client.Error{Status: status}}
+		res, err := r.h.Handle(t.Context(), work(t, 1))
+		if err == nil || !res.Reported {
+			t.Errorf("%d: %+v, %v: want an error and a result the agent leaves alone", status, res, err)
+		}
+	}
+}
+
+func TestAStepResultThatCouldNotBeSentBeforeTheLeaseEndedIsLeftToTheLease(t *testing.T) {
+	r := newRig(t, nil, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	w := work(t, 1)
+	w.Retry = func(context.Context, string, func(context.Context) error) error { cancel(); return ctx.Err() }
+	res, err := r.h.Handle(ctx, w)
+	if err == nil || !res.Started || res.Reported {
+		t.Fatalf("%+v, %v: want the item left to its lease", res, err)
+	}
+}
+
+func TestAFailedReadOfTheStepIsHandedBackOnlyWhenTheServerMayNotHaveHeardIt(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.m.failure = map[string]error{"step": errors.New("connection reset")}
+	if res, err := r.h.Handle(t.Context(), work(t, 1)); err == nil || !res.Release || res.Started || res.Reported {
+		t.Errorf("a read that did not reach the server: %+v, %v", res, err)
+	}
+	r.m.failure = map[string]error{"step": &client.Error{Status: http.StatusConflict}}
+	if res, err := r.h.Handle(t.Context(), work(t, 1)); err == nil || res.Release || !res.Reported {
+		t.Errorf("a read the server refused: %+v, %v", res, err)
+	}
+}
+
+func TestACeilingRuleByBranchAndEventMatchesTheRunTheServerNamed(t *testing.T) {
+	rule := secrets.Rule{Stores: []string{"inline"}, Keys: []string{"*"}, Uses: []secrets.Use{secrets.UseEnv},
+		Repositories: []string{"acme/payments"}, Branches: []string{"main"}, Events: []string{secrets.EventPush}}
+	for name, c := range map[string]struct {
+		mutate func(*stepWork)
+		code   string
+	}{
+		"a push to main":        {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "main", "branch", "push" }, "ok"},
+		"another branch":        {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "dev", "branch", "push" }, "secret_unavailable"},
+		"a tag of that name":    {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "main", "tag", "push" }, "secret_unavailable"},
+		"another event":         {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "main", "branch", "manual" }, "secret_unavailable"},
+		"nothing said of a run": {func(*stepWork) {}, "secret_unavailable"},
+	} {
+		r := newRig(t, func(w *stepWork) {
+			w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy"}}
+			c.mutate(w)
+		}, nil)
+		w := work(t, 1)
+		w.Secrets = r.layerFor(rule)
+		_, sent, err := r.handle(w)
+		if err != nil || sent.Code != c.code {
+			t.Errorf("%s: %+v, %v; want %s", name, sent, err, c.code)
+		}
+	}
+}

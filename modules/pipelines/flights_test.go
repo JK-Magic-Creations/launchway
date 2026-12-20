@@ -70,7 +70,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	if err := started.Set.DeclareKinds(rec.Registry()); err != nil {
 		t.Fatal(err)
 	}
-	fix := stationsfix.New(t, cell, keys, a, map[string]string{pipelines.KindPlanItem: pipelines.Name})
+	fix := stationsfix.New(t, cell, keys, a, map[string]string{pipelines.KindPlanItem: pipelines.Name, pipelines.KindStepItem: pipelines.Name})
 	pool, st := fix.Provision(t)
 	records := pipelines.New(started.Set.Settings(pipelines.Name))
 	return &flightWorld{

@@ -182,3 +182,18 @@ func TestNeedPostgresFailsWhenTheServerIsMissing(t *testing.T) {
 		t.Fatalf("a missing server must fail the test (failed=%q)", r.failed)
 	}
 }
+
+func TestNeedOpenBaoReturnsTheAddress(t *testing.T) {
+	t.Setenv(EnvOpenBao, "http://127.0.0.1:1")
+	if got := NeedOpenBao(t); got != "http://127.0.0.1:1" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestNeedOpenBaoFailsWhenTheServerIsMissing(t *testing.T) {
+	t.Setenv(EnvOpenBao, "")
+	r := &recorder{TB: t}
+	if !catch(func() { NeedOpenBao(r) }) || r.failed == "" {
+		t.Fatalf("a missing server must fail the test (failed=%q)", r.failed)
+	}
+}

@@ -93,10 +93,15 @@ func newJobsWorld(t *testing.T, setQueue bool) *jobsWorld {
 }
 
 func (w *jobsWorld) pending(t *testing.T, scope tenancy.Scope) int {
+	return pendingJobs(t, w.queue, scope)
+}
+
+// pendingJobs is how many jobs of the Organization of scope wait in the queue.
+func pendingJobs(t *testing.T, queue *jobs.Queue, scope tenancy.Scope) int {
 	t.Helper()
 	var n int
 	err := tenancy.InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		s, serr := w.queue.Stats(ctx, tx, scope)
+		s, serr := queue.Stats(ctx, tx, scope)
 		n = int(s.Pending)
 		return serr
 	})

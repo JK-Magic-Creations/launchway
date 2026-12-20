@@ -3521,6 +3521,8 @@ type KernelStationItem struct {
 	FinishedAt pgtype.Timestamptz
 	// class=operational
 	LostNotifiedAt pgtype.Timestamptz
+	// class=operational
+	BegunAt pgtype.Timestamptz
 }
 
 // class=secret; about=the one-time codes a Station joins a pool with

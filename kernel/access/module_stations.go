@@ -127,6 +127,8 @@ func stationAnswer(err error) error {
 		return api.NewError("unprocessable", "The request cannot be applied.")
 	case errors.Is(err, errModuleKind):
 		return api.NewError("unprocessable", "This kind of work is finished through its owner's route.")
+	case errors.Is(err, stations.ErrBegun):
+		return api.NewError("conflict", "The work was begun: it cannot be handed back.")
 	case errors.Is(err, stations.ErrFence), errors.Is(err, stations.ErrConflict):
 		// One answer for every cause: an item this Station does not hold under that fence, one it finished with another result,
 		// one of another Organization and one that is not there are not told apart.
