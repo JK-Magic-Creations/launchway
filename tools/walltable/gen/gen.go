@@ -245,9 +245,10 @@ func isUUID(t types.Type) bool {
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == uuidPath && n.Obj().Name() == "UUID"
 }
 
-// isSealed says the type is the key service's sealed value, which a column named *_sealed holds.
+// isSealed says the type is the key service's sealed value, which a column named *_sealed holds, under its own name or under an alias
+// of it (a module's generated code names it by the module surface's alias).
 func isSealed(t types.Type) bool {
-	n, ok := t.(*types.Named)
+	n, ok := types.Unalias(t).(*types.Named)
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == sealedPath && n.Obj().Name() == "Sealed"
 }
 

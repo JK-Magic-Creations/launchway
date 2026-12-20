@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 const getPullRequest = `-- name: GetPullRequest :one
@@ -73,7 +75,7 @@ type InsertPullRequestParams struct {
 	Number           int32
 	IsDraft          bool
 	Title            string
-	BodySealed       []byte
+	BodySealed       module.Sealed
 	SourceBranch     string
 	TargetBranch     string
 	Head             string
@@ -464,7 +466,7 @@ RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed
 
 type UpdatePullRequestTextParams struct {
 	Title      string
-	BodySealed []byte
+	BodySealed module.Sealed
 	Now        time.Time
 	OrgID      uuid.UUID
 	ID         uuid.UUID

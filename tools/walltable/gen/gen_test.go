@@ -199,26 +199,38 @@ func (q *Queries) Add(ctx context.Context, arg AddParams) error { return nil }
 // whole and the sealed value is not collected as a text or an identifier, so a query that writes a sealed column needs no hook from
 // its module.
 func TestASealedValueInAStructureOfArgumentsIsMadeAndNotCollected(t *testing.T) {
+	for name, field := range map[string]string{"by its own name": "crypt.Sealed", "by the alias of the module surface": "module.Sealed"} {
+		t.Run(name, func(t *testing.T) { sealedValueIsMade(t, field) })
+	}
+}
+
+func sealedValueIsMade(t *testing.T, field string) {
 	root := testlib.WriteTree(t, map[string]string{
-		"go.mod":            "module github.com/jk-magic-creations/launchway-kernel\n\ngo 1.27\n",
-		"kernel/crypt/c.go": "package crypt\n\ntype Sealed struct{ b []byte }\n",
-		"q/q.go": `package q
+		"go.mod":             "module github.com/jk-magic-creations/launchway-kernel\n\ngo 1.27\n",
+		"kernel/crypt/c.go":  "package crypt\n\ntype Sealed struct{ b []byte }\n",
+		"kernel/module/m.go": "package module\n\nimport \"github.com/jk-magic-creations/launchway-kernel/kernel/crypt\"\n\ntype Sealed = crypt.Sealed\n",
+		"q/q.go": strings.ReplaceAll(`package q
 
 import (
 	"context"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
+
+var _ crypt.Sealed
+var _ module.Sealed
 
 type Queries struct{}
 
 type SaveParams struct {
 	Name       string
-	BodySealed crypt.Sealed
+	BodySealed FIELD
 }
 
 func (q *Queries) Save(ctx context.Context, arg SaveParams) error { return nil }
-`})
+`, "FIELD", field),
+	})
 	out, err := Render(load(t, root, "q"), "qcalls")
 	if err != nil {
 		t.Fatal(err)

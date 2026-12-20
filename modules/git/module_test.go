@@ -99,10 +99,10 @@ func tuneGitParams(params any) {
 	case *gitdb.CreateMirrorStateParams:
 		p.ID = stateless(p.OrgID)
 	case *gitdb.InsertPullRequestParams:
-		p.RepositoryID, p.Number, p.BodySealed = anchorRepo(p.OrgID), 9000, crypttest.Envelope().Bytes()
+		p.RepositoryID, p.Number, p.BodySealed = anchorRepo(p.OrgID), 9000, crypttest.Envelope()
 		p.Title, p.SourceBranch, p.TargetBranch, p.Head, p.Base, p.AuthorActorKind = "tuned", "topic", "main", sha, sha, "person"
 	case *gitdb.UpdatePullRequestTextParams:
-		p.BodySealed = crypttest.Envelope().Bytes()
+		p.BodySealed = crypttest.Envelope()
 	case *gitdb.InsertPullRevisionParams:
 		p.PullRequestID, p.Seq = anchorPull(p.OrgID), 9000
 		p.Head, p.Base, p.ActorKind = sha, sha, "person"
@@ -526,7 +526,7 @@ func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID) error 
 		id = anchorPull(org)
 	}
 	if _, err = q.InsertPullRequest(ctx, gitdb.InsertPullRequestParams{
-		OrgID: org, ID: id, RepositoryID: repo, Number: n, Title: "seed", BodySealed: crypttest.Envelope().Bytes(), SourceBranch: "topic", TargetBranch: "main",
+		OrgID: org, ID: id, RepositoryID: repo, Number: n, Title: "seed", BodySealed: crypttest.Envelope(), SourceBranch: "topic", TargetBranch: "main",
 		Head: sha, Base: sha, MergeBase: sha, AuthorActorKind: "person", AuthorPrincipal: uuid.New(), Now: time.Now(),
 	}); err != nil {
 		return err

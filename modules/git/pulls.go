@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -61,9 +62,11 @@ func pullKinds() []entry.Spec {
 
 func pullTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetPull, ID: id} }
 
-// pullStatusKinds say which entry each event of the state machine leaves.
-var pullStatusKinds = map[pulls.Event]entry.Kind{
-	pulls.EventReady: KindPullReady, pulls.EventDraft: KindPullDrafted, pulls.EventClose: KindPullClosed, pulls.EventReopen: KindPullReopened,
+// pullStatusKind says which entry each event of the state machine leaves.
+func pullStatusKind(ev pulls.Event) entry.Kind {
+	return map[pulls.Event]entry.Kind{
+		pulls.EventReady: KindPullReady, pulls.EventDraft: KindPullDrafted, pulls.EventClose: KindPullClosed, pulls.EventReopen: KindPullReopened,
+	}[ev]
 }
 
 // Pull is a pull request with what a customer wrote, opened.
@@ -80,16 +83,16 @@ func pullProblem(err error) error {
 	case errors.Is(err, pulls.ErrNotFound):
 		return api.NewError("not_found", "There is no such pull request.")
 	case errors.Is(err, pulls.ErrInvalid):
-		return api.NewError("unprocessable", pullSentence(err, pulls.ErrInvalid))
+		return api.NewError("unprocessable", pullSentence(err))
 	case errors.Is(err, pulls.ErrConflict):
-		return api.NewError("conflict", pullSentence(err, pulls.ErrConflict))
+		return api.NewError("conflict", pullSentence(err))
 	}
 	return problem(err)
 }
 
 // pullSentence is the sentence of an error of the pull request rules: the words after the name of its kind, ending in a full stop.
-func pullSentence(err, kind error) string {
-	text := strings.TrimPrefix(err.Error(), kind.Error()+": ")
+func pullSentence(err error) string {
+	text := pulls.Words(err)
 	if !strings.HasSuffix(text, ".") {
 		text += "."
 	}
@@ -97,15 +100,15 @@ func pullSentence(err, kind error) string {
 }
 
 // sealBody seals a description for the row of a pull request.
-func (h *Hosting) sealBody(ctx context.Context, u *work.Unit, id uuid.UUID, text string) ([]byte, error) {
+func (h *Hosting) sealBody(ctx context.Context, u *work.Unit, id uuid.UUID, text string) (module.Sealed, error) {
 	if h.sealer == nil {
-		return nil, errors.New("git: the module was given no key service to seal a description with")
+		return module.Sealed{}, errors.New("git: the module was given no key service to seal a description with")
 	}
 	b, err := h.sealer.SealIn(ctx, u, pullBodyTable, pullBodyColumn, id, []byte(text))
 	if err != nil {
-		return nil, err
+		return module.Sealed{}, err
 	}
-	return b, nil
+	return module.ParseSealed(b)
 }
 
 // openBody opens the description of a pull request.
@@ -113,7 +116,7 @@ func (h *Hosting) openBody(ctx context.Context, u *work.Unit, row gitdb.GitPullR
 	if h.sealer == nil {
 		return "", errors.New("git: the module was given no key service to open a description with")
 	}
-	b, err := h.sealer.OpenIn(ctx, u, pullBodyTable, pullBodyColumn, row.ID, row.BodySealed)
+	b, err := h.sealer.OpenIn(ctx, u, pullBodyTable, pullBodyColumn, row.ID, row.BodySealed.Bytes())
 	return string(b), err
 }
 
@@ -251,7 +254,7 @@ func (h *Hosting) readBranches(ctx context.Context, call *api.OrgCall, in NewPul
 	}
 	for _, b := range []string{n.SourceBranch, n.TargetBranch} {
 		if err := h.ValidBranch(b); err != nil {
-			return n, gitview.Compare{}, pullProblem(fmt.Errorf("%w: %s", pulls.ErrInvalid, err.Error()))
+			return n, gitview.Compare{}, api.NewError("unprocessable", sentence(err))
 		}
 	}
 	b, c, _, err := h.target(ctx, call)
@@ -263,7 +266,7 @@ func (h *Hosting) readBranches(ctx context.Context, call *api.OrgCall, in NewPul
 		return n, cmp, browseProblem(err)
 	}
 	if cmp.Ahead == 0 {
-		return n, cmp, pullProblem(fmt.Errorf("%w: %s has nothing that %s lacks, so there is nothing to merge", pulls.ErrInvalid, n.SourceBranch, n.TargetBranch))
+		return n, cmp, pullProblem(pulls.Invalid("%s has nothing that %s lacks, so there is nothing to merge", n.SourceBranch, n.TargetBranch))
 	}
 	return n, cmp, nil
 }
@@ -460,7 +463,7 @@ func moveState(ctx context.Context, u *work.Unit, by uuid.UUID, row gitdb.GitPul
 	if err != nil {
 		return row, err
 	}
-	return next, u.Record(ctx, entry.Entry{Kind: pullStatusKinds[ev], Target: pullTarget(row.ID), Facts: map[string]any{"number": int64(row.Number)}})
+	return next, u.Record(ctx, entry.Entry{Kind: pullStatusKind(ev), Target: pullTarget(row.ID), Facts: map[string]any{"number": int64(row.Number)}})
 }
 
 func (h *Hosting) closePull(ctx context.Context, call *api.OrgCall, _ api.None) (PullBody, error) {
@@ -558,7 +561,7 @@ func (h *Hosting) editText(ctx context.Context, u *work.Unit, row gitdb.GitPullR
 	}
 	if in.Body != nil {
 		if len(*in.Body) > pulls.MaxBody {
-			return row, text, pullProblem(fmt.Errorf("%w: the description is more than %d KiB", pulls.ErrInvalid, pulls.MaxBody/1024))
+			return row, text, pullProblem(pulls.Invalid("the description is more than %d KiB", pulls.MaxBody/1024))
 		}
 		body = *in.Body
 	}
