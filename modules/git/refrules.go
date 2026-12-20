@@ -36,6 +36,12 @@ const (
 	KindPushRefused entry.Kind = "git.push_refused"
 )
 
+// What a refusal of a pattern, and of a ref asked about, says: fixed words, not the text of an error.
+const (
+	patternWords = "A pattern of refs is a full name that starts with refs/ and is at most 200 bytes, with no space, control character or any of \\ ? [ ] ~ ^ : { }, no part that is empty, starts with a dot or ends in .lock, no .. or @{, and ** only as a whole part."
+	refWords     = "A ref is a full name as Git writes it, starting with refs/, with no star and none of the characters or forms a ref name cannot have."
+)
+
 // ErrRefRuleNotFound is a rule that is not there.
 var ErrRefRuleNotFound = errors.New("git: no such rule of refs")
 
@@ -98,8 +104,8 @@ func (r RefRule) judged() refrule.Rule {
 }
 
 func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
-	if err := refs.ValidPattern(in.Pattern); err != nil {
-		return in, refuse(ErrInvalid, err.Error())
+	if refs.ValidPattern(in.Pattern) != nil {
+		return in, refuse(ErrInvalid, patternWords)
 	}
 	if in.RequireLinearHistory || in.RequireSignedCommits {
 		return in, refuse(ErrNotAvailable, "a rule cannot require a linear history or signed commits yet: this server does not read the objects of a push before its refs move, and it verifies no signature, so it will not say it holds a push to what it cannot check")
@@ -254,8 +260,8 @@ type RefRuleView struct {
 
 // EffectiveRefRules says which rules cover the ref of a repository, and whether it is protected.
 func (h *Hosting) EffectiveRefRules(ctx context.Context, u *work.Unit, repo uuid.UUID, ref string) (RefRuleView, error) {
-	if err := refs.ValidRef(ref); err != nil {
-		return RefRuleView{}, refuse(ErrInvalid, err.Error())
+	if refs.ValidRef(ref) != nil {
+		return RefRuleView{}, refuse(ErrInvalid, refWords)
 	}
 	all, err := h.refRulesOf(ctx, u, repo)
 	if err != nil {

@@ -69,8 +69,8 @@ func (j *judgement) bypassedOf(ref string) []RefBypass {
 
 // judgeFunc closes over values, never the decide unit. The role calls it once the commands of a push are read and before Git starts.
 func (d *transportDoor) judgeFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller, judged *judgement) func(context.Context, []RefChange) (RefPlan, error) {
-	return func(ctx context.Context, changes []RefChange) (RefPlan, error) {
-		ctx, cancel := context.WithTimeout(ctx, d.cfg.DecideTimeout)
+	return func(request context.Context, changes []RefChange) (RefPlan, error) {
+		ctx, cancel := context.WithTimeout(request, d.cfg.DecideTimeout)
 		defer cancel()
 		var plan RefPlan
 		err := door.Org(ctx, d.cfg.Organizations.Scope(org), true, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, &caller,
@@ -82,7 +82,7 @@ func (d *transportDoor) judgeFunc(org tenancy.Organization, repository uuid.UUID
 		if err != nil {
 			var refused *RefusedPush
 			if errors.As(err, &refused) {
-				d.recordRefusal(ctx, org, caller, refused)
+				d.recordRefusal(request, org, caller, refused)
 				return RefPlan{}, refused
 			}
 			return RefPlan{}, err
@@ -98,7 +98,7 @@ func (d *transportDoor) recordRefusal(ctx context.Context, org tenancy.Organizat
 	if refused.Record == nil || d.cfg.Recorder == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.cfg.RecordTimeout)
+	ctx, cancel := context.WithTimeout(ctx, d.cfg.RecordTimeout)
 	defer cancel()
 	if err := door.Record(ctx, d.cfg.Organizations.Scope(org), d.cfg.Recorder, caller, *refused.Record); err != nil && d.cfg.Logger != nil {
 		d.cfg.Logger.ErrorContext(ctx, "the refusal of a push was not recorded", "module", d.cfg.Module, "error", err)
