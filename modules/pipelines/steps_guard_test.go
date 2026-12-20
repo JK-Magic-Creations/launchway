@@ -2,6 +2,7 @@ package pipelines_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -34,27 +35,17 @@ func (w *flightWorld) readAs(t *testing.T, st stationsfix.Station, item uuid.UUI
 	})
 }
 
-// A step item that its Station read, handed back and another Station of the pool claimed is not read by the second: the step would run
-// twice. The Station that took the attempt may claim it again and read it.
-func TestAReleasedStepIsNotRunByASecondStation(t *testing.T) {
+// A step item that its Station read is not handed back: the step may have had effects, so no claim of the item runs it again. The read
+// of an attempt that is running is refused for the Station that took it, as for any other.
+func TestAStepThatWasReadIsNotHandedBackNorReadAgain(t *testing.T) {
 	w := newFlightWorld(t)
 	f := w.planFlight(t, "payments", chain)
-	other := w.fix.JoinPool(t, w.station.Pool)
 	h := w.take(t)
-	w.fix.Release(t, w.station, h.item, h.fence)
-	// the other Station claims it now: the first Station's claim is gone
-	item, fence := w.fix.ClaimQueued(t, other)
-	if item != h.item {
-		t.Fatalf("the other Station claimed %v, want %v", item, h.item)
+	if err := w.fix.TryRelease(t, w.station, h.item, h.fence); !errors.Is(err, stations.ErrBegun) {
+		t.Fatalf("the hand-back of a step that was read: %v", err)
 	}
-	if err := w.readAs(t, other, item, fence); !errors.Is(err, pipelines.ErrNotHeld) {
-		t.Fatalf("the second Station read a step that ran: %v", err)
-	}
-	if err := w.asOther(t, other, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.flights.FinishStep(ctx, u, item, pipelines.StepResult{Fence: fence, Outcome: stations.OutcomeSucceeded, Code: pipelines.CodeStepOk, ImageDigest: testDigest})
-		return err
-	}); !errors.Is(err, pipelines.ErrNotHeld) {
-		t.Errorf("the second Station reported the step: %v", err)
+	if err := w.readAs(t, w.station, h.item, h.fence); !errors.Is(err, pipelines.ErrNotHeld) {
+		t.Errorf("the Station that took the step read it again: %v", err)
 	}
 	if got := w.stepsOf(t, f.ID)["a"]; got.Status != flight.StepRunning || got.StationID != w.station.ID {
 		t.Errorf("the attempt: %+v", got)
@@ -62,6 +53,77 @@ func TestAReleasedStepIsNotRunByASecondStation(t *testing.T) {
 	if n := len(w.entriesOf(pipelines.KindStepStarted)); n != 1 {
 		t.Errorf("%d step_started entries", n)
 	}
+	w.mustEnd(t, h, okResult(h)) // the Station still reports it under the claim it holds
+}
+
+// A step item handed back before anyone read it is read by the Station that claims it next, and by that one only: the first Station's
+// claim is gone.
+func TestAStepHandedBackBeforeTheReadIsReadByTheNextStation(t *testing.T) {
+	w := newFlightWorld(t)
+	f := w.planFlight(t, "payments", chain)
+	other := w.fix.JoinPool(t, w.station.Pool)
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.fix.Release(t, w.station, item, fence)
+	second, secondFence := w.fix.ClaimQueued(t, other)
+	if second != item {
+		t.Fatalf("the other Station claimed %v, want %v", second, item)
+	}
+	if err := w.readAs(t, w.station, item, fence); !errors.Is(err, stations.ErrFence) {
+		t.Errorf("the first Station read under its old claim: %v", err)
+	}
+	if err := w.readAs(t, other, second, secondFence); err != nil {
+		t.Fatalf("the next Station read it: %v", err)
+	}
+	if got := w.stepsOf(t, f.ID)["a"]; got.Status != flight.StepRunning || got.StationID != other.ID {
+		t.Errorf("the attempt: %+v", got)
+	}
+}
+
+// The revocation of a Station that is running a step ends the attempt as failed with the cause station_revoked: the step is not
+// offered to another Station, and the Station's late report is refused.
+func TestARevokedStationsRunningStepFailsAsRevoked(t *testing.T) {
+	w := newFlightWorld(t)
+	f := w.planFlight(t, "payments", chain)
+	h := w.take(t)
+	if n := w.fix.ReleaseStation(t, w.station); n != 1 {
+		t.Fatalf("the revocation changed %d items", n)
+	}
+	if _, err := w.endStep(t, h, okResult(h)); err == nil {
+		t.Error("a revoked Station reported its step")
+	}
+	raw := w.lostRaw(t, w.stepsOf(t, f.ID)["a"].ID, pipelines.CauseStationRevoked)
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.StepLost(ctx, u, raw) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.stepsOf(t, f.ID)["a"]; got.Status != flight.StepFailed || got.Cause != pipelines.CauseStationRevoked {
+		t.Errorf("the attempt: %+v", got)
+	}
+	if got := w.flightOf(t, f.ID); got.Status != flight.Failed {
+		t.Errorf("the Flight: %+v", got)
+	}
+}
+
+// A lost job fails the attempt only when the item it names is the attempt's own: an item that stands for another attempt changes nothing.
+func TestALostJobForAnotherItemFailsNothing(t *testing.T) {
+	w := newFlightWorld(t)
+	f := w.planFlight(t, "payments", chain)
+	h := w.take(t)
+	var in stations.LostPayload
+	if err := json.Unmarshal(w.lostRaw(t, w.stepsOf(t, f.ID)["a"].ID, ""), &in); err != nil {
+		t.Fatal(err)
+	}
+	in.Item = uuid.New()
+	raw, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.StepLost(ctx, u, raw) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.stepsOf(t, f.ID)["a"]; got.Status != flight.StepRunning {
+		t.Errorf("the attempt: %+v", got)
+	}
+	w.mustEnd(t, h, okResult(h))
 }
 
 // A success is reported only for an attempt that was read: one that never started cannot succeed, and a success with an exit code that
@@ -104,6 +166,8 @@ func TestAFailureMayComeBeforeTheRead(t *testing.T) {
 }
 
 // A chain of steps goes on one step at a time, and a wide fan is queued at once by the step it needs.
+// It guards the walk of advance (the whole graph is followed from the finished step) on a long chain and a wide fan; it passes with any
+// correct walk and fails if the walk stops, loops or loses steps.
 func TestALongChainAndAWideFanGoOn(t *testing.T) {
 	w := newFlightWorld(t)
 	var b strings.Builder
@@ -142,7 +206,7 @@ func TestALongChainAndAWideFanGoOn(t *testing.T) {
 func TestSkippingAndQueueingAreRecorded(t *testing.T) {
 	w := newFlightWorld(t)
 	src := head + "  a: {run: make}\n  b: {run: make, needs: a}\n  c: {run: make, when: {if: \"flight.branch == 'release'\"}}\n"
-	f := w.planFlight(t, "payments", src)
+	w.planFlight(t, "payments", src)
 	if n := len(w.entriesOf(pipelines.KindStepQueued)); n != 1 {
 		t.Fatalf("%d step_queued entries after the plan, want 1 (a)", n)
 	}
@@ -157,7 +221,6 @@ func TestSkippingAndQueueingAreRecorded(t *testing.T) {
 	if len(skipped) != 2 || !strings.Contains(strings.Join(skipped, " "), "upstream") || !strings.Contains(strings.Join(skipped, " "), "condition") {
 		t.Errorf("the skips: %v", skipped)
 	}
-	_ = f
 }
 
 // The work a step is handed carries only that step's own variables and secret references, not the other steps'.
@@ -183,6 +246,7 @@ func TestAStepIsHandedOnlyItsOwnEnvironmentAndSecrets(t *testing.T) {
 }
 
 // A Station that is not the holder reads and reports nothing of the item, though it is of the same Organization and pool.
+// It guards the queue's existing holder check (the fence), which refuses before this module's own checks are reached.
 func TestAStationThatDoesNotHoldTheItemIsRefused(t *testing.T) {
 	w := newFlightWorld(t)
 	w.planFlight(t, "payments", chain)
@@ -201,6 +265,7 @@ func TestAStationThatDoesNotHoldTheItemIsRefused(t *testing.T) {
 }
 
 // A lease that ran out ends the item as lost; the Station that held it is refused its late report, and the lost job fails the step.
+// It guards the queue's existing fence and lease checks: it passes without this slice's changes, and fails if the queue accepts a late report.
 func TestALateReportAfterTheLeaseRanOutIsRefused(t *testing.T) {
 	w := newFlightWorld(t)
 	f := w.planFlight(t, "payments", chain)
@@ -217,12 +282,13 @@ func TestALateReportAfterTheLeaseRanOutIsRefused(t *testing.T) {
 }
 
 // A report and the lost job of the same step at once leave one outcome: the step ends once, and the Flight with it.
+// It guards the Flight's row lock, which both units take: it passes unless that lock is removed or the attempt is read before the lock (loadStep).
 func TestAReportRacingTheLostJobEndsTheStepOnce(t *testing.T) {
 	w := newFlightWorld(t)
 	for i := range 8 {
 		f := w.planFlight(t, fmt.Sprintf("race-%d", i), chain)
 		h := w.take(t)
-		raw := []byte(`{"v":1,"kind":"pipelines.step","subject":"` + w.stepsOf(t, f.ID)["a"].ID.String() + `","attempt":1,"fence":1}`)
+		raw := w.lostRaw(t, w.stepsOf(t, f.ID)["a"].ID, "")
 		var wg sync.WaitGroup
 		wg.Add(2)
 		go func() { defer wg.Done(); note(t, w.endStepErr(t, h, okResult(h))) }()

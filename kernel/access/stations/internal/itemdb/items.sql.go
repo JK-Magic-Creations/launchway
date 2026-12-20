@@ -12,6 +12,34 @@ import (
 	"github.com/google/uuid"
 )
 
+const beginItem = `-- name: BeginItem :execrows
+UPDATE kernel.station_items SET begun_at = $1::timestamptz
+WHERE org_id = $2 AND id = $3 AND fence = $4 AND state = 'leased' AND station_id = $5 AND begun_at IS NULL
+`
+
+type BeginItemParams struct {
+	Now       time.Time
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+	Fence     int64
+	StationID *uuid.UUID
+}
+
+// Marks an item the Station holds under this fence as begun, once: from then on it is not handed back.
+func (q *Queries) BeginItem(ctx context.Context, arg BeginItemParams) (int64, error) {
+	result, err := q.db.Exec(ctx, beginItem,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.Fence,
+		arg.StationID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const cancelItem = `-- name: CancelItem :execrows
 UPDATE kernel.station_items SET state = 'failed', outcome = 'failed', result_code = $1, finished_at = $2::timestamptz,
     lease_expires_at = NULL, station_id = NULL, fence = fence + 1
@@ -157,6 +185,29 @@ func (q *Queries) EnqueueItem(ctx context.Context, arg EnqueueItemParams) error 
 	return err
 }
 
+const failBegunStationItems = `-- name: FailBegunStationItems :execrows
+UPDATE kernel.station_items SET state = 'failed', outcome = 'lost', result_code = 'station_revoked', finished_at = $1::timestamptz,
+    lease_expires_at = NULL, station_id = NULL, fence = fence + 1
+WHERE org_id = $2 AND state = 'leased' AND station_id = $3 AND begun_at IS NOT NULL
+`
+
+type FailBegunStationItemsParams struct {
+	Now       time.Time
+	OrgID     uuid.UUID
+	StationID *uuid.UUID
+}
+
+// Fails as lost, with the result code station_revoked, every item a revoked Station began and did not finish, whether or not its lease
+// ended: its work may have had effects and is not run again. The fence grows, so the Station's later writes are refused. The module is
+// told by the lost hand-off.
+func (q *Queries) FailBegunStationItems(ctx context.Context, arg FailBegunStationItemsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failBegunStationItems, arg.Now, arg.OrgID, arg.StationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const finishItem = `-- name: FinishItem :execrows
 UPDATE kernel.station_items SET state = $1::text, outcome = $1::text, result_code = $2, finished_at = $3::timestamptz,
     lease_expires_at = NULL
@@ -191,7 +242,7 @@ func (q *Queries) FinishItem(ctx context.Context, arg FinishItemParams) (int64, 
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, pool_id, topic, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at
+SELECT id, pool_id, topic, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at, begun_at
 FROM kernel.station_items WHERE org_id = $1 AND id = $2
 `
 
@@ -214,6 +265,7 @@ type GetItemRow struct {
 	Outcome        *string
 	ResultCode     *string
 	FinishedAt     *time.Time
+	BegunAt        *time.Time
 }
 
 // An item of the Organization: its state, holder, fence and result.
@@ -234,6 +286,7 @@ func (q *Queries) GetItem(ctx context.Context, arg GetItemParams) (GetItemRow, e
 		&i.Outcome,
 		&i.ResultCode,
 		&i.FinishedAt,
+		&i.BegunAt,
 	)
 	return i, err
 }
@@ -249,7 +302,7 @@ WITH n AS MATERIALIZED (
 UPDATE kernel.station_items i SET lost_notified_at = $1::timestamptz
 FROM n
 WHERE i.org_id = n.org_id AND i.id = n.id
-RETURNING i.id, i.topic, i.subject, i.attempts, i.fence
+RETURNING i.id, i.topic, i.subject, i.attempts, i.fence, i.result_code
 `
 
 type NotifyLostParams struct {
@@ -260,11 +313,12 @@ type NotifyLostParams struct {
 }
 
 type NotifyLostRow struct {
-	ID       uuid.UUID
-	Topic    string
-	Subject  uuid.UUID
-	Attempts int32
-	Fence    int64
+	ID         uuid.UUID
+	Topic      string
+	Subject    uuid.UUID
+	Attempts   int32
+	Fence      int64
+	ResultCode *string
 }
 
 // Hands on at most batch items of the Organization that a claim failed as lost, of the topics given, that no job has been queued for: in
@@ -291,6 +345,7 @@ func (q *Queries) NotifyLost(ctx context.Context, arg NotifyLostParams) ([]Notif
 			&i.Subject,
 			&i.Attempts,
 			&i.Fence,
+			&i.ResultCode,
 		); err != nil {
 			return nil, err
 		}
@@ -305,7 +360,7 @@ func (q *Queries) NotifyLost(ctx context.Context, arg NotifyLostParams) ([]Notif
 const releaseItem = `-- name: ReleaseItem :execrows
 UPDATE kernel.station_items SET state = 'queued', station_id = NULL, lease_expires_at = NULL, due_at = $1::timestamptz,
     attempts = attempts - 1
-WHERE org_id = $2 AND id = $3 AND fence = $4 AND state = 'leased' AND station_id = $5
+WHERE org_id = $2 AND id = $3 AND fence = $4 AND state = 'leased' AND station_id = $5 AND begun_at IS NULL
 `
 
 type ReleaseItemParams struct {
@@ -333,7 +388,7 @@ func (q *Queries) ReleaseItem(ctx context.Context, arg ReleaseItemParams) (int64
 
 const releaseStationItems = `-- name: ReleaseStationItems :execrows
 UPDATE kernel.station_items SET due_at = $1::timestamptz, fence = fence + 1
-WHERE org_id = $2 AND state = 'leased' AND station_id = $3 AND due_at > $1::timestamptz
+WHERE org_id = $2 AND state = 'leased' AND station_id = $3 AND due_at > $1::timestamptz AND begun_at IS NULL
 `
 
 type ReleaseStationItemsParams struct {
@@ -343,7 +398,8 @@ type ReleaseStationItemsParams struct {
 }
 
 // Makes every item a Station holds claimable now, as when it is revoked; each claim counts. The fence grows at once, so the Station's
-// renewal, finish and hand-back are refused from here on, whoever claims the item next.
+// renewal, finish and hand-back are refused from here on, whoever claims the item next. An item that was begun is not offered again:
+// FailBegunStationItems fails it first.
 func (q *Queries) ReleaseStationItems(ctx context.Context, arg ReleaseStationItemsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, releaseStationItems, arg.Now, arg.OrgID, arg.StationID)
 	if err != nil {

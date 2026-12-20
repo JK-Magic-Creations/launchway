@@ -2,6 +2,7 @@ package pipelines
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 
@@ -98,23 +99,30 @@ type stepOf struct {
 	pipe    pipelinesdb.PipelinesPipeline
 }
 
-// heldBy says whether the attempt is the one this item stands for and no other Station took it to run: an item that was released
-// and claimed again by another Station does not run twice, whatever the queue says.
+// heldBy says whether the attempt is the one this item stands for and the Station took it to run: only the Station that read the step
+// reports it.
 func (s stepOf) heldBy(item, station uuid.UUID) bool {
-	if s.attempt.ItemID == nil || *s.attempt.ItemID != item {
-		return false
-	}
-	return s.attempt.StationID == nil || *s.attempt.StationID == station
+	return s.attempt.ItemID != nil && *s.attempt.ItemID == item && s.attempt.StationID != nil && *s.attempt.StationID == station
+}
+
+// readable says whether the attempt is the one this item stands for and nobody has read it: a step runs once, so an attempt that is
+// running is not read again, by another Station or by the one that took it.
+func (s stepOf) readable(item uuid.UUID) bool {
+	return s.attempt.ItemID != nil && *s.attempt.ItemID == item && s.attempt.StationID == nil && flight.StepStatus(s.attempt.Status) == flight.StepQueued
 }
 
 func loadStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, error) {
 	db := pipelinesdb.New(u.Tx())
 	var s stepOf
-	var err error
-	if s.attempt, err = db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: subject}); err != nil {
+	first, err := db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: subject})
+	if err != nil {
 		return s, notFound(err)
 	}
-	if s.flight, err = db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: s.attempt.FlightID}); err != nil {
+	if s.flight, err = db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: first.FlightID}); err != nil {
+		return s, notFound(err)
+	}
+	// The attempt is read again under the Flight's lock: what a unit that held the lock before this one changed is seen.
+	if s.attempt, err = db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: subject}); err != nil {
 		return s, notFound(err)
 	}
 	if s.flight.DefinitionID == nil {
@@ -133,9 +141,10 @@ func loadStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, err
 	return s, nil
 }
 
-// HeldStep is a Station's read of a step item it holds under the fence. The first read moves the attempt to running, records the
-// Station that took it and starts the Flight; a read again answers the same work. An attempt that ended (a cancel reached it) is a
-// conflict, as is an item of another kind.
+// HeldStep is a Station's read of a step item it holds under the fence. The read moves the attempt to running, records the Station
+// that took it, marks the item begun (so it is not handed back) and starts the Flight. A step runs once: a read of an attempt that is
+// running is refused, by another Station and by the one that took it. An attempt that ended (a cancel reached it) is refused, as is
+// an item of another kind.
 func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) (StepWork, error) {
 	held, err := f.units.HeldIn(ctx, u, u.Actor().Ref, item, fence)
 	if err != nil {
@@ -148,17 +157,24 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return StepWork{}, err
 	}
-	if flight.StepStatus(s.attempt.Status).Final() || flight.Status(s.flight.Status).Final() || !s.heldBy(item, u.Actor().Ref) {
+	if flight.Status(s.flight.Status).Final() || !s.readable(item) {
 		return StepWork{}, ErrNotHeld
+	}
+	if err = f.units.BeginIn(ctx, u, u.Actor().Ref, item, fence); errors.Is(err, stations.ErrBegun) {
+		return StepWork{}, ErrNotHeld
+	} else if err != nil {
+		return StepWork{}, err
 	}
 	db := pipelinesdb.New(u.Tx())
 	station := u.Actor().Ref
-	if _, err = db.StartStepAttempt(ctx, pipelinesdb.StartStepAttemptParams{OrgID: u.Organization(), ID: s.attempt.ID, StationID: &station}); err == nil {
-		err = u.Record(ctx, entry.Entry{Kind: KindStepStarted, Target: flightTarget(s.flight.ID), Facts: map[string]any{
-			"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "station": station,
-		}})
+	if _, err = db.StartStepAttempt(ctx, pipelinesdb.StartStepAttemptParams{OrgID: u.Organization(), ID: s.attempt.ID, StationID: &station}); tenancy.IsNoRows(err) {
+		return StepWork{}, ErrNotHeld
+	} else if err != nil {
+		return StepWork{}, err
 	}
-	if err != nil && !tenancy.IsNoRows(err) {
+	if err = u.Record(ctx, entry.Entry{Kind: KindStepStarted, Target: flightTarget(s.flight.ID), Facts: map[string]any{
+		"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "station": station,
+	}}); err != nil {
 		return StepWork{}, err
 	}
 	if _, err = db.StartFlight(ctx, pipelinesdb.StartFlightParams{OrgID: u.Organization(), ID: s.flight.ID}); err != nil && !tenancy.IsNoRows(err) {
@@ -210,7 +226,8 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err != nil {
 		return false, err
 	}
-	if !s.heldBy(item, u.Actor().Ref) {
+	// A failure may come before the read (the Station could not start the step); a success only from the Station that read it.
+	if !s.heldBy(item, u.Actor().Ref) && (in.Outcome != stations.OutcomeFailed || !s.readable(item)) {
 		return false, ErrNotHeld
 	}
 	params := finishParams(u.Organization(), s.attempt.ID, in)

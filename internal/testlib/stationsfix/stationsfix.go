@@ -117,6 +117,26 @@ func (f *Fixture) Release(t testing.TB, st Station, item uuid.UUID, fence int64)
 	}))
 }
 
+// TryRelease is Release that answers the queue's error instead of failing the test.
+func (f *Fixture) TryRelease(t testing.TB, st Station, item uuid.UUID, fence int64) error {
+	t.Helper()
+	return wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return f.Queue.Release(ctx, tx, f.scope, st.ID, item, fence)
+	})
+}
+
+// ReleaseStation does to the items the Station holds what its revocation does, and answers how many it released or failed.
+func (f *Fixture) ReleaseStation(t testing.TB, st Station) int64 {
+	t.Helper()
+	var n int64
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		n, err = f.Queue.ReleaseStation(ctx, tx, f.scope, st.ID)
+		return err
+	}))
+	return n
+}
+
 // Claim2 makes a claim as the Station and asks nothing of the result: the claim of a Station whose pool holds items with an ended lease
 // fails those as lost, whether or not it gets one.
 func (f *Fixture) Claim2(t testing.TB, st Station) {

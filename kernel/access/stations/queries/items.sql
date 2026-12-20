@@ -53,17 +53,31 @@ WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND 
 -- Hands back an item the Station holds under this fence: queued again from now, the claim not counted.
 UPDATE kernel.station_items SET state = 'queued', station_id = NULL, lease_expires_at = NULL, due_at = @now::timestamptz,
     attempts = attempts - 1
-WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id;
+WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id AND begun_at IS NULL;
+
+-- name: BeginItem :execrows
+-- Marks an item the Station holds under this fence as begun, once: from then on it is not handed back.
+UPDATE kernel.station_items SET begun_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id AND begun_at IS NULL;
 
 -- name: ReleaseStationItems :execrows
 -- Makes every item a Station holds claimable now, as when it is revoked; each claim counts. The fence grows at once, so the Station's
--- renewal, finish and hand-back are refused from here on, whoever claims the item next.
+-- renewal, finish and hand-back are refused from here on, whoever claims the item next. An item that was begun is not offered again:
+-- FailBegunStationItems fails it first.
 UPDATE kernel.station_items SET due_at = @now::timestamptz, fence = fence + 1
-WHERE org_id = @org_id AND state = 'leased' AND station_id = @station_id AND due_at > @now::timestamptz;
+WHERE org_id = @org_id AND state = 'leased' AND station_id = @station_id AND due_at > @now::timestamptz AND begun_at IS NULL;
+
+-- name: FailBegunStationItems :execrows
+-- Fails as lost, with the result code station_revoked, every item a revoked Station began and did not finish, whether or not its lease
+-- ended: its work may have had effects and is not run again. The fence grows, so the Station's later writes are refused. The module is
+-- told by the lost hand-off.
+UPDATE kernel.station_items SET state = 'failed', outcome = 'lost', result_code = 'station_revoked', finished_at = @now::timestamptz,
+    lease_expires_at = NULL, station_id = NULL, fence = fence + 1
+WHERE org_id = @org_id AND state = 'leased' AND station_id = @station_id AND begun_at IS NOT NULL;
 
 -- name: GetItem :one
 -- An item of the Organization: its state, holder, fence and result.
-SELECT id, pool_id, topic, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at
+SELECT id, pool_id, topic, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at, begun_at
 FROM kernel.station_items WHERE org_id = @org_id AND id = @id;
 
 -- name: SweepFinished :execrows
@@ -99,4 +113,4 @@ WITH n AS MATERIALIZED (
 UPDATE kernel.station_items i SET lost_notified_at = @now::timestamptz
 FROM n
 WHERE i.org_id = n.org_id AND i.id = n.id
-RETURNING i.id, i.topic, i.subject, i.attempts, i.fence;
+RETURNING i.id, i.topic, i.subject, i.attempts, i.fence, i.result_code;

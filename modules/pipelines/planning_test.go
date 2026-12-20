@@ -254,7 +254,7 @@ func TestALostStepItemFailsTheAttemptAndTheGraphGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	steps := w.stepsOf(t, f.ID)
-	raw := []byte(`{"v":1,"kind":"pipelines.step","subject":"` + steps["build"].ID.String() + `","attempt":1,"fence":1}`)
+	raw := w.lostRaw(t, steps["build"].ID, "")
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.StepLost(ctx, u, raw) }); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +381,7 @@ func TestAMalformedPlanResultIsRefused(t *testing.T) {
 // A plan route answers only for plan work: a step item is refused on it, and not finished.
 func TestAStepItemIsNotFinishedThroughThePlanRoute(t *testing.T) {
 	w := newFlightWorld(t)
-	f, item, fence := w.planned(t, "payments")
+	_, item, fence := w.planned(t, "payments")
 	if _, err := w.report(t, item, readResult(fence, threeSteps)); err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +396,6 @@ func TestAStepItemIsNotFinishedThroughThePlanRoute(t *testing.T) {
 	if !errors.Is(err, pipelines.ErrNotHeld) {
 		t.Errorf("a step item read as plan work: %v", err)
 	}
-	_ = f
 }
 
 // stationCtx is the world's Station as the identity part knows it.
