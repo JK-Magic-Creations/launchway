@@ -49,6 +49,11 @@ func (p participant) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error
 			return err
 		}
 		if len(people) == 0 {
+			// The deploy keys of the Organization go with it, in batches.
+			keys, kerr := q.DeleteOrganizationDeployKeys(ctx, accessdb.DeleteOrganizationDeployKeysParams{OrganizationID: org, RowLimit: eraseBatch})
+			if kerr != nil || len(keys) > 0 {
+				return kerr
+			}
 			// The servers the Organization owns are revoked with every replica, and their records are kept: the erasure the Organization is
 			// owed is asked of each server later, so the record must outlive the Organization.
 			done, err = revokeOwnerRoleServers(ctx, tx, org, p.clock.Now())

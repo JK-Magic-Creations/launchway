@@ -2,6 +2,7 @@ package gitssh
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
@@ -121,5 +123,26 @@ func holdASession(t *testing.T, c *ssh.Client, i int) {
 	t.Cleanup(func() { closeIt(t, s) })
 	if err = s.Start("git-upload-pack 'acme/shop.git'"); err != nil {
 		t.Fatalf("session %d start: %v", i, err)
+	}
+}
+
+// A source that failed a few times and then went quiet is forgotten once its failures are older than the window, so the table of failures
+// does not grow with every distinct address that ever failed.
+func TestSourcesThatWentQuietAreForgotten(t *testing.T) {
+	clk := clock.NewFake(time.Now())
+	srv, err := New(Config{HostKeys: []ssh.Signer{newSigner(t)}, Handler: &recording{known: map[string]bool{}}, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 5000 {
+		srv.failed(fmt.Sprintf("192.0.2.%d:%d", i%250, i)) // each source fails once, far under the limit
+	}
+	clk.Advance(2 * srv.c.FailWindow)
+	srv.failed("198.51.100.1:1")
+	srv.mu.Lock()
+	n := len(srv.fails)
+	srv.mu.Unlock()
+	if n > 10 {
+		t.Errorf("%d sources are kept after their failures were older than the window", n)
 	}
 }

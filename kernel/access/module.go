@@ -165,6 +165,7 @@ func (s *Service) Register(r *api.Registry) error {
 		s.registerRoles(r),
 
 		s.registerTokens(r),
+		s.registerDeployKeys(r),
 	)
 }
 

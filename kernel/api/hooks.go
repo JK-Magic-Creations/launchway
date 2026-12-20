@@ -32,6 +32,17 @@ type Principal struct {
 	// zero time when the credential carries no such proof. An operation the contract marks with x-launchway-step-up is refused
 	// unless it is recent enough.
 	AuthTime time.Time
+	// Repositories are, for a deploy key, the repositories it names: a transport of Git answers every other repository as a missing
+	// one. It is read for every command and is meaningful only for the kind ActorDeployKey, whose set may be empty (but never nil).
+	Repositories *RepositoryScope
+}
+
+// RepositoryScope is the set of repositories a credential is limited to, by id: a rename of a repository changes no id.
+type RepositoryScope struct{ IDs []uuid.UUID }
+
+// Contains says whether the repository is in the set. A nil set holds none.
+func (r *RepositoryScope) Contains(id uuid.UUID) bool {
+	return r != nil && slices.Contains(r.IDs, id)
 }
 
 // Operator says the caller is an operator of the installation: the one marker of one, its kind. Only an operator may act in
@@ -308,4 +319,14 @@ func (a agentRule) Authorize(ctx context.Context, req AuthzRequest) error {
 // agentSafeties are the safeties an agent may be let do: everything but a decision, and nothing that is not named.
 func agentSafeties() []string {
 	return []string{contract.SafetyRead, contract.SafetyChange, contract.SafetyDestructive}
+}
+
+// limitRepository narrows the decision of the module to what the credential may reach: a deploy key reaches the repositories it names and
+// no other, and any other repository, a public one too, is answered as one that is not there (the zero id, not allowed). Every other
+// kind of caller is not narrowed.
+func (p Principal) limitRepository(repository uuid.UUID, version int64, allowed bool) (uuid.UUID, int64, bool) {
+	if p.Kind == entry.ActorDeployKey && !p.Repositories.Contains(repository) {
+		return uuid.Nil, 0, false
+	}
+	return repository, version, allowed
 }

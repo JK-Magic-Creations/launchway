@@ -632,7 +632,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [person, service, station, agent, system, operator, vendor, role]
+          enum: [person, service, station, agent, system, operator, vendor, role, deploy_key]
           description: What kind of party acted.
         ref:
           type: string

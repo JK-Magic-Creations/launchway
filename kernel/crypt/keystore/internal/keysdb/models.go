@@ -1005,6 +1005,40 @@ type KernelCeremony struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the SSH public keys of an Organization, by which a program reaches the repositories the key names over SSH
+type KernelDeployKey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	OrganizationID uuid.UUID
+	// class=operational; note=what the Organization called the key to tell its programs apart, such as the tool that uses it, never a person
+	Name string
+	// class=operational
+	KeyType string
+	// class=public; note=the SHA256 hash that names the key, the fingerprint ssh-keygen shows, of the public key, which is public too, unique among all SSH keys of the installation
+	KeySha256 string
+	// class=public; note=the public key in the OpenSSH format
+	PublicKey string
+	// class=operational; note=whether the key may push as well as fetch, which it may not unless that was asked for
+	AllowWrite bool
+	// class=operational; note=the member of the Organization who added the key, a random id
+	CreatedBy uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+	// class=operational; note=when the key stops signing in, unset for a key that does not expire
+	ExpiresAt *time.Time
+	// class=operational; note=when the key last signed in, kept to the hour
+	LastUsedAt *time.Time
+}
+
+// class=operational; about=the repositories each deploy key may reach, by id
+type KernelDeployKeyRepository struct {
+	// class=operational
+	KeyID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+}
+
 // class=secret; about=the wrapped keys that seal the values of the identity part, which belong to no Organization
 type KernelDirectoryKey struct {
 	// class=operational

@@ -24,7 +24,16 @@ export interface Schemas {
   /** Who acted, by opaque ids, never by name. A person's id stays the same after the person is erased, and names no one. */
   readonly AuditActor: {
     /** What kind of party acted. */
-    readonly kind: "person" | "service" | "station" | "agent" | "system" | "operator" | "vendor" | "role";
+    readonly kind:
+      | "person"
+      | "service"
+      | "station"
+      | "agent"
+      | "system"
+      | "operator"
+      | "vendor"
+      | "role"
+      | "deploy_key";
     /** The person an agent or a service acted for, when there was one. */
     readonly on_behalf_of?: string;
     /** The id of the principal; left out for the system. */
@@ -205,6 +214,45 @@ export interface Schemas {
     /** Whether the Organization is deleted. */
     readonly done: boolean;
     readonly organization: Schemas["OrganizationInfo"];
+  };
+  /** A deploy key to register. */
+  readonly DeployKeyAdd: {
+    /** What to call the key, such as the tool that uses it; the key's own comment when left out. */
+    readonly name?: string;
+    /** read (the default) or write. Write must be asked for. */
+    readonly access?: "read" | "write";
+    /** When the key stops signing in; left out, it does not expire. */
+    readonly expires_at?: string;
+    /** The public key: one line of the OpenSSH format, as a .pub file holds it. */
+    readonly public_key: string;
+    /** The ids of the repositories the key may reach: at least one, at most a hundred. */
+    readonly repositories: readonly string[];
+  };
+  /** A deploy key of an Organization: never the key itself. */
+  readonly DeployKeyInfo: {
+    /** What the Organization called the key. */
+    readonly name: string;
+    /** The key's type, such as ssh-ed25519. */
+    readonly type: string;
+    /** What the key may do on its repositories: read (clone and fetch) or write (push as well). */
+    readonly access: "read" | "write";
+    /** When it was registered. */
+    readonly created_at: string;
+    /** When it stops signing in; left out for a key that does not expire. */
+    readonly expires_at?: string;
+    /** The SHA256 fingerprint of the public key, as ssh-keygen -l shows it. */
+    readonly fingerprint: string;
+    /** The key. */
+    readonly id: string;
+    /** When it last signed in, to the hour. */
+    readonly last_used_at?: string;
+    /** The ids of the repositories the key names; it reaches no other. */
+    readonly repositories: readonly string[];
+  };
+  /** Deploy keys. */
+  readonly DeployKeyList: {
+    /** The keys, oldest first. */
+    readonly keys: readonly Schemas["DeployKeyInfo"][];
   };
   /** A version of a profile assigned to a target. */
   readonly DevicesAssignment: {
@@ -2445,6 +2493,49 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["AuditPrivate"];
+  };
+  /** List the deploy keys of the Organization */
+  readonly listDeployKeys: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeployKeyList"];
+  };
+  /** Add a deploy key to the Organization */
+  readonly addDeployKey: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeployKeyAdd"];
+    readonly result: Schemas["DeployKeyInfo"];
+  };
+  /** Remove a deploy key of the Organization */
+  readonly removeDeployKey: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a deploy key. */
+      readonly key: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
   };
   /** List the assignments */
   readonly devicesListAssignments: {
@@ -4969,6 +5060,39 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 15000,
+  },
+  listDeployKeys: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/deploy-keys",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  addDeployKey: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/deploy-keys",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  removeDeployKey: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/deploy-keys/{key}",
+    pathParams: ["organization", "key"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 5000,
   },
   devicesListAssignments: {
     method: "GET",

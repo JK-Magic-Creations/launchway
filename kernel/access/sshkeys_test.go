@@ -89,6 +89,7 @@ type keyWorld struct {
 	w           *world
 	s           *server
 	scope       tenancy.Scope
+	peerScope   tenancy.Scope
 	owner, peer *browser
 	a, a2       *webauthntest.Authenticator
 	p, p2       *webauthntest.Passkey
@@ -101,7 +102,7 @@ func newKeyWorld(t *testing.T) *keyWorld {
 	k := &keyWorld{t: t, w: newWorld(t), a: webauthntest.New(origin, "launchway.test"), a2: webauthntest.New(origin, "launchway.test"), line: newEd25519Line(t)}
 	k.s = k.w.server()
 	k.scope, k.owner, k.p = k.s.owner("acme", k.a)
-	_, k.peer, k.p2 = k.s.owner("beta", k.a2)
+	k.peerScope, k.peer, k.p2 = k.s.owner("beta", k.a2)
 	return k
 }
 
@@ -175,12 +176,12 @@ func (k *keyWorld) signIn(added access.SSHKeyJSON) access.SSHKeyOwner {
 // usedOnceAnHour: the use of a key is noted at most once an hour.
 func (k *keyWorld) usedOnceAnHour(found access.SSHKeyOwner) {
 	k.t.Helper()
-	if err := k.s.svc.UsedSSHKey(k.t.Context(), found.Key); err != nil {
+	if err := k.s.svc.UsedSSHKey(k.t.Context(), found); err != nil {
 		k.t.Fatal(err)
 	}
 	first := lastUsed(k.t, k.s, k.owner)
 	k.w.clk.Advance(10 * time.Minute)
-	if err := k.s.svc.UsedSSHKey(k.t.Context(), found.Key); err != nil || !lastUsed(k.t, k.s, k.owner).Equal(first) {
+	if err := k.s.svc.UsedSSHKey(k.t.Context(), found); err != nil || !lastUsed(k.t, k.s, k.owner).Equal(first) {
 		k.t.Errorf("a use within the hour moved the time: %v", err)
 	}
 	for range 3 { // an hour in steps the session's idle time allows, each person asking at each
@@ -188,7 +189,7 @@ func (k *keyWorld) usedOnceAnHour(found access.SSHKeyOwner) {
 		k.s.do(k.owner, "GET", "/v1/access/member/ssh-keys", nil)
 		k.s.do(k.peer, "GET", "/v1/access/member/ssh-keys", nil)
 	}
-	if err := k.s.svc.UsedSSHKey(k.t.Context(), found.Key); err != nil || !lastUsed(k.t, k.s, k.owner).After(first) {
+	if err := k.s.svc.UsedSSHKey(k.t.Context(), found); err != nil || !lastUsed(k.t, k.s, k.owner).After(first) {
 		k.t.Errorf("a use after the hour did not move the time: %v", err)
 	}
 }

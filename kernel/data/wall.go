@@ -173,6 +173,7 @@ func KernelTriggers() []string {
 	}
 	const all = "INSERT OR DELETE OR UPDATE"
 	return []string{
+		row("deploy_keys_recorded", "INSERT OR DELETE", "deploy_keys", "refuse_unrecorded"),
 		row("directory_keys_recorded", all, "directory_keys", "refuse_unrecorded"),
 		row("job_count_changes_bound", all, "job_count_changes", "job_orgs_bound"),
 		row("job_counts_bound", all, "job_counts", "job_orgs_bound"),

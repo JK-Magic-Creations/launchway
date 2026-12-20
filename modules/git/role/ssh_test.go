@@ -2,7 +2,9 @@ package role
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"testing"
@@ -106,4 +108,29 @@ func TestACommandOverSSHThatIsNotWellFormedIsRefused(t *testing.T) {
 		t.Error("a protocol value of 100 bytes was accepted")
 	}
 	_ = io.EOF
+}
+
+// A command whose credential is no longer accepted (a key removed since the connection signed in) is refused with a sentence and logged
+// at Info, as the refusal it is; any other failure of the Authorizer is an error of the server, logged as one.
+func TestACommandWithACredentialThatIsNoLongerAcceptedIsRefusedAndNotLoggedAsAFailure(t *testing.T) {
+	var logged bytes.Buffer
+	h := newHarness(t, func(c *Config) { c.Logger = slog.New(slog.NewTextHandler(&logged, nil)) })
+	org, repo := newID(t), newID(t)
+	h.repository(org, repo, "main", policy{public: true})
+	h.auth.err = CredentialRefused{}
+	status, out, said := h.sshRun("git-upload-pack", org, repo, "", []byte("0000"))
+	if status == 0 || out != "" || !strings.Contains(said, "key is no longer accepted") || strings.Contains(said, "could not be checked") {
+		t.Errorf("a refused credential: %d %q %q", status, out, said)
+	}
+	if strings.Contains(logged.String(), "level=ERROR") {
+		t.Errorf("a refused credential was logged as an error: %s", logged.String())
+	}
+	if !strings.Contains(logged.String(), "level=INFO") {
+		t.Errorf("a refused credential was not logged at all: %s", logged.String())
+	}
+	logged.Reset()
+	h.auth.err = errors.New("the control plane is unreachable")
+	if _, _, said = h.sshRun("git-upload-pack", org, repo, "", []byte("0000")); !strings.Contains(said, "could not be checked") || !strings.Contains(logged.String(), "level=ERROR") {
+		t.Errorf("a failure of the Authorizer: %q %s", said, logged.String())
+	}
 }

@@ -470,6 +470,7 @@ func (d *transportDoor) decide(request context.Context, method string, call *Tra
 				return err
 			}
 			repository, version, allowed, err := d.cfg.Decide(ctx, u, a.name, a.operation, authorize)
+			repository, version, allowed = who.limitRepository(repository, version, allowed)
 			if err == nil && allowed && repository == uuid.Nil {
 				err = errors.New("api: the transport decide allowed the zero repository id")
 			}
