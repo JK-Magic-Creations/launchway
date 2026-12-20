@@ -27,7 +27,8 @@ describe("readReference, on the contract the server serves", () => {
   });
 
   it("knows whose session sends each operation", () => {
-    // Only a Station's operations need a credential that is neither: it signs each request itself, which a page cannot.
+    // Only the operations of a Station, of a Role replica and of a mirror or a held plan need a credential that is neither: each signs its own requests
+    // with its own key, which a page cannot.
     expect(
       ref.operations
         .filter((o) => o.sender === null)
@@ -36,10 +37,18 @@ describe("readReference, on the contract the server serves", () => {
     ).toEqual([
       "claimStationItems",
       "finishStationItem",
+      "getRoleSelf",
+      "gitFinishMirrorPush",
+      "gitGetMirrorPush",
       "pingFinishStationEcho",
       "pingGetStationEcho",
+      "pipelinesFinishPlan",
+      "pipelinesFinishStep",
+      "pipelinesHeldPlan",
+      "pipelinesHeldStep",
       "releaseStationItem",
       "renewStationItem",
+      "rotateRoleKey",
       "rotateStationKey",
     ]);
     const by = (id: string) => ref.operations.find((o) => o.id === id);

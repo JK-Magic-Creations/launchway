@@ -1,0 +1,8 @@
+main {
+  padding: 0 40px;
+}
+
+#focal {
+  width: 66%;
+  margin-top: 1400px;
+}

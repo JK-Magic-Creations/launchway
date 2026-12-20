@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { fakeServer } from "./testing.server.ts";
 import { ApiError, addressOf, call, callable, exchange } from "./http.ts";
+import { fakeServer } from "./testing.server.ts";
 
 type Sent = { url: string; init: RequestInit };
 

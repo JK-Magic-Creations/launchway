@@ -18,7 +18,7 @@ import { Icon } from "../../kit/Icon.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
 import { Notice } from "../../kit/Notice.tsx";
-import { PageHeader } from "../../kit/PageHeader.tsx";
+import { Focal, Page } from "../../kit/layout.tsx";
 import { Pill } from "../../kit/Pill.tsx";
 import { type Choice, SelectField } from "../../kit/SelectField.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
@@ -38,6 +38,7 @@ const roles: readonly Choice<Role>[] = [
 
 const originWords: Readonly<Record<Member["origin"], string>> = {
   first_owner: "Accepted the first Owner's invitation",
+  host: "Made by the host's command",
 };
 
 const stateWords: Readonly<Record<Member["state"], string>> = { active: "Active" };
@@ -270,41 +271,40 @@ export function Members() {
   }
   const bad = slugError(slug) !== null;
   return (
-    <>
-      <PageHeader
-        title="Members"
-        lead={
-          confirmed ? `The members of ${slug} and their roles.` : "The members of your Organization and their roles."
-        }
-        help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner gives the roles; the last Owner always keeps theirs. Each change is recorded in the Organization's ledger."
-      />
+    <Page
+      title="Members"
+      lead={confirmed ? `The members of ${slug} and their roles.` : "The members of your Organization and their roles."}
+      help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner gives the roles; the last Owner always keeps theirs. Each change is recorded in the Organization's ledger."
+    >
       {notice === null ? null : (
         <Notice tone="ok" onDismiss={() => setNotice(null)} focus={true}>
           {notice}
         </Notice>
       )}
-      <section className="section" aria-labelledby={headingId}>
-        <h2 id={headingId} className="visually-hidden">
-          The members
-        </h2>
-        {bad ? (
-          <EmptyState title="No Organization has this slug">
-            A slug is lower-case letters and digits in words joined by dashes.{" "}
-            <Link to="/organization">Name your Organization</Link>.
-          </EmptyState>
-        ) : (
-          <List
-            key={round}
-            slug={slug}
-            me={session.me}
-            onChanged={(message) => {
-              setNotice(message);
-              setRound((r) => r + 1);
-              void memberSession.recheck();
-            }}
-          />
-        )}
-      </section>
-    </>
+      <Focal>
+        <section className="section" aria-labelledby={headingId}>
+          <h2 id={headingId} className="visually-hidden">
+            The members
+          </h2>
+          {bad ? (
+            <EmptyState title="No Organization has this slug">
+              A slug is lower-case letters and digits in words joined by dashes.{" "}
+              <Link to="/organization">Name your Organization</Link>.
+            </EmptyState>
+          ) : (
+            <List
+              key={round}
+              slug={slug}
+              me={session.me}
+              onChanged={(message) => {
+                setNotice(message);
+                setRound((r) => r + 1);
+                void memberSession.recheck();
+              }}
+            />
+          )}
+        </section>
+      </Focal>
+    </Page>
   );
 }

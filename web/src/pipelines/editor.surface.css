@@ -1,0 +1,629 @@
+/* The surface of the pipeline editor: the runway, the step panel, the file view, the change and the run's log. A surface places its own
+   parts (WD-1 does not apply inside it); a page around it is laid out with the kit's Stack, Grid and Split. */
+/* The pipeline pages. Every color is a token. The picture is calm: boxes, thin lines, small labels. */
+.pl-list {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  list-style: none;
+}
+
+.view-toggle {
+  display: inline-flex;
+  gap: var(--sp-1);
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--sheet);
+}
+
+.view-toggle button {
+  min-height: 30px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-toggle button.on {
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+}
+
+.runway {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(34rem, 100%);
+  margin-inline: auto;
+  padding: 0 var(--sp-4) var(--sp-4);
+  border-inline: 3px solid var(--ink-3);
+  background: var(--sheet-2);
+}
+
+.rw-threshold {
+  height: 26px;
+  margin: 0 calc(-1 * var(--sp-4));
+  background: repeating-linear-gradient(to right, var(--ink-3) 0 8px, transparent 8px 16px);
+  opacity: 0.55;
+}
+
+.rw-start,
+.rw-end {
+  margin: var(--sp-2) 0;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+
+.rw-end {
+  margin-bottom: 0;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rw-gap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  height: 30px;
+}
+
+.rw-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+}
+
+/* The centerline: dashed, and lit in a run up to the last step that passed. */
+.rw-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1.5px);
+  width: 3px;
+  background: repeating-linear-gradient(to bottom, var(--control-line) 0 9px, transparent 9px 18px);
+}
+
+.rw-line.lit {
+  background: var(--ok);
+}
+
+.rw-plus {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 50%;
+  background: var(--sheet);
+  color: var(--ink-2);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.rw-plus:focus-visible,
+.rw-plus[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.rw-gap:hover .rw-plus {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .rw-plus {
+    opacity: 1;
+  }
+}
+
+.rw-plus .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.rw-kinds {
+  position: absolute;
+  top: 100%;
+  z-index: 5;
+  margin: 0;
+  padding: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  box-shadow: var(--shadow);
+  list-style: none;
+}
+
+.rw-kinds button {
+  display: block;
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rw-kinds button:hover {
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+}
+
+.rw-marker {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-half);
+  min-width: 12rem;
+  max-width: 100%;
+  padding: var(--sp-2) var(--sp-4);
+  border: 2px solid var(--ink-3);
+  border-radius: var(--r-pill);
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+}
+
+button.rw-marker {
+  cursor: pointer;
+}
+
+button.rw-marker:hover {
+  border-color: var(--ink);
+}
+
+.rw-marker.sel {
+  border-color: var(--signal);
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+}
+
+.rw-marker.new {
+  border-color: var(--ok);
+}
+
+.rw-marker.ok {
+  border-color: var(--ok);
+}
+
+.rw-marker.failed {
+  border-color: var(--bad);
+  background: var(--bad-wash);
+  color: var(--bad-ink);
+}
+
+.rw-marker.running {
+  border-color: var(--signal);
+}
+
+.rw-marker.skipped,
+.rw-marker.waiting {
+  border-style: dashed;
+  color: var(--ink-3);
+}
+
+/* A hold is painted across the whole runway. */
+.rw-marker.hold {
+  width: calc(100% + 2 * var(--sp-4) + 6px);
+  max-width: none;
+  border-width: 2px 0;
+  border-style: dashed;
+  border-color: var(--warn-ink);
+  border-radius: 0;
+  background: var(--warn-wash);
+  color: var(--warn-ink);
+}
+
+.rw-marker.hold.sel {
+  border-color: var(--signal);
+}
+
+.rw-marker.hold.waiting {
+  border-style: solid;
+  color: var(--warn-ink);
+}
+
+.rw-name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 700;
+}
+
+.rw-label {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.rw-marker.sel .rw-label,
+.rw-marker.hold .rw-label,
+.rw-marker.failed .rw-label {
+  color: inherit;
+}
+
+.rw-together {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rw-together > legend {
+  padding: 0 var(--sp-2);
+  background: var(--sheet-2);
+  text-align: center;
+}
+
+.rw-across {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  justify-content: center;
+}
+
+.rw-across .rw-marker {
+  min-width: 9rem;
+}
+
+/* In a run the marker being run pulses, unless the person asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .rw-marker.running {
+    animation: rw-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes rw-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+
+  50% {
+    box-shadow: var(--ring);
+  }
+}
+
+.step-panel {
+  width: min(20rem, 100%);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel-head h3 {
+  margin: 0;
+}
+
+.panel-note {
+  margin: var(--sp-2) 0 0;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.step-panel .field {
+  margin: var(--sp-3) 0;
+}
+
+.panel-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+
+.panel-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.file-view {
+  margin: 0;
+  padding: var(--sp-4);
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  color: var(--ink);
+  font: var(--fs-small) / 1.6 var(--mono);
+}
+
+.line {
+  display: block;
+  white-space: pre;
+}
+
+.line.add {
+  background: var(--ok-wash);
+  color: var(--ok-ink);
+}
+
+.line.del {
+  background: var(--bad-wash);
+  color: var(--bad-ink);
+}
+
+.savebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--signal);
+  border-radius: var(--r2);
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+}
+
+.savebar-summary {
+  color: var(--ink-2);
+}
+
+.savebar-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-inline-start: auto;
+}
+
+.flags {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-6);
+  border: 1px solid var(--warn-ink);
+  border-radius: var(--r2);
+  background: var(--warn-wash);
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+
+.change-list {
+  margin: 0;
+  padding-inline-start: var(--sp-5);
+}
+
+.log {
+  margin: 0;
+  padding: var(--sp-4);
+  overflow-x: auto;
+  border-radius: var(--r2);
+  background: var(--sheet-2);
+  font: var(--fs-small) / 1.6 var(--mono);
+}
+
+.log span {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.log-good {
+  color: var(--ok-ink);
+}
+
+.log-bad {
+  color: var(--bad-ink);
+}
+
+.why {
+  margin: 0;
+  font-size: var(--fs-lead);
+}
+
+.skips {
+  margin: var(--sp-3) 0 0;
+  padding-inline-start: var(--sp-5);
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.tests-line {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-lead);
+}
+
+.editor-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.editor-undo {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.file-errors {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-6);
+  border: 1px solid var(--bad);
+  border-radius: var(--r2);
+  background: var(--bad-wash);
+  color: var(--bad-ink);
+  font-weight: 600;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+}
+
+.chips-name {
+  margin-inline-end: var(--sp-2);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-half) var(--sp-2) var(--sp-half) var(--sp-3);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-pill);
+  background: var(--sheet-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.chip input,
+.chip select {
+  max-width: 14rem;
+  padding: var(--sp-half) var(--sp-2);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+}
+
+.chips-more {
+  border: 0;
+  background: transparent;
+  color: var(--signal-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* The file as a box you type in: numbers on the left, colors, a band over the selected step. */
+.file-code {
+  display: flex;
+  max-height: 34rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  font: var(--fs-small) / 1.6 var(--mono);
+}
+
+.code-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: var(--sp-3) var(--sp-2);
+  border-right: 1px solid var(--line);
+  background: var(--sheet-2);
+  color: var(--ink-3);
+  text-align: right;
+  user-select: none;
+}
+
+.gutter-line.bad {
+  color: var(--bad-ink);
+  font-weight: 700;
+}
+
+.code-inner {
+  position: relative;
+  flex: 1 0 auto;
+  min-width: max-content;
+}
+
+.code-lines,
+.code-input {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: 0;
+  font: inherit;
+  letter-spacing: 0;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.code-lines {
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.code-line {
+  display: block;
+}
+
+.code-line.sel {
+  background: var(--signal-wash);
+}
+
+.code-line.changed {
+  box-shadow: var(--changed-mark);
+}
+
+.code-line.err {
+  background: var(--bad-wash);
+}
+
+.code-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+  resize: none;
+}
+
+.code-input::selection {
+  background: var(--signal-wash);
+  color: transparent;
+}
+
+.tok-comment {
+  color: var(--ink-3);
+}
+
+.tok-key {
+  color: var(--signal-ink);
+}
+
+.tok-number {
+  color: var(--warn-ink);
+}
+
+.tok-value {
+  color: var(--ink);
+}

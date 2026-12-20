@@ -1,12 +1,12 @@
 import { useId, useState } from "react";
 import { call } from "../api/http.ts";
+import { useRead } from "../app/useRead.ts";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { PageHeader } from "../kit/PageHeader.tsx";
-import { type Column, Table } from "../kit/Table.tsx";
+import { Focal, Page } from "../kit/layout.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
-import { useRead } from "../app/useRead.ts";
+import { type Column, Table } from "../kit/Table.tsx";
 import { type Offered, offered } from "./operations.ts";
 import { contractInfo } from "./server.ts";
 
@@ -40,47 +40,44 @@ export function About() {
   const read = useRead(readContract);
   const [filter, setFilter] = useState("");
   const headingId = useId();
-  const header = (
-    <PageHeader
-      title="This installation"
-      lead="What this server offers, read from the contract it serves."
-      help="The contract is the description of the programming interface: every operation the server answers, with what it takes and returns. It is built from the core and the modules this server runs, so it lists exactly what this installation can do."
-    />
-  );
+  const head = {
+    title: "This installation",
+    lead: "What this server offers, read from the contract it serves.",
+    help: "The contract is the description of the programming interface: every operation the server answers, with what it takes and returns. It is built from the core and the modules this server runs, so it lists exactly what this installation can do.",
+  } as const;
   if (read.state === "loading") {
     return (
-      <>
-        {header}
+      <Page {...head}>
         <Loading what="the contract" />
-      </>
+      </Page>
     );
   }
   if (read.state === "failed") {
     return (
-      <>
-        {header}
+      <Page {...head}>
         <ErrorState error={read.error} />
-      </>
+      </Page>
     );
   }
   const info = contractInfo(read.value);
   const all = offered(read.value);
   const shown = all.filter((o) => matches(o, filter.trim()));
   return (
-    <>
-      {header}
-      <section aria-labelledby={headingId} className="section">
-        <h2 id={headingId}>Programming interface</h2>
-        <p>{info === null ? "The contract names no title or version." : `${info.title}, version ${info.version}.`}</p>
-        <SearchField label="Find an operation" value={filter} onChange={setFilter} />
-        {shown.length === 0 ? (
-          <EmptyState title="No operation matches">
-            {all.length === 0 ? "The contract lists no operation." : "Try fewer or other words."}
-          </EmptyState>
-        ) : (
-          <Table caption="Operations of the contract" columns={columns} rows={shown} rowKey={(o) => o.id} />
-        )}
-      </section>
-    </>
+    <Page {...head}>
+      <Focal>
+        <section aria-labelledby={headingId} className="section">
+          <h2 id={headingId}>Programming interface</h2>
+          <p>{info === null ? "The contract names no title or version." : `${info.title}, version ${info.version}.`}</p>
+          <SearchField label="Find an operation" value={filter} onChange={setFilter} />
+          {shown.length === 0 ? (
+            <EmptyState title="No operation matches">
+              {all.length === 0 ? "The contract lists no operation." : "Try fewer or other words."}
+            </EmptyState>
+          ) : (
+            <Table caption="Operations of the contract" columns={columns} rows={shown} rowKey={(o) => o.id} />
+          )}
+        </section>
+      </Focal>
+    </Page>
   );
 }

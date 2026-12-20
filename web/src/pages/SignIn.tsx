@@ -9,7 +9,7 @@ import { Button } from "../kit/Button.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
-import { PageHeader } from "../kit/PageHeader.tsx";
+import { Page } from "../kit/layout.tsx";
 import type { Step } from "../webauthn/ceremony.ts";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
 
@@ -78,12 +78,12 @@ export function SignIn() {
   const header = (
     <div className="auth-head">
       <Icon name="logo" large={true} />
-      <PageHeader title="Sign in" lead="Sign in as this installation's operator, with your passkey." />
+      <Page title="Sign in" lead="Sign in as this installation's operator, with your passkey." />
     </div>
   );
   if (session.state === "signed-in" && step === null) {
     return (
-      <div className="auth">
+      <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
         {header}
         <p>You are signed in as this installation's operator.</p>
         <p>
@@ -93,7 +93,7 @@ export function SignIn() {
     );
   }
   return (
-    <div className="auth">
+    <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
       {header}
       <Why session={session} />
       {passkeysAvailable() ? (

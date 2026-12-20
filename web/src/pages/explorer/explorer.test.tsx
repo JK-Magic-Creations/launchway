@@ -41,9 +41,12 @@ describe("the API explorer, its list", () => {
     open("/api-explorer", signedOut);
     await heading("API explorer");
     const all = readReference(served()).operations;
-    const list = await screen.findAllByRole("link", { name: /./ });
-    const toOperations = list.filter((a) => (a.getAttribute("href") ?? "").startsWith("/api-explorer/"));
-    expect(toOperations).toHaveLength(all.length);
+    const operations = () =>
+      screen
+        .getAllByRole("link", { name: /./ })
+        .filter((a) => (a.getAttribute("href") ?? "").startsWith("/api-explorer/"));
+    await waitFor(() => expect(operations()).toHaveLength(all.length));
+    const toOperations = operations();
     expect(toOperations.map((a) => a.getAttribute("href"))).toContain("/api-explorer/createOrganization");
     for (const part of ["Platform", "Access", "Organizations", "Audit"]) {
       expect(screen.getByRole("heading", { level: 2, name: part })).toBeTruthy();

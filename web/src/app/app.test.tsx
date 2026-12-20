@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http.ts";
 import { navigationEvent } from "../kit/Link.tsx";
@@ -6,7 +6,7 @@ import { pages } from "../pages/core.ts";
 import { App } from "./App.tsx";
 import { definePages, match } from "./define.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
-import { navigation, pageAt } from "./registry.ts";
+import { navigation, pageAt, settingsPages } from "./registry.ts";
 import { Params, useParam, usePath } from "./router.ts";
 import { applyTheme, nextTheme, savedTheme } from "./theme.ts";
 import { useRead } from "./useRead.ts";
@@ -26,12 +26,17 @@ describe("definePages", () => {
     expect(() => definePages([{ path: "a", title: "A", component: Blank }])).toThrow("does not begin with a slash");
   });
 
-  it("refuses a page in the operator's navigation that anyone may open", () => {
+  it("refuses a page in the Organization's part of Settings that anyone may open", () => {
     expect(() =>
       definePages([
-        { path: "/a", title: "A", component: Blank, nav: { label: "A", icon: "key", order: 1, section: "operator" } },
+        {
+          path: "/a",
+          title: "A",
+          component: Blank,
+          settings: { section: "organization", label: "A", icon: "key", description: "A page.", order: 1 },
+        },
       ]),
-    ).toThrow("the page A is in the operator part of the navigation and open to others");
+    ).toThrow("the page A is in the Organization's part of Settings and open to others");
     expect(() =>
       definePages([
         {
@@ -39,10 +44,40 @@ describe("definePages", () => {
           title: "A",
           component: Blank,
           access: "operator",
-          nav: { label: "A", icon: "key", order: 1, section: "organization" },
+          settings: { section: "organization", label: "A", icon: "key", description: "A page.", order: 1 },
         },
       ]),
-    ).toThrow("the page A is in the organization part of the navigation and open to others");
+    ).toThrow("open to others");
+  });
+
+  it("refuses a page in Settings whose address changes, unless it says how to build the address", () => {
+    expect(() =>
+      definePages([
+        {
+          path: "/a/:slug",
+          title: "A",
+          component: Blank,
+          settings: { section: "installation", label: "A", icon: "key", description: "A page.", order: 1 },
+        },
+      ]),
+    ).toThrow("the page A is in Settings and its address has a part that changes");
+    expect(
+      definePages([
+        {
+          path: "/a/:slug",
+          title: "A",
+          component: Blank,
+          settings: {
+            section: "installation",
+            label: "A",
+            icon: "key",
+            description: "A page.",
+            order: 1,
+            address: () => "/a",
+          },
+        },
+      ]),
+    ).toHaveLength(1);
   });
 
   it("refuses a part of an address that is not a name, and a page in the navigation whose address changes", () => {
@@ -74,9 +109,13 @@ describe("the registry", () => {
   it("holds the pages, lists the navigation in its order and finds a page by address", () => {
     expect(pages.map((p) => p.path)).toEqual([
       "/",
-      "/installation",
+      "/repositories",
+      "/pipelines",
+      "/learn",
       "/api-explorer",
       "/api-explorer/:operation",
+      "/settings",
+      "/installation",
       "/sign-in",
       "/setup",
       "/organization/sign-in",
@@ -90,16 +129,30 @@ describe("the registry", () => {
       "/organization",
       "/o/:slug/members",
       "/o/:slug/trail",
+      "/account/ssh-keys",
+      "/deploy-keys",
       "/account",
     ]);
-    expect(navigation.map((p) => `${p.nav.section ?? "main"} ${p.nav.label}`)).toEqual([
-      "main Home",
-      "operator Organizations",
-      "operator Installation trail",
-      "main This installation",
-      "operator Your operator account",
-      "organization Your account in the Organization",
-      "main API explorer",
+    // A production build has no Projects page, so the sidebar has no Projects entry; the rest of what is listed in Settings is
+    // reached from there, not from the sidebar.
+    expect(navigation().map((p) => p.nav.label)).toEqual([
+      "Home",
+      "Repositories",
+      "Pipelines",
+      "API",
+      "Learn",
+      "Settings",
+    ]);
+    expect(settingsPages().map((p) => `${p.settings.section} ${p.settings.label}`)).toEqual([
+      "installation This installation",
+      "organization Members",
+      "installation Organizations",
+      "organization Audit trail",
+      "organization Deploy keys",
+      "installation Installation trail",
+      "organization Your account",
+      "organization SSH keys",
+      "installation Your operator account",
     ]);
     expect(pageAt("/sign-in")?.page.title).toBe("Sign in");
     expect(pageAt("/api-explorer/getHealth")?.params).toEqual({ operation: "getHealth" });
@@ -284,6 +337,14 @@ describe("App", () => {
     expect(document.title).toBe("Sign in · Launchway");
   });
 
+  it("moves the focus to the heading of a page that is loaded when it is first opened, once it arrives", async () => {
+    quietServer();
+    render(<App />);
+    fireEvent.click(screen.getByRole("link", { name: "API" }));
+    const heading = await screen.findByRole("heading", { level: 1, name: "API explorer" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
   it("shows the failure page in place of a page that failed, and keeps the frame", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.stubGlobal("fetch", (url: string) =>
@@ -327,8 +388,23 @@ describe("Layout", () => {
     fireEvent.click(menu);
     expect(nav?.className).toBe("side");
     fireEvent.click(menu);
-    fireEvent.click(screen.getByRole("link", { name: "This installation" }));
+    fireEvent.click(screen.getByRole("link", { name: "API" }));
     expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("moves the focus into the drawer when it opens and back to the menu button when Escape or the scrim closes it", () => {
+    quietServer();
+    render(<App />);
+    const menu = screen.getByRole("button", { name: "Menu" });
+    const nav = document.getElementById(menu.getAttribute("aria-controls") ?? "");
+    fireEvent.click(menu);
+    expect(nav?.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.activeElement).toBe(menu);
+    fireEvent.click(menu);
+    expect(nav?.contains(document.activeElement)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close the menu" }));
+    expect(document.activeElement).toBe(menu);
   });
 
   it("changes the colors and remembers the choice", () => {
@@ -346,5 +422,31 @@ describe("Layout", () => {
     render(<App />);
     const skip = screen.getByRole("link", { name: "Skip to content" });
     expect(document.getElementById((skip.getAttribute("href") ?? "").slice(1))?.tagName).toBe("MAIN");
+  });
+});
+
+describe("what the sidebar and the search list", () => {
+  it("lists only pages the viewer can open", async () => {
+    const { canOpen } = await import("./viewer.ts");
+    const none = { operator: false, member: false, slug: null };
+    expect(canOpen(undefined, none)).toBe(true);
+    expect(canOpen("member", none)).toBe(false);
+    expect(canOpen("member", { ...none, member: true })).toBe(true);
+    expect(canOpen("operator", none)).toBe(false);
+    expect(canOpen("operator", { ...none, operator: true })).toBe(true);
+  });
+
+  it("shows a signed-out visitor Home and the API, and no page of an Organization", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 401 })));
+    render(<App />);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((l) => l.textContent),
+    ).toEqual(expect.arrayContaining(["Home", "API"]));
+    expect(within(nav).queryByRole("link", { name: "Repositories" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Pipelines" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Settings" })).toBeNull();
   });
 });

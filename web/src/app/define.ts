@@ -15,27 +15,52 @@ export type Page = {
   /** Who may open the page. A browser that is not signed in that way is sent to the matching sign-in page, and comes back
    * afterwards. */
   readonly access?: Who;
-  /** Where the page sits in the navigation, if it has a place there: the main list, the operator's own part, or the part of the
-   * Organization the person is signed in to. Those two parts are shown only to who may open their pages. A page whose address
-   * has a part :name is reached through another page, never from the navigation. */
+  /** Where the page sits in the sidebar, if it has a place there. A page whose address has a part :name is reached through
+   * another page, never from the sidebar. Entries with below set stand under the rule, after the others. */
   readonly nav?: {
     readonly label: string;
     readonly icon: IconName;
     readonly order: number;
-    readonly section?: "operator" | "organization";
+    readonly below?: boolean;
+    /** The entry stands at the foot of the sidebar, above the account block. */
+    readonly foot?: boolean;
+    /** Addresses that begin with these belong to this entry too, so it is marked as the current one on them. */
+    readonly covers?: readonly string[];
+  };
+  /** Where the page is listed in Settings: in the part for the Organization the person is signed in to, which only a person
+   * signed in to one sees, or in the part for this installation, which only the operator sees. A page reached by the
+   * Organization's slug gives its address from the slug, when this browser has learned it. */
+  readonly settings?: {
+    readonly section: "organization" | "installation";
+    readonly label: string;
+    readonly icon: IconName;
+    readonly description: string;
+    readonly order: number;
+    readonly address?: (slug: string | null) => string;
   };
 };
-
-const sectionOf: Readonly<Record<Who, "operator" | "organization">> = { operator: "operator", member: "organization" };
 
 /** shape is an address with every :name part made the same, so two addresses that match the same paths are found equal. */
 function shape(path: string): string {
   return path.replace(/\/:[a-z][a-zA-Z]*/g, "/:");
 }
 
+/** checkPlaces refuses a page whose place in the sidebar or in Settings does not fit its address or who may open it. */
+function checkPlaces(page: Page): void {
+  if (page.settings?.section === "organization" && page.access !== "member") {
+    throw new Error(`the page ${page.title} is in the Organization's part of Settings and open to others`);
+  }
+  if (page.nav !== undefined && page.path.includes("/:")) {
+    throw new Error(`the page ${page.title} is in the navigation and its address has a part that changes`);
+  }
+  if (page.settings !== undefined && page.path.includes("/:") && page.settings.address === undefined) {
+    throw new Error(`the page ${page.title} is in Settings and its address has a part that changes`);
+  }
+}
+
 /** definePages checks the pages when the application starts: each address begins with a slash and is used once, each part :name
- * is a name, a page in the navigation has an address with no such part, and a page in a signed-in part of the navigation is
- * open only to who that part is for. */
+ * is a name, a page in the sidebar has an address with no such part, and a page in the Organization's part of Settings is open
+ * only to a person signed in to it. */
 export function definePages(pages: readonly Page[]): readonly Page[] {
   const seen = new Set<string>();
   for (const page of pages) {
@@ -45,13 +70,7 @@ export function definePages(pages: readonly Page[]): readonly Page[] {
     if (/\/:(?![a-z][a-zA-Z]*(\/|$))/.test(page.path)) {
       throw new Error(`the page ${page.title} has the address ${page.path}, whose part after a colon is not a name`);
     }
-    const section = page.nav?.section;
-    if (section !== undefined && (page.access === undefined || sectionOf[page.access] !== section)) {
-      throw new Error(`the page ${page.title} is in the ${section} part of the navigation and open to others`);
-    }
-    if (page.nav !== undefined && page.path.includes("/:")) {
-      throw new Error(`the page ${page.title} is in the navigation and its address has a part that changes`);
-    }
+    checkPlaces(page);
     const key = shape(page.path);
     if (seen.has(key)) {
       throw new Error(`two pages have the address ${page.path}`);

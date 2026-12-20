@@ -14,6 +14,10 @@ RUN npm ci --ignore-scripts --no-audit --no-fund --loglevel=error --registry=htt
 COPY web/index.html web/vite.config.ts web/tsconfig.json ./
 COPY web/src ./src
 COPY web/public ./public
+# A production image holds no sample data: the flag that builds invented data and a fake session into the application (a development
+# instance's) is declared here only to refuse it, so that `--build-arg VITE_SAMPLE_DATA=1` fails the build instead of being ignored.
+ARG VITE_SAMPLE_DATA=""
+RUN test -z "$VITE_SAMPLE_DATA" || { echo "VITE_SAMPLE_DATA is set: the image of the server is built without sample data" >&2; exit 1; }
 RUN node node_modules/vite/bin/vite.js build --logLevel warn --outDir /out/web --emptyOutDir
 
 FROM ${GO_IMAGE} AS server

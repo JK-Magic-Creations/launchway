@@ -6,11 +6,11 @@ import { CeremonyProgress } from "../access/progress.tsx";
 import { returnPath } from "../access/returnPath.ts";
 import { useCeremony } from "../access/useCeremony.ts";
 import { usePath } from "../app/router.ts";
-import { ErrorState } from "../kit/ErrorState.tsx";
 import { Button } from "../kit/Button.tsx";
+import { ErrorState } from "../kit/ErrorState.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
-import { PageHeader } from "../kit/PageHeader.tsx";
+import { Page } from "../kit/layout.tsx";
 import { TextField } from "../kit/TextField.tsx";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
 import { slugError } from "./slug.ts";
@@ -85,10 +85,10 @@ export function OrganizationSignIn() {
 
   const at = ceremony.stopped?.at;
   return (
-    <div className="auth">
+    <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
       <div className="auth-head">
         <Icon name="logo" large={true} />
-        <PageHeader title="Sign in to an Organization" lead="Name the Organization, then use your passkey." />
+        <Page title="Sign in to an Organization" lead="Name the Organization, then use your passkey." />
       </div>
       {session.state === "signed-in" ? (
         <p className="callout">
