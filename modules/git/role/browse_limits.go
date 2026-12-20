@@ -6,14 +6,21 @@ import "time"
 // a time and an output bound, takes a slot of its own and then one of the slots the fetches and pushes share, so reads can fill their
 // own share of the server but never every slot.
 type BrowseLimits struct {
-	// Timeout is how long one Git command of a read may run. Default 10 seconds.
-	Timeout time.Duration
+	// Timeout is how long one Git command of a read may run, and Total how long the whole read may take, whatever the number of its
+	// commands. Defaults 10 seconds each.
+	Timeout, Total time.Duration
+	// MaxAnswer is the most the answer of one read may come to once it is written as JSON. Default 4 MiB.
+	MaxAnswer int64
 	// MaxOutput is the most one Git command of a read may write before it is cut. Default 8 MiB.
 	MaxOutput int64
-	// MaxConcurrent is how many reads run at once, and MaxPerCaller one caller's share of them. Defaults a quarter of the server's
-	// concurrent requests (at least 1) and 2.
-	MaxConcurrent, MaxPerCaller int
-	// QueueWait is how long a read waits for a free slot. Default 2 seconds.
+	// MaxConcurrent is how many reads run at once, MaxPerCaller one caller's share of them and MaxPerOrg one Organization's. A page of
+	// the repository view asks for about six reads at once, so one caller may hold 6; an Organization may hold at least as many and
+	// up to half of the reads, so one Organization never takes every slot. Defaults: a quarter of the server's concurrent requests
+	// (at least 6), 6 and half of MaxConcurrent (at least 6).
+	MaxConcurrent, MaxPerCaller, MaxPerOrg int
+	// MaxPending is how many reads may wait for a slot at once. Default four times MaxConcurrent.
+	MaxPending int
+	// QueueWait is how long a read waits for a free slot, well below the time the database waits for a connection. Default 1 second.
 	QueueWait time.Duration
 	// MaxBlob is the most of a file a read returns, in bytes. Default 512 KiB. MaxPatch is the most of one file's patch. Default 256 KiB.
 	MaxBlob, MaxPatch int64
@@ -37,15 +44,19 @@ type BrowseLimits struct {
 
 func (b BrowseLimits) withDefaults(maxConcurrent int) BrowseLimits {
 	b.Timeout = orDuration(b.Timeout, 10*time.Second)
-	b.QueueWait = orDuration(b.QueueWait, 2*time.Second)
+	b.Total = orDuration(b.Total, 10*time.Second)
+	b.QueueWait = orDuration(b.QueueWait, time.Second)
 	b.CountBudget = orDuration(b.CountBudget, 5*time.Second)
 	b.LastBudget = orDuration(b.LastBudget, 6*time.Second)
 	b.MaxOutput = orBytes(b.MaxOutput, 8<<20)
 	b.MaxBlob = orBytes(b.MaxBlob, 512<<10)
 	b.MaxPatch = orBytes(b.MaxPatch, 256<<10)
 	b.MaxBlameBytes = orBytes(b.MaxBlameBytes, 1<<20)
-	b.MaxConcurrent = orInt(b.MaxConcurrent, max(1, maxConcurrent/4))
-	b.MaxPerCaller = orInt(b.MaxPerCaller, 2)
+	b.MaxAnswer = orBytes(b.MaxAnswer, 4<<20)
+	b.MaxPerCaller = orInt(b.MaxPerCaller, 6)
+	b.MaxConcurrent = orInt(b.MaxConcurrent, max(b.MaxPerCaller, maxConcurrent/4))
+	b.MaxPerOrg = orInt(b.MaxPerOrg, max(b.MaxPerCaller, b.MaxConcurrent/2))
+	b.MaxPending = orInt(b.MaxPending, 4*b.MaxConcurrent)
 	b.MaxFiles = orInt(b.MaxFiles, 300)
 	b.MaxCompareCommits = orInt(b.MaxCompareCommits, 250)
 	b.MaxTreeEntries = orInt(b.MaxTreeEntries, 5000)

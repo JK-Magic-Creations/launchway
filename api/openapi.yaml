@@ -6074,6 +6074,7 @@ paths:
         "503":
           $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -6135,6 +6136,7 @@ paths:
         "503":
           $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -6212,6 +6214,7 @@ paths:
         "503":
           $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -6282,6 +6285,7 @@ paths:
         "503":
           $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -6351,6 +6355,7 @@ paths:
         "503":
           $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -6831,6 +6836,7 @@ paths:
         "503":
           $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -6975,6 +6981,7 @@ paths:
         "503":
           $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:

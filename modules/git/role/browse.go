@@ -3,11 +3,13 @@ package role
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -23,7 +25,13 @@ import (
 
 // newReadLimiter makes the limiter of the reads: their own share of concurrent Git processes, and one caller's share of that.
 func newReadLimiter(l Limits, clk clock.Clock) *limiter {
-	return newLimiter(Limits{MaxConcurrent: l.Browse.MaxConcurrent, MaxPerCaller: l.Browse.MaxPerCaller, MaxPending: 4 * l.Browse.MaxConcurrent, RatePerCaller: 1, RateBurst: 1}, clk)
+	return newLimiter(Limits{MaxConcurrent: l.Browse.MaxConcurrent, MaxPerCaller: l.Browse.MaxPerCaller, MaxPending: l.Browse.MaxPending}, clk)
+}
+
+// newOrgLimiter makes the limiter that keeps one Organization from taking every slot of the reads: it counts the reads of each
+// Organization, in the place of the callers.
+func newOrgLimiter(l Limits, clk clock.Clock) *limiter {
+	return newLimiter(Limits{MaxConcurrent: l.Browse.MaxConcurrent, MaxPerCaller: l.Browse.MaxPerOrg, MaxPending: l.Browse.MaxPending}, clk)
 }
 
 // reader runs the Git commands of one read.
@@ -60,6 +68,18 @@ func (s *Server) read(ctx context.Context, c gitview.Caller, fn func(ctx context
 		return err
 	}
 	lim := s.limits.Browse
+	ctx, cancel := context.WithTimeout(ctx, lim.Total)
+	defer cancel()
+	leave, err := s.reads.admit()
+	if err != nil {
+		return gitview.ErrBusy
+	}
+	defer leave()
+	org, err := s.orgReads.acquire(ctx, c.Organization.String(), lim.QueueWait, l.gone())
+	if err != nil {
+		return slotError(err)
+	}
+	defer org()
 	own, err := s.reads.acquire(ctx, c.Key, lim.QueueWait, l.gone())
 	if err != nil {
 		return slotError(err)
@@ -148,30 +168,89 @@ type gitFailure struct {
 func (e *gitFailure) Error() string { return "git " + e.Args + " failed: " + e.Stderr }
 func (e *gitFailure) Unwrap() error { return e.Cause }
 
-// commit resolves a branch, a tag or a commit id to the id of a commit.
+// commit resolves a branch, a tag or a commit id to the id of a commit. A name is looked up only as a branch or a tag by its full
+// ref name, never as an abbreviated object id; a commit id must be a whole one and a commit that a branch or a tag reaches, so a commit
+// that no ref holds any more (a branch deleted, a history rewritten to take a secret out) is not readable by its id.
 func (r reader) commit(ctx context.Context, rev string) (string, error) {
 	if err := gitview.CheckRev(rev); err != nil {
 		return "", err
 	}
-	out, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
-	id := strings.TrimSpace(string(out))
-	if err != nil || gitview.CheckCommitID(id) != nil {
+	if gitview.CheckCommitID(rev) == nil {
+		return r.reachable(ctx, rev)
+	}
+	for _, full := range refCandidates(rev) {
+		out, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", full+"^{commit}")
+		id := strings.TrimSpace(string(out))
 		var f *gitFailure
-		if err == nil || errors.As(err, &f) {
-			return "", gitview.Missing("there is no branch, tag or commit %q", rev)
+		switch {
+		case err == nil && gitview.CheckCommitID(id) == nil:
+			return id, nil
+		case err != nil && !errors.As(err, &f):
+			return "", err
 		}
+	}
+	return "", gitview.Missing("there is no branch, tag or commit %q", rev)
+}
+
+// refCandidates are the full names a branch or tag name may stand for.
+func refCandidates(rev string) []string {
+	switch {
+	case rev == "HEAD", strings.HasPrefix(rev, "refs/heads/"), strings.HasPrefix(rev, "refs/tags/"):
+		return []string{rev}
+	}
+	return []string{"refs/heads/" + rev, "refs/tags/" + rev}
+}
+
+// reachable says the whole commit id names a commit that a branch or a tag reaches. A yes is kept for a short while.
+func (r reader) reachable(ctx context.Context, id string) (string, error) {
+	key := lastKey{repo: r.org.String() + "/" + r.repo.String(), commit: id}
+	if r.s.lasts.reachedAt(key, r.s.clock.Now()) {
+		return id, nil
+	}
+	out, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", id+"^{commit}")
+	var f *gitFailure
+	switch {
+	case err != nil && !errors.As(err, &f):
+		return "", err
+	case err != nil || strings.TrimSpace(string(out)) != id:
+		return "", gitview.Missing("there is no branch, tag or commit %q", id)
+	}
+	held, err := r.run(ctx, "", "for-each-ref", "--count=1", "--format=%(refname)", "--contains="+id, "--", "refs/heads/", "refs/tags/")
+	if err != nil {
 		return "", err
 	}
+	if strings.TrimSpace(string(held)) == "" {
+		return "", gitview.Missing("there is no branch, tag or commit %q", id)
+	}
+	r.s.lasts.reachedPut(key, r.s.clock.Now())
 	return id, nil
 }
 
-const (
-	unitSep   = "\x1f"
-	recordSep = "\x1e"
-)
+// maxText is the most of a subject, an author's name or a tag's message a read keeps: a commit may hold a message of megabytes, and a
+// list of thousands of entries must not carry it for each.
+const maxText = 1024
 
-// logFormat is what a log of commits is read with: id, author, author time, committer, committer time, parents and subject.
-const logFormat = "--format=%H%x1f%an%x1f%aI%x1f%cn%x1f%cI%x1f%P%x1f%s%x1e"
+// clip is the text cut to maxText bytes (at a character) and copied, so that it holds no more than it says of the output it was cut from.
+func clip(s string) string {
+	if len(s) > maxText {
+		s = s[:maxText]
+		for i := 0; i < utf8.UTFMax && !utf8.ValidString(s); i++ {
+			s = s[:len(s)-1]
+		}
+	}
+	return strings.Clone(s)
+}
+
+// errRecord is Git's output that is not the records that were asked for.
+var errRecord = errors.New("role: Git wrote a record that is not a commit")
+
+// logFormat is what a log of commits is read with, and every field of it ends with a NUL (Git's -z): id, parents, author time, committer
+// time, author, committer and subject. A NUL cannot be in any of them, as Git reads a header and a subject as C strings, so each record
+// is exactly logFields tokens whatever the text holds, and the ids are checked to be hexadecimal.
+const (
+	logFormat = "--format=%H%x00%P%x00%aI%x00%cI%x00%an%x00%cn%x00%s"
+	logFields = 7
+)
 
 func parseTime(s string) time.Time {
 	t, err := time.Parse(time.RFC3339, strings.TrimSpace(s))
@@ -181,20 +260,53 @@ func parseTime(s string) time.Time {
 	return t.UTC()
 }
 
-// parseLog reads the records of logFormat.
-func parseLog(raw []byte) []gitview.CommitEntry {
-	var out []gitview.CommitEntry
-	for _, rec := range strings.Split(string(raw), recordSep) {
-		f := strings.SplitN(strings.TrimLeft(rec, "\n"), unitSep, 7)
-		if len(f) < 7 {
-			continue
+// splitRecords splits NUL-terminated output into whole records of n fields. A cut output may end inside a record, which is dropped; the
+// output of a command that ended whole holds only whole records.
+func splitRecords(raw []byte, n int, cut bool) ([][]string, error) {
+	toks := strings.Split(string(raw), "\x00")
+	toks = toks[:len(toks)-1] // what follows the last NUL: nothing, or the start of a record that was cut
+	if len(toks)%n != 0 {
+		if !cut {
+			return nil, errRecord
 		}
-		out = append(out, gitview.CommitEntry{
-			CommitSummary: gitview.CommitSummary{ID: f[0], Author: f[1], AuthoredAt: parseTime(f[2]), Subject: f[6]},
-			Committer:     f[3], CommittedAt: parseTime(f[4]), Parents: strings.Fields(f[5]),
-		})
+		toks = toks[:len(toks)/n*n]
 	}
-	return out
+	out := make([][]string, 0, len(toks)/n)
+	for i := 0; i < len(toks); i += n {
+		out = append(out, toks[i:i+n])
+	}
+	return out, nil
+}
+
+// entryOfFields is the commit of the fields of logFormat, or an error when its id or a parent is not an object id.
+func entryOfFields(f []string) (gitview.CommitEntry, error) {
+	parents := strings.Fields(f[1])
+	for _, id := range append([]string{f[0]}, parents...) {
+		if gitview.CheckCommitID(id) != nil {
+			return gitview.CommitEntry{}, errRecord
+		}
+	}
+	return gitview.CommitEntry{
+		CommitSummary: gitview.CommitSummary{ID: f[0], Author: clip(f[4]), AuthoredAt: parseTime(f[2]), Subject: clip(f[6])},
+		Committer:     clip(f[5]), CommittedAt: parseTime(f[3]), Parents: parents,
+	}, nil
+}
+
+// parseLog reads the records of logFormat.
+func parseLog(raw []byte, cut bool) ([]gitview.CommitEntry, error) {
+	recs, err := splitRecords(raw, logFields, cut)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]gitview.CommitEntry, 0, len(recs))
+	for _, f := range recs {
+		e, err := entryOfFields(f)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 // Refs lists branches or tags by name, a page at a time. A branch carries how far it is ahead of and behind the base, counted up to a
@@ -239,11 +351,20 @@ func (r reader) refs(ctx context.Context, q gitview.RefQuery, prefix string) (gi
 		return gitview.RefPage{Items: []gitview.Ref{}}, nil
 	}
 	items, err := r.refDetails(ctx, names, prefix, q)
-	return gitview.RefPage{Items: items, More: more}, err
+	page := gitview.RefPage{Items: items, More: more}
+	if err == nil {
+		err = fits(page, r.lim.MaxAnswer)
+	}
+	return page, err
 }
 
-const browseRefFormat = "--format=%(refname)%1f%(objectname)%1f%(objecttype)%1f%(*objectname)%1f%(*objecttype)%1f%(authorname)%1f%(*authorname)%1f" +
-	"%(authordate:iso-strict)%1f%(*authordate:iso-strict)%1f%(subject)%1f%(*subject)%1e"
+// browseRefFormat is what the tips of refs are read with, one line for each ref and a NUL after each field. A line cannot hold a NUL or a
+// newline in a name or a subject (Git reads them as one-line C strings), so a line is exactly refFields fields whatever the text holds.
+const (
+	browseRefFormat = "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(authorname)%00%(*authorname)%00" +
+		"%(authordate:iso-strict)%00%(*authordate:iso-strict)%00%(subject)%00%(*subject)"
+	refFields = 11
+)
 
 // refDetails reads the tip of each named ref and counts the branches against the base.
 func (r reader) refDetails(ctx context.Context, names []string, prefix string, q gitview.RefQuery) ([]gitview.Ref, error) {
@@ -256,10 +377,13 @@ func (r reader) refDetails(ctx context.Context, names []string, prefix string, q
 		want[n] = true
 	}
 	var out []gitview.Ref
-	for _, rec := range strings.Split(string(raw), recordSep) {
-		f := strings.Split(strings.TrimLeft(rec, "\n"), unitSep)
-		if len(f) < 11 || !want[f[0]] {
+	for _, line := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {
+		if line == "" {
 			continue
+		}
+		f := strings.Split(line, "\x00")
+		if len(f) != refFields || !want[f[0]] || gitview.CheckCommitID(f[1]) != nil || (f[3] != "" && gitview.CheckCommitID(f[3]) != nil) {
+			return nil, errRecord
 		}
 		out = append(out, refOf(f, prefix, q))
 	}
@@ -271,12 +395,12 @@ func (r reader) refDetails(ctx context.Context, names []string, prefix string, q
 
 // refOf is the Ref of the fields of browseRefFormat. An annotated tag is read through to the commit it names.
 func refOf(f []string, prefix string, q gitview.RefQuery) gitview.Ref {
-	name := strings.TrimPrefix(f[0], prefix)
+	name := strings.Clone(strings.TrimPrefix(f[0], prefix))
 	ref := gitview.Ref{Name: name, Kind: q.Kind, IsDefault: q.Kind == "branch" && name == q.Default, Ahead: -1, Behind: -1}
-	tip := gitview.CommitSummary{ID: f[1], Author: f[5], AuthoredAt: parseTime(f[7]), Subject: f[9]}
+	tip := gitview.CommitSummary{ID: f[1], Author: clip(f[5]), AuthoredAt: parseTime(f[7]), Subject: clip(f[9])}
 	if f[2] == "tag" {
-		ref.Annotated, ref.TagMessage = true, f[9]
-		tip = gitview.CommitSummary{ID: f[3], Author: f[6], AuthoredAt: parseTime(f[8]), Subject: f[10]}
+		ref.Annotated, ref.TagMessage = true, clip(f[9])
+		tip = gitview.CommitSummary{ID: f[3], Author: clip(f[6]), AuthoredAt: parseTime(f[8]), Subject: clip(f[10])}
 		if f[4] != "commit" {
 			tip = gitview.CommitSummary{ID: f[3]}
 		}
@@ -355,7 +479,7 @@ func (s *Server) Commits(ctx context.Context, c gitview.Caller, q gitview.Commit
 		if cerr != nil {
 			return cerr
 		}
-		args := []string{"log", "--skip=" + strconv.Itoa(q.Skip), "-n", strconv.Itoa(q.Limit + 1), logFormat, tip, "--"}
+		args := []string{"log", "-z", "--skip=" + strconv.Itoa(q.Skip), "-n", strconv.Itoa(q.Limit + 1), logFormat, tip, "--"}
 		if p != "" {
 			args = append(args, p)
 		}
@@ -363,9 +487,24 @@ func (s *Server) Commits(ctx context.Context, c gitview.Caller, q gitview.Commit
 		if rerr != nil {
 			return rerr
 		}
-		items := parseLog(raw)
+		items, rerr := parseLog(raw, false)
+		if rerr != nil {
+			return rerr
+		}
 		page = gitview.CommitPage{Tip: tip, More: len(items) > q.Limit, Items: items[:min(len(items), q.Limit)]}
-		return nil
+		return fits(page, r.lim.MaxAnswer)
 	})
 	return page, err
+}
+
+// fits refuses an answer that is larger than the bound once written as JSON.
+func fits(v any, maxBytes int64) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if int64(len(b)) > maxBytes {
+		return gitview.ErrTooLarge
+	}
+	return nil
 }

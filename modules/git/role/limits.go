@@ -89,7 +89,8 @@ func (l Limits) withDefaults() (Limits, error) {
 		{"ChangedPathsTimeout", int64(l.ChangedPathsTimeout)}, {"Browse.Timeout", int64(l.Browse.Timeout)}, {"Browse.MaxOutput", l.Browse.MaxOutput},
 		{"Browse.MaxConcurrent", int64(l.Browse.MaxConcurrent)}, {"Browse.MaxPerCaller", int64(l.Browse.MaxPerCaller)}, {"Browse.MaxBlob", l.Browse.MaxBlob},
 		{"Browse.MaxPatch", l.Browse.MaxPatch}, {"Browse.MaxFiles", int64(l.Browse.MaxFiles)}, {"Browse.MaxCount", int64(l.Browse.MaxCount)},
-		{"Browse.MaxSkip", int64(l.Browse.MaxSkip)}, {"Browse.MaxBlameLines", int64(l.Browse.MaxBlameLines)},
+		{"Browse.MaxSkip", int64(l.Browse.MaxSkip)}, {"Browse.Total", int64(l.Browse.Total)}, {"Browse.MaxAnswer", l.Browse.MaxAnswer},
+		{"Browse.MaxPerOrg", int64(l.Browse.MaxPerOrg)}, {"Browse.MaxPending", int64(l.Browse.MaxPending)}, {"Browse.MaxBlameLines", int64(l.Browse.MaxBlameLines)},
 	} {
 		if f.value < 0 {
 			return l, fmt.Errorf("%w: %s is %d", ErrLimits, f.name, f.value)

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
@@ -29,21 +31,19 @@ func (r reader) commitDetail(ctx context.Context, rev string) (gitview.Commit, e
 	if err != nil {
 		return gitview.Commit{}, err
 	}
-	raw, err := r.run(ctx, "", "log", "-1", "--format=%H%x1f%an%x1f%aI%x1f%cn%x1f%cI%x1f%P%x1f%s%x1f%B", id, "--")
+	raw, err := r.run(ctx, "", "log", "-1", "-z", "--format=%H%x00%P%x00%aI%x00%cI%x00%an%x00%cn%x00%s%x00%B", id, "--")
 	if err != nil {
 		return gitview.Commit{}, err
 	}
-	f := strings.SplitN(strings.TrimSpace(string(raw)), unitSep, 8)
-	if len(f) < 8 {
+	recs, err := splitRecords(raw, logFields+1, false)
+	if err != nil || len(recs) != 1 {
 		return gitview.Commit{}, gitview.Missing("there is no commit %q", rev)
 	}
-	out := gitview.Commit{
-		CommitEntry: gitview.CommitEntry{
-			CommitSummary: gitview.CommitSummary{ID: f[0], Author: f[1], AuthoredAt: parseTime(f[2]), Subject: f[6]},
-			Committer:     f[3], CommittedAt: parseTime(f[4]), Parents: strings.Fields(f[5]),
-		},
-		Message: strings.TrimRight(f[7], "\n"),
+	entry, err := entryOfFields(recs[0][:logFields])
+	if err != nil {
+		return gitview.Commit{}, err
 	}
+	out := gitview.Commit{CommitEntry: entry, Message: strings.TrimRight(recs[0][logFields], "\n")}
 	out.Signature = r.signature(ctx, id)
 	base := ""
 	if len(out.Parents) > 0 {
@@ -53,6 +53,9 @@ func (r reader) commitDetail(ctx context.Context, rev string) (gitview.Commit, e
 	for _, fc := range out.Files {
 		out.Additions += fc.Additions
 		out.Deletions += fc.Deletions
+	}
+	if err == nil {
+		err = fits(out, r.lim.MaxAnswer)
 	}
 	return out, err
 }
@@ -205,11 +208,21 @@ func (s *Server) Tree(ctx context.Context, c gitview.Caller, q gitview.TreeQuery
 			return cerr
 		}
 		out, err = r.tree(ctx, commit, p)
-		if err != nil || !q.WithLast || len(out.Entries) == 0 {
+		if err != nil {
 			return err
 		}
+		if !q.WithLast || len(out.Entries) == 0 {
+			return fits(out, r.lim.MaxAnswer)
+		}
 		r.addLast(ctx, &out, commit, p)
-		return nil
+		if fits(out, r.lim.MaxAnswer) != nil {
+			// The last commits make the answer too large: give the directory without them, and say they were left out.
+			for i := range out.Entries {
+				out.Entries[i].Last = nil
+			}
+			out.LastBounded = true
+		}
+		return fits(out, r.lim.MaxAnswer)
 	})
 	return out, err
 }
@@ -295,16 +308,36 @@ type lastVal struct {
 	bounded bool
 }
 
-// lastCache is the cache of the last commit of the entries of a directory, bounded in entries (the oldest goes first).
-type lastCache struct {
-	mu    sync.Mutex
-	m     map[lastKey]lastVal
-	order []lastKey
+// size is what the value holds, counted in the bytes of its text and a fixed share for each entry.
+func (v lastVal) size() int64 {
+	n := int64(64)
+	for name, c := range v.found {
+		n += int64(len(name)+len(c.ID)+len(c.Subject)+len(c.Author)) + 96
+	}
+	return n
 }
 
-const lastCacheSize = 512
+// lastCache is the cache of the last commit of the entries of a directory, bounded in entries and in bytes (the oldest goes first), and
+// the short memory of which commit ids a ref reaches.
+type lastCache struct {
+	mu      sync.Mutex
+	m       map[lastKey]lastVal
+	order   []lastKey
+	bytes   int64
+	reached map[lastKey]time.Time
+	rorder  []lastKey
+}
 
-func newLastCache() *lastCache { return &lastCache{m: map[lastKey]lastVal{}} }
+const (
+	lastCacheSize    = 512
+	lastCacheBytes   = 8 << 20
+	reachedCacheSize = 4096
+	reachedFor       = time.Minute
+)
+
+func newLastCache() *lastCache {
+	return &lastCache{m: map[lastKey]lastVal{}, reached: map[lastKey]time.Time{}}
+}
 
 func (c *lastCache) get(k lastKey) (lastVal, bool) {
 	c.mu.Lock()
@@ -314,16 +347,46 @@ func (c *lastCache) get(k lastKey) (lastVal, bool) {
 }
 
 func (c *lastCache) put(k lastKey, v lastVal) {
+	size := v.size()
+	if size > lastCacheBytes/4 {
+		return // one directory never takes a quarter of the cache
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.m[k]; !ok {
+	if old, ok := c.m[k]; ok {
+		c.bytes -= old.size()
+	} else {
 		c.order = append(c.order, k)
-		if len(c.order) > lastCacheSize {
-			delete(c.m, c.order[0])
-			c.order = c.order[1:]
-		}
 	}
 	c.m[k] = v
+	c.bytes += size
+	for len(c.order) > 0 && (len(c.order) > lastCacheSize || c.bytes > lastCacheBytes) {
+		old := c.order[0]
+		c.order = c.order[1:]
+		c.bytes -= c.m[old].size()
+		delete(c.m, old)
+	}
+}
+
+// reachedAt says a commit was found reached by a ref within the last reachedFor.
+func (c *lastCache) reachedAt(k lastKey, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	at, ok := c.reached[k]
+	return ok && now.Sub(at) < reachedFor
+}
+
+func (c *lastCache) reachedPut(k lastKey, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.reached[k]; !ok {
+		c.rorder = append(c.rorder, k)
+		if len(c.rorder) > reachedCacheSize {
+			delete(c.reached, c.rorder[0])
+			c.rorder = c.rorder[1:]
+		}
+	}
+	c.reached[k] = now
 }
 
 // lastRounds are the sizes of the rounds of the walk that finds the last commits, each a Git process.
@@ -373,12 +436,15 @@ func (r reader) lastCommits(ctx context.Context, commit, dir string, names []str
 			break
 		}
 		n := min(round, r.lim.LastWalk-seen)
-		raw, err := r.run(ctx, "", "log", "-z", "--no-merges", "--no-renames", "--name-only", "-n", strconv.Itoa(n), "--skip="+strconv.Itoa(skip),
-			"--format=%x01%H%x1f%an%x1f%aI%x1f%s", commit, "--", pathspec)
+		raw, err := r.run(ctx, "", "log", "-z", "--no-merges", "--no-renames", "--raw", "-n", strconv.Itoa(n), "--skip="+strconv.Itoa(skip),
+			"--format=%H%x00%an%x00%aI%x00%s", commit, "--", pathspec)
 		if err != nil {
 			return found, len(found) < len(want), ctx.Err() == nil
 		}
-		count := r.collectLast(string(raw), dir, want, found)
+		count, cerr := collectLast(string(raw), dir, want, found)
+		if cerr != nil {
+			return found, len(found) < len(want), false
+		}
 		seen += count
 		skip += n
 		if count < n {
@@ -388,32 +454,51 @@ func (r reader) lastCommits(ctx context.Context, commit, dir string, names []str
 	return found, len(found) < len(want), true
 }
 
-// collectLast reads one round of the walk and records, for each wanted name not yet found, the commit that changed it.
-func (reader) collectLast(raw, dir string, want map[string]bool, found map[string]gitview.CommitSummary) int {
+// rawMeta is the head of an entry of `git log --raw -z`: ":mode mode id id status", which a commit's id never looks like.
+var rawMeta = regexp.MustCompile(`^\n?:[0-7]{6} [0-7]{6} [0-9a-f]+ [0-9a-f]+ [A-Z][0-9]*$`)
+
+// collectLast reads one round of the walk and records, for each wanted name not yet found, the commit that changed it. The output is
+// read by position: a commit is four fields (id, author, time, subject) and then, for each file it changed, a head and one path, so
+// nothing a subject, a name or a path holds can end a record or start another. It says how many commits it read.
+func collectLast(raw, dir string, want map[string]bool, found map[string]gitview.CommitSummary) (int, error) {
+	toks := strings.Split(raw, "\x00")
 	count := 0
-	for _, chunk := range strings.Split(raw, "\x01") {
-		if chunk == "" {
-			continue
-		}
-		count++
-		head, rest, _ := strings.Cut(chunk, "\x00")
-		f := strings.SplitN(head, unitSep, 4)
-		if len(f) < 4 {
-			continue
-		}
-		cs := gitview.CommitSummary{ID: f[0], Author: f[1], AuthoredAt: parseTime(f[2]), Subject: f[3]}
-		for _, name := range strings.Split(rest, "\x00") {
-			name = strings.TrimLeft(name, "\n")
-			if dir != "" {
-				name = strings.TrimPrefix(name, dir+"/")
+	var cs gitview.CommitSummary
+	for i := 0; i < len(toks); {
+		tok := toks[i]
+		switch {
+		case tok == "":
+			i++
+		case rawMeta.MatchString(tok):
+			if i+1 >= len(toks) {
+				return count, nil // cut inside an entry
 			}
-			first, _, _ := strings.Cut(name, "/")
-			if _, done := found[first]; want[first] && !done {
-				found[first] = cs
+			noteLast(cs, toks[i+1], dir, want, found)
+			i += 2
+		default:
+			if i+3 >= len(toks) {
+				return count, nil // cut inside a header
 			}
+			if gitview.CheckCommitID(tok) != nil {
+				return count, errRecord
+			}
+			cs = gitview.CommitSummary{ID: tok, Author: clip(toks[i+1]), AuthoredAt: parseTime(toks[i+2]), Subject: clip(toks[i+3])}
+			count++
+			i += 4
 		}
 	}
-	return count
+	return count, nil
+}
+
+// noteLast records the commit for the first name of a path that is wanted and not yet found.
+func noteLast(cs gitview.CommitSummary, name, dir string, want map[string]bool, found map[string]gitview.CommitSummary) {
+	if dir != "" {
+		name = strings.TrimPrefix(name, dir+"/")
+	}
+	first, _, _ := strings.Cut(name, "/")
+	if _, done := found[first]; want[first] && !done {
+		found[strings.Clone(first)] = cs
+	}
 }
 
 // Blob reads a file at a ref: the text of a text file up to the bound of the read, the bytes (as base64) of a binary file up to the
@@ -430,8 +515,10 @@ func (s *Server) Blob(ctx context.Context, c gitview.Caller, rev, p string) (git
 		if cerr != nil {
 			return cerr
 		}
-		out, err = r.blob(ctx, commit, p)
-		return err
+		if out, err = r.blob(ctx, commit, p); err != nil {
+			return err
+		}
+		return fits(out, r.lim.MaxAnswer)
 	})
 	return out, err
 }

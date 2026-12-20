@@ -362,7 +362,7 @@ func TestNegativeLimitsAreRefusedAndZeroTakesTheDefaults(t *testing.T) {
 		MaxFetchBytes: 32 << 20, MaxCommandBytes: 8 << 20, MaxConcurrent: 32, MaxPerCaller: 16, QueueWait: 30 * time.Second,
 		MaxPending: 128, RatePerCaller: 50, RateBurst: 200, HeaderTimeout: 20 * time.Second,
 		MaxChangedPaths: 1000, MaxChangedBytes: 32 << 10, ChangedPathsTimeout: 10 * time.Second,
-		Browse: BrowseLimits{Timeout: 10 * time.Second, MaxOutput: 8 << 20, MaxConcurrent: 8, MaxPerCaller: 2, QueueWait: 2 * time.Second, MaxBlob: 512 << 10,
+		Browse: BrowseLimits{Timeout: 10 * time.Second, Total: 10 * time.Second, MaxAnswer: 4 << 20, MaxOutput: 8 << 20, MaxConcurrent: 8, MaxPerCaller: 6, MaxPerOrg: 6, MaxPending: 32, QueueWait: time.Second, MaxBlob: 512 << 10,
 			MaxPatch: 256 << 10, MaxFiles: 300, MaxCompareCommits: 250, MaxTreeEntries: 5000, MaxCount: 1000, MaxSkip: 50000, MaxBlameBytes: 1 << 20,
 			MaxBlameLines: 500, CountBudget: 5 * time.Second, LastBudget: 6 * time.Second, LastWalk: 4000}}
 	if l != want {

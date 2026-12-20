@@ -51,11 +51,13 @@ func (r reader) compare(ctx context.Context, q gitview.CompareQuery, p string) (
 	}
 	out.MergeBase = strings.TrimSpace(string(mb))
 	out.Ahead, out.Behind, out.CountsBounded = r.aheadBehind(ctx, base, head)
-	log, cut, err := r.runCut(ctx, r.lim.MaxOutput, "", "log", "-n", strconv.Itoa(r.lim.MaxCompareCommits+1), logFormat, "--end-of-options", base+".."+head)
+	log, cut, err := r.runCut(ctx, r.lim.MaxOutput, "", "log", "-z", "-n", strconv.Itoa(r.lim.MaxCompareCommits+1), logFormat, "--end-of-options", base+".."+head)
 	if err != nil {
 		return gitview.Compare{}, err
 	}
-	out.Commits = parseLog(log)
+	if out.Commits, err = parseLog(log, cut); err != nil {
+		return gitview.Compare{}, err
+	}
 	if len(out.Commits) > r.lim.MaxCompareCommits {
 		out.Commits, out.CommitsCut = out.Commits[:r.lim.MaxCompareCommits], true
 	}
@@ -70,6 +72,9 @@ func (r reader) compare(ctx context.Context, q gitview.CompareQuery, p string) (
 	}
 	if p != "" {
 		out.Patch, err = r.patch(ctx, from, head, p, out.Files)
+	}
+	if err == nil {
+		err = fits(out, r.lim.MaxAnswer)
 	}
 	return out, err
 }
@@ -154,12 +159,12 @@ func (r reader) blame(ctx context.Context, commit, p string, from, to int) (gitv
 	if total == 0 || from > total {
 		return out, nil
 	}
-	raw, err := r.run(ctx, "", "blame", "--porcelain", "-L", strconv.Itoa(from)+","+strconv.Itoa(to), commit, "--", p)
+	raw, err := r.run(ctx, "", "blame", "--porcelain", "--no-textconv", "-L", strconv.Itoa(from)+","+strconv.Itoa(to), commit, "--", p)
 	if err != nil {
 		return gitview.Blame{}, err
 	}
 	parseBlame(string(raw), &out)
-	return out, nil
+	return out, fits(out, r.lim.MaxAnswer)
 }
 
 // lineCount is the number of lines of a text file, and a refusal for a file that is not text.
@@ -177,6 +182,9 @@ func (r reader) lineCount(ctx context.Context, id, p string) (int, error) {
 	}
 	return total, nil
 }
+
+// maxUnix is the last second of the year 9999.
+const maxUnix = 253402300799
 
 var blameHead = regexp.MustCompile(`^([0-9a-f]{40,64}) (\d+) (\d+)(?: (\d+))?$`)
 
@@ -209,13 +217,14 @@ func parseBlame(raw string, out *gitview.Blame) {
 		c := &out.Commits[i]
 		switch {
 		case strings.HasPrefix(line, "author "):
-			c.Author = strings.TrimPrefix(line, "author ")
+			c.Author = clip(strings.TrimPrefix(line, "author "))
 		case strings.HasPrefix(line, "author-time "):
-			if t, err := strconv.ParseInt(strings.TrimPrefix(line, "author-time "), 10, 64); err == nil {
+			// A time Git wrote that is outside the years 1 to 9999 is no time a JSON answer can hold: it is left out.
+			if t, err := strconv.ParseInt(strings.TrimPrefix(line, "author-time "), 10, 64); err == nil && t >= 0 && t <= maxUnix {
 				c.At = time.Unix(t, 0).UTC()
 			}
 		case strings.HasPrefix(line, "summary "):
-			c.Subject = strings.TrimPrefix(line, "summary ")
+			c.Subject = clip(strings.TrimPrefix(line, "summary "))
 		case strings.HasPrefix(line, "previous "):
 			c.Previous, _, _ = strings.Cut(strings.TrimPrefix(line, "previous "), " ")
 		case strings.HasPrefix(line, "filename "):
