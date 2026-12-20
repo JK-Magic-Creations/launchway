@@ -13,7 +13,7 @@ CREATE TABLE git.push_mirrors (
     target_url text NOT NULL,
     credential_store text NOT NULL,
     credential_key text NOT NULL,
-    credential_field text NOT NULL DEFAULT '',
+    prune_mode text NOT NULL DEFAULT 'off',
     pool_id uuid NOT NULL,
     interval_ms bigint NOT NULL DEFAULT 0,
     refs_filter text[] NOT NULL,
@@ -26,7 +26,7 @@ CREATE TABLE git.push_mirrors (
     CONSTRAINT push_mirrors_target_url_check CHECK (length(target_url) BETWEEN 1 AND 256),
     CONSTRAINT push_mirrors_credential_store_check CHECK (length(credential_store) BETWEEN 1 AND 64),
     CONSTRAINT push_mirrors_credential_key_check CHECK (length(credential_key) BETWEEN 1 AND 256),
-    CONSTRAINT push_mirrors_credential_field_check CHECK (length(credential_field) <= 128),
+    CONSTRAINT push_mirrors_prune_mode_check CHECK (prune_mode IN ('off', 'on', 'on_even_if_all')),
     CONSTRAINT push_mirrors_refs_filter_check CHECK (refs_filter <> '{}')
 );
 
@@ -64,7 +64,7 @@ COMMENT ON COLUMN git.push_mirrors.repository_id IS 'class=operational';
 COMMENT ON COLUMN git.push_mirrors.target_url IS 'class=operational; note=where to push, https or ssh, never holding a password or token';
 COMMENT ON COLUMN git.push_mirrors.credential_store IS 'class=operational; note=the name of the store a Station resolves the credential in, a reference, never a value';
 COMMENT ON COLUMN git.push_mirrors.credential_key IS 'class=operational; note=the key in that store, a reference, never a value';
-COMMENT ON COLUMN git.push_mirrors.credential_field IS 'class=operational; note=the field under the key, when the store holds several, a reference, never a value';
+COMMENT ON COLUMN git.push_mirrors.prune_mode IS 'class=operational; note=whether a push takes away the refs the source no longer has: off, on, or on even when that is every ref under a prefix';
 COMMENT ON COLUMN git.push_mirrors.pool_id IS 'class=operational; note=the pool of Stations that does the push';
 COMMENT ON COLUMN git.push_mirrors.interval_ms IS 'class=operational; note=milliseconds between pushes when nothing was pushed to the repository, zero for none';
 COMMENT ON COLUMN git.push_mirrors.refs_filter IS 'class=operational; note=the ref prefixes that are copied';

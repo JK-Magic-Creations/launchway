@@ -5603,11 +5603,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/GitMirrorPushHeld'
               example:
+                allow_delete_all: false
                 attempt: 1
                 credential:
                   key: mirrors/github
                   store: vault
                 mirror: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                prune: false
                 refs:
                   - refs/heads/
                   - refs/tags/
@@ -6045,6 +6047,7 @@ paths:
                     last_result: ok
                     last_success_at: "2026-01-03T03:04:09Z"
                     pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                    prune: off
                     refs:
                       - refs/heads/
                       - refs/tags/
@@ -6118,6 +6121,7 @@ paths:
                 last_result: ok
                 last_success_at: "2026-01-03T03:04:09Z"
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                prune: off
                 refs:
                   - refs/heads/
                   - refs/tags/
@@ -6212,6 +6216,7 @@ paths:
                 last_result: ok
                 last_success_at: "2026-01-03T03:04:09Z"
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                prune: off
                 refs:
                   - refs/heads/
                   - refs/tags/
@@ -6277,6 +6282,7 @@ paths:
                 last_result: ok
                 last_success_at: "2026-01-03T03:04:09Z"
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                prune: off
                 refs:
                   - refs/heads/
                   - refs/tags/
@@ -6347,6 +6353,7 @@ paths:
                 last_result: ok
                 last_success_at: "2026-01-03T03:04:09Z"
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                prune: off
                 refs:
                   - refs/heads/
                   - refs/tags/
@@ -13163,6 +13170,7 @@ components:
         - url
         - credential
         - pool
+        - prune
         - interval_seconds
         - refs
         - enabled
@@ -13207,6 +13215,13 @@ components:
           description: The pool of Stations that pushes the mirror.
           type: string
           format: uuid
+        prune:
+          description: Whether a push takes away the refs the source no longer has.
+          type: string
+          enum:
+            - off
+            - on
+            - on_even_if_all
         refs:
           description: The ref prefixes that are copied.
           type: array
@@ -13291,9 +13306,14 @@ components:
         - credential
         - refs
         - attempt
+        - prune
+        - allow_delete_all
       type: object
       additionalProperties: false
       properties:
+        allow_delete_all:
+          description: Whether this push may take away every ref under a prefix, which a mirror allows only with prune on_even_if_all.
+          type: boolean
         attempt:
           description: The attempt of the item.
           type: integer
@@ -13303,6 +13323,9 @@ components:
           description: The id of the push mirror.
           type: string
           format: uuid
+        prune:
+          description: Whether this push takes away the refs under the prefixes that the source no longer has. False on the first push of a mirror.
+          type: boolean
         refs:
           description: The ref prefixes to copy.
           type: array
@@ -13375,6 +13398,13 @@ components:
           description: The pool of Stations that pushes the mirror.
           type: string
           format: uuid
+        prune:
+          description: 'Whether a push takes away the refs the source no longer has: off (the default), on, or on_even_if_all, which also lets it take away every ref under a prefix. A mirror never prunes on its first push.'
+          type: string
+          enum:
+            - off
+            - on
+            - on_even_if_all
         refs:
           description: The ref prefixes that are copied, each starting with refs/ and ending with a slash. Branches, tags and notes when left out.
           type: array

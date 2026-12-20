@@ -82,11 +82,11 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 			case *gitdb.AddAliasParams:
 				p.NameKey = []byte("tuned")
 			case *gitdb.CreateMirrorParams:
-				p.TargetUrl, p.CredentialStore, p.CredentialKey, p.RefsFilter = "https://example.org/a.git", "vault", "k", []string{"refs/heads/"}
+				p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
 			case *gitdb.CreateMirrorStateParams:
 				p.ID = stateless(p.OrgID)
 			case *gitdb.UpdateMirrorParams:
-				p.TargetUrl, p.CredentialStore, p.CredentialKey, p.RefsFilter = "https://example.org/a.git", "vault", "k", []string{"refs/heads/"}
+				p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
 			}
 		},
 	})
@@ -438,7 +438,7 @@ func seedMirror(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, pend
 	id := uuid.New()
 	if _, err := q.CreateMirror(ctx, gitdb.CreateMirrorParams{
 		OrgID: org, ID: id, RepositoryID: repo, TargetUrl: "https://example.org/a.git", CredentialStore: "vault", CredentialKey: "k",
-		PoolID: uuid.New(), RefsFilter: []string{"refs/heads/"}, IsEnabled: true, Now: time.Now(),
+		PoolID: uuid.New(), PruneMode: "off", RefsFilter: []string{"refs/heads/"}, IsEnabled: true, Now: time.Now(),
 	}); err != nil {
 		return err
 	}
@@ -451,7 +451,7 @@ func seedMirror(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, pend
 	// A second mirror with no state yet, whose id is known, so the suite's call that makes a state has a mirror to make it for.
 	_, err := q.CreateMirror(ctx, gitdb.CreateMirrorParams{
 		OrgID: org, ID: stateless(org), RepositoryID: repo, TargetUrl: "https://example.org/b.git", CredentialStore: "vault", CredentialKey: "k",
-		PoolID: uuid.New(), RefsFilter: []string{"refs/heads/"}, IsEnabled: true, Now: time.Now(),
+		PoolID: uuid.New(), PruneMode: "off", RefsFilter: []string{"refs/heads/"}, IsEnabled: true, Now: time.Now(),
 	})
 	return err
 }

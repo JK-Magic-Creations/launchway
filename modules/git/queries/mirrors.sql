@@ -1,8 +1,8 @@
 -- name: CreateMirror :one
 -- A new push mirror of a live repository.
-INSERT INTO git.push_mirrors (org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, interval_ms, refs_filter,
+INSERT INTO git.push_mirrors (org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter,
     is_enabled, created_at)
-SELECT @org_id, @id, r.id, @target_url, @credential_store, @credential_key, @credential_field, @pool_id, @interval_ms::bigint, @refs_filter::text[],
+SELECT @org_id, @id, r.id, @target_url, @credential_store, @credential_key, @prune_mode, @pool_id, @interval_ms::bigint, @refs_filter::text[],
     @is_enabled, @now::timestamptz
 FROM git.repositories r WHERE r.org_id = @org_id AND r.id = @repository_id AND r.state = 'live'
 RETURNING *;
@@ -37,7 +37,7 @@ SELECT * FROM git.push_mirrors WHERE org_id = @org_id AND repository_id = @repos
 -- name: UpdateMirror :one
 -- The settings of a push mirror.
 UPDATE git.push_mirrors
-SET target_url = @target_url, credential_store = @credential_store, credential_key = @credential_key, credential_field = @credential_field,
+SET target_url = @target_url, credential_store = @credential_store, credential_key = @credential_key, prune_mode = @prune_mode,
     pool_id = @pool_id, interval_ms = @interval_ms::bigint, refs_filter = @refs_filter::text[], is_enabled = @is_enabled
 WHERE org_id = @org_id AND id = @id
 RETURNING *;

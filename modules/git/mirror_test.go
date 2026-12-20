@@ -452,6 +452,9 @@ func TestAMirrorIsRefusedWhatItCannotPush(t *testing.T) {
 		"no key":                         func(s *git.MirrorSettings) { s.Credential.Key = "" },
 		"no pool":                        func(s *git.MirrorSettings) { s.Pool = uuid.Nil },
 		"a ref prefix with no slash":     func(s *git.MirrorSettings) { s.Refs = []string{"refs/heads"} },
+		"refs/ alone":                    func(s *git.MirrorSettings) { s.Refs = []string{"refs/"} },
+		"the pull request namespace":     func(s *git.MirrorSettings) { s.Refs = []string{"refs/pull/"} },
+		"a prune mode that is not one":   func(s *git.MirrorSettings) { s.Prune = "always" },
 		"a ref prefix outside refs/":     func(s *git.MirrorSettings) { s.Refs = []string{"heads/"} },
 		"the same ref prefix twice":      func(s *git.MirrorSettings) { s.Refs = []string{"refs/heads/", "refs/heads/"} },
 		"more than sixteen prefixes":     func(s *git.MirrorSettings) { s.Refs = manyRefs(17) },
@@ -831,5 +834,35 @@ func TestTheKeyOfAMirrorJobNamesTheMoment(t *testing.T) {
 	}
 	if git.MirrorJobKey("retry", id, at) == git.MirrorJobKey("resync", id, at) {
 		t.Error("a retry and a resync have one key")
+	}
+}
+
+// What a Station is told about pruning: never on the first push of a mirror, and only when the mirror says so; and that it may take away
+// every ref under a prefix only on the mirror's explicit setting.
+func TestAStationIsToldToPruneOnlyAfterTheFirstPushAndOnlyWhenAsked(t *testing.T) {
+	for _, mode := range []string{git.PruneOff, git.PruneOn, git.PruneOnEvenIfAll} {
+		w := newMirrorWorld(t)
+		s := w.settings()
+		s.Prune = mode
+		m := w.create(t, s)
+		for push := 1; push <= 2; push++ {
+			item, fence := w.claim(t)
+			var held git.MirrorPushHeld
+			if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
+				held, err = w.h.Held(ctx, u, item, fence)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			wantPrune := mode != git.PruneOff && push == 2
+			if held.Prune != wantPrune || held.AllowDeleteAll != (mode == git.PruneOnEvenIfAll) {
+				t.Errorf("mode %s, push %d: told prune %v and allow %v", mode, push, held.Prune, held.AllowDeleteAll)
+			}
+			w.finish(t, item, fence, stations.OutcomeSucceeded, "ok")
+			w.do(t, func(ctx context.Context, u *work.Unit) error {
+				_, err := w.h.SyncMirror(ctx, u, w.repo.ID, m.ID)
+				return err
+			})
+		}
 	}
 }

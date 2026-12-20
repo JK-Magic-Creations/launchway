@@ -733,6 +733,8 @@ export interface Schemas {
     readonly next_due_at?: string;
     /** The pool of Stations that pushes the mirror. */
     readonly pool: string;
+    /** Whether a push takes away the refs the source no longer has. */
+    readonly prune: "off" | "on" | "on_even_if_all";
     /** The ref prefixes that are copied. */
     readonly refs: readonly string[];
     /** idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push. */
@@ -768,11 +770,15 @@ export interface Schemas {
   };
   /** What a Station needs to push a mirror it holds. */
   readonly GitMirrorPushHeld: {
+    /** Whether this push may take away every ref under a prefix, which a mirror allows only with prune on_even_if_all. */
+    readonly allow_delete_all: boolean;
     /** The attempt of the item. */
     readonly attempt: number;
     readonly credential: Schemas["GitMirrorCredential"];
     /** The id of the push mirror. */
     readonly mirror: string;
+    /** Whether this push takes away the refs under the prefixes that the source no longer has. False on the first push of a mirror. */
+    readonly prune: boolean;
     /** The ref prefixes to copy. */
     readonly refs: readonly string[];
     /** The name of the repository to read from this server. */
@@ -806,6 +812,8 @@ export interface Schemas {
     readonly interval_seconds?: number;
     /** The pool of Stations that pushes the mirror. */
     readonly pool: string;
+    /** Whether a push takes away the refs the source no longer has: off (the default), on, or on_even_if_all, which also lets it take away every ref under a prefix. A mirror never prunes on its first push. */
+    readonly prune?: "off" | "on" | "on_even_if_all";
     /** The ref prefixes that are copied, each starting with refs/ and ending with a slash. Branches, tags and notes when left out. */
     readonly refs?: readonly string[];
     /** Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only. */

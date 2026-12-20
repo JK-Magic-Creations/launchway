@@ -58,6 +58,13 @@ const (
 	MirrorQueued = "queued"
 )
 
+// The values of a mirror's prune setting.
+const (
+	PruneOff         = "off"
+	PruneOn          = "on"
+	PruneOnEvenIfAll = "on_even_if_all"
+)
+
 // ReasonTrashed is the reason a mirror was turned off when its repository went to the trash.
 const ReasonTrashed = "repository_trashed"
 
@@ -75,23 +82,28 @@ type Mirror struct {
 	ID, Repository uuid.UUID
 	URL            string
 	Credential     keys.SecretRef
-	Pool           uuid.UUID
-	IntervalSecs   int64
-	Refs           []string
-	Enabled        bool
-	State          string
-	Attempts       int
-	NextDueAt      *time.Time
-	LastSuccessAt  *time.Time
-	LastResult     string
-	CreatedAt      time.Time
+	// Prune is off, on, or on_even_if_all (see the PruneMode values).
+	Prune         string
+	Pool          uuid.UUID
+	IntervalSecs  int64
+	Refs          []string
+	Enabled       bool
+	State         string
+	Attempts      int
+	NextDueAt     *time.Time
+	LastSuccessAt *time.Time
+	LastResult    string
+	CreatedAt     time.Time
 }
 
 // MirrorSettings are what a person gives a mirror.
 type MirrorSettings struct {
 	URL        string
 	Credential keys.SecretRef
-	Pool       uuid.UUID
+	// Prune says whether a push takes away the refs the source no longer has: PruneOff (the default), PruneOn, or PruneOnEvenIfAll, which
+	// also lets it take away every ref under a prefix.
+	Prune string
+	Pool  uuid.UUID
 	// IntervalSecs pushes the mirror again this many seconds after its last push, whether or not anything was pushed to the repository; zero
 	// pushes only when a push is recorded.
 	IntervalSecs int64
@@ -101,7 +113,7 @@ type MirrorSettings struct {
 
 func mirrorOf(set gitdb.GitPushMirror, st gitdb.GitPushMirrorState) Mirror {
 	return Mirror{
-		ID: set.ID, Repository: set.RepositoryID, URL: set.TargetUrl, Credential: keys.SecretRef{Store: set.CredentialStore, Key: set.CredentialKey, Field: set.CredentialField},
+		ID: set.ID, Repository: set.RepositoryID, URL: set.TargetUrl, Credential: keys.SecretRef{Store: set.CredentialStore, Key: set.CredentialKey}, Prune: set.PruneMode,
 		Pool: set.PoolID, IntervalSecs: set.IntervalMs / 1000, Refs: set.RefsFilter, Enabled: set.IsEnabled, State: st.State, Attempts: int(st.Attempts), NextDueAt: st.NextDueAt,
 		LastSuccessAt: st.LastSuccessAt, LastResult: st.LastResult, CreatedAt: set.CreatedAt,
 	}
@@ -138,6 +150,12 @@ func validMirrorSettings(s MirrorSettings) (MirrorSettings, error) {
 	if s.Pool == uuid.Nil {
 		return s, refuse(ErrInvalid, "a mirror names the pool of Stations that pushes it")
 	}
+	if s.Prune == "" {
+		s.Prune = PruneOff
+	}
+	if s.Prune != PruneOff && s.Prune != PruneOn && s.Prune != PruneOnEvenIfAll {
+		return s, refuse(ErrInvalid, "prune is off, on, or on_even_if_all")
+	}
 	if s.IntervalSecs != 0 && (s.IntervalSecs < 60 || s.IntervalSecs > 30*24*3600) {
 		return s, refuse(ErrInvalid, "the interval of a mirror is none, or from 60 seconds to 30 days")
 	}
@@ -159,13 +177,24 @@ func validCredential(c keys.SecretRef) error {
 	return nil
 }
 
+// mirrorNamespace says whether a ref prefix is inside the branches, the tags or the notes: refs/ alone, or any other namespace, is not
+// one a mirror copies, because a prefix wider than those would copy and take away what is not the repository's code.
+func mirrorNamespace(prefix string) bool {
+	for _, ns := range []string{"refs/heads/", "refs/tags/", "refs/notes/"} {
+		if strings.HasPrefix(prefix, ns) {
+			return true
+		}
+	}
+	return false
+}
+
 func validRefs(refs []string) error {
 	if len(refs) > 16 {
 		return refuse(ErrInvalid, "a mirror copies at most 16 ref prefixes")
 	}
 	seen := map[string]bool{}
 	for _, r := range refs {
-		if !strings.HasPrefix(r, "refs/") || !strings.HasSuffix(r, "/") || len(r) > 200 || hasControls.MatchString(r) || strings.Contains(r, "..") || seen[r] {
+		if !mirrorNamespace(r) || !strings.HasSuffix(r, "/") || len(r) > 200 || hasControls.MatchString(r) || strings.Contains(r, "..") || seen[r] {
 			return refuse(ErrInvalid, fmt.Sprintf("%q is not a ref prefix: it starts with refs/, ends with '/' and is given once", r))
 		}
 		seen[r] = true
@@ -199,7 +228,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 	}
 	set, err := q.CreateMirror(ctx, gitdb.CreateMirrorParams{
 		OrgID: u.Organization(), ID: id, RepositoryID: repo, TargetUrl: in.URL, CredentialStore: in.Credential.Store, CredentialKey: in.Credential.Key,
-		CredentialField: in.Credential.Field, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled, Now: u.Now(),
+		PruneMode: in.Prune, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled, Now: u.Now(),
 	})
 	if err != nil {
 		return Mirror{}, err
@@ -209,7 +238,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 		return Mirror{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindMirrorCreated, Target: mirrorTarget(id), Facts: map[string]any{
-		"repository": repo, "url": in.URL, "store": in.Credential.Store, "pool": in.Pool,
+		"repository": repo, "url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "prune": in.Prune,
 	}}); err != nil {
 		return Mirror{}, err
 	}
@@ -228,7 +257,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 func mirrorUpdate(u *work.Unit, id uuid.UUID, in MirrorSettings) gitdb.UpdateMirrorParams {
 	return gitdb.UpdateMirrorParams{
 		OrgID: u.Organization(), ID: id, TargetUrl: in.URL, CredentialStore: in.Credential.Store, CredentialKey: in.Credential.Key,
-		CredentialField: in.Credential.Field, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled,
+		PruneMode: in.Prune, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled,
 	}
 }
 
@@ -305,7 +334,7 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 		return Mirror{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindMirrorChanged, Target: mirrorTarget(id), Facts: map[string]any{
-		"url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "enabled": in.Enabled,
+		"url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "enabled": in.Enabled, "prune": in.Prune,
 	}}); err != nil {
 		return Mirror{}, err
 	}
@@ -334,7 +363,7 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 // movesTarget says whether a change of settings makes the target out of date: where, how, by whom or what to push, or enabling it.
 func movesTarget(old gitdb.GitPushMirror, in MirrorSettings) bool {
 	return !old.IsEnabled || old.TargetUrl != in.URL || old.PoolID != in.Pool || strings.Join(old.RefsFilter, " ") != strings.Join(in.Refs, " ") ||
-		old.CredentialStore != in.Credential.Store || old.CredentialKey != in.Credential.Key || old.CredentialField != in.Credential.Field
+		old.CredentialStore != in.Credential.Store || old.CredentialKey != in.Credential.Key
 }
 
 // takeBack cancels the item a mirror has out, if any, and brings the mirror to rest.

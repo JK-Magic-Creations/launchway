@@ -774,6 +774,7 @@ paths:
                       key: mirrors/github
                     pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                     interval_seconds: 0
+                    prune: off
                     refs: [refs/heads/, refs/tags/, refs/notes/]
                     enabled: true
                     state: idle
@@ -833,6 +834,7 @@ paths:
                   key: mirrors/github
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                 interval_seconds: 0
+                prune: off
                 refs: [refs/heads/, refs/tags/, refs/notes/]
                 enabled: true
                 state: idle
@@ -879,6 +881,7 @@ paths:
                   key: mirrors/github
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                 interval_seconds: 0
+                prune: off
                 refs: [refs/heads/, refs/tags/, refs/notes/]
                 enabled: true
                 state: idle
@@ -937,6 +940,7 @@ paths:
                   key: mirrors/github
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                 interval_seconds: 0
+                prune: off
                 refs: [refs/heads/, refs/tags/, refs/notes/]
                 enabled: true
                 state: idle
@@ -1028,6 +1032,7 @@ paths:
                   key: mirrors/github
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                 interval_seconds: 0
+                prune: off
                 refs: [refs/heads/, refs/tags/, refs/notes/]
                 enabled: true
                 state: idle
@@ -1091,6 +1096,8 @@ paths:
                   key: mirrors/github
                 refs: [refs/heads/, refs/tags/, refs/notes/]
                 attempt: 1
+                prune: false
+                allow_delete_all: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1482,6 +1489,10 @@ components:
           type: string
           format: uuid
           description: The pool of Stations that pushes the mirror.
+        prune:
+          type: string
+          description: "Whether a push takes away the refs the source no longer has: off (the default), on, or on_even_if_all, which also lets it take away every ref under a prefix. A mirror never prunes on its first push."
+          enum: [off, on, on_even_if_all]
         interval_seconds:
           type: integer
           description: "Push the mirror again this many seconds after its last push, whether or not anything was pushed to the repository: none, or from 60 seconds to 30 days. None when left out."
@@ -1501,7 +1512,7 @@ components:
       type: object
       description: A push mirror of a repository and the state of its copying.
       additionalProperties: false
-      required: [id, url, credential, pool, interval_seconds, refs, enabled, state, attempts, created_at]
+      required: [id, url, credential, pool, prune, interval_seconds, refs, enabled, state, attempts, created_at]
       properties:
         id:
           type: string
@@ -1516,6 +1527,10 @@ components:
           type: string
           format: uuid
           description: The pool of Stations that pushes the mirror.
+        prune:
+          type: string
+          description: Whether a push takes away the refs the source no longer has.
+          enum: [off, on, on_even_if_all]
         interval_seconds:
           type: integer
           description: Seconds between pushes without a push to the repository, zero for none.
@@ -1588,7 +1603,7 @@ components:
       type: object
       description: What a Station needs to push a mirror it holds.
       additionalProperties: false
-      required: [mirror, repository, url, credential, refs, attempt]
+      required: [mirror, repository, url, credential, refs, attempt, prune, allow_delete_all]
       properties:
         mirror:
           type: string
@@ -1610,6 +1625,12 @@ components:
         attempt:
           type: integer
           description: The attempt of the item.
+        prune:
+          type: boolean
+          description: Whether this push takes away the refs under the prefixes that the source no longer has. False on the first push of a mirror.
+        allow_delete_all:
+          type: boolean
+          description: Whether this push may take away every ref under a prefix, which a mirror allows only with prune on_even_if_all.
         source_url:
           type: string
           description: The address the Station reads the repository from, when the installation names one.

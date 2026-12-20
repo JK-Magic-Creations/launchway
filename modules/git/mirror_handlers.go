@@ -23,6 +23,7 @@ type MirrorBody struct {
 	URL           string         `json:"url"`
 	Credential    keys.SecretRef `json:"credential"`
 	Pool          string         `json:"pool"`
+	Prune         string         `json:"prune"`
 	IntervalSecs  int64          `json:"interval_seconds"`
 	Refs          []string       `json:"refs"`
 	Enabled       bool           `json:"enabled"`
@@ -45,6 +46,7 @@ type MirrorSettingsBody struct {
 	URL          string         `json:"url"`
 	Credential   keys.SecretRef `json:"credential"`
 	Pool         string         `json:"pool"`
+	Prune        string         `json:"prune,omitempty"`
 	IntervalSecs int64          `json:"interval_seconds,omitempty"`
 	Refs         []string       `json:"refs,omitempty"`
 	Enabled      *bool          `json:"enabled,omitempty"`
@@ -69,6 +71,10 @@ type MirrorPushHeld struct {
 	Credential keys.SecretRef `json:"credential"`
 	Refs       []string       `json:"refs"`
 	Attempt    int            `json:"attempt"`
+	// Prune says the push takes away the refs under the prefixes the source no longer has; AllowDeleteAll that it may take away every
+	// ref under a prefix. A mirror that has never been pushed never prunes.
+	Prune          bool `json:"prune"`
+	AllowDeleteAll bool `json:"allow_delete_all"`
 	// SourceURL is where the Station reads the repository from, and SourceCredential the reference to the credential it reads it with.
 	// Both are empty when the installation has no source configured.
 	SourceURL        string          `json:"source_url,omitempty"`
@@ -96,7 +102,7 @@ func mirrorBodyOf(m Mirror) MirrorBody {
 		return &v
 	}
 	return MirrorBody{
-		ID: m.ID.String(), URL: m.URL, Credential: m.Credential, Pool: m.Pool.String(), IntervalSecs: m.IntervalSecs, Refs: m.Refs, Enabled: m.Enabled, State: m.State, Attempts: m.Attempts,
+		ID: m.ID.String(), URL: m.URL, Credential: m.Credential, Pool: m.Pool.String(), Prune: m.Prune, IntervalSecs: m.IntervalSecs, Refs: m.Refs, Enabled: m.Enabled, State: m.State, Attempts: m.Attempts,
 		NextDueAt: utc(m.NextDueAt), LastSuccessAt: utc(m.LastSuccessAt), LastResult: m.LastResult,
 		CreatedAt: m.CreatedAt.UTC(),
 	}
@@ -111,7 +117,7 @@ func settingsOf(in MirrorSettingsBody) (MirrorSettings, error) {
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
-	return MirrorSettings{URL: in.URL, Credential: in.Credential, Pool: pool, IntervalSecs: in.IntervalSecs, Refs: in.Refs, Enabled: enabled}, nil
+	return MirrorSettings{URL: in.URL, Credential: in.Credential, Pool: pool, Prune: in.Prune, IntervalSecs: in.IntervalSecs, Refs: in.Refs, Enabled: enabled}, nil
 }
 
 func mirrorProblem(err error) error {
@@ -297,7 +303,8 @@ func (h *Hosting) describePush(ctx context.Context, u *work.Unit, item uuid.UUID
 		return MirrorPushHeld{}, err
 	}
 	m := row.mirror()
-	out := MirrorPushHeld{Mirror: m.ID.String(), Repository: name, URL: m.URL, Credential: m.Credential, Refs: m.Refs, Attempt: held.Attempt}
+	out := MirrorPushHeld{Mirror: m.ID.String(), Repository: name, URL: m.URL, Credential: m.Credential, Refs: m.Refs, Attempt: held.Attempt,
+		Prune: m.Prune != PruneOff && row.st.LastSuccessAt != nil, AllowDeleteAll: m.Prune == PruneOnEvenIfAll}
 	if base := h.cfg.MirrorSourceURL; base != "" {
 		cred := h.cfg.MirrorSourceCredential
 		out.SourceURL, out.SourceCredential = strings.TrimRight(base, "/")+"/"+u.Slug()+"/"+name+".git", &cred
