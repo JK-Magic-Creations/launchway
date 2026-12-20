@@ -104,11 +104,17 @@ func parseSemver(s string) (semver, bool) {
 			return v, false
 		}
 	}
+	// Exactly three numbers with a dot between each pair: no fourth, none empty, none with a leading zero.
 	for i := range v.n {
 		var part string
-		part, s = nextPart(s)
-		if i < 2 && s == "" {
-			return v, false
+		if i < 2 {
+			dot := strings.IndexByte(s, '.')
+			if dot < 0 {
+				return v, false
+			}
+			part, s = s[:dot], s[dot+1:]
+		} else {
+			part = s
 		}
 		n, ok := parseUint(part)
 		if !ok || (len(part) > 1 && part[0] == '0') {
@@ -116,7 +122,7 @@ func parseSemver(s string) (semver, bool) {
 		}
 		v.n[i] = n
 	}
-	return v, s == ""
+	return v, true
 }
 
 // parseUint reads a non-empty run of digits that fits in 64 bits.

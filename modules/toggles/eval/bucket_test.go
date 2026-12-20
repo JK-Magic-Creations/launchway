@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"testing"
 )
@@ -100,7 +101,10 @@ func TestBucketTextOfEveryScalar(t *testing.T) {
 		text string
 	}{
 		{"abc", "abc"}, {true, "true"}, {false, "false"}, {42, "42"}, {int64(-7), "-7"}, {uint8(9), "9"}, {float32(2), "2"},
-		{42.0, "42"}, {1.5, "1.5"}, {1e20, "1e+20"}, {-0.25, "-0.25"},
+		{42.0, "42"}, {1.5, "1.5"}, {-0.25, "-0.25"}, {1234567.5, "1234567.5"}, {1e15, "1000000000000000"}, {1e-5, "0.00001"}, {1e-6, "0.000001"}, {1e-7, "1e-7"},
+		{1.5e-7, "1.5e-7"}, {math.Copysign(0, -1), "0"}, {0.1, "0.1"}, {1e20, "100000000000000000000"}, {1e21, "1e+21"}, {1.5e21, "1.5e+21"},
+		{-1e21, "-1e+21"}, {123456789012345680000.0, "123456789012345680000"}, {5e-324, "5e-324"}, {1.7976931348623157e308, "1.7976931348623157e+308"},
+		{0.000123, "0.000123"}, {100, "100"}, {-7.25, "-7.25"},
 	}
 	for _, c := range cases {
 		got, ok := bucketOf("s", c.v)
@@ -108,7 +112,7 @@ func TestBucketTextOfEveryScalar(t *testing.T) {
 			t.Errorf("%v: bucket %d ok %v, want the bucket of %q (%d)", c.v, got, ok, c.text, Bucket("s", c.text))
 		}
 	}
-	for _, v := range []any{nil, "", []any{"a"}, map[string]any{}, struct{}{}} {
+	for _, v := range []any{nil, "", []any{"a"}, map[string]any{}, struct{}{}, math.NaN(), math.Inf(1), math.Inf(-1)} {
 		if _, ok := bucketOf("s", v); ok {
 			t.Errorf("%#v named a bucket", v)
 		}
@@ -131,4 +135,12 @@ func TestPickLaysSharesEndToEnd(t *testing.T) {
 func ExampleBucket() {
 	fmt.Println(Bucket("rollout-salt", "user-1"))
 	// Output: 9178
+}
+
+// Strings are bucketed as raw UTF-8 bytes with no normalization: a letter written precomposed and decomposed is two keys.
+func TestBucketingDoesNotNormalizeText(t *testing.T) {
+	nfc, nfd := "\u00e9", "e\u0301"
+	if nfc == nfd || Bucket("s", nfc) == Bucket("s", nfd) {
+		t.Errorf("the two spellings of é share a bucket: %d %d", Bucket("s", nfc), Bucket("s", nfd))
+	}
 }

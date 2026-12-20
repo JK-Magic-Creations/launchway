@@ -51,8 +51,8 @@ func same(a, b any) bool {
 // matchClause reports whether a clause matches the context.
 func (r *run) matchClause(c *Clause, depth int) bool {
 	ok, known := r.clauseTrue(c, depth)
-	if !known {
-		return false
+	if !known || r.oversize {
+		return false // a clause that cannot be read is false whatever Negate says
 	}
 	return ok != c.Negate
 }
@@ -65,6 +65,10 @@ func (r *run) clauseTrue(c *Clause, depth int) (ok, known bool) {
 		return false, false
 	}
 	if c.Op == OpInSegment {
+		if depth > 0 { // a segment does not name another, as CheckSegment says: one that does is past a bound
+			r.oversize = true
+			return false, false
+		}
 		for _, v := range c.Values {
 			name, isName := v.(string)
 			if !isName {
@@ -80,44 +84,42 @@ func (r *run) clauseTrue(c *Clause, depth int) (ok, known bool) {
 	if !present || have == nil {
 		return false, true
 	}
-	if known, handled := matchList(c, have); handled {
-		return known, true
+	if c.Op == OpExists {
+		return true, true
+	}
+	if ok, handled := r.matchList(c, have); handled {
+		return ok, !r.oversize
 	}
 	s := scalarOf(have)
 	if s.k == kNone {
 		return false, false
 	}
-	if c.Op == OpExists {
-		return true, true
-	}
-	return matchOne(c.Op, s, c.Values), true
+	return r.matchOne(c.Op, s, c.Values), true
 }
 
-// matchList handles a list attribute, which matches when any element does; handled is false when have is not a list.
-func matchList(c *Clause, have any) (ok, handled bool) {
+// matchList handles a list attribute, which matches when any element does; handled is false when have is not a list. A list longer
+// than maxListScan is past a bound: it is not cut and read in part, which could make a negated clause true for a member of the
+// list that was never looked at.
+func (r *run) matchList(c *Clause, have any) (ok, handled bool) {
 	switch list := have.(type) {
 	case []any:
-		if c.Op == OpExists {
-			return true, true
+		if len(list) > maxListScan {
+			r.oversize = true
+			return false, true
 		}
-		for i, el := range list {
-			if i >= maxListScan {
-				break
-			}
-			if matchOne(c.Op, scalarOf(el), c.Values) {
+		for _, el := range list {
+			if r.matchOne(c.Op, scalarOf(el), c.Values) {
 				return true, true
 			}
 		}
 		return false, true
 	case []string:
-		if c.Op == OpExists {
-			return true, true
+		if len(list) > maxListScan {
+			r.oversize = true
+			return false, true
 		}
-		for i, el := range list {
-			if i >= maxListScan {
-				break
-			}
-			if matchOne(c.Op, scalar{k: kString, s: el}, c.Values) {
+		for _, el := range list {
+			if r.matchOne(c.Op, scalar{k: kString, s: el}, c.Values) {
 				return true, true
 			}
 		}
@@ -126,7 +128,7 @@ func matchList(c *Clause, have any) (ok, handled bool) {
 	return false, false
 }
 
-func matchOne(op string, have scalar, values []any) bool {
+func (r *run) matchOne(op string, have scalar, values []any) bool {
 	switch op {
 	case OpEquals:
 		return len(values) > 0 && sameScalar(have, scalarOf(values[0]))
@@ -142,7 +144,7 @@ func matchOne(op string, have scalar, values []any) bool {
 	case OpNumberEq, OpNumberLt, OpNumberLte, OpNumberGt, OpNumberGte:
 		return matchNumber(op, have, values)
 	case OpSemverEq, OpSemverLt, OpSemverLte, OpSemverGt, OpSemverGte:
-		return matchSemver(op, have, values)
+		return r.matchSemver(op, have, values)
 	}
 	return false
 }
@@ -200,12 +202,16 @@ func matchNumber(op string, have scalar, values []any) bool {
 	return a >= b
 }
 
-func matchSemver(op string, have scalar, values []any) bool {
+func (r *run) matchSemver(op string, have scalar, values []any) bool {
 	if have.k != kString || len(values) == 0 {
 		return false
 	}
 	b, ok := values[0].(string)
 	if !ok {
+		return false
+	}
+	if len(have.s) > MaxVersionBytes || len(b) > MaxVersionBytes {
+		r.oversize = true // a version past the bound is an error, never a comparison that could not be made
 		return false
 	}
 	cmp, ok := CompareSemver(have.s, b)
@@ -226,9 +232,6 @@ func matchSemver(op string, have scalar, values []any) bool {
 }
 
 func (r *run) inSegment(seg *Segment, depth int) bool {
-	if depth > maxSegmentDepth { // a segment that names another, no deeper than this
-		return false
-	}
 	if len(seg.Included)+len(seg.Excluded) > MaxSegmentKeys || len(seg.Rules) > MaxRules {
 		r.oversize = true
 		return false

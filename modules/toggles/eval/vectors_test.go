@@ -66,9 +66,20 @@ func TestSharedEvaluationVectors(t *testing.T) {
 	}
 }
 
-// Every toggle in the vectors is a definition that would be accepted, except the cases that are about a malformed ruleset on purpose.
+// Every toggle in the vectors is a definition that would be accepted, except the cases that are about a malformed ruleset on purpose,
+// which the skipped names say.
 func TestVectorToggleDefinitionsAreValid(t *testing.T) {
-	skip := map[string]bool{"a loop of prerequisites is an error and serves the off value": true}
+	skip := map[string]bool{
+		"a loop of prerequisites is an error and serves the off value":              true,
+		"an empty rollout is an error and serves the off value":                     true,
+		"weights that do not add up: past the last edge the last share serves":      true,
+		"a segment of more than 5000 keys, negated, is an error and never a match":  true,
+		"a segment rule of more than 20 clauses, negated, is an error":              true,
+		"a segment that names another segment is an error":                          true,
+		"a kill switch serves its safe value on an evaluation error":                true,
+		"a kill switch serves its safe value when a prerequisite is missing":        true,
+		"prerequisites: 70 toggles evaluated is past the budget of 64 and an error": true,
+	}
 	for _, c := range loadVectors(t).Cases {
 		if skip[c.Name] {
 			continue

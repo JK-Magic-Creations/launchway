@@ -132,6 +132,9 @@ type Flag struct {
 	Kind          Kind      `json:"kind,omitempty"`
 	ClientVisible bool      `json:"client_visible,omitempty"`
 	Salt          string    `json:"salt"`
+	// SafeValue is the value of a kill switch that stops the risky thing. A kill switch's off value is its safe value, and so is the
+	// answer to every evaluation error: see CheckFlag.
+	SafeValue any `json:"safe_value,omitempty"`
 	State
 }
 

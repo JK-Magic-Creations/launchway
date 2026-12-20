@@ -3,6 +3,7 @@ package eval
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -400,6 +401,31 @@ func CheckRuleset(rs *Ruleset) error {
 	return nil
 }
 
+// CheckFlag checks what a toggle is apart from its key: its kind, its state and, for a kill switch, that the value it serves when off
+// (and so on any evaluation error) is its safe value, the one that stops the risky thing. A kill switch with no safe value, or one
+// whose off value is another, is refused: a failure of the evaluator must never leave the risky thing on.
+func CheckFlag(f *Flag) error {
+	if f.Kind != "" && !f.Kind.Valid() {
+		return fmt.Errorf("kind is release, kill, experiment, operational or permission, not %q", clip(string(f.Kind)))
+	}
+	if err := checkState(f.Type, &f.State, false); err != nil {
+		return err
+	}
+	if f.Kind != KindKill {
+		return nil
+	}
+	if f.SafeValue == nil {
+		return fmt.Errorf("a kill switch names its safe value, the one that stops the risky thing")
+	}
+	if err := CheckValue(f.Type, f.SafeValue); err != nil {
+		return fmt.Errorf("safe_value: %w", err)
+	}
+	if !same(f.OffValue, f.SafeValue) {
+		return fmt.Errorf("a kill switch's off value is its safe value: it is what is served when it is off and when anything goes wrong")
+	}
+	return nil
+}
+
 func checkFlag(k string, f *Flag, rs *Ruleset) error {
 	if err := CheckKey(k); err != nil {
 		return err
@@ -410,10 +436,7 @@ func checkFlag(k string, f *Flag, rs *Ruleset) error {
 	if len(f.Salt) > MaxSaltBytes {
 		return bound(BoundSaltBytes, MaxSaltBytes, "a salt is at most %d bytes", MaxSaltBytes)
 	}
-	if f.Kind != "" && !f.Kind.Valid() {
-		return fmt.Errorf("kind is release, kill, experiment, operational or permission, not %q", clip(string(f.Kind)))
-	}
-	if err := checkState(f.Type, &f.State, false); err != nil {
+	if err := CheckFlag(f); err != nil {
 		return err
 	}
 	for _, p := range f.Prerequisites {
@@ -431,11 +454,11 @@ func CheckContext(c Context) error {
 	if len(c) > MaxContextAttributes {
 		return bound(BoundContextAttributes, MaxContextAttributes, "a context holds at most %d attributes", MaxContextAttributes)
 	}
-	for name, v := range c {
+	for _, name := range slices.Sorted(maps.Keys(c)) { // in key order, so the first error does not depend on the map
 		if len(name) > MaxKeyBytes {
 			return bound(BoundContextNameBytes, MaxKeyBytes, "an attribute's name is at most %d bytes", MaxKeyBytes)
 		}
-		if err := checkContextValue(name, v, true); err != nil {
+		if err := checkContextValue(name, c[name], true); err != nil {
 			return err
 		}
 	}

@@ -3,6 +3,7 @@ package eval
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"math"
 	"strconv"
 )
 
@@ -46,7 +47,7 @@ func bucketOf(salt string, v any) (bucket int, ok bool) {
 		b = strconv.AppendBool(b, x)
 	default:
 		f, isNum := number(v)
-		if !isNum {
+		if !isNum || math.IsNaN(f) || math.IsInf(f, 0) {
 			return 0, false
 		}
 		b = appendNumber(b, f)
@@ -57,13 +58,84 @@ func bucketOf(salt string, v any) (bucket int, ok bool) {
 	return bucketOfHash(b), true
 }
 
-// appendNumber writes a number as its bucketing text: whole numbers without a decimal point, others as the shortest text that reads
-// back the same.
+// appendNumber writes a number as its text, in the one form every implementation uses: the shortest digits that read back as the same
+// number, the way JavaScript's String(number) writes them. With k digits and the decimal point n places after the first digit's
+// left side (value = 0.DIGITS x 10^n):
+//
+//	k <= n <= 21     the digits and then n-k zeros                      1e20 is 100000000000000000000
+//	0 < n <= 21      the digits with a point inside                     1234567.5
+//	-6 < n <= 0      "0." then -n zeros and the digits                  1e-6 is 0.000001
+//	otherwise        d, then ".ddd" when k > 1, then "e", a sign and the exponent n-1, with no padding: 1e+21, 1.5e-7
+//
+// Negative numbers have a minus sign in front and zero, whatever its sign, is "0". A number that is not finite has no text.
 func appendNumber(b []byte, f float64) []byte {
-	if f == float64(int64(f)) && f > -1e15 && f < 1e15 {
-		return strconv.AppendInt(b, int64(f), 10)
+	if f == 0 {
+		return append(b, '0')
 	}
-	return strconv.AppendFloat(b, f, 'g', -1, 64)
+	if f < 0 {
+		b = append(b, '-')
+		f = -f
+	}
+	var buf [32]byte
+	e := strconv.AppendFloat(buf[:0], f, 'e', -1, 64) // d.ddde+XX
+	mant, exp := e, 0
+	for i, c := range e {
+		if c == 'e' {
+			mant = e[:i]
+			sign, digits := 1, e[i+1:]
+			if digits[0] == '-' {
+				sign = -1
+			}
+			for _, d := range digits[1:] {
+				exp = exp*10 + int(d-'0')
+			}
+			exp *= sign
+			break
+		}
+	}
+	var dg [20]byte
+	digits := dg[:0]
+	for _, c := range mant {
+		if c != '.' {
+			digits = append(digits, c)
+		}
+	}
+	k, n := len(digits), exp+1
+	switch {
+	case k <= n && n <= 21:
+		b = append(b, digits...)
+		for i := 0; i < n-k; i++ {
+			b = append(b, '0')
+		}
+	case 0 < n && n <= 21:
+		b = append(append(append(b, digits[:n]...), '.'), digits[n:]...)
+	case -6 < n && n <= 0:
+		b = append(b, '0', '.')
+		for i := 0; i < -n; i++ {
+			b = append(b, '0')
+		}
+		b = append(b, digits...)
+	default:
+		b = append(b, digits[0])
+		if k > 1 {
+			b = append(append(b, '.'), digits[1:]...)
+		}
+		b = append(b, 'e')
+		if n-1 < 0 {
+			b = append(b, '-')
+		} else {
+			b = append(b, '+')
+		}
+		b = strconv.AppendInt(b, int64(abs(n-1)), 10)
+	}
+	return b
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 // pick returns the index of the share that holds the bucket: shares are laid end to end in the order written. Past the last edge

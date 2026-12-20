@@ -362,3 +362,50 @@ func TestPrerequisiteLoops(t *testing.T) {
 		t.Fatalf("a diamond: %v", l)
 	}
 }
+
+// A kill switch names its safe value and its off value is that value: what it serves when off and on any evaluation error.
+func TestAKillSwitchOffValueIsItsSafeValue(t *testing.T) {
+	kill := func(off, safe any, kind Kind) *Flag {
+		return &Flag{Key: "stop", Type: Boolean, Kind: kind, Salt: "stop", SafeValue: safe, State: State{On: true, OffValue: off, Fallthrough: Serve{Value: true}}}
+	}
+	if err := CheckFlag(kill(false, false, KindKill)); err != nil {
+		t.Errorf("a kill switch whose off value is its safe value: %v", err)
+	}
+	for name, f := range map[string]*Flag{
+		"no safe value":                   kill(false, nil, KindKill),
+		"an off value that is not it":     kill(true, false, KindKill),
+		"a safe value of the wrong type":  {Key: "stop", Type: Boolean, Kind: KindKill, SafeValue: "off", State: State{OffValue: false, Fallthrough: Serve{Value: true}}},
+		"a state that does not check":     kill("x", "x", KindKill),
+		"a kind that does not exist":      kill(false, false, "other"),
+		"a number off value that differs": {Key: "stop", Type: Number, Kind: KindKill, SafeValue: 0.0, State: State{OffValue: 1.0, Fallthrough: Serve{Value: 1.0}}},
+	} {
+		if err := CheckFlag(f); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	// The other kinds need no safe value, and a number safe value agrees across Go types.
+	if err := CheckFlag(kill(false, nil, KindRelease)); err != nil {
+		t.Errorf("a release toggle: %v", err)
+	}
+	num := &Flag{Key: "stop", Type: Number, Kind: KindKill, SafeValue: 0, State: State{OffValue: 0.0, Fallthrough: Serve{Value: 1.0}}}
+	if err := CheckFlag(num); err != nil {
+		t.Errorf("0 and 0.0 are the same safe value: %v", err)
+	}
+	// CheckRuleset applies it to every toggle.
+	rs := goodRuleset()
+	rs.Toggles["stop"] = *kill(true, false, KindKill)
+	if err := CheckRuleset(rs); err == nil {
+		t.Error("CheckRuleset accepted a kill switch whose off value is not its safe value")
+	}
+}
+
+// The first error of CheckContext is the same whatever order the map is walked in: the keys are taken in order.
+func TestCheckContextReportsTheSameFirstError(t *testing.T) {
+	c := Context{"b": make([]any, MaxContextList+1), "a": strings.Repeat("x", MaxStringBytes+1), "c": map[string]any{}}
+	for range 50 {
+		var be *BoundError
+		if err := CheckContext(c); !errors.As(err, &be) || be.Bound != BoundContextTextBytes {
+			t.Fatalf("the first error is %v", err)
+		}
+	}
+}

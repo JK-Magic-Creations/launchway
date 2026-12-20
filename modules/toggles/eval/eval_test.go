@@ -126,7 +126,7 @@ func TestAnUnknownAttributeTypeNeverMatches(t *testing.T) {
 	odd := []any{map[string]any{"x": 1}, struct{}{}, make(chan int), func() {}, []int{1}, [2]string{"a", "b"}, json.Number("nope"), new(int)}
 	for _, v := range odd {
 		for _, op := range Operators() {
-			if op == OpInSegment {
+			if op == OpInSegment || op == OpExists {
 				continue
 			}
 			for _, negate := range []bool{false, true} {
@@ -135,6 +135,19 @@ func TestAnUnknownAttributeTypeNeverMatches(t *testing.T) {
 					t.Fatalf("%T matched %s (negate %v)", v, op, negate)
 				}
 			}
+		}
+	}
+}
+
+// An attribute that cannot be compared is still there: exists says so, and negated says no.
+func TestExistsOnAnAttributeOfAnUnknownTypeIsTrue(t *testing.T) {
+	ctx := Context{"a": map[string]any{"x": 1}, "b": []int{1}}
+	for _, attr := range []string{"a", "b"} {
+		if !matches(one(nil, Clause{Attribute: attr, Op: OpExists}), ctx) {
+			t.Errorf("exists %s is false", attr)
+		}
+		if matches(one(nil, Clause{Attribute: attr, Op: OpExists, Negate: true}), ctx) {
+			t.Errorf("not exists %s is true", attr)
 		}
 	}
 }
@@ -220,11 +233,23 @@ func TestSegments(t *testing.T) {
 	}
 }
 
-// A segment that names itself in a rule, which Check refuses, does not loop.
-func TestASegmentThatNamesItselfStopsAtADepth(t *testing.T) {
-	seg := map[string]Segment{"s": {Rules: []SegmentRule{{Clauses: []Clause{{Op: OpInSegment, Values: []any{"s"}}}}}}}
-	if matches(one(seg, Clause{Op: OpInSegment, Values: []any{"s"}}), Context{"key": "a"}) {
-		t.Fatal("matched")
+// A segment that names another is past a bound, as CheckSegment says, and the evaluation is an error with the off value: one that
+// names itself, a chain, and a segment named under negation alike.
+func TestASegmentThatNamesAnotherIsAnError(t *testing.T) {
+	inner := Clause{Op: OpInSegment, Values: []any{"b"}}
+	for name, tc := range map[string]struct {
+		seg map[string]Segment
+		cl  Clause
+	}{
+		"itself": {map[string]Segment{"s": {Rules: []SegmentRule{{Clauses: []Clause{{Op: OpInSegment, Values: []any{"s"}}}}}}}, Clause{Op: OpInSegment, Values: []any{"s"}}},
+		"chain":  {map[string]Segment{"a": {Rules: []SegmentRule{{Clauses: []Clause{inner}}}}, "b": {Included: []string{"alice"}}}, Clause{Op: OpInSegment, Values: []any{"a"}}},
+		"negated": {map[string]Segment{"a": {Rules: []SegmentRule{{Clauses: []Clause{inner}}}}, "b": {Included: []string{"alice"}}},
+			Clause{Op: OpInSegment, Values: []any{"a"}, Negate: true}},
+	} {
+		d := Explain(one(tc.seg, tc.cl), "t", Context{"key": "alice"})
+		if d.Reason != ReasonError || d.Why != WhyOversize || !isBool(d.Value, false) {
+			t.Errorf("%s: %+v", name, d)
+		}
 	}
 }
 
@@ -273,21 +298,31 @@ func TestALoopOfPrerequisitesIsAnErrorWithTheOffValue(t *testing.T) {
 	}
 }
 
-// Toggles that each name the next ten times over, with no loop, would cost ten to the power of the depth. The budget ends it.
-func TestPrerequisiteFanOutIsBounded(t *testing.T) {
-	rs := &Ruleset{Schema: 1, Toggles: map[string]Flag{}}
-	for i := 0; i < 8; i++ {
-		var ps []Prerequisite
-		for j := 0; j < MaxPrereqs; j++ {
-			ps = append(ps, Prerequisite{Toggle: "l" + strconv.Itoa(i+1), Value: true})
-		}
-		k := "l" + strconv.Itoa(i)
-		rs.Toggles[k] = Flag{Key: k, Type: Boolean, Salt: k, State: State{On: true, OffValue: false, Prerequisites: ps, Fallthrough: Serve{Value: true}}}
+// A diamond of prerequisites, ten wide and three deep with no loop, costs each toggle once and is evaluated in full.
+func TestAWideDiamondOfPrerequisitesIsEvaluatedOncePerToggle(t *testing.T) {
+	plain := func(k string, ps ...Prerequisite) Flag {
+		return Flag{Key: k, Type: Boolean, Salt: k, State: State{On: true, OffValue: false, Prerequisites: ps, Fallthrough: Serve{Value: true}}}
 	}
-	rs.Toggles["l8"] = Flag{Key: "l8", Type: Boolean, Salt: "l8", State: State{On: true, OffValue: false, Fallthrough: Serve{Value: true}}}
-	d := Explain(rs, "l0", nil)
-	if !isBool(d.Value, false) || d.Reason != ReasonError || d.Why != WhyBudget {
-		t.Fatalf("fan-out: %+v", d)
+	rs := &Ruleset{Schema: 1, Toggles: map[string]Flag{"base": plain("base")}}
+	var leaves, mids []Prerequisite
+	for i := 0; i < MaxPrereqs; i++ {
+		k := "leaf" + strconv.Itoa(i)
+		rs.Toggles[k] = plain(k, Prerequisite{Toggle: "base", Value: true})
+		leaves = append(leaves, Prerequisite{Toggle: k, Value: true})
+	}
+	for i := 0; i < MaxPrereqs; i++ {
+		k := "mid" + strconv.Itoa(i)
+		rs.Toggles[k] = plain(k, leaves...)
+		mids = append(mids, Prerequisite{Toggle: k, Value: true})
+	}
+	rs.Toggles["top"] = plain("top", mids...)
+	if d := Explain(rs, "top", nil); d.Reason != ReasonFallthrough || !isBool(d.Value, true) {
+		t.Fatalf("diamond: %+v", d)
+	}
+	// Evaluated at a depth where its chain no longer fits, a remembered answer is not reused: the answer is what plain evaluation gives.
+	r := run{rs: rs}
+	if d, _ := r.evaluate("top", maxDepth-1); d.Reason != ReasonPrerequisite {
+		t.Errorf("a chain that does not fit the depth: %+v", d)
 	}
 }
 
@@ -308,7 +343,7 @@ func TestAChainPastTheDepthIsAnError(t *testing.T) {
 		t.Errorf("a chain within the depth: %+v", d)
 	}
 	// The toggle at the bottom of the allowed depth reports why.
-	if d := (&run{rs: rs}).evaluate("c0", maxDepth+1); d.Reason != ReasonError || d.Why != WhyLoop {
+	if d, _ := (&run{rs: rs}).evaluate("c0", maxDepth+1); d.Reason != ReasonError || d.Why != WhyLoop {
 		t.Errorf("at depth: %+v", d)
 	}
 }
@@ -365,25 +400,70 @@ func TestEvaluationBoundsOnUncheckedData(t *testing.T) {
 	}
 }
 
-func TestAListAttributeIsReadUpToItsBound(t *testing.T) {
-	list := make([]any, maxListScan+1)
-	for i := range list {
-		list[i] = "x"
-	}
-	list[maxListScan] = "needle"
-	cl := Clause{Attribute: "a", Op: OpEquals, Values: []any{"needle"}}
-	if matches(one(nil, cl), Context{"a": list}) {
-		t.Error("an element past the bound was read")
-	}
-	list[maxListScan-1] = "needle"
-	if !matches(one(nil, cl), Context{"a": list}) {
-		t.Error("the last element within the bound was not read")
-	}
+// A list past its bound is an error, never read in part: a negated clause on the part not read would otherwise be true for a member.
+func TestAListAttributeIsPastItsBoundOrReadWhole(t *testing.T) {
+	long := make([]any, maxListScan+1)
 	strs := make([]string, maxListScan+1)
-	strs[maxListScan] = "needle"
-	if matches(one(nil, cl), Context{"a": strs}) {
-		t.Error("a string element past the bound was read")
+	for i := range long {
+		long[i], strs[i] = "x", "x"
 	}
+	long[maxListScan], strs[maxListScan] = "banned", "banned"
+	for _, negate := range []bool{false, true} {
+		cl := Clause{Attribute: "a", Op: OpEquals, Values: []any{"banned"}, Negate: negate}
+		for name, v := range map[string]any{"any": long, "strings": strs} {
+			d := Explain(one(nil, cl), "t", Context{"a": v})
+			if d.Reason != ReasonError || d.Why != WhyOversize || !isBool(d.Value, false) {
+				t.Errorf("%s negate=%v: %+v", name, negate, d)
+			}
+		}
+	}
+	whole := make([]any, maxListScan)
+	for i := range whole {
+		whole[i] = "x"
+	}
+	whole[maxListScan-1] = "banned"
+	if !matches(one(nil, Clause{Attribute: "a", Op: OpEquals, Values: []any{"banned"}}), Context{"a": whole}) {
+		t.Error("a list of exactly the bound was not read whole")
+	}
+	// exists reads no element, so a long list is simply there.
+	if !matches(one(nil, Clause{Attribute: "a", Op: OpExists}), Context{"a": long}) {
+		t.Error("exists on a long list")
+	}
+}
+
+// A bound passed in a rule that is negated does not make the rule match: the evaluation is an error with the off value.
+func TestAPassedBoundNeverFailsOpenUnderNegation(t *testing.T) {
+	keys := make([]string, MaxSegmentKeys+1)
+	for i := range keys {
+		keys[i] = "k" + strconv.Itoa(i)
+	}
+	keys[0] = "u1"
+	clauses := manyClauses(MaxClauses + 1)
+	var seg21 []Clause
+	seg21 = append(seg21, clauses...)
+	cases := map[string]*Ruleset{
+		"a segment of too many keys": one(map[string]Segment{"blocked": {Included: keys}}, Clause{Op: OpInSegment, Values: []any{"blocked"}, Negate: true}),
+		"a segment rule of too many clauses": one(map[string]Segment{"blocked": {Rules: []SegmentRule{{Clauses: seg21}}}},
+			Clause{Op: OpInSegment, Values: []any{"blocked"}, Negate: true}),
+		"too many values":    one(nil, Clause{Attribute: "a", Op: OpIn, Values: manyAny(MaxValues + 1), Negate: true}),
+		"a version too long": one(nil, Clause{Attribute: "v", Op: OpSemverLt, Values: []any{"1.0.0"}, Negate: true}),
+		"too many clauses":   one(nil, append(manyClauses(MaxClauses), Clause{Attribute: "a", Op: OpExists})...),
+	}
+	ctx := Context{"key": "u1", "a": "v0", "v": "1.0.0-" + strings.Repeat("a", MaxVersionBytes)}
+	for name, rs := range cases {
+		d := Explain(rs, "t", ctx)
+		if d.Reason != ReasonError || d.Why != WhyOversize || !isBool(d.Value, false) {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+}
+
+func manyAny(n int) []any {
+	v := make([]any, n)
+	for i := range v {
+		v[i] = "v" + strconv.Itoa(i)
+	}
+	return v
 }
 
 func TestServesAValueOfEveryType(t *testing.T) {
@@ -445,45 +525,26 @@ func TestTypeAndKind(t *testing.T) {
 	}
 }
 
-// A segment that names another is followed five deep and no further, and one prerequisite budget pays for all the prerequisites of
-// a call: exactly the budget is allowed, one more is not.
-func TestSegmentsNestedToTheirDepth(t *testing.T) {
-	chain := func(n int) *Ruleset {
-		segs := map[string]Segment{}
-		for i := 0; i < n; i++ {
-			s := Segment{}
-			if i == n-1 {
-				s.Included = []string{"alice"}
-			} else {
-				s.Rules = []SegmentRule{{Clauses: []Clause{{Op: OpInSegment, Values: []any{"s" + strconv.Itoa(i+1)}}}}}
-			}
-			segs["s"+strconv.Itoa(i)] = s
-		}
-		return one(segs, Clause{Op: OpInSegment, Values: []any{"s0"}})
-	}
-	if !matches(chain(maxSegmentDepth+1), Context{"key": "alice"}) {
-		t.Errorf("a chain of %d segments is followed", maxSegmentDepth+1)
-	}
-	if matches(chain(maxSegmentDepth+2), Context{"key": "alice"}) {
-		t.Errorf("a chain of %d segments is followed", maxSegmentDepth+2)
-	}
-}
-
+// One budget pays for all the distinct prerequisite toggles of a call: exactly the budget is allowed, one more is not.
 func TestThePrerequisiteBudgetIsExact(t *testing.T) {
 	build := func(perMid int) *Ruleset {
-		leaf := Flag{Key: "leaf", Type: Boolean, Salt: "leaf", State: State{On: true, OffValue: false, Fallthrough: Serve{Value: true}}}
-		rs := &Ruleset{Schema: 1, Toggles: map[string]Flag{"leaf": leaf}}
+		plain := func(k string, ps ...Prerequisite) Flag {
+			return Flag{Key: k, Type: Boolean, Salt: k, State: State{On: true, OffValue: false, Prerequisites: ps, Fallthrough: Serve{Value: true}}}
+		}
+		rs := &Ruleset{Schema: 1, Toggles: map[string]Flag{}}
 		var top []Prerequisite
 		for i := 0; i < MaxPrereqs; i++ {
 			k := "m" + strconv.Itoa(i)
 			ps := make([]Prerequisite, perMid)
 			for j := range ps {
-				ps[j] = Prerequisite{Toggle: "leaf", Value: true}
+				leaf := "leaf" + strconv.Itoa(i) + "x" + strconv.Itoa(j)
+				rs.Toggles[leaf] = plain(leaf)
+				ps[j] = Prerequisite{Toggle: leaf, Value: true}
 			}
-			rs.Toggles[k] = Flag{Key: k, Type: Boolean, Salt: k, State: State{On: true, OffValue: false, Prerequisites: ps, Fallthrough: Serve{Value: true}}}
+			rs.Toggles[k] = plain(k, ps...)
 			top = append(top, Prerequisite{Toggle: k, Value: true})
 		}
-		rs.Toggles["top"] = Flag{Key: "top", Type: Boolean, Salt: "top", State: State{On: true, OffValue: false, Prerequisites: top, Fallthrough: Serve{Value: true}}}
+		rs.Toggles["top"] = plain("top", top...)
 		return rs
 	}
 	// 10 mids + 10 x 5 leaves = 60 evaluations; 10 + 10 x 6 = 70.
@@ -492,5 +553,47 @@ func TestThePrerequisiteBudgetIsExact(t *testing.T) {
 	}
 	if d := Explain(build(6), "top", nil); d.Reason != ReasonError || d.Why != WhyBudget {
 		t.Errorf("70 prerequisite evaluations: %+v", d)
+	}
+}
+
+// A clause that could not be read is false even when negated, whatever the caller does with what it flagged.
+func TestAClauseThatCouldNotBeReadIsFalseEvenNegated(t *testing.T) {
+	keys := make([]string, MaxSegmentKeys+1)
+	r := &run{rs: &Ruleset{Segments: map[string]Segment{"s": {Included: keys}}}, ctx: Context{"key": "u1", "a": "v0"}}
+	for name, c := range map[string]Clause{
+		"a segment of too many keys": {Op: OpInSegment, Values: []any{"s"}, Negate: true},
+		"too many values":            {Attribute: "a", Op: OpIn, Values: manyAny(MaxValues + 1), Negate: true},
+	} {
+		r.oversize = false
+		if r.matchClause(&c, 0) || !r.oversize {
+			t.Errorf("%s: a negated clause that could not be read matched or flagged nothing (oversize %v)", name, r.oversize)
+		}
+	}
+}
+
+// A prerequisite answer remembered at a shallow depth is not used where its own prerequisites would pass the depth: the answer is
+// the one an evaluation with no memory gives.
+func TestARememberedAnswerIsNotUsedWhereItsChainWouldNotFit(t *testing.T) {
+	plain := func(k string, ps ...string) Flag {
+		var pre []Prerequisite
+		for _, p := range ps {
+			pre = append(pre, Prerequisite{Toggle: p, Value: true})
+		}
+		return Flag{Key: k, Type: Boolean, Salt: k, State: State{On: true, OffValue: false, Prerequisites: pre, Fallthrough: Serve{Value: true}}}
+	}
+	rs := &Ruleset{Schema: 1, Toggles: map[string]Flag{"y2": plain("y2"), "y1": plain("y1", "y2"), "x": plain("x", "y1")}}
+	for i := 1; i <= 8; i++ { // c1 names c2, ..., c8 names x
+		next := "x"
+		if i < 8 {
+			next = "c" + strconv.Itoa(i+1)
+		}
+		rs.Toggles["c"+strconv.Itoa(i)] = plain("c"+strconv.Itoa(i), next)
+	}
+	rs.Toggles["top"] = plain("top", "x", "c1")
+	if d := Explain(rs, "x", nil); d.Reason != ReasonFallthrough {
+		t.Fatalf("x alone fits the depth: %+v", d)
+	}
+	if d := Explain(rs, "top", nil); d.Reason != ReasonPrerequisite || d.Prerequisite != "c1" {
+		t.Errorf("x reached again through a chain of eight does not fit: %+v", d)
 	}
 }

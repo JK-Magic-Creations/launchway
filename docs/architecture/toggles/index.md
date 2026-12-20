@@ -31,7 +31,11 @@ A **clause** tests one attribute of the context with an operator: equals, in, pr
 4. The first rule whose clauses all match decides: reason `rule_match`, with the rule's id.
 5. Otherwise the fallthrough decides: reason `fallthrough`.
 
-A rollout that cannot find its bucketing attribute serves the off value with reason `missing_bucket_key`. A ruleset that is malformed or past a bound serves the off value with reason `error`. `Explain` returns the same answer with the reasoning: the bucket, the share that held it, the prerequisite that failed, and why an error happened.
+A rollout that cannot find its bucketing attribute serves the off value with reason `missing_bucket_key`. A ruleset that is malformed or past a bound serves the off value with reason `error`. A bound passed while a rule is read ends the evaluation with that error even when the clause was negated: a size that cannot be read is never taken for a match. A prerequisite that several toggles name is evaluated once for the call. `Explain` returns the same answer with the reasoning: the bucket, the share that held it, the prerequisite that failed, and why an error happened.
+
+## Kill switches
+
+A toggle of kind `kill` names its **safe value**, the one that stops the risky thing, and its off value must be that value; `CheckFlag` refuses a kill switch with no safe value or with another off value. Every way an evaluation can go wrong (an error, a failed prerequisite, a missing bucketing attribute, a ruleset past a bound) serves the off value, so on any evaluation error a kill switch serves its safe value and the risky thing stays stopped. The one exception is a toggle that is not in the ruleset at all, where the caller's own default applies; an application gives a kill switch its safe value as that default.
 
 ## Percentage rollouts
 
@@ -42,7 +46,13 @@ A rollout has shares, each a value and a weight in hundredths of a percent, addi
 3. Read the first four bytes as an unsigned 32-bit number, big-endian.
 4. The bucket is that number modulo 10,000.
 
-Shares are laid end to end in the order written, so the first share holds buckets from 0 up to its weight. A person stays in one bucket, so raising a share from 5% to 25% keeps everyone who was already in. Changing the salt reshuffles everyone. A string is hashed as it is, a whole number without a decimal point, any other number as the shortest text that reads back the same, and a boolean as `true` or `false`.
+Shares are laid end to end in the order written, so the first share holds buckets from 0 up to its weight. A person stays in one bucket, so raising a share from 5% to 25% keeps everyone who was already in. Changing the salt reshuffles everyone. A boolean is hashed as `true` or `false`.
+
+## Text that every implementation agrees on
+
+Strings are compared, searched and hashed as raw UTF-8 bytes with no Unicode normalization, so the precomposed and the decomposed form of the same letter are two different keys and fall in two different buckets. A number is turned into text in one form, the one JavaScript's `String(number)` gives: the shortest digits that read back as the same number; written without an exponent from 1e-6 up to but not including 1e21, as `1234567.5`, `1000000000000000`, `0.00001` and `0.1`; as `1e-7`, `1.5e-7` or `1e+21` outside that, with no padding of the exponent; and zero, whatever its sign, as `0`. A number that is not finite has no text and cannot name a bucket. An SDK that writes numbers any other way puts people in other buckets, which the vectors catch.
+
+A version is `major.minor.patch`, each a whole number with no leading zero and exactly three of them, with an optional leading `v`, an optional pre-release after a dash (parts split by dots, none empty, numbers before words and compared as numbers) and build metadata after a plus sign that is ignored. Text over 128 bytes is not read as a version, and a clause that meets one is an error.
 
 ## Agreement between the server and the SDKs
 
@@ -54,9 +64,9 @@ The file `sdk/vectors/evaluation.json` holds a ruleset, a context and the expect
 |---|---|---|
 | Evaluation never panics and always answers with a known reason. | It reads stored data only through checked type switches and bounds every loop. | `FuzzEvaluate` |
 | An attribute of a type that cannot be compared never matches, negated or not. | A clause on such an attribute is false before negation applies. | `TestAnUnknownAttributeTypeNeverMatches` |
-| An evaluation costs a bounded amount. | At most 100 rules, 20 clauses per rule, 200 values per clause, 20 shares, 10 prerequisites, 5,000 segment keys, 1,000 list elements read, prerequisite depth of 10 and 64 prerequisite evaluations in one call. Past a bound the answer is the off value with reason `error`. | `TestEvaluationBoundsOnUncheckedData`, `TestThePrerequisiteBudgetIsExact` |
+| An evaluation costs a bounded amount. | At most 100 rules, 20 clauses per rule, 200 values per clause, 20 shares, 10 prerequisites, 5,000 segment keys, a list attribute of 1,000 elements, prerequisite depth of 10 and 64 distinct prerequisite evaluations in one call. A segment names no other segment. Past a bound the answer is the off value with reason `error`. | `TestEvaluationBoundsOnUncheckedData`, `TestThePrerequisiteBudgetIsExact` |
 | A definition past a bound is refused when saved, with an error that says what to change. | `CheckState`, `CheckSegment`, `CheckRuleset` and `CheckContext` hold the same bounds, and bound string lengths too. | `TestEachBoundIsRefusedWithAClearError` |
-| An evaluation allocates nothing. | Text is hashed from a stack buffer, versions are compared in place, and values are returned as stored. | `TestEvaluationDoesNotAllocate` |
+| The common paths allocate nothing. | Text is hashed from a stack buffer of 256 bytes, versions are compared in place, prerequisite answers are kept in a fixed array and values are returned as stored. A key and salt that together pass 256 bytes, and more than 16 distinct prerequisite toggles in one call, allocate. | `TestEvaluationDoesNotAllocate`, which names each path: a rollout, a rule match, a segment, a numeric key, a prerequisite, a version comparison |
 | A loop of prerequisites cannot be saved and cannot hang. | `PrerequisiteLoop` finds it; evaluation stops at a depth. | `TestALoopOfPrerequisitesIsAnErrorWithTheOffValue` |
 
 ## Safeguards
