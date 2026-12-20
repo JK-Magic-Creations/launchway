@@ -59,7 +59,7 @@ func TestTrustBundleAddsTheOwnersAuthoritiesToTheSystemsAndRefusesWhatItCannotTr
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(out)
+	got, err := readIn(out)
 	if err != nil || !strings.Contains(string(got), strings.TrimSpace(string(own))) || len(got) <= len(own) {
 		t.Fatalf("the bundle holds the owner's certificate and the system's: %d bytes, %v", len(got), err)
 	}

@@ -26,13 +26,13 @@ var (
 // TrustBundle makes the file Git is given to verify HTTPS servers with (Config.CAFile): the system's certificate authorities and the ones
 // in extra, a PEM file of the Station's owner, written to dir. There is no way to verify less: the system's roots stay, and a file that
 // holds no certificate is refused rather than ignored. extra must be a regular file that only its owner can read or write.
-func TrustBundle(extra, dir string) (string, error) {
+func TrustBundle(extra, dir string) (path string, err error) {
 	// The file is opened through the root of its own directory: the name cannot leave it, and nothing is followed out of it.
 	from, err := os.OpenRoot(filepath.Dir(extra))
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrCAFile, err)
 	}
-	defer closeRoot(from)
+	defer func() { err = errors.Join(err, from.Close()) }()
 	name := filepath.Base(extra)
 	info, err := from.Lstat(name)
 	switch {
@@ -52,7 +52,7 @@ func TrustBundle(extra, dir string) (string, error) {
 	}
 	var system []byte
 	for _, p := range systemBundles() {
-		if b, rerr := os.ReadFile(p); rerr == nil && holdsCertificate(b) {
+		if b, rerr := readIn(p); rerr == nil && holdsCertificate(b) {
 			system = b
 			break
 		}
@@ -64,7 +64,7 @@ func TrustBundle(extra, dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("git: writing the bundle of certificate authorities: %w", err)
 	}
-	defer closeRoot(to)
+	defer func() { err = errors.Join(err, to.Close()) }()
 	const bundle = "git-ca-bundle.pem"
 	body := append(append(append([]byte{}, system...), '\n'), own...)
 	if err = to.WriteFile(bundle, body, 0o600); err != nil {
@@ -73,8 +73,13 @@ func TrustBundle(extra, dir string) (string, error) {
 	return filepath.Join(dir, bundle), nil
 }
 
-// closeRoot closes a directory that was only read or written under; a failure to close it changes nothing that was done.
-func closeRoot(r *os.Root) { _ = r.Close() }
+// readIn reads a file by its cleaned absolute path: the system's bundles are links out of their directory, which a root would refuse.
+func readIn(path string) ([]byte, error) {
+	if !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("git: %q is not an absolute path", path)
+	}
+	return os.ReadFile(filepath.Clean(path))
+}
 
 func holdsCertificate(b []byte) bool {
 	for {
