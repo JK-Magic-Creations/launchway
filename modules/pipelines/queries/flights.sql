@@ -46,9 +46,9 @@ RETURNING *;
 -- A new Flight that a push started, queued and waiting for its definition, with what the push told: the event, the commit, the kind of
 -- the ref and the changed paths (null when unknown). No row when there is no such pipeline; the one event starts one Flight of a pipeline.
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, started_by_kind, started_by, deadline_at, created_at,
-    trigger_event, trigger_commit, trigger_ref_kind, trigger_changed)
+    trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_pushed_at)
 SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_kind::text, @started_by_kind, @started_by, @deadline_at, now(),
-    @trigger_event, @trigger_commit, @trigger_ref_kind::text, sqlc.narg('trigger_changed')::text[]
+    @trigger_event, @trigger_commit, @trigger_ref_kind::text, sqlc.narg('trigger_changed')::text[], @trigger_push, @trigger_pushed_at
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
 
@@ -215,3 +215,9 @@ SET status = @status, exit_code = sqlc.narg('exit_code')::int, image_reference =
     finished_at = now()
 WHERE org_id = @org_id AND id = @id AND (status = 'running' OR (@status::text <> 'succeeded' AND status IN ('queued', 'claimed')))
 RETURNING *;
+
+-- name: InsertPushSkip :execrows
+-- Keeps that a push started no Flight of a pipeline; no row changes when it was kept before, or when there is no such pipeline.
+INSERT INTO pipelines.push_skips (org_id, id, pipeline_id, event_id)
+SELECT p.org_id, @id, p.id, @event_id FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
+ON CONFLICT (org_id, pipeline_id, event_id) DO NOTHING;

@@ -27,6 +27,9 @@ type LookupKind struct {
 type Found struct {
 	// Name is the thing's name in its Organization, such as the name of a repository.
 	Name string
+	// DefaultBranch is the thing's default branch, for a repository; Address is the address a client reads it from, without a trailing
+	// ".git", as the server itself writes it; both are empty for a kind of thing that has none.
+	DefaultBranch, Address string
 }
 
 // LookupFunc finds the thing of an id in the Organization of the unit, in the unit of the module that asks. It answers false when there is

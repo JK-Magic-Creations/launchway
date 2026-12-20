@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"CountFlightHoldings", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "FailStepAttempt", "FinishStepAttempt", "GetDefinition", "GetFlight", "GetPipelineByID", "GetStepAttempt", "InsertFlight", "InsertStepAttempt", "InsertTriggeredFlight", "KeepDefinition", "LatestAttempts", "ListFlightSteps", "ListFlights", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLive", "LockLiveShared", "LockTrashed", "LockWaitingPushes", "PlanFlight", "PurgePipeline", "QueueStepAttempt", "ReleaseSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
+		Names: []string{"CountFlightHoldings", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "FailStepAttempt", "FinishStepAttempt", "GetDefinition", "GetFlight", "GetPipelineByID", "GetStepAttempt", "InsertFlight", "InsertPushSkip", "InsertStepAttempt", "InsertTriggeredFlight", "KeepDefinition", "LatestAttempts", "ListFlightSteps", "ListFlights", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLive", "LockLiveShared", "LockTrashed", "LockWaitingPushes", "PlanFlight", "PurgePipeline", "QueueStepAttempt", "ReleaseSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
 		Calls: []call.Call[pipelinesdb.Queries]{
 			{Name: "CountFlightHoldings", Run: runCountFlightHoldings},
 			{Name: "CountOpenFlights", Run: runCountOpenFlights},
@@ -32,8 +32,9 @@ func Calls() call.Table[pipelinesdb.Queries] {
 			{Name: "GetPipelineByID", Run: runGetPipelineByID},
 			{Name: "GetStepAttempt", Run: runGetStepAttempt},
 			{Name: "InsertFlight", Run: runInsertFlight},
+			{Name: "InsertPushSkip", Run: runInsertPushSkip},
 			{Name: "InsertStepAttempt", Run: runInsertStepAttempt},
-			{Name: "InsertTriggeredFlight", Run: runInsertTriggeredFlight},
+			{Name: "InsertTriggeredFlight", Run: runInsertTriggeredFlight, Unsupported: []string{"pipelinesdb.InsertTriggeredFlightParams"}},
 			{Name: "KeepDefinition", Run: runKeepDefinition},
 			{Name: "LatestAttempts", Run: runLatestAttempts},
 			{Name: "ListFlightSteps", Run: runListFlightSteps},
@@ -263,6 +264,17 @@ func runInsertFlight(ctx context.Context, qr *pipelinesdb.Queries, v call.Values
 	return out
 }
 
+func runInsertPushSkip(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbInsertPushSkipParams(v)
+	call.Tune(tune, "InsertPushSkip", &a1)
+	collectpipelinesdbInsertPushSkipParams(&out.Given, a1)
+	r0, err := qr.InsertPushSkip(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runInsertStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbInsertStepAttemptParams(v)
@@ -276,7 +288,7 @@ func runInsertStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.V
 
 func runInsertTriggeredFlight(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makepipelinesdbInsertTriggeredFlightParams(v)
+	var a1 pipelinesdb.InsertTriggeredFlightParams
 	call.Tune(tune, "InsertTriggeredFlight", &a1)
 	collectpipelinesdbInsertTriggeredFlightParams(&out.Given, a1)
 	r0, err := qr.InsertTriggeredFlight(ctx, a1)
@@ -706,6 +718,7 @@ func collectpipelinesdbPipelinesFlight(dst *[]string, v pipelinesdb.PipelinesFli
 	call.TextPtr(dst, v.TriggerCommit)
 	call.TextPtr(dst, v.TriggerRefKind)
 	call.Texts(dst, v.TriggerChanged)
+	call.IDPtr(dst, v.TriggerPush)
 }
 
 func makepipelinesdbEraseAttemptsParams(v call.Values) pipelinesdb.EraseAttemptsParams {
@@ -878,6 +891,22 @@ func collectpipelinesdbInsertFlightParams(dst *[]string, v pipelinesdb.InsertFli
 	call.ID(dst, v.PipelineID)
 }
 
+func makepipelinesdbInsertPushSkipParams(v call.Values) pipelinesdb.InsertPushSkipParams {
+	var out pipelinesdb.InsertPushSkipParams
+	out.ID = v.ID()
+	out.EventID = v.ID()
+	out.OrgID = v.OrgID()
+	out.PipelineID = v.ID()
+	return out
+}
+
+func collectpipelinesdbInsertPushSkipParams(dst *[]string, v pipelinesdb.InsertPushSkipParams) {
+	call.ID(dst, v.ID)
+	call.ID(dst, v.EventID)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.PipelineID)
+}
+
 func makepipelinesdbInsertStepAttemptParams(v call.Values) pipelinesdb.InsertStepAttemptParams {
 	var out pipelinesdb.InsertStepAttemptParams
 	out.ID = v.ID()
@@ -899,23 +928,6 @@ func collectpipelinesdbInsertStepAttemptParams(dst *[]string, v pipelinesdb.Inse
 	call.ID(dst, v.FlightID)
 }
 
-func makepipelinesdbInsertTriggeredFlightParams(v call.Values) pipelinesdb.InsertTriggeredFlightParams {
-	var out pipelinesdb.InsertTriggeredFlightParams
-	out.ID = v.ID()
-	out.Number = int64(100)
-	out.WaitReason = call.Ptr(v.Text())
-	out.Ref = v.Text()
-	out.TriggerRefKind = v.Text()
-	out.StartedByKind = v.Text()
-	out.StartedBy = v.ID()
-	out.TriggerEvent = call.Ptr(v.ID())
-	out.TriggerCommit = call.Ptr(v.Text())
-	out.TriggerChanged = v.Texts()
-	out.OrgID = v.OrgID()
-	out.PipelineID = v.ID()
-	return out
-}
-
 func collectpipelinesdbInsertTriggeredFlightParams(dst *[]string, v pipelinesdb.InsertTriggeredFlightParams) {
 	call.ID(dst, v.ID)
 	call.TextPtr(dst, v.WaitReason)
@@ -926,6 +938,7 @@ func collectpipelinesdbInsertTriggeredFlightParams(dst *[]string, v pipelinesdb.
 	call.IDPtr(dst, v.TriggerEvent)
 	call.TextPtr(dst, v.TriggerCommit)
 	call.Texts(dst, v.TriggerChanged)
+	call.IDPtr(dst, v.TriggerPush)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
 }

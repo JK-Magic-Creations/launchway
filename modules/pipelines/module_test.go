@@ -38,6 +38,9 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 				if err = seedFlight(ctx, q, org, p.ID, tag+"-"+name); err != nil {
 					return err
 				}
+				if _, err = q.InsertPushSkip(ctx, pipelinesdb.InsertPushSkipParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, EventID: uuid.New()}); err != nil {
+					return err
+				}
 			}
 			return nil
 		},

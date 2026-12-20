@@ -40,6 +40,7 @@ type Kit struct {
 	enqueue   *Jobs
 	signals   *Signals
 	finders   *Lookups
+	authz     api.Authorizer
 	set       *Set
 	places    *projects.Units
 	clock     clock.Clock
@@ -205,6 +206,9 @@ type Deps struct {
 	StartBudget time.Duration
 	// Stations is the queue of station items as the modules use it; nil when the server has none.
 	Stations *stations.Units
+	// Authorizer is the server's way to ask whether an actor holds a permission (Kit.Authorize); it may be a LateAuthorizer. Nil gives a
+	// module no way to ask.
+	Authorizer api.Authorizer
 	// Crypt is the key service, given to the modules that declare sealed columns; a set with such a module does not start without it.
 	Crypt *crypt.Service
 }
@@ -256,7 +260,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 			return nil, err
 		}
 		k := &Kit{
-			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), finders: s.newLookups(man), set: s, clock: d.Clock, places: places,
+			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), finders: s.newLookups(man), set: s, authz: d.Authorizer, clock: d.Clock, places: places,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 			settings: s.Settings(man.Name), stations: d.Stations, sealer: forms,
 		}

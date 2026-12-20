@@ -64,7 +64,7 @@ func (Module) Manifest() module.Manifest {
 
 // Start binds a handler to every operation of the contract.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	records := New(kit.Settings()).WithLookups(kit.Lookups())
+	records := New(kit.Settings()).WithLookups(kit.Lookups()).WithAuthorizer(kit)
 	h := &handlers{Records: records, Flights: NewFlights(records, kit.Stations()).WithJobs(kit.Jobs())}
 	r := kit.API()
 	return errors.Join(

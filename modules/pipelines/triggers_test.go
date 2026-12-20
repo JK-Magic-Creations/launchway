@@ -6,7 +6,9 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,22 +29,49 @@ const (
 	zeroID = "0000000000000000000000000000000000000000"
 )
 
+// pushes counts the pushes the tests make, so that each is received a second after the one before, as pushes are in the order they were made.
+var pushes atomic.Int64
+
+// nextPushTime is when the server received the next push of a test: after the last, and not later than the clock of the units.
+func nextPushTime() time.Time {
+	return fixedNow.Add(-time.Hour).Add(time.Duration(pushes.Add(1)) * time.Second)
+}
+
 // pusherID is the person who pushes in these tests.
 var pusherID = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")
 
 // fakeRepos answers the Git module's lookup of a repository in the tests of this module, which never import it.
-type fakeRepos struct{ names map[uuid.UUID]string }
+type fakeRepos struct {
+	names map[uuid.UUID]string
+	// branch is the default branch Git says each repository has; "main" for one not named here.
+	branch map[uuid.UUID]string
+}
 
-func (r *fakeRepos) Find(_ context.Context, _ *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error) {
+func (r *fakeRepos) Find(_ context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error) {
 	name, ok := r.names[id]
 	if kind != pipelines.LookupRepository {
 		return module.Found{}, false, errors.New("an unknown lookup")
 	}
-	return module.Found{Name: name}, ok, nil
+	branch := r.branch[id]
+	if branch == "" {
+		branch = "main"
+	}
+	return module.Found{Name: name, DefaultBranch: branch, Address: "https://git.example.com/" + u.Slug() + "/" + name}, ok, nil
+}
+
+// fakeAuth answers what the actor of a unit holds, as the server does, for the tests of this module: everything, except what is denied.
+type fakeAuth struct{ denied map[string]bool }
+
+func (a *fakeAuth) Authorize(_ context.Context, _ *work.Unit, permission string) (bool, error) {
+	return !a.denied[permission], nil
 }
 
 // recordedJobs keeps the jobs the module queues for itself, to be run by the test one at a time, each in a unit of its own.
-type recordedJobs struct{ jobs []queuedJob }
+type recordedJobs struct {
+	jobs []queuedJob
+	// again says the queue delivers a job it ran before once more, as it may.
+	again bool
+}
 
 type queuedJob struct {
 	kind    string
@@ -69,7 +98,7 @@ func pushAs(t *testing.T, event uuid.UUID, repository uuid.UUID, ref, from, to s
 		changed = []string{}
 	}
 	inner, err := json.Marshal(map[string]any{"repository": repository, "ref": ref, "old": from, "new": to, "changed": changed, "changed_known": known,
-		"push": uuid.New(), "pusher_kind": "person", "pusher": pusherID, "holds": holds})
+		"push": uuid.New(), "pushed_at": nextPushTime(), "pusher_kind": "person", "pusher": pusherID, "holds": holds})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +121,11 @@ func (w *flightWorld) onPush(t *testing.T, raw []byte) error {
 	}
 	var errs []error
 	for _, j := range w.queued.jobs {
-		errs = append(errs, w.units.Do(actortest.Job(t.Context(), j.kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
-			return w.flights.StartPush(ctx, u, j.payload)
-		}))
+		for range 1 + map[bool]int{true: 1}[w.queued.again] {
+			errs = append(errs, w.units.Do(actortest.Job(t.Context(), j.kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+				return w.flights.StartPush(ctx, u, j.payload)
+			}))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -509,6 +540,118 @@ func TestAPipelineIsLinkedOnlyToARepositoryItsAddressNames(t *testing.T) {
 	}
 }
 
+// The address of the repository is the one the server writes (its own host and prefix, the Organization and the name), whole and not as
+// a suffix: another host that ends the same way is refused. The pipeline's default branch must be the repository's, a repository the
+// caller may not read is one that is not there, and the refs secrets may be used on are not set when a pipeline is made.
+func TestALinkIsHeldToTheServersOwnAddressTheBranchAndTheCallersRight(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := w.repository("tools")
+	try := func(change func(*pipelines.NewPipeline)) error {
+		in := pipe("q")
+		in.PoolID, in.RepositoryID, in.RepositoryURL = w.pool, repo, "https://git.example.com/flights-a/tools.git"
+		change(&in)
+		return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			_, err := w.records.Create(ctx, u, in)
+			return err
+		})
+	}
+	for name, c := range map[string]struct {
+		change func(*pipelines.NewPipeline)
+		want   error
+	}{
+		"another host with the same ending": {func(in *pipelines.NewPipeline) {
+			in.RepositoryURL = "https://evil.example.org/git.example.com/flights-a/tools.git"
+		}, pipelines.ErrInvalid},
+		"the ssh form of the address": {func(in *pipelines.NewPipeline) { in.RepositoryURL = "git@git.example.com:flights-a/tools.git" }, pipelines.ErrInvalid},
+		"another default branch":      {func(in *pipelines.NewPipeline) { in.DefaultBranch = "my-feature" }, pipelines.ErrInvalid},
+		"secret refs at the making":   {func(in *pipelines.NewPipeline) { in.SecretRefs = []string{"refs/heads/*"} }, pipelines.ErrInvalid},
+	} {
+		if err := try(c.change); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	w.auth.denied[pipelines.PermissionGitRead] = true
+	if err := try(func(*pipelines.NewPipeline) {}); !errors.Is(err, pipelines.ErrNoRepository) {
+		t.Errorf("a repository the caller may not read: %v", err)
+	}
+}
+
+// A push that is older than one that waits for the same ref does not replace it, whatever order the jobs arrive in: it is skipped and says
+// so, and the newer push keeps its Flight.
+func TestAnOlderPushDoesNotReplaceANewerOne(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := uuid.New()
+	w.linked(t, "p", repo)
+	newer, older := time.Date(2026, 1, 2, 3, 4, 6, 0, time.UTC), time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := w.onPush(t, pushAt(t, uuid.New(), repo, "refs/heads/main", newer)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.onPush(t, pushAt(t, uuid.New(), repo, "refs/heads/main", older)); err != nil {
+		t.Fatal(err)
+	}
+	got := w.flightsOf(t, "p")
+	if len(got) != 1 || got[0].Trigger == nil || !got[0].Trigger.PushedAt.Equal(newer) {
+		t.Fatalf("the Flights: %+v", got)
+	}
+	if rows := w.entriesOf(pipelines.KindTriggerDecided); len(rows) != 1 || !strings.Contains(string(rows[0].Facts), "superseded") {
+		t.Errorf("the decisions: %v", rows)
+	}
+}
+
+// pushAt is a push that the server received at the time given.
+func pushAt(t *testing.T, event, repo uuid.UUID, ref string, at time.Time) []byte {
+	t.Helper()
+	inner, err := json.Marshal(map[string]any{"repository": repo, "ref": ref, "old": pushA, "new": pushB, "changed": []string{}, "changed_known": false,
+		"push": uuid.New(), "pushed_at": at, "pusher_kind": "person", "pusher": pusherID, "holds": []string{pipelines.PermissionRun}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(module.SignalBody{Version: 1, Signal: pipelines.SignalRefUpdated, ID: event, Payload: inner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// A job that is delivered again does not record the skip a second time.
+func TestASkipIsRecordedOnceHoweverOftenTheJobIsDelivered(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := uuid.New()
+	w.linked(t, "p", repo)
+	raw := pushAs(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false, []string{})
+	for range 3 {
+		if err := w.onPush(t, raw); err != nil {
+			t.Fatal(err)
+		}
+		w.queued.again = true
+	}
+	if rows := w.entriesOf(pipelines.KindTriggerDecided); len(rows) != 1 {
+		t.Errorf("%d decisions for one push", len(rows))
+	}
+}
+
+// A start that finds a limit held is retried until the time the setting allows, and then given up with the reason recorded; before that
+// it is an error, which the queue retries.
+func TestAStartAtALimitIsRetriedAndThenGivenUpWithItsReason(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := uuid.New()
+	w.linked(t, "p", repo)
+	if err := w.cell.SetModuleSetting(t.Context(), w.a.Organization(), pipelines.Name, pipelines.SettingMaxOpenFlights, "1"); err != nil {
+		t.Fatal(err)
+	}
+	w.mustStart(t, w.a, "p", "")
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); !errors.Is(err, pipelines.ErrFlightLimit) {
+		t.Fatalf("a start at the limit, soon: %v", err)
+	}
+	late := pushAt(t, uuid.New(), repo, "refs/heads/main", fixedNow.Add(-3*time.Hour))
+	if err := w.onPush(t, late); err != nil {
+		t.Fatalf("a start at the limit, past the time: %v", err)
+	}
+	if rows := w.entriesOf(pipelines.KindTriggerDecided); len(rows) != 1 || !strings.Contains(string(rows[0].Facts), "gave_up") {
+		t.Errorf("the decisions: %v", rows)
+	}
+}
+
 // A repository removed for good unlinks the pipelines linked to it, and each says why in the ledger.
 func TestARemovedRepositoryUnlinksItsPipelines(t *testing.T) {
 	w := newFlightWorld(t)
@@ -552,31 +695,37 @@ func TestARemovedRepositoryUnlinksItsPipelines(t *testing.T) {
 	}
 }
 
-// A step is given its pipeline's secrets only at a ref they may be used on: the default branch always, and a ref the pipeline names, by
-// the whole name of the ref; at any other ref, and at a tag that is named like the default branch, it is given none and told so.
+// A step is given its pipeline's secrets only at a ref they may be used on: the default branch of the repository the pipeline is linked to,
+// as Git says it, and a ref an administrator named in the pipeline; by the whole name of the ref. At any other ref, at a tag that is named
+// like the default branch, and for a pipeline that is linked to no repository, it is given none and told why.
 func TestAStepIsGivenSecretsOnlyAtARefTheyMayBeUsedOn(t *testing.T) {
 	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: ['*'], tags: ['*']}}\nsteps:\n  deploy: {run: make, secrets: {TOKEN: {store: vault, key: k}}}\n"
 	for name, c := range map[string]struct {
 		ref      string
 		patterns []string
 		given    bool
+		why      string
 	}{
-		"the default branch":           {"refs/heads/main", nil, true},
-		"another branch":               {"refs/heads/feature", nil, false},
-		"a tag named like the default": {"refs/tags/main", nil, false},
-		"a branch the pipeline names":  {"refs/heads/release", []string{"refs/heads/release"}, true},
-		"a pattern the pipeline names": {"refs/heads/release-1", []string{"refs/heads/release-*"}, true},
-		"a tag the pipeline names":     {"refs/tags/v1", []string{"refs/tags/v*"}, true},
-		"a branch like a tag rule":     {"refs/heads/v1", []string{"refs/tags/v*"}, false},
+		"the default branch":            {"refs/heads/main", nil, true, ""},
+		"another branch":                {"refs/heads/feature", nil, false, pipelines.WithheldRef},
+		"a tag named like the default":  {"refs/tags/main", nil, false, pipelines.WithheldRef},
+		"a branch the pipeline names":   {"refs/heads/release", []string{"refs/heads/release"}, true, ""},
+		"a pattern the pipeline names":  {"refs/heads/release-1", []string{"refs/heads/release-*"}, true, ""},
+		"a tag the pipeline names":      {"refs/tags/v1", []string{"refs/tags/v*"}, true, ""},
+		"a branch like a tag rule":      {"refs/heads/v1", []string{"refs/tags/v*"}, false, pipelines.WithheldRef},
+		"a pipeline with no repository": {"", []string{"refs/heads/*"}, false, pipelines.WithheldUnlinked},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newFlightWorld(t)
+			ref := c.ref
+			if ref == "" {
+				w.unlinkedSecrets(t, source, c.patterns, c.why)
+				return
+			}
 			repo := w.repository("repo")
-			in := pipe("p")
-			in.PoolID, in.RepositoryID, in.SecretRefs = w.pool, repo, c.patterns
-			in.RepositoryURL = "https://git.example.com/flights-a/repo.git"
-			w.createPlain(t, w.a, in)
-			if err := w.onPush(t, push(t, uuid.New(), repo, c.ref, pushA, pushB, nil, false)); err != nil {
+			made := w.linked(t, "p", repo)
+			w.setSecretRefs(t, made, c.patterns)
+			if err := w.onPush(t, push(t, uuid.New(), repo, ref, pushA, pushB, nil, false)); err != nil {
 				t.Fatal(err)
 			}
 			item, fence := w.fix.ClaimQueued(t, w.station)
@@ -586,16 +735,69 @@ func TestAStepIsGivenSecretsOnlyAtARefTheyMayBeUsedOn(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := w.take(t)
-			if h.work.Ref != c.ref {
-				t.Errorf("the step's ref is %q, want the full name %q", h.work.Ref, c.ref)
+			if h.work.Ref != ref {
+				t.Errorf("the step's ref is %q, want the full name %q", h.work.Ref, ref)
 			}
-			if given := len(h.work.Secrets) == 1; given != c.given || h.work.SecretsWithheld == c.given {
-				t.Errorf("secrets %v withheld %v, want given %v", h.work.Secrets, h.work.SecretsWithheld, c.given)
+			if given := len(h.work.Secrets) == 1; given != c.given || h.work.SecretsWithheld != c.why {
+				t.Errorf("secrets %v withheld %q, want given %v withheld %q", h.work.Secrets, h.work.SecretsWithheld, c.given, c.why)
 			}
 			if !slices.Contains(h.work.SecretRefs, "refs/heads/main") {
 				t.Errorf("the patterns the Station is told: %v", h.work.SecretRefs)
 			}
 		})
+	}
+}
+
+// setSecretRefs names the refs an administrator lets the pipeline's secrets be used on.
+func (w *flightWorld) setSecretRefs(t *testing.T, p pipelines.Pipeline, refs []string) {
+	t.Helper()
+	if len(refs) == 0 {
+		return
+	}
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.records.Update(ctx, u, p.ID, p.Version, pipelines.Change{SecretRefs: &refs})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// unlinkedSecrets is the case of a pipeline linked to no repository, which is given no secrets at a ref whatever its patterns say.
+func (w *flightWorld) unlinkedSecrets(t *testing.T, source string, patterns []string, why string) {
+	t.Helper()
+	made := w.pipeline(t, w.a, "loose")
+	w.setSecretRefs(t, made, patterns)
+	w.mustStart(t, w.a, "loose", "main")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	if _, err := w.report(t, item, readResult(fence, source)); err != nil {
+		t.Fatal(err)
+	}
+	if h := w.take(t); len(h.work.Secrets) != 0 || h.work.SecretsWithheld != why {
+		t.Errorf("secrets %v withheld %q, want none and %q", h.work.Secrets, h.work.SecretsWithheld, why)
+	}
+}
+
+// The default branch that decides where secrets may be used is the one Git says, not the one a pipeline's row holds: a repository whose
+// default branch moved to trunk gives secrets at trunk and no longer at main.
+func TestTheDefaultBranchOfSecretsIsTheOneGitSays(t *testing.T) {
+	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: ['*']}}\nsteps:\n  deploy: {run: make, secrets: {TOKEN: {store: vault, key: k}}}\n"
+	for ref, given := range map[string]bool{"refs/heads/trunk": true, "refs/heads/main": false} {
+		w := newFlightWorld(t)
+		repo := w.repository("repo")
+		w.linked(t, "p", repo)
+		w.repos.branch[repo] = "trunk"
+		if err := w.onPush(t, push(t, uuid.New(), repo, ref, pushA, pushB, nil, false)); err != nil {
+			t.Fatal(err)
+		}
+		item, fence := w.fix.ClaimQueued(t, w.station)
+		r := readResult(fence, source)
+		r.Commit, r.RefKind = pushB, pipelines.RefCommit
+		if _, err := w.report(t, item, r); err != nil {
+			t.Fatal(err)
+		}
+		if h := w.take(t); (len(h.work.Secrets) == 1) != given {
+			t.Errorf("%s: secrets %v withheld %q, want given %v", ref, h.work.Secrets, h.work.SecretsWithheld, given)
+		}
 	}
 }
 
@@ -625,4 +827,22 @@ func (w *flightWorld) checkDecision(t *testing.T, got pipelines.Flight, wanted b
 	case !wanted && (got.Status != flight.Canceled || got.Cause != pipelines.CauseNotTriggered || listed != 0):
 		t.Errorf("a push that was not wanted: %+v, %d listed", got, listed)
 	}
+}
+
+// planPush makes a pipeline linked to a repository, has a push to its default branch start a Flight, and has the Station read the
+// definition given at the pushed commit, so that its root steps are queued, as planFlight does for a Flight started by hand.
+func (w *flightWorld) planPush(t *testing.T, name, source string) pipelines.Flight {
+	t.Helper()
+	repo := w.repository("repo-" + name)
+	w.linked(t, name, repo)
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); err != nil {
+		t.Fatal(err)
+	}
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	r := readResult(fence, source)
+	r.Commit, r.RefKind = pushB, pipelines.RefCommit
+	if _, err := w.report(t, item, r); err != nil {
+		t.Fatal(err)
+	}
+	return w.flightsOf(t, name)[0]
 }

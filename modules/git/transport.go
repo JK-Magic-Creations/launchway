@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -121,6 +123,8 @@ type RefUpdatedSignal struct {
 	New          string    `json:"new"`
 	Changed      []string  `json:"changed"`
 	ChangedKnown bool      `json:"changed_known"`
+	// PushedAt is when the server received the push, which orders it against another push to the same ref.
+	PushedAt time.Time `json:"pushed_at"`
 	// Push is the id of the push the ref moved in, the same for every ref of it and different for every push, even of the same move.
 	Push uuid.UUID `json:"push"`
 	// PusherKind and Pusher name who pushed, and Holds lists the permissions the door asked after that the pusher holds.
@@ -141,7 +145,7 @@ func (h *Hosting) sendRefUpdated(ctx context.Context, u *work.Unit, repository u
 	by := u.Actor()
 	push := uuid.NewSHA1(repository, []byte(u.Call().Request))
 	body := RefUpdatedSignal{Repository: repository, Ref: name, Old: ids.Old, New: ids.New, Changed: []string{}, ChangedKnown: ids.ChangedKnown,
-		Push: push, PusherKind: string(by.Kind), Pusher: by.Ref, Holds: append([]string{}, ids.Held...)}
+		PushedAt: u.Now(), Push: push, PusherKind: string(by.Kind), Pusher: by.Ref, Holds: append([]string{}, ids.Held...)}
 	if ids.ChangedKnown {
 		body.Changed = ids.Changed
 		if raw, err := json.Marshal(body); err != nil || len(raw) > module.MaxSignalPayload-1024 {
@@ -187,7 +191,7 @@ func (h *Hosting) sendRemoved(ctx context.Context, u *work.Unit, repository uuid
 const LookupRepository = "git.repository"
 
 // lookupRepository says whether an id names a live repository of the unit's Organization.
-func (*Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
+func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
 	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: id})
 	if tenancy.IsNoRows(err) {
 		return module.Found{}, false, nil
@@ -195,5 +199,9 @@ func (*Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID
 	if err != nil {
 		return module.Found{}, false, err
 	}
-	return module.Found{Name: row.Name}, true, nil
+	found := module.Found{Name: row.Name, DefaultBranch: row.DefaultBranch}
+	if h.cfg.CloneBase != "" {
+		found.Address = strings.TrimSuffix(h.cfg.CloneBase, "/") + "/" + u.Slug() + "/" + row.Name
+	}
+	return found, true, nil
 }

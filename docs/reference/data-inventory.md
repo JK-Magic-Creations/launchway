@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-88 tables and 856 columns.
+89 tables and 863 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 819 |
+| operational | 826 |
 | public | 2 |
 
 ## Tables
@@ -116,6 +116,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
 | `pipelines.pipelines` | operational | the pipelines of an Organization: where each one reads its definition from |
+| `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
 
 ## Columns
@@ -938,6 +939,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `trigger_commit` | operational | clear | - | - | the commit a push moved the ref to, which the definition is read at |
 | `pipelines.flights` | `trigger_ref_kind` | operational | clear | - | - | branch or tag, what the pushed ref is |
 | `pipelines.flights` | `trigger_changed` | operational | clear | - | - | the paths the push changed, in order, or null when the server could not list them |
+| `pipelines.flights` | `trigger_push` | operational | clear | - | - | the id of the push that started the Flight, the same for every ref of one push |
+| `pipelines.flights` | `trigger_pushed_at` | operational | clear | - | - | when the server received the push, which orders it against another push to the same ref |
 | `pipelines.org_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `held` | operational | clear | - | - | the pipelines held, the trash included until each is removed for good |
@@ -961,6 +964,11 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | `pool_id` | operational | clear | - | - | the pool of Stations that run the Flights of the pipeline, empty until one is named |
 | `pipelines.pipelines` | `repository_id` | operational | clear | - | - | the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start |
 | `pipelines.pipelines` | `secret_refs` | operational | clear | - | - | patterns on full ref names that a secret of the pipeline may be used on besides the default branch, none for the default branch only |
+| `pipelines.push_skips` | `org_id` | operational | clear | - | - | - |
+| `pipelines.push_skips` | `id` | operational | clear | - | - | - |
+| `pipelines.push_skips` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.push_skips` | `event_id` | operational | clear | - | - | the id of the signal of the push |
+| `pipelines.push_skips` | `created_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `flight_id` | operational | clear | - | - | - |

@@ -55,7 +55,7 @@ type pushWorld struct {
 func newPushWorld(t *testing.T) *pushWorld {
 	t.Helper()
 	keys := crypttest.New(t)
-	set, err := module.Load(pipelines.Module{}, gitmodule.Module{})
+	set, err := module.Load(pipelines.Module{}, gitmodule.Module{Config: gitmodule.Config{CloneBase: "https://git.example.com"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func newPushWorld(t *testing.T) *pushWorld {
 	parts := gitDoorParts{started: started, cell: cell, rec: rec, units: units}
 	door := &gitDoorWorld{started: moduletest.Started{Started: started, Set: set, Jobs: reg}, cell: cell, scope: scope, rec: rec, units: units, parts: parts,
 		storage: storage, runner: runner, root: root, binary: binary, url: url, hosting: hosting, clk: clock.NewFake(time.Unix(1_700_000_000, 0))}
-	records := pipelines.New(set.Settings(pipelines.Name)).WithLookups(started.Lookups(pipelines.Name))
+	records := pipelines.New(set.Settings(pipelines.Name)).WithLookups(started.Lookups(pipelines.Name)).WithAuthorizer(mayDoAnything{})
 	return &pushWorld{gitDoorWorld: door, records: records, flights: pipelines.NewFlights(records, fix.Units()), fix: fix, pool: pool, station: station, runs: runs}
 }
 
@@ -213,6 +213,11 @@ func (w *pushWorld) pushTagTwice(t *testing.T, dir, remote, commit string) {
 		t.Fatalf("the Flight of the same move again: %+v", got)
 	}
 }
+
+// mayDoAnything answers that the one who acts holds every permission, for the records a test makes outside a request.
+type mayDoAnything struct{}
+
+func (mayDoAnything) Authorize(context.Context, *work.Unit, string) (bool, error) { return true, nil }
 
 // pushAndRun is the authorizer of a pusher who may push and may run what a push starts.
 type pushAndRun struct{}

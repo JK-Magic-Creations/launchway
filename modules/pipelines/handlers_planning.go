@@ -101,8 +101,8 @@ type StepWorkBody struct {
 	Run           string             `json:"run"`
 	Env           []EnvBody          `json:"env"`
 	Secrets       []SecretBody       `json:"secrets"`
-	// SecretsWithheld says the step names secrets and was given none, because the ref of the Flight is not one they may be used on.
-	SecretsWithheld bool           `json:"secrets_withheld"`
+	// SecretsWithheld says why the step, which names secrets, was given none (unlinked, ref_not_allowed); empty when it was given them.
+	SecretsWithheld string         `json:"secrets_withheld,omitempty"`
 	TimeoutSeconds  int            `json:"timeout_seconds"`
 	Artifacts       []ArtifactBody `json:"artifacts"`
 }

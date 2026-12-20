@@ -1668,8 +1668,8 @@ export interface Schemas {
       readonly refs: readonly string[];
       readonly store: string;
     }[];
-    /** True when the step names secrets and was given none, because the ref of the Flight is not one they may be used on. */
-    readonly secrets_withheld: boolean;
+    /** Why the step, which names secrets, was given none. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on. Absent when the step was given its secrets. */
+    readonly secrets_withheld?: "unlinked" | "ref_not_allowed";
     /** The name of the step. */
     readonly step: string;
     /** How long the step may run. */

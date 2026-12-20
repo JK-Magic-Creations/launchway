@@ -993,7 +993,6 @@ paths:
                 run: go build ./...
                 env: []
                 secrets: []
-                secrets_withheld: false
                 timeout_seconds: 3600
                 artifacts: []
         "400":
@@ -1524,7 +1523,7 @@ components:
       type: object
       description: Everything a Station needs to run one attempt of a step.
       additionalProperties: false
-      required: [flight, step, attempt, repository_url, commit, ref, event, checkout, image, run, env, secrets, secrets_withheld, timeout_seconds, artifacts]
+      required: [flight, step, attempt, repository_url, commit, ref, event, checkout, image, run, env, secrets, timeout_seconds, artifacts]
       properties:
         flight:
           type: string
@@ -1649,8 +1648,9 @@ components:
                   type: string
                   maxLength: 256
         secrets_withheld:
-          type: boolean
-          description: True when the step names secrets and was given none, because the ref of the Flight is not one they may be used on.
+          type: string
+          enum: [unlinked, ref_not_allowed]
+          description: Why the step, which names secrets, was given none. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on. Absent when the step was given its secrets.
         timeout_seconds:
           type: integer
           minimum: 0

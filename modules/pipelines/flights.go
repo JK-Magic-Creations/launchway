@@ -45,6 +45,8 @@ const (
 	// SettingMaxWaitingPushes is how many Flights that pushes to one repository may wait for their definition to be read, in all the
 	// pipelines linked to it.
 	SettingMaxWaitingPushes = "max_waiting_pushes"
+	// SettingPushRetryHours is how long a push that finds its pipeline or repository at a limit is retried before it is given up and recorded.
+	SettingPushRetryHours = "push_retry_hours"
 )
 
 // KindFlightStarted is the kind of entry of a Flight that was started; TargetFlight is the kind of its target.
@@ -203,7 +205,7 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 	}
 	f.RefKind, f.Cause = deref(r.RefKind), deref(r.Cause)
 	if r.TriggerEvent != nil {
-		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil}
+		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil, Push: deref2(r.TriggerPush), PushedAt: derefTime(r.TriggerPushedAt)}
 	}
 	if len(r.Problems) > 0 {
 		if err := json.Unmarshal(r.Problems, &f.Problems); err != nil {
@@ -302,7 +304,7 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	} else {
 		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, pipelinesdb.InsertTriggeredFlightParams{
 			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
-			DeadlineAt: deadline, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(),
+			DeadlineAt: deadline, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(), TriggerPush: &trigger.Push, TriggerPushedAt: &trigger.PushedAt,
 		})
 	}
 	if tenancy.IsNoRows(err) {
@@ -448,5 +450,22 @@ func flightSettings() []module.Setting {
 	}, {
 		Name: SettingMaxWaitingPushes, Explain: "How many Flights that pushes to one repository may wait for their definition to be read, in all the pipelines linked to it. They do not count as open Flights until the definition is read and wants the push; a newer push to the same ref replaces an older one that waits.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "50", Min: 1, Max: 10000, Organization: true,
+	}, {
+		Name: SettingPushRetryHours, Explain: "How many hours a push that finds its pipeline or its repository at a limit of Flights is retried before it is given up; the giving up is recorded with its reason.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "2", Min: 1, Max: 72, Organization: true,
 	}}
+}
+
+func deref2(id *uuid.UUID) uuid.UUID {
+	if id == nil {
+		return uuid.Nil
+	}
+	return *id
+}
+
+func derefTime(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }

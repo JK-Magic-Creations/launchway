@@ -132,6 +132,7 @@ func kinds() []entry.Spec {
 type Records struct {
 	settings *module.Settings
 	lookups  finder
+	authz    authorizer
 }
 
 // finder is how the module asks whether a repository exists (module.Lookups).
@@ -154,7 +155,7 @@ func (r *Records) WithLookups(f finder) *Records {
 // checkLink holds a pipeline's link to a hosted repository to the repository: it exists in the unit's Organization, and the address the
 // pipeline reads it from names it (the path of the address ends with the Organization's slug and the repository's name, a .git after
 // it or not). A pipeline with no link is not asked.
-func (r *Records) checkLink(ctx context.Context, u *work.Unit, link uuid.UUID, address string) error {
+func (r *Records) checkLink(ctx context.Context, u *work.Unit, link uuid.UUID, address, branch string) error {
 	if link == uuid.Nil {
 		return nil
 	}
@@ -168,11 +169,44 @@ func (r *Records) checkLink(ctx context.Context, u *work.Unit, link uuid.UUID, a
 	if !ok {
 		return ErrNoRepository
 	}
-	named := strings.TrimSuffix(strings.TrimSuffix(address, "/"), ".git")
-	if !strings.HasSuffix(named, "/"+u.Slug()+"/"+found.Name) && !strings.HasSuffix(named, ":"+u.Slug()+"/"+found.Name) {
-		return refuse(ErrInvalid, fmt.Sprintf("the repository_url does not name the repository: it ends with %s/%s", u.Slug(), found.Name))
+	held, err := r.authorized(ctx, u, PermissionGitRead)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return ErrNoRepository // a repository the caller may not read is one that is not there
+	}
+	if found.Address == "" {
+		return refuse(ErrInvalid, "the server does not know its own Git address (-git-public-url), so nothing can be linked to a repository of it")
+	}
+	if strings.TrimSuffix(strings.TrimSuffix(address, "/"), ".git") != found.Address {
+		return refuse(ErrInvalid, fmt.Sprintf("the repository_url is not the address of the repository, which is %s (a .git after it is fine)", found.Address))
+	}
+	if branch != found.DefaultBranch {
+		return refuse(ErrInvalid, fmt.Sprintf("the default branch of the pipeline is not that of the repository, which is %s", found.DefaultBranch))
 	}
 	return nil
+}
+
+// PermissionGitRead is the permission to read a hosted repository, which linking a pipeline to one asks of the one who links it.
+const PermissionGitRead = "git.read"
+
+// authorizer is how the module asks whether the actor of a unit holds a permission (module.Kit.Authorize).
+type authorizer interface {
+	Authorize(ctx context.Context, u *work.Unit, permission string) (bool, error)
+}
+
+// WithAuthorizer gives the records the way to ask whether the one who acts holds a permission.
+func (r *Records) WithAuthorizer(a authorizer) *Records {
+	r.authz = a
+	return r
+}
+
+func (r *Records) authorized(ctx context.Context, u *work.Unit, permission string) (bool, error) {
+	if r.authz == nil {
+		return false, fmt.Errorf("there is no way to ask whether the actor holds %s", permission)
+	}
+	return r.authz.Authorize(ctx, u, permission)
 }
 
 // New makes the module's work with its settings, which the module's Start has from the kernel.
@@ -291,7 +325,10 @@ func (r *Records) checkNew(ctx context.Context, u *work.Unit, in NewPipeline) er
 			return check
 		}
 	}
-	return r.checkLink(ctx, u, in.RepositoryID, in.RepositoryURL)
+	if len(in.SecretRefs) > 0 {
+		return refuse(ErrInvalid, "the refs secrets may be used on are set by an administrator, in a change of the pipeline, not when it is made")
+	}
+	return r.checkLink(ctx, u, in.RepositoryID, in.RepositoryURL, in.DefaultBranch)
 }
 
 // Find finds a live pipeline of the unit's Organization by its name, in any case.
@@ -350,8 +387,8 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	if err != nil || len(entries) == 0 {
 		return fromRow(row), err
 	}
-	if c.RepositoryID != nil || c.RepositoryURL != nil {
-		if err = r.checkLink(ctx, u, next.RepositoryID, next.RepositoryURL); err != nil {
+	if c.RepositoryID != nil || c.RepositoryURL != nil || c.DefaultBranch != nil {
+		if err = r.checkLink(ctx, u, next.RepositoryID, next.RepositoryURL, next.DefaultBranch); err != nil {
 			return Pipeline{}, err
 		}
 	}

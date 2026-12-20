@@ -355,7 +355,7 @@ func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsO
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := module.Load(modules(nil)...)
+	set, err := module.Load(modules(nil, "")...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -129,7 +129,9 @@ The sender calls `Kit.Signals().Send` in the unit of the change that caused the 
 
 ### Lookups
 
-A module that needs to know whether a thing of another module exists, such as the repository a pipeline links to, asks through a lookup: the module that owns the kind declares it (`Manifest.Lookups`, named with the module's name and a dot) and binds its function (`Kit.Lookup`), and a module that lists the owner in `Needs` asks (`Kit.Lookups().Find`) in its own unit, for the unit's Organization. A module that does not need the owner is refused. A lookup says only whether the thing exists and its name; it does not say whether the caller may read it, which the kernel has no way yet to ask a module to check.
+A module that needs to know whether a thing of another module exists, such as the repository a pipeline links to, asks through a lookup: the module that owns the kind declares it (`Manifest.Lookups`, named with the module's name and a dot) and binds its function (`Kit.Lookup`), and a module that lists the owner in `Needs` asks (`Kit.Lookups().Find`) in its own unit, for the unit's Organization. A module that does not need the owner is refused. A lookup says whether the thing exists, with its name, and for a repository its default branch and the address the server writes for it. It does not say whether the caller may read it; the module asks that itself with `Kit.Authorize`.
+
+`Kit.Authorize(ctx, u, permission)` answers whether the actor of the unit holds a permission in the unit's Organization, as the door would for that principal: true, false when the authorizer refuses, and an error when it cannot answer or the actor is the system (a job holds no permission). The server hands the modules a `LateAuthorizer`, since they start before the identity part exists, and sets the real one when it is made; until then a question is an error, never yes.
 
 ### Lost station items
 

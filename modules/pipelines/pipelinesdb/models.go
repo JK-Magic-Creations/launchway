@@ -79,6 +79,10 @@ type PipelinesFlight struct {
 	TriggerRefKind *string
 	// class=operational; note=the paths the push changed, in order, or null when the server could not list them
 	TriggerChanged []string
+	// class=operational; note=the id of the push that started the Flight, the same for every ref of one push
+	TriggerPush *uuid.UUID
+	// class=operational; note=when the server received the push, which orders it against another push to the same ref
+	TriggerPushedAt *time.Time
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -145,6 +149,20 @@ type PipelinesPipeline struct {
 	RepositoryID *uuid.UUID
 	// class=operational; note=patterns on full ref names that a secret of the pipeline may be used on besides the default branch, none for the default branch only
 	SecretRefs []string
+}
+
+// class=operational; about=the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered
+type PipelinesPushSkip struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational; note=the id of the signal of the push
+	EventID uuid.UUID
+	// class=operational
+	CreatedAt time.Time
 }
 
 // class=operational; about=the tries of the steps of a Flight, each with its status and how it ended
