@@ -1,0 +1,31 @@
+# The image of the Station: the station program (cmd/station) as the entry point, the git program it runs, the certificate authorities
+# and a user that is not root. Build it with `make station-image`, whose build context is the committed tree of HEAD alone.
+# Every base image is named by digest. The program is built from go.sum-verified modules. The git program is the one the Station
+# refuses to run without: station/git.MinVersion is 2.55.1, and the stable releases of Debian carry an older one, so the base is Alpine
+# 3.25 and git is installed at an exact version from its main repository (apk checks every package against the signed index). When the
+# pinned version has been replaced the build fails here and the pin is raised in a reviewed change; nothing is ever silently another
+# version. The image holds Alpine's shell, which git uses; it holds no compiler and no package index (the index cache is not kept).
+# Paths the pod mounts (deploy/chart/charts/station): the identity in /var/lib/station, scratch space in /tmp. A work directory for
+# `station run --work-dir` must be under one of them; git is at /usr/bin/git, the path `--git` takes.
+ARG GO_IMAGE=docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+ARG ALPINE_IMAGE=docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+
+FROM ${GO_IMAGE} AS station
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN GOTOOLCHAIN=local go mod download && go mod verify
+COPY cmd ./cmd
+COPY kernel ./kernel
+COPY modules ./modules
+COPY station ./station
+RUN CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath go build -ldflags='-s -w' -o /out/station ./cmd/station
+
+FROM ${ALPINE_IMAGE}
+ARG GIT_VERSION=2.56.1-r0
+RUN apk add --no-cache git=${GIT_VERSION} \
+	&& git --version | grep -q "git version 2.56.1" \
+	&& adduser -D -H -u 10001 -s /sbin/nologin station
+COPY --from=station /out/station /usr/local/bin/station
+USER 10001:10001
+WORKDIR /tmp
+ENTRYPOINT ["/usr/local/bin/station"]
