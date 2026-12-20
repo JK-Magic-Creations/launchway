@@ -15,15 +15,15 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-91 tables and 868 columns.
+93 tables and 881 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 829 |
-| public | 4 |
+| operational | 840 |
+| public | 6 |
 
 ## Tables
 
@@ -56,6 +56,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.blob_sessions` | customer-content | uploads in progress and the quota each holds |
 | `kernel.cell_entries` | personal | the installation trail, one entry for each use of global work |
 | `kernel.ceremonies` | secret | the passkey ceremonies under way, each a challenge used once |
+| `kernel.deploy_key_repositories` | operational | the repositories each deploy key may reach, by id |
+| `kernel.deploy_keys` | operational | the SSH public keys of an Organization, by which a program reaches the repositories the key names over SSH |
 | `kernel.directory_keys` | secret | the wrapped keys that seal the values of the identity part, which belong to no Organization |
 | `kernel.graph_edges` | operational | the spans of the edges of the software graph of each Organization: which thing related to which, how, from when to when, and who recorded it |
 | `kernel.graph_nodes` | operational | the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it |
@@ -423,6 +425,19 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.ceremonies` | `expires_at` | operational | clear | - | - | - |
 | `kernel.ceremonies` | `used_at` | operational | clear | - | - | - |
 | `kernel.ceremonies` | `created_at` | operational | clear | - | - | - |
+| `kernel.deploy_key_repositories` | `key_id` | operational | clear | - | - | - |
+| `kernel.deploy_key_repositories` | `repository_id` | operational | clear | - | - | - |
+| `kernel.deploy_keys` | `id` | operational | clear | - | - | - |
+| `kernel.deploy_keys` | `organization_id` | operational | clear | - | - | - |
+| `kernel.deploy_keys` | `name` | operational | clear | - | - | what the Organization called the key to tell its programs apart, such as the tool that uses it, never a person |
+| `kernel.deploy_keys` | `key_type` | operational | clear | - | - | - |
+| `kernel.deploy_keys` | `key_sha256` | public | clear | - | - | the SHA256 hash that names the key, the fingerprint ssh-keygen shows, of the public key, which is public too, unique among all SSH keys of the installation |
+| `kernel.deploy_keys` | `public_key` | public | clear | - | - | the public key in the OpenSSH format |
+| `kernel.deploy_keys` | `allow_write` | operational | clear | - | - | whether the key may push as well as fetch, which it may not unless that was asked for |
+| `kernel.deploy_keys` | `created_by` | operational | clear | - | - | the member of the Organization who added the key, a random id |
+| `kernel.deploy_keys` | `created_at` | operational | clear | - | - | - |
+| `kernel.deploy_keys` | `expires_at` | operational | clear | - | - | when the key stops signing in, unset for a key that does not expire |
+| `kernel.deploy_keys` | `last_used_at` | operational | clear | - | - | when the key last signed in, kept to the hour |
 | `kernel.directory_keys` | `id` | operational | clear | - | - | - |
 | `kernel.directory_keys` | `purpose` | operational | clear | - | - | - |
 | `kernel.directory_keys` | `version` | operational | clear | - | - | - |
