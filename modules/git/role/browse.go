@@ -351,17 +351,17 @@ func (s *Server) Commits(ctx context.Context, c gitview.Caller, q gitview.Commit
 		if q.Skip > r.lim.MaxSkip {
 			return fmt.Errorf("%w: a log is paged into no deeper than %d commits; give a path or a newer commit", gitview.ErrTooLarge, r.lim.MaxSkip)
 		}
-		tip, err := r.commit(ctx, q.Rev)
-		if err != nil {
-			return err
+		tip, cerr := r.commit(ctx, q.Rev)
+		if cerr != nil {
+			return cerr
 		}
 		args := []string{"log", "--skip=" + strconv.Itoa(q.Skip), "-n", strconv.Itoa(q.Limit + 1), logFormat, tip, "--"}
 		if p != "" {
 			args = append(args, p)
 		}
-		raw, err := r.run(ctx, "", args...)
-		if err != nil {
-			return err
+		raw, rerr := r.run(ctx, "", args...)
+		if rerr != nil {
+			return rerr
 		}
 		items := parseLog(raw)
 		page = gitview.CommitPage{Tip: tip, More: len(items) > q.Limit, Items: items[:min(len(items), q.Limit)]}

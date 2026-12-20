@@ -3,6 +3,7 @@ package role
 import (
 	"bytes"
 	"context"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -45,7 +46,7 @@ func (r reader) compare(ctx context.Context, q gitview.CompareQuery, p string) (
 	out := gitview.Compare{Base: base, Head: head, Commits: []gitview.CommitEntry{}, Files: []gitview.FileChange{}}
 	mb, err := r.run(ctx, "", "merge-base", "--end-of-options", base, head)
 	var f *gitFailure
-	if err != nil && !asFailure(err, &f) {
+	if err != nil && !errors.As(err, &f) {
 		return gitview.Compare{}, err
 	}
 	out.MergeBase = strings.TrimSpace(string(mb))
@@ -71,21 +72,6 @@ func (r reader) compare(ctx context.Context, q gitview.CompareQuery, p string) (
 		out.Patch, err = r.patch(ctx, from, head, p, out.Files)
 	}
 	return out, err
-}
-
-func asFailure(err error, target **gitFailure) bool {
-	for e := err; e != nil; {
-		if f, ok := e.(*gitFailure); ok {
-			*target = f
-			return true
-		}
-		u, ok := e.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		e = u.Unwrap()
-	}
-	return false
 }
 
 // patch is the change to one file from base to head, as text cut at the bound. A binary file has no patch; a file that did not change
@@ -135,9 +121,9 @@ func (s *Server) Blame(ctx context.Context, c gitview.Caller, q gitview.BlameQue
 	}
 	var out gitview.Blame
 	err = s.read(ctx, c, func(ctx context.Context, r reader) error {
-		commit, err := r.commit(ctx, q.Rev)
-		if err != nil {
-			return err
+		commit, cerr := r.commit(ctx, q.Rev)
+		if cerr != nil {
+			return cerr
 		}
 		out, err = r.blame(ctx, commit, p, q.From, q.To)
 		return err
@@ -156,16 +142,9 @@ func (r reader) blame(ctx context.Context, commit, p string, from, to int) (gitv
 	if size > r.lim.MaxBlameBytes {
 		return gitview.Blame{}, gitview.ErrTooLarge
 	}
-	body, err := r.run(ctx, "", "cat-file", "blob", "--end-of-options", id)
+	total, err := r.lineCount(ctx, id, p)
 	if err != nil {
 		return gitview.Blame{}, err
-	}
-	if bytes.IndexByte(body, 0) >= 0 || !utf8.Valid(body) {
-		return gitview.Blame{}, gitview.Invalid("%q is a binary file: it has no lines to blame", p)
-	}
-	total := bytes.Count(body, []byte("\n"))
-	if len(body) > 0 && body[len(body)-1] != '\n' {
-		total++
 	}
 	from = max(from, 1)
 	if to <= 0 || to > total || to-from+1 > r.lim.MaxBlameLines {
@@ -181,6 +160,22 @@ func (r reader) blame(ctx context.Context, commit, p string, from, to int) (gitv
 	}
 	parseBlame(string(raw), &out)
 	return out, nil
+}
+
+// lineCount is the number of lines of a text file, and a refusal for a file that is not text.
+func (r reader) lineCount(ctx context.Context, id, p string) (int, error) {
+	body, err := r.run(ctx, "", "cat-file", "blob", "--end-of-options", id)
+	if err != nil {
+		return 0, err
+	}
+	if bytes.IndexByte(body, 0) >= 0 || !utf8.Valid(body) {
+		return 0, gitview.Invalid("%q is a binary file: it has no lines to blame", p)
+	}
+	total := bytes.Count(body, []byte("\n"))
+	if len(body) > 0 && body[len(body)-1] != '\n' {
+		total++
+	}
+	return total, nil
 }
 
 var blameHead = regexp.MustCompile(`^([0-9a-f]{40,64}) (\d+) (\d+)(?: (\d+))?$`)
@@ -199,8 +194,7 @@ func parseBlame(raw string, out *gitview.Blame) {
 		}
 		if m := blameHead.FindStringSubmatch(line); m != nil {
 			cur = m[1]
-			orig, _ := strconv.Atoi(m[2])
-			final, _ := strconv.Atoi(m[3])
+			orig, final := atoi(m[2]), atoi(m[3])
 			out.Lines = append(out.Lines, gitview.BlameLine{N: final, Commit: cur, Origin: orig})
 			if _, ok := index[cur]; !ok {
 				index[cur] = len(out.Commits)

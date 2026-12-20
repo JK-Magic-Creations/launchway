@@ -29,7 +29,8 @@ func workRepo(t *testing.T) (refs []role.ImportRef, pack []byte, tip, first stri
 	dir := t.TempDir()
 	run := func(args ...string) string {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), bin, append([]string{"-c", "user.name=Ann", "-c", "user.email=ann@example.invalid", "-c", "init.defaultBranch=main"}, args...)...)
+		cmd := exec.CommandContext(t.Context(), "/bin/true")
+		cmd.Path, cmd.Args = bin, append([]string{bin, "-c", "user.name=Ann", "-c", "user.email=ann@example.invalid", "-c", "init.defaultBranch=main"}, args...)
 		cmd.Dir = dir
 		cmd.Env = append(testlib.Env(dir), "HOME="+dir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 		out, err := cmd.CombinedOutput()
@@ -38,16 +39,7 @@ func workRepo(t *testing.T) (refs []role.ImportRef, pack []byte, tip, first stri
 		}
 		return strings.TrimSpace(string(out))
 	}
-	write := func(name, body string) {
-		t.Helper()
-		p := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	write := func(name, body string) { writeFile(t, dir, name, body) }
 	run("init", "--quiet")
 	write("README.md", "# payments\n")
 	write("src/a.go", "package a\n")
@@ -64,7 +56,8 @@ func workRepo(t *testing.T) (refs []role.ImportRef, pack []byte, tip, first stri
 	run("add", "-A")
 	run("commit", "--quiet", "-m", "feature work")
 	feature := run("rev-parse", "HEAD")
-	cmd := exec.CommandContext(t.Context(), bin, "pack-objects", "--revs", "--stdout")
+	cmd := exec.CommandContext(t.Context(), "/bin/true")
+	cmd.Path, cmd.Args = bin, []string{bin, "pack-objects", "--revs", "--stdout"}
 	cmd.Dir = dir
 	cmd.Env = append(testlib.Env(dir), "HOME="+dir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	cmd.Stdin = strings.NewReader("refs/heads/main\nrefs/heads/feature\nrefs/tags/v1\n")
@@ -101,13 +94,37 @@ func TestTheReadsOfARepositoryOnDiskThroughTheAPI(t *testing.T) {
 	if branches.status != 200 || len(itemsOf(t, branches)) != 2 {
 		t.Fatalf("the branches: %+v", branches)
 	}
-	main := itemsOf(t, branches)[1].(map[string]any)
-	if main["name"] != "main" || main["is_default"] != true || object(t, main["tip"])["id"] != tip {
+	main := object(t, itemsOf(t, branches)[1])
+	if main["name"] != "main" || !isDefaultBranch(main["is_default"]) || object(t, main["tip"])["id"] != tip {
 		t.Errorf("main: %v", main)
 	}
-	if feature := itemsOf(t, branches)[0].(map[string]any); feature["ahead"] != float64(1) || feature["behind"] != float64(0) {
+	if feature := object(t, itemsOf(t, branches)[0]); feature["ahead"] != float64(1) || feature["behind"] != float64(0) {
 		t.Errorf("feature: %v", feature)
 	}
+	readsOfTheHistory(t, w, tip, first)
+	refusedAndSeparate(t, w)
+}
+
+// refusedAndSeparate checks that a path outside the repository is refused and that another Organization's repository of the same name is
+// its own: no branch, no file of this one.
+func refusedAndSeparate(t *testing.T, w *diskWorld) {
+	t.Helper()
+	if a := w.call(t, "acme", "GET", "/repositories/payments/blob?path=../x", ""); a.status != 422 {
+		t.Errorf("a path outside the repository: %+v", a)
+	}
+	// Another Organization's repository of the same name is its own: no branch, no history of this one.
+	other := w.call(t, "other", "GET", "/repositories/payments/refs", "")
+	if other.status != 200 || len(itemsOf(t, other)) != 0 {
+		t.Errorf("the other Organization's repository: %+v", other)
+	}
+	if a := w.call(t, "other", "GET", "/repositories/payments/blob?path=src/a.go", ""); a.status != 404 {
+		t.Errorf("a file of another Organization's repository: %+v", a)
+	}
+}
+
+// readsOfTheHistory reads the log (in two pages), the root of the tree, a file and a comparison of the repository of Organization acme.
+func readsOfTheHistory(t *testing.T, w *diskWorld, tip, first string) {
+	t.Helper()
 	commits := w.call(t, "acme", "GET", "/repositories/payments/commits?limit=1", "")
 	if commits.status != 200 || len(itemsOf(t, commits)) != 1 || commits.body["next_cursor"] == nil {
 		t.Fatalf("the log: %+v", commits)
@@ -128,17 +145,7 @@ func TestTheReadsOfARepositoryOnDiskThroughTheAPI(t *testing.T) {
 	if cmp.status != 200 || cmp.body["merge_base"] != tip || object(t, cmp.body["patch"])["text"] == nil {
 		t.Errorf("the comparison: %+v", cmp)
 	}
-	if a := w.call(t, "acme", "GET", "/repositories/payments/blob?path=../x", ""); a.status != 422 {
-		t.Errorf("a path outside the repository: %+v", a)
-	}
-	// Another Organization's repository of the same name is its own: no branch, no history of this one.
-	other := w.call(t, "other", "GET", "/repositories/payments/refs", "")
-	if other.status != 200 || len(itemsOf(t, other)) != 0 {
-		t.Errorf("the other Organization's repository: %+v", other)
-	}
-	if a := w.call(t, "other", "GET", "/repositories/payments/blob?path=src/a.go", ""); a.status != 404 {
-		t.Errorf("a file of another Organization's repository: %+v", a)
-	}
+	refusedAndSeparate(t, w)
 }
 
 func itemsOf(t *testing.T, a diskAnswer) []any { return itemsOf2(t, a, "items") }
@@ -159,4 +166,18 @@ func object(t *testing.T, v any) map[string]any {
 		t.Fatalf("not an object: %v", v)
 	}
 	return m
+}
+
+func isDefaultBranch(v any) bool { b, ok := v.(bool); return ok && b }
+
+// writeFile writes a file under dir, with the directories it needs.
+func writeFile(t *testing.T, dir, name, body string) {
+	t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -29,8 +29,9 @@ type history struct {
 
 func (hs *history) git(args ...string) string {
 	hs.t.Helper()
-	cmd := exec.CommandContext(hs.t.Context(), hs.h.git, append([]string{"-c", "user.name=Ann", "-c", "user.email=ann@example.invalid", "-c", "init.defaultBranch=main",
-		"-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd := exec.CommandContext(hs.t.Context(), "/bin/true")
+	cmd.Path, cmd.Args = hs.h.git, append([]string{hs.h.git, "-c", "user.name=Ann", "-c", "user.email=ann@example.invalid", "-c", "init.defaultBranch=main",
+		"-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false"}, args...)
 	cmd.Dir = hs.work
 	cmd.Env = append(testlib.Env(hs.work), "HOME="+hs.work, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_DATE=2026-03-01T10:00:00Z", "GIT_COMMITTER_DATE=2026-03-01T10:00:00Z")
@@ -109,9 +110,19 @@ func TestRefsListBranchesByNameWithTheirTipsAndCounts(t *testing.T) {
 	if feature.Name != "feature" || main.Name != "main" || !main.IsDefault || feature.IsDefault {
 		t.Errorf("the order and the default: %+v", page.Items)
 	}
-	if main.Tip.ID != third || main.Tip.Subject != "third: binary" || main.Tip.Author != "Ann" || main.Tip.AuthoredAt.IsZero() {
-		t.Errorf("the tip of main: %+v", main.Tip)
+	checkTip(t, main.Tip, third)
+	checkCounts(t, feature, main)
+}
+
+func checkTip(t *testing.T, tip gitview.CommitSummary, want string) {
+	t.Helper()
+	if tip.ID != want || tip.Subject != "third: binary" || tip.Author != "Ann" || tip.AuthoredAt.IsZero() {
+		t.Errorf("the tip of main: %+v", tip)
 	}
+}
+
+func checkCounts(t *testing.T, feature, main gitview.Ref) {
+	t.Helper()
 	if feature.Ahead != 2 || feature.Behind != 1 || feature.CountsBounded || main.Ahead != 0 || main.Behind != 0 {
 		t.Errorf("the counts: feature %d/%d main %d/%d", feature.Ahead, feature.Behind, main.Ahead, main.Behind)
 	}
@@ -189,7 +200,7 @@ func TestCommitsArePagedAtAFixedTipAndByPath(t *testing.T) {
 	hs.commit("fourth", map[string]string{"x.txt": "x\n"})
 	hs.push()
 	next, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: first.Tip, Skip: 2, Limit: 2})
-	if err != nil || len(next.Items) != 1 || next.More || next.Items[0].Subject != "first: readme and source" || next.Items[0].Parents == nil && false {
+	if err != nil || len(next.Items) != 1 || next.More || next.Items[0].Subject != "first: readme and source" {
 		t.Fatalf("the second page: %+v %v", next, err)
 	}
 	if first.Items[1].ID != second || len(first.Items[0].Parents) != 1 || first.Items[0].Parents[0] != second {
@@ -211,7 +222,7 @@ func TestALogIsNotPagedIntoDeeperThanTheBound(t *testing.T) {
 
 func TestACommitHasItsFilesWithCountsRenamesAndBinaries(t *testing.T) {
 	hs := newHistory(t)
-	_, second, third := hs.standard()
+	_, second, _ := hs.standard()
 	c, err := hs.h.srv.Commit(t.Context(), hs.caller, second)
 	if err != nil || c.Subject != "second: change a, add docs" || c.Message != "second: change a, add docs" || len(c.Parents) != 1 || c.Signature.Present {
 		t.Fatalf("the commit: %+v %v", c, err)
@@ -223,10 +234,20 @@ func TestACommitHasItsFilesWithCountsRenamesAndBinaries(t *testing.T) {
 	if a := got["src/a.go"]; a.Status != "M" || a.Additions != 2 || a.Deletions != 0 || got["docs/guide.md"].Status != "A" || c.Additions != 3 {
 		t.Errorf("the files: %+v", c.Files)
 	}
+}
+
+func TestACommitOfABinaryFileSaysSo(t *testing.T) {
+	hs := newHistory(t)
+	_, _, third := hs.standard()
 	b, err := hs.h.srv.Commit(t.Context(), hs.caller, third)
 	if err != nil || len(b.Files) != 1 || !b.Files[0].Binary || b.Files[0].Path != "logo.bin" {
 		t.Errorf("a binary file: %+v %v", b.Files, err)
 	}
+}
+
+func TestACommitSaysWhatWasRenamed(t *testing.T) {
+	hs := newHistory(t)
+	hs.standard()
 	hs.git("mv", "src/b.go", "src/renamed.go")
 	hs.git("commit", "--quiet", "-m", "rename")
 	hs.push()
@@ -300,6 +321,15 @@ func TestATreeListsDirectoriesFirstWithTheirLastCommitsAndKeepsThem(t *testing.T
 	}
 	if last["README.md"] != first || last["src"] != second || last["docs"] != second {
 		t.Errorf("the last commits: %v (first %s second %s)", last, first, second)
+	}
+}
+
+// What was found for a directory at a commit is kept: reading it again runs no log.
+func TestTheLastCommitsOfADirectoryAreKept(t *testing.T) {
+	hs := newHistory(t)
+	hs.standard()
+	if _, err := hs.h.srv.Tree(t.Context(), hs.caller, gitview.TreeQuery{Rev: "main", WithLast: true}); err != nil {
+		t.Fatal(err)
 	}
 	before := len(hs.h.runner.processes())
 	again, err := hs.h.srv.Tree(t.Context(), hs.caller, gitview.TreeQuery{Rev: "main", WithLast: true})
@@ -394,6 +424,11 @@ func TestCompareGivesTheMergeBaseTheCommitsAndTheChangedFiles(t *testing.T) {
 	if c.Base != third {
 		t.Errorf("the base is the commit: %s", c.Base)
 	}
+}
+
+func TestCompareGivesThePatchOfOneFileOnRequest(t *testing.T) {
+	hs := newHistory(t)
+	hs.standard()
 	p, err := hs.h.srv.Compare(t.Context(), hs.caller, gitview.CompareQuery{Base: "main", Head: "feature", Path: "src/c.go"})
 	if err != nil || p.Patch == nil || !strings.Contains(p.Patch.Text, "+func C() {}") || p.Patch.Truncated {
 		t.Errorf("the patch: %+v %v", p.Patch, err)
@@ -617,7 +652,9 @@ func TestOneCallerHasAShareOfTheReads(t *testing.T) {
 		t.Errorf("a read of another caller: %v", err)
 	}
 	close(slow.release)
-	<-done
+	if err := <-done; err != nil {
+		t.Errorf("the first read: %v", err)
+	}
 }
 
 // A Git command that runs past the time of a read is ended, and the read says it was too much; so is one that writes past its bound.
@@ -656,4 +693,41 @@ func TestEveryGitProcessOfAReadHasTheHardenedSettings(t *testing.T) {
 		}
 	}
 	_ = strconv.Itoa
+}
+
+// A directory with more entries than the bound lists the bound and says so; a blame that asks for more lines than the bound gives the bound.
+func TestADirectoryAndABlameAreCutAtTheirBounds(t *testing.T) {
+	hs := newHistory(t, func(c *Config) { c.Limits.Browse.MaxTreeEntries = 2; c.Limits.Browse.MaxBlameLines = 1 })
+	hs.commit("many", map[string]string{"a": "1\n2\n3\n", "b": "b\n", "c": "c\n", "d": "d\n"})
+	hs.push()
+	tr, err := hs.h.srv.Tree(t.Context(), hs.caller, gitview.TreeQuery{Rev: "main"})
+	if err != nil || !tr.Truncated || len(tr.Entries) != 2 {
+		t.Errorf("four entries and a bound of two: %+v %v", tr, err)
+	}
+	b, err := hs.h.srv.Blame(t.Context(), hs.caller, gitview.BlameQuery{Rev: "main", Path: "a", From: 1, To: 3})
+	if err != nil || len(b.Lines) != 1 || b.To != 1 || b.Total != 3 {
+		t.Errorf("three lines asked and a bound of one: %+v %v", b, err)
+	}
+}
+
+// A read waits for a slot of the whole server as well as its own: with every shared slot taken (by fetches and pushes) a read is told
+// the server is busy, so reads and transfers draw from the one pool.
+func TestAReadNeedsASharedSlotToo(t *testing.T) {
+	hs := newHistory(t, func(c *Config) {
+		c.Limits.MaxConcurrent = 1
+		c.Limits.MaxPerCaller = 1
+		c.Limits.Browse.QueueWait = 50 * time.Millisecond
+	})
+	hs.standard()
+	release, err := hs.h.srv.slots.acquire(t.Context(), "fetcher", time.Second, make(chan struct{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = hs.h.srv.Commit(t.Context(), hs.caller, "main"); !errors.Is(err, gitview.ErrBusy) {
+		t.Errorf("a read with every shared slot taken: %v, want ErrBusy", err)
+	}
+	release()
+	if _, err = hs.h.srv.Commit(t.Context(), hs.caller, "main"); err != nil {
+		t.Errorf("a read once a slot is free: %v", err)
+	}
 }

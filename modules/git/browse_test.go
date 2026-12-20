@@ -188,6 +188,20 @@ func TestEveryReadAsksTheBrowserForTheRightThing(t *testing.T) {
 	for _, p := range []string{"/commits/" + id, "/tree?path=src&last_commits=true", "/blob?path=src/a.go&ref=v1", "/compare?head=feature&path=a.go", "/blame?path=a.go&from=2&to=4"} {
 		expect(t, p, w.call(t, "GET", "/repositories/payments"+p, ""), 200)
 	}
+	checkAsked(t, fb)
+	repo := w.call(t, "GET", "/repositories/payments", "")
+	for _, c := range fb.callers {
+		if c.Repository.String() != fmt.Sprint(repo.body["id"]) || c.Key == "" || c.Key == uuid.Nil.String() || c.Organization == uuid.Nil {
+			t.Errorf("the caller of a read: %+v", c)
+		}
+	}
+	expect(t, "a blob needs a path", w.call(t, "GET", "/repositories/payments/blob", ""), 400)
+	expect(t, "a comparison needs a head", w.call(t, "GET", "/repositories/payments/compare", ""), 400)
+}
+
+// checkAsked checks what the Browser was last asked by each read: the ref (the default branch when none was named), the path and the range.
+func checkAsked(t *testing.T, fb *fakeBrowser) {
+	t.Helper()
 	if fb.lastRev != "v1" || fb.lastPth != "src/a.go" {
 		t.Errorf("the blob: %q %q", fb.lastRev, fb.lastPth)
 	}
@@ -200,14 +214,6 @@ func TestEveryReadAsksTheBrowserForTheRightThing(t *testing.T) {
 	if fb.lastBl.Rev != "trunk" || fb.lastBl.Path != "a.go" || fb.lastBl.From != 2 || fb.lastBl.To != 4 {
 		t.Errorf("the blame: %+v", fb.lastBl)
 	}
-	repo := w.call(t, "GET", "/repositories/payments", "")
-	for _, c := range fb.callers {
-		if c.Repository.String() != fmt.Sprint(repo.body["id"]) || c.Key == "" || c.Key == uuid.Nil.String() || c.Organization == uuid.Nil {
-			t.Errorf("the caller of a read: %+v", c)
-		}
-	}
-	expect(t, "a blob needs a path", w.call(t, "GET", "/repositories/payments/blob", ""), 400)
-	expect(t, "a comparison needs a head", w.call(t, "GET", "/repositories/payments/compare", ""), 400)
 }
 
 // A repository is found by its name or by a name it had; one that is not there, or is in another Organization, is not found, and the

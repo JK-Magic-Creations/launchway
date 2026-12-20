@@ -105,6 +105,15 @@ func (r reader) changes(ctx context.Context, base, head, path string) (files []g
 	return files, truncated || cutStat || cutStatus, nil
 }
 
+// atoi is a number of lines Git wrote, or 0 for text that is not one.
+func atoi(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
 type statLine struct {
 	add, del   int
 	binary     bool
@@ -125,8 +134,7 @@ func parseNumstat(raw []byte) []statLine {
 		if f[0] == "-" {
 			line.binary = true
 		} else {
-			line.add, _ = strconv.Atoi(f[0])
-			line.del, _ = strconv.Atoi(f[1])
+			line.add, line.del = atoi(f[0]), atoi(f[1])
 		}
 		if f[2] == "" && i+2 < len(parts) {
 			line.oldp, line.path = parts[i+1], parts[i+2]
@@ -192,9 +200,9 @@ func (s *Server) Tree(ctx context.Context, c gitview.Caller, q gitview.TreeQuery
 	}
 	var out gitview.Tree
 	err = s.read(ctx, c, func(ctx context.Context, r reader) error {
-		commit, err := r.commit(ctx, q.Rev)
-		if err != nil {
-			return err
+		commit, cerr := r.commit(ctx, q.Rev)
+		if cerr != nil {
+			return cerr
 		}
 		out, err = r.tree(ctx, commit, p)
 		if err != nil || !q.WithLast || len(out.Entries) == 0 {
@@ -380,7 +388,7 @@ func (r reader) lastCommits(ctx context.Context, commit, dir string, names []str
 }
 
 // collectLast reads one round of the walk and records, for each wanted name not yet found, the commit that changed it.
-func (r reader) collectLast(raw, dir string, want map[string]bool, found map[string]gitview.CommitSummary) int {
+func (reader) collectLast(raw, dir string, want map[string]bool, found map[string]gitview.CommitSummary) int {
 	count := 0
 	for _, chunk := range strings.Split(raw, "\x01") {
 		if chunk == "" {
@@ -417,9 +425,9 @@ func (s *Server) Blob(ctx context.Context, c gitview.Caller, rev, p string) (git
 	}
 	var out gitview.Blob
 	err = s.read(ctx, c, func(ctx context.Context, r reader) error {
-		commit, err := r.commit(ctx, rev)
-		if err != nil {
-			return err
+		commit, cerr := r.commit(ctx, rev)
+		if cerr != nil {
+			return cerr
 		}
 		out, err = r.blob(ctx, commit, p)
 		return err
@@ -437,7 +445,10 @@ func (r reader) entryOf(ctx context.Context, commit, p string) (mode, kind, id s
 		meta, name, ok := strings.Cut(rec, "\t")
 		f := strings.Fields(meta)
 		if ok && len(f) >= 4 && name == p {
-			n, _ := strconv.ParseInt(f[3], 10, 64)
+			n, perr := strconv.ParseInt(f[3], 10, 64)
+			if perr != nil {
+				n = 0
+			}
 			return f[0], f[1], f[2], n, nil
 		}
 	}

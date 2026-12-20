@@ -6033,6 +6033,7 @@ paths:
           required: false
           schema:
             type: integer
+            maximum: 100000000
             minimum: 1
         - description: The last line.
           name: to
@@ -6040,6 +6041,7 @@ paths:
           required: false
           schema:
             type: integer
+            maximum: 100000000
             minimum: 1
       responses:
         "200":
@@ -6244,6 +6246,7 @@ paths:
           schema:
             type: string
             maxLength: 200
+            pattern: ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$
       responses:
         "200":
           description: The answer.
