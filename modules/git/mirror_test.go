@@ -817,7 +817,7 @@ func TestAFinishAndAChangeOfTheSameMirrorDoNotDeadlock(t *testing.T) {
 	stationCtx := actortest.Station(t.Context(), w.st.ID, w.st.TokenRef, uuid.New())
 	go func() { errs <- w.units.Do(stationCtx, w.scope, false, finish) }()
 	for range 2 {
-		if err := <-errs; err != nil && strings.Contains(err.Error(), "deadlock") {
+		if err := <-errs; err != nil && tenancy.IsConflicting(err) {
 			t.Errorf("a unit was ended by the database: %v", err)
 		}
 	}

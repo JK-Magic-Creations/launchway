@@ -25,14 +25,14 @@ func systemResolver(ctx context.Context, host string) ([]netip.Addr, error) {
 
 // blockedPrefixes are the ranges besides those netip names that are not public: this network, shared address space (CGNAT), the
 // protocol and benchmark ranges, the documentation ranges, reserved and broadcast, NAT64, the old IPv4-compatible form and 6to4.
-var blockedPrefixes = func() []netip.Prefix {
+func blockedPrefixes() []netip.Prefix {
 	var out []netip.Prefix
 	for _, p := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
 		"64:ff9b::/96", "64:ff9b:1::/48", "::/96", "2002::/16", "2001:db8::/32", "100::/64"} {
 		out = append(out, netip.MustParsePrefix(p))
 	}
 	return out
-}()
+}
 
 // blocked says whether an address is one this Station does not push to unless the operator allowed the host: loopback, private (RFC 1918
 // and unique local), link-local (169.254.169.254 of a cloud's metadata among them), shared, reserved, multicast and unspecified
@@ -42,7 +42,7 @@ func blocked(ip netip.Addr) bool {
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
 		return true
 	}
-	return slices.ContainsFunc(blockedPrefixes, func(p netip.Prefix) bool { return p.Contains(ip) })
+	return slices.ContainsFunc(blockedPrefixes(), func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
 // checkedPins resolves the host of the mirror's address, refuses it when any address it gave is not public (unless the operator named the

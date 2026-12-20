@@ -69,14 +69,14 @@ func validTargetHost(host string) error {
 
 // blockedPrefixes are the ranges besides those netip names that are not public: this network, shared address space (CGNAT), the
 // protocol and benchmark ranges, the documentation ranges, reserved and broadcast, NAT64, the old IPv4-compatible form and 6to4.
-var blockedPrefixes = func() []netip.Prefix {
+func blockedPrefixes() []netip.Prefix {
 	var out []netip.Prefix
 	for _, p := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
 		"64:ff9b::/96", "64:ff9b:1::/48", "::/96", "2002::/16", "2001:db8::/32", "100::/64"} {
 		out = append(out, netip.MustParsePrefix(p))
 	}
 	return out
-}()
+}
 
 // blockedAddress says whether an address is one a mirror may not be pushed to. An IPv4 address written in IPv6 (::ffff:a.b.c.d) is
 // judged as the IPv4 address.
@@ -85,7 +85,7 @@ func blockedAddress(ip netip.Addr) bool {
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
 		return true
 	}
-	for _, p := range blockedPrefixes {
+	for _, p := range blockedPrefixes() {
 		if p.Contains(ip) {
 			return true
 		}
