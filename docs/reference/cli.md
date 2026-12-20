@@ -210,8 +210,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `listInstallationTrail` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listInstallationTrailKinds` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listMemberPasskeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
-| `listMemberSessions` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listMemberSSHKeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `listMemberSessions` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listOperatorPasskeys` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOperatorSessions` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOrganizationOwners` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -222,11 +222,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `ping` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `pingFinishStationEcho` | route of a Station, which signs its own requests |
 | `pingGetStationEcho` | route of a Station, which signs its own requests |
-| `pipelinesFinishPlan` | route of a Station, which signs its own requests |
-| `pipelinesFinishStep` | route of a Station, which signs its own requests |
 | `pipelinesGetFlight` | the route does not take a bearer token |
-| `pipelinesHeldPlan` | route of a Station, which signs its own requests |
-| `pipelinesHeldStep` | route of a Station, which signs its own requests |
 | `pipelinesListFlightSteps` | the route does not take a bearer token |
 | `pipelinesListFlights` | the route does not take a bearer token |
 | `pipelinesPurgePipeline` | the route does not take a bearer token |
