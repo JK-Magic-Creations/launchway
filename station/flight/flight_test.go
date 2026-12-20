@@ -503,50 +503,49 @@ func checkRun(t *testing.T, r *rig, w agent.Work) {
 	}
 }
 
-// quick is a backoff that does not wait.
-func quick(int) time.Duration { return 0 }
+// retries is the Retry of a test: it counts the calls made through it and makes each once.
+type retries struct{ calls []string }
 
-func TestAStepResultTheServerCouldNotTakeIsSentAgainUntilItIsTaken(t *testing.T) {
+func (r *retries) retry(ctx context.Context, what string, call func(context.Context) error) error {
+	r.calls = append(r.calls, what)
+	return call(ctx)
+}
+
+func TestTheResultOfAStepAndOfAPlanGoThroughTheAgentsRetry(t *testing.T) {
 	r := newRig(t, nil, nil)
-	r.h.Backoff = quick
-	r.m.sequence = map[string][]error{"step-result": {&client.Error{Status: http.StatusServiceUnavailable}, errors.New("connection reset"), nil}}
-	res, sent, err := r.handle(work(t, 1))
-	if err != nil || !res.Reported || sent.Outcome != "succeeded" {
-		t.Fatalf("%+v, %+v, %v", res, sent, err)
+	var seen retries
+	w := work(t, 1)
+	w.Retry = seen.retry
+	if _, err := r.h.Handle(t.Context(), w); err != nil || len(seen.calls) != 1 || !strings.Contains(seen.calls[0], "step-result") {
+		t.Fatalf("the step: %v, %v", seen.calls, err)
 	}
-	if got := r.m.parts(); len(got) != 4 || got[3] != "step-result" {
-		t.Fatalf("the calls were %v: want the read and three sends", got)
+	seen = retries{}
+	w.Retry = seen.retry
+	m := &fakeModule{plan: planJSON}
+	if _, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m)}).Handle(t.Context(), w); err != nil || len(seen.calls) != 1 || !strings.Contains(seen.calls[0], "plan-result") {
+		t.Fatalf("the plan: %v, %v", seen.calls, err)
 	}
 }
 
-func TestAStepResultTheServerAnswersFinallyIsNotSentAgain(t *testing.T) {
+func TestAStepResultTheServerAnswersFinallyEndsInNoGenericFinish(t *testing.T) {
 	for _, status := range []int{http.StatusConflict, http.StatusNotFound, http.StatusUnauthorized} {
 		r := newRig(t, nil, nil)
-		r.h.Backoff = quick
 		r.m.failure = map[string]error{"step-result": &client.Error{Status: status}}
 		res, err := r.h.Handle(t.Context(), work(t, 1))
-		if err == nil || len(r.m.parts()) != 2 || !res.Reported {
-			t.Errorf("%d: %+v, %v, calls %v: want one send, an error, and no generic finish", status, res, err, r.m.parts())
+		if err == nil || !res.Reported {
+			t.Errorf("%d: %+v, %v: want an error and a result the agent leaves alone", status, res, err)
 		}
 	}
 }
 
-func TestAStepResultIsNotSentAgainOnceTheLeaseIsLost(t *testing.T) {
+func TestAStepResultThatCouldNotBeSentBeforeTheLeaseEndedIsLeftToTheLease(t *testing.T) {
 	r := newRig(t, nil, nil)
 	ctx, cancel := context.WithCancel(t.Context())
-	r.h.Backoff = func(int) time.Duration { cancel(); return 0 }
-	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusServiceUnavailable}}
-	res, err := r.h.Handle(ctx, work(t, 1))
-	if err == nil || !res.Started || res.Reported || len(r.m.parts()) != 2 {
-		t.Fatalf("%+v, %v, calls %v: want the item left to its lease after one send", res, err, r.m.parts())
-	}
-}
-
-func TestAPlanResultIsSentAgainToo(t *testing.T) {
-	m := &fakeModule{plan: planJSON, sequence: map[string][]error{"plan-result": {&client.Error{Status: http.StatusBadGateway}, nil}}}
-	res, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m), Backoff: quick}).Handle(t.Context(), work(t, 1))
-	if err != nil || !res.Reported || len(m.parts()) != 3 {
-		t.Fatalf("%+v, %v, calls %v", res, err, m.parts())
+	w := work(t, 1)
+	w.Retry = func(context.Context, string, func(context.Context) error) error { cancel(); return ctx.Err() }
+	res, err := r.h.Handle(ctx, w)
+	if err == nil || !res.Started || res.Reported {
+		t.Fatalf("%+v, %v: want the item left to its lease", res, err)
 	}
 }
 

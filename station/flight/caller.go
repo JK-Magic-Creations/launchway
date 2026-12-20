@@ -9,11 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
-	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
@@ -95,38 +92,13 @@ func authOf(cred *credentialRef, repoURL string, run secrets.Request) (git.Auth,
 // errCredentialField is the refusal of a credential the Station cannot send as a Git credential.
 var errCredentialField = errors.New("flight: the credential of a repository is a whole value of a store, with no field, and the address must be a plain one")
 
-// Backoff says how long to wait before the next try of a report, after attempt tries that failed (the first is 1).
-type Backoff func(attempt int) time.Duration
-
-// defaultBackoff doubles from a second to half a minute.
-func defaultBackoff(attempt int) time.Duration {
-	return min(time.Second<<min(attempt-1, 5), 30*time.Second)
-}
-
-// mayTryAgain says whether a failed report can be sent again under the same fence: the server did not answer, or it answered that it is
-// in trouble. Any other answer (a refused fence, an item that is not there, a refused credential, a bad result) is final.
-func mayTryAgain(err error) bool {
-	var answer *client.Error
-	if errors.As(err, &answer) {
-		return answer.Status >= 500 || answer.Status == http.StatusTooManyRequests
+// report sends a result to a module route through the agent's retry (w.Retry), which sends it again while the server cannot be reached or
+// is in trouble, until it is taken, the server gives a final answer, or the lease is lost. The server replays the same result under the
+// same fence, so a try that did arrive and was lost on the way back does no harm. Without a Retry the result is sent once.
+func report(ctx context.Context, c Caller, w agent.Work, part string, body any) error {
+	send := func(ctx context.Context) error { return call(ctx, c, w.Item, part, body, nil) }
+	if w.Retry == nil {
+		return send(ctx)
 	}
-	return client.IsNetwork(err)
-}
-
-// report sends a result to a module route and sends it again while the server cannot be reached or is in trouble, until it is accepted,
-// the server gives a final answer, or ctx ends (the lease is lost or the Station is stopping). The same result under the same fence is
-// replayed by the server, so a try that did arrive and was lost on the way back does no harm.
-func report(ctx context.Context, c Caller, item fmt.Stringer, part string, body any, backoff Backoff) error {
-	if backoff == nil {
-		backoff = defaultBackoff
-	}
-	for attempt := 1; ; attempt++ {
-		err := call(ctx, c, item, part, body, nil)
-		if err == nil || !mayTryAgain(err) {
-			return err
-		}
-		if werr := wait.For(ctx, "the report of "+part+" to be sent again", backoff(attempt)); werr != nil {
-			return errors.Join(err, werr)
-		}
-	}
+	return w.Retry(ctx, "the "+part+" to reach the server", send)
 }

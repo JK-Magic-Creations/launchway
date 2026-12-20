@@ -795,3 +795,48 @@ func TestAHandlerThatFailedBeforeTheServerBeganTheWorkAsksForTheItemToBeHandedBa
 		t.Fatalf("the item was finished %d times", f)
 	}
 }
+
+// A handler's report goes through the Work's Retry: it is sent again after a 503 and a lost connection, and not after a final answer or
+// once the item's context has ended.
+func TestTheRetryOfAHandlersWorkSendsAgainOnlyWhatMayBeSentAgain(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+	a := newAgent(t, srv, clk, Config{Wait: func(ctx context.Context, _ string, _ time.Duration) error { return ctx.Err() }})
+	type outcome struct {
+		tries int
+		err   error
+	}
+	got := make(chan map[string]outcome, 1)
+	a.Register("test.step", handle(func(ctx context.Context, w Work) (Result, error) {
+		out := map[string]outcome{}
+		for name, answers := range map[string][]error{
+			"503 then reset then ok": {&client.Error{Status: 503}, errors.New("reset"), nil},
+			"429 then ok":            {&client.Error{Status: 429}, nil},
+			"409":                    {&client.Error{Status: 409}, nil},
+			"404":                    {&client.Error{Status: 404}, nil},
+		} {
+			tries := 0
+			err := w.Retry(ctx, name, func(context.Context) error { e := answers[tries]; tries++; return e })
+			out[name] = outcome{tries, err}
+		}
+		got <- out
+		return Result{Reported: true}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	out := <-got
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"503 then reset then ok": 3, "429 then ok": 2, "409": 1, "404": 1}
+	for name, tries := range want {
+		if out[name].tries != tries {
+			t.Errorf("%s: %d tries, want %d", name, out[name].tries, tries)
+		}
+	}
+	if out["409"].err == nil || out["503 then reset then ok"].err != nil {
+		t.Errorf("the answers were %+v", out)
+	}
+}

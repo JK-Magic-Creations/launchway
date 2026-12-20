@@ -26,8 +26,6 @@ import (
 type StepHandler struct {
 	Git    Git
 	Caller CallerOf
-	// Backoff is the wait between tries of a report; nil doubles from a second to half a minute.
-	Backoff Backoff
 	// Workspaces is the directory the step's workspace is made in, named after the item; the inner handler uses the same one.
 	Workspaces string
 	inner      *agent.StepHandler
@@ -101,7 +99,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		out = resultOf(inner, herr)
 	}
 	out.Fence = w.Fence
-	if err = report(ctx, c, w.Item, "step-result", out, h.Backoff); err != nil {
+	if err = report(ctx, c, w, "step-result", out); err != nil {
 		// The generic finish does not take a module's item, so whatever the agent does next, it must not try it: a lost lease leaves the
 		// item to its lease, and a final answer of the server is its own decision.
 		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the step: %w", err)

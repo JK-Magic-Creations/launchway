@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"sync"
 	"sync/atomic"
@@ -34,6 +35,10 @@ type Work struct {
 	// Secrets is the Station's one store layer, the only way a handler reads a secret; nil when the Station was started with no
 	// store file.
 	Secrets *secrets.Layer
+	// Retry runs call under ctx and runs it again, with a growing wait, while it fails because the server cannot be reached or answers
+	// that it is in trouble (a 5xx or a 429), until it works, the server gives a final answer, or ctx ends. A handler that reports to a
+	// route of its own owner uses it for the report, which the server takes again under the same fence.
+	Retry func(ctx context.Context, what string, call func(context.Context) error) error
 }
 
 // Result is how a handler ended. Outcome is "succeeded" or "failed" and Code a result code of the work. Reported is true when the
@@ -412,7 +417,7 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 			}
 		})
 	})
-	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets}
+	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again}
 	// The handler delivers its result over fin, which it closes when it ends, so the result is never read from memory the handler may
 	// still be writing.
 	fin := make(chan handled, 1)
@@ -533,6 +538,30 @@ func (r *run) retry(what string, call func(context.Context) error) error {
 			return err
 		}
 	}
+}
+
+// again is the Retry of a handler's Work: the call is made under ctx, the item's own, so a lost lease ends it.
+func (r *run) again(ctx context.Context, what string, call func(context.Context) error) error {
+	for attempt := 1; ; attempt++ {
+		err := call(ctx)
+		if err == nil || !mayTryAgain(err) {
+			return err
+		}
+		r.a.cfg.Log.Warn("the server did not take it; trying again", "error", err, "for", what, "attempt", attempt)
+		if werr := r.a.cfg.Wait(ctx, what, r.backoff(attempt)); werr != nil {
+			return errors.Join(err, werr)
+		}
+	}
+}
+
+// mayTryAgain says whether a failed call can be made again: the server did not answer, or it answered that it is in trouble. Any other
+// answer (a refused fence, an item that is not there, a refused credential, a bad request) is final.
+func mayTryAgain(err error) bool {
+	var answer *client.Error
+	if errors.As(err, &answer) {
+		return answer.Status >= http.StatusInternalServerError || answer.Status == http.StatusTooManyRequests
+	}
+	return client.IsNetwork(err)
 }
 
 // shutdown ends the work the handlers hold outside the agent's calls, once the grace period is over. Each handler that is a Stopper is

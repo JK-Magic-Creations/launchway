@@ -19,8 +19,6 @@ var _ agent.Handler = (*PlanHandler)(nil)
 type PlanHandler struct {
 	Git    Git
 	Caller CallerOf
-	// Backoff is the wait between tries of a report; nil doubles from a second to half a minute.
-	Backoff Backoff
 }
 
 // Handle reads the plan work the item holds, reads the file, and reports. A file that cannot be read is a result with a code, not an
@@ -39,7 +37,7 @@ func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, e
 	if res.Code == planGitFailed && ctx.Err() != nil {
 		return agent.Result{Started: true}, ctx.Err() // the lease is lost or the Station is stopping: the item is not reported on
 	}
-	if err = report(ctx, c, w.Item, "plan-result", res, h.Backoff); err != nil {
+	if err = report(ctx, c, w, "plan-result", res); err != nil {
 		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the plan: %w", err)
 	}
 	return agent.Result{Outcome: res.Outcome, Code: res.Code, Reported: true}, nil
