@@ -9,11 +9,10 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const allEnvironments = `-- name: AllEnvironments :many
-SELECT org_id, id, name, name_key, description, tier, place, change_mode, protected, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 ORDER BY place, name_key LIMIT $2::int
+SELECT org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 ORDER BY place, name_key LIMIT $2::int
 `
 
 type AllEnvironmentsParams struct {
@@ -40,7 +39,7 @@ func (q *Queries) AllEnvironments(ctx context.Context, arg AllEnvironmentsParams
 			&i.Tier,
 			&i.Place,
 			&i.ChangeMode,
-			&i.Protected,
+			&i.Protection,
 			&i.MinApprovals,
 			&i.SelfApproval,
 			&i.EmergencyRollback,
@@ -90,11 +89,11 @@ func (q *Queries) CountEnvironmentsOfTier(ctx context.Context, arg CountEnvironm
 }
 
 const createEnvironment = `-- name: CreateEnvironment :one
-INSERT INTO delivery.environments (org_id, id, name, name_key, description, tier, place, change_mode, protected, min_approvals,
+INSERT INTO delivery.environments (org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals,
     self_approval, emergency_rollback, window_spec, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
     $11, $12, $13::jsonb, now(), now())
-RETURNING org_id, id, name, name_key, description, tier, place, change_mode, protected, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at
+RETURNING org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at
 `
 
 type CreateEnvironmentParams struct {
@@ -106,7 +105,7 @@ type CreateEnvironmentParams struct {
 	Tier              string
 	Place             int32
 	ChangeMode        *string
-	Protected         pgtype.Bool
+	Protection        string
 	MinApprovals      int32
 	SelfApproval      string
 	EmergencyRollback string
@@ -124,7 +123,7 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 		arg.Tier,
 		arg.Place,
 		arg.ChangeMode,
-		arg.Protected,
+		arg.Protection,
 		arg.MinApprovals,
 		arg.SelfApproval,
 		arg.EmergencyRollback,
@@ -140,7 +139,7 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 		&i.Tier,
 		&i.Place,
 		&i.ChangeMode,
-		&i.Protected,
+		&i.Protection,
 		&i.MinApprovals,
 		&i.SelfApproval,
 		&i.EmergencyRollback,
@@ -171,8 +170,43 @@ func (q *Queries) DeleteEnvironment(ctx context.Context, arg DeleteEnvironmentPa
 	return result.RowsAffected(), nil
 }
 
+const environmentByID = `-- name: EnvironmentByID :one
+SELECT org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND id = $2
+`
+
+type EnvironmentByIDParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The environment of an id.
+func (q *Queries) EnvironmentByID(ctx context.Context, arg EnvironmentByIDParams) (DeliveryEnvironment, error) {
+	row := q.db.QueryRow(ctx, environmentByID, arg.OrgID, arg.ID)
+	var i DeliveryEnvironment
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Description,
+		&i.Tier,
+		&i.Place,
+		&i.ChangeMode,
+		&i.Protection,
+		&i.MinApprovals,
+		&i.SelfApproval,
+		&i.EmergencyRollback,
+		&i.WindowSpec,
+		&i.IsArchived,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const environmentByKey = `-- name: EnvironmentByKey :one
-SELECT org_id, id, name, name_key, description, tier, place, change_mode, protected, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND name_key = $2
+SELECT org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND name_key = $2
 `
 
 type EnvironmentByKeyParams struct {
@@ -193,7 +227,7 @@ func (q *Queries) EnvironmentByKey(ctx context.Context, arg EnvironmentByKeyPara
 		&i.Tier,
 		&i.Place,
 		&i.ChangeMode,
-		&i.Protected,
+		&i.Protection,
 		&i.MinApprovals,
 		&i.SelfApproval,
 		&i.EmergencyRollback,
@@ -228,7 +262,7 @@ func (q *Queries) EraseEnvironments(ctx context.Context, arg EraseEnvironmentsPa
 }
 
 const listEnvironments = `-- name: ListEnvironments :many
-SELECT org_id, id, name, name_key, description, tier, place, change_mode, protected, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments
+SELECT org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments
 WHERE org_id = $1 AND (place, name_key) > ($2::int, $3::bytea)
 ORDER BY place, name_key
 LIMIT $4::int
@@ -265,7 +299,7 @@ func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsPara
 			&i.Tier,
 			&i.Place,
 			&i.ChangeMode,
-			&i.Protected,
+			&i.Protection,
 			&i.MinApprovals,
 			&i.SelfApproval,
 			&i.EmergencyRollback,
@@ -286,7 +320,7 @@ func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsPara
 }
 
 const lockEnvironment = `-- name: LockEnvironment :one
-SELECT org_id, id, name, name_key, description, tier, place, change_mode, protected, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockEnvironmentParams struct {
@@ -307,7 +341,7 @@ func (q *Queries) LockEnvironment(ctx context.Context, arg LockEnvironmentParams
 		&i.Tier,
 		&i.Place,
 		&i.ChangeMode,
-		&i.Protected,
+		&i.Protection,
 		&i.MinApprovals,
 		&i.SelfApproval,
 		&i.EmergencyRollback,
@@ -374,18 +408,18 @@ func (q *Queries) SetPlace(ctx context.Context, arg SetPlaceParams) (int64, erro
 
 const updateEnvironment = `-- name: UpdateEnvironment :one
 UPDATE delivery.environments
-SET description = $1, tier = $2, change_mode = $3, protected = $4,
+SET description = $1, tier = $2, change_mode = $3, protection = $4,
     min_approvals = $5, self_approval = $6, emergency_rollback = $7,
     window_spec = $8::jsonb, is_archived = $9, version = version + 1, updated_at = now()
 WHERE org_id = $10 AND id = $11 AND version = $12
-RETURNING org_id, id, name, name_key, description, tier, place, change_mode, protected, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at
+RETURNING org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at
 `
 
 type UpdateEnvironmentParams struct {
 	Description       string
 	Tier              string
 	ChangeMode        *string
-	Protected         pgtype.Bool
+	Protection        string
 	MinApprovals      int32
 	SelfApproval      string
 	EmergencyRollback string
@@ -402,7 +436,7 @@ func (q *Queries) UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentPa
 		arg.Description,
 		arg.Tier,
 		arg.ChangeMode,
-		arg.Protected,
+		arg.Protection,
 		arg.MinApprovals,
 		arg.SelfApproval,
 		arg.EmergencyRollback,
@@ -422,7 +456,7 @@ func (q *Queries) UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentPa
 		&i.Tier,
 		&i.Place,
 		&i.ChangeMode,
-		&i.Protected,
+		&i.Protection,
 		&i.MinApprovals,
 		&i.SelfApproval,
 		&i.EmergencyRollback,

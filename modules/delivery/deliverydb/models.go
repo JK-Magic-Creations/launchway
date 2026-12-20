@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // class=operational; about=the environments of an Organization in promotion order, with their tier, change setting, protection and window
@@ -27,10 +26,10 @@ type DeliveryEnvironment struct {
 	Tier string
 	// class=operational; note=the place in the order a change is promoted through
 	Place int32
-	// class=operational; note=none, record or required; null follows the tier
+	// class=operational; note=none, record or required, and empty follows the tier
 	ChangeMode *string
-	// class=operational; note=null follows the tier
-	Protected pgtype.Bool
+	// class=operational; note=tier follows the tier, protected and open say so
+	Protection string
 	// class=operational; note=the fewest different people who must approve a launch here when it is protected
 	MinApprovals int32
 	// class=operational; note=inherit, allow or deny: whether the person who asked may approve their own launch
@@ -69,7 +68,7 @@ type DeliveryFreeze struct {
 	CreatedAt time.Time
 }
 
-// class=operational; about=the row a creation locks before it counts against an Organization's limit
+// class=operational; about=the row a creation locks before it counts against the limit of an Organization
 type DeliveryQuotaLock struct {
 	// class=operational
 	OrgID uuid.UUID

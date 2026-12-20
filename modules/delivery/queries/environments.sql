@@ -15,9 +15,9 @@ SELECT (COALESCE(max(place), -1) + 1)::int FROM delivery.environments WHERE org_
 
 -- name: CreateEnvironment :one
 -- A new environment. A name another environment holds, in any case, is refused by the unique index.
-INSERT INTO delivery.environments (org_id, id, name, name_key, description, tier, place, change_mode, protected, min_approvals,
+INSERT INTO delivery.environments (org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals,
     self_approval, emergency_rollback, window_spec, created_at, updated_at)
-VALUES (@org_id, @id, @name, @name_key, @description, @tier, @place, sqlc.narg('change_mode'), sqlc.narg('protected'), @min_approvals,
+VALUES (@org_id, @id, @name, @name_key, @description, @tier, @place, sqlc.narg('change_mode'), @protection, @min_approvals,
     @self_approval, @emergency_rollback, sqlc.narg('window_spec')::jsonb, now(), now())
 RETURNING *;
 
@@ -32,7 +32,7 @@ SELECT * FROM delivery.environments WHERE org_id = @org_id AND id = @id FOR UPDA
 -- name: UpdateEnvironment :one
 -- The new values of an environment, at the version that was read; no row when the version moved.
 UPDATE delivery.environments
-SET description = @description, tier = @tier, change_mode = sqlc.narg('change_mode'), protected = sqlc.narg('protected'),
+SET description = @description, tier = @tier, change_mode = sqlc.narg('change_mode'), protection = @protection,
     min_approvals = @min_approvals, self_approval = @self_approval, emergency_rollback = @emergency_rollback,
     window_spec = sqlc.narg('window_spec')::jsonb, is_archived = @is_archived, version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND version = @version
@@ -67,3 +67,7 @@ DELETE FROM delivery.environments
 WHERE delivery.environments.org_id = @org_id::uuid AND delivery.environments.id IN (
     SELECT e.id FROM delivery.environments e WHERE e.org_id = @org_id::uuid ORDER BY e.id LIMIT @batch::int
 );
+
+-- name: EnvironmentByID :one
+-- The environment of an id.
+SELECT * FROM delivery.environments WHERE org_id = @org_id AND id = @id;

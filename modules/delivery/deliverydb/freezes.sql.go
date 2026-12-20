@@ -68,6 +68,27 @@ func (q *Queries) CreateFreeze(ctx context.Context, arg CreateFreezeParams) (Del
 	return i, err
 }
 
+const eraseFreezes = `-- name: EraseFreezes :execrows
+DELETE FROM delivery.freezes
+WHERE delivery.freezes.org_id = $1::uuid AND delivery.freezes.id IN (
+    SELECT f.id FROM delivery.freezes f WHERE f.org_id = $1::uuid ORDER BY f.id LIMIT $2::int
+)
+`
+
+type EraseFreezesParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+// A batch of an Organization's freezes, for its deletion; the ones of an environment would go with it, the ones of every environment do not.
+func (q *Queries) EraseFreezes(ctx context.Context, arg EraseFreezesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseFreezes, arg.OrgID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const freezesInForce = `-- name: FreezesInForce :many
 SELECT org_id, id, environment_id, reason, starts_at, ends_at, lifted_at, created_at FROM delivery.freezes
 WHERE org_id = $1 AND (environment_id = $2 OR environment_id IS NULL)

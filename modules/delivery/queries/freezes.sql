@@ -35,3 +35,10 @@ WHERE org_id = @org_id AND (environment_id = @environment_id OR environment_id I
   AND lifted_at IS NULL AND starts_at <= @at::timestamptz AND ends_at > @at::timestamptz
 ORDER BY ends_at DESC, id
 LIMIT @most::int;
+
+-- name: EraseFreezes :execrows
+-- A batch of an Organization's freezes, for its deletion; the ones of an environment would go with it, the ones of every environment do not.
+DELETE FROM delivery.freezes
+WHERE delivery.freezes.org_id = @org_id::uuid AND delivery.freezes.id IN (
+    SELECT f.id FROM delivery.freezes f WHERE f.org_id = @org_id::uuid ORDER BY f.id LIMIT @batch::int
+);

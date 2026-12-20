@@ -1,0 +1,521 @@
+package delivery
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb"
+)
+
+// The kinds of entry the module records.
+const (
+	KindEnvironmentCreated    entry.Kind = "delivery.environment_created"
+	KindEnvironmentChanged    entry.Kind = "delivery.environment_changed"
+	KindEnvironmentArchived   entry.Kind = "delivery.environment_archived"
+	KindEnvironmentUnarchived entry.Kind = "delivery.environment_unarchived"
+	KindEnvironmentDeleted    entry.Kind = "delivery.environment_deleted"
+	KindEnvironmentsOrdered   entry.Kind = "delivery.environments_ordered"
+	KindProtectionChanged     entry.Kind = "delivery.protection_changed"
+	KindTierCreated           entry.Kind = "delivery.tier_created"
+	KindTierChanged           entry.Kind = "delivery.tier_changed"
+	KindTierDeleted           entry.Kind = "delivery.tier_deleted"
+	KindFreezeCreated         entry.Kind = "delivery.freeze_created"
+	KindFreezeLifted          entry.Kind = "delivery.freeze_lifted"
+)
+
+// The kinds of target of the entries.
+const (
+	TargetEnvironment = "delivery.environment"
+	TargetTier        = "delivery.tier"
+	TargetFreeze      = "delivery.freeze"
+)
+
+// SignalEnvironmentChanged is the signal the module sends when an environment is made, changed, archived or removed, or the order
+// changes: a module that keeps state per environment (toggles) subscribes to it and reads the environment again.
+const SignalEnvironmentChanged = "delivery.environment_changed"
+
+// The settings of the module: its limits, which an Organization may be given its own value of.
+const (
+	SettingMaxEnvironments = "max_environments_per_org"
+	SettingMaxTiers        = "max_tiers_per_org"
+	SettingMaxFreezes      = "max_open_freezes_per_org"
+)
+
+func kinds() []entry.Spec {
+	name := entry.Field{Name: "name", Type: entry.FieldString, Max: nameBound}
+	field := entry.Field{Name: "field", Type: entry.FieldString, Max: 40}
+	value := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldString, Max: 80} }
+	return []entry.Spec{
+		{Kind: KindEnvironmentCreated, Explain: "An environment was made, in a tier, at the end of the order.", Fields: []entry.Field{name, value("tier")}},
+		{Kind: KindEnvironmentChanged, Explain: "The description of an environment was changed; the entry names the field, never its value.", Fields: []entry.Field{field}},
+		{Kind: KindEnvironmentArchived, Explain: "An environment was archived: it keeps its record and its name and takes no launch."},
+		{Kind: KindEnvironmentUnarchived, Explain: "An environment was taken out of the archive."},
+		{Kind: KindEnvironmentDeleted, Explain: "An archived environment was removed for good, with its freezes.", Fields: []entry.Field{name}},
+		{Kind: KindEnvironmentsOrdered, Explain: "The order environments are promoted through was set.", Fields: []entry.Field{{Name: "count", Type: entry.FieldInt}}},
+		{Kind: KindProtectionChanged, Explain: "A protection setting of an environment was changed: its tier, change setting, approvals, self-approval, emergency rollback or window.",
+			Fields: []entry.Field{field, value("from"), value("to"), {Name: "weaker", Type: entry.FieldBool}}},
+		{Kind: KindTierCreated, Explain: "A tier was defined.", Fields: []entry.Field{value("key"), {Name: "production_like", Type: entry.FieldBool}}},
+		{Kind: KindTierChanged, Explain: "A tier was changed.", Fields: []entry.Field{value("key"), field, {Name: "weaker", Type: entry.FieldBool}}},
+		{Kind: KindTierDeleted, Explain: "A tier that no environment named was removed.", Fields: []entry.Field{value("key")}},
+		{Kind: KindFreezeCreated, Explain: "A freeze was set: no launch to the environment, or to any, in the period.",
+			Fields: []entry.Field{value("environment"), {Name: "starts_at", Type: entry.FieldTime}, {Name: "ends_at", Type: entry.FieldTime}}},
+		{Kind: KindFreezeLifted, Explain: "A freeze was lifted before its end.", Fields: []entry.Field{value("environment")}},
+	}
+}
+
+// Records is the module's work, held to the module's settings.
+type Records struct {
+	settings *module.Settings
+	signals  *module.Signals
+}
+
+// New makes the module's work with its settings and the signals it may send (nil to send none).
+func New(settings *module.Settings, signals *module.Signals) *Records {
+	return &Records{settings: settings, signals: signals}
+}
+
+// Environment is an environment as the module keeps it. ChangeMode is empty and Protected nil while they follow the tier.
+type Environment struct {
+	ID                uuid.UUID
+	Name              string
+	Description       string
+	Tier              string
+	Place             int
+	ChangeMode        string
+	Protected         *bool
+	MinApprovals      int
+	SelfApproval      string
+	EmergencyRollback string
+	Window            *Window
+	Archived          bool
+	Version           int64
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+func fromRow(r deliverydb.DeliveryEnvironment) Environment {
+	e := Environment{
+		ID: r.ID, Name: r.Name, Description: r.Description, Tier: r.Tier, Place: int(r.Place), MinApprovals: int(r.MinApprovals),
+		SelfApproval: r.SelfApproval, EmergencyRollback: r.EmergencyRollback, Archived: r.IsArchived, Version: r.Version,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	}
+	if r.ChangeMode != nil {
+		e.ChangeMode = *r.ChangeMode
+	}
+	if p, err := protectionOf(r.Protection); err == nil {
+		e.Protected = p
+	}
+	if len(r.WindowSpec) > 0 {
+		var w Window
+		if json.Unmarshal(r.WindowSpec, &w) == nil {
+			e.Window = &w
+		}
+	}
+	return e
+}
+
+func targetOf(kind string, id uuid.UUID) entry.Ref { return entry.Ref{Kind: kind, ID: id} }
+
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func windowColumn(w *Window) ([]byte, error) {
+	if w == nil {
+		return nil, nil
+	}
+	return json.Marshal(w)
+}
+
+// notify sends the signal that an environment changed, to the modules that subscribed.
+func (r *Records) notify(ctx context.Context, u *work.Unit, name, change string) error {
+	if r.signals == nil {
+		return nil
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	return r.signals.Send(ctx, u, SignalEnvironmentChanged, id, map[string]string{"name": name, "change": change})
+}
+
+// lockQuota locks the Organization's limit of a kind and gives the most it may hold.
+func (r *Records) lockQuota(ctx context.Context, u *work.Unit, q *deliverydb.Queries, kind, setting string) (int64, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return 0, err
+	}
+	if _, err = q.LockQuota(ctx, deliverydb.LockQuotaParams{OrgID: u.Organization(), ID: id, Kind: kind}); err != nil {
+		return 0, err
+	}
+	return r.settings.Int(ctx, u, setting)
+}
+
+// tierMeaning is whether a tier is production-like: the Organization's own tier of the key, else the built-in one. ok is false when
+// there is no such tier.
+func tierMeaning(ctx context.Context, q *deliverydb.Queries, org uuid.UUID, key string) (productionLike, ok bool, err error) {
+	row, err := q.TierByKey(ctx, deliverydb.TierByKeyParams{OrgID: org, Key: key})
+	switch {
+	case err == nil:
+		return row.ProductionLike, true, nil
+	case !tenancy.IsNoRows(err):
+		return false, false, err
+	}
+	if b, found := builtIn(key); found {
+		return b.ProductionLike, true, nil
+	}
+	return false, false, nil
+}
+
+// NewEnvironment is what an environment is made with. An empty Tier is read from the name (TierOf). The change setting and
+// protection follow the tier unless given.
+type NewEnvironment struct {
+	Name              string
+	Description       string
+	Tier              string
+	ChangeMode        string
+	Protected         *bool
+	MinApprovals      int
+	SelfApproval      string
+	EmergencyRollback string
+	Window            *Window
+}
+
+func (in *NewEnvironment) defaults() {
+	if in.Tier == "" {
+		in.Tier = TierOf(in.Name)
+	}
+	if in.MinApprovals == 0 {
+		in.MinApprovals = 1
+	}
+	if in.SelfApproval == "" {
+		in.SelfApproval = Inherit
+	}
+	if in.EmergencyRollback == "" {
+		in.EmergencyRollback = Inherit
+	}
+}
+
+func validSettings(mode string, approvals int, self, emergency string) error {
+	switch mode {
+	case "", ModeNone, ModeRecord, ModeRequired:
+	default:
+		return refuse(ErrInvalid, "the change setting is none, record or required, or empty to follow the tier")
+	}
+	if approvals < 1 || approvals > MaxApprovals {
+		return refuse(ErrInvalid, fmt.Sprintf("approvals is 1 to %d", MaxApprovals))
+	}
+	switch self {
+	case Inherit, Allow, Deny:
+	default:
+		return refuse(ErrInvalid, "self-approval is inherit, allow or deny")
+	}
+	switch emergency {
+	case Inherit, Allow, RequireApproval:
+	default:
+		return refuse(ErrInvalid, "an emergency rollback is inherit, allow or require_approval")
+	}
+	return nil
+}
+
+// Create makes an environment of the unit's Organization at the end of the order and records it. The Organization's creations run one
+// at a time, so the limit is never passed by two at once.
+func (r *Records) Create(ctx context.Context, u *work.Unit, in NewEnvironment) (Environment, error) {
+	in.defaults()
+	if err := firstError(validName(in.Name), validDescription(in.Description), validTierKey(in.Tier),
+		validSettings(in.ChangeMode, in.MinApprovals, in.SelfApproval, in.EmergencyRollback), in.Window.Check()); err != nil {
+		return Environment{}, err
+	}
+	q, org := deliverydb.New(u.Tx()), u.Organization()
+	if _, ok, err := tierMeaning(ctx, q, org, in.Tier); err != nil {
+		return Environment{}, err
+	} else if !ok {
+		return Environment{}, refuse(ErrInvalid, fmt.Sprintf("there is no tier %q: define it, or use dev, test, staging or production", in.Tier))
+	}
+	if _, err := q.EnvironmentByKey(ctx, deliverydb.EnvironmentByKeyParams{OrgID: org, NameKey: nameKey(in.Name)}); err == nil {
+		return Environment{}, refuse(ErrTaken, fmt.Sprintf("another environment is named %q", in.Name))
+	} else if !tenancy.IsNoRows(err) {
+		return Environment{}, err
+	}
+	most, err := r.lockQuota(ctx, u, q, "environments", SettingMaxEnvironments)
+	if err != nil {
+		return Environment{}, err
+	}
+	held, err := q.CountEnvironments(ctx, org)
+	if err != nil {
+		return Environment{}, err
+	}
+	if held >= most {
+		return Environment{}, refuse(ErrLimit, fmt.Sprintf("this Organization holds its limit of %d environments, the archived ones included", most))
+	}
+	return r.insert(ctx, u, q, in)
+}
+
+func firstError(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Records) insert(ctx context.Context, u *work.Unit, q *deliverydb.Queries, in NewEnvironment) (Environment, error) {
+	org := u.Organization()
+	place, err := q.NextPlace(ctx, org)
+	if err != nil {
+		return Environment{}, err
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Environment{}, err
+	}
+	spec, err := windowColumn(in.Window)
+	if err != nil {
+		return Environment{}, err
+	}
+	row, err := q.CreateEnvironment(ctx, deliverydb.CreateEnvironmentParams{
+		OrgID: org, ID: id, Name: in.Name, NameKey: nameKey(in.Name), Description: in.Description, Tier: in.Tier, Place: place,
+		ChangeMode: nullable(in.ChangeMode), Protection: protectionText(in.Protected), MinApprovals: int32(in.MinApprovals),
+		SelfApproval: in.SelfApproval, EmergencyRollback: in.EmergencyRollback, WindowSpec: spec,
+	})
+	if err != nil {
+		if tenancy.IsDuplicate(err) {
+			return Environment{}, refuse(ErrTaken, fmt.Sprintf("another environment is named %q", in.Name))
+		}
+		return Environment{}, err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindEnvironmentCreated, Target: targetOf(TargetEnvironment, id),
+		Facts: map[string]any{"name": in.Name, "tier": in.Tier}}); err != nil {
+		return Environment{}, err
+	}
+	return fromRow(row), r.notify(ctx, u, in.Name, "created")
+}
+
+// Ensure finds the environment of a name, or makes it with the tier read from its name when there is none. created says it was made.
+// A caller that may only read does not call it: making an environment is the caller's to do.
+func (r *Records) Ensure(ctx context.Context, u *work.Unit, name, tier string) (e Environment, created bool, err error) {
+	if found, ferr := r.Find(ctx, u, name); ferr == nil {
+		return found, false, nil
+	} else if !isNotFound(ferr) {
+		return Environment{}, false, ferr
+	}
+	e, err = r.Create(ctx, u, NewEnvironment{Name: name, Tier: tier})
+	return e, err == nil, err
+}
+
+// Find finds an environment of the unit's Organization by its name, in any case, archived or not.
+func (*Records) Find(ctx context.Context, u *work.Unit, name string) (Environment, error) {
+	if validName(name) != nil {
+		return Environment{}, ErrNotFound
+	}
+	row, err := deliverydb.New(u.Tx()).EnvironmentByKey(ctx, deliverydb.EnvironmentByKeyParams{OrgID: u.Organization(), NameKey: nameKey(name)})
+	if tenancy.IsNoRows(err) {
+		return Environment{}, ErrNotFound
+	}
+	if err != nil {
+		return Environment{}, err
+	}
+	return fromRow(row), nil
+}
+
+// List reads a page of the environments in promotion order, after the place and name key given (place -1 and an empty key for the
+// first page), at most size of them.
+func (*Records) List(ctx context.Context, u *work.Unit, afterPlace int32, afterKey []byte, size int32) ([]Environment, error) {
+	if afterKey == nil {
+		afterKey = []byte{}
+	}
+	rows, err := deliverydb.New(u.Tx()).ListEnvironments(ctx, deliverydb.ListEnvironmentsParams{
+		OrgID: u.Organization(), AfterPlace: afterPlace, AfterKey: afterKey, PageSize: size,
+	})
+	out := make([]Environment, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, fromRow(row))
+	}
+	return out, err
+}
+
+// Meaning is whether the environment's tier is production-like.
+func (*Records) Meaning(ctx context.Context, u *work.Unit, e Environment) (bool, error) {
+	pl, ok, err := tierMeaning(ctx, deliverydb.New(u.Tx()), u.Organization(), e.Tier)
+	if err != nil {
+		return false, err
+	}
+	// A tier that was removed while an environment named it cannot happen (a tier in use is not removed); if it does, the environment is
+	// treated as production-like, so that a missing definition never loosens a rule.
+	return pl || !ok, nil
+}
+
+func lock(ctx context.Context, q *deliverydb.Queries, org, id uuid.UUID, version int64) (deliverydb.DeliveryEnvironment, error) {
+	row, err := q.LockEnvironment(ctx, deliverydb.LockEnvironmentParams{OrgID: org, ID: id})
+	switch {
+	case tenancy.IsNoRows(err):
+		return row, ErrNotFound
+	case err != nil:
+		return row, err
+	case row.Version != version:
+		return row, ErrVersion
+	}
+	return row, nil
+}
+
+// save writes an environment as it now is, at the version it was read at.
+func save(ctx context.Context, q *deliverydb.Queries, org uuid.UUID, version int64, e Environment) (Environment, error) {
+	spec, err := windowColumn(e.Window)
+	if err != nil {
+		return Environment{}, err
+	}
+	row, err := q.UpdateEnvironment(ctx, deliverydb.UpdateEnvironmentParams{
+		OrgID: org, ID: e.ID, Version: version, Description: e.Description, Tier: e.Tier, ChangeMode: nullable(e.ChangeMode),
+		Protection: protectionText(e.Protected), MinApprovals: int32(e.MinApprovals),
+		SelfApproval: e.SelfApproval, EmergencyRollback: e.EmergencyRollback, WindowSpec: spec, IsArchived: e.Archived,
+	})
+	if tenancy.IsNoRows(err) {
+		return Environment{}, ErrVersion
+	}
+	return fromRow(row), err
+}
+
+// Change is a change of what an environment is: each field that is not nil is the new value.
+type Change struct {
+	Description *string
+	Archived    *bool
+}
+
+// Update changes the description or the archive mark of an environment, made against version, and records each change. A change to the
+// values it has changes nothing and records nothing.
+func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c Change) (Environment, error) {
+	q, org := deliverydb.New(u.Tx()), u.Organization()
+	row, err := lock(ctx, q, org, id, version)
+	if err != nil {
+		return Environment{}, err
+	}
+	cur := fromRow(row)
+	next, entries, err := applyChange(cur, c)
+	if err != nil || len(entries) == 0 {
+		return cur, err
+	}
+	saved, err := save(ctx, q, org, version, next)
+	if err != nil {
+		return Environment{}, err
+	}
+	for _, e := range entries {
+		e.Target = targetOf(TargetEnvironment, id)
+		if err = u.Record(ctx, e); err != nil {
+			return Environment{}, err
+		}
+	}
+	return saved, r.notify(ctx, u, saved.Name, "changed")
+}
+
+func applyChange(e Environment, c Change) (Environment, []entry.Entry, error) {
+	var out []entry.Entry
+	if c.Description != nil && *c.Description != e.Description {
+		if err := validDescription(*c.Description); err != nil {
+			return e, nil, err
+		}
+		e.Description = *c.Description
+		out = append(out, entry.Entry{Kind: KindEnvironmentChanged, Facts: map[string]any{"field": "description"}})
+	}
+	if c.Archived != nil && *c.Archived != e.Archived {
+		e.Archived = *c.Archived
+		kind := KindEnvironmentUnarchived
+		if e.Archived {
+			kind = KindEnvironmentArchived
+		}
+		out = append(out, entry.Entry{Kind: kind})
+	}
+	return e, out, nil
+}
+
+// Delete removes an archived environment for good, with its freezes, when confirm is its name. Its name is free from then on.
+func (r *Records) Delete(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
+	q, org := deliverydb.New(u.Tx()), u.Organization()
+	row, err := lock(ctx, q, org, id, version)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !row.IsArchived:
+		return refuse(ErrInUse, "only an archived environment is removed for good: archive it first")
+	case confirm != row.Name:
+		return ErrConfirm
+	}
+	if _, err = q.DeleteEnvironment(ctx, deliverydb.DeleteEnvironmentParams{OrgID: org, ID: id}); err != nil {
+		return err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindEnvironmentDeleted, Target: targetOf(TargetEnvironment, id), Facts: map[string]any{"name": row.Name}}); err != nil {
+		return err
+	}
+	return r.notify(ctx, u, row.Name, "deleted")
+}
+
+// Order sets the order environments are promoted through: names lists every environment of the Organization once, first to last. A
+// list that leaves one out, repeats one or names one that does not exist is refused, so that the order is never partly set.
+func (r *Records) Order(ctx context.Context, u *work.Unit, names []string) error {
+	q, org := deliverydb.New(u.Tx()), u.Organization()
+	most, err := r.lockQuota(ctx, u, q, "environments", SettingMaxEnvironments)
+	if err != nil {
+		return err
+	}
+	all, err := q.AllEnvironments(ctx, deliverydb.AllEnvironmentsParams{OrgID: org, Most: int32(min(most, 100000))})
+	if err != nil {
+		return err
+	}
+	byKey := make(map[string]deliverydb.DeliveryEnvironment, len(all))
+	for _, e := range all {
+		byKey[string(e.NameKey)] = e
+	}
+	if len(names) != len(all) {
+		return refuse(ErrInvalid, fmt.Sprintf("the order lists every environment once: it has %d names and the Organization has %d environments", len(names), len(all)))
+	}
+	seen := make(map[string]bool, len(names))
+	for place, name := range names {
+		e, ok := byKey[string(nameKey(name))]
+		if !ok || seen[string(e.NameKey)] {
+			return refuse(ErrInvalid, fmt.Sprintf("the order names %q, which is not an environment of the Organization or is named twice", clip(name)))
+		}
+		seen[string(e.NameKey)] = true
+		if int(e.Place) == place {
+			continue
+		}
+		if _, err = q.SetPlace(ctx, deliverydb.SetPlaceParams{OrgID: org, ID: e.ID, Place: int32(place)}); err != nil {
+			return err
+		}
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindEnvironmentsOrdered, Target: entry.Ref{Kind: TargetEnvironment, ID: org}, Facts: map[string]any{"count": int64(len(names))}}); err != nil {
+		return err
+	}
+	return r.notify(ctx, u, "", "ordered")
+}
+
+func parseUUID(s string) (uuid.UUID, error) { return uuid.Parse(s) }
+
+// environmentNames reads the names of the environments the freezes name, by id.
+func (h *handlers) environmentNames(ctx context.Context, call *api.OrgCall, fs []Freeze) (map[uuid.UUID]string, error) {
+	out := map[uuid.UUID]string{}
+	q, org := deliverydb.New(call.Unit.Tx()), call.Unit.Organization()
+	for _, f := range fs {
+		if f.EnvironmentID == uuid.Nil || out[f.EnvironmentID] != "" {
+			continue
+		}
+		row, err := q.EnvironmentByID(ctx, deliverydb.EnvironmentByIDParams{OrgID: org, ID: f.EnvironmentID})
+		if err != nil {
+			return nil, err
+		}
+		out[f.EnvironmentID] = row.Name
+	}
+	return out, nil
+}

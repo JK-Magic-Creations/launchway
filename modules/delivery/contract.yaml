@@ -1,0 +1,1937 @@
+tags:
+- name: delivery
+  description: Delivery. The tiers an Organization names, its environments in promotion order with their change setting, approval policy and window, and the freezes on them.
+x-launchway-permissions:
+  delivery.read:
+    description: Lets a member see the Organization's environments, tiers and freezes.
+    held: organization
+    roles:
+    - viewer
+    - developer
+    - maintainer
+    - owner
+  delivery.create:
+    description: Lets a member make an environment in the Organization, or have a launch or a toggle that names one make it.
+    held: organization
+    roles:
+    - maintainer
+    - owner
+  delivery.admin:
+    description: Lets a member change, archive, order and set freezes on the Organization's environments and define its tiers.
+    held: organization
+    roles:
+    - maintainer
+    - owner
+  delivery.protect:
+    description: Lets a member change what protects an environment (its tier, approvals, window), lift a freeze, remove an environment and change or remove a tier.
+    held: organization
+    roles:
+    - owner
+paths:
+  /v1/organizations/{organization}/delivery/environments:
+    get:
+      operationId: deliveryListEnvironments
+      summary: List the environments of an Organization
+      description: 'Returns a page of the environments in the order a change is promoted through them, with their effective settings, archived ones included, and a cursor for the next page. An Organization with none gets an empty list: the first launch or toggle that names an environment may make it.'
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes:
+      - invalid_cursor
+      - not_found
+      x-launchway-list:
+        sorts:
+        - order
+        default-sort: order
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most environments a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - order
+      responses:
+        '200':
+          description: A page of environments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironmentPage'
+              example:
+                items:
+                - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  name: production
+                  description: ''
+                  tier: production
+                  order: 2
+                  change: tier
+                  protection: tier
+                  min_approvals: 1
+                  self_approval: inherit
+                  emergency_rollback: inherit
+                  window:
+                    days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                    from: 09:00
+                    to: '16:00'
+                    zone: Europe/Berlin
+                    outside: wait
+                  effective:
+                    production_like: true
+                    change: required
+                    change_inherited: true
+                    protected: true
+                    protected_inherited: true
+                  archived: false
+                  created_at: '2026-01-02T03:04:05Z'
+                  updated_at: '2026-01-02T03:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: deliveryCreateEnvironment
+      summary: Make an environment
+      description: Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.create
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records:
+      - delivery.environment_created
+      x-launchway-error-codes:
+      - already_exists
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEnvironmentNew'
+            example:
+              name: production
+              tier: production
+              window:
+                days:
+                - mon
+                - tue
+                - wed
+                - thu
+                - fri
+                from: 09:00
+                to: '16:00'
+                zone: Europe/Berlin
+                outside: wait
+      responses:
+        '201':
+          description: The environment was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: production
+                description: ''
+                tier: production
+                order: 2
+                change: tier
+                protection: tier
+                min_approvals: 1
+                self_approval: inherit
+                emergency_rollback: inherit
+                window:
+                  days:
+                  - mon
+                  - tue
+                  - wed
+                  - thu
+                  - fri
+                  from: 09:00
+                  to: '16:00'
+                  zone: Europe/Berlin
+                  outside: wait
+                effective:
+                  production_like: true
+                  change: required
+                  change_inherited: true
+                  protected: true
+                  protected_inherited: true
+                archived: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/delivery/environments/ensure:
+    post:
+      operationId: deliveryEnsureEnvironment
+      summary: Find an environment, or make it if the caller may
+      description: Returns the environment of the name, or makes it in the tier given (read from the name when left out) when there is none. It needs the permission to make an environment even when the environment exists, so a caller that may only read uses the read operation. This is what a first deployment or toggle that names an environment calls.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.create
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records:
+      - delivery.environment_created
+      x-launchway-error-codes:
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEnvironmentEnsure'
+            example:
+              name: production
+      responses:
+        '200':
+          description: The environment existed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: production
+                description: ''
+                tier: production
+                order: 2
+                change: tier
+                protection: tier
+                min_approvals: 1
+                self_approval: inherit
+                emergency_rollback: inherit
+                window:
+                  days:
+                  - mon
+                  - tue
+                  - wed
+                  - thu
+                  - fri
+                  from: 09:00
+                  to: '16:00'
+                  zone: Europe/Berlin
+                  outside: wait
+                effective:
+                  production_like: true
+                  change: required
+                  change_inherited: true
+                  protected: true
+                  protected_inherited: true
+                archived: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '201':
+          description: The environment was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: production
+                description: ''
+                tier: production
+                order: 2
+                change: tier
+                protection: tier
+                min_approvals: 1
+                self_approval: inherit
+                emergency_rollback: inherit
+                window:
+                  days:
+                  - mon
+                  - tue
+                  - wed
+                  - thu
+                  - fri
+                  from: 09:00
+                  to: '16:00'
+                  zone: Europe/Berlin
+                  outside: wait
+                effective:
+                  production_like: true
+                  change: required
+                  change_inherited: true
+                  protected: true
+                  protected_inherited: true
+                archived: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/delivery/environments/order:
+    post:
+      operationId: deliveryOrderEnvironments
+      summary: Set the promotion order of the environments
+      description: Sets the order a change is promoted through the environments. The body lists every environment of the Organization once, first to last; a list that leaves one out, repeats one or names one that does not exist is refused and nothing changes.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records:
+      - delivery.environments_ordered
+      x-launchway-error-codes:
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryOrder'
+            example:
+              names:
+              - development
+              - staging
+              - production
+      responses:
+        '200':
+          description: The order as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryOrder'
+              example:
+                names:
+                - development
+                - staging
+                - production
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/delivery/environments/{environment}:
+    get:
+      operationId: deliveryGetEnvironment
+      summary: Read an environment
+      description: Returns an environment found by its name in any case, with its effective settings. The answer carries an ETag, the version to send in If-Match to change it.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes:
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryEnvironmentName'
+      responses:
+        '200':
+          description: The environment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: production
+                description: ''
+                tier: production
+                order: 2
+                change: tier
+                protection: tier
+                min_approvals: 1
+                self_approval: inherit
+                emergency_rollback: inherit
+                window:
+                  days:
+                  - mon
+                  - tue
+                  - wed
+                  - thu
+                  - fri
+                  from: 09:00
+                  to: '16:00'
+                  zone: Europe/Berlin
+                  outside: wait
+                effective:
+                  production_like: true
+                  change: required
+                  change_inherited: true
+                  protected: true
+                  protected_inherited: true
+                archived: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: deliveryUpdateEnvironment
+      summary: Change the description of an environment
+      description: Changes the description of an environment, when If-Match holds the ETag of the version that was read. The protection is changed by its own operation.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records:
+      - delivery.environment_changed
+      x-launchway-error-codes:
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryEnvironmentName'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEnvironmentChange'
+            example:
+              description: Where customers' traffic goes.
+      responses:
+        '200':
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: production
+                description: ''
+                tier: production
+                order: 2
+                change: tier
+                protection: tier
+                min_approvals: 1
+                self_approval: inherit
+                emergency_rollback: inherit
+                window:
+                  days:
+                  - mon
+                  - tue
+                  - wed
+                  - thu
+                  - fri
+                  from: 09:00
+                  to: '16:00'
+                  zone: Europe/Berlin
+                  outside: wait
+                effective:
+                  production_like: true
+                  change: required
+                  change_inherited: true
+                  protected: true
+                  protected_inherited: true
+                archived: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/delivery/environments/{environment}/protection:
+    put:
+      operationId: deliveryProtectEnvironment
+      summary: Change the protection of an environment
+      description: Changes the tier, change setting, protection, approvals, self-approval, emergency rollback or window of an environment, when If-Match holds the ETag of the version that was read. Each field changed is its own entry in the ledger with what it was and what it became, and says whether the change weakens a protection. A person decides this; an agent may propose it.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.protect
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: decision
+      x-launchway-records:
+      - delivery.protection_changed
+      x-launchway-error-codes:
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryEnvironmentName'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryProtectionChange'
+            example:
+              min_approvals: 2
+              self_approval: deny
+      responses:
+        '200':
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: production
+                description: ''
+                tier: production
+                order: 2
+                change: tier
+                protection: tier
+                min_approvals: 1
+                self_approval: inherit
+                emergency_rollback: inherit
+                window:
+                  days:
+                  - mon
+                  - tue
+                  - wed
+                  - thu
+                  - fri
+                  from: 09:00
+                  to: '16:00'
+                  zone: Europe/Berlin
+                  outside: wait
+                effective:
+                  production_like: true
+                  change: required
+                  change_inherited: true
+                  protected: true
+                  protected_inherited: true
+                archived: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/delivery/environments/{environment}/archive:
+    post:
+      operationId: deliveryArchiveEnvironment
+      summary: Archive an environment
+      description: 'Marks an environment as archived: it keeps its record and its name and takes no launch, when If-Match holds the ETag of the version that was read.'
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records:
+      - delivery.environment_archived
+      x-launchway-error-codes:
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryEnvironmentName'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEmpty'
+            example: {}
+      responses:
+        '200':
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: production
+                description: ''
+                tier: production
+                order: 2
+                change: tier
+                protection: tier
+                min_approvals: 1
+                self_approval: inherit
+                emergency_rollback: inherit
+                window:
+                  days:
+                  - mon
+                  - tue
+                  - wed
+                  - thu
+                  - fri
+                  from: 09:00
+                  to: '16:00'
+                  zone: Europe/Berlin
+                  outside: wait
+                effective:
+                  production_like: true
+                  change: required
+                  change_inherited: true
+                  protected: true
+                  protected_inherited: true
+                archived: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/delivery/environments/{environment}/unarchive:
+    post:
+      operationId: deliveryUnarchiveEnvironment
+      summary: Take out of the archive an environment
+      description: Marks an environment as taken out of the archive, when If-Match holds the ETag of the version that was read.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records:
+      - delivery.environment_unarchived
+      x-launchway-error-codes:
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryEnvironmentName'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEmpty'
+            example: {}
+      responses:
+        '200':
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                name: production
+                description: ''
+                tier: production
+                order: 2
+                change: tier
+                protection: tier
+                min_approvals: 1
+                self_approval: inherit
+                emergency_rollback: inherit
+                window:
+                  days:
+                  - mon
+                  - tue
+                  - wed
+                  - thu
+                  - fri
+                  from: 09:00
+                  to: '16:00'
+                  zone: Europe/Berlin
+                  outside: wait
+                effective:
+                  production_like: true
+                  change: required
+                  change_inherited: true
+                  protected: true
+                  protected_inherited: true
+                archived: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/delivery/environments/{environment}/remove:
+    post:
+      operationId: deliveryDeleteEnvironment
+      summary: Remove an archived environment for good
+      description: Removes an archived environment and its freezes for good, when If-Match holds the ETag of the version that was read and the body names the environment, typed exactly as it is shown. An environment that is not archived is not removed. There is no undo; its name is free from then on.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.protect
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: decision
+      x-launchway-records:
+      - delivery.environment_deleted
+      x-launchway-error-codes:
+      - conflict
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryEnvironmentName'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryRemove'
+            example:
+              confirm: production
+      responses:
+        '204':
+          description: The environment was removed for good.
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/delivery/environments/{environment}/admission:
+    get:
+      operationId: deliveryCheckEnvironment
+      summary: Check whether a launch to an environment may go
+      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing.'
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes:
+      - unprocessable
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryEnvironmentName'
+      - name: at
+        in: query
+        required: false
+        description: The time to ask about, such as 2026-01-02T03:04:05Z; now when left out.
+        schema:
+          type: string
+          format: date-time
+          maxLength: 40
+      - name: purpose
+        in: query
+        required: false
+        description: launch, the default, or rollback.
+        schema:
+          type: string
+          enum:
+          - launch
+          - rollback
+      responses:
+        '200':
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryAdmission'
+              example:
+                environment:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  name: production
+                  description: ''
+                  tier: production
+                  order: 2
+                  change: tier
+                  protection: tier
+                  min_approvals: 1
+                  self_approval: inherit
+                  emergency_rollback: inherit
+                  window:
+                    days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                    from: 09:00
+                    to: '16:00'
+                    zone: Europe/Berlin
+                    outside: wait
+                  effective:
+                    production_like: true
+                    change: required
+                    change_inherited: true
+                    protected: true
+                    protected_inherited: true
+                  archived: false
+                  created_at: '2026-01-02T03:04:05Z'
+                  updated_at: '2026-01-02T03:04:05Z'
+                at: '2026-01-02T03:04:05Z'
+                purpose: launch
+                state: open
+                detail: the environment is open
+                exempt: false
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/delivery/tiers:
+    get:
+      operationId: deliveryListTiers
+      summary: List the tiers of an Organization
+      description: Returns a page of the tiers the Organization defined, in key order, and with the first page the built-in tiers (dev, test, staging and production) that it has not replaced.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes:
+      - invalid_cursor
+      - not_found
+      x-launchway-list:
+        sorts:
+        - key
+        default-sort: key
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most tiers a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - key
+      responses:
+        '200':
+          description: A page of tiers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryTierPage'
+              example:
+                items:
+                - key: uat
+                  label: User acceptance
+                  production_like: false
+                  built_in: false
+                  created_at: '2026-01-02T03:04:05Z'
+                  updated_at: '2026-01-02T03:04:05Z'
+                built_in:
+                - key: production
+                  label: Production
+                  production_like: true
+                  built_in: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: deliveryCreateTier
+      summary: Define a tier
+      description: Defines a tier with a key, a label and whether it is production-like, which is the meaning rules key on. A key of a built-in tier replaces its meaning for the Organization. Send an Idempotency-Key to make a retry safe.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records:
+      - delivery.tier_created
+      x-launchway-error-codes:
+      - already_exists
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryTierNew'
+            example:
+              key: uat
+              label: User acceptance
+              production_like: false
+      responses:
+        '201':
+          description: The tier was defined.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryTier'
+              example:
+                key: uat
+                label: User acceptance
+                production_like: false
+                built_in: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/delivery/tiers/{tier}:
+    patch:
+      operationId: deliveryUpdateTier
+      summary: Change a tier
+      description: Changes the label of a tier or whether it is production-like, when If-Match holds the ETag of the version that was read. Making a tier no longer production-like loosens every environment in it, so a person decides it and the entry says it weakens a protection.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.protect
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: decision
+      x-launchway-records:
+      - delivery.tier_changed
+      x-launchway-error-codes:
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryTierKey'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryTierChange'
+            example:
+              label: Acceptance
+      responses:
+        '200':
+          description: The tier as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryTier'
+              example:
+                key: uat
+                label: User acceptance
+                production_like: false
+                built_in: false
+                created_at: '2026-01-02T03:04:05Z'
+                updated_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+    delete:
+      operationId: deliveryDeleteTier
+      summary: Remove a tier
+      description: Removes a tier the Organization defined, when If-Match holds the ETag of the version that was read and no environment is in it.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.protect
+      x-launchway-idempotency: none
+      x-launchway-concurrency: etag
+      x-launchway-safety: destructive
+      x-launchway-records:
+      - delivery.tier_deleted
+      x-launchway-error-codes:
+      - conflict
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryTierKey'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: The tier was removed.
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/delivery/freezes:
+    get:
+      operationId: deliveryListFreezes
+      summary: List the freezes of an Organization
+      description: Returns a page of the freezes, newest end first. The environment filter lists the freezes of that environment and the Organization-wide ones; state=current lists only those that have not ended or been lifted.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes:
+      - invalid_cursor
+      - unprocessable
+      - not_found
+      x-launchway-list:
+        sorts:
+        - ends_at
+        default-sort: ends_at
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most freezes a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - ends_at
+      - name: environment
+        in: query
+        required: false
+        description: The name of an environment.
+        schema:
+          type: string
+          maxLength: 64
+      - name: state
+        in: query
+        required: false
+        description: current for freezes that have not ended or been lifted; all, the default, for every one.
+        schema:
+          type: string
+          enum:
+          - current
+          - all
+      responses:
+        '200':
+          description: A page of freezes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryFreezePage'
+              example:
+                items:
+                - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                  environment: production
+                  reason: Year-end freeze
+                  starts_at: '2026-01-02T03:04:05Z'
+                  ends_at: '2026-01-09T03:04:05Z'
+                  state: active
+                  created_at: '2026-01-02T03:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    post:
+      operationId: deliveryCreateFreeze
+      summary: Set a freeze
+      description: 'Sets a freeze: no launch to the environment named, or to any environment when none is named, from its start to its end. It ends in the future, lasts at most a year and gives a reason. A freeze never holds a rollback. Send an Idempotency-Key to make a retry safe.'
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records:
+      - delivery.freeze_created
+      x-launchway-error-codes:
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryFreezeNew'
+            example:
+              environment: production
+              reason: Year-end freeze
+              starts_at: '2026-01-02T03:04:05Z'
+              ends_at: '2026-01-09T03:04:05Z'
+      responses:
+        '201':
+          description: The freeze was set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryFreeze'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                environment: production
+                reason: Year-end freeze
+                starts_at: '2026-01-02T03:04:05Z'
+                ends_at: '2026-01-09T03:04:05Z'
+                state: active
+                created_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/delivery/freezes/{freeze}/lift:
+    post:
+      operationId: deliveryLiftFreeze
+      summary: Lift a freeze
+      description: Ends a freeze that has not ended, now. Lifting a freeze lets launches go, so a person decides it; an agent may propose it. A freeze that is over or was lifted already is a conflict.
+      tags:
+      - delivery
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: delivery.protect
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records:
+      - delivery.freeze_lifted
+      x-launchway-error-codes:
+      - conflict
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/DeliveryFreezeID'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEmpty'
+            example: {}
+      responses:
+        '200':
+          description: The freeze as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryFreeze'
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                environment: production
+                reason: Year-end freeze
+                starts_at: '2026-01-02T03:04:05Z'
+                ends_at: '2026-01-09T03:04:05Z'
+                state: lifted
+                created_at: '2026-01-02T03:04:05Z'
+                lifted_at: '2026-01-02T03:04:05Z'
+        '403':
+          $ref: '#/components/responses/Suspended'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+components:
+  parameters:
+    DeliveryEnvironmentName:
+      name: environment
+      in: path
+      required: true
+      description: The name of the environment, in any case.
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$
+    DeliveryTierKey:
+      name: tier
+      in: path
+      required: true
+      description: The key of the tier.
+      schema:
+        type: string
+        maxLength: 40
+        pattern: ^[a-z0-9][a-z0-9_-]{0,39}$
+    DeliveryFreezeID:
+      name: freeze
+      in: path
+      required: true
+      description: The id of the freeze.
+      schema:
+        type: string
+        maxLength: 36
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        format: uuid
+  schemas:
+    DeliveryWindow:
+      type: object
+      description: 'When launches to an environment are allowed: on the days, between from and to in the zone. Outside it a launch waits until the window opens, or is refused.'
+      additionalProperties: false
+      properties:
+        days:
+          type: array
+          description: 'The days the window is open: mon, tue, wed, thu, fri, sat or sun. None means every day.'
+          items:
+            type: string
+            description: A day of the week.
+            enum:
+            - mon
+            - tue
+            - wed
+            - thu
+            - fri
+            - sat
+            - sun
+          maxItems: 7
+        from:
+          type: string
+          description: The time of day it opens, 24-hour, such as 09:00. Empty is midnight.
+          maxLength: 5
+        to:
+          type: string
+          description: The time of day it closes, such as 16:00. A time before from means over midnight. Empty is the end of the day.
+          maxLength: 5
+        zone:
+          type: string
+          description: An IANA time zone name such as Europe/Berlin. UTC when empty.
+          maxLength: 64
+        outside:
+          type: string
+          description: 'What happens to a launch outside the window: wait until it opens, or refuse.'
+          enum:
+          - wait
+          - refuse
+    DeliveryEffective:
+      type: object
+      description: What applies to an environment once the defaults of its tier are filled in.
+      additionalProperties: false
+      required:
+      - production_like
+      - change
+      - change_inherited
+      - protected
+      - protected_inherited
+      properties:
+        production_like:
+          type: boolean
+          description: 'Whether the tier of the environment is production-like: the meaning that rules key on.'
+        change:
+          type: string
+          description: 'The change setting that applies: none makes no change record, record makes one and does not wait, required makes one and waits for its Clearance.'
+          enum:
+          - none
+          - record
+          - required
+        change_inherited:
+          type: boolean
+          description: Whether the change setting follows the tier.
+        protected:
+          type: boolean
+          description: Whether approvals apply to launches to the environment.
+        protected_inherited:
+          type: boolean
+          description: Whether protection follows the tier.
+    DeliveryEnvironment:
+      type: object
+      description: An environment of the Organization.
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - description
+      - tier
+      - order
+      - change
+      - protection
+      - min_approvals
+      - self_approval
+      - emergency_rollback
+      - effective
+      - archived
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the environment; it never changes.
+        name:
+          type: string
+          description: The name of the environment.
+          maxLength: 64
+        description:
+          type: string
+          description: What the environment is for.
+          maxLength: 500
+        tier:
+          type: string
+          description: The key of the tier of the environment, one the Organization defined or a built-in one.
+          maxLength: 40
+        order:
+          type: integer
+          minimum: 0
+          description: The place of the environment in the order a change is promoted through, first is 0.
+        change:
+          type: string
+          description: 'The change setting: none, record, required, or tier to follow the tier.'
+          enum:
+          - none
+          - record
+          - required
+          - tier
+        protection:
+          type: string
+          description: 'Whether approvals apply: protected, open, or tier to follow the tier.'
+          enum:
+          - protected
+          - open
+          - tier
+        min_approvals:
+          type: integer
+          description: The fewest different people who must approve a launch here when it is protected.
+          minimum: 1
+          maximum: 10
+        self_approval:
+          type: string
+          description: 'Whether the person who asked may approve their own launch: inherit from the Organization, allow or deny.'
+          enum:
+          - inherit
+          - allow
+          - deny
+        emergency_rollback:
+          type: string
+          description: 'Whether an emergency rollback waits for a reviewer: inherit, allow, or require_approval.'
+          enum:
+          - inherit
+          - allow
+          - require_approval
+        window:
+          $ref: '#/components/schemas/DeliveryWindow'
+        effective:
+          $ref: '#/components/schemas/DeliveryEffective'
+        archived:
+          type: boolean
+          description: 'Whether the environment is archived: it keeps its record and name and takes no launch.'
+        created_at:
+          type: string
+          format: date-time
+          description: When the environment was made.
+        updated_at:
+          type: string
+          format: date-time
+          description: When the environment was last changed.
+    DeliveryEnvironmentPage:
+      type: object
+      description: A page of environments in promotion order.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The environments of the page.
+          items:
+            $ref: '#/components/schemas/DeliveryEnvironment'
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last one.
+    DeliveryEnvironmentNew:
+      type: object
+      description: What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given.
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: 'The name: letters, digits, dot, dash and underscore, starting with a letter or digit, unique in any case.'
+          minLength: 1
+          maxLength: 64
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+        description:
+          type: string
+          description: What the environment is for.
+          maxLength: 500
+        tier:
+          type: string
+          description: The key of a tier.
+          maxLength: 40
+        change:
+          type: string
+          description: 'The change setting: none, record, required, or tier to follow the tier.'
+          enum:
+          - none
+          - record
+          - required
+          - tier
+        protection:
+          type: string
+          description: protected, open, or tier to follow the tier.
+          enum:
+          - protected
+          - open
+          - tier
+        min_approvals:
+          type: integer
+          description: The fewest different people who must approve a launch here when it is protected.
+          minimum: 1
+          maximum: 10
+        self_approval:
+          type: string
+          description: inherit, allow or deny.
+          enum:
+          - inherit
+          - allow
+          - deny
+        emergency_rollback:
+          type: string
+          description: inherit, allow, or require_approval.
+          enum:
+          - inherit
+          - allow
+          - require_approval
+        window:
+          $ref: '#/components/schemas/DeliveryWindow'
+    DeliveryEnvironmentEnsure:
+      type: object
+      description: The name of an environment to find or make, and the tier to make it in.
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: The name of the environment.
+          minLength: 1
+          maxLength: 64
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+        tier:
+          type: string
+          description: The key of the tier to make it in when it does not exist; read from the name when left out.
+          maxLength: 40
+    DeliveryEnvironmentChange:
+      type: object
+      description: A change of the description of an environment.
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+          description: What the environment is for.
+          maxLength: 500
+    DeliveryProtectionChange:
+      type: object
+      description: A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window.
+      additionalProperties: false
+      properties:
+        tier:
+          type: string
+          description: The key of the new tier.
+          maxLength: 40
+        change:
+          type: string
+          description: 'The change setting: none, record, required, or tier to follow the tier.'
+          enum:
+          - none
+          - record
+          - required
+          - tier
+        protection:
+          type: string
+          description: protected, open, or tier to follow the tier.
+          enum:
+          - protected
+          - open
+          - tier
+        min_approvals:
+          type: integer
+          description: The fewest different people who must approve.
+          minimum: 1
+          maximum: 10
+        self_approval:
+          type: string
+          description: inherit, allow or deny.
+          enum:
+          - inherit
+          - allow
+          - deny
+        emergency_rollback:
+          type: string
+          description: inherit, allow, or require_approval.
+          enum:
+          - inherit
+          - allow
+          - require_approval
+        window:
+          $ref: '#/components/schemas/DeliveryWindow'
+        remove_window:
+          type: boolean
+          description: 'Remove the window: launches go at any time. Not with window.'
+    DeliveryEmpty:
+      type: object
+      description: 'An empty body: the operation takes no fields.'
+      additionalProperties: false
+      properties: {}
+    DeliveryRemove:
+      type: object
+      description: The confirmation of a removal for good.
+      additionalProperties: false
+      required:
+      - confirm
+      properties:
+        confirm:
+          type: string
+          description: The name of the environment, typed exactly as it is shown.
+          maxLength: 64
+    DeliveryOrder:
+      type: object
+      description: 'The order environments are promoted through: every environment of the Organization once, first to last.'
+      additionalProperties: false
+      required:
+      - names
+      properties:
+        names:
+          type: array
+          description: The names, first to last.
+          items:
+            type: string
+            description: The name of an environment.
+            maxLength: 64
+          maxItems: 5000
+    DeliveryFreeze:
+      type: object
+      description: A period when no launch is allowed.
+      additionalProperties: false
+      required:
+      - id
+      - reason
+      - starts_at
+      - ends_at
+      - state
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the freeze.
+        environment:
+          type: string
+          description: The name of the environment frozen; absent when the freeze is of every environment.
+          maxLength: 64
+        reason:
+          type: string
+          description: Why launches are frozen.
+          maxLength: 300
+        starts_at:
+          type: string
+          format: date-time
+          description: When the freeze starts.
+        ends_at:
+          type: string
+          format: date-time
+          description: When the freeze ends.
+        lifted_at:
+          type: string
+          format: date-time
+          description: When the freeze was lifted before its end; absent if it was not.
+        state:
+          type: string
+          description: scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early.
+          enum:
+          - scheduled
+          - active
+          - ended
+          - lifted
+        created_at:
+          type: string
+          format: date-time
+          description: When the freeze was set.
+    DeliveryFreezePage:
+      type: object
+      description: A page of freezes, newest end first.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The freezes of the page.
+          items:
+            $ref: '#/components/schemas/DeliveryFreeze'
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last one.
+    DeliveryFreezeNew:
+      type: object
+      description: What a freeze is made with.
+      additionalProperties: false
+      required:
+      - reason
+      - starts_at
+      - ends_at
+      properties:
+        environment:
+          type: string
+          description: The name of the environment to freeze; leave it out to freeze every environment.
+          maxLength: 64
+        reason:
+          type: string
+          description: Why, in a sentence.
+          minLength: 1
+          maxLength: 300
+        starts_at:
+          type: string
+          format: date-time
+          description: When it starts.
+        ends_at:
+          type: string
+          format: date-time
+          description: 'When it ends: in the future, at most a year after it starts.'
+    DeliveryTier:
+      type: object
+      description: A tier of environments.
+      additionalProperties: false
+      required:
+      - key
+      - label
+      - production_like
+      - built_in
+      properties:
+        key:
+          type: string
+          description: The key of the tier.
+          maxLength: 40
+        label:
+          type: string
+          description: The name shown to people.
+          maxLength: 80
+        production_like:
+          type: boolean
+          description: Whether the rules that guard production apply to environments of the tier.
+        built_in:
+          type: boolean
+          description: Whether the tier is a built-in one the Organization has not replaced.
+        created_at:
+          type: string
+          format: date-time
+          description: When the tier was defined; absent for a built-in tier.
+        updated_at:
+          type: string
+          format: date-time
+          description: When the tier was last changed; absent for a built-in tier.
+    DeliveryTierPage:
+      type: object
+      description: A page of the tiers the Organization defined, with the built-in tiers it has not replaced.
+      additionalProperties: false
+      required:
+      - items
+      - built_in
+      properties:
+        items:
+          type: array
+          description: The tiers the Organization defined.
+          items:
+            $ref: '#/components/schemas/DeliveryTier'
+        built_in:
+          type: array
+          description: The built-in tiers the Organization has not replaced, on the first page.
+          items:
+            $ref: '#/components/schemas/DeliveryTier'
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last one.
+    DeliveryTierNew:
+      type: object
+      description: What a tier is defined with. A key of a built-in tier replaces its meaning for the Organization.
+      additionalProperties: false
+      required:
+      - key
+      - label
+      - production_like
+      properties:
+        key:
+          type: string
+          description: Lower-case letters, digits, dash and underscore.
+          minLength: 1
+          maxLength: 40
+          pattern: ^[a-z0-9][a-z0-9_-]*$
+        label:
+          type: string
+          description: The name shown to people.
+          minLength: 1
+          maxLength: 80
+        production_like:
+          type: boolean
+          description: Whether the rules that guard production apply to environments of the tier.
+    DeliveryTierChange:
+      type: object
+      description: A change of a tier.
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+          description: The name shown to people.
+          minLength: 1
+          maxLength: 80
+        production_like:
+          type: boolean
+          description: Whether the rules that guard production apply.
+    DeliveryAdmission:
+      type: object
+      description: Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze.
+      additionalProperties: false
+      required:
+      - environment
+      - at
+      - purpose
+      - state
+      - detail
+      - exempt
+      properties:
+        environment:
+          $ref: '#/components/schemas/DeliveryEnvironment'
+        at:
+          type: string
+          format: date-time
+          description: The time asked about.
+        purpose:
+          type: string
+          description: launch or rollback.
+          enum:
+          - launch
+          - rollback
+        state:
+          type: string
+          description: 'open: it may go now. waiting: it goes when the window opens. refused: it does not go.'
+          enum:
+          - open
+          - waiting
+          - refused
+        reason:
+          type: string
+          description: 'Why it is not open: archived, frozen, window_closed or window_never_opens.'
+          enum:
+          - archived
+          - frozen
+          - window_closed
+          - window_never_opens
+        detail:
+          type: string
+          description: The answer in a sentence.
+          maxLength: 600
+        next_open:
+          type: string
+          format: date-time
+          description: When a waiting launch may go.
+        freeze:
+          $ref: '#/components/schemas/DeliveryFreeze'
+        exempt:
+          type: boolean
+          description: 'Whether the purpose is not held by windows and freezes: a rollback.'

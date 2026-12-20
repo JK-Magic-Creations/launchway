@@ -38,7 +38,7 @@ COMMENT ON COLUMN delivery.tiers.updated_at IS 'class=operational';
 
 -- The environments of an Organization. The name is unique among them in any case, kept as bytes in lower case so order does not depend on the
 -- database's collation. place is the position in the order a change is promoted through (low first); the server keeps the places
--- dense. change_mode and protected are null while the environment follows its tier: production-like tiers ask for a change record that
+-- dense. change_mode is null and protection is tier while the environment follows its tier: production-like tiers ask for a change record that
 -- waits for its Clearance, and are protected; the others do neither. window is the typed window, when launches are allowed.
 CREATE TABLE delivery.environments (
     org_id uuid NOT NULL,
@@ -49,7 +49,7 @@ CREATE TABLE delivery.environments (
     tier text NOT NULL,
     place integer NOT NULL,
     change_mode text,
-    protected boolean,
+    protection text NOT NULL DEFAULT 'tier',
     min_approvals integer NOT NULL DEFAULT 1,
     self_approval text NOT NULL DEFAULT 'inherit',
     emergency_rollback text NOT NULL DEFAULT 'inherit',
@@ -64,6 +64,7 @@ CREATE TABLE delivery.environments (
     CONSTRAINT environments_description_check CHECK (length(description) <= 500),
     CONSTRAINT environments_tier_check CHECK (length(tier) BETWEEN 1 AND 40),
     CONSTRAINT environments_place_check CHECK (place >= 0),
+    CONSTRAINT environments_protection_check CHECK (protection IN ('tier', 'protected', 'open')),
     CONSTRAINT environments_change_mode_check CHECK (change_mode IS NULL OR change_mode IN ('none', 'record', 'required')),
     CONSTRAINT environments_min_approvals_check CHECK (min_approvals BETWEEN 1 AND 10),
     CONSTRAINT environments_self_approval_check CHECK (self_approval IN ('inherit', 'allow', 'deny')),
@@ -87,8 +88,8 @@ COMMENT ON COLUMN delivery.environments.name_key IS 'class=operational; note=the
 COMMENT ON COLUMN delivery.environments.description IS 'class=operational';
 COMMENT ON COLUMN delivery.environments.tier IS 'class=operational; note=the key of a tier of the Organization or a built-in one';
 COMMENT ON COLUMN delivery.environments.place IS 'class=operational; note=the place in the order a change is promoted through';
-COMMENT ON COLUMN delivery.environments.change_mode IS 'class=operational; note=none, record or required; null follows the tier';
-COMMENT ON COLUMN delivery.environments.protected IS 'class=operational; note=null follows the tier';
+COMMENT ON COLUMN delivery.environments.change_mode IS 'class=operational; note=none, record or required, and empty follows the tier';
+COMMENT ON COLUMN delivery.environments.protection IS 'class=operational; note=tier follows the tier, protected and open say so';
 COMMENT ON COLUMN delivery.environments.min_approvals IS 'class=operational; note=the fewest different people who must approve a launch here when it is protected';
 COMMENT ON COLUMN delivery.environments.self_approval IS 'class=operational; note=inherit, allow or deny: whether the person who asked may approve their own launch';
 COMMENT ON COLUMN delivery.environments.emergency_rollback IS 'class=operational; note=inherit, allow or require_approval';

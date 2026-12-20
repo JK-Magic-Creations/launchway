@@ -368,6 +368,10 @@
           "title": "Server roles and placement"
         },
         {
+          "slug": "architecture/delivery/index",
+          "title": "Delivery: environments"
+        },
+        {
           "slug": "architecture/devices/index",
           "title": "Device management"
         },

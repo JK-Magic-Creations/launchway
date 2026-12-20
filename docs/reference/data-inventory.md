@@ -15,20 +15,24 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-93 tables and 881 columns.
+97 tables and 917 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 840 |
+| operational | 876 |
 | public | 6 |
 
 ## Tables
 
 | Table | Class | What it is for |
 |---|---|---|
+| `delivery.environments` | operational | the environments of an Organization in promotion order, with their tier, change setting, protection and window |
+| `delivery.freezes` | operational | the periods when no launch is allowed, for one environment or for all of them |
+| `delivery.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
+| `delivery.tiers` | operational | the tiers an Organization names, each with whether it is production-like |
 | `devices.assignments` | operational | the versions of configuration profiles assigned to targets |
 | `devices.device_facts` | operational | the facts reported about a device, each with its source and the time it was seen |
 | `devices.device_identifiers` | operational | the identifiers of a device, unique in the Organization for each scheme |
@@ -127,6 +131,42 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 | Table | Column | Class | Protection | Purpose | Retention | Note |
 |---|---|---|---|---|---|---|
+| `delivery.environments` | `org_id` | operational | clear | - | - | - |
+| `delivery.environments` | `id` | operational | clear | - | - | - |
+| `delivery.environments` | `name` | operational | clear | - | - | a slug of the Organization: letters, digits, dot, dash and underscore |
+| `delivery.environments` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
+| `delivery.environments` | `description` | operational | clear | - | - | - |
+| `delivery.environments` | `tier` | operational | clear | - | - | the key of a tier of the Organization or a built-in one |
+| `delivery.environments` | `place` | operational | clear | - | - | the place in the order a change is promoted through |
+| `delivery.environments` | `change_mode` | operational | clear | - | - | none, record or required, and empty follows the tier |
+| `delivery.environments` | `protection` | operational | clear | - | - | tier follows the tier, protected and open say so |
+| `delivery.environments` | `min_approvals` | operational | clear | - | - | the fewest different people who must approve a launch here when it is protected |
+| `delivery.environments` | `self_approval` | operational | clear | - | - | inherit, allow or deny: whether the person who asked may approve their own launch |
+| `delivery.environments` | `emergency_rollback` | operational | clear | - | - | inherit, allow or require_approval |
+| `delivery.environments` | `window_spec` | operational | clear | - | - | when launches are allowed: days, from, to, zone and what happens outside |
+| `delivery.environments` | `is_archived` | operational | clear | - | - | - |
+| `delivery.environments` | `version` | operational | clear | - | - | - |
+| `delivery.environments` | `created_at` | operational | clear | - | - | - |
+| `delivery.environments` | `updated_at` | operational | clear | - | - | - |
+| `delivery.freezes` | `org_id` | operational | clear | - | - | - |
+| `delivery.freezes` | `id` | operational | clear | - | - | - |
+| `delivery.freezes` | `environment_id` | operational | clear | - | - | null freezes every environment of the Organization |
+| `delivery.freezes` | `reason` | operational | clear | - | - | why, in a sentence |
+| `delivery.freezes` | `starts_at` | operational | clear | - | - | - |
+| `delivery.freezes` | `ends_at` | operational | clear | - | - | - |
+| `delivery.freezes` | `lifted_at` | operational | clear | - | - | when the freeze was lifted before its end, empty otherwise |
+| `delivery.freezes` | `created_at` | operational | clear | - | - | - |
+| `delivery.quota_locks` | `org_id` | operational | clear | - | - | - |
+| `delivery.quota_locks` | `id` | operational | clear | - | - | - |
+| `delivery.quota_locks` | `kind` | operational | clear | - | - | - |
+| `delivery.tiers` | `org_id` | operational | clear | - | - | - |
+| `delivery.tiers` | `id` | operational | clear | - | - | - |
+| `delivery.tiers` | `key` | operational | clear | - | - | lower-case letters, digits, dash and underscore |
+| `delivery.tiers` | `label` | operational | clear | - | - | the name shown to people |
+| `delivery.tiers` | `production_like` | operational | clear | - | - | whether the rules that guard production apply to environments of the tier |
+| `delivery.tiers` | `version` | operational | clear | - | - | - |
+| `delivery.tiers` | `created_at` | operational | clear | - | - | - |
+| `delivery.tiers` | `updated_at` | operational | clear | - | - | - |
 | `devices.assignments` | `org_id` | operational | clear | - | - | - |
 | `devices.assignments` | `id` | operational | clear | - | - | - |
 | `devices.assignments` | `target_id` | operational | clear | - | - | - |

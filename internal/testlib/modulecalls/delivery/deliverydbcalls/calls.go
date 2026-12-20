@@ -12,20 +12,22 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb.
 func Calls() call.Table[deliverydb.Queries] {
 	return call.Table[deliverydb.Queries]{
-		Names: []string{"AllEnvironments", "CountEnvironments", "CountEnvironmentsOfTier", "CountOpenFreezes", "CountTiers", "CreateEnvironment", "CreateFreeze", "CreateTier", "DeleteEnvironment", "DeleteTier", "EnvironmentByKey", "EraseEnvironments", "EraseQuotaLocks", "EraseTiers", "FreezesInForce", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListTiers", "LockEnvironment", "LockFreeze", "LockQuota", "LockTier", "NextPlace", "SetPlace", "TierByKey", "UpdateEnvironment", "UpdateTier"},
+		Names: []string{"AllEnvironments", "CountEnvironments", "CountEnvironmentsOfTier", "CountOpenFreezes", "CountTiers", "CreateEnvironment", "CreateFreeze", "CreateTier", "DeleteEnvironment", "DeleteTier", "EnvironmentByID", "EnvironmentByKey", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseTiers", "FreezesInForce", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListTiers", "LockEnvironment", "LockFreeze", "LockQuota", "LockTier", "NextPlace", "SetPlace", "TierByKey", "UpdateEnvironment", "UpdateTier"},
 		Calls: []call.Call[deliverydb.Queries]{
 			{Name: "AllEnvironments", Run: runAllEnvironments},
 			{Name: "CountEnvironments", Run: runCountEnvironments},
 			{Name: "CountEnvironmentsOfTier", Run: runCountEnvironmentsOfTier},
 			{Name: "CountOpenFreezes", Run: runCountOpenFreezes},
 			{Name: "CountTiers", Run: runCountTiers},
-			{Name: "CreateEnvironment", Run: runCreateEnvironment, Unsupported: []string{"deliverydb.CreateEnvironmentParams"}},
+			{Name: "CreateEnvironment", Run: runCreateEnvironment},
 			{Name: "CreateFreeze", Run: runCreateFreeze},
 			{Name: "CreateTier", Run: runCreateTier},
 			{Name: "DeleteEnvironment", Run: runDeleteEnvironment},
 			{Name: "DeleteTier", Run: runDeleteTier},
+			{Name: "EnvironmentByID", Run: runEnvironmentByID},
 			{Name: "EnvironmentByKey", Run: runEnvironmentByKey},
 			{Name: "EraseEnvironments", Run: runEraseEnvironments},
+			{Name: "EraseFreezes", Run: runEraseFreezes},
 			{Name: "EraseQuotaLocks", Run: runEraseQuotaLocks},
 			{Name: "EraseTiers", Run: runEraseTiers},
 			{Name: "FreezesInForce", Run: runFreezesInForce},
@@ -40,7 +42,7 @@ func Calls() call.Table[deliverydb.Queries] {
 			{Name: "NextPlace", Run: runNextPlace},
 			{Name: "SetPlace", Run: runSetPlace},
 			{Name: "TierByKey", Run: runTierByKey},
-			{Name: "UpdateEnvironment", Run: runUpdateEnvironment, Unsupported: []string{"deliverydb.UpdateEnvironmentParams"}},
+			{Name: "UpdateEnvironment", Run: runUpdateEnvironment},
 			{Name: "UpdateTier", Run: runUpdateTier},
 		},
 	}
@@ -103,7 +105,7 @@ func runCountTiers(ctx context.Context, qr *deliverydb.Queries, v call.Values, t
 
 func runCreateEnvironment(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	var a1 deliverydb.CreateEnvironmentParams
+	a1 := makedeliverydbCreateEnvironmentParams(v)
 	call.Tune(tune, "CreateEnvironment", &a1)
 	collectdeliverydbCreateEnvironmentParams(&out.Given, a1)
 	r0, err := qr.CreateEnvironment(ctx, a1)
@@ -156,6 +158,17 @@ func runDeleteTier(ctx context.Context, qr *deliverydb.Queries, v call.Values, t
 	return out
 }
 
+func runEnvironmentByID(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedeliverydbEnvironmentByIDParams(v)
+	call.Tune(tune, "EnvironmentByID", &a1)
+	collectdeliverydbEnvironmentByIDParams(&out.Given, a1)
+	r0, err := qr.EnvironmentByID(ctx, a1)
+	out.Err = err
+	collectdeliverydbDeliveryEnvironment(&out.Returned, r0)
+	return out
+}
+
 func runEnvironmentByKey(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makedeliverydbEnvironmentByKeyParams(v)
@@ -173,6 +186,17 @@ func runEraseEnvironments(ctx context.Context, qr *deliverydb.Queries, v call.Va
 	call.Tune(tune, "EraseEnvironments", &a1)
 	collectdeliverydbEraseEnvironmentsParams(&out.Given, a1)
 	r0, err := qr.EraseEnvironments(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEraseFreezes(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedeliverydbEraseFreezesParams(v)
+	call.Tune(tune, "EraseFreezes", &a1)
+	collectdeliverydbEraseFreezesParams(&out.Given, a1)
+	r0, err := qr.EraseFreezes(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -334,7 +358,7 @@ func runTierByKey(ctx context.Context, qr *deliverydb.Queries, v call.Values, tu
 
 func runUpdateEnvironment(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	var a1 deliverydb.UpdateEnvironmentParams
+	a1 := makedeliverydbUpdateEnvironmentParams(v)
 	call.Tune(tune, "UpdateEnvironment", &a1)
 	collectdeliverydbUpdateEnvironmentParams(&out.Given, a1)
 	r0, err := qr.UpdateEnvironment(ctx, a1)
@@ -373,6 +397,7 @@ func collectdeliverydbDeliveryEnvironment(dst *[]string, v deliverydb.DeliveryEn
 	call.Text(dst, v.Description)
 	call.Text(dst, v.Tier)
 	call.TextPtr(dst, v.ChangeMode)
+	call.Text(dst, v.Protection)
 	call.Text(dst, v.SelfApproval)
 	call.Text(dst, v.EmergencyRollback)
 	call.Bytes(dst, v.WindowSpec)
@@ -400,6 +425,24 @@ func collectdeliverydbCountOpenFreezesParams(dst *[]string, v deliverydb.CountOp
 	call.ID(dst, v.OrgID)
 }
 
+func makedeliverydbCreateEnvironmentParams(v call.Values) deliverydb.CreateEnvironmentParams {
+	var out deliverydb.CreateEnvironmentParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Name = v.Text()
+	out.NameKey = []byte(nil)
+	out.Description = v.Text()
+	out.Tier = v.Text()
+	out.Place = int32(100)
+	out.ChangeMode = call.Ptr(v.Text())
+	out.Protection = v.Text()
+	out.MinApprovals = int32(100)
+	out.SelfApproval = v.Text()
+	out.EmergencyRollback = v.Text()
+	out.WindowSpec = []byte(nil)
+	return out
+}
+
 func collectdeliverydbCreateEnvironmentParams(dst *[]string, v deliverydb.CreateEnvironmentParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
@@ -408,6 +451,7 @@ func collectdeliverydbCreateEnvironmentParams(dst *[]string, v deliverydb.Create
 	call.Text(dst, v.Description)
 	call.Text(dst, v.Tier)
 	call.TextPtr(dst, v.ChangeMode)
+	call.Text(dst, v.Protection)
 	call.Text(dst, v.SelfApproval)
 	call.Text(dst, v.EmergencyRollback)
 	call.Bytes(dst, v.WindowSpec)
@@ -483,6 +527,18 @@ func collectdeliverydbDeleteTierParams(dst *[]string, v deliverydb.DeleteTierPar
 	call.ID(dst, v.ID)
 }
 
+func makedeliverydbEnvironmentByIDParams(v call.Values) deliverydb.EnvironmentByIDParams {
+	var out deliverydb.EnvironmentByIDParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectdeliverydbEnvironmentByIDParams(dst *[]string, v deliverydb.EnvironmentByIDParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makedeliverydbEnvironmentByKeyParams(v call.Values) deliverydb.EnvironmentByKeyParams {
 	var out deliverydb.EnvironmentByKeyParams
 	out.OrgID = v.OrgID()
@@ -503,6 +559,17 @@ func makedeliverydbEraseEnvironmentsParams(v call.Values) deliverydb.EraseEnviro
 }
 
 func collectdeliverydbEraseEnvironmentsParams(dst *[]string, v deliverydb.EraseEnvironmentsParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makedeliverydbEraseFreezesParams(v call.Values) deliverydb.EraseFreezesParams {
+	var out deliverydb.EraseFreezesParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectdeliverydbEraseFreezesParams(dst *[]string, v deliverydb.EraseFreezesParams) {
 	call.ID(dst, v.OrgID)
 }
 
@@ -650,10 +717,27 @@ func collectdeliverydbTierByKeyParams(dst *[]string, v deliverydb.TierByKeyParam
 	call.Text(dst, v.Key)
 }
 
+func makedeliverydbUpdateEnvironmentParams(v call.Values) deliverydb.UpdateEnvironmentParams {
+	var out deliverydb.UpdateEnvironmentParams
+	out.Description = v.Text()
+	out.Tier = v.Text()
+	out.ChangeMode = call.Ptr(v.Text())
+	out.Protection = v.Text()
+	out.MinApprovals = int32(100)
+	out.SelfApproval = v.Text()
+	out.EmergencyRollback = v.Text()
+	out.WindowSpec = []byte(nil)
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Version = int64(100)
+	return out
+}
+
 func collectdeliverydbUpdateEnvironmentParams(dst *[]string, v deliverydb.UpdateEnvironmentParams) {
 	call.Text(dst, v.Description)
 	call.Text(dst, v.Tier)
 	call.TextPtr(dst, v.ChangeMode)
+	call.Text(dst, v.Protection)
 	call.Text(dst, v.SelfApproval)
 	call.Text(dst, v.EmergencyRollback)
 	call.Bytes(dst, v.WindowSpec)
