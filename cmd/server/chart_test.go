@@ -278,6 +278,17 @@ func (r chartRender) pods() []chartObject {
 	return out
 }
 
+// holdsTheServerOrItsMigrations says whether a render has a server workload or a migrate Job. A render of the Station chart alone has
+// neither, and holds no owner login; a render that has the server must hold the migrate Job, whatever the render is named.
+func (r chartRender) holdsTheServerOrItsMigrations() bool {
+	for _, o := range r.pods() {
+		if o.component() == "server" || o.isMigrate() {
+			return true
+		}
+	}
+	return false
+}
+
 func (r chartRender) of(kind string) []chartObject {
 	var out []chartObject
 	for _, o := range r.objects {
@@ -717,7 +728,7 @@ func TestChartTheOwnerLoginIsTheMigrateJobsAlone(t *testing.T) {
 	eachRender(t, func(r chartRender) []string {
 		ownerSecrets, ownerLogins, others := ownerHolders(r)
 		var out []string
-		if (len(ownerSecrets) == 0 || len(ownerLogins) == 0) && !strings.HasPrefix(r.name, "station-") {
+		if (len(ownerSecrets) == 0 || len(ownerLogins) == 0) && r.holdsTheServerOrItsMigrations() {
 			out = append(out, "no migrate Job holds the owner login")
 		}
 		for _, o := range r.pods() {
@@ -1672,21 +1683,22 @@ func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
 	withStore := append(slices.Clone(server), "launchway-blobs/credentials")
 	owner := []string{"launchway-owner/database-url"}
 	want := map[string][]string{
-		"minimal/server":               server,
-		"minimal/migrate":              owner,
-		"dev-single/server":            server,
-		"dev-single/migrate":           owner,
-		"full/server":                  withStore,
-		"full/git":                     append(slices.Clone(withStore), "launchway-ssh/ssh-host-key"), // the Git role alone holds the host key of the SSH listener
-		"full/migrate":                 owner,
-		"full/migrate-removing":        owner,
-		"full/station":                 {"station-join/join-code", "station-stores/stores.json"},
-		"s3-cilium/server":             withStore,
-		"s3-cilium/git":                withStore,
-		"s3-cilium/migrate":            owner,
-		"s3-cilium/station":            nil,
-		"station-standalone/station":   {"station-join/join-code"},
-		"station-ca-no-stores/station": nil,
+		"minimal/server":                 server,
+		"minimal/migrate":                owner,
+		"dev-single/server":              server,
+		"dev-single/migrate":             owner,
+		"full/server":                    withStore,
+		"full/git":                       append(slices.Clone(withStore), "launchway-ssh/ssh-host-key"), // the Git role alone holds the host key of the SSH listener
+		"full/migrate":                   owner,
+		"full/migrate-removing":          owner,
+		"full/station":                   {"station-join/join-code", "station-stores/stores.json"},
+		"s3-cilium/server":               withStore,
+		"s3-cilium/git":                  withStore,
+		"s3-cilium/migrate":              owner,
+		"s3-cilium/station":              nil,
+		"station-standalone/station":     {"station-join/join-code"},
+		"station-ca-no-stores/station":   nil,
+		"station-stores-no-join/station": {"station-stores/stores.json"},
 	}
 	seen := map[string]bool{}
 	eachPod(t, func(r chartRender, o chartObject) []string {
@@ -1797,4 +1809,25 @@ func poolSettingsHeld(service chartObject) bool {
 	noNodePorts := sp.AllocateLoadBalancerNodePorts != nil && !*sp.AllocateLoadBalancerNodePorts
 	named := service.Metadata.Labels["lan-pool"] == "true" && service.Metadata.Annotations["io.cilium/lb-ipam-ips"] == "192.0.2.42"
 	return sp.LoadBalancerClass == "io.cilium/l2-announcer" && sp.LoadBalancerIP == "192.0.2.42" && noNodePorts && named && len(sp.LoadBalancerSourceRanges) == 1
+}
+
+// The exemption of a Station-only render from the owner-login check rests on what the render holds, not on its name.
+func TestChartOnlyARenderWithNeitherServerNorMigrationsIsExemptFromTheOwnerLogin(t *testing.T) {
+	pod := func(component string) chartObject {
+		return chartObject{hasPodTemplate: true, podLabels: map[string]string{"app.kubernetes.io/component": component}}
+	}
+	for name, c := range map[string]struct {
+		objects []chartObject
+		held    bool
+	}{
+		"a Station alone":            {[]chartObject{pod("station")}, false},
+		"the server alone":           {[]chartObject{pod("server")}, true},
+		"the server and a Station":   {[]chartObject{pod("server"), pod("station")}, true},
+		"a migrate Job alone":        {[]chartObject{pod("migrate")}, true},
+		"station-named but a server": {[]chartObject{pod("server")}, true},
+	} {
+		if got := (chartRender{name: "station-" + name, objects: c.objects}).holdsTheServerOrItsMigrations(); got != c.held {
+			t.Errorf("%s: held %v, want %v", name, got, c.held)
+		}
+	}
 }

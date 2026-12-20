@@ -33,8 +33,10 @@ const manifestAccept = "application/vnd.oci.image.index.v1+json, application/vnd
 // rule may not reach the registry. It is wrapped in ErrPull.
 var ErrRegistryUnreachable = errors.New("the Station could not ask the registry for the digest of the image's tag: name the step image by digest, or allow the Station to reach the registry")
 
-// ErrRegistryLogin says the registry asks for a login and gives no anonymous token. Naming the image by digest does not help: the
-// cluster pulls the image with its own credentials, but the Station, which only resolves a tag, has none. It is wrapped in ErrPull.
+// ErrRegistryLogin says the registry asks for a login and gives no anonymous token: it has no challenge the Station can answer, its token
+// service answered 401 or 403, or it answered the manifest request with 401 or 403 after an anonymous token. Naming the image by digest
+// avoids it: the Station then asks the registry for nothing (Pull returns the digest given), and the cluster pulls the image with its own
+// credentials. Any other answer of a token service (429, 5xx) is not a login and stays a plain fault. It is wrapped in ErrPull.
 var ErrRegistryLogin = errors.New("the registry asks for a login the Station does not have: the step image needs a registry the Station may read anonymously (a credential for the Station's registry reads is planned); an image named by digest needs no read")
 
 // pullFault is the error of a registry that could not be asked, or that refuses to be asked without a login.
@@ -78,6 +80,9 @@ func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	body, err := readBounded(resp)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %w", ErrPull, image, err)
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", fmt.Errorf("%w: %s: %w: the registry answered %s", ErrPull, image, ErrRegistryLogin, resp.Status)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("%w: %s: the registry answered %s", ErrPull, image, resp.Status)
@@ -192,7 +197,10 @@ func (e *Executor) fetchToken(ctx context.Context, params map[string]string, rep
 		if err := tresp.Body.Close(); err != nil {
 			return "", err
 		}
-		return "", fmt.Errorf("%w: the token service answered %s", ErrRegistryLogin, tresp.Status)
+		if tresp.StatusCode == http.StatusUnauthorized || tresp.StatusCode == http.StatusForbidden {
+			return "", fmt.Errorf("%w: the token service answered %s", ErrRegistryLogin, tresp.Status)
+		}
+		return "", fmt.Errorf("the token service answered %s", tresp.Status)
 	}
 	var tok struct {
 		Token       string `json:"token"`

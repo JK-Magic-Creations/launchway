@@ -12,7 +12,7 @@
 # Git's `submodule` command is a shell script (git-submodule and git-sh-setup), and the Station runs it for every checkout
 # (station/git/session.go), so the image holds busybox, pinned, with exactly five links: sh (the interpreter of those scripts), and
 # basename, sed and uname (the three programs they call), and false (the Station sets GIT_ASKPASS=/bin/false). The links are made here and
-# listed in APPLETS: the other programs of busybox (wget, nc, the rest) are not linked, and ssl_client, which busybox depends on, is
+# listed in APPLETS: the other programs of busybox (wget, nc, the rest) are not linked (the busybox binary is present, and can still run any of them when called by name: `busybox wget`), and ssl_client, which busybox depends on, is
 # removed. Git itself is given no hooks, no credential helper and no pager (station/git/session.go).
 #
 # The paths the pod mounts (deploy/chart/charts/station): the identity in /var/lib/station, work space in /work, scratch space in /tmp;
