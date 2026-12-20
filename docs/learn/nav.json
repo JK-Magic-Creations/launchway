@@ -312,6 +312,10 @@
           "title": "Web security"
         },
         {
+          "slug": "architecture/web/design",
+          "title": "Web design rules"
+        },
+        {
           "slug": "architecture/pipelines/index",
           "title": "Pipelines"
         },
