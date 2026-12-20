@@ -176,8 +176,8 @@ func TestAWalkThatRunsOutOfTimeLeavesTheUnitAliveAndItsWritesKept(t *testing.T) 
 		t.Errorf("the walk was cut by %q, want time", cut)
 	}
 	err = w.do(func(ctx context.Context, u *work.Unit) error {
-		_, err := w.notes.NodeIn(ctx, u, note("d"), nil)
-		return err
+		_, found := w.notes.NodeIn(ctx, u, note("d"), nil)
+		return found
 	})
 	if err != nil {
 		t.Errorf("the write made before the walk: %v", err)

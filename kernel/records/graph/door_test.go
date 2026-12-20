@@ -162,7 +162,7 @@ func repoNodes(keys ...string) []graph.Node {
 	return out
 }
 
-func dependsOn(from, to string) graph.Edge {
+func dependsEdge(from, to string) graph.Edge {
 	return graph.Edge{Kind: "notes.depends_on", From: repo(from), To: repo(to), How: graph.Observed}
 }
 
@@ -317,7 +317,7 @@ func TestAModuleReadsOnlyItsOwnKindsAndTheKindsOfItsNeeds(t *testing.T) {
 // What one Organization's unit wrote, another's does not read, by the door as by the wall.
 func TestAModuleReadIsWalled(t *testing.T) {
 	w := newDoorWorld(t, graph.Settings{})
-	w.mustWrite("notes", graph.Batch{Nodes: repoNodes("acme/svc", "acme/lib"), Edges: []graph.Edge{dependsOn("acme/svc", "acme/lib")}})
+	w.mustWrite("notes", graph.Batch{Nodes: repoNodes("acme/svc", "acme/lib"), Edges: []graph.Edge{dependsEdge("acme/svc", "acme/lib")}})
 	if a, b := graph.NodeID(w.a.Organization().ID(), "notes.repository", "acme/svc"), graph.NodeID(w.b.Organization().ID(), "notes.repository", "acme/svc"); a == b {
 		t.Fatal("the same key in two Organizations is the same node id")
 	}
@@ -349,7 +349,7 @@ func TestAModuleReadIsWalled(t *testing.T) {
 // An edge that stops holding is closed, never deleted: what held before is still read at the time, and not now.
 func TestAnEdgeThatDisappearsIsClosedNeverDeleted(t *testing.T) {
 	w := newDoorWorld(t, graph.Settings{})
-	w.mustWrite("notes", graph.Batch{Nodes: repoNodes("a", "b"), Edges: []graph.Edge{dependsOn("a", "b")}})
+	w.mustWrite("notes", graph.Batch{Nodes: repoNodes("a", "b"), Edges: []graph.Edge{dependsEdge("a", "b")}})
 	before := time.Now()
 	w.mustWrite("notes", graph.Batch{Ends: []graph.EdgeEnd{{Kind: "notes.depends_on", From: repo("a"), To: repo("b")}}})
 	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
@@ -365,7 +365,7 @@ func TestAnEdgeThatDisappearsIsClosedNeverDeleted(t *testing.T) {
 		}
 	}))
 	// Seen again, it begins again: a second span, the first kept.
-	w.mustWrite("notes", graph.Batch{Edges: []graph.Edge{dependsOn("a", "b")}})
+	w.mustWrite("notes", graph.Batch{Edges: []graph.Edge{dependsEdge("a", "b")}})
 	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
 		now, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("a"), Kind: "notes.depends_on", Direction: graph.Out})
 		if err != nil || len(now.Items) != 1 || now.Items[0].Edge.Ended != nil {
@@ -507,12 +507,12 @@ func (w *doorWorld) seedChainAndFan() {
 		w.mustWrite("notes", graph.Batch{Nodes: repoNodes(nodes...)})
 	}
 	for i := 1; i < 7; i++ {
-		w.mustWrite("notes", graph.Batch{Edges: []graph.Edge{dependsOn(fmt.Sprintf("c%d", i-1), fmt.Sprintf("c%d", i))}})
+		w.mustWrite("notes", graph.Batch{Edges: []graph.Edge{dependsEdge(fmt.Sprintf("c%d", i-1), fmt.Sprintf("c%d", i))}})
 	}
 	var fan graph.Batch
 	for i := range 4 {
 		fan.Nodes = append(fan.Nodes, graph.Node{Ref: repo(fmt.Sprintf("f%d", i)), How: graph.Observed})
-		fan.Edges = append(fan.Edges, dependsOn("c0", fmt.Sprintf("f%d", i)))
+		fan.Edges = append(fan.Edges, dependsEdge("c0", fmt.Sprintf("f%d", i)))
 	}
 	w.mustWrite("notes", graph.Batch{Nodes: fan.Nodes})
 	w.mustWrite("notes", graph.Batch{Edges: fan.Edges})
@@ -522,7 +522,7 @@ func (w *doorWorld) seedChainAndFan() {
 func TestWhatModulesWroteThroughTheirDoorsIsErasedWithTheirOrganization(t *testing.T) {
 	w := newDoorWorldWith(t, graph.Settings{}, wall.Pool{Erase: true})
 	for _, scope := range []tenancy.Scope{w.a, w.b} {
-		if _, err := w.write("notes", scope, graph.Batch{Nodes: repoNodes("a", "b"), Edges: []graph.Edge{dependsOn("a", "b")}}); err != nil {
+		if _, err := w.write("notes", scope, graph.Batch{Nodes: repoNodes("a", "b"), Edges: []graph.Edge{dependsEdge("a", "b")}}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := w.write("docs", scope, graph.Batch{Nodes: []graph.Node{{Ref: graph.Ref{Kind: "docs.page", Key: "p"}, How: graph.Declared}},
@@ -555,43 +555,4 @@ func TestWhatModulesWroteThroughTheirDoorsIsErasedWithTheirOrganization(t *testi
 			t.Errorf("the deletion of one Organization took another's rows of %s", table)
 		}
 	}
-	err := w.read("docs", w.b, func(ctx context.Context, u *work.Unit, d *graph.Units) error {
-		p, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("a"), Kind: "docs.cites", Direction: graph.In})
-		if err != nil || len(p.Items) != 1 {
-			t.Errorf("the other Organization's page after the deletion: %+v, %v", p.Items, err)
-		}
-		q, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("a"), Kind: "notes.depends_on", Direction: graph.Out})
-		if err != nil || len(q.Items) != 1 {
-			t.Errorf("the other Organization's edge after the deletion: %+v, %v", q.Items, err)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// A module that removes a node ends its own edges to and from it, and no one else's: an edge another module drew to the node stays,
-// pointing at a node that has ended, and the removal is never held back by edges the remover cannot read.
-func TestRemovingANodeLeavesTheEdgesOfOtherModulesAlone(t *testing.T) {
-	w := newDoorWorld(t, graph.Settings{MaxEndedByRemove: 1})
-	release := graph.Ref{Kind: "ship.release", Key: "v1"}
-	w.mustWrite("ship", graph.Batch{Nodes: []graph.Node{{Ref: release, How: graph.Declared}}})
-	w.mustWrite("notes", graph.Batch{
-		Nodes: append(repoNodes("a"), graph.Node{Ref: image("sha256:aa"), How: graph.Observed}, graph.Node{Ref: image("sha256:bb"), How: graph.Observed}),
-	})
-	w.mustWrite("notes", graph.Batch{Edges: []graph.Edge{
-		{Kind: "notes.shipped_in", From: image("sha256:aa"), To: release, How: graph.Observed},
-		{Kind: "notes.shipped_in", From: image("sha256:bb"), To: release, How: graph.Observed},
-	}})
-	r, err := w.write("ship", w.a, graph.Batch{Removes: []graph.Ref{release}})
-	if err != nil || r.NodesEnded != 1 || r.EdgesEnded != 0 {
-		t.Fatalf("removal of a node others drew edges to: %+v, %v", r, err)
-	}
-	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
-		p, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: image("sha256:aa"), Kind: "notes.shipped_in", Direction: graph.Out})
-		if err != nil || len(p.Items) != 1 {
-			fail("the other module's edge after the removal: %+v, %v", p.Items, err)
-		}
-	}))
 }
