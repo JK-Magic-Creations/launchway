@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
@@ -76,6 +77,7 @@ func testModules(doors map[string]**graph.Units) []module.Module {
 type doorWorld struct {
 	t     *testing.T
 	cell  *wall.Cell
+	url   string
 	a, b  tenancy.Scope
 	g     *graph.Graph
 	doors map[string]*graph.Units
@@ -90,8 +92,8 @@ func newDoorWorld(t *testing.T, set graph.Settings) *doorWorld {
 // newDoorWorldWith is newDoorWorld on a pool of the size given.
 func newDoorWorldWith(t *testing.T, set graph.Settings, pool wall.Pool) *doorWorld {
 	t.Helper()
-	cell, _ := wall.NewCellWith(t, pool)
-	w := &doorWorld{t: t, cell: cell, a: wall.NewOrganization(t, cell, "acme"), b: wall.NewOrganization(t, cell, "umbrella"), doors: map[string]*graph.Units{}, units: map[string]worktest.Units{}}
+	cell, url := wall.NewCellWith(t, pool)
+	w := &doorWorld{t: t, cell: cell, url: url, a: wall.NewOrganization(t, cell, "acme"), b: wall.NewOrganization(t, cell, "umbrella"), doors: map[string]*graph.Units{}, units: map[string]worktest.Units{}}
 	holders := make(map[string]**graph.Units)
 	modules, err := module.Load(testModules(holders)...)
 	if err != nil {
@@ -544,6 +546,15 @@ func TestWhatModulesWroteThroughTheirDoorsIsErasedWithTheirOrganization(t *testi
 			t.Fatal(err)
 		}
 	}
+	owner := testlib.OwnerAccessTo(t.Context(), t, w.url)
+	for _, table := range []string{"graph_nodes", "graph_edges"} {
+		if got := tableRows(t, owner, org, table); got != "[]" {
+			t.Errorf("the deleted Organization still holds rows of %s: %s", table, got)
+		}
+		if got := tableRows(t, owner, w.b.Organization().ID(), table); got == "[]" {
+			t.Errorf("the deletion of one Organization took another's rows of %s", table)
+		}
+	}
 	err := w.read("docs", w.b, func(ctx context.Context, u *work.Unit, d *graph.Units) error {
 		p, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("a"), Kind: "docs.cites", Direction: graph.In})
 		if err != nil || len(p.Items) != 1 {
@@ -558,4 +569,29 @@ func TestWhatModulesWroteThroughTheirDoorsIsErasedWithTheirOrganization(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A module that removes a node ends its own edges to and from it, and no one else's: an edge another module drew to the node stays,
+// pointing at a node that has ended, and the removal is never held back by edges the remover cannot read.
+func TestRemovingANodeLeavesTheEdgesOfOtherModulesAlone(t *testing.T) {
+	w := newDoorWorld(t, graph.Settings{MaxEndedByRemove: 1})
+	release := graph.Ref{Kind: "ship.release", Key: "v1"}
+	w.mustWrite("ship", graph.Batch{Nodes: []graph.Node{{Ref: release, How: graph.Declared}}})
+	w.mustWrite("notes", graph.Batch{
+		Nodes: append(repoNodes("a"), graph.Node{Ref: image("sha256:aa"), How: graph.Observed}, graph.Node{Ref: image("sha256:bb"), How: graph.Observed}),
+	})
+	w.mustWrite("notes", graph.Batch{Edges: []graph.Edge{
+		{Kind: "notes.shipped_in", From: image("sha256:aa"), To: release, How: graph.Observed},
+		{Kind: "notes.shipped_in", From: image("sha256:bb"), To: release, How: graph.Observed},
+	}})
+	r, err := w.write("ship", w.a, graph.Batch{Removes: []graph.Ref{release}})
+	if err != nil || r.NodesEnded != 1 || r.EdgesEnded != 0 {
+		t.Fatalf("removal of a node others drew edges to: %+v, %v", r, err)
+	}
+	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
+		p, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: image("sha256:aa"), Kind: "notes.shipped_in", Direction: graph.Out})
+		if err != nil || len(p.Items) != 1 {
+			fail("the other module's edge after the removal: %+v, %v", p.Items, err)
+		}
+	}))
 }
