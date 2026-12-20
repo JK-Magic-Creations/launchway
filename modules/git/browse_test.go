@@ -1,0 +1,276 @@
+package git_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
+)
+
+// fakeBrowser answers the read operations with what a test set, and remembers what it was asked.
+type fakeBrowser struct {
+	mu      sync.Mutex
+	calls   []string
+	callers []gitview.Caller
+	err     error
+	refs    gitview.RefPage
+	commits gitview.CommitPage
+	commit  gitview.Commit
+	tree    gitview.Tree
+	blob    gitview.Blob
+	compare gitview.Compare
+	blame   gitview.Blame
+	lastRef gitview.RefQuery
+	lastLog gitview.CommitQuery
+	lastTr  gitview.TreeQuery
+	lastCmp gitview.CompareQuery
+	lastBl  gitview.BlameQuery
+	lastRev string
+	lastPth string
+}
+
+func (f *fakeBrowser) note(name string, c gitview.Caller) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, name)
+	f.callers = append(f.callers, c)
+}
+
+func (f *fakeBrowser) Refs(_ context.Context, c gitview.Caller, q gitview.RefQuery) (gitview.RefPage, error) {
+	f.note("refs", c)
+	f.lastRef = q
+	return f.refs, f.err
+}
+
+func (f *fakeBrowser) Commits(_ context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error) {
+	f.note("commits", c)
+	f.lastLog = q
+	return f.commits, f.err
+}
+
+func (f *fakeBrowser) Commit(_ context.Context, c gitview.Caller, rev string) (gitview.Commit, error) {
+	f.note("commit", c)
+	f.lastRev = rev
+	return f.commit, f.err
+}
+
+func (f *fakeBrowser) Tree(_ context.Context, c gitview.Caller, q gitview.TreeQuery) (gitview.Tree, error) {
+	f.note("tree", c)
+	f.lastTr = q
+	return f.tree, f.err
+}
+
+func (f *fakeBrowser) Blob(_ context.Context, c gitview.Caller, rev, path string) (gitview.Blob, error) {
+	f.note("blob", c)
+	f.lastRev, f.lastPth = rev, path
+	return f.blob, f.err
+}
+
+func (f *fakeBrowser) Compare(_ context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
+	f.note("compare", c)
+	f.lastCmp = q
+	return f.compare, f.err
+}
+
+func (f *fakeBrowser) Blame(_ context.Context, c gitview.Caller, q gitview.BlameQuery) (gitview.Blame, error) {
+	f.note("blame", c)
+	f.lastBl = q
+	return f.blame, f.err
+}
+
+func (f *fakeBrowser) asked() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+// browseWorld is a server of the module with the fake Browser and a repository named payments.
+func browseWorld(t *testing.T, tune ...func(*api.Config)) (*serverWorld, *fakeBrowser) {
+	t.Helper()
+	fb := &fakeBrowser{}
+	w := newServerWorldWith(t, git.WithBrowser(git.Module{}, fb), tune...)
+	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`, "Idempotency-Key", key()), 201)
+	return w, fb
+}
+
+var when = time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+
+func summary(id string) gitview.CommitSummary {
+	return gitview.CommitSummary{ID: id, Subject: "subject " + id, Author: "Ann", AuthoredAt: when}
+}
+
+// A list of refs is a page by name: the repository's default branch is what is counted against and marked, a page that has more gives a
+// cursor made of the last name, and the next page is asked for after it.
+func TestRefsArePagedByNameAndKnowTheDefaultBranch(t *testing.T) {
+	w, fb := browseWorld(t)
+	fb.refs = gitview.RefPage{Items: []gitview.Ref{{Name: "a", Kind: "branch", Tip: summary("1")}, {Name: "b", Kind: "branch", Tip: summary("2")}}, More: true}
+	first := w.call(t, "GET", "/repositories/payments/refs?limit=2&q=x&base=dev", "")
+	expect(t, "first page", first, 200)
+	if got := items(t, first); len(got) != 2 || first.body["next_cursor"] == nil {
+		t.Fatalf("the page: %+v", first)
+	}
+	if q := fb.lastRef; q.Kind != "branch" || q.Default != "trunk" || q.Limit != 2 || q.Contains != "x" || q.Base != "dev" || q.After != "" {
+		t.Errorf("what the Browser was asked: %+v", q)
+	}
+	fb.refs = gitview.RefPage{Items: []gitview.Ref{{Name: "c", Kind: "branch", Tip: summary("3")}}}
+	cursor := fmt.Sprint(first.body["next_cursor"])
+	second := w.call(t, "GET", "/repositories/payments/refs?limit=2&q=x&base=dev&cursor="+cursor, "")
+	expect(t, "second page", second, 200)
+	if fb.lastRef.After != "b" || second.body["next_cursor"] != nil {
+		t.Errorf("the second page: after %q, cursor %v", fb.lastRef.After, second.body["next_cursor"])
+	}
+	expect(t, "a kind that is neither", w.call(t, "GET", "/repositories/payments/refs?kind=remote", ""), 400)
+}
+
+// A log is paged at the tip the first page was read from, and the cursor carries it with how deep the page went.
+func TestCommitsArePagedFromTheTipTheFirstPageWasReadFrom(t *testing.T) {
+	w, fb := browseWorld(t)
+	tip := strings.Repeat("a", 40)
+	fb.commits = gitview.CommitPage{Tip: tip, More: true, Items: []gitview.CommitEntry{{CommitSummary: summary("1")}, {CommitSummary: summary("2")}}}
+	first := w.call(t, "GET", "/repositories/payments/commits?limit=2&path=src", "")
+	expect(t, "first page", first, 200)
+	if q := fb.lastLog; q.Rev != "trunk" || q.Path != "src" || q.Skip != 0 || q.Limit != 2 {
+		t.Errorf("the first query: %+v", q)
+	}
+	fb.commits = gitview.CommitPage{Tip: tip, Items: []gitview.CommitEntry{{CommitSummary: summary("3")}}}
+	second := w.call(t, "GET", "/repositories/payments/commits?limit=2&path=src&cursor="+fmt.Sprint(first.body["next_cursor"]), "")
+	expect(t, "second page", second, 200)
+	if q := fb.lastLog; q.Rev != tip || q.Skip != 2 || q.Path != "src" {
+		t.Errorf("the second query: %+v", q)
+	}
+}
+
+// What a read answers when the Browser refuses, and when there is none: a missing thing is not found, input Git must not see is
+// unprocessable and says why, a read past its bounds is unprocessable, a busy server says when to try again, and a server whose
+// Git storage is not there answers unavailable.
+func TestTheErrorsOfAReadAreTheAPIsErrors(t *testing.T) {
+	w, fb := browseWorld(t)
+	for name, c := range map[string]struct {
+		err    error
+		status int
+		code   string
+		detail string
+	}{
+		"not found":   {gitview.Missing("there is no branch, tag or commit %q", "x"), 404, "not_found", "no branch"},
+		"invalid":     {gitview.Invalid("%q is not a path inside a repository", "../x"), 422, "unprocessable", "not a path"},
+		"too large":   {gitview.ErrTooLarge, 422, "unprocessable", "larger than a read"},
+		"busy":        {gitview.ErrBusy, 503, "unavailable", "busy"},
+		"not found 2": {gitview.ErrNotFound, 404, "not_found", "no such"},
+	} {
+		fb.err = c.err
+		a := w.call(t, "GET", "/repositories/payments/blob?path=a.txt", "")
+		if a.status != c.status || a.body["code"] != c.code || !strings.Contains(fmt.Sprint(a.body["detail"]), c.detail) {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+	fb.err = nil
+	bare := newServerWorld(t)
+	expect(t, "create", bare.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
+	expect(t, "no Git storage", bare.call(t, "GET", "/repositories/payments/refs", ""), 503, "code", "unavailable")
+}
+
+// Every operation gives the Browser the right ref (the default branch when none is named), path and caller, and the caller is the
+// principal of the request with the repository of the route in the Organization of the route.
+func TestEveryReadAsksTheBrowserForTheRightThing(t *testing.T) {
+	w, fb := browseWorld(t)
+	id := strings.Repeat("c", 40)
+	fb.commit, fb.tree, fb.blob, fb.compare, fb.blame = gitview.Commit{Message: "m", Files: []gitview.FileChange{}}, gitview.Tree{Entries: []gitview.TreeEntry{}},
+		gitview.Blob{ID: "1", Kind: "file", Mode: "100644", Encoding: "utf8"}, gitview.Compare{Commits: []gitview.CommitEntry{}, Files: []gitview.FileChange{}}, gitview.Blame{Lines: []gitview.BlameLine{}, Commits: []gitview.BlameCommit{}}
+	for _, p := range []string{"/commits/" + id, "/tree?path=src&last_commits=true", "/blob?path=src/a.go&ref=v1", "/compare?head=feature&path=a.go", "/blame?path=a.go&from=2&to=4"} {
+		expect(t, p, w.call(t, "GET", "/repositories/payments"+p, ""), 200)
+	}
+	if fb.lastRev != "v1" || fb.lastPth != "src/a.go" {
+		t.Errorf("the blob: %q %q", fb.lastRev, fb.lastPth)
+	}
+	if fb.lastTr.Rev != "trunk" || fb.lastTr.Path != "src" || !fb.lastTr.WithLast {
+		t.Errorf("the tree: %+v", fb.lastTr)
+	}
+	if fb.lastCmp.Base != "trunk" || fb.lastCmp.Head != "feature" || fb.lastCmp.Path != "a.go" {
+		t.Errorf("the comparison: %+v", fb.lastCmp)
+	}
+	if fb.lastBl.Rev != "trunk" || fb.lastBl.Path != "a.go" || fb.lastBl.From != 2 || fb.lastBl.To != 4 {
+		t.Errorf("the blame: %+v", fb.lastBl)
+	}
+	repo := w.call(t, "GET", "/repositories/payments", "")
+	for _, c := range fb.callers {
+		if c.Repository.String() != fmt.Sprint(repo.body["id"]) || c.Key == "" || c.Key == uuid.Nil.String() || c.Organization == uuid.Nil {
+			t.Errorf("the caller of a read: %+v", c)
+		}
+	}
+	expect(t, "a blob needs a path", w.call(t, "GET", "/repositories/payments/blob", ""), 400)
+	expect(t, "a comparison needs a head", w.call(t, "GET", "/repositories/payments/compare", ""), 400)
+}
+
+// A repository is found by its name or by a name it had; one that is not there, or is in another Organization, is not found, and the
+// Browser is never asked.
+func TestAReadFollowsARenameAndNeverReachesAnotherOrganization(t *testing.T) {
+	w, fb := browseWorld(t)
+	fb.refs = gitview.RefPage{Items: []gitview.Ref{}}
+	made := w.call(t, "GET", "/repositories/payments", "")
+	expect(t, "rename", w.call(t, "PATCH", "/repositories/payments", `{"name":"billing"}`, "Idempotency-Key", key(), "If-Match", made.etag), 200)
+	before := fb.asked()
+	expect(t, "an old name", w.call(t, "GET", "/repositories/payments/refs", ""), 200)
+	expect(t, "the new name", w.call(t, "GET", "/repositories/billing/refs", ""), 200)
+	if fb.asked() != before+2 {
+		t.Errorf("the Browser was asked %d times, want 2", fb.asked()-before)
+	}
+	expect(t, "a name that is not there", w.call(t, "GET", "/repositories/nothing/refs", ""), 404)
+	wall.NewOrganization(t, w.cell, "other")
+	other := w.callIn(t, "other", "GET", "/repositories/billing/refs")
+	if other.status != 404 {
+		t.Errorf("a repository of another Organization: %+v", other)
+	}
+	if fb.asked() != before+2 {
+		t.Errorf("the Browser was asked for a repository that is not the Organization's")
+	}
+}
+
+// The permission of every read is git.read, and the read answers nothing to a caller the Authorizer refuses.
+func TestEveryReadNeedsGitRead(t *testing.T) {
+	var mu sync.Mutex
+	asked := map[string]string{}
+	deny := true
+	w, fb := browseWorld(t, func(c *api.Config) {
+		c.Authorizer = authorizerFunc(func(_ context.Context, r api.AuthzRequest) error {
+			mu.Lock()
+			defer mu.Unlock()
+			asked[r.OperationID] = r.Permission + "/" + r.Safety
+			if deny && browseOps[r.OperationID] {
+				return api.ErrDenied
+			}
+			return nil
+		})
+	})
+	for _, p := range []string{"/refs", "/commits", "/commits/main", "/tree", "/blob?path=a", "/compare?head=a", "/blame?path=a"} {
+		a := w.call(t, "GET", "/repositories/payments"+p, "")
+		if a.status != 403 && a.status != 404 {
+			t.Errorf("%s with the permission refused: %d", p, a.status)
+		}
+	}
+	if fb.asked() != 0 {
+		t.Errorf("the Browser was asked %d times for a caller who may not read", fb.asked())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, op := range []string{"gitListRefs", "gitListCommits", "gitGetCommit", "gitListTree", "gitGetBlob", "gitCompare", "gitGetBlame"} {
+		if asked[op] != "git.read/read" {
+			t.Errorf("%s asks for %q, want git.read/read", op, asked[op])
+		}
+	}
+	deny = false
+}
+
+type authorizerFunc func(context.Context, api.AuthzRequest) error
+
+func (f authorizerFunc) Authorize(ctx context.Context, r api.AuthzRequest) error { return f(ctx, r) }
+
+var browseOps = map[string]bool{"gitListRefs": true, "gitListCommits": true, "gitGetCommit": true, "gitListTree": true, "gitGetBlob": true, "gitCompare": true, "gitGetBlame": true}
