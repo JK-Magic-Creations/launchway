@@ -3,6 +3,7 @@
 package moduletest
 
 import (
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"io"
 	"log/slog"
 	"testing"
@@ -30,7 +31,7 @@ func Start(t testing.TB, mods ...module.Module) Started {
 	}
 	reg := operate.NewRegistry()
 	deps := Deps()
-	deps.Jobs = jobs.RegistryOf(reg)
+	deps.Jobs, deps.Crypt = jobs.RegistryOf(reg), crypttest.New(t)
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)
