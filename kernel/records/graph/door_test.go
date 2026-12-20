@@ -20,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -75,6 +76,7 @@ func testModules(doors map[string]**graph.Units) []module.Module {
 // doorWorld is two Organizations, the three test modules started as the server starts them, and units of work for each.
 type doorWorld struct {
 	t     *testing.T
+	cell  *admin.Cell
 	a, b  tenancy.Scope
 	g     *graph.Graph
 	doors map[string]*graph.Units
@@ -83,8 +85,14 @@ type doorWorld struct {
 
 func newDoorWorld(t *testing.T, set graph.Settings) *doorWorld {
 	t.Helper()
-	cell, _ := wall.NewCellWith(t, wall.Pool{})
-	w := &doorWorld{t: t, a: wall.NewOrganization(t, cell, "acme"), b: wall.NewOrganization(t, cell, "umbrella"), doors: map[string]*graph.Units{}, units: map[string]worktest.Units{}}
+	return newDoorWorldWith(t, set, wall.Pool{})
+}
+
+// newDoorWorldWith is newDoorWorld on a pool of the size given.
+func newDoorWorldWith(t *testing.T, set graph.Settings, pool wall.Pool) *doorWorld {
+	t.Helper()
+	cell, _ := wall.NewCellWith(t, pool)
+	w := &doorWorld{t: t, cell: cell, a: wall.NewOrganization(t, cell, "acme"), b: wall.NewOrganization(t, cell, "umbrella"), doors: map[string]*graph.Units{}, units: map[string]worktest.Units{}}
 	holders := map[string]**graph.Units{}
 	modules, err := module.Load(testModules(holders)...)
 	if err != nil {
@@ -530,6 +538,50 @@ func TestAReadGivesTheUnitsPlannerSettingsBack(t *testing.T) {
 		}
 		if after := setting(); after != before {
 			t.Errorf("after a read the unit's planner is %s, was %s", after, before)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What modules wrote through their doors goes with the Organization, and another Organization's graph stays whole.
+func TestWhatModulesWroteThroughTheirDoorsIsErasedWithTheirOrganization(t *testing.T) {
+	w := newDoorWorldWith(t, graph.Settings{}, wall.Pool{Erase: true})
+	for _, scope := range []tenancy.Scope{w.a, w.b} {
+		if _, err := w.write("notes", scope, graph.Batch{Nodes: repoNodes("a", "b"), Edges: []graph.Edge{dependsOn("a", "b")}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.write("docs", scope, graph.Batch{Nodes: []graph.Node{{Ref: graph.Ref{Kind: "docs.page", Key: "p"}, How: graph.Declared}},
+			Edges: []graph.Edge{{Kind: "docs.cites", From: graph.Ref{Kind: "docs.page", Key: "p"}, To: repo("a"), How: graph.Declared}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.write("notes", w.a, graph.Batch{Ends: []graph.EdgeEnd{{Kind: "notes.depends_on", From: repo("a"), To: repo("b")}}}); err != nil {
+		t.Fatal(err)
+	}
+	org := w.a.Organization().ID()
+	if _, err := w.cell.BeginDeletion(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	for done, batches := false, 0; !done; batches++ {
+		if batches > 100 {
+			t.Fatal("the sweep did not finish")
+		}
+		var err error
+		if done, err = wall.SweepBatches(t.Context(), w.cell, org, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := w.read("docs", w.b, func(ctx context.Context, u *work.Unit, d *graph.Units) error {
+		p, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("a"), Kind: "docs.cites", Direction: graph.In})
+		if err != nil || len(p.Items) != 1 {
+			t.Errorf("the other Organization's page after the deletion: %+v, %v", p.Items, err)
+		}
+		q, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("a"), Kind: "notes.depends_on", Direction: graph.Out})
+		if err != nil || len(q.Items) != 1 {
+			t.Errorf("the other Organization's edge after the deletion: %+v, %v", q.Items, err)
 		}
 		return nil
 	})

@@ -14,7 +14,7 @@ question: "How are the nodes and edges of an Organization's software graph decla
 
 ## Problem and scope
 
-The platform must answer what depends on what, what runs where, and what held at a time in the past, from records that cannot drift from the work that made them. The scope is `kernel/records/graph` (the catalog of kinds, the write path, the reads), its statements in `kernel/records/queries/graph.sql`, and the tables `kernel.graph_nodes` and `kernel.graph_edges` (migration `0035_graph.sql`). Callers are kernel parts, through `Graph.Write`, and modules, through `graph.Units.WriteIn` with their unit of work. The public query API, the MCP server, the inventory views and the code graph of a repository are not built; they are listed in [Known limits](#known-limits).
+The platform must answer what depends on what, what runs where, and what held at a time in the past, from records that cannot drift from the work that made them. The scope is `kernel/records/graph` (the catalog of kinds, the write path, the reads), its statements in `kernel/records/queries/graph.sql`, and the tables `kernel.graph_nodes` and `kernel.graph_edges` (migration `0035_graph.sql`). Callers are kernel parts, through `Graph.Write`, and modules, through the door `Kit.Graph()` (`graph.Units`) with their unit of work: [What a module can do](#what-a-module-can-do). The public query API, the MCP server, the inventory views and the code graph of a repository are not built; they are listed in [Known limits](#known-limits).
 
 ## Model
 
@@ -49,6 +49,25 @@ The platform must answer what depends on what, what runs where, and what held at
 | GRAPH-16 | The graph of a deleted Organization, its history included, is erased with it; another Organization's is untouched. | The sweep finds both tables by their Organization column | `TestTheGraphOfADeletedOrganizationIsErasedWithIt` |
 | GRAPH-17 | At five million edges in one Organization, every statement of the reads and of the write path walks only the indexes named for it, holds every scan to the Organization, scans no table from start to end, sorts nothing, and reads no more rows than its page, its node or its batch needs, planned for its values and for any value. | The statements' shape: each element of a batch is one probe in a `LATERAL` subquery with `LIMIT 1`, a span to change is named by its id | `TestAtFiveMillionEdgesEveryReadWalksOnlyItsIndexes` |
 | GRAPH-18 | A module cannot write the graph by the form of a kernel part, which takes a transaction and the name of a writer. | The rule `module-surface`: no name of the graph's package is on the module surface | `TestDataBansRefuseViolationsAndPassCompliantCode` (fixture "a module writes the graph by the form of a kernel part, as another writer") |
+| GRAPH-19 | A module declares the kinds it owns in its manifest (`Manifest.Graph`); each name is the module's own and a dot, each kind is explained, each end of an edge kind names a kind of the module, of a module it needs, or of a kernel part, and each kind of resource the module declares is also a kind of node of the same name. A manifest that breaks one is refused when the modules are loaded. | `module.checkGraph`, `Set.checkGraphEnds`, `graph.Decl.Check` | `TestAModulesGraphKindsAreHeldToItsNamesAndItsNeeds`, `TestAResourceKindWithNoNodeKindIsRefusedAtLoad` |
+| GRAPH-20 | A module writes and retires only the kinds of its own manifest, and only through the door of its own kit, in a unit of its own module. | `Units.begin`, `Graph.own`, `Graph.ownEdge` | `TestAModuleWritesOnlyTheKindsItsManifestDeclares` |
+| GRAPH-21 | A module reads its own kinds and those of the modules it needs, and no others; a walk does not reach a node of a kind it may not read and does not go through it, and a page leaves out an edge whose other end is such a kind. | `Units.mayNode`, `Units.mayEdge`, the filter of `Graph.walk` and of `Units.NeighborsIn` | `TestAModuleReadsOnlyItsOwnKindsAndTheKindsOfItsNeeds` |
+| GRAPH-22 | A module reads in its unit's transaction, so what it wrote in the unit it reads back, and the planner is held to indexes for the read only: the settings the hold changed are put back, so the module's own statements after it are neither held nor given the hold's statement timeout. | `tenancy.HoldToIndexesBriefly` | `TestAReadGivesTheUnitsPlannerSettingsBack`, `TestABriefHoldIsUndoneForTheStatementsThatFollow` |
+
+## What a module can do
+
+A module lists in its manifest the kinds of node and of edge it owns (`Manifest.Graph`, a `graph.Decl`), each named with the module's name and a dot. An edge kind names the kinds of node it may join: the module's own, those of a module it lists in `Needs`, and those of a kernel part (`projects.project`). The word `graph.AnyResource` as an end stands for every kind of resource of the module and of the modules it needs (for the kernel's own `projects.holds` edge, of every module); it is replaced by the kinds when the server is composed, so the catalog holds kinds only. A kind of resource a module places in Projects is also a kind of node of the same name.
+
+The module is given one door, `Kit.Graph()`, which works only inside a unit of work of that module:
+
+| Form | What it does |
+|---|---|
+| `WriteIn(ctx, unit, graph.Batch)` | Upserts nodes and edges, ends edges and removes nodes, of the module's own kinds only, in the transaction of the module's own change. A node's id comes from its kind and its key, so the same thing recorded twice is one node. Each node and edge says how it is known: `observed` (the platform saw it), `declared` (a person said so) or `rule` (a rule derived it). A repeat changes nothing. An edge that stops holding is ended with `Batch.Ends` (or by removing a node), which closes its span and keeps it: `begun_at` and `ended_at` say when it held. The unit must record an entry of its own. |
+| `NodeIn(ctx, unit, ref, at)` | The span of a node now, or at a time. |
+| `NeighborsIn(ctx, unit, query)` | A page of the edges of one kind out of or into a node, with the node at the other end, now or at a time. |
+| `WalkIn(ctx, unit, query)` | The nodes reached from a node by edges of the kinds named, breadth first, within a budget of depth, rows and time, saying why it stopped. |
+
+The reads are of the module's own kinds and of the modules it needs. A kind of another module is refused (`ErrNotReadable`), and a kernel part's kinds are not read by a module. The limits are the graph's settings (below): a batch, a key, the bytes of the properties and the size of a page are bounded, a walk is bounded in depth, rows and time whatever it asks for, and the properties are the typed values their kind declares, data and never code. The permission to read the graph (`graph.read`) is the one the module's own operation already asked; the public reads of the graph by API, command line and MCP are a later part. No module writes the graph yet.
 
 ## Reads and their cost
 
@@ -65,7 +84,7 @@ The reads take the transaction, the scope and a `Viewer`, and return pages with 
 
 ## Measured
 
-`TestAtFiveMillionEdgesEveryReadWalksOnlyItsIndexes` writes one Organization's graph through the write path, a batch of 1000 to a unit of work with its entry, four units at once: a million nodes, five million edges among them and a node with twenty thousand more, then ends and changes some. On a developer workstation with the test database in memory it wrote 55,000 nodes and 50,000 edges a second. Read one at a time, each in a transaction of its own (the opening and binding of the transaction included), it served 800 nodes by key, 470 pages of 100 neighbors of the large node, 150 walks of depth 3 and 240 pages of 100 changes a second. The test's database is dropped when it ends. These figures are one machine's, logged by the test; what the test asserts is the plans (GRAPH-17).
+`TestAtFiveMillionEdgesEveryReadWalksOnlyItsIndexes` is not part of the ordinary run, because it fills a database of several gigabytes: it carries the build tag `scale`, and runs with `go test -tags scale -run TestAtFiveMillionEdges ./kernel/records/graph/` against a test database of its own that has the room. It writes one Organization's graph through the write path, a batch of 1000 to a unit of work with its entry, four units at once: a million nodes, five million edges among them and a node with twenty thousand more, then ends and changes some. On a developer workstation with the test database in memory it wrote 55,000 nodes and 50,000 edges a second. Read one at a time, each in a transaction of its own (the opening and binding of the transaction included), it served 800 nodes by key, 470 pages of 100 neighbors of the large node, 150 walks of depth 3 and 240 pages of 100 changes a second. The test's database is dropped when it ends. These figures are one machine's, logged by the test; what the test asserts is the plans (GRAPH-17).
 
 ## Settings
 
@@ -102,8 +121,10 @@ The reads take the transaction, the scope and a `Viewer`, and return pages with 
 
 ## Known limits
 
-- No module can declare kinds or write yet: the manifest field and `Kit.Graph` need names added to the module surface (`quality/rules.json`, rule `module-surface`), which is the owner's decision.
-- The public query API, the MCP server, the inventory, overrides with a reason, per-source refreshes and the code graph of a repository are not built.
+- No module writes the graph yet: the door exists (`Kit.Graph`), and the Git, pipelines and inventory modules are to adopt it.
+- A module reads only its own kinds and those of the modules it needs; it does not read a kernel part's kinds (the Projects part's `projects.project` and `projects.holds`). Which Project holds a resource is asked of the Projects part.
+- The word `graph.AnyResource` stands for at most 64 kinds of resource at one end of an edge kind (`MaxEndKinds`).
+- The public query API (and its command line and MCP form), the inventory, overrides with a reason, per-source refreshes and the code graph of a repository are not built.
 - Ended spans are kept until the Organization is erased; no retention setting exists.
 - A read at a time of a node with many edges begun since that time pages through them: each page is cheap and may be short.
 - The permission of a read is asked once per Organization; the check per Project comes with scoped permissions.
