@@ -732,6 +732,7 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [invalid_cursor, not_found]
       x-launchway-list:
         sorts: [id]
@@ -796,6 +797,8 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_mirror_created, git.push_mirror_queued, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -858,6 +861,7 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: read
       x-launchway-error-codes: [not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -899,6 +903,8 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_mirror_changed, git.push_mirror_queued, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -963,6 +969,8 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [git.push_mirror_deleted]
       x-launchway-error-codes: [organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -994,6 +1002,8 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_mirror_queued, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -1051,6 +1061,9 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a Station taking the push it holds to run: it changes nothing the ledger keeps; the finish records the result"
       x-launchway-error-codes: [conflict, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -1107,6 +1120,8 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-idempotency: none
       x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_mirror_pushed, git.push_mirror_failed, git.push_mirror_queued, access.station_item.finished, access.station_item.queued]
       x-launchway-error-codes: [conflict, unprocessable, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/Organization"

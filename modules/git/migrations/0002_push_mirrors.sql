@@ -22,7 +22,6 @@ CREATE TABLE git.push_mirrors (
     CONSTRAINT push_mirrors_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT push_mirrors_repository_fkey FOREIGN KEY (org_id, repository_id) REFERENCES git.repositories (org_id, id)
         ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT push_mirrors_pool_fkey FOREIGN KEY (org_id, pool_id) REFERENCES kernel.station_pools (org_id, id),
     CONSTRAINT push_mirrors_interval_check CHECK (interval_secs = 0 OR interval_secs BETWEEN 60 AND 2592000),
     CONSTRAINT push_mirrors_target_url_check CHECK (length(target_url) BETWEEN 1 AND 256),
     CONSTRAINT push_mirrors_credential_store_check CHECK (length(credential_store) BETWEEN 1 AND 64),

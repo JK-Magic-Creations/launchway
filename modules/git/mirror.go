@@ -198,7 +198,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 		CredentialField: in.Credential.Field, PoolID: in.Pool, IntervalSecs: int32(in.IntervalSecs), RefsFilter: in.Refs, IsEnabled: in.Enabled, Now: u.Now(),
 	})
 	if err != nil {
-		return Mirror{}, noPool(err)
+		return Mirror{}, err
 	}
 	st, err := q.CreateMirrorState(ctx, gitdb.CreateMirrorStateParams{OrgID: u.Organization(), ID: id, Now: u.Now()})
 	if err != nil {
@@ -298,7 +298,7 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 	q := gitdb.New(u.Tx())
 	set, err := q.UpdateMirror(ctx, mirrorUpdate(u, id, in))
 	if err != nil {
-		return Mirror{}, noPool(err)
+		return Mirror{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindMirrorChanged, Target: mirrorTarget(id), Facts: map[string]any{
 		"url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "enabled": in.Enabled,
@@ -619,12 +619,4 @@ func (h *Hosting) lostMirror(ctx context.Context, u *work.Unit, raw []byte) erro
 		return nil
 	}
 	return h.finishMirror(ctx, u, in.Subject, *row.st.ItemID, stations.OutcomeFailed, CodeMirrorLost)
-}
-
-// noPool answers a pool that is not one of the Organization's Station pools, which the table's key refuses, in words.
-func noPool(err error) error {
-	if tenancy.IsViolation(err) {
-		return refuse(ErrInvalid, "there is no such pool of Stations in the Organization")
-	}
-	return err
 }
