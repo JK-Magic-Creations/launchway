@@ -24,6 +24,16 @@ type GitAlias struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the number of the last push of each Organization, which numbers the next one
+type GitPushCounter struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the number the last push was given
+	LastOrder int64
+}
+
 // class=operational; about=the repositories of an Organization that the platform hosts
 type GitRepository struct {
 	// class=operational

@@ -321,6 +321,9 @@ FUZZTIME ?= 30s
 fuzz:
 	go test -timeout $(GO_TEST_TIMEOUT) ./kernel/expression -run '^$$' -fuzz '^FuzzCheck$$' -fuzztime $(FUZZTIME)
 	go test -timeout $(GO_TEST_TIMEOUT) ./kernel/expression -run '^$$' -fuzz '^FuzzEval$$' -fuzztime $(FUZZTIME)
+	go test -timeout $(GO_TEST_TIMEOUT) ./modules/toggles/eval -run '^$$' -fuzz '^FuzzEvaluate$$' -fuzztime $(FUZZTIME)
+	go test -timeout $(GO_TEST_TIMEOUT) ./modules/toggles/eval -run '^$$' -fuzz '^FuzzCompareSemver$$' -fuzztime $(FUZZTIME)
+	go test -timeout $(GO_TEST_TIMEOUT) ./modules/toggles/eval -run '^$$' -fuzz '^FuzzBucket$$' -fuzztime $(FUZZTIME)
 
 # The periodic check of time for the expression package (not a gate, not part of make check): every bound of wall-clock
 # time in its tests is judged, and every function of its table is held to the time its charge allows (median of nine runs).

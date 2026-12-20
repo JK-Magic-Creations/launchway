@@ -43,6 +43,7 @@
 {{- fail "git.ssh.service.externalTrafficPolicy is for a Service of type LoadBalancer or NodePort" -}}
 {{- end -}}
 {{- end -}}
+{{- if and $v.git.enabled (not $v.git.publicURL) -}}{{- fail "git.enabled needs git.publicURL (https://host[/prefix], the address clients reach the hosted Git at): without it no repository has an address and every pipeline linked to one is treated as unlinked" -}}{{- end -}}
 {{- /* The server's stop: the wait before the signal, then the drain, the requests, the jobs and the closing (69 s). */ -}}
 {{- if le (int $v.server.terminationGracePeriodSeconds) (add (int $v.server.preStopSeconds) 69) -}}
 {{- fail (printf "server.terminationGracePeriodSeconds (%d) must exceed server.preStopSeconds plus the server's 69 second stop" (int $v.server.terminationGracePeriodSeconds)) -}}

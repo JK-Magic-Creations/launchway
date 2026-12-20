@@ -24,10 +24,15 @@ type CredentialRefBody struct {
 
 // PlanWorkBody is what a Station reads of a plan item: where the Flight's definition is read from.
 type PlanWorkBody struct {
-	RepositoryURL  string             `json:"repository_url"`
-	Credential     *CredentialRefBody `json:"credential,omitempty"`
-	Ref            string             `json:"ref"`
-	DefinitionPath string             `json:"definition_path"`
+	RepositoryURL string             `json:"repository_url"`
+	Credential    *CredentialRefBody `json:"credential,omitempty"`
+	// CredentialWithheld says the pipeline names a credential and no grant covers it, so none is given (no_grant).
+	CredentialWithheld string `json:"credential_withheld,omitempty"`
+	Ref                string `json:"ref"`
+	DefinitionPath     string `json:"definition_path"`
+	FlightRef          string `json:"flight_ref"`
+	RefKind            string `json:"ref_kind,omitempty"`
+	Event              string `json:"event"`
 }
 
 // PlanResultBody is a Station's report of a plan item.
@@ -63,7 +68,7 @@ func (h *handlers) heldPlan(ctx context.Context, call *api.OrgCall, in PlanFence
 	if err != nil {
 		return PlanWorkBody{}, flightProblem(err)
 	}
-	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath}
+	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath, FlightRef: w.FlightRef, RefKind: w.RefKind, Event: w.Event, CredentialWithheld: w.CredentialWithheld}
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
 	}
@@ -84,19 +89,37 @@ func (h *handlers) finishPlan(ctx context.Context, call *api.OrgCall, in PlanRes
 
 // StepWorkBody is what a Station reads of a step item: everything to run. Secrets are references to be resolved on the Station, never values.
 type StepWorkBody struct {
-	Flight         string             `json:"flight"`
-	Step           string             `json:"step"`
-	Attempt        int                `json:"attempt"`
-	RepositoryURL  string             `json:"repository_url"`
-	Credential     *CredentialRefBody `json:"credential,omitempty"`
-	Commit         string             `json:"commit"`
-	Checkout       CheckoutBody       `json:"checkout"`
-	Image          ImageBody          `json:"image"`
-	Run            string             `json:"run"`
-	Env            []EnvBody          `json:"env"`
-	Secrets        []SecretBody       `json:"secrets"`
-	TimeoutSeconds int                `json:"timeout_seconds"`
-	Artifacts      []ArtifactBody     `json:"artifacts"`
+	Flight        string             `json:"flight"`
+	Step          string             `json:"step"`
+	Attempt       int                `json:"attempt"`
+	RepositoryURL string             `json:"repository_url"`
+	Credential    *CredentialRefBody `json:"credential,omitempty"`
+	// CredentialWithheld says the pipeline names a credential for the clone and no grant covers it, so none is given (no_grant).
+	CredentialWithheld string       `json:"credential_withheld,omitempty"`
+	Commit             string       `json:"commit"`
+	Ref                string       `json:"ref"`
+	RefKind            string       `json:"ref_kind,omitempty"`
+	Event              string       `json:"event"`
+	Checkout           CheckoutBody `json:"checkout"`
+	Image              ImageBody    `json:"image"`
+	Run                string       `json:"run"`
+	Env                []EnvBody    `json:"env"`
+	Secrets            []SecretBody `json:"secrets"`
+	// SecretsWithheld says why the step, which names secrets, was given none or only some (unlinked, ref_not_allowed, no_grant); empty when it
+	// was given them. Withheld names those it was given none of, and GrantHint says how a missing grant is made.
+	SecretsWithheld string         `json:"secrets_withheld,omitempty"`
+	Withheld        []WithheldBody `json:"withheld,omitempty"`
+	GrantHint       string         `json:"grant_hint,omitempty"`
+	TimeoutSeconds  int            `json:"timeout_seconds"`
+	Artifacts       []ArtifactBody `json:"artifacts"`
+}
+
+// WithheldBody is a secret a step names and was given none of.
+type WithheldBody struct {
+	Name  string `json:"name"`
+	Store string `json:"store"`
+	Key   string `json:"key"`
+	Field string `json:"field,omitempty"`
 }
 
 // EnvBody is one variable of the environment the author wrote. It is text, not a secret.
@@ -111,6 +134,8 @@ type SecretBody struct {
 	Store string `json:"store"`
 	Key   string `json:"key"`
 	Field string `json:"field,omitempty"`
+	// Refs are the patterns on full ref names the secret may be used on; a Station resolves it only for a step whose ref matches one.
+	Refs []string `json:"refs"`
 }
 
 // CheckoutBody is the options of the clone a Station makes for a step.
@@ -157,7 +182,7 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 
 func stepWorkBodyOf(w StepWork) StepWorkBody {
 	out := StepWorkBody{
-		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Run: w.Run,
+		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, CredentialWithheld: w.CredentialWithheld, GrantHint: w.GrantHint, Run: w.Run,
 		Checkout: CheckoutBody{Enabled: w.Checkout.Enabled, Depth: w.Checkout.Depth, Sparse: nonNil(w.Checkout.Sparse), Submodules: w.Checkout.Submodules, LargeFiles: w.Checkout.LargeFiles},
 		Image:    ImageBody{Ref: w.Image.Ref, Digest: w.Image.Digest}, TimeoutSeconds: w.TimeoutSeconds,
 		Env: []EnvBody{}, Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},
@@ -168,9 +193,12 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
 	}
+	for _, x := range w.Withheld {
+		out.Withheld = append(out.Withheld, WithheldBody(x))
+	}
 	for _, name := range slices.Sorted(maps.Keys(w.Secrets)) {
 		ref := w.Secrets[name]
-		out.Secrets = append(out.Secrets, SecretBody{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field})
+		out.Secrets = append(out.Secrets, SecretBody{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field, Refs: w.SecretRefs})
 	}
 	for _, a := range w.Artifacts {
 		out.Artifacts = append(out.Artifacts, ArtifactBody{Name: a.Name, Paths: nonNil(a.Paths)})

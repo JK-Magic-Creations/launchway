@@ -50,7 +50,7 @@ var flightRoles = roles{byCaller: map[uuid.UUID][]string{
 
 func newFlightServer(t *testing.T) *flightServer {
 	t.Helper()
-	set, err := module.Load(pipelines.Module{}, identityStub{})
+	set, err := module.Load(pipelines.Module{}, gitStub{}, identityStub{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func newFlightServer(t *testing.T) *flightServer {
 		t.Fatal(err)
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
-		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{},
+		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{now: fixedNow},
 		Authorizer: flightRoles, Clock: clock.NewFake(fixedNow),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Recorder: rec, Crypt: keys, Ready: started.Ready(),
