@@ -72,9 +72,9 @@ func (r *Records) CreateProduct(ctx context.Context, u *work.Unit, in NewProduct
 	if err := checkSlug(in.Slug); err != nil {
 		return Product{}, err
 	}
-	if in.Owner == uuid.Nil {
-		if who, err := person(u); err == nil {
-			in.Owner = who
+	if in.Owner != uuid.Nil {
+		if err := checkOwnerChange(u, uuid.Nil, in.Owner); err != nil {
+			return Product{}, err
 		}
 	}
 	q, org := inventorydb.New(u.Tx()), u.Organization()
@@ -93,7 +93,7 @@ func (r *Records) CreateProduct(ctx context.Context, u *work.Unit, in NewProduct
 		}
 		return Product{}, err
 	}
-	if _, _, err = r.setExtras(ctx, u, LevelProduct, id, in.Owner, &in.Identifiers, in.Fields, true); err != nil {
+	if _, _, err = r.setExtras(ctx, u, LevelProduct, id, "", in.Owner, &in.Identifiers, in.Fields, true); err != nil {
 		return Product{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindProductCreated, Target: productTarget(id), Facts: map[string]any{"name": in.Name, "slug": in.Slug}}); err != nil {
@@ -175,6 +175,11 @@ func (r *Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID,
 		return Product{}, ErrVersion
 	}
 	next := productOf(cur)
+	if c.Owner != nil && *c.Owner != next.Owner {
+		if err = checkOwnerChange(u, next.Owner, *c.Owner); err != nil {
+			return Product{}, err
+		}
+	}
 	changed := c.applyTo(&next)
 	if err = checkProduct(next.Name, next.Description, next.Importance); err != nil {
 		return Product{}, err
@@ -183,7 +188,7 @@ func (r *Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID,
 	if archive {
 		next.Archived = *c.Archived
 	}
-	extra, keys, err := r.setExtras(ctx, u, LevelProduct, id, next.Owner, c.Identifiers, c.Fields, false)
+	extra, keys, err := r.setExtras(ctx, u, LevelProduct, id, "", idOf(cur.OwnerID), c.Identifiers, c.Fields, false)
 	if err != nil {
 		return Product{}, err
 	}
@@ -259,9 +264,9 @@ func changeFacts(changed, keys []string) map[string]any {
 
 // setExtras sets the identifiers and the custom fields of a record, when the call names them, and returns the names of what changed
 // and the keys of the custom fields that did.
-func (r *Records) setExtras(ctx context.Context, u *work.Unit, level string, subject, owner uuid.UUID, ids *[]Identifier, fields []FieldValue, isNew bool) (changed, keys []string, err error) {
+func (r *Records) setExtras(ctx context.Context, u *work.Unit, level string, subject uuid.UUID, path string, owner uuid.UUID, ids *[]Identifier, fields []FieldValue, isNew bool) (changed, keys []string, err error) {
 	if ids != nil {
-		moved, ierr := r.setIdentifiers(ctx, u, level, subject, *ids, isNew)
+		moved, ierr := r.setIdentifiers(ctx, u, level, subject, path, *ids, isNew)
 		if ierr != nil {
 			return nil, nil, ierr
 		}
@@ -270,7 +275,7 @@ func (r *Records) setExtras(ctx context.Context, u *work.Unit, level string, sub
 		}
 	}
 	if fields != nil || isNew {
-		if keys, err = r.setFields(ctx, u, level, subject, owner, fields, isNew); err != nil {
+		if keys, err = r.setFields(ctx, u, level, subject, path, owner, fields, isNew); err != nil {
 			return nil, nil, err
 		}
 		if len(keys) > 0 {

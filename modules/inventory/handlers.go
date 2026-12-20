@@ -165,7 +165,7 @@ func problem(err error) error {
 		return api.NewError("already_exists", sentence(err))
 	case errors.Is(err, ErrArchived):
 		return api.NewError("conflict", sentence(err))
-	case errors.Is(err, ErrInvalid), errors.Is(err, ErrLimit):
+	case errors.Is(err, ErrInvalid), errors.Is(err, ErrLimit), errors.Is(err, ErrNotAvailable):
 		return api.NewError("unprocessable", sentence(err))
 	case errors.Is(err, ErrPerson), errors.Is(err, ErrNotYours):
 		return api.NewError("forbidden", sentence(err))
@@ -304,7 +304,14 @@ func (h *handlers) unarchiveProduct(ctx context.Context, call *api.OrgCall, _ ap
 
 // projectQueryOf reads the filters of a list of Projects from the query of the call.
 func projectQueryOf(call *api.OrgCall, page api.PageRequest) (ProjectQuery, error) {
-	q := ProjectQuery{Limit: int(page.Fetch()), After: first(page.After), Mine: flag(call, "mine"), Starred: flag(call, "starred")}
+	q := ProjectQuery{Limit: int(page.Fetch()), AfterPath: first(page.After), Mine: flag(call, "mine"), Starred: flag(call, "starred")}
+	if len(page.After) == 2 {
+		id, err := uuid.Parse(page.After[1])
+		if err != nil {
+			return q, api.ErrCursor
+		}
+		q.AfterID = id
+	}
 	for name, dst := range map[string]*string{"tag": &q.Tag, "state": &q.State, "q": &q.Q} {
 		if v, ok := call.Query(name); ok {
 			*dst = v
@@ -319,19 +326,16 @@ func projectQueryOf(call *api.OrgCall, page api.PageRequest) (ProjectQuery, erro
 			*dst = id
 		}
 	}
-	if v, ok := call.Query("identifier"); ok {
-		scheme, value, found := strings.Cut(v, ":")
-		if !found || scheme == "" || value == "" {
-			return q, problem(refuse(ErrInvalid, "the identifier is a scheme key, a colon and the value"))
-		}
-		q.Identifier = &Identifier{Scheme: scheme, Value: value}
+	var err error
+	if q.Identifier, err = pairQuery(call, "identifier", "a scheme key"); err != nil {
+		return q, err
 	}
-	if v, ok := call.Query("field"); ok {
-		key, value, found := strings.Cut(v, ":")
-		if !found || key == "" || value == "" {
-			return q, problem(refuse(ErrInvalid, "the field is a field key, a colon and the value"))
-		}
-		q.FieldKey, q.FieldValue = key, value
+	pair, err := pairQuery(call, "field", "a field key")
+	if pair != nil {
+		q.FieldKey, q.FieldValue = pair.Scheme, pair.Value
+	}
+	if err != nil {
+		return q, err
 	}
 	return q, nil
 }
@@ -345,12 +349,18 @@ func (h *handlers) listProjects(ctx context.Context, call *api.OrgCall, _ api.No
 	if err != nil {
 		return ProjectPage{}, err
 	}
-	views, err := h.ListProjects(ctx, call.Unit, q)
+	rows, err := h.ListProjects(ctx, call.Unit, q)
 	if err != nil {
 		return ProjectPage{}, problem(err)
 	}
-	views, next, err := api.Paginate(page, views, func(v ProjectView) []string { return []string{v.Project.Path} })
-	return ProjectPage{Items: mapRows(views, projectBody), NextCursor: next}, err
+	rows, next, err := api.Paginate(page, rows, func(r ProjectRow) []string { return r.Cursor })
+	out := ProjectPage{Items: make([]ProjectBody, 0, len(rows)), NextCursor: next}
+	for _, r := range rows {
+		if r.View != nil {
+			out.Items = append(out.Items, projectBody(*r.View))
+		}
+	}
+	return out, err
 }
 
 func (h *handlers) getProject(ctx context.Context, call *api.OrgCall, _ api.None) (ProjectBody, error) {
@@ -436,4 +446,17 @@ func (h *handlers) setStar(ctx context.Context, call *api.OrgCall, on bool) (Pro
 func flag(call *api.OrgCall, name string) bool {
 	v, _ := call.Query(name)
 	return v == "true"
+}
+
+// pairQuery reads a query parameter made of a key, a colon and a value; nil when the call does not send it.
+func pairQuery(call *api.OrgCall, name, what string) (*Identifier, error) {
+	v, ok := call.Query(name)
+	if !ok {
+		return nil, nil
+	}
+	key, value, found := strings.Cut(v, ":")
+	if !found || key == "" || value == "" {
+		return nil, problem(refuse(ErrInvalid, "the %s is %s, a colon and the value", name, what))
+	}
+	return &Identifier{Scheme: key, Value: value}, nil
 }

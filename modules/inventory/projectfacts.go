@@ -257,15 +257,12 @@ func (r *Records) UpdateProject(ctx context.Context, u *work.Unit, id uuid.UUID,
 	if cur.Version != version {
 		return ProjectView{}, ErrVersion
 	}
-	next, changed, err := r.apply(ctx, u, q, cur, c, !exists)
+	next, changed, err := r.apply(ctx, u, q, cur, c)
 	if err != nil {
 		return ProjectView{}, err
 	}
-	owner := cur.Owner
-	if !exists {
-		owner = next.Owner
-	}
-	extra, keys, err := r.setExtras(ctx, u, LevelProject, id, owner, c.Identifiers, c.Fields, false)
+	owner := cur.Owner // who may set a field only the owner may set is the owner before this change, never the one it makes
+	extra, keys, err := r.setExtras(ctx, u, LevelProject, id, p.Path, owner, c.Identifiers, c.Fields, false)
 	if err != nil {
 		return ProjectView{}, err
 	}
@@ -273,13 +270,11 @@ func (r *Records) UpdateProject(ctx context.Context, u *work.Unit, id uuid.UUID,
 	if len(changed) == 0 {
 		return r.ProjectOf(ctx, u, id)
 	}
-	if err = saveFacts(ctx, q, org, id, version, exists, next); err != nil {
+	if err = saveFacts(ctx, q, org, id, version, exists, p.Path, next); err != nil {
 		return ProjectView{}, err
 	}
-	if slices.Contains(changed, "tags") {
-		if err = replaceTags(ctx, q, org, id, next.Tags); err != nil {
-			return ProjectView{}, err
-		}
+	if err = reindex(ctx, q, org, id, p.Path, next, slices.Contains(changed, "tags")); err != nil {
+		return ProjectView{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindProjectUpdated, Target: projectTarget(id), Facts: changeFacts(changed, keys)}); err != nil {
 		return ProjectView{}, err
@@ -288,7 +283,7 @@ func (r *Records) UpdateProject(ctx context.Context, u *work.Unit, id uuid.UUID,
 }
 
 // apply makes the change to a copy of the facts, held to the bounds, and returns it with the names of the fields that changed.
-func (r *Records) apply(ctx context.Context, u *work.Unit, q *inventorydb.Queries, cur Facts, c FactsChange, first bool) (Facts, []string, error) {
+func (r *Records) apply(ctx context.Context, u *work.Unit, q *inventorydb.Queries, cur Facts, c FactsChange) (Facts, []string, error) {
 	next, changed := cur, []string{}
 	note := func(name string, differs bool) bool {
 		if differs {
@@ -299,13 +294,11 @@ func (r *Records) apply(ctx context.Context, u *work.Unit, q *inventorydb.Querie
 	if err := applyScalars(&next, c, note); err != nil {
 		return cur, nil, err
 	}
-	switch who, perr := person(u); {
-	case c.Owner != nil:
-		if note("owner", *c.Owner != next.Owner) {
-			next.Owner = *c.Owner
+	if c.Owner != nil && *c.Owner != next.Owner {
+		if err := checkOwnerChange(u, next.Owner, *c.Owner); err != nil {
+			return cur, nil, err
 		}
-	case first && perr == nil && next.Owner == uuid.Nil:
-		next.Owner = who
+		next.Owner = *c.Owner
 		note("owner", true)
 	}
 	if err := r.applyProduct(ctx, q, u.Organization(), &next, c.Product, note); err != nil {
@@ -395,39 +388,86 @@ func (r *Records) applyLists(ctx context.Context, u *work.Unit, next *Facts, c F
 	return nil
 }
 
-// saveFacts writes the facts of a Project, as a new row or at the version that was read.
-func saveFacts(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, version int64, exists bool, f Facts) error {
+// saveFacts writes the facts of a Project, as a new row or at the version that was read. Two first writers at once leave one row, and
+// the other is told the facts changed since it read them.
+func saveFacts(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, version int64, exists bool, path string, f Facts) error {
 	links, err := json.Marshal(f.Links)
 	if err != nil {
 		return err
 	}
 	if !exists {
 		_, err = q.InsertFacts(ctx, inventorydb.InsertFactsParams{OrgID: org, ID: id, Description: f.Description, OwnerID: ref(f.Owner),
-			SupportGroup: nullable(f.SupportGroup), Importance: nullable(f.Importance), ProductID: ref(f.Product), Links: links, Source: SourceManual})
+			SupportGroup: nullable(f.SupportGroup), Importance: nullable(f.Importance), ProductID: ref(f.Product), Links: links, Path: path, Source: SourceManual})
+		if tenancy.IsDuplicate(err) {
+			return ErrVersion
+		}
 		return err
 	}
 	_, err = q.UpdateFacts(ctx, inventorydb.UpdateFactsParams{OrgID: org, ID: id, Version: version, Description: f.Description, OwnerID: ref(f.Owner),
-		SupportGroup: nullable(f.SupportGroup), Importance: nullable(f.Importance), ProductID: ref(f.Product), Links: links, Source: SourceManual})
+		SupportGroup: nullable(f.SupportGroup), Importance: nullable(f.Importance), ProductID: ref(f.Product), Links: links, Path: path, Source: SourceManual})
 	return notFoundAsVersion(err)
 }
 
-// replaceTags makes the tags of a Project the ones given.
-func replaceTags(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, tags []string) error {
-	if _, err := q.DeleteTags(ctx, inventorydb.DeleteTagsParams{OrgID: org, ProjectID: id}); err != nil {
-		return err
-	}
-	if len(tags) == 0 {
-		return nil
-	}
-	ids := make([]uuid.UUID, 0, len(tags))
-	for range tags {
-		row, err := uuid.NewV7()
-		if err != nil {
+// reindex makes everything that is found by the facts of a Project fit them: its tags when they changed, the path kept beside each of
+// its tags, stars, identifiers and values, and the words by which it is found. The path is as old as the last write of the facts.
+func reindex(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, path string, f Facts, tagsChanged bool) error {
+	if tagsChanged {
+		if _, err := q.DeleteTags(ctx, inventorydb.DeleteTagsParams{OrgID: org, ProjectID: id}); err != nil {
 			return err
 		}
-		ids = append(ids, row)
+		if len(f.Tags) > 0 {
+			ids, err := newIDs(len(f.Tags))
+			if err != nil {
+				return err
+			}
+			if err = q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: id, Path: path, Ids: ids, Tags: f.Tags}); err != nil {
+				return err
+			}
+		}
 	}
-	return q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: id, Ids: ids, Tags: tags})
+	for _, refresh := range []func() (int64, error){
+		func() (int64, error) {
+			return q.RefreshTagsPath(ctx, inventorydb.RefreshTagsPathParams{OrgID: org, ProjectID: id, Path: path})
+		},
+		func() (int64, error) {
+			return q.RefreshStarsPath(ctx, inventorydb.RefreshStarsPathParams{OrgID: org, ProjectID: id, Path: path})
+		},
+		func() (int64, error) {
+			return q.RefreshIdentifiersPath(ctx, inventorydb.RefreshIdentifiersPathParams{OrgID: org, ProjectID: id, Path: path})
+		},
+		func() (int64, error) {
+			return q.RefreshFieldValuesPath(ctx, inventorydb.RefreshFieldValuesPathParams{OrgID: org, ProjectID: id, Path: path})
+		},
+	} {
+		if _, err := refresh(); err != nil {
+			return err
+		}
+	}
+	if _, err := q.DeleteTerms(ctx, inventorydb.DeleteTermsParams{OrgID: org, ProjectID: id}); err != nil {
+		return err
+	}
+	terms := wordsOf(path, f.Description, f.SupportGroup, strings.Join(f.Tags, " "))
+	if len(terms) == 0 {
+		return nil
+	}
+	ids, err := newIDs(len(terms))
+	if err != nil {
+		return err
+	}
+	return q.InsertTerms(ctx, inventorydb.InsertTermsParams{OrgID: org, ProjectID: id, Path: path, Ids: ids, Terms: terms})
+}
+
+// newIDs makes n ids.
+func newIDs(n int) ([]uuid.UUID, error) {
+	out := make([]uuid.UUID, 0, n)
+	for range n {
+		id, err := uuid.NewV7()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 // lockFacts reads the facts of a Project and locks their row; a Project nobody described reads as empty facts at version 0.
@@ -451,14 +491,15 @@ func lockFacts(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID) (
 	return f, true, err
 }
 
-// Star marks a Project as one the acting member wants to find again. A star that is there already changes nothing and is not
-// recorded again.
+// Star marks a Project as one the acting member wants to find again. A star that is there already changes nothing. A star is a
+// person's own bookmark and leaves no entry in the ledger, for the ledger would be a browsable list of who starred what.
 func (r *Records) Star(ctx context.Context, u *work.Unit, id uuid.UUID) error {
 	who, err := person(u)
 	if err != nil {
 		return err
 	}
-	if _, err = r.places.ProjectIn(ctx, u, id); err != nil {
+	p, err := r.places.ProjectIn(ctx, u, id)
+	if err != nil {
 		return projectErr(err)
 	}
 	most, err := r.settings.Int(ctx, u, SettingMaxStars)
@@ -480,22 +521,29 @@ func (r *Records) Star(ctx context.Context, u *work.Unit, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	n, err := q.InsertStar(ctx, inventorydb.InsertStarParams{OrgID: org, ID: row, MemberID: who, ProjectID: id})
-	if err != nil || n == 0 {
-		return err
-	}
-	return u.Record(ctx, entry.Entry{Kind: KindProjectStarred, Target: projectTarget(id)})
+	_, err = q.InsertStar(ctx, inventorydb.InsertStarParams{OrgID: org, ID: row, MemberID: who, ProjectID: id, Path: p.Path})
+	return err
 }
 
-// Unstar takes the acting member's star off a Project. No star there changes nothing and is not recorded.
+// Unstar takes the acting member's star off a Project. No star there changes nothing.
 func (*Records) Unstar(ctx context.Context, u *work.Unit, id uuid.UUID) error {
 	who, err := person(u)
 	if err != nil {
 		return err
 	}
-	n, err := inventorydb.New(u.Tx()).DeleteStar(ctx, inventorydb.DeleteStarParams{OrgID: u.Organization(), MemberID: who, ProjectID: id})
-	if err != nil || n == 0 {
-		return err
+	_, err = inventorydb.New(u.Tx()).DeleteStar(ctx, inventorydb.DeleteStarParams{OrgID: u.Organization(), MemberID: who, ProjectID: id})
+	return err
+}
+
+// checkOwnerChange holds a change of owner to what can be told today. A record with no owner takes the person who acts, and an owner
+// lets go; nobody else is named an owner until the members of the Organization can be looked up. SEAM: when the kernel gives a lookup of
+// members (Manifest.Lookups), replace the refusal of ErrNotAvailable here with a check that the member is one of the Organization's.
+func checkOwnerChange(u *work.Unit, current, want uuid.UUID) error {
+	if want != uuid.Nil && !actorIs(u, want) {
+		return refuse(ErrNotAvailable, "a person other than you cannot be named an owner yet: the members of the Organization cannot be looked up")
 	}
-	return u.Record(ctx, entry.Entry{Kind: KindProjectUnstarred, Target: projectTarget(id)})
+	if current != uuid.Nil && !actorIs(u, current) {
+		return refuse(ErrNotYours, "the owner of the record changes it")
+	}
+	return nil
 }

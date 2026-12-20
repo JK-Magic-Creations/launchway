@@ -51,13 +51,14 @@ func (Module) Manifest() module.Manifest {
 		Settings: []module.Setting{
 			limit(SettingMaxProducts, "How many Products an Organization may hold, archived ones included.", "1000", 100000),
 			limit(SettingMaxStars, "How many Projects one member may star.", "500", 10000),
-			limit(SettingMatchLimit, "The most Projects a filter or a search of the list may select before the list is cut to a page; a search that finds more is refused so it can be narrowed.", "10000", 100000),
 			limit(SettingMaxTags, "How many tags a Project may have.", "20", 100),
 			limit(SettingMaxLinks, "How many links a Project may have.", "10", 100),
 			limit(SettingMaxSchemes, "How many identifier schemes an Organization may define, retired ones included.", "50", 1000),
 			limit(SettingMaxIdentifiers, "How many identifiers one Product or Project may carry.", "20", 100),
 			limit(SettingMaxFields, "How many custom fields an Organization may define, retired ones included.", "100", 1000),
 		},
+		Bookkeeping: []work.Bookkeeping{{Table: "inventory.stars",
+			Reason: "a star is a person's own bookmark, so it records nothing: a ledger of stars would be a browsable list of who starred what"}},
 		Participant: participant{},
 	}
 }
@@ -102,18 +103,31 @@ func (participant) Refuse(context.Context, *work.Unit) error { return nil }
 func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err error) {
 	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q, org := inventorydb.New(tx), e.Organization()
+		// The tables that name another go first: values before the fields they are of, identifiers before their schemes, facts before
+		// the Products they name; the rest in any order. Every table of the module is here, and a test holds the list to the catalog.
+		b := int32(eraseBatch)
 		for _, erase := range []func() (int64, error){
 			func() (int64, error) {
-				return q.EraseStars(ctx, inventorydb.EraseStarsParams{OrgID: org, Batch: eraseBatch})
+				return q.EraseFieldValues(ctx, inventorydb.EraseFieldValuesParams{OrgID: org, Batch: b})
 			},
 			func() (int64, error) {
-				return q.EraseTags(ctx, inventorydb.EraseTagsParams{OrgID: org, Batch: eraseBatch})
+				return q.EraseFieldDefinitions(ctx, inventorydb.EraseFieldDefinitionsParams{OrgID: org, Batch: b})
 			},
 			func() (int64, error) {
-				return q.EraseFacts(ctx, inventorydb.EraseFactsParams{OrgID: org, Batch: eraseBatch})
+				return q.EraseIdentifiers(ctx, inventorydb.EraseIdentifiersParams{OrgID: org, Batch: b})
 			},
 			func() (int64, error) {
-				return q.EraseProducts(ctx, inventorydb.EraseProductsParams{OrgID: org, Batch: eraseBatch})
+				return q.EraseSchemes(ctx, inventorydb.EraseSchemesParams{OrgID: org, Batch: b})
+			},
+			func() (int64, error) {
+				return q.EraseLevelNames(ctx, inventorydb.EraseLevelNamesParams{OrgID: org, Batch: b})
+			},
+			func() (int64, error) { return q.EraseTerms(ctx, inventorydb.EraseTermsParams{OrgID: org, Batch: b}) },
+			func() (int64, error) { return q.EraseStars(ctx, inventorydb.EraseStarsParams{OrgID: org, Batch: b}) },
+			func() (int64, error) { return q.EraseTags(ctx, inventorydb.EraseTagsParams{OrgID: org, Batch: b}) },
+			func() (int64, error) { return q.EraseFacts(ctx, inventorydb.EraseFactsParams{OrgID: org, Batch: b}) },
+			func() (int64, error) {
+				return q.EraseProducts(ctx, inventorydb.EraseProductsParams{OrgID: org, Batch: b})
 			},
 		} {
 			n, eraseErr := erase()

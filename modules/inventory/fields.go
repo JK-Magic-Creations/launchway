@@ -2,9 +2,8 @@ package inventory
 
 import (
 	"context"
-	"math"
+	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -188,13 +187,27 @@ func canonical(d FieldDef, s string) (string, error) {
 		}
 		return s, nil
 	case TypeNumber:
-		f, err := strconv.ParseFloat(s, 64)
-		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
-			return "", refuse(ErrInvalid, "the field %q takes a number", d.Key)
-		}
-		return strconv.FormatFloat(f, 'f', -1, 64), nil
+		return canonicalNumber(d, s)
 	}
 	return canonicalText(d, s)
+}
+
+// numberPattern is a decimal a double holds exactly: at most fifteen digits in all, with no exponent.
+var numberPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]{0,14})(\.[0-9]{1,14})?$`)
+
+// canonicalNumber is a number as the decimal text it was written in, with no zeros at the end of its fraction. A number of more than
+// fifteen digits, or in a form of an exponent, is refused: a double could not hold it as it is written.
+func canonicalNumber(d FieldDef, s string) (string, error) {
+	if !numberPattern.MatchString(s) || len(strings.NewReplacer("-", "", ".", "").Replace(s)) > 15 {
+		return "", refuse(ErrInvalid, "the field %q takes a number of at most fifteen digits, such as 12.5", d.Key)
+	}
+	if strings.Contains(s, ".") {
+		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	}
+	if s == "-0" || s == "" {
+		return "0", nil
+	}
+	return s, nil
 }
 
 // canonicalText holds a text to the field's type.
@@ -212,14 +225,12 @@ func canonicalText(d FieldDef, s string) (string, error) {
 		if _, perr := time.Parse(time.DateOnly, s); perr != nil {
 			return "", refuse(ErrInvalid, "the value of %q is a date, year-month-day", d.Key)
 		}
-	case TypePerson:
-		if _, perr := uuid.Parse(s); perr != nil {
-			return "", refuse(ErrInvalid, "the value of %q is the id of a member", d.Key)
-		}
+	case TypePerson, TypeGroup:
+		// SEAM: when the kernel gives a lookup of the members and the groups of an Organization (Manifest.Lookups), check the value
+		// against it here and keep it; until then an id that cannot be checked is not kept.
+		return "", refuse(ErrNotAvailable, "a field of the type %s cannot take a value yet: the members and groups of the Organization cannot be looked up", d.Type)
 	case TypeLink:
 		err = checkURL("link", s)
-	case TypeGroup:
-		err = checkLength("group", s, groupBound)
 	default:
 		err = checkLength("text", s, fieldTextBound)
 	}
@@ -241,7 +252,7 @@ func valueRow(r inventorydb.FieldValuesOfRow) FieldValue {
 // setFields makes the changes to the custom values of a record: a key with a value sets it, a key with an empty value clears it. Each field is
 // defined for the level and in use, the value fits its type, a field only its owner may edit is changed only by the owner, and a
 // required field keeps a value; for a new record every required field is given one. It returns the keys that changed.
-func (*Records) setFields(ctx context.Context, u *work.Unit, level string, subject, owner uuid.UUID, list []FieldValue, isNew bool) ([]string, error) {
+func (*Records) setFields(ctx context.Context, u *work.Unit, level string, subject uuid.UUID, path string, owner uuid.UUID, list []FieldValue, isNew bool) ([]string, error) {
 	q, org := inventorydb.New(u.Tx()), u.Organization()
 	rows, err := q.FieldDefinitionsOf(ctx, inventorydb.FieldDefinitionsOfParams{OrgID: org, Level: level})
 	if err != nil {
@@ -269,7 +280,7 @@ func (*Records) setFields(ctx context.Context, u *work.Unit, level string, subje
 	slices.Sort(keys)
 	var changed []string
 	for _, k := range keys {
-		did, derr := setField(ctx, u, q, level, subject, owner, defs[k], k, set[k], have[k])
+		did, derr := setField(ctx, u, q, level, subject, path, owner, defs[k], k, set[k], have[k])
 		if derr != nil {
 			return nil, derr
 		}
@@ -288,18 +299,18 @@ func (*Records) setFields(ctx context.Context, u *work.Unit, level string, subje
 }
 
 // setField checks one change against its definition, who makes it and who owns the record, and makes it.
-func setField(ctx context.Context, u *work.Unit, q *inventorydb.Queries, level string, subject, owner uuid.UUID, d FieldDef, key, value, had string) (bool, error) {
+func setField(ctx context.Context, u *work.Unit, q *inventorydb.Queries, level string, subject uuid.UUID, path string, owner uuid.UUID, d FieldDef, key, value, had string) (bool, error) {
 	if d.ID == uuid.Nil || d.Retired {
 		return false, refuse(ErrInvalid, "there is no custom field %q in use for this level", key)
 	}
 	if d.EditableBy == EditOwner && !actorIs(u, owner) {
 		return false, refuse(ErrNotYours, "the field %q is changed by the owner of the record only", key)
 	}
-	return writeField(ctx, q, u.Organization(), level, subject, d, value, had)
+	return writeField(ctx, q, u.Organization(), level, subject, path, d, value, had)
 }
 
 // writeField sets or clears one value, and says whether it changed.
-func writeField(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, level string, subject uuid.UUID, d FieldDef, value, had string) (bool, error) {
+func writeField(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, level string, subject uuid.UUID, path string, d FieldDef, value, had string) (bool, error) {
 	if value == "" {
 		if d.Required {
 			return false, refuse(ErrInvalid, "the field %q is required and keeps a value", d.Key)
@@ -315,7 +326,7 @@ func writeField(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, leve
 	if err != nil {
 		return false, err
 	}
-	n, err := q.SetFieldValue(ctx, inventorydb.SetFieldValueParams{OrgID: org, ID: id, DefinitionID: d.ID, Level: level, SubjectID: subject, Value: v})
+	n, err := q.SetFieldValue(ctx, inventorydb.SetFieldValueParams{OrgID: org, ID: id, DefinitionID: d.ID, Level: level, SubjectID: subject, Path: path, Value: v})
 	return n > 0, err
 }
 

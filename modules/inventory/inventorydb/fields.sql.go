@@ -348,46 +348,6 @@ func (q *Queries) LockFieldDefinition(ctx context.Context, arg LockFieldDefiniti
 	return i, err
 }
 
-const matchFieldValue = `-- name: MatchFieldValue :many
-SELECT subject_id FROM inventory.field_values
-WHERE org_id = $1 AND definition_id = $2 AND value = $3
-ORDER BY subject_id
-LIMIT $4::int
-`
-
-type MatchFieldValueParams struct {
-	OrgID        uuid.UUID
-	DefinitionID uuid.UUID
-	Value        string
-	RowLimit     int32
-}
-
-// The ids of the records that hold a value of a field, at most row_limit.
-func (q *Queries) MatchFieldValue(ctx context.Context, arg MatchFieldValueParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, matchFieldValue,
-		arg.OrgID,
-		arg.DefinitionID,
-		arg.Value,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var subject_id uuid.UUID
-		if err := rows.Scan(&subject_id); err != nil {
-			return nil, err
-		}
-		items = append(items, subject_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const retireFieldDefinition = `-- name: RetireFieldDefinition :one
 UPDATE inventory.field_definitions SET retired_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND version = $3
@@ -423,10 +383,10 @@ func (q *Queries) RetireFieldDefinition(ctx context.Context, arg RetireFieldDefi
 }
 
 const setFieldValue = `-- name: SetFieldValue :execrows
-INSERT INTO inventory.field_values (org_id, id, definition_id, level, subject_id, value)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (org_id, subject_id, definition_id) DO UPDATE SET value = $6, updated_at = now()
-WHERE inventory.field_values.value <> $6
+INSERT INTO inventory.field_values (org_id, id, definition_id, level, subject_id, path, value)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (org_id, subject_id, definition_id) DO UPDATE SET value = $7, updated_at = now()
+WHERE inventory.field_values.value <> $7
 `
 
 type SetFieldValueParams struct {
@@ -435,6 +395,7 @@ type SetFieldValueParams struct {
 	DefinitionID uuid.UUID
 	Level        string
 	SubjectID    uuid.UUID
+	Path         string
 	Value        string
 }
 
@@ -446,6 +407,7 @@ func (q *Queries) SetFieldValue(ctx context.Context, arg SetFieldValueParams) (i
 		arg.DefinitionID,
 		arg.Level,
 		arg.SubjectID,
+		arg.Path,
 		arg.Value,
 	)
 	if err != nil {

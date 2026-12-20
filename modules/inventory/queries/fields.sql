@@ -45,21 +45,14 @@ ORDER BY v.subject_id, d.key;
 
 -- name: SetFieldValue :execrows
 -- The value of a field on a record, made or changed; no row changes when the value is the same.
-INSERT INTO inventory.field_values (org_id, id, definition_id, level, subject_id, value)
-VALUES (@org_id, @id, @definition_id, @level, @subject_id, @value)
+INSERT INTO inventory.field_values (org_id, id, definition_id, level, subject_id, path, value)
+VALUES (@org_id, @id, @definition_id, @level, @subject_id, @path, @value)
 ON CONFLICT (org_id, subject_id, definition_id) DO UPDATE SET value = @value, updated_at = now()
 WHERE inventory.field_values.value <> @value;
 
 -- name: ClearFieldValue :execrows
 -- The value of a field taken off a record.
 DELETE FROM inventory.field_values WHERE org_id = @org_id AND subject_id = @subject_id AND definition_id = @definition_id;
-
--- name: MatchFieldValue :many
--- The ids of the records that hold a value of a field, at most row_limit.
-SELECT subject_id FROM inventory.field_values
-WHERE org_id = @org_id AND definition_id = @definition_id AND value = @value
-ORDER BY subject_id
-LIMIT @row_limit::int;
 
 -- name: EraseFieldValues :execrows
 -- A batch of an Organization's field values, for its deletion.

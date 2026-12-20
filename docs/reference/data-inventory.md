@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-100 tables and 945 columns.
+101 tables and 955 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 906 |
+| operational | 916 |
 | public | 4 |
 
 ## Tables
@@ -48,6 +48,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `inventory.products` | operational | the Products of an Organization: the upper record of the inventory that Projects are grouped under |
 | `inventory.project_facts` | operational | what the inventory says of a Project of the kernel: description, owner, support group, importance, Product and links |
 | `inventory.project_tags` | operational | the tags of a Project, one row each |
+| `inventory.search_terms` | operational | the words by which a Project is found, one row each |
 | `inventory.stars` | operational | the Projects a member marked to find again: the own bookmark of a person |
 | `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
@@ -262,6 +263,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `inventory.field_values` | `definition_id` | operational | clear | - | - | the id of the field definition |
 | `inventory.field_values` | `level` | operational | clear | - | - | product or project |
 | `inventory.field_values` | `subject_id` | operational | clear | - | - | the id of the Product or Project |
+| `inventory.field_values` | `path` | operational | clear | - | - | the path of the Project, empty for a Product, as it was at the last write of its facts |
 | `inventory.field_values` | `value` | operational | clear | - | - | the value as canonical text, no secret |
 | `inventory.field_values` | `updated_at` | operational | clear | - | - | - |
 | `inventory.identifier_schemes` | `org_id` | operational | clear | - | - | - |
@@ -281,6 +283,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `inventory.identifiers` | `level` | operational | clear | - | - | product or project |
 | `inventory.identifiers` | `subject_id` | operational | clear | - | - | the id of the Product or Project |
 | `inventory.identifiers` | `scheme_id` | operational | clear | - | - | the id of the scheme |
+| `inventory.identifiers` | `path` | operational | clear | - | - | the path of the Project, empty for a Product, as it was at the last write of its facts |
 | `inventory.identifiers` | `value` | operational | clear | - | - | the identifier as the other system gives it, no secret |
 | `inventory.identifiers` | `is_unique` | operational | clear | - | - | a copy of the scheme flag, so the database holds a value unique within its scheme |
 | `inventory.identifiers` | `created_at` | operational | clear | - | - | - |
@@ -311,6 +314,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `inventory.project_facts` | `importance` | operational | clear | - | - | critical, high, medium or low, when set |
 | `inventory.project_facts` | `product_id` | operational | clear | - | - | the Product the Project is part of, when it is part of one |
 | `inventory.project_facts` | `links` | operational | clear | - | - | a JSON array of label and url pairs with http or https addresses, no credential |
+| `inventory.project_facts` | `path` | operational | clear | - | - | the path of the Project as it was at the last write of its facts |
 | `inventory.project_facts` | `source` | operational | clear | - | - | manual when a person wrote any of it, default when the platform filled it, external when a connected system gave it |
 | `inventory.project_facts` | `version` | operational | clear | - | - | - |
 | `inventory.project_facts` | `created_at` | operational | clear | - | - | - |
@@ -319,11 +323,18 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `inventory.project_tags` | `id` | operational | clear | - | - | - |
 | `inventory.project_tags` | `tag` | operational | clear | - | - | a lower-case label |
 | `inventory.project_tags` | `project_id` | operational | clear | - | - | the id of the kernel Project |
+| `inventory.project_tags` | `path` | operational | clear | - | - | the path of the Project as it was at the last write of its facts |
 | `inventory.project_tags` | `created_at` | operational | clear | - | - | - |
+| `inventory.search_terms` | `org_id` | operational | clear | - | - | - |
+| `inventory.search_terms` | `id` | operational | clear | - | - | - |
+| `inventory.search_terms` | `term` | operational | clear | - | - | a lower-case word of the path, description, support group or tags, no secret |
+| `inventory.search_terms` | `project_id` | operational | clear | - | - | the id of the kernel Project |
+| `inventory.search_terms` | `path` | operational | clear | - | - | the path of the Project as it was at the last write of its facts |
 | `inventory.stars` | `org_id` | operational | clear | - | - | - |
 | `inventory.stars` | `id` | operational | clear | - | - | - |
 | `inventory.stars` | `member_id` | operational | clear | - | - | the id of the member who starred, never a name |
 | `inventory.stars` | `project_id` | operational | clear | - | - | the id of the kernel Project |
+| `inventory.stars` | `path` | operational | clear | - | - | the path of the Project as it was at the last write of its facts |
 | `inventory.stars` | `created_at` | operational | clear | - | - | - |
 | `kernel.access_feed` | `id` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txn_at` | operational | clear | - | - | - |

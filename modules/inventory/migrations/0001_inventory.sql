@@ -37,6 +37,7 @@ CREATE TABLE inventory.project_facts (
     importance text,
     product_id uuid,
     links jsonb NOT NULL DEFAULT '[]',
+    path text NOT NULL DEFAULT '',
     source text NOT NULL DEFAULT 'manual',
     version bigint NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -47,14 +48,17 @@ CREATE TABLE inventory.project_facts (
     CONSTRAINT project_facts_support_group_check CHECK (support_group IS NULL OR length(support_group) BETWEEN 1 AND 100),
     CONSTRAINT project_facts_importance_check CHECK (importance IS NULL OR importance IN ('critical', 'high', 'medium', 'low')),
     CONSTRAINT project_facts_links_check CHECK (jsonb_typeof(links) = 'array' AND jsonb_array_length(links) <= 100),
+    CONSTRAINT project_facts_path_check CHECK (length(path) <= 4096),
     CONSTRAINT project_facts_source_check CHECK (source IN ('manual', 'default', 'external')),
     CONSTRAINT project_facts_version_check CHECK (version > 0)
 );
 
--- The Projects of a Product, in the order of their ids; the list with a Product filter reads this index.
-CREATE INDEX project_facts_org_id_product_id_id_idx ON inventory.project_facts (org_id, product_id, id) WHERE product_id IS NOT NULL;
--- The Projects a member owns, in the order of their ids; the list with an owner filter reads this index.
-CREATE INDEX project_facts_org_id_owner_id_id_idx ON inventory.project_facts (org_id, owner_id, id) WHERE owner_id IS NOT NULL;
+-- The path of the Project is kept beside its facts, so every list that selects Projects by their facts pages in the order of the
+-- paths through an index, whatever the Organization holds. It is written with every write of the facts and is as old as the last one.
+-- The Projects of a Product, and the Projects a member owns, each in the order of their paths: the lists with such a filter read these.
+CREATE INDEX project_facts_org_id_product_id_path_id_idx ON inventory.project_facts (org_id, product_id, path, id) WHERE product_id IS NOT NULL;
+CREATE INDEX project_facts_org_id_owner_id_path_id_idx ON inventory.project_facts (org_id, owner_id, path, id) WHERE owner_id IS NOT NULL;
+CREATE INDEX project_facts_org_id_path_id_idx ON inventory.project_facts (org_id, path, id);
 
 SELECT kernel.wall('inventory.project_facts');
 
@@ -63,6 +67,7 @@ CREATE TABLE inventory.project_tags (
     id uuid NOT NULL,
     tag text NOT NULL,
     project_id uuid NOT NULL,
+    path text NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT project_tags_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT project_tags_tag_check CHECK (tag ~ '^[a-z0-9][a-z0-9._-]{0,39}$')
@@ -70,6 +75,8 @@ CREATE TABLE inventory.project_tags (
 
 -- A Project has a tag once, and the Projects with a tag are one range of this index, in the order of their ids.
 CREATE UNIQUE INDEX project_tags_org_id_tag_project_id_key ON inventory.project_tags (org_id, tag, project_id);
+-- The Projects with a tag in the order of their paths, for the list with a tag filter.
+CREATE INDEX project_tags_org_id_tag_path_project_id_idx ON inventory.project_tags (org_id, tag, path, project_id);
 -- The tags of one Project, for the answer that shows them.
 CREATE INDEX project_tags_org_id_project_id_idx ON inventory.project_tags (org_id, project_id, tag);
 
@@ -80,14 +87,38 @@ CREATE TABLE inventory.stars (
     id uuid NOT NULL,
     member_id uuid NOT NULL,
     project_id uuid NOT NULL,
+    path text NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT stars_pkey PRIMARY KEY (org_id, id)
 );
 
 -- A member stars a Project once, and the Projects a member starred are one range of this index.
 CREATE UNIQUE INDEX stars_org_id_member_id_project_id_key ON inventory.stars (org_id, member_id, project_id);
+-- The Projects a member starred in the order of their paths, for the list of starred Projects.
+CREATE INDEX stars_org_id_member_id_path_project_id_idx ON inventory.stars (org_id, member_id, path, project_id);
+-- The stars on one Project, for the refresh of its path.
+CREATE INDEX stars_org_id_project_id_idx ON inventory.stars (org_id, project_id);
 
 SELECT kernel.wall('inventory.stars');
+
+-- The words by which a Project is found: those of its path, its description, its support group and its tags, in lower case. A search
+-- names a word, and the Projects that have it are one range of an index in the order of their paths.
+CREATE TABLE inventory.search_terms (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    term text NOT NULL,
+    project_id uuid NOT NULL,
+    path text NOT NULL DEFAULT '',
+    CONSTRAINT search_terms_pkey PRIMARY KEY (org_id, id),
+    CONSTRAINT search_terms_term_check CHECK (length(term) BETWEEN 1 AND 40),
+    CONSTRAINT search_terms_path_check CHECK (length(path) <= 4096)
+);
+
+CREATE UNIQUE INDEX search_terms_org_id_term_project_id_key ON inventory.search_terms (org_id, term, project_id);
+CREATE INDEX search_terms_org_id_term_path_project_id_idx ON inventory.search_terms (org_id, term, path, project_id);
+CREATE INDEX search_terms_org_id_project_id_idx ON inventory.search_terms (org_id, project_id);
+
+SELECT kernel.wall('inventory.search_terms');
 
 COMMENT ON TABLE inventory.products IS 'class=operational; about=the Products of an Organization: the upper record of the inventory that Projects are grouped under';
 COMMENT ON COLUMN inventory.products.org_id IS 'class=operational';
@@ -111,6 +142,7 @@ COMMENT ON COLUMN inventory.project_facts.support_group IS 'class=operational; n
 COMMENT ON COLUMN inventory.project_facts.importance IS 'class=operational; note=critical, high, medium or low, when set';
 COMMENT ON COLUMN inventory.project_facts.product_id IS 'class=operational; note=the Product the Project is part of, when it is part of one';
 COMMENT ON COLUMN inventory.project_facts.links IS 'class=operational; note=a JSON array of label and url pairs with http or https addresses, no credential';
+COMMENT ON COLUMN inventory.project_facts.path IS 'class=operational; note=the path of the Project as it was at the last write of its facts';
 COMMENT ON COLUMN inventory.project_facts.source IS 'class=operational; note=manual when a person wrote any of it, default when the platform filled it, external when a connected system gave it';
 COMMENT ON COLUMN inventory.project_facts.version IS 'class=operational';
 COMMENT ON COLUMN inventory.project_facts.created_at IS 'class=operational';
@@ -120,10 +152,18 @@ COMMENT ON COLUMN inventory.project_tags.org_id IS 'class=operational';
 COMMENT ON COLUMN inventory.project_tags.id IS 'class=operational';
 COMMENT ON COLUMN inventory.project_tags.tag IS 'class=operational; note=a lower-case label';
 COMMENT ON COLUMN inventory.project_tags.project_id IS 'class=operational; note=the id of the kernel Project';
+COMMENT ON COLUMN inventory.project_tags.path IS 'class=operational; note=the path of the Project as it was at the last write of its facts';
 COMMENT ON COLUMN inventory.project_tags.created_at IS 'class=operational';
 COMMENT ON TABLE inventory.stars IS 'class=operational; about=the Projects a member marked to find again: the own bookmark of a person';
 COMMENT ON COLUMN inventory.stars.org_id IS 'class=operational';
 COMMENT ON COLUMN inventory.stars.id IS 'class=operational';
 COMMENT ON COLUMN inventory.stars.member_id IS 'class=operational; note=the id of the member who starred, never a name';
 COMMENT ON COLUMN inventory.stars.project_id IS 'class=operational; note=the id of the kernel Project';
+COMMENT ON COLUMN inventory.stars.path IS 'class=operational; note=the path of the Project as it was at the last write of its facts';
 COMMENT ON COLUMN inventory.stars.created_at IS 'class=operational';
+COMMENT ON TABLE inventory.search_terms IS 'class=operational; about=the words by which a Project is found, one row each';
+COMMENT ON COLUMN inventory.search_terms.org_id IS 'class=operational';
+COMMENT ON COLUMN inventory.search_terms.id IS 'class=operational';
+COMMENT ON COLUMN inventory.search_terms.term IS 'class=operational; note=a lower-case word of the path, description, support group or tags, no secret';
+COMMENT ON COLUMN inventory.search_terms.project_id IS 'class=operational; note=the id of the kernel Project';
+COMMENT ON COLUMN inventory.search_terms.path IS 'class=operational; note=the path of the Project as it was at the last write of its facts';

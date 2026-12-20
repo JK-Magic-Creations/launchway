@@ -32,36 +32,15 @@ func TestTheWallSuitePassesTheInventoryModule(t *testing.T) {
 			if err := q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: project, Ids: []uuid.UUID{uuid.New()}, Tags: []string{"seed"}}); err != nil {
 				return err
 			}
-			if _, err := q.InsertStar(ctx, inventorydb.InsertStarParams{OrgID: org, ID: uuid.New(), MemberID: uuid.New(), ProjectID: project}); err != nil {
+			if _, err := q.InsertStar(ctx, inventorydb.InsertStarParams{OrgID: org, ID: uuid.New(), MemberID: uuid.New(), ProjectID: project, Path: "seed"}); err != nil {
+				return err
+			}
+			if err := q.InsertTerms(ctx, inventorydb.InsertTermsParams{OrgID: org, ProjectID: project, Path: "seed", Ids: []uuid.UUID{uuid.New()}, Terms: []string{"seed"}}); err != nil {
 				return err
 			}
 			return seedExtras(ctx, q, org, project, tag)
 		},
-		Tune: func(_ string, params any) {
-			// The values the tables' checks hold a row to; the suite's own values are not ones a row can have.
-			switch p := params.(type) {
-			case *inventorydb.CreateProductParams:
-				p.Slug, p.Source, p.Importance = "tuned-"+p.ID.String()[:8], "manual", nil
-			case *inventorydb.UpdateProductParams:
-				p.Source, p.Importance = "manual", nil
-			case *inventorydb.InsertFactsParams:
-				p.Links, p.Source, p.Importance, p.ProductID = []byte("[]"), "manual", nil, nil
-			case *inventorydb.UpdateFactsParams:
-				p.Links, p.Source, p.Importance, p.ProductID = []byte("[]"), "manual", nil, nil
-			case *inventorydb.InsertTagsParams:
-				p.Tags, p.Ids = []string{"tuned"}, []uuid.UUID{p.ProjectID}
-			case *inventorydb.InsertSchemeParams:
-				p.Key, p.Levels, p.RequiredLevels, p.Pattern = "tuned", []string{"project"}, []string{}, nil
-			case *inventorydb.InsertIdentifierParams:
-				p.Level, p.SchemeID, p.Value = "project", schemeID(p.OrgID), "tuned"
-			case *inventorydb.InsertFieldDefinitionParams:
-				p.Level, p.Key, p.Type, p.Choices, p.EditableBy = "project", "tuned", "text", []string{}, "manager"
-			case *inventorydb.SetFieldValueParams:
-				p.Level, p.DefinitionID, p.Value = "project", definitionID(p.OrgID), "tuned"
-			case *inventorydb.SetLevelNameParams:
-				p.Level, p.Singular, p.Plural = "product", "Tuned", "Tuneds"
-			}
-		},
+		Tune: tuneInventory,
 	})
 }
 
@@ -95,4 +74,32 @@ func seedExtras(ctx context.Context, q *inventorydb.Queries, org, subject uuid.U
 	}
 	_, err := q.SetLevelName(ctx, inventorydb.SetLevelNameParams{OrgID: org, ID: uuid.New(), Level: "product", Singular: "Seed", Plural: "Seeds"})
 	return err
+}
+
+func tuneInventory(_ string, params any) {
+	// The values the tables' checks hold a row to; the suite's own values are not ones a row can have.
+	switch p := params.(type) {
+	case *inventorydb.CreateProductParams:
+		p.Slug, p.Source, p.Importance = "tuned-"+p.ID.String()[:8], "manual", nil
+	case *inventorydb.UpdateProductParams:
+		p.Source, p.Importance = "manual", nil
+	case *inventorydb.InsertFactsParams:
+		p.Links, p.Source, p.Importance, p.ProductID = []byte("[]"), "manual", nil, nil
+	case *inventorydb.UpdateFactsParams:
+		p.Links, p.Source, p.Importance, p.ProductID = []byte("[]"), "manual", nil, nil
+	case *inventorydb.InsertTagsParams:
+		p.Tags, p.Ids = []string{"tuned"}, []uuid.UUID{p.ProjectID}
+	case *inventorydb.InsertTermsParams:
+		p.Terms, p.Ids = []string{"tuned"}, []uuid.UUID{p.ProjectID}
+	case *inventorydb.InsertSchemeParams:
+		p.Key, p.Levels, p.RequiredLevels, p.Pattern = "tuned", []string{"project"}, []string{}, nil
+	case *inventorydb.InsertIdentifierParams:
+		p.Level, p.SchemeID, p.Value = "project", schemeID(p.OrgID), "tuned"
+	case *inventorydb.InsertFieldDefinitionParams:
+		p.Level, p.Key, p.Type, p.Choices, p.EditableBy = "project", "tuned", "text", []string{}, "manager"
+	case *inventorydb.SetFieldValueParams:
+		p.Level, p.DefinitionID, p.Value = "project", definitionID(p.OrgID), "tuned"
+	case *inventorydb.SetLevelNameParams:
+		p.Level, p.Singular, p.Plural = "product", "Tuned", "Tuneds"
+	}
 }

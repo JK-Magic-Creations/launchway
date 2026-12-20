@@ -287,13 +287,11 @@ func runListProjectRange(ctx context.Context, qr *projectsdb.Queries, v call.Val
 
 func runListProjectsAmong(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := projectsdb.ListProjectsAmongParams{OrgID: v.OrgID(), Ids: v.IDs(), After: []byte(nil), Contains: []byte(nil), Also: v.IDs(), RowLimit: int32(100)}
+	a1 := projectsdb.ListProjectsAmongParams{OrgID: v.OrgID(), Ids: v.IDs(), After: []byte(nil), RowLimit: int32(100)}
 	call.Tune(tune, "ListProjectsAmong", &a1)
 	call.ID(&out.Given, a1.OrgID)
 	call.IDs(&out.Given, a1.Ids)
 	call.Bytes(&out.Given, a1.After)
-	call.Bytes(&out.Given, a1.Contains)
-	call.IDs(&out.Given, a1.Also)
 	r0, err := qr.ListProjectsAmong(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectprojectsdbListProjectsFilteredRowAmong)
@@ -762,8 +760,8 @@ func makeprojectsdbListProjectsFilteredParams(v call.Values) projectsdb.ListProj
 	var out projectsdb.ListProjectsFilteredParams
 	out.OrgID = v.OrgID()
 	out.After = []byte(nil)
-	out.Contains = []byte(nil)
-	out.Also = v.IDs()
+	out.FromPath = []byte(nil)
+	out.ToPath = []byte(nil)
 	out.State = ""
 	out.RowLimit = int32(100)
 	return out
@@ -772,8 +770,8 @@ func makeprojectsdbListProjectsFilteredParams(v call.Values) projectsdb.ListProj
 func collectprojectsdbListProjectsFilteredParams(dst *[]string, v projectsdb.ListProjectsFilteredParams) {
 	call.ID(dst, v.OrgID)
 	call.Bytes(dst, v.After)
-	call.Bytes(dst, v.Contains)
-	call.IDs(dst, v.Also)
+	call.Bytes(dst, v.FromPath)
+	call.Bytes(dst, v.ToPath)
 }
 
 func collectprojectsdbListProjectsFilteredRow(dst *[]string, v projectsdb.ListProjectsFilteredRow) {

@@ -41,23 +41,20 @@ SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, 
 FROM kernel.projects WHERE org_id = @org_id AND path >= @from_path AND path < @to_path AND path > @after ORDER BY path LIMIT @row_limit;
 
 -- name: ListProjectsFiltered :many
--- The Projects of the Organization after a path, in the order of their paths, at most row_limit: all of them, or only those whose
--- path holds a text (contains) or that are among the ids given (also), and only those in a state (state). A module that keeps
--- facts of Projects asks with the ids those facts find for a text.
+-- The Projects of the Organization after a path, in the order of their paths, at most row_limit: those whose paths are in
+-- [from_path, to_path) (a prefix search, one range of the index) and in a state (state; empty for both).
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
 FROM kernel.projects
-WHERE org_id = @org_id AND path > @after
-  AND (@contains::bytea = ''::bytea OR position(@contains::bytea IN path) > 0 OR id = ANY (@also::uuid[]))
+WHERE org_id = @org_id AND path > @after AND path >= @from_path AND path < @to_path
   AND (@state::text = '' OR state = @state::text)
 ORDER BY path LIMIT @row_limit;
 
 -- name: ListProjectsAmong :many
--- The Projects among the ids given, after a path, in the order of their paths, at most row_limit, with the same filters of text
--- and state as ListProjectsFiltered: each id is read by the primary key, so the cost follows the ids and not the Organization.
+-- The Projects among the ids given, after a path, in the order of their paths, at most row_limit, in a state (state; empty for
+-- both): each id is read by the primary key, so the cost follows the ids and not the Organization.
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
 FROM kernel.projects
 WHERE org_id = @org_id AND id = ANY (@ids::uuid[]) AND path > @after
-  AND (@contains::bytea = ''::bytea OR position(@contains::bytea IN path) > 0 OR id = ANY (@also::uuid[]))
   AND (@state::text = '' OR state = @state::text)
 ORDER BY path LIMIT @row_limit;
 

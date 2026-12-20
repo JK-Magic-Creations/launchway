@@ -99,8 +99,8 @@ func (q *Queries) IdentifiersOf(ctx context.Context, arg IdentifiersOfParams) ([
 }
 
 const insertIdentifier = `-- name: InsertIdentifier :exec
-INSERT INTO inventory.identifiers (org_id, id, level, subject_id, scheme_id, value, is_unique)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO inventory.identifiers (org_id, id, level, subject_id, scheme_id, path, value, is_unique)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertIdentifierParams struct {
@@ -109,6 +109,7 @@ type InsertIdentifierParams struct {
 	Level     string
 	SubjectID uuid.UUID
 	SchemeID  uuid.UUID
+	Path      string
 	Value     string
 	IsUnique  bool
 }
@@ -121,50 +122,9 @@ func (q *Queries) InsertIdentifier(ctx context.Context, arg InsertIdentifierPara
 		arg.Level,
 		arg.SubjectID,
 		arg.SchemeID,
+		arg.Path,
 		arg.Value,
 		arg.IsUnique,
 	)
 	return err
-}
-
-const matchIdentifier = `-- name: MatchIdentifier :many
-SELECT subject_id FROM inventory.identifiers
-WHERE org_id = $1 AND scheme_id = $2 AND value = $3 AND level = $4
-ORDER BY subject_id
-LIMIT $5::int
-`
-
-type MatchIdentifierParams struct {
-	OrgID    uuid.UUID
-	SchemeID uuid.UUID
-	Value    string
-	Level    string
-	RowLimit int32
-}
-
-// The ids of the records of a level that carry a value of a scheme, at most row_limit.
-func (q *Queries) MatchIdentifier(ctx context.Context, arg MatchIdentifierParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, matchIdentifier,
-		arg.OrgID,
-		arg.SchemeID,
-		arg.Value,
-		arg.Level,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var subject_id uuid.UUID
-		if err := rows.Scan(&subject_id); err != nil {
-			return nil, err
-		}
-		items = append(items, subject_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

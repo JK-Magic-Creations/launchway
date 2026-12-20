@@ -263,7 +263,7 @@ func (s *Service) Search(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	return withDefault(ctx, q, scope, rows, func(p string) bool { return p > after && string(from) <= p && p < string(to) })
 }
 
-// MaxFilterIDs is the most ids one filter of List names, in Within and Also together.
+// MaxFilterIDs is the most ids one filter of List names in Within.
 const MaxFilterIDs = 100000
 
 // Filter says which Projects List returns, out of the Organization's, in the order of their paths.
@@ -276,18 +276,16 @@ type Filter struct {
 	Restrict bool
 	// Within are the ids the list is restricted to, with Restrict set. An empty list then returns nothing.
 	Within []uuid.UUID
-	// Contains is a text the path holds, in the grammar of a prefix of a path (lower-case letters, digits, dashes and slashes); the
-	// Projects in Also are returned too, whatever their paths. Empty means every path.
-	Contains string
-	// Also are the ids returned although their paths do not hold Contains: what another part found by other means.
-	Also []uuid.UUID
+	// Prefix is a prefix of the paths returned, in the grammar of a prefix of a path (lower-case letters, digits, dashes and
+	// slashes), read as one range of the index of paths; empty means every path.
+	Prefix string
 	// State is StateActive or StateArchived for the Projects in that state of their own, or empty for both.
 	State string
 }
 
-// List returns the Projects of the Organization the filter selects, in the order of their paths, at most the limit: one read of
-// the index of paths, whatever the Organization holds. The default Project is among them before it is made, when it fits the
-// filter.
+// List returns the Projects of the Organization the filter selects, in the order of their paths, at most the limit: one range of
+// the index of paths, or one read by primary key for each id of Within, whatever the Organization holds. The default Project is
+// among them before it is made, when it fits the filter.
 func (s *Service) List(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, f Filter) ([]Project, error) {
 	if err := f.check(); err != nil {
 		return nil, err
@@ -307,23 +305,25 @@ func (f Filter) read(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, 
 		if len(f.Within) == 0 {
 			return nil, nil
 		}
-		got, err := q.ListProjectsAmong(ctx, projectsdb.ListProjectsAmongParams{OrgID: org, Ids: f.Within, After: []byte(f.After), Contains: []byte(f.Contains),
-			Also: nonNil(f.Also), State: f.State, RowLimit: limit})
+		got, err := q.ListProjectsAmong(ctx, projectsdb.ListProjectsAmongParams{OrgID: org, Ids: f.Within, After: []byte(f.After), State: f.State, RowLimit: limit})
 		return convert(got, func(r projectsdb.ListProjectsAmongRow) row { return row(r) }), err
 	}
-	got, err := q.ListProjectsFiltered(ctx, projectsdb.ListProjectsFilteredParams{OrgID: org, After: []byte(f.After), Contains: []byte(f.Contains),
-		Also: nonNil(f.Also), State: f.State, RowLimit: limit})
+	from, to := []byte{}, []byte{0xff}
+	if f.Prefix != "" {
+		from, to = prefixRange(f.Prefix)
+	}
+	got, err := q.ListProjectsFiltered(ctx, projectsdb.ListProjectsFilteredParams{OrgID: org, After: []byte(f.After), FromPath: from, ToPath: to, State: f.State, RowLimit: limit})
 	return convert(got, func(r projectsdb.ListProjectsFilteredRow) row { return row(r) }), err
 }
 
 // check refuses a filter the database cannot be asked.
 func (f Filter) check() error {
 	switch {
-	case f.Contains != "" && !prefixPattern.MatchString(f.Contains) || len(f.Contains) > maxPathBytes:
+	case f.Prefix != "" && !prefixPattern.MatchString(f.Prefix) || len(f.Prefix) > maxPathBytes:
 		return ErrName
 	case f.State != "" && f.State != StateActive && f.State != StateArchived:
 		return ErrName
-	case len(f.Within)+len(f.Also) > MaxFilterIDs:
+	case len(f.Within) > MaxFilterIDs:
 		return ErrLimit
 	}
 	return nil
@@ -334,15 +334,7 @@ func (f Filter) holdsDefault(def uuid.UUID) bool {
 	if f.State == StateArchived || f.Restrict && !slices.Contains(f.Within, def) {
 		return false
 	}
-	return f.Contains == "" || strings.Contains(DefaultName, f.Contains) || slices.Contains(f.Also, def)
-}
-
-// nonNil is the ids, or an empty list for none: the database reads a missing list as unknown, not as empty.
-func nonNil(ids []uuid.UUID) []uuid.UUID {
-	if ids == nil {
-		return []uuid.UUID{}
-	}
-	return ids
+	return f.Prefix == "" || strings.HasPrefix(DefaultName, f.Prefix)
 }
 
 // Below returns every Project below one, at any depth, whose paths sort after after, in the order of their paths, at most limit.

@@ -20,10 +20,6 @@ WHERE org_id = @org_id AND key > @after::text
 ORDER BY key
 LIMIT @page_size::int;
 
--- name: SchemesByIDs :many
--- The schemes named, for the answer that shows the identifiers of a page.
-SELECT * FROM inventory.identifier_schemes WHERE org_id = @org_id AND id = ANY (@ids::uuid[]);
-
 -- name: RetireScheme :one
 -- A scheme retired at the version that was read; no row when the version moved.
 UPDATE inventory.identifier_schemes SET retired_at = now(), version = version + 1, updated_at = now()

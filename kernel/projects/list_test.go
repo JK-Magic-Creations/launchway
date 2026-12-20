@@ -45,15 +45,14 @@ func TestTheFilteredListHoldsTheDefaultProjectBeforeAnyIsMade(t *testing.T) {
 		f    projects.Filter
 		want []string
 	}{
-		"everything":          {projects.Filter{Limit: 10}, []string{"default"}},
-		"a text in the path":  {projects.Filter{Limit: 10, Contains: "efa"}, []string{"default"}},
-		"another text":        {projects.Filter{Limit: 10, Contains: "pay"}, []string{}},
-		"found by other ways": {projects.Filter{Limit: 10, Contains: "pay", Also: []uuid.UUID{def}}, []string{"default"}},
-		"restricted to none":  {projects.Filter{Limit: 10, Restrict: true}, []string{}},
-		"restricted to it":    {projects.Filter{Limit: 10, Restrict: true, Within: []uuid.UUID{def}}, []string{"default"}},
-		"after it":            {projects.Filter{Limit: 10, After: "default"}, []string{}},
-		"archived ones":       {projects.Filter{Limit: 10, State: projects.StateArchived}, []string{}},
-		"active ones":         {projects.Filter{Limit: 10, State: projects.StateActive}, []string{"default"}},
+		"everything":           {projects.Filter{Limit: 10}, []string{"default"}},
+		"a prefix of the path": {projects.Filter{Limit: 10, Prefix: "def"}, []string{"default"}},
+		"another prefix":       {projects.Filter{Limit: 10, Prefix: "pay"}, []string{}},
+		"restricted to none":   {projects.Filter{Limit: 10, Restrict: true}, []string{}},
+		"restricted to it":     {projects.Filter{Limit: 10, Restrict: true, Within: []uuid.UUID{def}}, []string{"default"}},
+		"after it":             {projects.Filter{Limit: 10, After: "default"}, []string{}},
+		"archived ones":        {projects.Filter{Limit: 10, State: projects.StateArchived}, []string{}},
+		"active ones":          {projects.Filter{Limit: 10, State: projects.StateActive}, []string{"default"}},
 	} {
 		got, err := w.list(w.a, c.f)
 		if err != nil || !slices.Equal(pathList(got), c.want) {
@@ -78,10 +77,10 @@ func TestTheFilteredListSelectsInTheOrderOfPaths(t *testing.T) {
 		want []string
 	}{
 		{"everything", projects.Filter{Limit: 10}, []string{"default", "docs", "payments", "team", "team/payments"}},
-		{"a text", projects.Filter{Limit: 10, Contains: "pay"}, []string{"payments", "team/payments"}},
-		{"a text and another way", projects.Filter{Limit: 10, Contains: "pay", Also: []uuid.UUID{docs.ID}}, []string{"docs", "payments", "team/payments"}},
+		{"a prefix", projects.Filter{Limit: 10, Prefix: "pay"}, []string{"payments"}},
+		{"a prefix across names", projects.Filter{Limit: 10, Prefix: "team/"}, []string{"team/payments"}},
 		{"within", projects.Filter{Limit: 10, Restrict: true, Within: []uuid.UUID{pay.ID, top.ID}}, []string{"payments", "team/payments"}},
-		{"within and a text", projects.Filter{Limit: 10, Restrict: true, Within: []uuid.UUID{pay.ID, team.ID}, Contains: "team/"}, []string{"team/payments"}},
+		{"within and a state", projects.Filter{Limit: 10, Restrict: true, Within: []uuid.UUID{pay.ID, docs.ID}, State: projects.StateActive}, []string{"team/payments"}},
 		{"archived", projects.Filter{Limit: 10, State: projects.StateArchived}, []string{"docs"}},
 		{"active", projects.Filter{Limit: 10, State: projects.StateActive}, []string{"default", "payments", "team", "team/payments"}},
 		{"a page", projects.Filter{Limit: 2, After: "docs"}, []string{"payments", "team"}},
@@ -104,11 +103,11 @@ func TestTheFilteredListNeverReturnsAnotherOrganizationsProjects(t *testing.T) {
 	w := newWorld(t)
 	mine := w.create(w.a, uuid.Nil, "mine")
 	theirs := w.create(w.b, uuid.Nil, "theirs")
-	got, err := w.list(w.a, projects.Filter{Limit: 10, Restrict: true, Within: []uuid.UUID{mine.ID, theirs.ID}, Also: []uuid.UUID{theirs.ID}})
+	got, err := w.list(w.a, projects.Filter{Limit: 10, Restrict: true, Within: []uuid.UUID{mine.ID, theirs.ID}})
 	if err != nil || !slices.Equal(pathList(got), []string{"mine"}) {
 		t.Errorf("the first Organization: %v %v", pathList(got), err)
 	}
-	got, err = w.list(w.b, projects.Filter{Limit: 10, Contains: "mine", Also: []uuid.UUID{mine.ID}})
+	got, err = w.list(w.b, projects.Filter{Limit: 10, Prefix: "mine", Restrict: true, Within: []uuid.UUID{mine.ID}})
 	if err != nil || len(got) != 0 {
 		t.Errorf("the second Organization: %v %v", pathList(got), err)
 	}
@@ -121,11 +120,10 @@ func TestTheFilteredListRefusesWhatItCannotRead(t *testing.T) {
 		f    projects.Filter
 		want error
 	}{
-		"upper case":  {projects.Filter{Limit: 1, Contains: "Pay"}, projects.ErrName},
-		"a wildcard":  {projects.Filter{Limit: 1, Contains: "p%"}, projects.ErrName},
-		"a state":     {projects.Filter{Limit: 1, State: "gone"}, projects.ErrName},
-		"too many":    {projects.Filter{Limit: 1, Restrict: true, Within: make([]uuid.UUID, projects.MaxFilterIDs+1)}, projects.ErrLimit},
-		"too many in": {projects.Filter{Limit: 1, Within: make([]uuid.UUID, projects.MaxFilterIDs), Also: make([]uuid.UUID, 1)}, projects.ErrLimit},
+		"upper case": {projects.Filter{Limit: 1, Prefix: "Pay"}, projects.ErrName},
+		"a wildcard": {projects.Filter{Limit: 1, Prefix: "p%"}, projects.ErrName},
+		"a state":    {projects.Filter{Limit: 1, State: "gone"}, projects.ErrName},
+		"too many":   {projects.Filter{Limit: 1, Restrict: true, Within: make([]uuid.UUID, projects.MaxFilterIDs+1)}, projects.ErrLimit},
 	} {
 		if _, err := w.list(w.a, c.f); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
@@ -158,8 +156,8 @@ func TestAModuleListsProjectsInItsUnit(t *testing.T) {
 	}
 	units := worktest.Units{Module: pingModule, Recorder: mem, Checker: wall.Checker(t, cell)}
 	if err = units.Do(ctx, a, true, func(ctx context.Context, u *work.Unit) error {
-		got, lerr := svc.Units().ListIn(ctx, u, projects.Filter{Limit: 10, Contains: "a"})
-		if lerr != nil || !slices.Equal(pathList(got), []string{"alpha", "default"}) {
+		got, lerr := svc.Units().ListIn(ctx, u, projects.Filter{Limit: 10, Prefix: "al"})
+		if lerr != nil || !slices.Equal(pathList(got), []string{"alpha"}) {
 			t.Errorf("the module's list: %v %v", pathList(got), lerr)
 		}
 		return nil

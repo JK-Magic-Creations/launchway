@@ -3762,7 +3762,7 @@ export interface Operations {
       readonly limit?: number;
       /** The order of the list. */
       readonly sort?: "path";
-      /** A text to find in the path of a Project, its description, its support group, its tags and the name of its Product. */
+      /** Up to three words to find among the words of the path, description, support group and tags of a Project; one word also finds the paths that start with it. */
       readonly q?: string;
       /** Only the Projects that are part of this Product, by its id. */
       readonly product?: string;

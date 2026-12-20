@@ -5,22 +5,20 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/projectsfix"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/inventory"
 )
 
-func (w *world) list(t *testing.T, who uuid.UUID, scope tenancy.Scope, q inventory.ProjectQuery) ([]inventory.ProjectView, error) {
+func (w *world) list(t *testing.T, who uuid.UUID, scope tenancy.Scope, q inventory.ProjectQuery) ([]inventory.ProjectRow, error) {
 	t.Helper()
 	if q.Limit == 0 {
 		q.Limit = 100
 	}
-	var out []inventory.ProjectView
+	var out []inventory.ProjectRow
 	err := w.as(t, who, scope, true, func(ctx context.Context, u *work.Unit) (err error) {
 		out, err = w.r.ListProjects(ctx, u, q)
 		return err
@@ -28,10 +26,13 @@ func (w *world) list(t *testing.T, who uuid.UUID, scope tenancy.Scope, q invento
 	return out, err
 }
 
-func paths(vs []inventory.ProjectView) []string {
-	out := make([]string, 0, len(vs))
-	for _, v := range vs {
-		out = append(out, v.Project.Path)
+// paths are the paths of the Projects a list returned, in order.
+func paths(rows []inventory.ProjectRow) []string {
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if r.View != nil {
+			out = append(out, r.View.Project.Path)
+		}
 	}
 	return out
 }
@@ -41,7 +42,7 @@ func paths(vs []inventory.ProjectView) []string {
 func TestTheDefaultProjectIsListedAsNoProjectYet(t *testing.T) {
 	w := newWorld(t)
 	got, err := w.list(t, alice, w.a, inventory.ProjectQuery{})
-	if err != nil || len(got) != 1 || !got[0].Project.Default || got[0].Product != nil {
+	if err != nil || len(got) != 1 || got[0].View == nil || !got[0].View.Project.Default || got[0].View.Product != nil {
 		t.Fatalf("the Organization that made nothing: %+v %v", got, err)
 	}
 	if inventory.DefaultProjectTitle != "No project yet" {
@@ -53,9 +54,9 @@ func TestTheDefaultProjectIsListedAsNoProjectYet(t *testing.T) {
 	if err != nil || !slices.Equal(paths(got), []string{"billing", "checkout", "default"}) {
 		t.Errorf("Projects with no Product: %v %v", paths(got), err)
 	}
-	for _, v := range got {
-		if v.Product != nil || v.Facts.Source != "" {
-			t.Errorf("%s has facts nobody wrote: %+v", v.Project.Path, v)
+	for _, r := range got {
+		if r.View.Product != nil || r.View.Facts.Source != "" {
+			t.Errorf("%s has facts nobody wrote: %+v", r.View.Project.Path, r.View)
 		}
 	}
 	if other, oerr := w.list(t, alice, w.b, inventory.ProjectQuery{}); oerr != nil || len(other) != 1 {
@@ -80,6 +81,7 @@ func (w *world) shop(t *testing.T) map[string]uuid.UUID {
 	} {
 		p := w.project(t, w.a, uuid.Nil, row.name)
 		ids[row.name] = p.ID
+		row.facts.Owner = &row.who
 		if _, err := w.updateProjectAs(t, row.who, w.a, p.ID, 0, row.facts); err != nil {
 			t.Fatalf("%s: %v", row.name, err)
 		}
@@ -111,6 +113,7 @@ func TestTheListFiltersByProductOwnerTagStarsAndState(t *testing.T) {
 		"starred and mine":    {alice, inventory.ProjectQuery{Starred: true, Mine: true}, []string{}},
 		"archived":            {alice, inventory.ProjectQuery{State: inventory.StateArchived}, []string{}},
 		"every state":         {alice, inventory.ProjectQuery{State: inventory.StateAll, Tag: "web"}, []string{"catalog", "checkout"}},
+		"a tag with a word":   {alice, inventory.ProjectQuery{Tag: "web", Q: "card"}, []string{"checkout"}},
 	} {
 		got, err := w.list(t, c.who, w.a, c.q)
 		if err != nil || !slices.Equal(paths(got), c.want) {
@@ -129,6 +132,7 @@ func TestTheListRefusesWhatItCannotFilterBy(t *testing.T) {
 		"a tag":             {inventory.ProjectQuery{Tag: "Not A Tag"}, inventory.ErrInvalid},
 		"an owner and mine": {inventory.ProjectQuery{Owner: bob, Mine: true}, inventory.ErrInvalid},
 		"a long text":       {inventory.ProjectQuery{Q: string(make([]byte, 101))}, inventory.ErrInvalid},
+		"four words":        {inventory.ProjectQuery{Q: "a1 b2 c3 d4"}, inventory.ErrInvalid},
 	} {
 		if _, err := w.list(t, alice, w.a, c.q); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
@@ -143,25 +147,25 @@ func TestTheListRefusesWhatItCannotFilterBy(t *testing.T) {
 	}
 }
 
-// A search finds a Project by its path, its description, its support group, its tags and the name of its Product.
-func TestTheSearchFindsProjectsByTheirPathAndTheirFacts(t *testing.T) {
+// A search finds a Project by a word of its path, its description, its support group or its tags, and by the start of its path.
+func TestTheSearchFindsProjectsByTheWordsOfThem(t *testing.T) {
 	w := newWorld(t)
 	w.shop(t)
 	for name, c := range map[string]struct {
 		q    inventory.ProjectQuery
 		want []string
 	}{
-		"a path":                {inventory.ProjectQuery{Q: "check"}, []string{"checkout"}},
-		"upper case":            {inventory.ProjectQuery{Q: "  CHECK "}, []string{"checkout"}},
-		"a description":         {inventory.ProjectQuery{Q: "card number"}, []string{"checkout"}},
-		"a support group":       {inventory.ProjectQuery{Q: "finance"}, []string{"ledger"}},
+		"a word of the path":    {inventory.ProjectQuery{Q: "checkout"}, []string{"checkout"}},
+		"the start of a path":   {inventory.ProjectQuery{Q: "check"}, []string{"checkout"}},
+		"upper case":            {inventory.ProjectQuery{Q: "  CHECKOUT "}, []string{"checkout"}},
+		"a word of a text":      {inventory.ProjectQuery{Q: "card"}, []string{"checkout"}},
+		"a word of a group":     {inventory.ProjectQuery{Q: "finance"}, []string{"ledger"}},
 		"a tag":                 {inventory.ProjectQuery{Q: "pci"}, []string{"checkout", "ledger"}},
-		"the name of a Product": {inventory.ProjectQuery{Q: "payments"}, []string{"checkout", "ledger"}},
-		"a path or a fact":      {inventory.ProjectQuery{Q: "lo"}, []string{"catalog", "loose"}},
-		"a text and a filter":   {inventory.ProjectQuery{Q: "pci", Tag: "web"}, []string{"checkout"}},
+		"two words of one":      {inventory.ProjectQuery{Q: "card number"}, []string{"checkout"}},
+		"two words of two":      {inventory.ProjectQuery{Q: "card finance"}, []string{}},
+		"the start of a word":   {inventory.ProjectQuery{Q: "pc"}, []string{}},
 		"nothing":               {inventory.ProjectQuery{Q: "zebra"}, []string{}},
-		"words in no path":      {inventory.ProjectQuery{Q: "not in"}, []string{"loose"}},
-		"words and a filter":    {inventory.ProjectQuery{Q: "not in", Tag: "web"}, []string{}},
+		"words that are a path": {inventory.ProjectQuery{Q: "not product"}, []string{"loose"}},
 	} {
 		got, err := w.list(t, alice, w.a, c.q)
 		if err != nil || !slices.Equal(paths(got), c.want) {
@@ -170,67 +174,26 @@ func TestTheSearchFindsProjectsByTheirPathAndTheirFacts(t *testing.T) {
 	}
 }
 
-// A filter or a search that selects more Projects than the Organization's setting is refused, not silently cut.
-func TestAFilterThatSelectsTooManyIsRefused(t *testing.T) {
+// A word that a Project of the facts got from a text that changed is no longer found by the old word, and the path kept beside the
+// facts follows the Project at the next change of its facts.
+func TestTheSearchFollowsTheFactsAsTheyChange(t *testing.T) {
 	w := newWorld(t)
-	w.shop(t)
-	if err := w.cellSetting(t, w.a, inventory.SettingMatchLimit, "100"); err != nil {
+	p := w.project(t, w.a, uuid.Nil, "checkout")
+	v, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Description: ptr("Takes the card number."), Tags: &[]string{"pci"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.cellSetting(t, w.b, inventory.SettingMatchLimit, "100"); err != nil {
+	if _, err = w.updateProject(t, w.a, p.ID, v.Facts.Version, inventory.FactsChange{Description: ptr("Renders pages."), Tags: &[]string{}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.list(t, alice, w.a, inventory.ProjectQuery{Tag: "pci"}); err != nil {
-		t.Fatalf("under the limit: %v", err)
-	}
-	// The setting's floor is 1, so a value of 1 holds the limit at one Project.
-	if err := w.cellSetting(t, w.a, inventory.SettingMatchLimit, "1"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.list(t, alice, w.a, inventory.ProjectQuery{Tag: "pci"}); !errors.Is(err, inventory.ErrLimit) {
-		t.Errorf("a filter past the limit: %v", err)
-	}
-	if _, err := w.list(t, alice, w.a, inventory.ProjectQuery{Q: "pci"}); !errors.Is(err, inventory.ErrLimit) {
-		t.Errorf("a search past the limit: %v", err)
-	}
-}
-
-// With ten thousand Projects, the pages follow each other with no Project twice and none missed, whether the list is the whole
-// Organization, a filter or a search, and a Project made between two pages does not disturb the pages after it.
-func TestThePagesOfTenThousandProjectsAreStable(t *testing.T) {
-	w := newWorld(t)
-	org := w.a.Organization().ID()
-	projectsfix.WriteTree(t, w.appURL, org, projectsfix.Tree{Tops: 100, Children: 100}, start0())
-	all := w.walk(t, inventory.ProjectQuery{Limit: 997})
-	seen := map[string]bool{}
-	for _, p := range all {
-		if seen[p] {
-			t.Fatalf("%s is listed twice", p)
+	for q, want := range map[string][]string{"card": {}, "pci": {}, "renders": {"checkout"}, "pages": {"checkout"}} {
+		if got, lerr := w.list(t, alice, w.a, inventory.ProjectQuery{Q: q}); lerr != nil || !slices.Equal(paths(got), want) {
+			t.Errorf("%s: %v %v, want %v", q, paths(got), lerr, want)
 		}
-		seen[p] = true
-	}
-	if len(all) != 10_101 && len(all) != 10_100 {
-		t.Errorf("%d Projects listed", len(all))
-	}
-	if !slices.IsSorted(all) {
-		t.Error("the pages are not in the order of the paths")
-	}
-	// A Project made while a person pages through the list shows up where its path sorts and never moves the others.
-	first, err := w.list(t, alice, w.a, inventory.ProjectQuery{Limit: 500})
-	if err != nil || len(first) != 500 {
-		t.Fatal(len(first), err)
-	}
-	w.project(t, w.a, uuid.Nil, "aaa-late")
-	rest, err := w.list(t, alice, w.a, inventory.ProjectQuery{Limit: 500, After: first[len(first)-1].Project.Path})
-	if err != nil || rest[0].Project.Path <= first[len(first)-1].Project.Path {
-		t.Errorf("the page after: %v %v", paths(rest[:1]), err)
 	}
 }
 
-// start0 is the time the written trees are stamped with.
-func start0() time.Time { return time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC) }
-
-// walk pages through the whole list and returns every path in order.
+// walk pages through the whole list and returns every path in order, a page at a time by the cursor of its last row.
 func (w *world) walk(t *testing.T, q inventory.ProjectQuery) []string {
 	t.Helper()
 	var out []string
@@ -239,10 +202,16 @@ func (w *world) walk(t *testing.T, q inventory.ProjectQuery) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, paths(got)...)
-		if len(got) < q.Limit {
-			return out
+		if len(got) <= q.Limit-1 {
+			return append(out, paths(got)...)
 		}
-		q.After = got[len(got)-1].Project.Path
+		got = got[:q.Limit-1]
+		out = append(out, paths(got)...)
+		last := got[len(got)-1]
+		q.AfterPath = last.Cursor[0]
+		q.AfterID = uuid.Nil
+		if len(last.Cursor) == 2 {
+			q.AfterID = uuid.MustParse(last.Cursor[1])
+		}
 	}
 }

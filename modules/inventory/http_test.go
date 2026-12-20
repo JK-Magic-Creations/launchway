@@ -83,7 +83,7 @@ func newServer(t *testing.T) *server {
 		t.Fatal(err)
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
-		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{}, Authorizer: held,
+		Modules: started.API(), Units: wall.Checker(t, cell, man.Bookkeeping...), Organizations: api.CellOrganizations(cell), Authenticator: callers{}, Authorizer: held,
 		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: rec, Crypt: keys, Ready: started.Ready(),
 	})
@@ -162,7 +162,7 @@ func (s *server) owner(t *testing.T, method, path, body string, header ...string
 func TestTheProductRoutesCreateAndRead(t *testing.T) {
 	s := newServer(t)
 	made := s.owner(t, "POST", "/products", `{"name":"Payments","importance":"critical"}`)
-	if made.status != 201 || made.etag == "" || field(made.body, "slug") != "payments" || field(made.body, "owner") != alice.String() {
+	if made.status != 201 || made.etag == "" || field(made.body, "slug") != "payments" || field(made.body, "owner") != "" {
 		t.Fatalf("create: %d %v", made.status, made.body)
 	}
 	if got := s.owner(t, "POST", "/products", `{"name":"Payments again","slug":"payments"}`); got.status != 409 {
@@ -266,7 +266,7 @@ func (*server) firstID(t *testing.T, page answer) string {
 	return field(one, "id")
 }
 
-// The facts of a Project change at the version read: the first description names the caller its owner, a stale version is refused.
+// The facts of a Project change at the version read: the first description leaves the owner empty, a stale version is refused.
 func TestTheProjectRoutesDescribeAtTheVersionRead(t *testing.T) {
 	s := newServer(t)
 	id := s.w.project(t, s.acme, uuid.Nil, "alpha").ID.String()
@@ -275,8 +275,11 @@ func TestTheProjectRoutesDescribeAtTheVersionRead(t *testing.T) {
 		t.Errorf("a change with no If-Match: %d", bad.status)
 	}
 	done := s.owner(t, "PATCH", "/projects/"+id, `{"description":"x","tags":["web"]}`, "If-Match", got.etag)
-	if done.status != 200 || field(done.body, "owner") != alice.String() || done.etag == got.etag {
+	if done.status != 200 || field(done.body, "owner") != "" || done.etag == got.etag {
 		t.Errorf("describe: %d %v", done.status, done.body)
+	}
+	if other := s.owner(t, "PATCH", "/projects/"+id, `{"owner":"`+uuid.NewString()+`"}`, "If-Match", done.etag); other.status != 422 {
+		t.Errorf("another person named owner: %d %v", other.status, other.body)
 	}
 	if stale := s.owner(t, "PATCH", "/projects/"+id, `{"description":"y"}`, "If-Match", got.etag); stale.status != 412 {
 		t.Errorf("a stale change: %d", stale.status)

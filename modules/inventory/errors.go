@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -31,6 +32,9 @@ var (
 	ErrPerson = errors.New("inventory: only a person can do this")
 	// ErrNotYours means the field may be changed only by the owner of the record it is on.
 	ErrNotYours = errors.New("inventory: only the owner of the record may change it")
+	// ErrNotAvailable means a value waits for something the platform does not have yet: a lookup of the members and groups of the
+	// Organization, which a person or a group named in a value must be checked against.
+	ErrNotAvailable = errors.New("inventory: not available yet")
 )
 
 // Refusal is an error of the module that says what is wrong in words: Reason is one of the module's errors (errors.Is finds it),
@@ -75,6 +79,7 @@ const (
 	linkURLBound     = 500
 	slugBound        = 60
 	factsBound       = 200
+	termsBound       = 100
 	keysBound        = 250
 	levelWordBound   = 40
 	patternBound     = 200
@@ -183,6 +188,22 @@ func bySubject[R, V any](rows []R, subject func(R) uuid.UUID, value func(R) V) m
 	out := map[uuid.UUID][]V{}
 	for _, r := range rows {
 		out[subject(r)] = append(out[subject(r)], value(r))
+	}
+	return out
+}
+
+var notWord = regexp.MustCompile(`[^a-z0-9]+`)
+
+// wordsOf are the words of the texts, in lower case: runs of letters and digits of two to forty characters, each once, at most
+// termsBound of them. They are what a search names and what a Project is found by.
+func wordsOf(texts ...string) []string {
+	var out []string
+	for _, t := range texts {
+		for _, w := range notWord.Split(strings.ToLower(t), -1) {
+			if len(w) >= 2 && len(w) <= 40 && !slices.Contains(out, w) && len(out) < termsBound {
+				out = append(out, w)
+			}
+		}
 	}
 	return out
 }

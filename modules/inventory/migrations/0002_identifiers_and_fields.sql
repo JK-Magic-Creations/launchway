@@ -53,6 +53,7 @@ CREATE TABLE inventory.identifiers (
     level text NOT NULL,
     subject_id uuid NOT NULL,
     scheme_id uuid NOT NULL,
+    path text NOT NULL DEFAULT '',
     value text NOT NULL,
     is_unique boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -67,7 +68,7 @@ CREATE UNIQUE INDEX identifiers_org_id_subject_id_scheme_id_value_key ON invento
 -- A value held by one record only in its scheme, where the scheme asks for it: two writers of one value at once, one is refused.
 CREATE UNIQUE INDEX identifiers_org_id_scheme_id_value_key ON inventory.identifiers (org_id, scheme_id, value) WHERE is_unique;
 -- The records that carry a value, for the filter of the list.
-CREATE INDEX identifiers_org_id_scheme_id_value_idx ON inventory.identifiers (org_id, scheme_id, value, level, subject_id);
+CREATE INDEX identifiers_org_id_scheme_id_value_path_idx ON inventory.identifiers (org_id, scheme_id, value, path, subject_id);
 
 SELECT kernel.wall('inventory.identifiers');
 
@@ -105,6 +106,7 @@ CREATE TABLE inventory.field_values (
     definition_id uuid NOT NULL,
     level text NOT NULL,
     subject_id uuid NOT NULL,
+    path text NOT NULL DEFAULT '',
     value text NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT field_values_pkey PRIMARY KEY (org_id, id),
@@ -116,7 +118,7 @@ CREATE TABLE inventory.field_values (
 -- A record has one value of a field.
 CREATE UNIQUE INDEX field_values_org_id_subject_id_definition_id_key ON inventory.field_values (org_id, subject_id, definition_id);
 -- The records that hold a value of a field, for the filter of the list.
-CREATE INDEX field_values_org_id_definition_id_value_idx ON inventory.field_values (org_id, definition_id, value, subject_id);
+CREATE INDEX field_values_org_id_definition_id_value_path_idx ON inventory.field_values (org_id, definition_id, value, path, subject_id);
 
 SELECT kernel.wall('inventory.field_values');
 
@@ -147,6 +149,7 @@ COMMENT ON COLUMN inventory.identifiers.id IS 'class=operational';
 COMMENT ON COLUMN inventory.identifiers.level IS 'class=operational; note=product or project';
 COMMENT ON COLUMN inventory.identifiers.subject_id IS 'class=operational; note=the id of the Product or Project';
 COMMENT ON COLUMN inventory.identifiers.scheme_id IS 'class=operational; note=the id of the scheme';
+COMMENT ON COLUMN inventory.identifiers.path IS 'class=operational; note=the path of the Project, empty for a Product, as it was at the last write of its facts';
 COMMENT ON COLUMN inventory.identifiers.value IS 'class=operational; note=the identifier as the other system gives it, no secret';
 COMMENT ON COLUMN inventory.identifiers.is_unique IS 'class=operational; note=a copy of the scheme flag, so the database holds a value unique within its scheme';
 COMMENT ON COLUMN inventory.identifiers.created_at IS 'class=operational';
@@ -170,5 +173,6 @@ COMMENT ON COLUMN inventory.field_values.id IS 'class=operational';
 COMMENT ON COLUMN inventory.field_values.definition_id IS 'class=operational; note=the id of the field definition';
 COMMENT ON COLUMN inventory.field_values.level IS 'class=operational; note=product or project';
 COMMENT ON COLUMN inventory.field_values.subject_id IS 'class=operational; note=the id of the Product or Project';
+COMMENT ON COLUMN inventory.field_values.path IS 'class=operational; note=the path of the Project, empty for a Product, as it was at the last write of its facts';
 COMMENT ON COLUMN inventory.field_values.value IS 'class=operational; note=the value as canonical text, no secret';
 COMMENT ON COLUMN inventory.field_values.updated_at IS 'class=operational';

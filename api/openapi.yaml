@@ -6543,7 +6543,7 @@ paths:
         - inventory
       operationId: inventoryCreateProduct
       summary: Make a Product
-      description: Makes a Product in the Organization. The short name is made from the name when none is given, and is unique in the Organization. The owner is the person who makes it when none is named. Send an Idempotency-Key to make a retry safe.
+      description: Makes a Product in the Organization. The short name is made from the name when none is given, and is unique in the Organization. The owner is empty unless the person who makes it names themself; no other person can be named yet. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -6910,7 +6910,7 @@ paths:
         - inventory
       operationId: inventoryListProjects
       summary: List the Projects of an Organization
-      description: 'Returns a page of the Projects of the Organization in the order of their paths, with the facts the inventory keeps of each, grouped by nothing: a Project with no Product shows none. The default Project is listed as the place where nothing has a Project yet. Filters narrow the list; a filter or a search that selects more Projects than the Organization''s limit is refused so it can be narrowed.'
+      description: 'Returns a page of the Projects of the Organization in the order of their paths, with the facts the inventory keeps of each: a Project with no Product shows none, and the default Project is listed as the place where nothing has a Project yet. Filters narrow the list and the search takes up to three words, which a Project must all have among the words of its path, description, support group and tags; one word also finds the Projects whose path starts with it. Every page costs the page, whatever the Organization holds. A list selected by facts orders by the path as it was at the last change of the facts of each Project, and one asked for a state may hold fewer items than the limit while more follow.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Cursor'
@@ -6930,7 +6930,7 @@ paths:
             type: string
             enum:
               - path
-        - description: A text to find in the path of a Project, its description, its support group, its tags and the name of its Product.
+        - description: Up to three words to find among the words of the path, description, support group and tags of a Project; one word also finds the paths that start with it.
           name: q
           in: query
           required: false
@@ -7140,7 +7140,7 @@ paths:
         - inventory
       operationId: inventoryUpdateProject
       summary: Change the facts of a Project
-      description: Changes the description, owner, support group, importance, Product, tags or links of a Project when If-Match holds the ETag of the version that was read. Tags and links replace the whole list. A person who describes a Project that has no owner and names none becomes its owner. The ledger names the fields that changed, never their values. An archived Project is not changed.
+      description: 'Changes the description, owner, support group, importance, Product, tags or links of a Project when If-Match holds the ETag of the version that was read. Tags and links replace the whole list. The owner is left empty until it is set: a record with no owner takes the person who acts, an owner may let go, and no other person can be named yet. A field only the owner may set is changed by the owner as it stood before the change. Required fields and identifiers are held when a Product is made and not taken off, and are not enforced on records that were there before. The ledger names the fields that changed, never their values. An archived Project is not changed.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -7242,7 +7242,7 @@ paths:
         - inventory
       operationId: inventoryUnstarProject
       summary: Take the star off a Project
-      description: Takes the caller's star off a Project. A Project that is not starred stays so and nothing is recorded.
+      description: Takes the caller's star off a Project. A Project that is not starred stays so.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -7308,8 +7308,8 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: inventory.read
-      x-launchway-records:
-        - inventory.project_unstarred
+      x-launchway-records: []
+      x-launchway-records-reason: a star is a person's own bookmark and leaves no entry, for the ledger would be a browsable list of who starred what
       x-launchway-safety: destructive
       x-launchway-scope: organization
     put:
@@ -7317,7 +7317,7 @@ paths:
         - inventory
       operationId: inventoryStarProject
       summary: Star a Project
-      description: Stars a Project for the caller, who must be a person; a star is the caller's own bookmark. A Project that is starred already stays so and nothing is recorded again. A person may star as many Projects as the Organization's setting allows.
+      description: Stars a Project for the caller, who must be a person; a star is the caller's own bookmark and leaves no entry in the ledger. A Project that is starred already stays so. A person may star as many Projects as the Organization's setting allows.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -7393,8 +7393,8 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-permission: inventory.read
-      x-launchway-records:
-        - inventory.project_starred
+      x-launchway-records: []
+      x-launchway-records-reason: a star is a person's own bookmark and leaves no entry, for the ledger would be a browsable list of who starred what
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/members:

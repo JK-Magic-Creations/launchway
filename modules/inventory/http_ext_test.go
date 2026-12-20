@@ -162,7 +162,7 @@ func TestTheFieldRoutesAnswerAsTheContractNames(t *testing.T) {
 // A value of a custom field is set on a Project over its route, held to its type, and found by the filter.
 func TestTheFieldValueRoutesHoldValuesToTheirType(t *testing.T) {
 	s := newServer(t)
-	if made := s.owner(t, "POST", "/field-definitions", `{"level":"project","key":"pci","label":"In scope of card rules","type":"yes_no","editable_by":"owner"}`); made.status != 201 {
+	if made := s.owner(t, "POST", "/field-definitions", `{"level":"project","key":"pci","label":"In scope of card rules","type":"yes_no"}`); made.status != 201 {
 		t.Fatalf("define: %d", made.status)
 	}
 	id := s.w.project(t, s.acme, uuid.Nil, "checkout").ID.String()

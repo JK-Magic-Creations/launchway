@@ -52,6 +52,8 @@ type InventoryFieldValue struct {
 	Level string
 	// class=operational; note=the id of the Product or Project
 	SubjectID uuid.UUID
+	// class=operational; note=the path of the Project, empty for a Product, as it was at the last write of its facts
+	Path string
 	// class=operational; note=the value as canonical text, no secret
 	Value string
 	// class=operational
@@ -70,6 +72,8 @@ type InventoryIdentifier struct {
 	SubjectID uuid.UUID
 	// class=operational; note=the id of the scheme
 	SchemeID uuid.UUID
+	// class=operational; note=the path of the Project, empty for a Product, as it was at the last write of its facts
+	Path string
 	// class=operational; note=the identifier as the other system gives it, no secret
 	Value string
 	// class=operational; note=a copy of the scheme flag, so the database holds a value unique within its scheme
@@ -170,6 +174,8 @@ type InventoryProjectFact struct {
 	ProductID *uuid.UUID
 	// class=operational; note=a JSON array of label and url pairs with http or https addresses, no credential
 	Links []byte
+	// class=operational; note=the path of the Project as it was at the last write of its facts
+	Path string
 	// class=operational; note=manual when a person wrote any of it, default when the platform filled it, external when a connected system gave it
 	Source string
 	// class=operational
@@ -190,8 +196,24 @@ type InventoryProjectTag struct {
 	Tag string
 	// class=operational; note=the id of the kernel Project
 	ProjectID uuid.UUID
+	// class=operational; note=the path of the Project as it was at the last write of its facts
+	Path string
 	// class=operational
 	CreatedAt time.Time
+}
+
+// class=operational; about=the words by which a Project is found, one row each
+type InventorySearchTerm struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=a lower-case word of the path, description, support group or tags, no secret
+	Term string
+	// class=operational; note=the id of the kernel Project
+	ProjectID uuid.UUID
+	// class=operational; note=the path of the Project as it was at the last write of its facts
+	Path string
 }
 
 // class=operational; about=the Projects a member marked to find again: the own bookmark of a person
@@ -204,6 +226,8 @@ type InventoryStar struct {
 	MemberID uuid.UUID
 	// class=operational; note=the id of the kernel Project
 	ProjectID uuid.UUID
+	// class=operational; note=the path of the Project as it was at the last write of its facts
+	Path string
 	// class=operational
 	CreatedAt time.Time
 }

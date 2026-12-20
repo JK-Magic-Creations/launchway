@@ -67,11 +67,11 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	set, _, svc, rec := start(t)
 	man := inventory.Module{}.Manifest()
-	cell, appURL := wall.NewCellWith(t, wall.Pool{Settings: set}, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Settings: set, Participants: set.Participants(clock.NewFake(moduletest.Deps().Clock.Now()))}, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	return &world{
 		r: inventory.New(set.Settings(inventory.Name), svc.Units()), svc: svc, set: set, rec: rec, appURL: appURL, settings: cell,
 		a: wall.NewOrganization(t, cell, "inventory-a"), b: wall.NewOrganization(t, cell, "inventory-b"),
-		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell)},
+		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)},
 	}
 }
 

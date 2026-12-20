@@ -70,7 +70,7 @@ func (q *Queries) EraseStars(ctx context.Context, arg EraseStarsParams) (int64, 
 }
 
 const insertStar = `-- name: InsertStar :execrows
-INSERT INTO inventory.stars (org_id, id, member_id, project_id) VALUES ($1, $2, $3, $4)
+INSERT INTO inventory.stars (org_id, id, member_id, project_id, path) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (org_id, member_id, project_id) DO NOTHING
 `
 
@@ -79,6 +79,7 @@ type InsertStarParams struct {
 	ID        uuid.UUID
 	MemberID  uuid.UUID
 	ProjectID uuid.UUID
+	Path      string
 }
 
 // A member's star on a Project; no row when it is there already.
@@ -88,6 +89,7 @@ func (q *Queries) InsertStar(ctx context.Context, arg InsertStarParams) (int64, 
 		arg.ID,
 		arg.MemberID,
 		arg.ProjectID,
+		arg.Path,
 	)
 	if err != nil {
 		return 0, err

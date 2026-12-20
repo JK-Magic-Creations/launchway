@@ -1,6 +1,6 @@
 -- name: InsertStar :execrows
 -- A member's star on a Project; no row when it is there already.
-INSERT INTO inventory.stars (org_id, id, member_id, project_id) VALUES (@org_id, @id, @member_id, @project_id)
+INSERT INTO inventory.stars (org_id, id, member_id, project_id, path) VALUES (@org_id, @id, @member_id, @project_id, @path)
 ON CONFLICT (org_id, member_id, project_id) DO NOTHING;
 
 -- name: DeleteStar :execrows

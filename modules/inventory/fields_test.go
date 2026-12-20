@@ -3,6 +3,7 @@ package inventory_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -59,21 +60,18 @@ func TestEachTypeOfFieldHoldsItsKindOfValue(t *testing.T) {
 		{Level: "project", Key: "tier", Label: "Tier", Type: "choice", Choices: []string{"gold", "silver"}},
 		{Level: "project", Key: "cost", Label: "Cost", Type: "number"},
 		{Level: "project", Key: "go_live", Label: "Go live", Type: "date"},
-		{Level: "project", Key: "lead", Label: "Lead", Type: "person"},
-		{Level: "project", Key: "team", Label: "Team", Type: "group"},
 		{Level: "project", Key: "pci", Label: "In scope", Type: "yes_no"},
 		{Level: "project", Key: "docs", Label: "Docs", Type: "link"},
 	} {
 		w.mustField(t, w.a, in)
 	}
 	p := w.project(t, w.a, uuid.Nil, "checkout")
-	person := uuid.NewString()
-	good := vals("note", "hello", "tier", "gold", "cost", "12.50", "go_live", "2027-03-01", "lead", person, "team", "ad-payments", "pci", "true", "docs", "https://docs.example.com/x")
+	good := vals("note", "hello", "tier", "gold", "cost", "12.50", "go_live", "2027-03-01", "pci", "true", "docs", "https://docs.example.com/x")
 	got, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Fields: good})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"note": "hello", "tier": "gold", "cost": "12.5", "go_live": "2027-03-01", "lead": person, "team": "ad-payments", "pci": "true", "docs": "https://docs.example.com/x"}
+	want := map[string]string{"note": "hello", "tier": "gold", "cost": "12.5", "go_live": "2027-03-01", "pci": "true", "docs": "https://docs.example.com/x"}
 	for k, v := range want {
 		if got := valueOf(got.Fields, k); got != v {
 			t.Errorf("field %s is %q, want %q", k, got, v)
@@ -83,7 +81,6 @@ func TestEachTypeOfFieldHoldsItsKindOfValue(t *testing.T) {
 		"a choice outside":        vals("tier", "bronze"),
 		"a word for a number":     vals("cost", "cheap"),
 		"a date that is none":     vals("go_live", "2027-13-40"),
-		"a person that is none":   vals("lead", "somebody"),
 		"a word for yes_no":       vals("pci", "yes"),
 		"a link that is a script": vals("docs", "javascript:alert(1)"),
 		"a field not defined":     vals("nothing", "x"),
@@ -142,7 +139,7 @@ func TestRequiredAndOwnerOnlyFieldsAreHeld(t *testing.T) {
 	if _, err := w.newProduct(t, w.a, inventory.NewProduct{Name: "Payments"}); !errors.Is(err, inventory.ErrInvalid) {
 		t.Fatalf("a Product with no value of a required field: %v", err)
 	}
-	p, err := w.newProduct(t, w.a, inventory.NewProduct{Name: "Payments", Fields: vals("cost_center", "CC-1", "budget", "1000")})
+	p, err := w.newProduct(t, w.a, inventory.NewProduct{Name: "Payments", Owner: alice, Fields: vals("cost_center", "CC-1", "budget", "1000")})
 	if err != nil || valueOf(p.Fields, "cost_center") != "CC-1" || valueOf(p.Fields, "budget") != "1000" {
 		t.Fatalf("a Product with the values: %+v %v", p.Fields, err)
 	}
@@ -251,5 +248,57 @@ func TestTheListFiltersByIdentifierAndByField(t *testing.T) {
 	}
 	if other, err := w.list(t, alice, w.b, inventory.ProjectQuery{FieldKey: "pci", FieldValue: "true"}); !errors.Is(err, inventory.ErrInvalid) || len(other) != 0 {
 		t.Errorf("a filter by another Organization's field: %v %v", paths(other), err)
+	}
+}
+
+// A field of the type person or group takes no value yet, because the members and groups of the Organization cannot be looked up;
+// an id that cannot be checked is not kept.
+func TestPersonAndGroupFieldsTakeNoValueYet(t *testing.T) {
+	w := newWorld(t)
+	w.mustField(t, w.a, inventory.NewField{Level: "project", Key: "lead", Label: "Lead", Type: "person"})
+	w.mustField(t, w.a, inventory.NewField{Level: "project", Key: "team", Label: "Team", Type: "group"})
+	p := w.project(t, w.a, uuid.Nil, "checkout")
+	for _, c := range [][]inventory.FieldValue{vals("lead", uuid.NewString()), vals("lead", alice.String()), vals("team", "ad-payments")} {
+		if _, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Fields: c}); !errors.Is(err, inventory.ErrNotAvailable) {
+			t.Errorf("%v: %v", c, err)
+		}
+	}
+}
+
+// A number is kept as the decimal it was written in, and a number a double could not hold exactly is refused.
+func TestNumbersAreKeptAsWrittenAndRefusedWhenTooLong(t *testing.T) {
+	w := newWorld(t)
+	w.mustField(t, w.a, inventory.NewField{Level: "project", Key: "cost", Label: "Cost", Type: "number"})
+	n := 0
+	try := func(in string) (inventory.ProjectView, error) {
+		n++
+		return w.updateProject(t, w.a, w.project(t, w.a, uuid.Nil, fmt.Sprintf("p%d", n)).ID, 0, inventory.FactsChange{Fields: vals("cost", in)})
+	}
+	for in, want := range map[string]string{"12.50": "12.5", "-0": "0", "100": "100", "0.000001": "0.000001", "123456789012345": "123456789012345", "-7.25": "-7.25"} {
+		if got, err := try(in); err != nil || valueOf(got.Fields, "cost") != want {
+			t.Errorf("%s is kept as %q: %v", in, valueOf(got.Fields, "cost"), err)
+		}
+	}
+	for _, bad := range []string{"0012", "1234567890123456", "1e3", "0.1234567890123456", "1,5", "NaN", "+1", ".5"} {
+		if _, err := try(bad); !errors.Is(err, inventory.ErrInvalid) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+// A manager cannot take an unowned record and change a field only the owner may change in the same call.
+func TestTakingARecordDoesNotLetYouChangeTheFieldsOfItsOwner(t *testing.T) {
+	w := newWorld(t)
+	w.mustField(t, w.a, inventory.NewField{Level: "project", Key: "budget", Label: "Budget", Type: "number", EditableBy: "owner"})
+	p := w.project(t, w.a, uuid.Nil, "checkout")
+	if _, err := w.updateProjectAs(t, bob, w.a, p.ID, 0, inventory.FactsChange{Owner: &bob, Fields: vals("budget", "5")}); !errors.Is(err, inventory.ErrNotYours) {
+		t.Errorf("take and change in one call: %v", err)
+	}
+	took, err := w.updateProjectAs(t, bob, w.a, p.ID, 0, inventory.FactsChange{Owner: &bob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.updateProjectAs(t, bob, w.a, p.ID, took.Facts.Version, inventory.FactsChange{Fields: vals("budget", "5")}); err != nil {
+		t.Errorf("the owner changes it in a call of their own: %v", err)
 	}
 }

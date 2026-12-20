@@ -43,12 +43,11 @@ func (w *world) changeProduct(t *testing.T, scope tenancy.Scope, p inventory.Pro
 	return out, err
 }
 
-// A Product is made with a short name taken from its name and the person who makes it as its owner; the record and its entry
-// commit together.
+// A Product is made with a short name taken from its name and no owner until one is set; the record and its entry commit together.
 func TestAProductIsMadeWithItsDefaultsAndAnEntry(t *testing.T) {
 	w := newWorld(t)
 	p := w.mustProduct(t, w.a, "Card Payments")
-	if p.Slug != "card-payments" || p.Owner != alice || p.Version != 1 || p.Archived || p.Source != inventory.SourceManual {
+	if p.Slug != "card-payments" || p.Owner != uuid.Nil || p.Version != 1 || p.Archived || p.Source != inventory.SourceManual {
 		t.Errorf("the Product: %+v", p)
 	}
 	if got := w.kinds(); !slices.Equal(got, []string{"inventory.product_created"}) {

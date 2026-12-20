@@ -11,24 +11,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const countProductProjects = `-- name: CountProductProjects :one
-SELECT count(*) FROM (SELECT 1 FROM inventory.project_facts WHERE org_id = $1 AND product_id = $2 LIMIT $3::int) AS counted
-`
-
-type CountProductProjectsParams struct {
-	OrgID     uuid.UUID
-	ProductID *uuid.UUID
-	Bound     int32
-}
-
-// How many Projects are part of a Product, counted up to a bound.
-func (q *Queries) CountProductProjects(ctx context.Context, arg CountProductProjectsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countProductProjects, arg.OrgID, arg.ProductID, arg.Bound)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const deleteTags = `-- name: DeleteTags :execrows
 DELETE FROM inventory.project_tags WHERE org_id = $1 AND project_id = $2
 `
@@ -90,7 +72,7 @@ func (q *Queries) EraseTags(ctx context.Context, arg EraseTagsParams) (int64, er
 }
 
 const factsByProjects = `-- name: FactsByProjects :many
-SELECT org_id, id, description, owner_id, support_group, importance, product_id, links, source, version, created_at, updated_at FROM inventory.project_facts WHERE org_id = $1 AND id = ANY ($2::uuid[])
+SELECT org_id, id, description, owner_id, support_group, importance, product_id, links, path, source, version, created_at, updated_at FROM inventory.project_facts WHERE org_id = $1 AND id = ANY ($2::uuid[])
 `
 
 type FactsByProjectsParams struct {
@@ -117,6 +99,7 @@ func (q *Queries) FactsByProjects(ctx context.Context, arg FactsByProjectsParams
 			&i.Importance,
 			&i.ProductID,
 			&i.Links,
+			&i.Path,
 			&i.Source,
 			&i.Version,
 			&i.CreatedAt,
@@ -132,39 +115,10 @@ func (q *Queries) FactsByProjects(ctx context.Context, arg FactsByProjectsParams
 	return items, nil
 }
 
-const getFacts = `-- name: GetFacts :one
-SELECT org_id, id, description, owner_id, support_group, importance, product_id, links, source, version, created_at, updated_at FROM inventory.project_facts WHERE org_id = $1 AND id = $2
-`
-
-type GetFactsParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-}
-
-func (q *Queries) GetFacts(ctx context.Context, arg GetFactsParams) (InventoryProjectFact, error) {
-	row := q.db.QueryRow(ctx, getFacts, arg.OrgID, arg.ID)
-	var i InventoryProjectFact
-	err := row.Scan(
-		&i.OrgID,
-		&i.ID,
-		&i.Description,
-		&i.OwnerID,
-		&i.SupportGroup,
-		&i.Importance,
-		&i.ProductID,
-		&i.Links,
-		&i.Source,
-		&i.Version,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const insertFacts = `-- name: InsertFacts :one
-INSERT INTO inventory.project_facts (org_id, id, description, owner_id, support_group, importance, product_id, links, source)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
-RETURNING org_id, id, description, owner_id, support_group, importance, product_id, links, source, version, created_at, updated_at
+INSERT INTO inventory.project_facts (org_id, id, description, owner_id, support_group, importance, product_id, links, path, source)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)
+RETURNING org_id, id, description, owner_id, support_group, importance, product_id, links, path, source, version, created_at, updated_at
 `
 
 type InsertFactsParams struct {
@@ -176,6 +130,7 @@ type InsertFactsParams struct {
 	Importance   *string
 	ProductID    *uuid.UUID
 	Links        []byte
+	Path         string
 	Source       string
 }
 
@@ -190,6 +145,7 @@ func (q *Queries) InsertFacts(ctx context.Context, arg InsertFactsParams) (Inven
 		arg.Importance,
 		arg.ProductID,
 		arg.Links,
+		arg.Path,
 		arg.Source,
 	)
 	var i InventoryProjectFact
@@ -202,6 +158,7 @@ func (q *Queries) InsertFacts(ctx context.Context, arg InsertFactsParams) (Inven
 		&i.Importance,
 		&i.ProductID,
 		&i.Links,
+		&i.Path,
 		&i.Source,
 		&i.Version,
 		&i.CreatedAt,
@@ -211,15 +168,16 @@ func (q *Queries) InsertFacts(ctx context.Context, arg InsertFactsParams) (Inven
 }
 
 const insertTags = `-- name: InsertTags :exec
-INSERT INTO inventory.project_tags (org_id, id, tag, project_id)
-SELECT $1, i.id, t.tag, $2
-FROM unnest($3::uuid[]) WITH ORDINALITY AS i (id, n)
-JOIN unnest($4::text[]) WITH ORDINALITY AS t (tag, n) ON t.n = i.n
+INSERT INTO inventory.project_tags (org_id, id, tag, project_id, path)
+SELECT $1, i.id, t.tag, $2, $3
+FROM unnest($4::uuid[]) WITH ORDINALITY AS i (id, n)
+JOIN unnest($5::text[]) WITH ORDINALITY AS t (tag, n) ON t.n = i.n
 `
 
 type InsertTagsParams struct {
 	OrgID     uuid.UUID
 	ProjectID uuid.UUID
+	Path      string
 	Ids       []uuid.UUID
 	Tags      []string
 }
@@ -229,6 +187,7 @@ func (q *Queries) InsertTags(ctx context.Context, arg InsertTagsParams) error {
 	_, err := q.db.Exec(ctx, insertTags,
 		arg.OrgID,
 		arg.ProjectID,
+		arg.Path,
 		arg.Ids,
 		arg.Tags,
 	)
@@ -236,7 +195,7 @@ func (q *Queries) InsertTags(ctx context.Context, arg InsertTagsParams) error {
 }
 
 const lockFacts = `-- name: LockFacts :one
-SELECT org_id, id, description, owner_id, support_group, importance, product_id, links, source, version, created_at, updated_at FROM inventory.project_facts WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, description, owner_id, support_group, importance, product_id, links, path, source, version, created_at, updated_at FROM inventory.project_facts WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockFactsParams struct {
@@ -257,154 +216,13 @@ func (q *Queries) LockFacts(ctx context.Context, arg LockFactsParams) (Inventory
 		&i.Importance,
 		&i.ProductID,
 		&i.Links,
+		&i.Path,
 		&i.Source,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const matchFacts = `-- name: MatchFacts :many
-SELECT f.id FROM inventory.project_facts f
-WHERE f.org_id = $1
-  AND (NOT $2::bool OR f.product_id = $3)
-  AND (NOT $4::bool OR f.owner_id = $5)
-  AND ($6::text = '' OR EXISTS (SELECT 1 FROM inventory.project_tags t WHERE t.org_id = f.org_id AND t.tag = $6::text AND t.project_id = f.id))
-ORDER BY f.id
-LIMIT $7::int
-`
-
-type MatchFactsParams struct {
-	OrgID      uuid.UUID
-	HasProduct bool
-	ProductID  *uuid.UUID
-	HasOwner   bool
-	OwnerID    *uuid.UUID
-	Tag        string
-	RowLimit   int32
-}
-
-// The ids of the Projects whose facts fit every filter given, at most row_limit: a Product, an owner, a tag.
-func (q *Queries) MatchFacts(ctx context.Context, arg MatchFactsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, matchFacts,
-		arg.OrgID,
-		arg.HasProduct,
-		arg.ProductID,
-		arg.HasOwner,
-		arg.OwnerID,
-		arg.Tag,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const matchStarred = `-- name: MatchStarred :many
-SELECT s.project_id FROM inventory.stars s
-LEFT JOIN inventory.project_facts f ON f.org_id = s.org_id AND f.id = s.project_id
-WHERE s.org_id = $1 AND s.member_id = $2
-  AND (NOT $3::bool OR f.product_id = $4)
-  AND (NOT $5::bool OR f.owner_id = $6)
-  AND ($7::text = '' OR EXISTS (SELECT 1 FROM inventory.project_tags t WHERE t.org_id = s.org_id AND t.tag = $7::text AND t.project_id = s.project_id))
-ORDER BY s.project_id
-LIMIT $8::int
-`
-
-type MatchStarredParams struct {
-	OrgID      uuid.UUID
-	MemberID   uuid.UUID
-	HasProduct bool
-	ProductID  *uuid.UUID
-	HasOwner   bool
-	OwnerID    *uuid.UUID
-	Tag        string
-	RowLimit   int32
-}
-
-// The ids of the Projects a member starred whose facts fit every filter given (a Project with no facts fits none that is given),
-// at most row_limit.
-func (q *Queries) MatchStarred(ctx context.Context, arg MatchStarredParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, matchStarred,
-		arg.OrgID,
-		arg.MemberID,
-		arg.HasProduct,
-		arg.ProductID,
-		arg.HasOwner,
-		arg.OwnerID,
-		arg.Tag,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var project_id uuid.UUID
-		if err := rows.Scan(&project_id); err != nil {
-			return nil, err
-		}
-		items = append(items, project_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const searchFacts = `-- name: SearchFacts :many
-SELECT f.id FROM inventory.project_facts f
-WHERE f.org_id = $1 AND (
-    position($2::text IN lower(f.description)) > 0
-    OR position($2::text IN lower(coalesce(f.support_group, ''))) > 0
-    OR EXISTS (SELECT 1 FROM inventory.project_tags t WHERE t.org_id = f.org_id AND t.project_id = f.id AND position($2::text IN t.tag) > 0)
-    OR EXISTS (SELECT 1 FROM inventory.products p WHERE p.org_id = f.org_id AND p.id = f.product_id
-               AND (position($2::text IN lower(p.name)) > 0 OR position($2::text IN p.slug) > 0))
-)
-ORDER BY f.id
-LIMIT $3::int
-`
-
-type SearchFactsParams struct {
-	OrgID    uuid.UUID
-	Q        string
-	RowLimit int32
-}
-
-// The ids of the Projects whose facts hold a lower-case text: the description, the support group, a tag, the name or slug of the Product.
-func (q *Queries) SearchFacts(ctx context.Context, arg SearchFactsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, searchFacts, arg.OrgID, arg.Q, arg.RowLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const tagsByProjects = `-- name: TagsByProjects :many
@@ -445,9 +263,9 @@ func (q *Queries) TagsByProjects(ctx context.Context, arg TagsByProjectsParams) 
 const updateFacts = `-- name: UpdateFacts :one
 UPDATE inventory.project_facts
 SET description = $1, owner_id = $2, support_group = $3, importance = $4, product_id = $5,
-    links = $6::jsonb, source = $7, version = version + 1, updated_at = now()
-WHERE org_id = $8 AND id = $9 AND version = $10
-RETURNING org_id, id, description, owner_id, support_group, importance, product_id, links, source, version, created_at, updated_at
+    links = $6::jsonb, path = $7, source = $8, version = version + 1, updated_at = now()
+WHERE org_id = $9 AND id = $10 AND version = $11
+RETURNING org_id, id, description, owner_id, support_group, importance, product_id, links, path, source, version, created_at, updated_at
 `
 
 type UpdateFactsParams struct {
@@ -457,6 +275,7 @@ type UpdateFactsParams struct {
 	Importance   *string
 	ProductID    *uuid.UUID
 	Links        []byte
+	Path         string
 	Source       string
 	OrgID        uuid.UUID
 	ID           uuid.UUID
@@ -472,6 +291,7 @@ func (q *Queries) UpdateFacts(ctx context.Context, arg UpdateFactsParams) (Inven
 		arg.Importance,
 		arg.ProductID,
 		arg.Links,
+		arg.Path,
 		arg.Source,
 		arg.OrgID,
 		arg.ID,
@@ -487,6 +307,7 @@ func (q *Queries) UpdateFacts(ctx context.Context, arg UpdateFactsParams) (Inven
 		&i.Importance,
 		&i.ProductID,
 		&i.Links,
+		&i.Path,
 		&i.Source,
 		&i.Version,
 		&i.CreatedAt,

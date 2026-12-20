@@ -196,7 +196,7 @@ func identifierRow(r inventorydb.IdentifiersOfRow) Identifier {
 // level, matches its pattern and, where it asks, is held by one record only. A pair that is there already stays, even of a retired
 // scheme. A scheme that records of the level must carry keeps at least one value; for a new record every such scheme is given one. It
 // says whether anything changed.
-func (r *Records) setIdentifiers(ctx context.Context, u *work.Unit, level string, subject uuid.UUID, want []Identifier, isNew bool) (bool, error) {
+func (r *Records) setIdentifiers(ctx context.Context, u *work.Unit, level string, subject uuid.UUID, path string, want []Identifier, isNew bool) (bool, error) {
 	most, err := r.settings.Int(ctx, u, SettingMaxIdentifiers)
 	if err != nil {
 		return false, err
@@ -226,7 +226,7 @@ func (r *Records) setIdentifiers(ctx context.Context, u *work.Unit, level string
 		}
 	}
 	for _, id := range add {
-		if err = insertIdentifier(ctx, q, org, level, subject, schemes[id.Scheme], id); err != nil {
+		if err = insertIdentifier(ctx, q, org, level, subject, path, schemes[id.Scheme], id); err != nil {
 			return false, err
 		}
 	}
@@ -290,12 +290,12 @@ func checkIdentifier(s inventorydb.InventoryIdentifierScheme, level string, id I
 	return nil
 }
 
-func insertIdentifier(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, level string, subject uuid.UUID, s inventorydb.InventoryIdentifierScheme, id Identifier) error {
+func insertIdentifier(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, level string, subject uuid.UUID, path string, s inventorydb.InventoryIdentifierScheme, id Identifier) error {
 	row, err := uuid.NewV7()
 	if err != nil {
 		return err
 	}
-	err = q.InsertIdentifier(ctx, inventorydb.InsertIdentifierParams{OrgID: org, ID: row, Level: level, SubjectID: subject, SchemeID: s.ID, Value: id.Value, IsUnique: s.IsUnique})
+	err = q.InsertIdentifier(ctx, inventorydb.InsertIdentifierParams{OrgID: org, ID: row, Level: level, SubjectID: subject, SchemeID: s.ID, Path: path, Value: id.Value, IsUnique: s.IsUnique})
 	if tenancy.IsDuplicate(err) {
 		return refuse(ErrTaken, "another record already has that value in %q", s.Key)
 	}

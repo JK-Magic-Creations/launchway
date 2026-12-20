@@ -16,8 +16,6 @@ const (
 	KindProductArchived   entry.Kind = "inventory.product_archived"
 	KindProductUnarchived entry.Kind = "inventory.product_unarchived"
 	KindProjectUpdated    entry.Kind = "inventory.project_updated"
-	KindProjectStarred    entry.Kind = "inventory.project_starred"
-	KindProjectUnstarred  entry.Kind = "inventory.project_unstarred"
 	KindSchemeDefined                = "inventory.scheme_defined"
 	KindSchemeRetired                = "inventory.scheme_retired"
 	KindFieldDefined                 = "inventory.field_defined"
@@ -36,8 +34,6 @@ const (
 	SettingMaxProducts = "max_products"
 	// SettingMaxStars is how many Projects one member may star.
 	SettingMaxStars = "max_stars_per_person"
-	// SettingMatchLimit is the most Projects a filter or a search of the list may select before the list is cut to a page.
-	SettingMatchLimit = "max_list_matches"
 	// SettingMaxTags is how many tags a Project may have.
 	SettingMaxTags = "max_tags_per_project"
 	// SettingMaxLinks is how many links a Project may have.
@@ -71,8 +67,6 @@ func kinds() []entry.Spec {
 		{Kind: KindProductArchived, Explain: "A Product was archived: it keeps its record and its Projects, and takes no more."},
 		{Kind: KindProductUnarchived, Explain: "A Product was taken out of the archive."},
 		{Kind: KindProjectUpdated, Explain: "Facts of a Project were changed; the entry names the fields and the keys of its custom fields, never their values.", Fields: []entry.Field{str("fields", factsBound), str("keys", keysBound)}},
-		{Kind: KindProjectStarred, Explain: "A member starred a Project."},
-		{Kind: KindProjectUnstarred, Explain: "A member took a star off a Project."},
 		{Kind: KindSchemeDefined, Explain: "An identifier scheme was defined.", Fields: []entry.Field{str("key", 40), {Name: "unique", Type: entry.FieldBool}}},
 		{Kind: KindSchemeRetired, Explain: "An identifier scheme was retired: its identifiers stay and no new value is given.", Fields: []entry.Field{str("key", 40)}},
 		{Kind: KindFieldDefined, Explain: "A custom field was defined.", Fields: []entry.Field{str("level", 20), str("key", 40), str("type", 20)}},

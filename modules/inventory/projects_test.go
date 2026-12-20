@@ -3,8 +3,10 @@ package inventory_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -51,9 +53,9 @@ func (w *world) mustRead(t *testing.T, who, id uuid.UUID) inventory.ProjectView 
 	return v
 }
 
-// A Project nobody described reads with empty facts at version 0; the first person who describes it becomes its owner, and what a
-// person wrote is marked manual.
-func TestThePersonWhoFirstDescribesAProjectIsItsOwner(t *testing.T) {
+// A Project nobody described reads with empty facts at version 0; the first description leaves the owner empty, and what a person wrote
+// is marked manual.
+func TestTheOwnerStaysEmptyUntilSomeoneSetsIt(t *testing.T) {
 	w := newWorld(t)
 	p := w.project(t, w.a, uuid.Nil, "checkout")
 	blank, err := w.read(t, alice, w.a, p.ID)
@@ -61,31 +63,66 @@ func TestThePersonWhoFirstDescribesAProjectIsItsOwner(t *testing.T) {
 		t.Fatalf("a Project nobody described: %+v %v", blank, err)
 	}
 	got, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Description: ptr("The checkout.")})
-	if err != nil || got.Facts.Owner != alice || got.Facts.Version != 1 || got.Facts.Description != "The checkout." {
+	if err != nil || got.Facts.Owner != uuid.Nil || got.Facts.Version != 1 || got.Facts.Description != "The checkout." {
 		t.Fatalf("the first description: %+v %v", got, err)
 	}
 	if got.Facts.Source != "manual" {
 		t.Errorf("what a person wrote is marked %q, not manual", got.Facts.Source)
 	}
-	// A second person describing it does not take it over.
-	again, err := w.updateProjectAs(t, bob, w.a, p.ID, 1, inventory.FactsChange{SupportGroup: ptr("payments-support")})
-	if err != nil || again.Facts.Owner != alice || again.Facts.SupportGroup != "payments-support" {
-		t.Errorf("a second person: %+v %v", again, err)
+}
+
+// An owner is set by the person who acts, and only by them: nobody else can be named while the members cannot be looked up; once
+// there is an owner, only the owner lets go, and a manager cannot take the record and change a field of the owner in the same call.
+func TestOwnersAreSetByThePersonWhoActsAndChangedByTheOwner(t *testing.T) {
+	w := newWorld(t)
+	p := w.project(t, w.a, uuid.Nil, "checkout")
+	if _, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Owner: &bob}); !errors.Is(err, inventory.ErrNotAvailable) {
+		t.Errorf("another person named owner: %v", err)
+	}
+	taken, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Owner: &alice})
+	if err != nil || taken.Facts.Owner != alice {
+		t.Fatalf("a person takes an unowned Project: %+v %v", taken.Facts, err)
+	}
+	if _, err = w.updateProjectAs(t, bob, w.a, p.ID, taken.Facts.Version, inventory.FactsChange{Owner: &bob}); !errors.Is(err, inventory.ErrNotYours) {
+		t.Errorf("another person takes it from the owner: %v", err)
+	}
+	if _, err = w.updateProjectAs(t, bob, w.a, p.ID, taken.Facts.Version, inventory.FactsChange{Owner: ptr(uuid.Nil)}); !errors.Is(err, inventory.ErrNotYours) {
+		t.Errorf("another person clears the owner: %v", err)
+	}
+	cleared, err := w.updateProject(t, w.a, p.ID, taken.Facts.Version, inventory.FactsChange{Owner: ptr(uuid.Nil)})
+	if err != nil || cleared.Facts.Owner != uuid.Nil {
+		t.Errorf("the owner lets go: %+v %v", cleared.Facts, err)
 	}
 }
 
-// A person who names no owner while describing a Project that already has facts does not become its owner, and an owner may be
-// cleared on purpose.
-func TestAnOwnerIsNotTakenAfterTheFirstDescription(t *testing.T) {
+// Two first writers of the facts of one Project at once: one writes, the other is told the facts changed, and nothing fails otherwise.
+func TestTwoFirstWritersOfAProjectsFactsLeaveOneAndATidyRefusal(t *testing.T) {
 	w := newWorld(t)
 	p := w.project(t, w.a, uuid.Nil, "checkout")
-	first, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Owner: ptr(uuid.Nil), Description: ptr("x")})
-	if err != nil || first.Facts.Owner != uuid.Nil {
-		t.Fatalf("an owner cleared on purpose: %+v %v", first, err)
+	const writers = 8
+	errs := make(chan error, writers)
+	var wg sync.WaitGroup
+	for i := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Description: ptr(fmt.Sprintf("writer %d", i))})
+			errs <- err
+		}()
 	}
-	next, err := w.updateProjectAs(t, bob, w.a, p.ID, first.Facts.Version, inventory.FactsChange{Description: ptr("y")})
-	if err != nil || next.Facts.Owner != uuid.Nil {
-		t.Errorf("a later description took the Project: %+v %v", next, err)
+	wg.Wait()
+	close(errs)
+	won := 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			won++
+		case !errors.Is(err, inventory.ErrVersion):
+			t.Errorf("a writer lost with %v", err)
+		}
+	}
+	if won != 1 {
+		t.Errorf("%d writers wrote the first facts", won)
 	}
 }
 
@@ -202,7 +239,7 @@ func TestTheFactsOfAnotherOrganizationsProjectAreOutOfReach(t *testing.T) {
 	}
 }
 
-// A star is a person's own bookmark: it is made once, recorded once, taken off, held to a limit, and no one else sees it.
+// A star is a person's own bookmark: it is made once, leaves no entry, is taken off, and no one else sees it.
 func TestStarsBelongToThePersonWhoMadeThem(t *testing.T) {
 	w := newWorld(t)
 	p := w.project(t, w.a, uuid.Nil, "checkout")
@@ -212,9 +249,8 @@ func TestStarsBelongToThePersonWhoMadeThem(t *testing.T) {
 	if err := star(alice); err != nil {
 		t.Fatal(err)
 	}
-	entries := len(w.rec.Entries())
-	if err := star(alice); err != nil || len(w.rec.Entries()) != entries {
-		t.Errorf("a second star: %v, %d new entries", err, len(w.rec.Entries())-entries)
+	if err := star(alice); err != nil {
+		t.Errorf("a second star: %v", err)
 	}
 	mine, theirs := w.mustRead(t, alice, p.ID), w.mustRead(t, bob, p.ID)
 	if !mine.Starred || theirs.Starred {
@@ -226,12 +262,13 @@ func TestStarsBelongToThePersonWhoMadeThem(t *testing.T) {
 	if again := w.mustRead(t, alice, p.ID); again.Starred {
 		t.Error("the star is still there")
 	}
-	entries = len(w.rec.Entries())
-	if err := w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.r.Unstar(ctx, u, p.ID) }); err != nil || len(w.rec.Entries()) != entries {
+	if err := w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.r.Unstar(ctx, u, p.ID) }); err != nil {
 		t.Errorf("taking off a star that is not there: %v", err)
 	}
-	if got := w.kinds(); !slices.Contains(got, "inventory.project_starred") || !slices.Contains(got, "inventory.project_unstarred") {
-		t.Errorf("entries: %v", got)
+	for _, kind := range w.kinds() {
+		if strings.HasPrefix(kind, "inventory.") {
+			t.Errorf("a star leaves no entry of the module in the ledger, and %s was written", kind)
+		}
 	}
 }
 

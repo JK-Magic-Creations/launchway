@@ -659,17 +659,14 @@ const listProjectsAmong = `-- name: ListProjectsAmong :many
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
 FROM kernel.projects
 WHERE org_id = $1 AND id = ANY ($2::uuid[]) AND path > $3
-  AND ($4::bytea = ''::bytea OR position($4::bytea IN path) > 0 OR id = ANY ($5::uuid[]))
-  AND ($6::text = '' OR state = $6::text)
-ORDER BY path LIMIT $7
+  AND ($4::text = '' OR state = $4::text)
+ORDER BY path LIMIT $5
 `
 
 type ListProjectsAmongParams struct {
 	OrgID    uuid.UUID
 	Ids      []uuid.UUID
 	After    []byte
-	Contains []byte
-	Also     []uuid.UUID
 	State    string
 	RowLimit int32
 }
@@ -689,15 +686,13 @@ type ListProjectsAmongRow struct {
 	ArchivedAt *time.Time
 }
 
-// The Projects among the ids given, after a path, in the order of their paths, at most row_limit, with the same filters of text
-// and state as ListProjectsFiltered: each id is read by the primary key, so the cost follows the ids and not the Organization.
+// The Projects among the ids given, after a path, in the order of their paths, at most row_limit, in a state (state; empty for
+// both): each id is read by the primary key, so the cost follows the ids and not the Organization.
 func (q *Queries) ListProjectsAmong(ctx context.Context, arg ListProjectsAmongParams) ([]ListProjectsAmongRow, error) {
 	rows, err := q.db.Query(ctx, listProjectsAmong,
 		arg.OrgID,
 		arg.Ids,
 		arg.After,
-		arg.Contains,
-		arg.Also,
 		arg.State,
 		arg.RowLimit,
 	)
@@ -735,8 +730,7 @@ func (q *Queries) ListProjectsAmong(ctx context.Context, arg ListProjectsAmongPa
 const listProjectsFiltered = `-- name: ListProjectsFiltered :many
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
 FROM kernel.projects
-WHERE org_id = $1 AND path > $2
-  AND ($3::bytea = ''::bytea OR position($3::bytea IN path) > 0 OR id = ANY ($4::uuid[]))
+WHERE org_id = $1 AND path > $2 AND path >= $3 AND path < $4
   AND ($5::text = '' OR state = $5::text)
 ORDER BY path LIMIT $6
 `
@@ -744,8 +738,8 @@ ORDER BY path LIMIT $6
 type ListProjectsFilteredParams struct {
 	OrgID    uuid.UUID
 	After    []byte
-	Contains []byte
-	Also     []uuid.UUID
+	FromPath []byte
+	ToPath   []byte
 	State    string
 	RowLimit int32
 }
@@ -765,15 +759,14 @@ type ListProjectsFilteredRow struct {
 	ArchivedAt *time.Time
 }
 
-// The Projects of the Organization after a path, in the order of their paths, at most row_limit: all of them, or only those whose
-// path holds a text (contains) or that are among the ids given (also), and only those in a state (state). A module that keeps
-// facts of Projects asks with the ids those facts find for a text.
+// The Projects of the Organization after a path, in the order of their paths, at most row_limit: those whose paths are in
+// [from_path, to_path) (a prefix search, one range of the index) and in a state (state; empty for both).
 func (q *Queries) ListProjectsFiltered(ctx context.Context, arg ListProjectsFilteredParams) ([]ListProjectsFilteredRow, error) {
 	rows, err := q.db.Query(ctx, listProjectsFiltered,
 		arg.OrgID,
 		arg.After,
-		arg.Contains,
-		arg.Also,
+		arg.FromPath,
+		arg.ToPath,
 		arg.State,
 		arg.RowLimit,
 	)
