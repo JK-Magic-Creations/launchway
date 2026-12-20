@@ -53,7 +53,7 @@ func TestAPullRequestIsOpenedAtTheCommitsOfItsBranchesAndReadBack(t *testing.T) 
 		if e.Kind != git.KindPullOpened {
 			continue
 		}
-		if text := fmt.Sprint(e.Facts); strings.Contains(text, "retry budget") || strings.Contains(text, "acme-launch-code") {
+		if text := string(e.Facts); strings.Contains(text, "retry budget") || strings.Contains(text, "acme-launch-code") {
 			t.Errorf("the entry holds what a customer wrote: %v", e.Facts)
 		}
 	}
@@ -91,7 +91,10 @@ func TestAListIsNewestFirstPagedAndNarrowedWithoutShowingDescriptions(t *testing
 	if len(list) != 2 || first.body["next_cursor"] == nil {
 		t.Fatalf("the page: %+v", first)
 	}
-	top, _ := list[0].(map[string]any)
+	top, ok := list[0].(map[string]any)
+	if !ok {
+		t.Fatalf("an item: %+v", list[0])
+	}
 	if top["number"] != float64(3) || top["body"] != "" {
 		t.Errorf("newest first, no description: %+v", top)
 	}
