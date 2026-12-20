@@ -310,6 +310,17 @@ func (c *Cell) Deleting(ctx context.Context, after uuid.UUID) (Page, error) {
 	})
 }
 
+// Walk returns a page of this cell's Organizations in the order they were made, in every state, by keyset after the id given, and
+// records nothing. It is for a reader that must go through every Organization of the cell, as a check at the server's start does,
+// and would otherwise add a recorded entry to the installation's trail for every page of every start. The Organizations come with
+// their states: one that is being deleted is refused by the door that opens it (ErrGone), and the reader skips it. The size is
+// bounded as List's is.
+func (c *Cell) Walk(ctx context.Context, after uuid.UUID, size int32) (Page, error) {
+	return c.list(ctx, ListParams{After: after, PageSize: size}, func(ctx context.Context, fn func(ctx context.Context, tx data.DBTX) error) error {
+		return c.housekeep(ctx, true, fn)
+	})
+}
+
 // list is List in the door it is given.
 func (c *Cell) list(ctx context.Context, p ListParams, door func(ctx context.Context, fn func(ctx context.Context, tx data.DBTX) error) error) (Page, error) {
 	size := p.PageSize

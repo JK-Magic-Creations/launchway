@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 
 	"github.com/google/uuid"
 
@@ -247,4 +251,85 @@ func TestTheReconcilerQueuesWhatTheDiskLacksReportsWhatHasNoRecordAndPages(t *te
 // reconcile is the handler of the reconcile job, which takes the job's reference for nothing the test needs.
 func (w *jobWorld) reconcile(ctx context.Context, _ uuid.UUID, _ int, payload []byte) (jobs.Record, error) {
 	return w.h.Reconcile(ctx, work.Ref{}, payload)
+}
+
+// A page of an Organization's repositories on the platform's server comes in id order, trash included, from that Organization's
+// rows only, however many pages it takes.
+func TestPlatformRepositoriesPagesOneOrganizationsRowsInIdOrder(t *testing.T) {
+	w := newWorld(t)
+	var a []uuid.UUID
+	var third git.Repository
+	for _, n := range []string{"one", "two", "three", "four", "five"} {
+		r := w.mustCreate(t, w.a, n)
+		if n == "three" {
+			third = r
+		}
+		a = append(a, r.ID)
+	}
+	var b []uuid.UUID
+	for _, n := range []string{"one", "two"} {
+		b = append(b, w.mustCreate(t, w.b, n).ID)
+	}
+	w.mustTrash(t, w.a, third)
+	walk := func(scope tenancy.Scope) []uuid.UUID {
+		var got []uuid.UUID
+		for after := uuid.Nil; ; {
+			var page []uuid.UUID
+			if err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) (err error) {
+				page, err = git.PlatformRepositories(ctx, u.Tx(), u.Organization(), after, time.Now().Add(time.Hour), 2)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, page...)
+			if len(page) < 2 {
+				return got
+			}
+			after = page[len(page)-1]
+		}
+	}
+	if got := walk(w.a); !sameIDs(got, a) {
+		t.Errorf("the first Organization's walk: %v, want %v", got, a)
+	}
+	if got := walk(w.b); !sameIDs(got, b) {
+		t.Errorf("the second Organization's walk: %v, want %v", got, b)
+	}
+	// Repositories made after the time are left out: one made while the start's check runs is not its business.
+	var early []uuid.UUID
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		early, err = git.PlatformRepositories(ctx, u.Tx(), u.Organization(), uuid.Nil, time.Now().Add(-time.Hour), 100)
+		return err
+	}); err != nil || len(early) != 0 {
+		t.Errorf("repositories made after the time: %v, %v", early, err)
+	}
+}
+
+// While the disk is not given to the module (the server gives it once the storage is verified), a repository on the platform's server is
+// not made: no record is left without a directory behind it. Once the disk is given, it is.
+func TestNoRepositoryIsMadeWhileTheStorageIsNotVerified(t *testing.T) {
+	w := newWorld(t)
+	link := git.NewDiskLink()
+	h, err := git.NewOnDisk(git.Config{}, link, &fakeQueue{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.h = h
+	if _, err = w.create(t, w.a, git.NewRepository{Name: "early"}); !errors.Is(err, git.ErrStorageNotVerified) {
+		t.Fatalf("a repository made before the disk is given: %v, want ErrStorageNotVerified", err)
+	}
+	if _, _, ferr := w.find(t, w.a, "early"); !errors.Is(ferr, git.ErrNotFound) {
+		t.Errorf("a record was left behind: %v", ferr)
+	}
+	if err = link.Set(&nothingDisk{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.create(t, w.a, git.NewRepository{Name: "early"}); err != nil {
+		t.Errorf("a repository made after the disk is given: %v", err)
+	}
+}
+
+func sameIDs(got, want []uuid.UUID) bool {
+	w := slices.Clone(want)
+	slices.SortFunc(w, func(x, y uuid.UUID) int { return strings.Compare(x.String(), y.String()) })
+	return slices.Equal(got, w)
 }

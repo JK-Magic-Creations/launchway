@@ -87,6 +87,8 @@ type sshHandler struct {
 	door   api.TransportResolver
 	srv    *role.Server
 	log    *slog.Logger
+	// gate is the check of the storage at start: nothing is served over SSH until it is open, as nothing is served over HTTP.
+	gate *verifyGate
 }
 
 func (h sshHandler) Authenticate(ctx context.Context, key ssh.PublicKey, _ netip.Addr) (gitssh.Identity, error) {
@@ -121,6 +123,10 @@ func (h sshHandler) Serve(ctx context.Context, s gitssh.Session, c gitssh.Comman
 			h.log.Debug("ssh: telling the person", "error", err)
 		}
 	}
+	if h.gate != nil && !h.gate.isOpen() {
+		say("Storage not verified: the Git storage is being checked against the records, or failed its check, and serves nothing yet.")
+		return 1
+	}
 	operation := api.TransportFetch
 	if c.Service == gitssh.ReceivePack {
 		operation = api.TransportReceive
@@ -148,7 +154,7 @@ func (h sshHandler) Serve(ctx context.Context, s gitssh.Session, c gitssh.Comman
 }
 
 // startSSH serves Git over SSH on the listener the arguments name, until the stop it returns is called.
-func startSSH(base context.Context, log *slog.Logger, clk clock.Clock, a sshArgs, srv *role.Server, handler any) (func(context.Context) error, error) {
+func startSSH(base context.Context, log *slog.Logger, clk clock.Clock, a sshArgs, srv *role.Server, handler any, gate *verifyGate) (func(context.Context) error, error) {
 	if a.listen == "" {
 		return func(context.Context) error { return nil }, nil
 	}
@@ -160,7 +166,7 @@ func startSSH(base context.Context, log *slog.Logger, clk clock.Clock, a sshArgs
 	if err != nil {
 		return nil, err
 	}
-	server, err := gitssh.New(gitssh.Config{HostKeys: signers, Handler: sshHandler{access: a.access, door: door, srv: srv, log: log}, Log: log, Clock: clk})
+	server, err := gitssh.New(gitssh.Config{HostKeys: signers, Handler: sshHandler{access: a.access, door: door, srv: srv, log: log, gate: gate}, Log: log, Clock: clk})
 	if err != nil {
 		return nil, err
 	}

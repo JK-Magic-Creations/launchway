@@ -3569,6 +3569,22 @@ type KernelStationSeen struct {
 	SeenAt time.Time
 }
 
+// class=operational; about=the id of the root directory one holder of one kind keeps its data on, the database half of the marker in the root
+type KernelStorageRoot struct {
+	// class=operational; note=the id written into the marker of the root
+	ID uuid.UUID
+	// class=operational; note=what the root holds, git or a blob placement
+	Holds string
+	// class=operational; note=the server or placement that keeps the disk
+	Holder string
+	// class=operational; note=data was put on the root, so it is never empty again unless an operator says so
+	HasData bool
+	// class=operational
+	CreatedAt time.Time
+	// class=operational; note=when an operator last made the database and the root agree
+	AdoptedAt *time.Time
+}
+
 // class=secret; about=the API tokens of an Organization, each held by a member or a service account
 type KernelToken struct {
 	// class=operational
