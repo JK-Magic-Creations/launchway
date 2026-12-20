@@ -431,16 +431,20 @@ func notReleased(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, statio
 // ReleaseStation makes every item the Station holds claimable now, as its revocation does. Each claim counts; the next claim raises
 // the fence, so the Station's later writes are refused.
 func (q *Queue) ReleaseStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID) (int64, error) {
-	// An item its module began is not offered again: it fails as lost with the code station_revoked, and the module hears of it.
-	failed, err := itemdb.New(tx).FailBegunStationItems(ctx, itemdb.FailBegunStationItemsParams{OrgID: scope.Organization().ID(), StationID: &station, Now: q.clock.Now()})
-	if err != nil {
+	// One statement: an item its module began is failed as lost with the code station_revoked and the module hears of it, and every
+	// other item the Station holds is made claimable; none escapes between the two.
+	states, err := itemdb.New(tx).ReleaseStationItems(ctx, itemdb.ReleaseStationItemsParams{OrgID: scope.Organization().ID(), StationID: &station, Now: q.clock.Now()})
+	if err != nil || len(states) == 0 {
 		return 0, err
 	}
-	n, err := itemdb.New(tx).ReleaseStationItems(ctx, itemdb.ReleaseStationItemsParams{OrgID: scope.Organization().ID(), StationID: &station, Now: q.clock.Now()})
-	if err != nil || n+failed == 0 {
-		return n + failed, err
+	var failed int64
+	for _, s := range states {
+		if s == "failed" {
+			failed++
+		}
 	}
-	return n + failed, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsReleased, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"station": station, "items": n, "failed": failed}})
+	n := int64(len(states)) - failed
+	return int64(len(states)), q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsReleased, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"station": station, "items": n, "failed": failed}})
 }
 
 // State is an item as the code that queued it reads it.

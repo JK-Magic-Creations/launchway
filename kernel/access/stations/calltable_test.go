@@ -14,13 +14,12 @@ import (
 // itemCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb.
 func itemCalls() call.Table[itemdb.Queries] {
 	return call.Table[itemdb.Queries]{
-		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "EnqueueItem", "FailBegunStationItems", "FinishItem", "GetItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
+		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "EnqueueItem", "FinishItem", "GetItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
 		Calls: []call.Call[itemdb.Queries]{
 			{Name: "BeginItem", Run: runBeginItem},
 			{Name: "CancelItem", Run: runCancelItem},
 			{Name: "ClaimItems", Run: runClaimItems},
 			{Name: "EnqueueItem", Run: runEnqueueItem},
-			{Name: "FailBegunStationItems", Run: runFailBegunStationItems},
 			{Name: "FinishItem", Run: runFinishItem},
 			{Name: "GetItem", Run: runGetItem},
 			{Name: "NotifyLost", Run: runNotifyLost},
@@ -39,17 +38,6 @@ func runBeginItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune c
 	call.Tune(tune, "BeginItem", &a1)
 	collectitemdbBeginItemParams(&out.Given, a1)
 	r0, err := qr.BeginItem(ctx, a1)
-	out.Err = err
-	out.Number, out.HasNumber = r0, true
-	return out
-}
-
-func runFailBegunStationItems(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makeitemdbFailBegunStationItemsParams(v)
-	call.Tune(tune, "FailBegunStationItems", &a1)
-	collectitemdbFailBegunStationItemsParams(&out.Given, a1)
-	r0, err := qr.FailBegunStationItems(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -137,7 +125,7 @@ func runReleaseStationItems(ctx context.Context, qr *itemdb.Queries, v call.Valu
 	collectitemdbReleaseStationItemsParams(&out.Given, a1)
 	r0, err := qr.ReleaseStationItems(ctx, a1)
 	out.Err = err
-	out.Number, out.HasNumber = r0, true
+	call.Each(&out.Returned, r0, func(dst *[]string, v string) { call.Text(dst, v) })
 	return out
 }
 
@@ -301,18 +289,6 @@ func makeitemdbBeginItemParams(v call.Values) itemdb.BeginItemParams {
 func collectitemdbBeginItemParams(dst *[]string, v itemdb.BeginItemParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-	call.IDPtr(dst, v.StationID)
-}
-
-func makeitemdbFailBegunStationItemsParams(v call.Values) itemdb.FailBegunStationItemsParams {
-	var out itemdb.FailBegunStationItemsParams
-	out.OrgID = v.OrgID()
-	out.StationID = call.Ptr(v.ID())
-	return out
-}
-
-func collectitemdbFailBegunStationItemsParams(dst *[]string, v itemdb.FailBegunStationItemsParams) {
-	call.ID(dst, v.OrgID)
 	call.IDPtr(dst, v.StationID)
 }
 

@@ -400,8 +400,8 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	if err != nil {
 		return fmt.Errorf("the Flight of a lost step item: %w", notFound(err))
 	}
-	if att.ItemID == nil || *att.ItemID != in.Item {
-		return nil // an item the attempt does not stand on: it is not this attempt's loss
+	if att.ItemID == nil || in.Item != uuid.Nil && *att.ItemID != in.Item {
+		return nil // an item the attempt does not stand on: it is not this attempt's loss (a payload with no item is taken as the attempt's own)
 	}
 	cause := CauseStationLost
 	if in.Code == CauseStationRevoked {

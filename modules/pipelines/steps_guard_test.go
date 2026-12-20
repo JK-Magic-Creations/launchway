@@ -383,3 +383,25 @@ func (w *flightWorld) finishAsOther(t *testing.T, other stationsfix.Station, ite
 		return err
 	})
 }
+
+// A lost job whose payload names no item (the nil id) is taken as the attempt's own: it fails the attempt, and is not dropped.
+func TestALostJobWithNoItemIsTheAttemptsOwn(t *testing.T) {
+	w := newFlightWorld(t)
+	f := w.planFlight(t, "payments", chain)
+	w.take(t)
+	var in stations.LostPayload
+	if err := json.Unmarshal(w.lostRaw(t, w.stepsOf(t, f.ID)["a"].ID, ""), &in); err != nil {
+		t.Fatal(err)
+	}
+	in.Item = uuid.Nil
+	raw, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.StepLost(ctx, u, raw) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.stepsOf(t, f.ID)["a"]; got.Status != flight.StepFailed || got.Cause != pipelines.CauseStationLost {
+		t.Errorf("the attempt: %+v", got)
+	}
+}

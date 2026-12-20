@@ -3,7 +3,9 @@ package stations_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -97,5 +99,63 @@ func TestARevokedStationsBegunItemsFailAsRevoked(t *testing.T) {
 	})
 	if !errors.Is(err, stations.ErrFence) {
 		t.Errorf("a late finish by the revoked Station: %v", err)
+	}
+}
+
+// An item its module began whose lease ended is failed as lost by the next claim that finds it, not handed out again: its work may have
+// had effects, and the lease it had is the only time it is waited for.
+func TestABegunItemWhoseLeaseEndedFailsAsLostAtTheNextClaim(t *testing.T) {
+	f := newFixture(t)
+	st, next := f.station("linux"), f.station("linux")
+	item := f.enqueue("linux")
+	claims := f.claim(st, 1)
+	f.begin(st, item, claims[0].Fence)
+	f.clk.Advance(48 * time.Hour)
+	if got := f.claim(next, 1); len(got) != 0 {
+		t.Fatalf("the claim took %+v, want nothing", got)
+	}
+	if got := f.get(item); got.State != "failed" || got.Outcome != "lost" {
+		t.Errorf("the begun item: %+v", got)
+	}
+}
+
+// A begin and the revocation of the Station that holds the item, at once, leave one of two states and never a begun item that is
+// claimable: the revocation either finds the item begun and fails it, or the begin is refused for its fence.
+func TestABeginRacingARevocationNeverLeavesABegunItemClaimable(t *testing.T) {
+	for i := range 20 {
+		f := newFixture(t)
+		st := f.station("linux")
+		item := f.enqueue("linux")
+		claims := f.claim(st, 1)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if err := f.try(func(ctx context.Context, tx tenancy.Tx) error {
+				_, err := itemdb.New(tx).BeginItem(ctx, itemdb.BeginItemParams{OrgID: f.scope.Organization().ID(), ID: item, Fence: claims[0].Fence, StationID: &st, Now: f.clk.Now()})
+				return err
+			}); err != nil {
+				t.Error(err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if err := f.try(func(ctx context.Context, tx tenancy.Tx) error {
+				_, err := f.q.ReleaseStation(ctx, tx, f.scope, st)
+				return err
+			}); err != nil {
+				t.Error(err)
+			}
+		}()
+		wg.Wait()
+		var row itemdb.GetItemRow
+		f.do(func(ctx context.Context, tx tenancy.Tx) error {
+			var err error
+			row, err = itemdb.New(tx).GetItem(ctx, itemdb.GetItemParams{OrgID: f.scope.Organization().ID(), ID: item})
+			return err
+		})
+		if row.BegunAt != nil && row.State != "failed" {
+			t.Fatalf("round %d: the item was begun and is %s", i, row.State)
+		}
 	}
 }
