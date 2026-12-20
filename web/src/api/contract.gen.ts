@@ -215,6 +215,254 @@ export interface Schemas {
     readonly done: boolean;
     readonly organization: Schemas["OrganizationInfo"];
   };
+  /** Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze. */
+  readonly DeliveryAdmission: {
+    /** The time asked about. */
+    readonly at: string;
+    /** preview, always here, because the purpose was given by the caller. When delivery launches something, the server sets the purpose from the facts of the run, never the caller. */
+    readonly basis: "preview";
+    /** The answer in a sentence. */
+    readonly detail: string;
+    readonly environment: Schemas["DeliveryEnvironment"];
+    /** Whether the purpose is not held by windows and freezes: a rollback. */
+    readonly exempt: boolean;
+    readonly freeze?: Schemas["DeliveryFreeze"];
+    /** When a waiting launch may go. */
+    readonly next_open?: string;
+    /** launch or rollback, as the caller gave it. */
+    readonly purpose: "launch" | "rollback";
+    /** Why it is not open: archived, frozen, window_closed or window_never_opens. */
+    readonly reason?: "archived" | "frozen" | "window_closed" | "window_never_opens";
+    /** open: it may go now. waiting: it goes when the window opens. refused: it does not go. */
+    readonly state: "open" | "waiting" | "refused";
+  };
+  /** What the Organization sets for all its environments. */
+  readonly DeliveryDefaults: {
+    /** The change setting production-like environments follow when they name none of their own: record or required. */
+    readonly change: "record" | "required";
+    /** Whether a rollback may go with no one's approval in a production-like environment that follows the default: allow or require_approval. Allow until the Organization says require_approval. */
+    readonly emergency_rollback: "allow" | "require_approval";
+    /** Whether the person who made a change may approve it in a production-like environment that follows the default (the setting inherit): deny or allow. Deny until the Organization says allow. */
+    readonly self_approval: "allow" | "deny";
+  };
+  /** What applies to an environment once the defaults of its tier are filled in. */
+  readonly DeliveryEffective: {
+    /** The change setting that applies: none makes no change record, record makes one and does not wait, required makes one and waits for its Clearance. */
+    readonly change: "none" | "record" | "required";
+    /** Whether the change setting follows the tier. */
+    readonly change_inherited: boolean;
+    /** Whether a rollback may go with no one's approval, once inherit is resolved: the environment's own setting, else the Organization's default in a production-like tier (allow until it says require_approval), and allow below it. */
+    readonly emergency_rollback: "allow" | "require_approval";
+    /** Whether the tier of the environment is production-like: the meaning that rules key on. */
+    readonly production_like: boolean;
+    /** Whether approvals apply to launches to the environment. */
+    readonly protected: boolean;
+    /** Whether protection follows the tier. */
+    readonly protected_inherited: boolean;
+    /** Whether the person who made a change may approve it, once inherit is resolved: the environment's own setting, else the Organization's default in a production-like tier (deny until it says allow), and allow below it. */
+    readonly self_approval: "allow" | "deny";
+  };
+  /** An empty body: the operation takes no fields. */
+  readonly DeliveryEmpty: Record<string, never>;
+  /** An environment of the Organization. */
+  readonly DeliveryEnvironment: {
+    /** What the environment is for. */
+    readonly description: string;
+    /** The name of the environment. */
+    readonly name: string;
+    /** Whether the environment is archived: it keeps its record and name and takes no launch. */
+    readonly archived: boolean;
+    /** The change setting: none, record, required, or tier to follow the tier. */
+    readonly change: "none" | "record" | "required" | "tier";
+    /** When the environment was made. */
+    readonly created_at: string;
+    readonly effective: Schemas["DeliveryEffective"];
+    /** Whether an emergency rollback waits for a reviewer: inherit, allow, or require_approval. */
+    readonly emergency_rollback: "inherit" | "allow" | "require_approval";
+    /** The id of the environment; it never changes. */
+    readonly id: string;
+    /** The fewest different people who must approve a launch here when it is protected. */
+    readonly min_approvals: number;
+    /** The place of the environment in the order a change is promoted through, first is 0. */
+    readonly order: number;
+    /** Whether approvals apply: protected, open, or tier to follow the tier. */
+    readonly protection: "protected" | "open" | "tier";
+    /** Whether the person who asked may approve their own launch: inherit from the Organization, allow or deny. */
+    readonly self_approval: "inherit" | "allow" | "deny";
+    /** The key of the tier of the environment, one the Organization defined or a built-in one. */
+    readonly tier: string;
+    /** The tier the caller of the ensure operation asked for, when it is not the one in force because the name reads as a stricter one; left out otherwise. */
+    readonly tier_asked?: string;
+    /** Whether the tier was only read from the name and no person has confirmed it; a page asks an owner to confirm it. */
+    readonly tier_guessed: boolean;
+    /** When the environment was last changed. */
+    readonly updated_at: string;
+    readonly window?: Schemas["DeliveryWindow"];
+    /** Whether the stored window cannot be read; launches are refused until a person sets it again. */
+    readonly window_unreadable?: boolean;
+  };
+  /** A change of the description of an environment. */
+  readonly DeliveryEnvironmentChange: {
+    /** What the environment is for. */
+    readonly description?: string;
+  };
+  /** The name of an environment to find or make, and the tier to make it in. */
+  readonly DeliveryEnvironmentEnsure: {
+    /** The name of the environment. */
+    readonly name: string;
+    /** The key of the tier to make it in when it does not exist; read from the name when left out. */
+    readonly tier?: string;
+  };
+  /** What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given. */
+  readonly DeliveryEnvironmentNew: {
+    /** What the environment is for. */
+    readonly description?: string;
+    /** The name: letters, digits, dot, dash and underscore, starting with a letter or digit, unique in any case. */
+    readonly name: string;
+    /** The change setting: none, record, required, or tier to follow the tier. */
+    readonly change?: "none" | "record" | "required" | "tier";
+    /** inherit, allow, or require_approval. */
+    readonly emergency_rollback?: "inherit" | "allow" | "require_approval";
+    /** The fewest different people who must approve a launch here when it is protected. */
+    readonly min_approvals?: number;
+    /** protected, open, or tier to follow the tier. */
+    readonly protection?: "protected" | "open" | "tier";
+    /** inherit, allow or deny. */
+    readonly self_approval?: "inherit" | "allow" | "deny";
+    /** The key of a tier. */
+    readonly tier?: string;
+    readonly window?: Schemas["DeliveryWindow"];
+  };
+  /** A page of environments in promotion order. */
+  readonly DeliveryEnvironmentPage: {
+    /** The environments of the page. */
+    readonly items: readonly Schemas["DeliveryEnvironment"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
+  /** A period when no launch is allowed. */
+  readonly DeliveryFreeze: {
+    /** When the freeze was set. */
+    readonly created_at: string;
+    /** When the freeze ends. */
+    readonly ends_at: string;
+    /** The name of the environment frozen; absent when the freeze is of every environment. */
+    readonly environment?: string;
+    /** The id of the freeze. */
+    readonly id: string;
+    /** When the freeze was lifted before its end; absent if it was not. */
+    readonly lifted_at?: string;
+    /** Why launches are frozen. */
+    readonly reason: string;
+    /** When the freeze starts. */
+    readonly starts_at: string;
+    /** scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing). */
+    readonly state: "scheduled" | "active" | "ended" | "lifted" | "environment_removed";
+  };
+  /** What a freeze is made with. */
+  readonly DeliveryFreezeNew: {
+    /** When it ends: in the future, at most a year after it starts. */
+    readonly ends_at: string;
+    /** The name of the environment to freeze; leave it out to freeze every environment. */
+    readonly environment?: string;
+    /** Why, in a sentence. */
+    readonly reason: string;
+    /** When it starts. */
+    readonly starts_at: string;
+  };
+  /** A page of freezes, newest end first. */
+  readonly DeliveryFreezePage: {
+    /** The freezes of the page. */
+    readonly items: readonly Schemas["DeliveryFreeze"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
+  /** The order environments are promoted through: every environment of the Organization once, first to last. */
+  readonly DeliveryOrder: {
+    /** The names, first to last. */
+    readonly names: readonly string[];
+  };
+  /** A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window. */
+  readonly DeliveryProtectionChange: {
+    /** The change setting: none, record, required, or tier to follow the tier. */
+    readonly change?: "none" | "record" | "required" | "tier";
+    /** inherit, allow, or require_approval. */
+    readonly emergency_rollback?: "inherit" | "allow" | "require_approval";
+    /** The fewest different people who must approve. */
+    readonly min_approvals?: number;
+    /** protected, open, or tier to follow the tier. */
+    readonly protection?: "protected" | "open" | "tier";
+    /** Remove the window: launches go at any time. Not with window. */
+    readonly remove_window?: boolean;
+    /** inherit, allow or deny. */
+    readonly self_approval?: "inherit" | "allow" | "deny";
+    /** The key of the new tier. */
+    readonly tier?: string;
+    readonly window?: Schemas["DeliveryWindow"];
+  };
+  /** The confirmation of a removal for good. */
+  readonly DeliveryRemove: {
+    /** The name of the environment, typed exactly as it is shown. */
+    readonly confirm: string;
+  };
+  /** A tier of environments. */
+  readonly DeliveryTier: {
+    /** Whether the tier is a built-in one the Organization has not replaced. */
+    readonly built_in: boolean;
+    /** When the tier was defined; absent for a built-in tier. */
+    readonly created_at?: string;
+    /** The key of the tier. */
+    readonly key: string;
+    /** The name shown to people. */
+    readonly label: string;
+    /** Whether the rules that guard production apply to environments of the tier. */
+    readonly production_like: boolean;
+    /** When the tier was last changed; absent for a built-in tier. */
+    readonly updated_at?: string;
+  };
+  /** A change of a tier. */
+  readonly DeliveryTierChange: {
+    /** The name shown to people. */
+    readonly label?: string;
+    /** Whether the rules that guard production apply. */
+    readonly production_like?: boolean;
+  };
+  /** What a tier is defined with. A key of a built-in tier replaces its meaning for the Organization. */
+  readonly DeliveryTierNew: {
+    /** Lower-case letters, digits, dash and underscore. */
+    readonly key: string;
+    /** The name shown to people. */
+    readonly label: string;
+    /** Whether the rules that guard production apply to environments of the tier. */
+    readonly production_like: boolean;
+  };
+  /** A page of the tiers the Organization defined, with the built-in tiers it has not replaced. */
+  readonly DeliveryTierPage: {
+    /** The built-in tiers the Organization has not replaced, on the first page. */
+    readonly built_in: readonly Schemas["DeliveryTier"][];
+    /** The tiers the Organization defined. */
+    readonly items: readonly Schemas["DeliveryTier"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
+  /** The tier to set or confirm. */
+  readonly DeliveryTierSet: {
+    /** The key of the tier; the one the environment has confirms it. */
+    readonly tier: string;
+  };
+  /** When launches to an environment are allowed: on the days, between from and to in the zone. Outside it a launch waits until the window opens, or is refused. */
+  readonly DeliveryWindow: {
+    /** The days the window is open: mon, tue, wed, thu, fri, sat or sun. None means every day. */
+    readonly days?: readonly ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+    /** The time of day it opens, 24-hour, such as 09:00. Empty is midnight. */
+    readonly from?: string;
+    /** What happens to a launch outside the window: wait until it opens, or refuse. */
+    readonly outside?: "wait" | "refuse";
+    /** The time of day it closes, such as 16:00. A time before from means over midnight. Empty is the end of the day. */
+    readonly to?: string;
+    /** An IANA time zone name such as Europe/Berlin. UTC when empty. */
+    readonly zone?: string;
+  };
   /** A deploy key to register. */
   readonly DeployKeyAdd: {
     /** What to call the key, such as the tool that uses it; the key's own comment when left out. */
@@ -3092,6 +3340,378 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["AuditPrivate"];
+  };
+  /** Read what the Organization sets for all its environments */
+  readonly deliveryGetDefaults: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeliveryDefaults"];
+  };
+  /** Set what the Organization sets for all its environments */
+  readonly deliverySetDefaults: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryDefaults"];
+    readonly result: Schemas["DeliveryDefaults"];
+  };
+  /** List the environments of an Organization */
+  readonly deliveryListEnvironments: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most environments a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "order";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeliveryEnvironmentPage"];
+  };
+  /** Make an environment */
+  readonly deliveryCreateEnvironment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryEnvironmentNew"];
+    readonly result: Schemas["DeliveryEnvironment"];
+  };
+  /** Find an environment, or make it if the caller may */
+  readonly deliveryEnsureEnvironment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryEnvironmentEnsure"];
+    readonly result: Schemas["DeliveryEnvironment"];
+  };
+  /** Set the promotion order of the environments */
+  readonly deliveryOrderEnvironments: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryOrder"];
+    readonly result: Schemas["DeliveryOrder"];
+  };
+  /** Read an environment */
+  readonly deliveryGetEnvironment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeliveryEnvironment"];
+  };
+  /** Change the description of an environment */
+  readonly deliveryUpdateEnvironment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryEnvironmentChange"];
+    readonly result: Schemas["DeliveryEnvironment"];
+  };
+  /** Check whether a launch to an environment may go */
+  readonly deliveryCheckEnvironment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: {
+      /** The time to ask about, such as 2026-01-02T03:04:05Z; now when left out. */
+      readonly at?: string;
+      /** launch, the default, or rollback. */
+      readonly purpose?: "launch" | "rollback";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeliveryAdmission"];
+  };
+  /** Archive an environment */
+  readonly deliveryArchiveEnvironment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryEmpty"];
+    readonly result: Schemas["DeliveryEnvironment"];
+  };
+  /** Change the protection of an environment */
+  readonly deliveryProtectEnvironment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryProtectionChange"];
+    readonly result: Schemas["DeliveryEnvironment"];
+  };
+  /** Remove an archived environment for good */
+  readonly deliveryDeleteEnvironment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryRemove"];
+    readonly result: undefined;
+  };
+  /** Set or confirm the tier of an environment */
+  readonly deliverySetEnvironmentTier: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryTierSet"];
+    readonly result: Schemas["DeliveryEnvironment"];
+  };
+  /** Take out of the archive an environment */
+  readonly deliveryUnarchiveEnvironment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryEmpty"];
+    readonly result: Schemas["DeliveryEnvironment"];
+  };
+  /** List the freezes of an Organization */
+  readonly deliveryListFreezes: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most freezes a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "ends_at";
+      /** The name of an environment. */
+      readonly environment?: string;
+      /** current for freezes that have not ended or been lifted; all, the default, for every one. */
+      readonly state?: "current" | "all";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeliveryFreezePage"];
+  };
+  /** Set a freeze */
+  readonly deliveryCreateFreeze: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryFreezeNew"];
+    readonly result: Schemas["DeliveryFreeze"];
+  };
+  /** Lift a freeze */
+  readonly deliveryLiftFreeze: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the freeze. */
+      readonly freeze: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryEmpty"];
+    readonly result: Schemas["DeliveryFreeze"];
+  };
+  /** List the tiers of an Organization */
+  readonly deliveryListTiers: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most tiers a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "key";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeliveryTierPage"];
+  };
+  /** Define a tier */
+  readonly deliveryCreateTier: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryTierNew"];
+    readonly result: Schemas["DeliveryTier"];
+  };
+  /** Remove a tier */
+  readonly deliveryDeleteTier: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The key of the tier. */
+      readonly tier: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Change a tier */
+  readonly deliveryUpdateTier: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The key of the tier. */
+      readonly tier: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryTierChange"];
+    readonly result: Schemas["DeliveryTier"];
   };
   /** List the deploy keys of the Organization */
   readonly listDeployKeys: {
@@ -6082,6 +6702,237 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deliveryGetDefaults: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/delivery/defaults",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deliverySetDefaults: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/delivery/defaults",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryListEnvironments: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/delivery/environments",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deliveryCreateEnvironment: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delivery/environments",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryEnsureEnvironment: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delivery/environments/ensure",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryOrderEnvironments: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delivery/environments/order",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryGetEnvironment: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/delivery/environments/{environment}",
+    pathParams: ["organization", "environment"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deliveryUpdateEnvironment: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/delivery/environments/{environment}",
+    pathParams: ["organization", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryCheckEnvironment: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/delivery/environments/{environment}/admission",
+    pathParams: ["organization", "environment"],
+    queryParams: ["at", "purpose"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deliveryArchiveEnvironment: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delivery/environments/{environment}/archive",
+    pathParams: ["organization", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryProtectEnvironment: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/delivery/environments/{environment}/protection",
+    pathParams: ["organization", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryDeleteEnvironment: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delivery/environments/{environment}/remove",
+    pathParams: ["organization", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "none",
+    status: 204,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliverySetEnvironmentTier: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/delivery/environments/{environment}/tier",
+    pathParams: ["organization", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryUnarchiveEnvironment: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delivery/environments/{environment}/unarchive",
+    pathParams: ["organization", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryListFreezes: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/delivery/freezes",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "environment", "state"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deliveryCreateFreeze: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delivery/freezes",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryLiftFreeze: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delivery/freezes/{freeze}/lift",
+    pathParams: ["organization", "freeze"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryListTiers: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/delivery/tiers",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deliveryCreateTier: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delivery/tiers",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliveryDeleteTier: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/delivery/tiers/{tier}",
+    pathParams: ["organization", "tier"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deliveryUpdateTier: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/delivery/tiers/{tier}",
+    pathParams: ["organization", "tier"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   listDeployKeys: {

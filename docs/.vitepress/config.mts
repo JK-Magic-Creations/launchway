@@ -384,6 +384,9 @@ export default defineConfig({
             { text: "Images", link: '/architecture/machines/images' },
             { text: "Adopt and convert machines", link: '/architecture/machines/adopt' },
           ] },
+          { text: "Delivery (next)", collapsed: true, items: [
+            { text: "Environments", link: '/architecture/delivery/' },
+          ] },
           { text: "Feature toggles (next)", collapsed: true, items: [
             { text: "Toggle evaluation", link: '/architecture/toggles/' },
           ] },

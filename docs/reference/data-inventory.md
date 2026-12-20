@@ -15,20 +15,25 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-100 tables and 942 columns.
+105 tables and 988 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 901 |
+| operational | 947 |
 | public | 6 |
 
 ## Tables
 
 | Table | Class | What it is for |
 |---|---|---|
+| `delivery.defaults` | operational | the change setting, self-approval and emergency rollback defaults that every production-like environment of an Organization follows when it names none of its own |
+| `delivery.environments` | operational | the environments of an Organization in promotion order, with their stage, change setting, protection and window |
+| `delivery.freezes` | operational | the periods when no launch is allowed, for one environment or for all of them |
+| `delivery.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
+| `delivery.stages` | operational | the stages an Organization names, each with whether it is production-like |
 | `devices.assignments` | operational | the versions of configuration profiles assigned to targets |
 | `devices.device_facts` | operational | the facts reported about a device, each with its source and the time it was seen |
 | `devices.device_identifiers` | operational | the identifiers of a device, unique in the Organization for each scheme |
@@ -134,6 +139,52 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 | Table | Column | Class | Protection | Purpose | Retention | Note |
 |---|---|---|---|---|---|---|
+| `delivery.defaults` | `org_id` | operational | clear | - | - | - |
+| `delivery.defaults` | `id` | operational | clear | - | - | - |
+| `delivery.defaults` | `change_mode` | operational | clear | - | - | record or required |
+| `delivery.defaults` | `self_approval` | operational | clear | - | - | deny or allow |
+| `delivery.defaults` | `emergency_rollback` | operational | clear | - | - | allow or require_approval |
+| `delivery.defaults` | `version` | operational | clear | - | - | - |
+| `delivery.defaults` | `updated_at` | operational | clear | - | - | - |
+| `delivery.environments` | `org_id` | operational | clear | - | - | - |
+| `delivery.environments` | `id` | operational | clear | - | - | - |
+| `delivery.environments` | `name` | operational | clear | - | - | a slug of the Organization: letters, digits, dot, dash and underscore |
+| `delivery.environments` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
+| `delivery.environments` | `description` | operational | clear | - | - | - |
+| `delivery.environments` | `stage` | operational | clear | - | - | the key of a stage of the Organization or a built-in one |
+| `delivery.environments` | `is_stage_guessed` | operational | clear | - | - | the stage was read from the name and no person has confirmed it |
+| `delivery.environments` | `place` | operational | clear | - | - | the place in the order a change is promoted through |
+| `delivery.environments` | `change_mode` | operational | clear | - | - | none, record or required, and empty follows the stage |
+| `delivery.environments` | `protection` | operational | clear | - | - | the word tier follows the stage of the environment, protected and open say so |
+| `delivery.environments` | `min_approvals` | operational | clear | - | - | the fewest different people who must approve a launch here when it is protected |
+| `delivery.environments` | `self_approval` | operational | clear | - | - | inherit, allow or deny: whether the person who asked may approve their own launch |
+| `delivery.environments` | `emergency_rollback` | operational | clear | - | - | inherit, allow or require_approval |
+| `delivery.environments` | `window_spec` | operational | clear | - | - | when launches are allowed: days, from, to, zone and what happens outside |
+| `delivery.environments` | `is_archived` | operational | clear | - | - | - |
+| `delivery.environments` | `version` | operational | clear | - | - | - |
+| `delivery.environments` | `created_at` | operational | clear | - | - | - |
+| `delivery.environments` | `updated_at` | operational | clear | - | - | - |
+| `delivery.freezes` | `org_id` | operational | clear | - | - | - |
+| `delivery.freezes` | `id` | operational | clear | - | - | - |
+| `delivery.freezes` | `environment_id` | operational | clear | - | - | null freezes every environment of the Organization |
+| `delivery.freezes` | `environment_name` | operational | clear | - | - | the name of the environment when the freeze was set and empty for a freeze of every environment |
+| `delivery.freezes` | `environment_deleted_at` | operational | clear | - | - | when the environment was removed for good, empty while it exists, and the freeze holds nothing from then on |
+| `delivery.freezes` | `reason` | operational | clear | - | - | why, in a sentence |
+| `delivery.freezes` | `starts_at` | operational | clear | - | - | - |
+| `delivery.freezes` | `ends_at` | operational | clear | - | - | - |
+| `delivery.freezes` | `lifted_at` | operational | clear | - | - | when the freeze was lifted before its end, empty otherwise |
+| `delivery.freezes` | `created_at` | operational | clear | - | - | - |
+| `delivery.quota_locks` | `org_id` | operational | clear | - | - | - |
+| `delivery.quota_locks` | `id` | operational | clear | - | - | - |
+| `delivery.quota_locks` | `kind` | operational | clear | - | - | - |
+| `delivery.stages` | `org_id` | operational | clear | - | - | - |
+| `delivery.stages` | `id` | operational | clear | - | - | - |
+| `delivery.stages` | `key` | operational | clear | - | - | lower-case letters, digits, dash and underscore |
+| `delivery.stages` | `label` | operational | clear | - | - | the name shown to people |
+| `delivery.stages` | `is_production_like` | operational | clear | - | - | whether the rules that guard production apply to environments of the stage |
+| `delivery.stages` | `version` | operational | clear | - | - | - |
+| `delivery.stages` | `created_at` | operational | clear | - | - | - |
+| `delivery.stages` | `updated_at` | operational | clear | - | - | - |
 | `devices.assignments` | `org_id` | operational | clear | - | - | - |
 | `devices.assignments` | `id` | operational | clear | - | - | - |
 | `devices.assignments` | `target_id` | operational | clear | - | - | - |
