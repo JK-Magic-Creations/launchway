@@ -132,6 +132,8 @@ type Hosting struct {
 	signals *module.Signals
 	// stations queues the Station items of push mirrors; nil for a Hosting that keeps records only, whose mirrors stay due.
 	stations *stations.Units
+	// browse is a Browser given directly, which the tests of the read operations use; the server gives one through the DiskLink.
+	browse Browser
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

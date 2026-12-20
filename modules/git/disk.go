@@ -62,7 +62,10 @@ var ErrDiskSet = errors.New("git: the disk is nil or was already set")
 // DiskLink is the disk as the module is given it: the modules start before the Git transport makes its storage, so the server
 // makes a link, gives it to the module (Module.Disk) and sets the disk once it exists. A module made with no link keeps records
 // only and touches no disk.
-type DiskLink struct{ d atomic.Pointer[Disk] }
+type DiskLink struct {
+	d      atomic.Pointer[Disk]
+	browse browserHolder
+}
 
 // NewDiskLink makes a link with no disk yet.
 func NewDiskLink() *DiskLink { return &DiskLink{} }
