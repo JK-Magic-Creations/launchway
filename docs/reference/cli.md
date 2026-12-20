@@ -159,8 +159,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `projects delete-project <project>` | `deleteProject` | Delete a Project that holds nothing | `project.delete` |
 | `projects get-project <project>` | `getProject` | Read a Project | `project.read` |
 | `projects get-project-settings` | `getProjectSettings` | Read the Organization's settings of its Projects | `project.read` |
-| `projects list-projects` | `listProjects` | List the Projects of an Organization | `project.read` |
 | `projects list-project-resources <project>` | `listProjectResources` | List what a Project holds | `project.read` |
+| `projects list-projects` | `listProjects` | List the Projects of an Organization | `project.read` |
 | `projects move-project-resource <project> <resource>` | `moveProjectResource` | Move a resource to another Project | `project.manage` |
 | `projects resolve-project-path` | `resolveProjectPath` | Find the Project at a path | `project.read` |
 | `projects update-project <project>` | `updateProject` | Rename, move, archive or restore a Project | `project.manage` |
@@ -205,8 +205,16 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `getRoleReplica` | the route does not take a bearer token |
 | `getRoleSelf` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `getRoleServer` | the route does not take a bearer token |
+| `gitCreateMirror` | the route does not take a bearer token |
+| `gitDeleteMirror` | the route does not take a bearer token |
+| `gitFinishMirrorPush` | route of a Station, which signs its own requests |
+| `gitGetMirror` | the route does not take a bearer token |
+| `gitGetMirrorPush` | route of a Station, which signs its own requests |
+| `gitListMirrors` | the route does not take a bearer token |
 | `gitPurgeRepository` | the route does not take a bearer token |
 | `gitReconcileDisk` | the route does not take a bearer token |
+| `gitSyncMirror` | the route does not take a bearer token |
+| `gitUpdateMirror` | the route does not take a bearer token |
 | `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `issueRoleJoinCode` | the route does not take a bearer token |
 | `issueStationJoinCode` | the route does not take a bearer token |

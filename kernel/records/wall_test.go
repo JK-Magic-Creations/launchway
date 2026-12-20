@@ -113,6 +113,12 @@ func tuneGraphWrites(params any) {
 	case *recordsdb.InsertEdgesParams:
 		p.Writer, p.Operation, p.Request, p.Ids, p.FromIds, p.ToIds = wallWriter, "wall.probe", "probe", []uuid.UUID{uuid.New()}, []uuid.UUID{seedNode(p.OrgID, 1)}, []uuid.UUID{seedNode(p.OrgID, 0)}
 		p.Kinds, p.Props, p.Hows = []string{"wall.edge"}, [][]byte{other}, []string{"observed"}
+	case *recordsdb.EdgeAtTheCapParams:
+		p.FromIds, p.Kinds, p.ToIds, p.Most = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, 1000
+	case *recordsdb.RecreatedNodesParams:
+		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
+	case *recordsdb.ReopenEdgesParams:
+		p.FromIds, p.Kinds, p.ToIds, p.Props, p.Hows, p.GapSeconds = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, [][]byte{other}, []string{"declared"}, 60
 	case *recordsdb.MissingNodesParams:
 		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
 	case *recordsdb.LiveEdgesFromParams:
@@ -135,6 +141,8 @@ func tuneGraphReads(params any) {
 	switch p := params.(type) {
 	case *recordsdb.GraphNodeHoldingParams:
 		p.NodeID = seedNode(p.OrgID, 0)
+	case *recordsdb.GraphNodesHoldingParams:
+		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
 	case *recordsdb.GraphNodeAtParams:
 		p.NodeID, p.At = seedNode(p.OrgID, 0), wallFrom
 	case *recordsdb.GraphOutHoldingParams:
