@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -25,6 +24,8 @@ var (
 	ErrTooBig = errors.New("stations: the object would be larger than the Organization allows")
 	// ErrNoObject: no part was sent for the object under the fence, so there is nothing to commit.
 	ErrNoObject = errors.New("stations: the Station sent nothing for the object under that fence")
+	// ErrRaced: another request of the same fence made the object first, so this one made nothing: the part is sent again, and finds it.
+	ErrRaced = errors.New("stations: another part of the object was being made; send the part again")
 )
 
 // BlobParts is the part of the blob service a Station's objects use: a growing object, or an upload in parts.
@@ -102,9 +103,8 @@ type Plan struct {
 
 // ObjectRow is the note of an object made for an item under a fence.
 type ObjectRow struct {
-	ID        uuid.UUID
-	Growing   bool
-	Committed bool
+	ID      uuid.UUID
+	Growing bool
 	// Lease is the token the growing object is written under.
 	Lease int64
 }
@@ -138,7 +138,7 @@ func (o *Objects) Plan(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 	got, err := db.GetObject(ctx, itemdb.GetObjectParams{OrgID: org, ItemID: item, Name: name, Fence: fence})
 	switch {
 	case err == nil:
-		p.Row = &ObjectRow{ID: got.ID, Growing: got.Growing, Committed: got.CommittedAt != nil, Lease: got.LeaseToken}
+		p.Row = &ObjectRow{ID: got.ID, Growing: got.IsGrowing, Lease: got.LeaseToken}
 	case !tenancy.IsNoRows(err):
 		return Plan{}, err
 	}
@@ -148,21 +148,16 @@ func (o *Objects) Plan(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 // holder is the record the object is referred to by: the module's, and the id of the row of the module the item was queued for.
 func (p Plan) holder() blob.Holder { return blob.Holder{Name: p.Write.Module, ID: p.Subject} }
 
-// note makes the row of the object, or finds the one a part of the same fence made first (two parts of one object sent at once), and
-// says which id stands.
-func (o *Objects) note(ctx context.Context, p Plan, id uuid.UUID, growing bool, lease int64) (ObjectRow, error) {
-	stands := ObjectRow{ID: id, Growing: growing, Lease: lease}
-	err := tenancy.InOrg(ctx, p.Org, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		db := itemdb.New(tx)
-		org := p.Org.Organization().ID()
-		if _, err := db.InsertObject(ctx, itemdb.InsertObjectParams{OrgID: org, ItemID: p.Item, Name: p.Write.Name, Fence: p.Fence, ID: id, Growing: growing, LeaseToken: lease, Now: o.cfg.Clock.Now()}); err != nil {
-			return err
-		}
-		got, err := db.GetObject(ctx, itemdb.GetObjectParams{OrgID: org, ItemID: p.Item, Name: p.Write.Name, Fence: p.Fence})
-		stands = ObjectRow{ID: got.ID, Growing: got.Growing, Lease: got.LeaseToken, Committed: got.CommittedAt != nil}
-		return err
+// note makes the row of the object in the transaction that makes the object, so the note and the object commit together or not at all:
+// the row of another request of the same fence is ErrRaced, which ends the making of this one.
+func (o *Objects) note(ctx context.Context, tx tenancy.Tx, p Plan, id uuid.UUID, growing bool, lease int64) error {
+	n, err := itemdb.New(tx).InsertObject(ctx, itemdb.InsertObjectParams{
+		OrgID: p.Org.Organization().ID(), ID: id, ItemID: p.Item, Name: p.Write.Name, Fence: p.Fence, IsGrowing: growing, LeaseToken: lease, Now: o.cfg.Clock.Now(),
 	})
-	return stands, err
+	if err == nil && n == 0 {
+		return ErrRaced
+	}
+	return err
 }
 
 // Append appends a part to the growing object of the item, the name and the fence, at offset, making the object with the first part.
@@ -175,9 +170,6 @@ func (o *Objects) Append(ctx context.Context, p Plan, offset int64, body io.Read
 	if offset < 0 || size < 0 || offset+size > p.Max {
 		return blob.Appended{}, ErrTooBig
 	}
-	if p.Row != nil && p.Row.Committed {
-		return blob.Appended{}, blob.ErrNotGrowing
-	}
 	row, err := o.growing(ctx, p)
 	if err != nil {
 		return blob.Appended{}, err
@@ -186,26 +178,20 @@ func (o *Objects) Append(ctx context.Context, p Plan, offset int64, body io.Read
 }
 
 // growing finds or makes the growing object of the plan. The kernel takes the lease once, when it makes the object, and every part is
-// written under it: one fence has one object and one writer, so a part is one append and the ledger holds no entry for it.
+// written under it: one fence has one object and one writer, so a part is one append and the ledger holds no entry for it. The note of
+// the object is written in the transaction that makes it.
 func (o *Objects) growing(ctx context.Context, p Plan) (ObjectRow, error) {
 	if p.Row != nil {
 		return *p.Row, nil
 	}
-	g, lease, err := o.cfg.Blob.CreateGrowing(ctx, p.Org, blob.GrowParams{Kind: p.Write.BlobKind, Holder: p.holder()})
+	g, lease, err := o.cfg.Blob.CreateGrowing(ctx, p.Org, blob.GrowParams{Kind: p.Write.BlobKind, Holder: p.holder(),
+		Note: func(ctx context.Context, tx tenancy.Tx, id uuid.UUID, token int64) error {
+			return o.note(ctx, tx, p, id, true, token)
+		}})
 	if err != nil {
 		return ObjectRow{}, err
 	}
-	stands, err := o.note(ctx, p, g.ID, true, lease.Token)
-	if err != nil {
-		return ObjectRow{}, err
-	}
-	if stands.ID != g.ID {
-		// Another request of the same fence made the object first: ours is given up, and its lease is used.
-		if aerr := o.cfg.Blob.AbandonGrowing(ctx, p.Org, g.ID, lease.Token); aerr != nil && !errors.Is(aerr, blob.ErrNotGrowing) {
-			return ObjectRow{}, aerr
-		}
-	}
-	return stands, nil
+	return ObjectRow{ID: g.ID, Growing: true, Lease: lease.Token}, nil
 }
 
 // CommitGrowing ends the growth of the object: size is what the Station says it sent (the blob part refuses a size that is not what is
@@ -217,22 +203,8 @@ func (o *Objects) CommitGrowing(ctx context.Context, p Plan, size int64, digest 
 	if p.Row == nil {
 		return blob.Growing{}, ErrNoObject
 	}
-	g, err := o.cfg.Blob.CommitGrowing(ctx, p.Org, p.Row.ID, p.Row.Lease, size, digest)
-	if err != nil {
-		return blob.Growing{}, err
-	}
-	return g, o.committed(ctx, p)
+	return o.cfg.Blob.CommitGrowing(ctx, p.Org, p.Row.ID, p.Row.Lease, size, digest)
 }
-
-// committed notes that the object was committed.
-func (o *Objects) committed(ctx context.Context, p Plan) error {
-	return tenancy.InOrg(ctx, p.Org, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := itemdb.New(tx).MarkObjectCommitted(ctx, itemdb.MarkObjectCommittedParams{OrgID: p.Org.Organization().ID(), ItemID: p.Item, Name: p.Write.Name, Fence: p.Fence, Now: ptrTime(o.cfg.Clock.Now())})
-		return err
-	})
-}
-
-func ptrTime(t time.Time) *time.Time { return &t }
 
 // Start makes the upload of a whole object of size bytes, or returns the one made under the fence already, and says how it is sent:
 // the size of each part and how many there are.
@@ -246,21 +218,8 @@ func (o *Objects) Start(ctx context.Context, p Plan, size int64) (blob.Session, 
 	if p.Row != nil {
 		return o.cfg.Blob.GetSession(ctx, p.Org, p.Row.ID)
 	}
-	s, err := o.cfg.Blob.CreateSession(ctx, p.Org, blob.SessionParams{Kind: p.Write.BlobKind, PlainSize: size, Holder: p.holder()})
-	if err != nil {
-		return blob.Session{}, err
-	}
-	stands, err := o.note(ctx, p, s.ID, false, 0)
-	if err != nil {
-		return blob.Session{}, err
-	}
-	if stands.ID != s.ID {
-		if aerr := o.cfg.Blob.Abort(ctx, p.Org, s.ID); aerr != nil {
-			return blob.Session{}, aerr
-		}
-		return o.cfg.Blob.GetSession(ctx, p.Org, stands.ID)
-	}
-	return s, nil
+	return o.cfg.Blob.CreateSession(ctx, p.Org, blob.SessionParams{Kind: p.Write.BlobKind, PlainSize: size, Holder: p.holder(),
+		Note: func(ctx context.Context, tx tenancy.Tx, id uuid.UUID) error { return o.note(ctx, tx, p, id, false, 0) }})
 }
 
 // UploadPart sends part n of a whole object that Start made. A part sent again with the same bytes is not kept twice.
@@ -282,19 +241,14 @@ func (o *Objects) CommitWhole(ctx context.Context, p Plan) (blob.Object, error) 
 	if p.Row == nil {
 		return blob.Object{}, ErrNoObject
 	}
-	obj, err := o.cfg.Blob.Commit(ctx, p.Org, p.Row.ID)
-	if err != nil {
-		return blob.Object{}, err
-	}
-	return obj, o.committed(ctx, p)
+	return o.cfg.Blob.Commit(ctx, p.Org, p.Row.ID)
 }
 
 // Written is an object a Station wrote for an item, as the module finds it.
 type Written struct {
-	Name      string
-	ID        uuid.UUID
-	Growing   bool
-	Committed bool
+	Name    string
+	ID      uuid.UUID
+	Growing bool
 }
 
 // ObjectsOf lists the objects written for the item under the fence it is held under now, in the order of their names. An object of an
@@ -307,7 +261,7 @@ func (o *Objects) ObjectsOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	}
 	out := make([]Written, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Written{Name: r.Name, ID: r.ID, Growing: r.Growing, Committed: r.CommittedAt != nil})
+		out = append(out, Written{Name: r.Name, ID: r.ID, Growing: r.IsGrowing})
 	}
 	return out, nil
 }

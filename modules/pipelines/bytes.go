@@ -198,7 +198,8 @@ const (
 // manifestPathBound is how long the path of a file in a manifest may be.
 const manifestPathBound = 1024
 
-var shaHex = func(s string) bool {
+// shaHex says the text is a SHA-256 in lower-case hexadecimal.
+func shaHex(s string) bool {
 	if len(s) != 64 {
 		return false
 	}
@@ -259,7 +260,7 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	if err != nil {
 		return err
 	}
-	keep.ArtifactCount = clampInt32(int64(len(keptIDs)))
+	keep.ArtifactCount.Int32, keep.ArtifactCount.Valid = clampInt32(int64(len(keptIDs))), true
 	if _, err = pipelinesdb.New(u.Tx()).KeepAttemptLog(ctx, keep); err != nil {
 		return err
 	}
@@ -277,7 +278,7 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	return nil
 }
 
-// noteLog notes the log of the attempt in the row to keep when the Station wrote it and ended it. A log the Station did not end is kept by
+// noteLog notes the log of the attempt in the row to keep when the Station wrote it and ended it (a log is kept only whole). A log the Station did not end is kept by
 // nothing: the blob part removes it when it expires.
 func (f *Flights) noteLog(ctx context.Context, u *work.Unit, id uuid.UUID, keep *pipelinesdb.KeepAttemptLogParams) error {
 	if id == uuid.Nil {
@@ -292,7 +293,6 @@ func (f *Flights) noteLog(ctx context.Context, u *work.Unit, id uuid.UUID, keep 
 	}
 	keep.LogObjectID = &id
 	keep.LogBytes.Int64, keep.LogBytes.Valid = rd.State().Size, true
-	keep.LogComplete.Bool, keep.LogComplete.Valid = true, true
 	return nil
 }
 

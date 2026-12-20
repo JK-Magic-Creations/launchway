@@ -1,13 +1,11 @@
--- What a step attempt keeps of the bytes it made: how long its log is, and whether the Station ended it (a log the Station could not end is
--- kept as far as it went, and says so), and how many artifacts it kept. The log's object is log_object_id, which the table had from the
--- start. The three columns are empty or zero until the attempt's result is accepted; a log of a running attempt is read from the object the
+-- What a step attempt keeps of the bytes it made: how long its log is (a log is kept only when the Station ended it), and how many artifacts
+-- it kept. The log's object is log_object_id, which the table had from the start. The two columns are empty until the attempt's result is
+-- accepted; a log of a running attempt is read from the object the
 -- Station is writing, which the kernel finds by the attempt's queue item.
 ALTER TABLE pipelines.step_attempts ADD COLUMN log_bytes int8;
-ALTER TABLE pipelines.step_attempts ADD COLUMN log_complete bool;
-ALTER TABLE pipelines.step_attempts ADD COLUMN artifact_count int4 NOT NULL DEFAULT 0;
+ALTER TABLE pipelines.step_attempts ADD COLUMN artifact_count int4;
 
 COMMENT ON COLUMN pipelines.step_attempts.log_bytes IS 'class=operational; note=how many bytes the log of the attempt holds, set when its result is accepted';
-COMMENT ON COLUMN pipelines.step_attempts.log_complete IS 'class=operational; note=true when the Station ended the log, false when it did not and the log is kept as far as it went';
 COMMENT ON COLUMN pipelines.step_attempts.artifact_count IS 'class=operational; note=how many named artifacts the attempt kept';
 
 -- An artifact: one named set of files a step kept, stored as one object (a tar of the files, made on the Station) with the list of the files

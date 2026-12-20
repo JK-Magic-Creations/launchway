@@ -14,7 +14,7 @@ import (
 // itemCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb.
 func itemCalls() call.Table[itemdb.Queries] {
 	return call.Table[itemdb.Queries]{
-		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "DeleteObjectsOfItems", "EnqueueItem", "FinishItem", "GetItem", "GetObject", "InsertObject", "ListObjectsOfFence", "ListObjectsOfItem", "MarkObjectCommitted", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
+		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "DeleteObjectsOfItems", "EnqueueItem", "FinishItem", "GetItem", "GetObject", "InsertObject", "ListObjectsOfFence", "ListObjectsOfItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
 		Calls: []call.Call[itemdb.Queries]{
 			{Name: "BeginItem", Run: runBeginItem},
 			{Name: "CancelItem", Run: runCancelItem},
@@ -27,7 +27,6 @@ func itemCalls() call.Table[itemdb.Queries] {
 			{Name: "InsertObject", Run: runInsertObject},
 			{Name: "ListObjectsOfFence", Run: runListObjectsOfFence},
 			{Name: "ListObjectsOfItem", Run: runListObjectsOfItem},
-			{Name: "MarkObjectCommitted", Run: runMarkObjectCommitted},
 			{Name: "NotifyLost", Run: runNotifyLost},
 			{Name: "ReleaseItem", Run: runReleaseItem},
 			{Name: "ReleaseStationItems", Run: runReleaseStationItems},
@@ -421,19 +420,5 @@ func runListObjectsOfItem(ctx context.Context, qr *itemdb.Queries, v call.Values
 		call.Text(dst, row.Name)
 		call.ID(dst, row.ID)
 	})
-	return out
-}
-
-func runMarkObjectCommitted(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	now := wallStart
-	a1 := itemdb.MarkObjectCommittedParams{Now: &now, OrgID: v.OrgID(), ItemID: v.ID(), Name: v.Text(), Fence: int64(100)}
-	call.Tune(tune, "MarkObjectCommitted", &a1)
-	call.ID(&out.Given, a1.OrgID)
-	call.ID(&out.Given, a1.ItemID)
-	call.Text(&out.Given, a1.Name)
-	r0, err := qr.MarkObjectCommitted(ctx, a1)
-	out.Err = err
-	out.Number, out.HasNumber = r0, true
 	return out
 }

@@ -201,8 +201,6 @@ type PipelinesStepAttempt struct {
 	FinishedAt *time.Time
 	// class=operational; note=how many bytes the log of the attempt holds, set when its result is accepted
 	LogBytes pgtype.Int8
-	// class=operational; note=true when the Station ended the log, false when it did not and the log is kept as far as it went
-	LogComplete pgtype.Bool
 	// class=operational; note=how many named artifacts the attempt kept
-	ArtifactCount int32
+	ArtifactCount pgtype.Int4
 }

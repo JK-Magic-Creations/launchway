@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -100,14 +101,18 @@ func TestAModuleWaitsForTheBytesOfAGrowingObjectAndSeesItEnded(t *testing.T) {
 		}
 		done <- got
 	}()
-	time.Sleep(100 * time.Millisecond)
+	if err = wait.For(t.Context(), "let the read begin to wait", 100*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
 	l.add([]byte("and another\n"))
+	waited, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
 	select {
 	case got := <-done:
 		if got.Size != l.sent {
 			t.Errorf("the wait ended at %+v", got)
 		}
-	case <-time.After(20 * time.Second):
+	case <-waited.Done():
 		t.Fatal("a wait for bytes was not answered when they came")
 	}
 	if _, err = w.Svc.CommitGrowing(w.Ctx(), w.A, l.g.ID, l.lease.Token, l.sent, nil); err != nil {

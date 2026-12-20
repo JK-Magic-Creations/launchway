@@ -10,10 +10,9 @@ CREATE TABLE kernel.station_objects (
     item_id uuid NOT NULL,
     name text NOT NULL,
     fence int8 NOT NULL,
-    growing bool NOT NULL,
+    is_growing bool NOT NULL,
     lease_token int8 NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(),
-    committed_at timestamptz,
     CONSTRAINT station_objects_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT station_objects_name_check CHECK (name ~ '^[a-z][a-z0-9_-]{0,63}$'),
     CONSTRAINT station_objects_fence_check CHECK (fence >= 1)
@@ -31,7 +30,6 @@ COMMENT ON COLUMN kernel.station_objects.id IS 'class=operational; note=the id o
 COMMENT ON COLUMN kernel.station_objects.item_id IS 'class=operational';
 COMMENT ON COLUMN kernel.station_objects.name IS 'class=operational; note=a code the module declares for the kind of item, never text a Station chose';
 COMMENT ON COLUMN kernel.station_objects.fence IS 'class=operational';
-COMMENT ON COLUMN kernel.station_objects.growing IS 'class=operational';
+COMMENT ON COLUMN kernel.station_objects.is_growing IS 'class=operational';
 COMMENT ON COLUMN kernel.station_objects.lease_token IS 'class=operational; note=the token of the lease of the growing object, which the kernel writes it under, zero for an object sent whole';
 COMMENT ON COLUMN kernel.station_objects.created_at IS 'class=operational';
-COMMENT ON COLUMN kernel.station_objects.committed_at IS 'class=operational';

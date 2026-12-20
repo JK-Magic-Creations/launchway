@@ -18,6 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
@@ -72,7 +73,7 @@ func (s *fakeStore) put(item uuid.UUID, fence int64, name string, obj *fakeObjec
 	if s.written[item] == nil {
 		s.written[item] = map[int64][]stations.WrittenObject{}
 	}
-	s.written[item][fence] = append(s.written[item][fence], stations.WrittenObject{Name: name, ID: id, Growing: name == "log", Committed: obj.final, Fence: fence})
+	s.written[item][fence] = append(s.written[item][fence], stations.WrittenObject{Name: name, ID: id, Growing: name == "log", Fence: fence})
 	return id
 }
 
@@ -415,14 +416,18 @@ func TestAReadOfALogThatWaitsIsAnsweredWhenBytesCome(t *testing.T) {
 		}
 		done <- got
 	}()
-	time.Sleep(200 * time.Millisecond)
+	if err := wait.For(t.Context(), "let the read begin to wait", 200*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
 	live.append("abc")
+	waited, stop := context.WithTimeout(t.Context(), 15*time.Second)
+	defer stop()
 	select {
 	case got := <-done:
 		if got != "abc" {
 			t.Errorf("the read that waited gave %q", got)
 		}
-	case <-time.After(15 * time.Second):
+	case <-waited.Done():
 		t.Fatal("a read that waits was not answered when bytes came")
 	}
 	if got, info, err := b.readLog(t, pipelines.LogRead{Offset: 13, Wait: 100 * time.Millisecond}, api.ByteRange{}); err != nil || got != "" || info.Total != 13 {

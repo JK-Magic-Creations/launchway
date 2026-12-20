@@ -3560,13 +3560,11 @@ type KernelStationObject struct {
 	// class=operational
 	Fence int64
 	// class=operational
-	Growing bool
+	IsGrowing bool
 	// class=operational; note=the token of the lease of the growing object, which the kernel writes it under, zero for an object sent whole
 	LeaseToken int64
 	// class=operational
 	CreatedAt time.Time
-	// class=operational
-	CommittedAt *time.Time
 }
 
 // class=operational; about=the pools an Organization keeps its Stations in

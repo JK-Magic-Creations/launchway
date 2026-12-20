@@ -35,7 +35,7 @@ func (q *Queries) DeleteObjectsOfItems(ctx context.Context, arg DeleteObjectsOfI
 }
 
 const getObject = `-- name: GetObject :one
-SELECT id, growing, lease_token, committed_at FROM kernel.station_objects
+SELECT id, is_growing, lease_token FROM kernel.station_objects
 WHERE org_id = $1 AND item_id = $2 AND name = $3 AND fence = $4
 `
 
@@ -47,10 +47,9 @@ type GetObjectParams struct {
 }
 
 type GetObjectRow struct {
-	ID          uuid.UUID
-	Growing     bool
-	LeaseToken  int64
-	CommittedAt *time.Time
+	ID         uuid.UUID
+	IsGrowing  bool
+	LeaseToken int64
 }
 
 // The object of an item, a name and a fence.
@@ -62,17 +61,12 @@ func (q *Queries) GetObject(ctx context.Context, arg GetObjectParams) (GetObject
 		arg.Fence,
 	)
 	var i GetObjectRow
-	err := row.Scan(
-		&i.ID,
-		&i.Growing,
-		&i.LeaseToken,
-		&i.CommittedAt,
-	)
+	err := row.Scan(&i.ID, &i.IsGrowing, &i.LeaseToken)
 	return i, err
 }
 
 const insertObject = `-- name: InsertObject :execrows
-INSERT INTO kernel.station_objects (org_id, id, item_id, name, fence, growing, lease_token, created_at)
+INSERT INTO kernel.station_objects (org_id, id, item_id, name, fence, is_growing, lease_token, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (org_id, item_id, name, fence) DO NOTHING
 `
@@ -83,7 +77,7 @@ type InsertObjectParams struct {
 	ItemID     uuid.UUID
 	Name       string
 	Fence      int64
-	Growing    bool
+	IsGrowing  bool
 	LeaseToken int64
 	Now        time.Time
 }
@@ -96,7 +90,7 @@ func (q *Queries) InsertObject(ctx context.Context, arg InsertObjectParams) (int
 		arg.ItemID,
 		arg.Name,
 		arg.Fence,
-		arg.Growing,
+		arg.IsGrowing,
 		arg.LeaseToken,
 		arg.Now,
 	)
@@ -107,7 +101,7 @@ func (q *Queries) InsertObject(ctx context.Context, arg InsertObjectParams) (int
 }
 
 const listObjectsOfFence = `-- name: ListObjectsOfFence :many
-SELECT name, id, growing, committed_at FROM kernel.station_objects
+SELECT name, id, is_growing FROM kernel.station_objects
 WHERE org_id = $1 AND item_id = $2 AND fence = $3 ORDER BY name LIMIT $4
 `
 
@@ -119,10 +113,9 @@ type ListObjectsOfFenceParams struct {
 }
 
 type ListObjectsOfFenceRow struct {
-	Name        string
-	ID          uuid.UUID
-	Growing     bool
-	CommittedAt *time.Time
+	Name      string
+	ID        uuid.UUID
+	IsGrowing bool
 }
 
 // The objects of an item under one fence, in the order of their names: the module reads these, and only these.
@@ -140,12 +133,7 @@ func (q *Queries) ListObjectsOfFence(ctx context.Context, arg ListObjectsOfFence
 	items := []ListObjectsOfFenceRow{}
 	for rows.Next() {
 		var i ListObjectsOfFenceRow
-		if err := rows.Scan(
-			&i.Name,
-			&i.ID,
-			&i.Growing,
-			&i.CommittedAt,
-		); err != nil {
+		if err := rows.Scan(&i.Name, &i.ID, &i.IsGrowing); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -157,7 +145,7 @@ func (q *Queries) ListObjectsOfFence(ctx context.Context, arg ListObjectsOfFence
 }
 
 const listObjectsOfItem = `-- name: ListObjectsOfItem :many
-SELECT name, id, fence, growing, committed_at FROM kernel.station_objects
+SELECT name, id, fence, is_growing FROM kernel.station_objects
 WHERE org_id = $1 AND item_id = $2 ORDER BY fence, name LIMIT $3
 `
 
@@ -168,11 +156,10 @@ type ListObjectsOfItemParams struct {
 }
 
 type ListObjectsOfItemRow struct {
-	Name        string
-	ID          uuid.UUID
-	Fence       int64
-	Growing     bool
-	CommittedAt *time.Time
+	Name      string
+	ID        uuid.UUID
+	Fence     int64
+	IsGrowing bool
 }
 
 // Every object an item has, under any fence, oldest fence first: the module lets go of those of the fences it did not accept.
@@ -189,8 +176,7 @@ func (q *Queries) ListObjectsOfItem(ctx context.Context, arg ListObjectsOfItemPa
 			&i.Name,
 			&i.ID,
 			&i.Fence,
-			&i.Growing,
-			&i.CommittedAt,
+			&i.IsGrowing,
 		); err != nil {
 			return nil, err
 		}
@@ -200,32 +186,4 @@ func (q *Queries) ListObjectsOfItem(ctx context.Context, arg ListObjectsOfItemPa
 		return nil, err
 	}
 	return items, nil
-}
-
-const markObjectCommitted = `-- name: MarkObjectCommitted :execrows
-UPDATE kernel.station_objects SET committed_at = $1
-WHERE org_id = $2 AND item_id = $3 AND name = $4 AND fence = $5 AND committed_at IS NULL
-`
-
-type MarkObjectCommittedParams struct {
-	Now    *time.Time
-	OrgID  uuid.UUID
-	ItemID uuid.UUID
-	Name   string
-	Fence  int64
-}
-
-// Notes that the object was committed, once.
-func (q *Queries) MarkObjectCommitted(ctx context.Context, arg MarkObjectCommittedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markObjectCommitted,
-		arg.Now,
-		arg.OrgID,
-		arg.ItemID,
-		arg.Name,
-		arg.Fence,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }

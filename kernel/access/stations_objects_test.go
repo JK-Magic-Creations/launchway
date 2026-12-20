@@ -96,8 +96,8 @@ func TestAStationAppendsToTheLogOfItsItemAndEndsIt(t *testing.T) {
 		"an object the kind does not give": {o.object("secrets", "parts?fence="+fence+"&offset=0"), []byte("x"), 404},
 		"a part of an object sent whole":   {o.object("artifact", "parts?fence="+fence+"&offset=0"), []byte("x"), 409},
 		"another fence":                    {o.object("log", "parts?fence="+strconv.FormatInt(o.fence+1, 10)+"&offset=6"), []byte("x"), 409},
-		"no fence":                         {o.object("log", "parts?offset=6"), []byte("x"), 409},
-		"an offset that is not a number":   {o.object("log", "parts?fence="+fence+"&offset=-3"), []byte("x"), 422},
+		"no fence":                         {o.object("log", "parts?offset=6"), []byte("x"), 400},
+		"an offset that is not a number":   {o.object("log", "parts?fence="+fence+"&offset=-3"), []byte("x"), 400},
 		"an item that is not there":        {itemPath(o.slug, uuid.New(), "objects/log/parts?fence="+fence+"&offset=0"), []byte("x"), 409},
 	} {
 		if r = o.bytesAs(c.target, c.data, digestOf(c.data)); r.status != c.status {
@@ -137,8 +137,8 @@ func TestAStationSendsAnObjectWholeInTheParts(t *testing.T) {
 		target string
 		status int
 	}{
-		"a part number that is not one": {o.object("artifact", "parts/x?fence="+fence), 404},
-		"part zero":                     {o.object("artifact", "parts/0?fence="+fence), 404},
+		"a part number that is not one": {o.object("artifact", "parts/x?fence="+fence), 400},
+		"part zero":                     {o.object("artifact", "parts/0?fence="+fence), 400},
 		"a part of a log":               {o.object("log", "parts/1?fence="+fence), 409},
 	} {
 		if r := o.bytesAs(c.target, []byte("x"), digestOf([]byte("x"))); r.status != c.status {

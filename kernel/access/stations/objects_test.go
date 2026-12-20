@@ -9,7 +9,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/objectblob"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -26,6 +28,9 @@ type objectsFixture struct {
 func newObjectsFixture(t *testing.T) *objectsFixture {
 	t.Helper()
 	f := &objectsFixture{unitFixture: newUnitFixture(t), blob: objectblob.New()}
+	f.blob.InTx = func(ctx context.Context, scope tenancy.Scope, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+		return wall.InOrg(ctx, scope, tenancy.Options{}, fn)
+	}
 	limit := func(context.Context, tenancy.Tx, tenancy.Scope) (int64, error) { return 64, nil }
 	var err error
 	f.objects, err = stations.NewObjects(stations.ObjectsConfig{Blob: f.blob, Clock: f.clk, ListLimit: 10, Writes: map[string]map[string]stations.Write{
@@ -220,7 +225,7 @@ func TestTheModuleReadsWhatWasWrittenUnderTheFenceItAsksFor(t *testing.T) {
 	foreign := f.enqueueOther(t)
 	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
 		written, err := f.objects.Units().WrittenIn(ctx, u, item, 0)
-		if err != nil || len(written) != 1 || written[0].Name != "log" || !written[0].Committed || !written[0].Growing || written[0].Fence != got.Fence {
+		if err != nil || len(written) != 1 || written[0].Name != "log" || !written[0].Growing || written[0].Fence != got.Fence {
 			t.Errorf("what the module reads under the item's fence: %+v %v", written, err)
 		}
 		if written, err = f.objects.Units().WrittenIn(ctx, u, item, got.Fence+1); err != nil || len(written) != 0 {
@@ -244,18 +249,18 @@ func TestTheModuleReadsWhatWasWrittenUnderTheFenceItAsksFor(t *testing.T) {
 	}
 }
 
-// The module lets go of the committed objects of every fence but the one it accepts, as the holder of the item's record, and of nothing
-// that was not ended.
+// The module lets go of the objects of every fence but the one it accepts, as the holder of the item's record: the one that a record
+// holds is unlinked, and the one nothing holds changes nothing.
 func TestTheModuleLetsGoOfTheOtherFences(t *testing.T) {
 	f := newObjectsFixture(t)
 	_, item, got := f.held()
 	staleID, openID := uuid.New(), uuid.New()
-	f.insert(stationsRow{item: item, name: "artifact", fence: got.Fence + 5, id: staleID, ended: true})
+	f.insert(stationsRow{item: item, name: "artifact", fence: got.Fence + 5, id: staleID})
 	f.insert(stationsRow{item: item, name: "log", fence: got.Fence + 6, id: openID})
 	f.blob.Holders[staleID] = blob.Holder{Name: "ping", ID: got.Subject}
 	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
 		n, err := f.objects.Units().DiscardOthersIn(ctx, u, item, got.Fence)
-		if err != nil || n != 1 || len(f.blob.Unlinked) != 1 || f.blob.Unlinked[0] != staleID {
+		if err != nil || n != 2 || len(f.blob.Unlinked) != 1 || f.blob.Unlinked[0] != staleID {
 			t.Errorf("what was let go of: %d %v %v", n, f.blob.Unlinked, err)
 		}
 		return nil
@@ -268,18 +273,13 @@ type stationsRow struct {
 	name  string
 	id    uuid.UUID
 	fence int64
-	ended bool
 }
 
+// insert writes the note of an object, through the query that makes one.
 func (f *objectsFixture) insert(r stationsRow) {
 	f.t.Helper()
-	committed := "NULL"
-	if r.ended {
-		committed = "now()"
-	}
 	f.inOrg(f.acme, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := tx.Exec(ctx, "INSERT INTO kernel.station_objects (org_id, id, item_id, name, fence, growing, lease_token, created_at, committed_at) VALUES ($1, $2, $3, $4, $5, false, 0, now(), "+committed+")",
-			f.acme.Organization().ID(), r.id, r.item, r.name, r.fence)
+		_, err := itemdb.New(tx).InsertObject(ctx, itemdb.InsertObjectParams{OrgID: f.acme.Organization().ID(), ID: r.id, ItemID: r.item, Name: r.name, Fence: r.fence, Now: f.clk.Now()})
 		return err
 	})
 }

@@ -7,9 +7,9 @@ SELECT * FROM pipelines.step_attempts WHERE org_id = @org_id AND flight_id = @fl
 SELECT * FROM pipelines.step_attempts WHERE org_id = @org_id AND flight_id = @flight_id AND step = @step ORDER BY attempt DESC LIMIT 1;
 
 -- name: KeepAttemptLog :one
--- Notes the log of an attempt: its stored object, its size and whether the Station ended it, and how many artifacts it kept.
+-- Notes the log of an attempt: its stored object and size, and how many artifacts it kept.
 UPDATE pipelines.step_attempts
-SET log_object_id = sqlc.narg('log_object_id'), log_bytes = sqlc.narg('log_bytes'), log_complete = sqlc.narg('log_complete'), artifact_count = @artifact_count
+SET log_object_id = sqlc.narg('log_object_id'), log_bytes = sqlc.narg('log_bytes'), artifact_count = sqlc.narg('artifact_count')
 WHERE org_id = @org_id AND id = @id
 RETURNING *;
 

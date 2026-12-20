@@ -30,7 +30,7 @@ func (q *Queries) FlightArtifactBytes(ctx context.Context, arg FlightArtifactByt
 }
 
 const getAttemptByStep = `-- name: GetAttemptByStep :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, log_complete, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND attempt = $4
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND attempt = $4
 `
 
 type GetAttemptByStepParams struct {
@@ -68,7 +68,6 @@ func (q *Queries) GetAttemptByStep(ctx context.Context, arg GetAttemptByStepPara
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.LogBytes,
-		&i.LogComplete,
 		&i.ArtifactCount,
 	)
 	return i, err
@@ -158,26 +157,24 @@ func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) 
 
 const keepAttemptLog = `-- name: KeepAttemptLog :one
 UPDATE pipelines.step_attempts
-SET log_object_id = $1, log_bytes = $2, log_complete = $3, artifact_count = $4
-WHERE org_id = $5 AND id = $6
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, log_complete, artifact_count
+SET log_object_id = $1, log_bytes = $2, artifact_count = $3
+WHERE org_id = $4 AND id = $5
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count
 `
 
 type KeepAttemptLogParams struct {
 	LogObjectID   *uuid.UUID
 	LogBytes      pgtype.Int8
-	LogComplete   pgtype.Bool
-	ArtifactCount int32
+	ArtifactCount pgtype.Int4
 	OrgID         uuid.UUID
 	ID            uuid.UUID
 }
 
-// Notes the log of an attempt: its stored object, its size and whether the Station ended it, and how many artifacts it kept.
+// Notes the log of an attempt: its stored object and size, and how many artifacts it kept.
 func (q *Queries) KeepAttemptLog(ctx context.Context, arg KeepAttemptLogParams) (PipelinesStepAttempt, error) {
 	row := q.db.QueryRow(ctx, keepAttemptLog,
 		arg.LogObjectID,
 		arg.LogBytes,
-		arg.LogComplete,
 		arg.ArtifactCount,
 		arg.OrgID,
 		arg.ID,
@@ -202,14 +199,13 @@ func (q *Queries) KeepAttemptLog(ctx context.Context, arg KeepAttemptLogParams) 
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.LogBytes,
-		&i.LogComplete,
 		&i.ArtifactCount,
 	)
 	return i, err
 }
 
 const latestAttemptOfStep = `-- name: LatestAttemptOfStep :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, log_complete, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 ORDER BY attempt DESC LIMIT 1
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 ORDER BY attempt DESC LIMIT 1
 `
 
 type LatestAttemptOfStepParams struct {
@@ -241,7 +237,6 @@ func (q *Queries) LatestAttemptOfStep(ctx context.Context, arg LatestAttemptOfSt
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.LogBytes,
-		&i.LogComplete,
 		&i.ArtifactCount,
 	)
 	return i, err

@@ -55,9 +55,9 @@ func newBytesServer(t *testing.T) *bytesServer {
 		}); ierr != nil {
 			return ierr
 		}
-		keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: attempt, LogObjectID: &logObject, ArtifactCount: 1}
+		keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: attempt, LogObjectID: &logObject}
 		keep.LogBytes.Int64, keep.LogBytes.Valid = int64(len(logText)), true
-		keep.LogComplete.Bool, keep.LogComplete.Valid = true, true
+		keep.ArtifactCount.Int32, keep.ArtifactCount.Valid = 1, true
 		if _, ierr := q.KeepAttemptLog(ctx, keep); ierr != nil {
 			return ierr
 		}

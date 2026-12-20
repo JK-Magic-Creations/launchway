@@ -239,8 +239,8 @@ func fromStepRow(r pipelinesdb.PipelinesStepAttempt) (Step, error) {
 		code := int(r.ExitCode.Int32)
 		s.ExitCode = &code
 	}
-	s.HasLog, s.Artifacts = r.LogObjectID != nil, int(r.ArtifactCount)
-	s.LogBytes, s.LogComplete = r.LogBytes.Int64, r.LogComplete.Bool
+	s.HasLog, s.Artifacts = r.LogObjectID != nil, int(r.ArtifactCount.Int32)
+	s.LogBytes, s.LogComplete = r.LogBytes.Int64, r.LogObjectID != nil
 	if r.Cause != nil {
 		s.Cause = *r.Cause
 	}

@@ -124,11 +124,13 @@ type opened struct {
 }
 
 var (
-	headerName    = regexp.MustCompile(`^X-[A-Za-z0-9-]{1,40}$`)
-	attachmentRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	errBadFile    = errors.New("the handler of a file gave an answer the contract does not allow")
-	maxFileHeader = 4
+	headerName   = regexp.MustCompile(`^X-[A-Za-z0-9-]{1,40}$`)
+	attachmentRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	errBadFile   = errors.New("the handler of a file gave an answer the contract does not allow")
 )
+
+// maxFileHeader is how many extra headers an opener may set on a file.
+const maxFileHeader = 4
 
 // refusedInfo says what is wrong with what an opener said, or "": the media type is one the contract allows, the part is inside the file, and
 // the name and the headers are plain.

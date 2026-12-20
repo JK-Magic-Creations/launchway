@@ -6,7 +6,6 @@ package objectblob
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"sync"
 
@@ -23,6 +22,7 @@ const PartSize = 8
 type Blob struct {
 	mu      sync.Mutex
 	growing map[uuid.UUID]*bytes.Buffer
+	ended   map[uuid.UUID]bool
 	uploads map[uuid.UUID]int64
 	// Holders are the records each object was made for, by object.
 	Holders map[uuid.UUID]blob.Holder
@@ -30,18 +30,26 @@ type Blob struct {
 	Unlinked []uuid.UUID
 	// Abandoned are the growing objects that were given up.
 	Abandoned []uuid.UUID
+	// InTx runs fn in a transaction of the Organization, as the blob service makes an object in one: the note a caller asks to be made with
+	// the object is written in it. A test that has callers with notes sets it (wall.InOrg does).
+	InTx func(ctx context.Context, scope tenancy.Scope, fn func(ctx context.Context, tx tenancy.Tx) error) error
 }
 
 // New makes a stand-in that holds nothing.
 func New() *Blob {
-	return &Blob{growing: map[uuid.UUID]*bytes.Buffer{}, uploads: map[uuid.UUID]int64{}, Holders: map[uuid.UUID]blob.Holder{}}
+	return &Blob{growing: map[uuid.UUID]*bytes.Buffer{}, ended: map[uuid.UUID]bool{}, uploads: map[uuid.UUID]int64{}, Holders: map[uuid.UUID]blob.Holder{}}
 }
 
 // CreateGrowing makes a growing object under the lease token 1.
-func (f *Blob) CreateGrowing(_ context.Context, _ tenancy.Scope, p blob.GrowParams) (blob.Growing, blob.Lease, error) {
+func (f *Blob) CreateGrowing(ctx context.Context, scope tenancy.Scope, p blob.GrowParams) (blob.Growing, blob.Lease, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	id := uuid.New()
+	if p.Note != nil {
+		if err := f.InTx(ctx, scope, func(ctx context.Context, tx tenancy.Tx) error { return p.Note(ctx, tx, id, 1) }); err != nil {
+			return blob.Growing{}, blob.Lease{}, err
+		}
+	}
 	f.growing[id] = &bytes.Buffer{}
 	f.Holders[id] = p.Holder
 	return blob.Growing{ID: id, Kind: p.Kind}, blob.Lease{Token: 1}, nil
@@ -52,8 +60,11 @@ func (f *Blob) Append(_ context.Context, _ tenancy.Scope, id uuid.UUID, _, offse
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	buf, ok := f.growing[id]
-	if !ok {
+	switch {
+	case !ok:
 		return blob.Appended{}, blob.ErrNotFound
+	case f.ended[id]:
+		return blob.Appended{}, blob.ErrNotGrowing
 	}
 	if offset != int64(buf.Len()) {
 		return blob.Appended{}, &blob.OffsetError{Received: int64(buf.Len())}
@@ -71,6 +82,7 @@ func (f *Blob) CommitGrowing(_ context.Context, _ tenancy.Scope, id uuid.UUID, _
 	if buf := f.growing[id]; buf == nil || int64(buf.Len()) != size {
 		return blob.Growing{}, blob.ErrIncomplete
 	}
+	f.ended[id] = true
 	return blob.Growing{ID: id, Size: size, Final: true}, nil
 }
 
@@ -84,10 +96,15 @@ func (f *Blob) AbandonGrowing(_ context.Context, _ tenancy.Scope, id uuid.UUID, 
 }
 
 // CreateSession starts an upload of the size given, in parts of PartSize.
-func (f *Blob) CreateSession(_ context.Context, _ tenancy.Scope, p blob.SessionParams) (blob.Session, error) {
+func (f *Blob) CreateSession(ctx context.Context, scope tenancy.Scope, p blob.SessionParams) (blob.Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	id := uuid.New()
+	if p.Note != nil {
+		if err := f.InTx(ctx, scope, func(ctx context.Context, tx tenancy.Tx) error { return p.Note(ctx, tx, id) }); err != nil {
+			return blob.Session{}, err
+		}
+	}
 	f.uploads[id] = p.PlainSize
 	f.Holders[id] = p.Holder
 	return blob.Session{ID: id, PartSize: PartSize, Parts: int((p.PlainSize + PartSize - 1) / PartSize)}, nil
@@ -133,13 +150,12 @@ func (f *Blob) Abort(_ context.Context, _ tenancy.Scope, id uuid.UUID) error {
 	return nil
 }
 
-// Unlink lets go of an object as the record it was made for; any other record is refused.
+// Unlink lets go of an object as the record it was made for; a record that does not hold it lets go of nothing, as in the blob service.
 func (f *Blob) Unlink(_ context.Context, _ tenancy.Tx, _ tenancy.Scope, id uuid.UUID, h blob.Holder) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.Holders[id] != h {
-		return errors.New("objectblob: the object is not held by that record")
+	if f.Holders[id] == h {
+		f.Unlinked = append(f.Unlinked, id)
 	}
-	f.Unlinked = append(f.Unlinked, id)
 	return nil
 }

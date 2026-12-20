@@ -151,9 +151,13 @@ func newWorldWith(t testing.TB, size wall.Pool) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	blob := objectblob.New()
+	blob.InTx = func(ctx context.Context, scope tenancy.Scope, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+		return wall.InOrg(ctx, scope, tenancy.Options{}, fn)
+	}
 	return &world{
 		repos: &fakeRepositories{gone: map[uuid.UUID]bool{}, trashed: map[uuid.UUID]bool{}}, t: t, door: directory.New(cell), orgs: api.CellOrganizations(cell), platform: api.CellPlatform(cell),
-		clk: clk, logs: &lockedBuffer{}, url: url, cell: cell, rec: rec, blob: objectblob.New(),
+		clk: clk, logs: &lockedBuffer{}, url: url, cell: cell, rec: rec, blob: blob,
 	}
 }
 

@@ -64,6 +64,9 @@ type SessionParams struct {
 	ContentScope *uuid.UUID
 	// Holder is the record that will refer to the object once it is committed, in the transaction that commits it.
 	Holder Holder
+	// Note, when set, is called in the transaction that makes the session, with its id, once the row is written: what it writes commits
+	// with the session or not at all, and an error it returns ends the making and is the error of CreateSession (see GrowParams.Note).
+	Note func(ctx context.Context, tx tenancy.Tx, id uuid.UUID) error
 	// Client says the uploader seals the content itself (placement permitting), with a root key the platform never sees and keeps
 	// nothing about (NewClientSealer): the commitment in the header of the sealed object says which root key sealed it.
 	Client bool

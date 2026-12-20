@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-96 tables and 911 columns.
+96 tables and 909 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 870 |
+| operational | 868 |
 | public | 6 |
 
 ## Tables
@@ -892,10 +892,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_objects` | `item_id` | operational | clear | - | - | - |
 | `kernel.station_objects` | `name` | operational | clear | - | - | a code the module declares for the kind of item, never text a Station chose |
 | `kernel.station_objects` | `fence` | operational | clear | - | - | - |
-| `kernel.station_objects` | `growing` | operational | clear | - | - | - |
+| `kernel.station_objects` | `is_growing` | operational | clear | - | - | - |
 | `kernel.station_objects` | `lease_token` | operational | clear | - | - | the token of the lease of the growing object, which the kernel writes it under, zero for an object sent whole |
 | `kernel.station_objects` | `created_at` | operational | clear | - | - | - |
-| `kernel.station_objects` | `committed_at` | operational | clear | - | - | - |
 | `kernel.station_pools` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_pools` | `id` | operational | clear | - | - | - |
 | `kernel.station_pools` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, like an Organization slug |
@@ -1039,7 +1038,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `started_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `log_bytes` | operational | clear | - | - | how many bytes the log of the attempt holds, set when its result is accepted |
-| `pipelines.step_attempts` | `log_complete` | operational | clear | - | - | true when the Station ended the log, false when it did not and the log is kept as far as it went |
 | `pipelines.step_attempts` | `artifact_count` | operational | clear | - | - | how many named artifacts the attempt kept |
 
 ## Stores of objects

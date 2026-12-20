@@ -24,8 +24,8 @@ func (o *Objects) Units() *ObjectUnits { return &ObjectUnits{o: o} }
 type WrittenObject struct {
 	Name string
 	ID   uuid.UUID
-	// Growing says the object grows by parts (a log); Committed says the Station ended it.
-	Growing, Committed bool
+	// Growing says the object grows by parts (a log).
+	Growing bool
 	// Fence is the fence of the claim the Station wrote it under.
 	Fence int64
 }
@@ -70,15 +70,15 @@ func (x *ObjectUnits) WrittenIn(ctx context.Context, u *work.Unit, item uuid.UUI
 	}
 	out := make([]WrittenObject, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, WrittenObject{Name: r.Name, ID: r.ID, Growing: r.Growing, Committed: r.CommittedAt != nil, Fence: fence})
+		out = append(out, WrittenObject{Name: r.Name, ID: r.ID, Growing: r.IsGrowing, Fence: fence})
 	}
 	return out, nil
 }
 
 // DiscardOthersIn lets go of every object of an item of the unit's module that was written under a fence other than keep, in the unit's
 // transaction, so the blob part collects them: the module calls it when it accepts the result of one fence. An object that was never
-// committed holds nothing and is swept when it expires; one that was committed was linked to the item's record and is unlinked here.
-// It answers how many objects it let go of.
+// committed is held by no record, which letting go of changes nothing of, and is swept when it expires; one that was committed was linked
+// to the item's record and is unlinked here. It answers how many objects it asked the blob part to let go of.
 func (x *ObjectUnits) DiscardOthersIn(ctx context.Context, u *work.Unit, item uuid.UUID, keep int64) (int, error) {
 	k, _, subject, err := x.owns(ctx, u, item)
 	if err != nil {
@@ -90,7 +90,7 @@ func (x *ObjectUnits) DiscardOthersIn(ctx context.Context, u *work.Unit, item uu
 	}
 	n := 0
 	for _, r := range rows {
-		if r.Fence == keep || r.CommittedAt == nil {
+		if r.Fence == keep {
 			continue
 		}
 		if err = x.o.cfg.Blob.Unlink(ctx, k.Tx, k.Scope, r.ID, blob.Holder{Name: u.Module(), ID: subject}); err != nil {

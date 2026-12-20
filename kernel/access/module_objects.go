@@ -96,6 +96,8 @@ func objectAnswer(err error) error {
 	switch {
 	case errors.As(err, &at):
 		return api.NewError("conflict", "The part does not start where the object ends: the object holds "+strconv.FormatInt(at.Received, 10)+" bytes.")
+	case errors.Is(err, stations.ErrRaced):
+		return api.NewError("unavailable", "Another part of the object was being made. Send the part again.").WithRetryAfter(1)
 	case errors.Is(err, stations.ErrNotAnObject), errors.Is(err, blob.ErrNotFound):
 		return api.NewError("not_found", "There is no such object.")
 	case errors.Is(err, blob.ErrFenced), errors.Is(err, blob.ErrNotGrowing), errors.Is(err, stations.ErrObjectKind):

@@ -289,7 +289,7 @@ func finishedFacts(ctx context.Context, u *work.Unit, s stepOf, in StepResult, s
 	if err != nil {
 		return nil, err
 	}
-	facts["artifacts"] = int64(row.ArtifactCount)
+	facts["artifacts"] = int64(row.ArtifactCount.Int32)
 	if row.LogBytes.Valid {
 		facts["log_bytes"] = row.LogBytes.Int64
 	}
