@@ -9101,6 +9101,259 @@ paths:
       x-launchway-records-reason: 'a Station extending the lease of an item it holds: bookkeeping of the claim, with no entry of its own'
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/station-items/{item}/objects/{name}/commit:
+    put:
+      tags:
+        - access
+      operationId: commitStationObject
+      summary: Commit an object a Station writes
+      description: 'Ends the object of the name for an item the calling Station holds under the fence it names: a growing object takes no more bytes and must hold exactly the size given, a whole object is made from its parts. A commit sent again succeeds. The object is the module''s to read from then on, and only when the Station''s finish of the item is accepted under this fence.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Item'
+        - $ref: '#/components/parameters/ObjectName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationObjectCommit'
+            example:
+              fence: 1
+              size: 20971520
+      responses:
+        "200":
+          description: The object is committed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationObjectCommitted'
+              example:
+                size: 20971520
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-records: []
+      x-launchway-records-reason: the commit of an object is recorded by the blob part, in the ledger of the Organization, once for the object however many parts it had
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/station-items/{item}/objects/{name}/parts:
+    put:
+      tags:
+        - access
+      operationId: appendStationObject
+      summary: Append a part to an object a Station writes
+      description: 'Appends the bytes of the body to the growing object of the name that the kind of the item declares, at the offset given, for an item the calling Station holds under the fence it names. The first part makes the object. The bytes are checked as they arrive against the SHA-256 in X-Content-SHA256, and a part the object already holds at that place is kept once. A part at another offset is refused as a conflict that says where the object ends, and the Station sends again from there. An object is never larger than the module''s limit for it. An object belongs to one fence: a Station that was fenced out writes into an object nothing reads.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Item'
+        - $ref: '#/components/parameters/ObjectName'
+        - description: The fence of the claim, as the claim gave it.
+          name: fence
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            maximum: 9.007199254740991e+15
+            minimum: 1
+        - description: 'Where in the object the part starts: the size the object holds so far.'
+          name: offset
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            maximum: 9.007199254740991e+15
+            minimum: 0
+        - $ref: '#/components/parameters/ContentSHA256'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The part is kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationObjectAppended'
+              example:
+                received: 1048576
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-body: bytes
+      x-launchway-class: bytes
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-records: []
+      x-launchway-records-reason: 'a part of an object: the commit of the whole is the one that is recorded, and the part is checked and kept by the blob part'
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/station-items/{item}/objects/{name}/parts/{part}:
+    put:
+      tags:
+        - access
+      operationId: uploadStationObjectPart
+      summary: Send a part of a whole object a Station writes
+      description: Sends part number part (from 1) of the upload that start made, for an item the calling Station holds under the fence it names. The bytes are checked as they arrive against the SHA-256 in X-Content-SHA256 and the size the upload fixes for the part, and a part sent again with the same bytes is kept once.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Item'
+        - $ref: '#/components/parameters/ObjectName'
+        - $ref: '#/components/parameters/ObjectPart'
+        - description: The fence of the claim, as the claim gave it.
+          name: fence
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            maximum: 9.007199254740991e+15
+            minimum: 1
+        - $ref: '#/components/parameters/ContentSHA256'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The part is kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationObjectPart'
+              example:
+                size: 8388608
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-body: bytes
+      x-launchway-class: bytes
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-records: []
+      x-launchway-records-reason: 'a part of an object: the commit of the whole is the one that is recorded, and the part is checked and kept by the blob part'
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/station-items/{item}/objects/{name}/start:
+    put:
+      tags:
+        - access
+      operationId: startStationObject
+      summary: Start the upload of a whole object a Station writes
+      description: 'Starts the upload of an object of the name that the kind of the item declares, of the size given, for an item the calling Station holds under the fence it names, and says how it is sent: the size of each part and how many there are. The same start sent again under the fence answers the same. A size over the module''s limit is refused.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Item'
+        - $ref: '#/components/parameters/ObjectName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationObjectStart'
+            example:
+              fence: 1
+              size: 20971520
+      responses:
+        "200":
+          description: The upload is started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationObjectSession'
+              example:
+                part_size: 8388608
+                parts: 3
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-records: []
+      x-launchway-records-reason: the upload is made and its parts are checked and kept by the blob part; the commit of the whole is the one that is recorded
+      x-launchway-safety: change
+      x-launchway-scope: organization
   /v1/organizations/{organization}/station-items/{item}/result:
     put:
       tags:
@@ -10060,6 +10313,16 @@ components:
         type: string
         maxLength: 64
         pattern: ^[A-Za-z0-9_-]{64}$
+    ContentSHA256:
+      description: 'The SHA-256 of the bytes of the body, in lower-case hexadecimal: the server refuses a body that is not these bytes.'
+      name: X-Content-SHA256
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+        minLength: 64
+        pattern: ^[0-9a-f]{64}$
     Cursor:
       description: The next_cursor of the previous page. Leave it out for the first page.
       name: cursor
@@ -10190,6 +10453,24 @@ components:
       schema:
         type: string
         format: uuid
+    ObjectName:
+      description: 'The name of an object the kind of the item declares: a lower-case code.'
+      name: name
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[a-z][a-z0-9_-]{0,63}$
+    ObjectPart:
+      description: The number of a part of an upload, from 1.
+      name: part
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 5
+        pattern: ^[1-9][0-9]{0,4}$
     Organization:
       description: The slug of the Organization the call is for.
       name: organization
@@ -14738,6 +15019,110 @@ components:
           description: When the lease ends unless it is renewed again.
           type: string
           format: date-time
+    StationObjectAppended:
+      description: How much an object holds.
+      required:
+        - received
+      type: object
+      additionalProperties: false
+      properties:
+        received:
+          description: How many bytes of the object are kept, which is where the next part starts.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 0
+    StationObjectCommit:
+      description: The end of an object.
+      required:
+        - fence
+        - size
+      type: object
+      additionalProperties: false
+      properties:
+        fence:
+          description: The fence the claim gave.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 1
+        sha256:
+          description: The SHA-256 of the whole object, in lower-case hexadecimal, when the Station has it; the object is checked against it.
+          type: string
+          maxLength: 64
+          minLength: 64
+          pattern: ^[0-9a-f]{64}$
+        size:
+          description: 'The size of the whole object, in bytes: what the Station sent.'
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 0
+    StationObjectCommitted:
+      description: A committed object.
+      required:
+        - size
+      type: object
+      additionalProperties: false
+      properties:
+        size:
+          description: The size of the object, in bytes.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 0
+    StationObjectPart:
+      description: A part that is kept.
+      required:
+        - size
+      type: object
+      additionalProperties: false
+      properties:
+        size:
+          description: The size of the part, in bytes.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 0
+    StationObjectSession:
+      description: How an upload is sent.
+      required:
+        - part_size
+        - parts
+      type: object
+      additionalProperties: false
+      properties:
+        part_size:
+          description: The size of each part but the last, in bytes.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 1
+        parts:
+          description: How many parts there are.
+          type: integer
+          maximum: 10000
+          minimum: 0
+    StationObjectStart:
+      description: The upload of a whole object to start.
+      required:
+        - fence
+        - size
+      type: object
+      additionalProperties: false
+      properties:
+        fence:
+          description: The fence the claim gave.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 1
+        size:
+          description: The size of the whole object, in bytes.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 0
     StationPage:
       description: A page of Stations.
       required:
@@ -15165,6 +15550,9 @@ x-launchway-classes:
   bulk:
     max-body-bytes: 8388608
     timeout-ms: 60000
+  bytes:
+    max-body-bytes: 16777216
+    timeout-ms: 120000
   ceremony:
     max-body-bytes: 65536
     timeout-ms: 10000

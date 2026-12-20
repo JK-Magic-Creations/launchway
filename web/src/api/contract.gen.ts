@@ -1726,6 +1726,44 @@ export interface Schemas {
     /** When the lease ends unless it is renewed again. */
     readonly lease_expires_at: string;
   };
+  /** How much an object holds. */
+  readonly StationObjectAppended: {
+    /** How many bytes of the object are kept, which is where the next part starts. */
+    readonly received: number;
+  };
+  /** The end of an object. */
+  readonly StationObjectCommit: {
+    /** The fence the claim gave. */
+    readonly fence: number;
+    /** The SHA-256 of the whole object, in lower-case hexadecimal, when the Station has it; the object is checked against it. */
+    readonly sha256?: string;
+    /** The size of the whole object, in bytes: what the Station sent. */
+    readonly size: number;
+  };
+  /** A committed object. */
+  readonly StationObjectCommitted: {
+    /** The size of the object, in bytes. */
+    readonly size: number;
+  };
+  /** A part that is kept. */
+  readonly StationObjectPart: {
+    /** The size of the part, in bytes. */
+    readonly size: number;
+  };
+  /** How an upload is sent. */
+  readonly StationObjectSession: {
+    /** The size of each part but the last, in bytes. */
+    readonly part_size: number;
+    /** How many parts there are. */
+    readonly parts: number;
+  };
+  /** The upload of a whole object to start. */
+  readonly StationObjectStart: {
+    /** The fence the claim gave. */
+    readonly fence: number;
+    /** The size of the whole object, in bytes. */
+    readonly size: number;
+  };
   /** A page of Stations. */
   readonly StationPage: {
     /** The Stations, in the order of their ids. */
@@ -4292,6 +4330,82 @@ export interface Operations {
     readonly body: Schemas["StationFence"];
     readonly result: Schemas["StationLease"];
   };
+  /** Commit an object a Station writes */
+  readonly commitStationObject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a station item. */
+      readonly item: string;
+      /** The name of an object the kind of the item declares: a lower-case code. */
+      readonly name: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StationObjectCommit"];
+    readonly result: Schemas["StationObjectCommitted"];
+  };
+  /** Append a part to an object a Station writes */
+  readonly appendStationObject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a station item. */
+      readonly item: string;
+      /** The name of an object the kind of the item declares: a lower-case code. */
+      readonly name: string;
+    };
+    readonly query: {
+      /** The fence of the claim, as the claim gave it. */
+      readonly fence: number;
+      /** Where in the object the part starts: the size the object holds so far. */
+      readonly offset: number;
+    };
+    readonly headers: {
+      /** The SHA-256 of the bytes of the body, in lower-case hexadecimal: the server refuses a body that is not these bytes. */
+      readonly "X-Content-SHA256": string;
+    };
+    readonly body: Uint8Array;
+    readonly result: Schemas["StationObjectAppended"];
+  };
+  /** Send a part of a whole object a Station writes */
+  readonly uploadStationObjectPart: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a station item. */
+      readonly item: string;
+      /** The name of an object the kind of the item declares: a lower-case code. */
+      readonly name: string;
+      /** The number of a part of an upload, from 1. */
+      readonly part: string;
+    };
+    readonly query: {
+      /** The fence of the claim, as the claim gave it. */
+      readonly fence: number;
+    };
+    readonly headers: {
+      /** The SHA-256 of the bytes of the body, in lower-case hexadecimal: the server refuses a body that is not these bytes. */
+      readonly "X-Content-SHA256": string;
+    };
+    readonly body: Uint8Array;
+    readonly result: Schemas["StationObjectPart"];
+  };
+  /** Start the upload of a whole object a Station writes */
+  readonly startStationObject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a station item. */
+      readonly item: string;
+      /** The name of an object the kind of the item declares: a lower-case code. */
+      readonly name: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StationObjectStart"];
+    readonly result: Schemas["StationObjectSession"];
+  };
   /** Finish an item a Station holds */
   readonly finishStationItem: {
     readonly path: {
@@ -6310,6 +6424,50 @@ export const operations = {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-items/{item}/lease",
     pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  commitStationObject: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-items/{item}/objects/{name}/commit",
+    pathParams: ["organization", "item", "name"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  appendStationObject: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-items/{item}/objects/{name}/parts",
+    pathParams: ["organization", "item", "name"],
+    queryParams: ["fence", "offset"],
+    headerParams: ["X-Content-SHA256"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 120000,
+  },
+  uploadStationObjectPart: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-items/{item}/objects/{name}/parts/{part}",
+    pathParams: ["organization", "item", "name", "part"],
+    queryParams: ["fence"],
+    headerParams: ["X-Content-SHA256"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 120000,
+  },
+  startStationObject: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-items/{item}/objects/{name}/start",
+    pathParams: ["organization", "item", "name"],
     queryParams: [],
     headerParams: [],
     answer: "json",

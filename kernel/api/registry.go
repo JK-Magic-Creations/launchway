@@ -85,6 +85,8 @@ type invoker func(ctx context.Context, call *OrgCall, body []byte, hasBody bool)
 
 // binding is a handler as the server keeps it, with what is needed to prove it agrees with the contract.
 type binding struct {
+	// raw says the handler takes the body as Bytes (HandlePartBytes).
+	raw    bool
 	module string
 	scope  string
 	run    invoker
@@ -161,6 +163,32 @@ func HandlePart[In, Out any](r *Registry, operationID string, fn func(ctx contex
 	}
 	return bind[In, Out](r, operationID, "organization", run)
 }
+
+// Bytes is the body of a request of an operation of bytes (class bytes, x-launchway-body: bytes): the bytes as they arrived, within the
+// class's size, and their SHA-256 in lower-case hexadecimal, which the server has checked against the bytes before the handler runs.
+type Bytes struct {
+	Data   []byte
+	SHA256 string
+}
+
+// HandlePartBytes is HandlePart for an operation of bytes, whose handler is given the body as Bytes and the answer is JSON. The
+// handler decides in its unit, and may have the server run the move of the bytes after the unit has ended (Later).
+func HandlePartBytes[Out any](r *Registry, operationID string, fn func(ctx context.Context, call *PartCall, in Bytes) (Out, error)) error {
+	run := func(ctx context.Context, oc *OrgCall, body []byte, _ bool) (any, error) {
+		return fn(ctx, &PartCall{OrgCall: oc, Tx: oc.Unit.Tx(), Scope: oc.scope}, Bytes{Data: body, SHA256: oc.values["bytes:sha256"]})
+	}
+	if err := bind[Bytes, Out](r, operationID, "organization", run); err != nil {
+		return err
+	}
+	r.bindings[operationID].raw = true
+	return nil
+}
+
+// Later has the server run fn once the unit of the call has ended and committed, and answer with what it returns in place of what the
+// handler returned. It is for the work that must not hold the unit's transaction: bytes moving to or from the store. fn is run
+// under the class's time and the call's context; its error is the call's. It is a function of the kernel, not a method of Call, so a
+// module does not reach it.
+func Later(c *Call, fn func(ctx context.Context) (any, error)) { c.later = fn }
 
 // decodeInput reads the body into the handler's input type; the body has already been checked against the contract.
 func decodeInput[In any](body []byte, hasBody bool) (In, error) {
@@ -333,6 +361,9 @@ func checkBinding(op contract.Operation, b *binding) []*Mismatch {
 	}
 	if b.stream != (op.Stream != nil) {
 		return append(out, &Mismatch{Kind: MismatchStream, Operation: op.ID})
+	}
+	if b.raw != (op.Body != nil && op.Body.Raw) {
+		out = append(out, &Mismatch{Kind: MismatchRequestExample, Operation: op.ID, Err: errors.New("the handler and the contract disagree on whether the body is bytes")})
 	}
 	if b.stream {
 		return out

@@ -509,6 +509,10 @@ func (q *Queue) Sweep(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (
 	if err != nil || n == 0 {
 		return n, err
 	}
+	// The notes of the objects Stations wrote for the items just removed go with them (the objects themselves are the blob part's).
+	if _, err = itemdb.New(tx).DeleteObjectsOfItems(ctx, itemdb.DeleteObjectsOfItemsParams{OrgID: scope.Organization().ID(), Batch: clamp32(q.limits.SweepBatch)}); err != nil {
+		return n, err
+	}
 	return n, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsSwept, Target: entry.Ref{Kind: "organization", ID: scope.Organization().ID()}, Facts: map[string]any{"items": n}})
 }
 

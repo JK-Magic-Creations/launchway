@@ -108,6 +108,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_claim_assertions` | operational | the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again |
 | `kernel.station_items` | operational | the work queued for the Stations of an Organization and its claims |
 | `kernel.station_join_codes` | secret | the one-time codes a Station joins a pool with |
+| `kernel.station_objects` | operational | the stored objects a Station wrote for an item it held, by the item, the name the module declared and the fence |
 | `kernel.station_pools` | operational | the pools an Organization keeps its Stations in |
 | `kernel.station_seen` | operational | when each Station of an Organization was last seen |
 | `kernel.stations` | operational | the Stations of an Organization and the public keys they sign their requests with |
@@ -885,6 +886,15 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_join_codes` | `expires_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_objects` | `org_id` | operational | clear | - | - | - |
+| `kernel.station_objects` | `item_id` | operational | clear | - | - | - |
+| `kernel.station_objects` | `name` | operational | clear | - | - | a code the module declares for the kind of item, never text a Station chose |
+| `kernel.station_objects` | `fence` | operational | clear | - | - | - |
+| `kernel.station_objects` | `object_id` | operational | clear | - | - | the id of the growing object or of the upload |
+| `kernel.station_objects` | `growing` | operational | clear | - | - | - |
+| `kernel.station_objects` | `lease_token` | operational | clear | - | - | the token of the lease of the growing object, which the kernel writes it under, zero for an object sent whole |
+| `kernel.station_objects` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_objects` | `committed_at` | operational | clear | - | - | - |
 | `kernel.station_pools` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_pools` | `id` | operational | clear | - | - | - |
 | `kernel.station_pools` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, like an Organization slug |

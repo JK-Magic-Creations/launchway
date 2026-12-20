@@ -205,7 +205,11 @@ function body(op: Obj, where: string): string {
     return "undefined";
   }
   const content = obj(obj(op.requestBody, `${where}.requestBody`).content, `${where}.requestBody.content`);
-  const json = obj(content["application/json"], `${where}.requestBody: only application/json is known`);
+  if (isObj(content["application/octet-stream"])) {
+    // The bytes of an object (x-launchway-body: bytes): a Station's route, not one the application calls.
+    return "Uint8Array";
+  }
+  const json = obj(content["application/json"], `${where}.requestBody: only application/json and application/octet-stream are known`);
   return typeOf(obj(json.schema, `${where}.requestBody.schema`), `${where}.requestBody`, "    ");
 }
 

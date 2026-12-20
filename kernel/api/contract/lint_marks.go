@@ -8,12 +8,22 @@ import (
 
 // The keys of the contract that say what an operation is for the faces (the command line, the agents' endpoint) and the ledger.
 const (
+	// bodyKey is the mark of an operation whose request body is raw bytes (bodyBytes), the one form of body that is not JSON.
+	bodyKey          = "x-launchway-body"
 	safetyKey        = "x-launchway-safety"
 	mcpKey           = "x-launchway-mcp"
 	recordsKey       = "x-launchway-records"
 	recordsReasonKey = "x-launchway-records-reason"
 	unitKey          = "x-launchway-unit"
 	minReason        = 20
+)
+
+// BytesClass is the route class of the operations that take bytes as their body, and of nothing else; BytesHeader is the header that
+// carries the SHA-256 of the bytes, in lower-case hexadecimal.
+const (
+	BytesClass  = "bytes"
+	BytesHeader = "X-Content-SHA256"
+	bodyBytes   = "bytes"
 )
 
 // Safeties are the values of x-launchway-safety.

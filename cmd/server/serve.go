@@ -131,6 +131,9 @@ type wiring struct {
 	hooksOf func(*access.Service) (api.Authenticator, api.Authorizer)
 	// composed, when set, is given the parts the server made, once they are made (a test's way to queue station items).
 	composed func(*parts)
+	// extraModules, when set, are served besides the server's own (a test's: a module that declares what the test needs of the part
+	// it tests). They have no migrations here.
+	extraModules []module.Module
 	// gitRunner runs Git for the Git transport; main supplies it (gitRunner), a test a fake one.
 	gitRunner role.Runner
 }
@@ -249,6 +252,7 @@ func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiri
 	if err != nil {
 		return fail(errOut, "server: will not start", err)
 	}
+	a.more.extra = w.extraModules
 	log := slog.New(observe.Scrub(slog.NewJSONHandler(errOut, nil)))
 	if err = serve(ctx, base, log, a, w, out); err != nil {
 		return fail(errOut, "server: stopped", err)
@@ -495,12 +499,16 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, err
 	}
 	fwd := &forward{late: &jobs.Late{}}
-	svc, err := blob.New(&blob.Config{Stores: stores, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk})
+	svc, err := blob.New(&blob.Config{Stores: stores, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk,
+		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
 	sp, err := newStationParts(pool, clk, log, rec, set.ItemKinds())
 	if err != nil {
+		return nil, err
+	}
+	if sp.objects, err = newStationObjects(clk, svc, set); err != nil {
 		return nil, err
 	}
 	jobReg, err := jobRegistry(cell, clk, log, rec, svc, w, stationItemJobs{queue: sp.queue, enqueue: fwd, lost: set.LostHandlers(), every: w.itemsInterval()})
@@ -558,7 +566,7 @@ func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs,
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -640,8 +648,8 @@ func checkedSchema(ctx context.Context, log *slog.Logger, pool *data.Pool, set *
 // configuredModules loads the modules the server serves and gives them the cell's values of their settings, from the command
 // line (-setting module.name=value): a module or a setting the server does not have, or a value its declaration does not take,
 // refuses the start before anything is opened.
-func configuredModules(values map[string]string, disk *git.DiskLink) (*module.Set, error) {
-	set, err := module.Load(modules(disk)...)
+func configuredModules(values map[string]string, disk *git.DiskLink, extra []module.Module) (*module.Set, error) {
+	set, err := module.Load(append(modules(disk), extra...)...)
 	if err != nil {
 		return nil, fmt.Errorf("the modules: %w", err)
 	}
@@ -654,7 +662,7 @@ func configuredModules(values map[string]string, disk *git.DiskLink) (*module.Se
 // loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
 // settings, the web application and the blob stores.
 func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
-	set, err := configuredModules(a.more.settings, a.more.git.disk)
+	set, err := configuredModules(a.more.settings, a.more.git.disk, a.more.extra)
 	if err != nil {
 		return nil, nil, nil, err
 	}

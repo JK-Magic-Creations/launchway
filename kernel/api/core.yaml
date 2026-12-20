@@ -25,6 +25,9 @@ x-launchway-classes:
   stream:
     max-body-bytes: 0
     timeout-ms: 5000
+  bytes:
+    max-body-bytes: 16777216
+    timeout-ms: 120000
   ceremony:
     max-body-bytes: 65536
     timeout-ms: 10000

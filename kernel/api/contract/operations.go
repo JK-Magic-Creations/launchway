@@ -137,6 +137,9 @@ type Param struct {
 
 // Body is the request body of an operation (JSON only).
 type Body struct {
+	// Raw says the body is the bytes of an object, application/octet-stream (x-launchway-body: bytes), which only an operation of the
+	// class BytesClass may take, with the SHA-256 of the bytes in the header X-Content-SHA256. It has no schema and no example.
+	Raw      bool
 	Required bool
 	Schema   map[string]any
 	Examples []any
@@ -255,6 +258,9 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 	op.Params = d.readParams(append(getList(item, "parameters"), getList(raw, "parameters")...))
 	if body := getNode(raw, "requestBody"); body != nil {
 		op.Body = readBody(d.resolve(body))
+		if getString(raw, bodyKey) == bodyBytes && getNode(getNode(d.resolve(body), "content"), "application/octet-stream") != nil {
+			op.Body = &Body{Raw: true, Required: getBool(d.resolve(body), "required")}
+		}
 	}
 	if err := d.readResponses(&op, getNode(raw, "responses")); err != nil {
 		return Operation{}, err

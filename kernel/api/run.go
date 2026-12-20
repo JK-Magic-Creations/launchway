@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -375,6 +377,10 @@ func (p *pipe) readBody(_ context.Context) *Error {
 	if op.Body == nil {
 		limit = 0
 	}
+	if op.Body != nil && p.r.ContentLength > limit {
+		// A body that says it is larger than the class allows is refused without a byte of it read.
+		return NewError("payload_too_large", "The body is larger than this route allows.")
+	}
 	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
 	var netErr net.Error
 	switch {
@@ -419,6 +425,9 @@ func (p *pipe) checkBody(_ context.Context) *Error {
 	if body == nil {
 		return nil
 	}
+	if body.Raw {
+		return p.checkBytes()
+	}
 	if !p.hasBody {
 		if body.Required {
 			return badRequest("A body is required.", []contract.Violation{{Pointer: "", Message: "is required"}})
@@ -435,5 +444,22 @@ func (p *pipe) checkBody(_ context.Context) *Error {
 	if bad := p.s.doc.Validate(body.Schema, value); len(bad) > 0 {
 		return badRequest("The body does not fit the contract.", bad)
 	}
+	return nil
+}
+
+// checkBytes checks the body of an operation of bytes: the media type is application/octet-stream, and the bytes are the ones whose
+// SHA-256 the caller declared in X-Content-SHA256 (lower-case hexadecimal, the digest of the empty body for none). The body was read
+// within the class's size before this, once, and is handed to the handler as it is: nothing parses it.
+func (p *pipe) checkBytes() *Error {
+	media, _, _ := strings.Cut(p.r.Header.Get("Content-Type"), ";")
+	if p.hasBody && !strings.EqualFold(strings.TrimSpace(media), "application/octet-stream") {
+		return NewError("unsupported_media_type", "The body must be application/octet-stream.")
+	}
+	declared := p.r.Header.Get(contract.BytesHeader)
+	sum := sha256.Sum256(p.body)
+	if declared != hex.EncodeToString(sum[:]) {
+		return badRequest("The body does not match the SHA-256 in "+contract.BytesHeader+".", []contract.Violation{{Pointer: "header/" + contract.BytesHeader, Message: "is not the SHA-256 of the body, in lower-case hexadecimal"}})
+	}
+	p.values["bytes:sha256"] = declared
 	return nil
 }

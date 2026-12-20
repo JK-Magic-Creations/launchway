@@ -13,8 +13,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
@@ -54,6 +56,8 @@ type stationParts struct {
 	units    *stations.Units
 	waiters  *stations.Waiters
 	notifier *stations.Notifier
+	// objects are the objects Stations write for the items they hold, kept through the blob part.
+	objects *stations.Objects
 }
 
 // newStationParts makes them. An item queued on this server wakes the Stations waiting here once its transaction has committed
@@ -94,4 +98,26 @@ func (sp stationParts) run(life context.Context, pacer wait.Pacer) func(context.
 		}
 		return err
 	}
+}
+
+// newStationObjects makes the objects Stations write for the items they hold: what the modules declare (module.Set.ItemWrites), kept
+// through the blob part, each bounded by the module's own setting for the Organization.
+func newStationObjects(clk clock.Clock, parts stations.BlobParts, set *module.Set) (*stations.Objects, error) {
+	writes := map[string]map[string]stations.Write{}
+	for kind, byName := range set.ItemWrites() {
+		writes[kind] = map[string]stations.Write{}
+		for name, w := range byName {
+			writes[kind][name] = stations.Write{
+				Module: w.Module, Name: name, BlobKind: w.BlobKind, Growing: w.Growing,
+				MaxBytes: func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (int64, error) {
+					return set.IntIn(ctx, tx, scope, w.Module, w.MaxBytesSetting)
+				},
+			}
+		}
+	}
+	objects, err := stations.NewObjects(stations.ObjectsConfig{Blob: parts, Writes: writes, Clock: clk})
+	if err != nil {
+		return nil, fmt.Errorf("the objects of Stations: %w", err)
+	}
+	return objects, nil
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -29,6 +30,8 @@ type response struct {
 	// answer itself, as events, and streamed is set when it has.
 	accepted *pipe
 	streamed bool
+	// later makes the answer after the unit of the call has ended (Later).
+	later func(ctx context.Context) (*response, error)
 }
 
 type problemBody struct {

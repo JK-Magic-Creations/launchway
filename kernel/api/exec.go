@@ -76,6 +76,13 @@ func (p *pipe) execute(ctx context.Context) *response {
 		// door's own finding (the end of the unit), never the handler's.
 		return rerr == nil && out.replayed, rerr
 	})
+	if err == nil && out != nil && out.later != nil {
+		// The unit has ended and committed: the bytes move now, with no transaction of the request open.
+		var resp *response
+		if resp, err = out.later(door.As(ctx, *p.caller())); err == nil {
+			out = resp
+		}
+	}
 	if err != nil {
 		// A claim that waited for a concurrent request with the same key and ran out of lock time is a busy server like any other
 		// lock timeout (unavailable, retry); it is never reported as an answer about the key, which cannot be known.
@@ -123,6 +130,15 @@ func (p *pipe) invoke(ctx context.Context, oc *OrgCall, call *Call) (*response, 
 	value, err := p.rt.bind.run(ctx, oc, p.body, p.hasBody)
 	if err != nil {
 		return nil, err
+	}
+	if call.later != nil {
+		return &response{later: func(ctx context.Context) (*response, error) {
+			after, aerr := call.later(ctx)
+			if aerr != nil {
+				return nil, aerr
+			}
+			return p.success(call, after)
+		}}, nil
 	}
 	return p.success(call, value)
 }

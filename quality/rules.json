@@ -247,6 +247,7 @@
         "reason": "the queue of station items keeps the work queued for an Organization's Stations in a walled table of the kernel's own schema; every statement names the Organization and runs in the transaction of a unit of work bound to it, and the wall suite runs each against the rows of another Organization",
         "tables": [
           {"table": "kernel.station_items", "ops": ["select", "insert", "update", "delete"], "reason": "queued by the code that needs the work, claimed, renewed, finished and handed back by Stations, and swept once finished"},
+          {"table": "kernel.station_objects", "ops": ["select", "insert", "update", "delete"], "reason": "the note of which stored object a Station wrote for an item under a fence: made with the first part, marked when the object is committed, read by the module for the item's current fence, and swept with the item"},
           {"table": "kernel.stations", "ops": ["select"], "reason": "the claim reads the pool and labels of the Station that claims, and claims nothing for a revoked one"},
           {"table": "kernel.station_seen", "ops": ["insert", "update"], "reason": "a Station's request notes when it was seen, at most once a period"}
         ]

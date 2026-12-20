@@ -155,7 +155,7 @@ func launchLogging(ctx context.Context, t *testing.T, s setup, w wiring, stop co
 		w.clock = clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))
 	}
 	done := make(chan int, 1)
-	go func() { done <- run(ctx, t.Context(), s.args, io.Discard, logs, w) }()
+	go func() { done <- run(ctx, t.Context(), s.args, io.Discard, io.MultiWriter(logs, os.Stderr), w) }()
 	select {
 	case addr := <-ready:
 		client, err := httpclient.New(30*time.Second, httpclient.WithAllowedRange(httpclient.Range{Name: "loopback", Prefix: netip.MustParsePrefix("127.0.0.0/8")}))
@@ -338,6 +338,12 @@ func composeWith(t *testing.T, clk clock.Clock, participantsOf participantsFunc)
 // composeParts composes the server's parts on a fresh database; the pools are closed when the test ends.
 func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc) (*parts, error) {
 	t.Helper()
+	return composePartsOf(t, clk, log, participantsOf, modules(nil))
+}
+
+// composePartsOf is composeParts with the modules given.
+func composePartsOf(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc, mods []module.Module) (*parts, error) {
+	t.Helper()
 	s := newSetup(t)
 	a, err := configure(s.args)
 	if err != nil {
@@ -357,7 +363,7 @@ func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsO
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := module.Load(modules(nil)...)
+	set, err := module.Load(mods...)
 	if err != nil {
 		t.Fatal(err)
 	}

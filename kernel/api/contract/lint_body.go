@@ -7,6 +7,9 @@ import (
 )
 
 func (l *linter) body(id string, op Operation) {
+	if l.bytesBody(id, op) {
+		return
+	}
 	raw := getNode(l.doc.rawOperation(op), "requestBody")
 	if raw == nil {
 		if op.Method == "POST" || op.Method == "PUT" || op.Method == "PATCH" {
@@ -31,6 +34,51 @@ func (l *linter) body(id string, op Operation) {
 			l.add(id, "request-example", "example %d does not fit the schema: %s %s", i+1, v.Pointer, v.Message)
 		}
 	}
+}
+
+// bytesBody holds the one form of body that is not JSON: raw bytes, application/octet-stream, which an operation of the class bytes
+// takes and no other. The operation says x-launchway-body: bytes; the class and the mark go together; the body is required, a binary
+// string with no example; the SHA-256 of the bytes comes in the required header X-Content-SHA256, which is checked against the bytes;
+// the operation is a PUT or a POST and takes no idempotency key (a part sent again is kept once by what it is checked against). It
+// says whether the operation is one of bytes, so the JSON rules do not apply.
+func (l *linter) bytesBody(id string, op Operation) bool {
+	raw := l.doc.rawOperation(op)
+	marked := getString(raw, bodyKey) == bodyBytes
+	if getString(raw, bodyKey) != "" && !marked {
+		l.add(id, "request-body", "%s says %q, and the only value is %q", bodyKey, getString(raw, bodyKey), bodyBytes)
+	}
+	if op.Class == BytesClass != marked {
+		l.add(id, "request-body", "the class %s and the mark %s: %s", BytesClass, bodyKey, "an operation has both or neither")
+	}
+	if !marked {
+		return false
+	}
+	media := getNode(l.doc.resolve(getNode(raw, "requestBody")), "content")
+	schema := getNode(getNode(media, "application/octet-stream"), "schema")
+	switch {
+	case len(media) != 1 || media["application/octet-stream"] == nil:
+		l.add(id, "request-body", "the request body of an operation of bytes must be application/octet-stream and nothing else")
+	case schema == nil || schema["type"] != "string" || schema["format"] != "binary":
+		l.add(id, "request-body", "the schema of a body of bytes is a string of format binary")
+	case !getBool(l.doc.resolve(getNode(raw, "requestBody")), "required"):
+		l.add(id, "request-body", "the body of an operation of bytes is required")
+	}
+	if op.Method != "PUT" && op.Method != "POST" {
+		l.add(id, "request-body", "an operation of bytes is a PUT or a POST")
+	}
+	if op.Idempotency != "none" {
+		l.add(id, "request-body", "an operation of bytes takes no Idempotency-Key: a part sent again is kept once")
+	}
+	hasHeader := false
+	for _, p := range op.Params {
+		if p.In == "header" && strings.EqualFold(p.Name, BytesHeader) {
+			hasHeader = p.Required
+		}
+	}
+	if !hasHeader {
+		l.add(id, "request-body", "an operation of bytes declares the required header %s, the SHA-256 of the bytes", BytesHeader)
+	}
+	return true
 }
 
 // closedObjects requires every object schema reachable from s to say additionalProperties: false.

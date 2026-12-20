@@ -192,7 +192,32 @@ func checkItems(m Manifest) error {
 		case it.OnLost != "" && !slices.ContainsFunc(m.Jobs, func(j JobKind) bool { return j.Kind == it.OnLost }):
 			return fmt.Errorf("the kind of station item %s names %s as its lost job, which the module does not declare in Jobs", it.Kind, it.OnLost)
 		}
+		if err := checkWrites(m, it); err != nil {
+			return err
+		}
 		seen[it.Kind] = true
+	}
+	return nil
+}
+
+var writeName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+
+// checkWrites checks the objects a Station may write for an item of the kind: a name that is a code and unique, a kind of stored object
+// the module declares, and an integer setting of the module that bounds it.
+func checkWrites(m Manifest, it ItemKind) error {
+	seen := map[string]bool{}
+	for _, w := range it.Writes {
+		switch {
+		case !writeName.MatchString(w.Name):
+			return fmt.Errorf("the object %q a Station writes for %s is not a lower-case code", w.Name, it.Kind)
+		case seen[w.Name]:
+			return fmt.Errorf("the object %s a Station writes for %s is declared twice", w.Name, it.Kind)
+		case !slices.ContainsFunc(m.Blobs, func(b blob.KindDecl) bool { return b.Kind == w.BlobKind }):
+			return fmt.Errorf("the object %s a Station writes for %s is of kind %q, which the module does not declare in Blobs", w.Name, it.Kind, w.BlobKind)
+		case !slices.ContainsFunc(m.Settings, func(s Setting) bool { return s.Name == w.MaxBytesSetting && s.Type == SettingInt }):
+			return fmt.Errorf("the object %s a Station writes for %s is bounded by %q, which is not an integer setting of the module", w.Name, it.Kind, w.MaxBytesSetting)
+		}
+		seen[w.Name] = true
 	}
 	return nil
 }

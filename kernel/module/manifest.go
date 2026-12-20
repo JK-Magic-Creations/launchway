@@ -91,6 +91,23 @@ type ItemKind struct {
 	// lost (its lease ended after the last attempt). The job is given a LostPayload-shaped payload (see docs/architecture/modules).
 	// Empty when the module does not hear of a loss; the item is then lost with no word to the module.
 	OnLost string
+	// Writes are the named objects a Station holding an item of the kind may write: nothing else is stored from a Station. The module
+	// reads what was written under the item's current fence with Kit.Blobs.
+	Writes []Write
+}
+
+// Write is an object a Station may write for an item of a kind: a log that grows in parts, or an object sent whole (an artifact).
+type Write struct {
+	// Name is the object's name, a lower-case code that is unique among the kind's writes (1 to 64 characters of a-z, 0-9, '_' and '-').
+	Name string
+	// BlobKind is a kind of stored object the module declares in Blobs.
+	BlobKind string
+	// Growing says the object grows by parts appended at an offset (a log), and is committed when the Station says it is complete.
+	// Otherwise it is sent whole, in parts of a session, and committed once.
+	Growing bool
+	// MaxBytesSetting names a setting of the module (an integer, in bytes) that bounds the object: the most it may hold. A limit of a
+	// module is a setting, never a constant.
+	MaxBytesSetting string
 }
 
 // Setting is a setting of a module: a value of one type, with a default, that the module reads at run time (Kit.Settings). The
