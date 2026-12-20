@@ -121,8 +121,8 @@ func startVaultProof(t *testing.T) flightsWorld {
 		hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
 				alice: {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run",
-					"secrets.grant", "git.read", "git.create"},
-				developer: {"pipelines.read", "pipelines.create", "pipelines.run"},
+					"secrets.grant", "git.read", "git.create", "vault.read", "vault.admin"},
+				developer: {"pipelines.read", "pipelines.create", "pipelines.run", "vault.read"},
 				viewer:    {"pipelines.read"},
 			}}
 			return peopleAndStations{ids}, stationsOrRoles{ids: ids, roles: roles}
