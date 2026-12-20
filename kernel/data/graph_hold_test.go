@@ -2,15 +2,18 @@ package data_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
@@ -18,17 +21,29 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
-// A module's read of the graph in its unit holds the planner to indexes for the read only: the module's own statements in the same unit
-// after the read run with the settings they had before it (a scan of a table allowed, no statement timeout of the hold). The
-// statements are raw SQL, which only this package may hold.
-func TestAGraphReadInAUnitLeavesTheUnitsOwnStatementsUnheld(t *testing.T) {
-	cell, _ := wall.NewCellWith(t, wall.Pool{})
+// holdWorld is a module "notes" with notes and the edge "next" between them, one Organization and units of work for the module. The
+// statements of these tests are raw SQL, which only this package may hold.
+type holdWorld struct {
+	t     *testing.T
+	url   string
+	scope tenancy.Scope
+	notes *graph.Units
+	units worktest.Units
+}
+
+func newHoldWorld(t *testing.T) *holdWorld {
+	t.Helper()
+	cell, url := wall.NewCellWith(t, wall.Pool{})
 	scope := wall.NewOrganization(t, cell, "acme")
 	reg := graph.NewRegistry()
-	if err := reg.Declare("notes", graph.Decl{Nodes: []graph.NodeKind{{Name: "notes.note", Explain: "A note."}}}); err != nil {
+	err := reg.Declare("notes", graph.Decl{
+		Nodes: []graph.NodeKind{{Name: "notes.note", Explain: "A note."}},
+		Edges: []graph.EdgeKind{{Name: "notes.next", Explain: "A note comes before another.", From: []string{"notes.note"}, To: []string{"notes.note"}}},
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.Seal(); err != nil {
+	if err = reg.Seal(); err != nil {
 		t.Fatal(err)
 	}
 	g, err := graph.New(reg, graph.Settings{})
@@ -46,28 +61,157 @@ func TestAGraphReadInAUnitLeavesTheUnitsOwnStatementsUnheld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	units := worktest.Units{Module: "notes", Recorder: rec, Checker: wall.Checker(t, cell)}
-	notes := g.UnitsFor("notes", nil)
-	ref := graph.Ref{Kind: "notes.note", Key: "one"}
-	const setting = "SELECT current_setting('enable_seqscan') || '/' || current_setting('statement_timeout')"
-	err = units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
-		var before, after string
-		if err := u.Tx().QueryRow(ctx, setting).Scan(&before); err != nil {
+	return &holdWorld{t: t, url: url, scope: scope, notes: g.UnitsFor("notes", nil), units: worktest.Units{Module: "notes", Recorder: rec, Checker: wall.Checker(t, cell)}}
+}
+
+func note(key string) graph.Ref { return graph.Ref{Kind: "notes.note", Key: key} }
+
+// do runs a unit of the module that records its entry after fn.
+func (w *holdWorld) do(fn func(ctx context.Context, u *work.Unit) error) error {
+	return w.units.Do(w.t.Context(), w.scope, false, func(ctx context.Context, u *work.Unit) error {
+		if err := fn(ctx, u); err != nil {
 			return err
-		}
-		if _, err := notes.WriteIn(ctx, u, graph.Batch{Nodes: []graph.Node{{Ref: ref, How: graph.Observed}}}); err != nil {
-			return err
-		}
-		if _, err := notes.NodeIn(ctx, u, ref, nil); err != nil {
-			return err
-		}
-		if err := u.Tx().QueryRow(ctx, setting).Scan(&after); err != nil {
-			return err
-		}
-		if after != before || before == "off/2s" {
-			t.Errorf("after the read the unit's own statements run with %s, before it %s", after, before)
 		}
 		return u.Record(ctx, entry.Entry{Kind: "notes.changed", Target: entry.Ref{Kind: "notes.note", ID: uuid.New()}, Outcome: entry.Succeeded})
+	})
+}
+
+func (w *holdWorld) seed(keys ...string) {
+	w.t.Helper()
+	b := graph.Batch{}
+	for _, k := range keys {
+		b.Nodes = append(b.Nodes, graph.Node{Ref: note(k), How: graph.Observed})
+	}
+	if err := w.do(func(ctx context.Context, u *work.Unit) error { _, err := w.notes.WriteIn(ctx, u, b); return err }); err != nil {
+		w.t.Fatal(err)
+	}
+	e := graph.Batch{}
+	for i := 1; i < len(keys); i++ {
+		e.Edges = append(e.Edges, graph.Edge{Kind: "notes.next", From: note(keys[i-1]), To: note(keys[i]), How: graph.Observed})
+	}
+	if err := w.do(func(ctx context.Context, u *work.Unit) error { _, err := w.notes.WriteIn(ctx, u, e); return err }); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+const planSetting = "SELECT current_setting('enable_seqscan') || '/' || current_setting('statement_timeout')"
+
+// A read of the graph in a unit holds the planner to indexes for the read only. After each form of read, on success and on an error,
+// the module's own statements in the same unit run with the settings they had before: a statement that takes longer than the
+// hold's statement timeout still finishes.
+func TestAGraphReadInAUnitLeavesTheUnitsOwnStatementsUnheld(t *testing.T) {
+	w := newHoldWorld(t)
+	w.seed("a", "b")
+	err := w.do(func(ctx context.Context, u *work.Unit) error {
+		var before string
+		if err := u.Tx().QueryRow(ctx, planSetting).Scan(&before); err != nil {
+			return err
+		}
+		after := func(what string) {
+			var got string
+			if err := u.Tx().QueryRow(ctx, planSetting).Scan(&got); err != nil {
+				t.Fatalf("after %s: %v", what, err)
+			}
+			if got != before || before == "off/2s" {
+				t.Errorf("after %s the unit's own statements run with %s, before the read %s", what, got, before)
+			}
+			if _, err := u.Tx().Exec(ctx, "SELECT pg_sleep(2.3)"); err != nil {
+				t.Errorf("after %s a statement of 2.3 s: %v", what, err)
+			}
+		}
+		q := graph.NeighborQuery{Of: note("a"), Kind: "notes.next", Direction: graph.Out}
+		if _, err := w.notes.NodeIn(ctx, u, note("a"), nil); err != nil {
+			t.Error(err)
+		}
+		after("a node read")
+		if _, err := w.notes.NeighborsIn(ctx, u, q); err != nil {
+			t.Error(err)
+		}
+		after("a neighbors read")
+		if _, err := w.notes.WalkIn(ctx, u, graph.WalkQuery{From: note("a"), Kinds: []string{"notes.next"}, Direction: graph.Out}); err != nil {
+			t.Error(err)
+		}
+		after("a walk")
+		q.After = "not-a-cursor"
+		if _, err := w.notes.NeighborsIn(ctx, u, q); !errors.Is(err, graph.ErrBadCursor) {
+			t.Errorf("a forged cursor: %v", err)
+		}
+		after("a read that failed")
+		if _, err := w.notes.NodeIn(ctx, u, note("zzz"), nil); !errors.Is(err, graph.ErrNotFound) {
+			t.Errorf("a missing node: %v", err)
+		}
+		after("a read that found nothing")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A walk that runs out of time inside a unit says so and leaves the unit alive: the statement the database ended is rolled back
+// with the read's savepoint, and the unit's own writes before it commit. The walk is held up by a lock another connection holds on
+// the edges, so its first statement is ended by the statement timeout.
+func TestAWalkThatRunsOutOfTimeLeavesTheUnitAliveAndItsWritesKept(t *testing.T) {
+	w := newHoldWorld(t)
+	w.seed("a", "b", "c")
+	owner := testlib.OwnerAccessTo(t.Context(), t, w.url)
+	var cut graph.Cut
+	err := w.do(func(ctx context.Context, u *work.Unit) error {
+		if _, err := w.notes.WriteIn(ctx, u, graph.Batch{Nodes: []graph.Node{{Ref: note("d"), How: graph.Observed}}}); err != nil {
+			return err
+		}
+		return owner.Try(ctx, func(ctx context.Context, tx data.DBTX) error {
+			if _, err := tx.Exec(ctx, "LOCK TABLE kernel.graph_edges IN ACCESS EXCLUSIVE MODE"); err != nil {
+				return err
+			}
+			walk, err := w.notes.WalkIn(ctx, u, graph.WalkQuery{From: note("a"), Kinds: []string{"notes.next"}, Direction: graph.Out, Budget: graph.Budget{Depth: 3, Time: 80 * time.Millisecond}})
+			cut = walk.Cut
+			return err
+		})
+	})
+	if err != nil {
+		t.Fatalf("the unit after a walk that ran out of time: %v", err)
+	}
+	if cut != graph.CutTime {
+		t.Errorf("the walk was cut by %q, want time", cut)
+	}
+	err = w.do(func(ctx context.Context, u *work.Unit) error {
+		_, err := w.notes.NodeIn(ctx, u, note("d"), nil)
+		return err
+	})
+	if err != nil {
+		t.Errorf("the write made before the walk: %v", err)
+	}
+}
+
+// A brief hold gives the transaction its planner settings back, and a statement the hold's timeout ended does not abort it.
+func TestABriefHoldIsUndoneAndSurvivesAStatementItEnded(t *testing.T) {
+	pool := openPool(t, data.Config{})
+	err := pool.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+		var before string
+		if err := tx.QueryRow(ctx, planSetting).Scan(&before); err != nil {
+			return err
+		}
+		_, end, err := data.HoldToIndexesBriefly(ctx, tx, 50*time.Millisecond)
+		if err != nil {
+			return err
+		}
+		var held string
+		if err = tx.QueryRow(ctx, planSetting).Scan(&held); err != nil || held != "off/50ms" {
+			t.Errorf("held: %s, %v", held, err)
+		}
+		_, sleepErr := tx.Exec(ctx, "SELECT pg_sleep(1)")
+		if !data.StatementTimedOut(sleepErr) {
+			t.Errorf("a statement past the timeout: %v", sleepErr)
+		}
+		if err = end(ctx); err != nil {
+			t.Errorf("the end of the hold after a statement it ended: %v", err)
+		}
+		var after string
+		if err = tx.QueryRow(ctx, planSetting).Scan(&after); err != nil || after != before {
+			t.Errorf("after the hold: %s, %v, want %s", after, err, before)
+		}
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)

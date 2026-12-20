@@ -353,7 +353,7 @@ func int32Of(n int) (int32, error) {
 	return int32(n), nil
 }
 
-// remove ends the nodes of the batch and every edge that holds to or from them, within MaxEndedByRemove edges.
+// remove ends the nodes of the batch and every edge of the writer that holds to or from them, within MaxEndedByRemove edges.
 func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
 	most, mostErr := int32Of(g.set.MaxEndedByRemove + 1)
 	if mostErr != nil {
@@ -532,7 +532,7 @@ func (g *Graph) prepareRemoves(org uuid.UUID, writer string, b Batch, p *prepare
 		}
 		removed[id] = true
 		p.removes = append(p.removes, id)
-		out, in := g.reg.touching(ref.Kind)
+		out, in := g.reg.touching(ref.Kind, writer)
 		for _, k := range out {
 			p.outIDs, p.outK = append(p.outIDs, id), append(p.outK, k)
 		}

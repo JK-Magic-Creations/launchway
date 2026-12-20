@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -92,18 +93,20 @@ func (u *Units) readable(kind string) bool {
 	return ok && slices.Contains(u.owners, d.owner)
 }
 
-// open starts a read in the unit's transaction: the planner is held to indexes for the reads and given back after them (done), so
-// the module's own statements that follow are not held. The Organization is the unit's: its transaction is bound to it and the
-// wall shows it that Organization's rows only. The unit's operation has already asked who may do the work; the kinds are the
-// module's and its needs'.
-func (*Units) open(ctx context.Context, unit *work.Unit) (q *recordsdb.Queries, settled time.Time, done func(context.Context, error) error, err error) {
-	settled, release, err := tenancy.HoldToIndexesBriefly(ctx, unit.Tx())
+// open starts a read in the unit's transaction: the planner is held to indexes for the read, inside a savepoint that done rolls
+// back whatever the read returned, so the module's own statements that follow are neither held nor given the hold's statement
+// timeout, and a statement of the read that fails or times out does not abort the unit's transaction. timeout bounds each
+// statement of the read (zero is the hold's). The Organization is the unit's: its transaction is bound to it and the wall shows it
+// that Organization's rows only. The unit's operation has already asked who may do the work; the kinds are the module's and its
+// needs'.
+func (*Units) open(ctx context.Context, unit *work.Unit, timeout time.Duration) (q *recordsdb.Queries, settled time.Time, done func(context.Context, error) error, err error) {
+	settled, release, err := tenancy.HoldToIndexesBriefly(ctx, unit.Tx(), timeout)
 	if err != nil {
 		return nil, time.Time{}, nil, err
 	}
 	done = func(ctx context.Context, err error) error {
-		if rerr := release(ctx); err == nil {
-			return rerr
+		if rerr := release(ctx); rerr != nil {
+			return errors.Join(err, rerr)
 		}
 		return err
 	}
@@ -120,7 +123,7 @@ func (u *Units) NodeIn(ctx context.Context, unit *work.Unit, ref Ref, at *time.T
 	if err = u.mayNode(ref.Kind); err != nil {
 		return NodeSpan{}, err
 	}
-	q, _, done, err := u.open(ctx, unit)
+	q, _, done, err := u.open(ctx, unit, 0)
 	if err != nil {
 		return NodeSpan{}, err
 	}
@@ -146,7 +149,7 @@ func (u *Units) NeighborsIn(ctx context.Context, unit *work.Unit, nq NeighborQue
 	if err = u.mayEdge(nq.Kind); err != nil {
 		return NeighborPage{}, err
 	}
-	q, settled, done, err := u.open(ctx, unit)
+	q, settled, done, err := u.open(ctx, unit, 0)
 	if err != nil {
 		return NeighborPage{}, err
 	}
@@ -179,10 +182,14 @@ func (u *Units) WalkIn(ctx context.Context, unit *work.Unit, wq WalkQuery) (w Wa
 			return Walk{}, err
 		}
 	}
-	q, settled, done, err := u.open(ctx, unit)
+	// The time of the walk is kept by the database, not by the context: a statement that runs past its share is ended inside the
+	// read's savepoint, the walk says it was cut by time, and the unit's transaction lives on. The walk's statements are at most
+	// Depth + 1, each given an equal share of the time.
+	b := g.budget(wq.Budget)
+	q, settled, done, err := u.open(ctx, unit, b.Time/time.Duration(b.Depth+1))
 	if err != nil {
 		return Walk{}, err
 	}
 	defer func() { err = done(ctx, err) }()
-	return g.walk(ctx, q, unit.Organization(), settled, wq, u.readable)
+	return g.walk(ctx, q, unit.Organization(), settled, wq, u.readable, true)
 }

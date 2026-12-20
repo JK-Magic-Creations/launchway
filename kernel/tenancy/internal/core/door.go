@@ -254,7 +254,10 @@ func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return data.Kernel
 // WallTrigger is data.WallTrigger.
 type WallTrigger = data.WallTrigger
 
-// HoldToIndexesBriefly is HoldToIndexes that can be undone: see data.HoldToIndexesBriefly.
-func HoldToIndexesBriefly(ctx context.Context, tx Tx) (time.Time, func(context.Context) error, error) {
-	return data.HoldToIndexesBriefly(ctx, tx)
+// HoldToIndexesBriefly is HoldToIndexes inside a savepoint that its second result rolls back: see data.HoldToIndexesBriefly.
+func HoldToIndexesBriefly(ctx context.Context, tx Tx, timeout time.Duration) (time.Time, func(context.Context) error, error) {
+	return data.HoldToIndexesBriefly(ctx, tx, timeout)
 }
+
+// StatementTimedOut says whether a statement was ended by the statement timeout: see data.StatementTimedOut.
+func StatementTimedOut(err error) bool { return data.StatementTimedOut(err) }

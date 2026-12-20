@@ -467,17 +467,22 @@ func (g *Graph) Walk(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v 
 	if err != nil {
 		return Walk{}, err
 	}
-	return g.walk(ctx, q, id0(scope), settled, wq, nil)
+	return g.walk(ctx, q, id0(scope), settled, wq, nil, false)
 }
 
 // walk is Walk on a reader that is open. A node of a kind that allow refuses is not reached, and the walk does not go on through
-// it; a nil allow refuses nothing.
-func (g *Graph) walk(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, settled time.Time, wq WalkQuery, allow func(kind string) bool) (Walk, error) {
+// it; a nil allow refuses nothing. A held walk (in a unit) takes its time from the statement timeout the caller set, and not from the
+// context, whose end would abort the unit's transaction.
+func (g *Graph) walk(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, settled time.Time, wq WalkQuery, allow func(kind string) bool, held bool) (Walk, error) {
 	var err error
 	b := g.budget(wq.Budget)
-	wctx, cancel := context.WithTimeout(ctx, b.Time)
-	defer cancel()
-	w := &walker{g: g, q: q, ctx: ctx, wctx: wctx, org: org, allow: allow, wq: wq, at: farAhead(), seen: map[uuid.UUID]bool{}}
+	wctx := ctx
+	if !held {
+		var cancel context.CancelFunc
+		wctx, cancel = context.WithTimeout(ctx, b.Time)
+		defer cancel()
+	}
+	w := &walker{g: g, q: q, ctx: ctx, wctx: wctx, held: held, org: org, allow: allow, wq: wq, at: farAhead(), seen: map[uuid.UUID]bool{}}
 	if wq.At != nil {
 		w.at = *wq.At
 	}
@@ -537,6 +542,7 @@ type walker struct {
 	ctx, wctx context.Context
 	org       uuid.UUID
 	allow     func(kind string) bool
+	held      bool
 	wq        WalkQuery
 	at        time.Time
 	seen      map[uuid.UUID]bool
@@ -557,6 +563,9 @@ func (w *walker) step(ids []uuid.UUID, most int) ([]edgeRow, error) {
 
 // timedOut says whether a statement failed because the walk's time ran out, not its caller's.
 func (w *walker) timedOut(err error) bool {
+	if w.held {
+		return err != nil && tenancy.StatementTimedOut(err)
+	}
 	return err != nil && w.wctx.Err() != nil && w.ctx.Err() == nil
 }
 

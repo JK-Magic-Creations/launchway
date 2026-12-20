@@ -226,11 +226,15 @@ func (r *Registry) edge(kind string) (edgeDecl, bool) {
 	return d, ok
 }
 
-// touching are the kinds of edge that may go out of and into a kind of node: the kinds a removal of such a node must end.
-func (r *Registry) touching(node string) (out, in []string) {
+// touching are the kinds of edge of one owner that may go out of and into a kind of node: the kinds a removal of such a node by that
+// owner ends. The edges other owners drew to or from the node are theirs: they stay, pointing at a node that has ended.
+func (r *Registry) touching(node, owner string) (out, in []string) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for name, e := range r.edges {
+		if e.owner != owner {
+			continue
+		}
 		if slices.Contains(e.kind.From, node) {
 			out = append(out, name)
 		}

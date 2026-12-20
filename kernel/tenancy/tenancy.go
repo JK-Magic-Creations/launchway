@@ -320,8 +320,12 @@ type KernelSchema = core.KernelSchema
 // KernelSchemaOf is data.KernelSchemaOf.
 func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return core.KernelSchemaOf(recorded) }
 
-// HoldToIndexesBriefly is HoldToIndexes for a transaction whose later statements are not the reader's: it also returns the function
-// that puts the planner's settings back (data.HoldToIndexesBriefly).
-func HoldToIndexesBriefly(ctx context.Context, tx Tx) (time.Time, func(context.Context) error, error) {
-	return core.HoldToIndexesBriefly(ctx, tx)
+// HoldToIndexesBriefly is HoldToIndexes for a transaction whose later statements are not the reader's: the hold lasts until the
+// function it returns is called, which puts the planner's settings back and keeps the transaction alive past a statement that
+// failed (data.HoldToIndexesBriefly).
+func HoldToIndexesBriefly(ctx context.Context, tx Tx, timeout time.Duration) (time.Time, func(context.Context) error, error) {
+	return core.HoldToIndexesBriefly(ctx, tx, timeout)
 }
+
+// StatementTimedOut says whether a statement was ended by the statement timeout, as the driver reported it mid-transaction.
+func StatementTimedOut(err error) bool { return core.StatementTimedOut(err) }

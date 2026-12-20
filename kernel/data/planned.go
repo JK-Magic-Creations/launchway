@@ -2,6 +2,8 @@ package data
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data/setup"
@@ -50,27 +52,42 @@ func HoldToIndexes(ctx context.Context, tx DBTX) (time.Time, error) {
 // built by a .partitioned.sql file: the partition's name and the index's, cut to fit, and a short hash of both.
 func PartitionIndexName(partition, index string) string { return childIndexName(partition, index) }
 
-// planSettings reads the six settings the hold changes, as the transaction has them, so a short hold can put them back.
-const planSettings = `SELECT current_setting('enable_seqscan'), current_setting('enable_bitmapscan'), current_setting('enable_sort'), current_setting('enable_incremental_sort'), current_setting('jit'), current_setting('statement_timeout')`
+// holdBriefly is holdToIndexes with the statement timeout given: the first parameter, in milliseconds.
+const holdBriefly = `SELECT set_config('enable_seqscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_sort', 'off', true), set_config('enable_incremental_sort', 'off', true), set_config('jit', 'off', true), set_config('statement_timeout', $1, true), now()`
 
-// restorePlan puts the six settings back to the values planSettings read.
-const restorePlan = `SELECT set_config('enable_seqscan', $1, true), set_config('enable_bitmapscan', $2, true), set_config('enable_sort', $3, true), set_config('enable_incremental_sort', $4, true), set_config('jit', $5, true), set_config('statement_timeout', $6, true)`
+// heldRead is the savepoint a brief hold keeps its settings in.
+const heldRead = "lw_held_read"
 
 // HoldToIndexesBriefly is HoldToIndexes for a transaction that is not the reader's alone: a module's unit of work, whose own
-// statements follow the reads and must not be held to indexes or to the hold's statement timeout. It returns the settled time and a
-// function that puts the transaction's planner settings back as they were; the caller calls it when its reads are done.
-func HoldToIndexesBriefly(ctx context.Context, tx DBTX) (time.Time, func(context.Context) error, error) {
-	var was [6]string
-	if err := tx.QueryRow(ctx, planSettings).Scan(&was[0], &was[1], &was[2], &was[3], &was[4], &was[5]); err != nil {
+// statements follow the reads and whose writes must survive them. The hold is made inside a savepoint, and the function it
+// returns rolls the savepoint back and releases it: the planner settings and the statement timeout are the transaction's own
+// again, and a statement of the read that failed (a timeout, an error) does not abort the transaction. A read writes nothing, so
+// nothing is lost by the rollback. timeout bounds each statement of the read (zero is HeldStatementTimeout). The caller calls the
+// function when its reads are done, whatever they returned, and keeps the error it returns.
+func HoldToIndexesBriefly(ctx context.Context, tx DBTX, timeout time.Duration) (time.Time, func(context.Context) error, error) {
+	if timeout <= 0 {
+		timeout = HeldStatementTimeout
+	}
+	if _, err := tx.Exec(ctx, "SAVEPOINT "+heldRead); err != nil {
 		return time.Time{}, nil, err
 	}
-	settled, err := HoldToIndexes(ctx, tx)
-	if err != nil {
-		return time.Time{}, nil, err
+	end := func(ctx context.Context) error {
+		if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT "+heldRead); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "RELEASE SAVEPOINT "+heldRead)
+		return err
 	}
-	release := func(ctx context.Context) error {
-		var a, b, c, d, e, f string
-		return tx.QueryRow(ctx, restorePlan, was[0], was[1], was[2], was[3], was[4], was[5]).Scan(&a, &b, &c, &d, &e, &f)
+	var a, b, c, d, e, f string
+	var now time.Time
+	if err := tx.QueryRow(ctx, holdBriefly, strconv.FormatInt(max(1, timeout.Milliseconds()), 10)+"ms").Scan(&a, &b, &c, &d, &e, &f, &now); err != nil {
+		return time.Time{}, nil, errors.Join(err, end(ctx))
 	}
-	return settled, release, nil
+	return now.UTC().Add(-SettleAfter), end, nil
+}
+
+// StatementTimedOut says whether a statement of the transaction was ended by the statement timeout (the error as the driver gave
+// it, before the transaction ended).
+func StatementTimedOut(err error) bool {
+	return sqlState(err) == codeQueryCanceled || errors.Is(err, ErrStatementTimeout)
 }
