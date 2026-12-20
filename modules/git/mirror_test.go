@@ -725,7 +725,7 @@ func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
 		t.Error("a second read under the same fence gave another credential")
 	}
 	for _, e := range withSource.rec.Entries() {
-		if strings.Contains(fmt.Sprint(e.Facts), first.SourceToken) {
+		if strings.Contains(string(e.Facts), first.SourceToken) {
 			t.Errorf("an entry of %s holds the credential", e.Kind)
 		}
 	}

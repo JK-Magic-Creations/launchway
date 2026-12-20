@@ -36,7 +36,8 @@ func certPEM(t *testing.T) []byte {
 func writeMode(t *testing.T, dir, name string, body []byte, mode os.FileMode) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, body, mode); err != nil {
+	// The file is made as tight as the tests' hygiene wants and then given the mode the test names, which may be looser.
+	if err := os.WriteFile(p, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(p, mode); err != nil {
@@ -58,7 +59,7 @@ func TestTrustBundleAddsTheOwnersAuthoritiesToTheSystemsAndRefusesWhatItCannotTr
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(out)
+	got, err := readIn(out)
 	if err != nil || !strings.Contains(string(got), strings.TrimSpace(string(own))) || len(got) <= len(own) {
 		t.Fatalf("the bundle holds the owner's certificate and the system's: %d bytes, %v", len(got), err)
 	}
@@ -93,8 +94,12 @@ func TestAClientWithABundleTellsGitToVerifyAgainstIt(t *testing.T) {
 		saw := false
 		rec.mu.Lock()
 		for _, cmd := range rec.cmds {
-			keyed := slices.ContainsFunc(cmd.Env, func(e string) bool { return strings.HasPrefix(e, "GIT_CONFIG_KEY_") && strings.HasSuffix(e, "=http.sslCAInfo") })
-			valued := slices.ContainsFunc(cmd.Env, func(e string) bool { return bundle != "" && strings.HasPrefix(e, "GIT_CONFIG_VALUE_") && strings.HasSuffix(e, "="+bundle) })
+			keyed := slices.ContainsFunc(cmd.Env, func(e string) bool {
+				return strings.HasPrefix(e, "GIT_CONFIG_KEY_") && strings.HasSuffix(e, "=http.sslCAInfo")
+			})
+			valued := slices.ContainsFunc(cmd.Env, func(e string) bool {
+				return bundle != "" && strings.HasPrefix(e, "GIT_CONFIG_VALUE_") && strings.HasSuffix(e, "="+bundle)
+			})
 			saw = saw || keyed && valued
 		}
 		rec.mu.Unlock()
