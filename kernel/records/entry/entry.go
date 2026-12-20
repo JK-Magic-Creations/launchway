@@ -63,6 +63,9 @@ const (
 	ActorRole ActorKind = "role"
 	// ActorDeployKey is a deploy key of an Organization: a program that reaches Git over SSH with a key the Organization added.
 	ActorDeployKey ActorKind = "deploy_key"
+	// ActorItem is the read credential of one item of work, made for the Station that holds it: it reads one repository over HTTPS and nothing
+	// else, and ends with the item.
+	ActorItem ActorKind = "item"
 )
 
 // The ways an actor reached the platform (Actor.Via).
@@ -81,7 +84,7 @@ const (
 
 // Actors lists the kinds of actor, and Vias the ways they come in.
 func Actors() []ActorKind {
-	return []ActorKind{ActorPerson, ActorService, ActorStation, ActorAgent, ActorSystem, ActorOperator, ActorVendor, ActorRole, ActorDeployKey}
+	return []ActorKind{ActorPerson, ActorService, ActorStation, ActorAgent, ActorSystem, ActorOperator, ActorVendor, ActorRole, ActorDeployKey, ActorItem}
 }
 
 // Vias lists the ways an actor reaches the platform.

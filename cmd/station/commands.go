@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/git"
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 	"github.com/jk-magic-creations/launchway-kernel/station/state"
 )
@@ -288,6 +289,9 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	addCommon(fs, &c)
 	addFlightFlags(fs, &ff)
+	mf := addMirrorFlags(fs)
+	var gitCA string
+	fs.StringVar(&gitCA, "git-ca-file", "", "a PEM file of certificate authorities, added to the system's, that the Station's Git trusts over HTTPS (for this server and for hosts with a private authority); readable only by its owner; verification cannot be turned off")
 	fs.IntVar(&maxItems, "max-items", 1, "how many items run at once, from 1 to 32")
 	fs.DurationVar(&grace, "grace", 30*time.Second, "how long running handlers may go on after the program is asked to stop")
 	fs.StringVar(&storesFile, "secret-stores", "", "a JSON file that names the stores this Station reads secrets from, readable only by its owner")
@@ -299,10 +303,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if code := c.needState(stderr); code != exitOK {
 		return code
 	}
-	if fault := runFlagFault(maxItems, storesFile, ceilingFile, noSecrets); fault != "" {
-		return say(stderr, exitUsage, "station run: %s\n", fault)
-	}
-	if fault := ff.fault(); fault != "" {
+	if fault := firstFault(runFlagFault(maxItems, storesFile, ceilingFile, noSecrets), ff.fault(), mf.fault()); fault != "" {
 		return say(stderr, exitUsage, "station run: %s\n", fault)
 	}
 	log, err := c.logger(stderr)
@@ -317,9 +318,15 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
+	if err = c.gitTrust(gitCA, &ff, mf); err != nil {
+		return failed(stderr, err)
+	}
 	root, cancelRoot := context.WithCancel(context.Background())
 	defer cancelRoot()
 	if err = registerFlight(root, a, ff, id.Station.String(), log, clk, layer); err != nil {
+		return failed(stderr, err)
+	}
+	if err = registerMirror(a, *mf, layer, log); err != nil {
 		return failed(stderr, err)
 	}
 	log.Info("running", "station", id.Station.String(), "max_items", maxItems, "executor", ff.executor)
@@ -355,6 +362,16 @@ func (c common) newAgent(layer *secrets.Layer, maxItems int, grace time.Duration
 		Server: cl, Client: cl, Secrets: layer, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
 	})
 	return a, id, err
+}
+
+// firstFault is the first of the faults of the flags that is not empty, or "" when none is.
+func firstFault(faults ...string) string {
+	for _, f := range faults {
+		if f != "" {
+			return f
+		}
+	}
+	return ""
 }
 
 // runFlagFault says what is wrong with the flags of run, or "" when nothing is.
@@ -481,4 +498,19 @@ func rotateKey(args []string, stderr io.Writer, clk clock.Clock) int {
 		return failed(stderr, fmt.Errorf("the server moved the Station to a new key, but the new key could not be saved: join again with a new join code: %w", err))
 	}
 	return say(stderr, exitOK, "station: moved to key version %d\n", ver)
+}
+
+// gitTrust makes the bundle of certificate authorities the Station's Git verifies HTTPS servers with from the file --git-ca-file names, in
+// the Station's state directory, and gives its path to both Git clients (the steps' and the mirrors'). With no file the clients keep the
+// system's authorities.
+func (c common) gitTrust(file string, ff *flightFlags, mf *mirrorFlags) error {
+	if file == "" {
+		return nil
+	}
+	path, err := git.TrustBundle(file, c.stateDir)
+	if err != nil {
+		return err
+	}
+	ff.caFile, mf.caFile = path, path
+	return nil
 }

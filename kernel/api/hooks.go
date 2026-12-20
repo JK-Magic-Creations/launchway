@@ -33,7 +33,8 @@ type Principal struct {
 	// unless it is recent enough.
 	AuthTime time.Time
 	// Repositories are, for a deploy key, the repositories it names: a transport of Git answers every other repository as a missing
-	// one. It is read for every command and is meaningful only for the kind ActorDeployKey, whose set may be empty (but never nil).
+	// one. It is read for every command and is meaningful only for the kinds ActorDeployKey and ActorItem, whose set may be empty (but
+	// never nil).
 	Repositories *RepositoryScope
 }
 
@@ -321,11 +322,11 @@ func agentSafeties() []string {
 	return []string{contract.SafetyRead, contract.SafetyChange, contract.SafetyDestructive}
 }
 
-// limitRepository narrows the decision of the module to what the credential may reach: a deploy key reaches the repositories it names and
-// no other, and any other repository, a public one too, is answered as one that is not there (the zero id, not allowed). Every other
+// limitRepository narrows the decision of the module to what the credential may reach: a deploy key reaches the repositories it names, an item
+// credential the one it was made for, and no other, and any other repository, a public one too, is answered as one that is not there (the zero id, not allowed). Every other
 // kind of caller is not narrowed.
 func (p Principal) limitRepository(repository uuid.UUID, version int64, allowed bool) (uuid.UUID, int64, bool) {
-	if p.Kind == entry.ActorDeployKey && !p.Repositories.Contains(repository) {
+	if (p.Kind == entry.ActorDeployKey || p.Kind == entry.ActorItem) && !p.Repositories.Contains(repository) {
 		return uuid.Nil, 0, false
 	}
 	return repository, version, allowed

@@ -754,3 +754,8 @@ func (r *ReplayMemory) Take(owner, id string, until, now time.Time) bool {
 func (s *Service) ReplayMemories() (station, role *ReplayMemory) {
 	return &ReplayMemory{m: s.replays}, &ReplayMemory{m: s.roleReplays}
 }
+
+// StationKeyRefForTest is the token reference of a Station's key version, the text a unit run as that Station carries.
+func StationKeyRefForTest(station uuid.UUID, version int32) uuid.UUID {
+	return stationKeyRef(station, version)
+}

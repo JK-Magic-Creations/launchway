@@ -93,6 +93,9 @@ type Config struct {
 	Wake func(org, pool uuid.UUID, labels []string)
 	// ModuleKinds maps each kind of item a module declares to that module's name. A kind not in it is the kernel's.
 	ModuleKinds map[string]string
+	// Keys is the key service, for the read credentials of items (Units.MintReadIn, Queue.VerifyRead). Without it a read credential is
+	// neither made nor accepted.
+	Keys Keys
 }
 
 // Queue is the queue of station items of one server.
@@ -102,6 +105,7 @@ type Queue struct {
 	limits Limits
 	wake   func(org, pool uuid.UUID, labels []string)
 	kinds  map[string]string
+	keys   Keys
 }
 
 // Errors of the queue.
@@ -174,7 +178,7 @@ func New(cfg Config) (*Queue, error) {
 	if cfg.Clock == nil || cfg.Recorder == nil {
 		return nil, ErrConfig
 	}
-	return &Queue{clock: cfg.Clock, rec: cfg.Recorder, limits: cfg.Limits.withDefaults(), wake: cfg.Wake, kinds: maps.Clone(cfg.ModuleKinds)}, nil
+	return &Queue{clock: cfg.Clock, rec: cfg.Recorder, limits: cfg.Limits.withDefaults(), wake: cfg.Wake, kinds: maps.Clone(cfg.ModuleKinds), keys: cfg.Keys}, nil
 }
 
 // Limits are the settings the queue runs with.

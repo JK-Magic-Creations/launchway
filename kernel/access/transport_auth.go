@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 )
 
@@ -26,6 +27,9 @@ func (s *Service) AuthenticateTransport(ctx context.Context, authorization strin
 	text, ok := transportToken(authorization)
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
+	}
+	if stations.IsReadCredential(text) {
+		return s.itemCaller(ctx, text)
 	}
 	return s.tokenCaller(ctx, text)
 }
