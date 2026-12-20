@@ -43,19 +43,22 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // StepWork is what a Station is told of a step item it holds: everything to run, and nothing it must resolve beyond the references.
 type StepWork struct {
-	FlightID       uuid.UUID
-	Step           string
-	Attempt        int
-	RepositoryURL  string
-	Credential     *keys.SecretRef
-	Commit         string
-	Checkout       definition.Checkout
-	Image          definition.Image
-	Run            string
-	Env            map[string]string
-	Secrets        map[string]keys.SecretRef
-	TimeoutSeconds int
-	Artifacts      []definition.Artifact
+	FlightID      uuid.UUID
+	Step          string
+	Attempt       int
+	RepositoryURL string
+	Credential    *keys.SecretRef
+	Commit        string
+	// Ref, RefKind and Event say what the Flight is for: the branch or tag name (or the commit), what it is, and what started it (EventPush
+	// or EventManual). A rule of a Station that is limited by branch or event reads them.
+	Ref, RefKind, Event string
+	Checkout            definition.Checkout
+	Image               definition.Image
+	Run                 string
+	Env                 map[string]string
+	Secrets             map[string]keys.SecretRef
+	TimeoutSeconds      int
+	Artifacts           []definition.Artifact
 }
 
 // StepResult is what a Station reports of a step item.
@@ -195,6 +198,7 @@ func stepWorkOf(s stepOf) (StepWork, error) {
 	}
 	out := StepWork{
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
+		Ref: s.flight.Ref, RefKind: refKindOf(s.flight), Event: eventOf(s.flight),
 		Checkout: s.def.Checkout, Image: step.Image, Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
 	}
 	if s.pipe.CredentialStore != nil && s.pipe.CredentialKey != nil {

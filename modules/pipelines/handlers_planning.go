@@ -28,6 +28,9 @@ type PlanWorkBody struct {
 	Credential     *CredentialRefBody `json:"credential,omitempty"`
 	Ref            string             `json:"ref"`
 	DefinitionPath string             `json:"definition_path"`
+	FlightRef      string             `json:"flight_ref"`
+	RefKind        string             `json:"ref_kind,omitempty"`
+	Event          string             `json:"event"`
 }
 
 // PlanResultBody is a Station's report of a plan item.
@@ -63,7 +66,7 @@ func (h *handlers) heldPlan(ctx context.Context, call *api.OrgCall, in PlanFence
 	if err != nil {
 		return PlanWorkBody{}, flightProblem(err)
 	}
-	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath}
+	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath, FlightRef: w.FlightRef, RefKind: w.RefKind, Event: w.Event}
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
 	}
@@ -90,6 +93,9 @@ type StepWorkBody struct {
 	RepositoryURL  string             `json:"repository_url"`
 	Credential     *CredentialRefBody `json:"credential,omitempty"`
 	Commit         string             `json:"commit"`
+	Ref            string             `json:"ref"`
+	RefKind        string             `json:"ref_kind,omitempty"`
+	Event          string             `json:"event"`
 	Checkout       CheckoutBody       `json:"checkout"`
 	Image          ImageBody          `json:"image"`
 	Run            string             `json:"run"`
@@ -157,7 +163,7 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 
 func stepWorkBodyOf(w StepWork) StepWorkBody {
 	out := StepWorkBody{
-		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Run: w.Run,
+		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, Run: w.Run,
 		Checkout: CheckoutBody{Enabled: w.Checkout.Enabled, Depth: w.Checkout.Depth, Sparse: nonNil(w.Checkout.Sparse), Submodules: w.Checkout.Submodules, LargeFiles: w.Checkout.LargeFiles},
 		Image:    ImageBody{Ref: w.Image.Ref, Digest: w.Image.Digest}, TimeoutSeconds: w.TimeoutSeconds,
 		Env: []EnvBody{}, Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},

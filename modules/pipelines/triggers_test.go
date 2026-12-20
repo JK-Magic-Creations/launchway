@@ -274,3 +274,52 @@ func TestAPushPastAPipelinesLimitOfOpenFlightsIsSkippedWithItsReason(t *testing.
 		t.Errorf("the decisions: %v", rows)
 	}
 }
+
+// A step of a Flight a push started is told the ref, what the ref is and the event: a push to the branch main gives ref main, kind branch
+// and event push; a tag that is named main gives kind tag; a Flight started by hand is told the event manual and, once its definition has
+// been read, the kind the Station reported.
+func TestAStepIsToldTheRefItsKindAndTheEventThatStartedTheFlight(t *testing.T) {
+	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: [main], tags: ['*']}}\nsteps:\n  build: {run: make}\n"
+	for name, c := range map[string]struct{ ref, kind, event string }{
+		"a branch": {"refs/heads/main", pipelines.RefBranch, pipelines.EventPush},
+		"a tag":    {"refs/tags/main", pipelines.RefTag, pipelines.EventPush},
+		"by hand":  {"", pipelines.RefBranch, pipelines.EventManual},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newFlightWorld(t)
+			var item uuid.UUID
+			var fence int64
+			if c.ref == "" {
+				_, item, fence = w.planned(t, "p")
+			} else {
+				repo := uuid.New()
+				w.linked(t, "p", repo)
+				if err := w.onPush(t, push(t, uuid.New(), repo, c.ref, pushA, pushB, nil, false)); err != nil {
+					t.Fatal(err)
+				}
+				item, fence = w.fix.ClaimQueued(t, w.station)
+			}
+			var plan pipelines.PlanWork
+			if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (e error) {
+				plan, e = w.flights.HeldPlan(ctx, u, item, fence)
+				return e
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if plan.Event != c.event || plan.FlightRef != "main" && c.ref != "" {
+				t.Errorf("the plan work: %+v", plan)
+			}
+			in := readResult(fence, source)
+			if c.ref != "" {
+				in.Commit, in.RefKind = pushB, pipelines.RefCommit
+			}
+			if _, err := w.report(t, item, in); err != nil {
+				t.Fatal(err)
+			}
+			h := w.take(t)
+			if c.ref != "" && h.work.Ref != "main" || h.work.RefKind != c.kind || h.work.Event != c.event {
+				t.Errorf("the step work: ref %q kind %q event %q, want kind %q event %q", h.work.Ref, h.work.RefKind, h.work.Event, c.kind, c.event)
+			}
+		})
+	}
+}

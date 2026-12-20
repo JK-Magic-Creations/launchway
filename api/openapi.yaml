@@ -4909,6 +4909,8 @@ paths:
                   key: apps/git/robot
                   store: vault
                 definition_path: .launchway/pipeline.yml
+                event: manual
+                flight_ref: main
                 ref: main
                 repository_url: https://git.example.com/acme/payments.git
         "400":
@@ -5050,9 +5052,12 @@ paths:
                   submodules: off
                 commit: 0123456789abcdef0123456789abcdef01234567
                 env: []
+                event: push
                 flight: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
                 image:
                   ref: registry.example.com/base/go:1.27
+                ref: main
+                ref_kind: branch
                 repository_url: https://git.example.com/acme/payments.git
                 run: go build ./...
                 secrets: []
@@ -12340,6 +12345,8 @@ components:
         - repository_url
         - ref
         - definition_path
+        - flight_ref
+        - event
       type: object
       additionalProperties: false
       properties:
@@ -12349,10 +12356,27 @@ components:
           description: The path of the definition file in the repository.
           type: string
           maxLength: 512
-        ref:
-          description: The branch, tag or commit the Flight runs at.
+        event:
+          description: What started the Flight.
+          type: string
+          enum:
+            - push
+            - manual
+        flight_ref:
+          description: The ref the Flight was asked to run at, as given; for a Flight a push started, the name of the branch or the tag.
           type: string
           maxLength: 256
+        ref:
+          description: The branch, tag or commit the definition is read at; for a Flight a push started, the commit the push moved the ref to.
+          type: string
+          maxLength: 256
+        ref_kind:
+          description: What the ref of the Flight is; absent when it is not known yet (a Flight started by hand at a name the Station has not read).
+          type: string
+          enum:
+            - branch
+            - tag
+            - commit
         repository_url:
           description: The address of the repository, as the pipeline names it.
           type: string
@@ -13555,6 +13579,8 @@ components:
         - attempt
         - repository_url
         - commit
+        - ref
+        - event
         - checkout
         - image
         - run
@@ -13647,6 +13673,12 @@ components:
                 type: string
                 maxLength: 4096
           maxItems: 100
+        event:
+          description: What started the Flight.
+          type: string
+          enum:
+            - push
+            - manual
         flight:
           description: The Flight the step belongs to.
           type: string
@@ -13666,6 +13698,17 @@ components:
               description: The reference as written. A tag is pinned to a digest by the Station when the step starts.
               type: string
               maxLength: 512
+        ref:
+          description: The ref the Flight runs for, as given. It is the name of the branch or the tag a push moved, or what the person asked for.
+          type: string
+          maxLength: 256
+        ref_kind:
+          description: What the ref is; absent only for a Flight started by hand whose ref the Station has not told apart.
+          type: string
+          enum:
+            - branch
+            - tag
+            - commit
         repository_url:
           description: The address of the repository to clone.
           type: string

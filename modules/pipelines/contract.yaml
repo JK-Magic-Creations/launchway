@@ -861,6 +861,8 @@ paths:
                   field: token
                 ref: main
                 definition_path: .launchway/pipeline.yml
+                flight_ref: main
+                event: manual
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -976,6 +978,9 @@ paths:
                 attempt: 1
                 repository_url: https://git.example.com/acme/payments.git
                 commit: 0123456789abcdef0123456789abcdef01234567
+                ref: main
+                ref_kind: branch
+                event: push
                 checkout: {enabled: true, depth: 1, sparse: [], submodules: "off", large_files: false}
                 image: {ref: "registry.example.com/base/go:1.27"}
                 run: go build ./...
@@ -1378,7 +1383,7 @@ components:
       type: object
       description: Where the definition of a Flight is read from.
       additionalProperties: false
-      required: [repository_url, ref, definition_path]
+      required: [repository_url, ref, definition_path, flight_ref, event]
       properties:
         repository_url:
           type: string
@@ -1388,8 +1393,20 @@ components:
           $ref: "#/components/schemas/PlanCredentialRef"
         ref:
           type: string
-          description: The branch, tag or commit the Flight runs at.
+          description: The branch, tag or commit the definition is read at; for a Flight a push started, the commit the push moved the ref to.
           maxLength: 256
+        flight_ref:
+          type: string
+          description: The ref the Flight was asked to run at, as given; for a Flight a push started, the name of the branch or the tag.
+          maxLength: 256
+        ref_kind:
+          type: string
+          enum: [branch, tag, commit]
+          description: What the ref of the Flight is; absent when it is not known yet (a Flight started by hand at a name the Station has not read).
+        event:
+          type: string
+          enum: [push, manual]
+          description: What started the Flight.
         definition_path:
           type: string
           description: The path of the definition file in the repository.
@@ -1473,7 +1490,7 @@ components:
       type: object
       description: Everything a Station needs to run one attempt of a step.
       additionalProperties: false
-      required: [flight, step, attempt, repository_url, commit, checkout, image, run, env, secrets, timeout_seconds, artifacts]
+      required: [flight, step, attempt, repository_url, commit, ref, event, checkout, image, run, env, secrets, timeout_seconds, artifacts]
       properties:
         flight:
           type: string
@@ -1497,6 +1514,18 @@ components:
           type: string
           description: The full commit id to check out, the one the definition was read at.
           maxLength: 64
+        ref:
+          type: string
+          description: The ref the Flight runs for, as given. It is the name of the branch or the tag a push moved, or what the person asked for.
+          maxLength: 256
+        ref_kind:
+          type: string
+          enum: [branch, tag, commit]
+          description: What the ref is; absent only for a Flight started by hand whose ref the Station has not told apart.
+        event:
+          type: string
+          enum: [push, manual]
+          description: What started the Flight.
         checkout:
           type: object
           description: How to clone.

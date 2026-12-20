@@ -1109,8 +1109,14 @@ export interface Schemas {
     readonly credential?: Schemas["PlanCredentialRef"];
     /** The path of the definition file in the repository. */
     readonly definition_path: string;
-    /** The branch, tag or commit the Flight runs at. */
+    /** What started the Flight. */
+    readonly event: "push" | "manual";
+    /** The ref the Flight was asked to run at, as given; for a Flight a push started, the name of the branch or the tag. */
+    readonly flight_ref: string;
+    /** The branch, tag or commit the definition is read at; for a Flight a push started, the commit the push moved the ref to. */
     readonly ref: string;
+    /** What the ref of the Flight is; absent when it is not known yet (a Flight started by hand at a name the Station has not read). */
+    readonly ref_kind?: "branch" | "tag" | "commit";
     /** The address of the repository, as the pipeline names it. */
     readonly repository_url: string;
   };
@@ -1626,6 +1632,8 @@ export interface Schemas {
       readonly name: string;
       readonly value: string;
     }[];
+    /** What started the Flight. */
+    readonly event: "push" | "manual";
     /** The Flight the step belongs to. */
     readonly flight: string;
     /** The image the step runs in. */
@@ -1635,6 +1643,10 @@ export interface Schemas {
       /** The reference as written. A tag is pinned to a digest by the Station when the step starts. */
       readonly ref: string;
     };
+    /** The ref the Flight runs for, as given. It is the name of the branch or the tag a push moved, or what the person asked for. */
+    readonly ref: string;
+    /** What the ref is; absent only for a Flight started by hand whose ref the Station has not told apart. */
+    readonly ref_kind?: "branch" | "tag" | "commit";
     /** The address of the repository to clone. */
     readonly repository_url: string;
     /** The commands, run with sh -e. */

@@ -56,6 +56,33 @@ func (t *PushTrigger) column() []string {
 	return t.Changed
 }
 
+// The events that start a Flight, as a step is told of them: EventPush for a Flight a push started, EventManual for one a person, a
+// service, an agent or the system asked for.
+const (
+	EventPush   = "push"
+	EventManual = "manual"
+)
+
+// eventOf is what started a Flight.
+func eventOf(fl pipelinesdb.PipelinesFlight) string {
+	if fl.TriggerEvent != nil {
+		return EventPush
+	}
+	return EventManual
+}
+
+// refKindOf is what a Flight's ref is, when it is known: a push says at the start whether it moved a branch or a tag, a full commit id
+// is a commit, and any other ref is what the Station reported when it read the definition (empty before that).
+func refKindOf(fl pipelinesdb.PipelinesFlight) string {
+	switch {
+	case fl.TriggerRefKind != nil:
+		return *fl.TriggerRefKind
+	case fullCommit(fl.Ref):
+		return RefCommit
+	}
+	return deref(fl.RefKind)
+}
+
 // The decisions a trigger records.
 const (
 	DecisionStarted = "started"

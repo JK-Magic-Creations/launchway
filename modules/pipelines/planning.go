@@ -96,6 +96,10 @@ type PlanWork struct {
 	Credential     *keys.SecretRef
 	Ref            string
 	DefinitionPath string
+	// FlightRef, RefKind and Event say what the Flight is for: the ref it was asked to run at (the branch or tag name of a push, where Ref
+	// is the pushed commit), what the ref is when it is known (empty before the definition is read, unless a push or a commit says), and
+	// what started it (EventPush or EventManual).
+	FlightRef, RefKind, Event string
 }
 
 // PlanResult is what a Station reports of a plan item: CodeRead with the commit, the kind of ref and the text of the file, or why it could not.
@@ -177,7 +181,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return PlanWork{}, notFound(err)
 	}
-	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath}
+	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fl.Ref, RefKind: refKindOf(fl), Event: eventOf(fl)}
 	if pr.CredentialStore != nil && pr.CredentialKey != nil {
 		ref := keys.SecretRef{Store: *pr.CredentialStore, Key: *pr.CredentialKey}
 		if pr.CredentialField != nil {
