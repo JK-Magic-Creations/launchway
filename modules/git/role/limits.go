@@ -41,6 +41,13 @@ type Limits struct {
 	// HeaderTimeout is how long a client may take to send the headers of a request, when the Server is set up with ConfigureHTTP.
 	// Default 20 seconds.
 	HeaderTimeout time.Duration
+	// MaxChangedPaths is the most files of one pushed ref the server lists as changed; a move past it is told as unknown. Default 1000.
+	MaxChangedPaths int
+	// MaxChangedBytes is the most bytes of those names for one ref; past it the list is unknown. Default 32 KiB.
+	MaxChangedBytes int64
+	// ChangedPathsTimeout is how long reading the changed paths of all the refs of one push may take; the refs not read in time are
+	// told as unknown. Default 10 seconds.
+	ChangedPathsTimeout time.Duration
 }
 
 // Default values of Limits.
@@ -56,6 +63,9 @@ const (
 	defaultRatePerCaller    = 50
 	defaultRateBurst        = 200
 	defaultHeaderTimeout    = 20 * time.Second
+	defaultMaxChangedPaths  = 1000
+	defaultMaxChangedBytes  = 32 << 10
+	defaultChangedTimeout   = 10 * time.Second
 	// maxHeaderBytes is the most the headers of a request may come to, when the Server is set up with ConfigureHTTP. The headers of
 	// a Git request are a handful of short ones and a credential.
 	maxHeaderBytes = 64 << 10
@@ -73,7 +83,8 @@ func (l Limits) withDefaults() (Limits, error) {
 		{"MaxPushBytes", l.MaxPushBytes}, {"MaxFetchBytes", l.MaxFetchBytes}, {"MaxCommandBytes", l.MaxCommandBytes},
 		{"MaxConcurrent", int64(l.MaxConcurrent)}, {"MaxPerCaller", int64(l.MaxPerCaller)}, {"QueueWait", int64(l.QueueWait)},
 		{"MaxPending", int64(l.MaxPending)}, {"RatePerCaller", int64(l.RatePerCaller)}, {"RateBurst", int64(l.RateBurst)},
-		{"HeaderTimeout", int64(l.HeaderTimeout)},
+		{"HeaderTimeout", int64(l.HeaderTimeout)}, {"MaxChangedPaths", int64(l.MaxChangedPaths)}, {"MaxChangedBytes", l.MaxChangedBytes},
+		{"ChangedPathsTimeout", int64(l.ChangedPathsTimeout)},
 	} {
 		if f.value < 0 {
 			return l, fmt.Errorf("%w: %s is %d", ErrLimits, f.name, f.value)
@@ -102,6 +113,11 @@ func (l Limits) withDefaults() (Limits, error) {
 		l.RateBurst = defaultRateBurst
 	}
 	l.HeaderTimeout = orDuration(l.HeaderTimeout, defaultHeaderTimeout)
+	l.ChangedPathsTimeout = orDuration(l.ChangedPathsTimeout, defaultChangedTimeout)
+	l.MaxChangedBytes = orBytes(l.MaxChangedBytes, defaultMaxChangedBytes)
+	if l.MaxChangedPaths == 0 {
+		l.MaxChangedPaths = defaultMaxChangedPaths
+	}
 	return l, nil
 }
 

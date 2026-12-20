@@ -3,6 +3,7 @@ package module_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -88,5 +89,25 @@ func TestAModuleStartedWithNoQueueCannotSendASignal(t *testing.T) {
 	sent = kit.Signals().Send(t.Context(), (*work.Unit)(nil), "sender.happened", uuid.New(), "x")
 	if !errors.Is(sent, module.ErrSignal) {
 		t.Errorf("a send with no queue: %v", sent)
+	}
+}
+
+// The key a signal's job is deduplicated by (the kind, a colon and the id) never passes the 200 bytes the queue allows, however long the
+// module's name and the signal's: the longest name the rules allow still fits, and a longer module part is refused.
+func TestTheLongestSignalNameFitsTheDeduplicationKey(t *testing.T) {
+	longest := strings.Repeat("a", 31) + "." + strings.Repeat("b", 64)
+	if key := longest + ":" + uuid.New().String(); len(key) > 200 {
+		t.Errorf("the key of the longest signal is %d bytes", len(key))
+	}
+	tooLong := with(strings.Repeat("a", 31), func(m *module.Manifest) {
+		m.Signals = []module.SignalKind{{Kind: strings.Repeat("a", 32) + ".x", Explain: "x"}}
+	})
+	if _, err := module.Load(tooLong); !errors.Is(err, module.ErrManifest) {
+		t.Errorf("a signal whose module part is longer than a module's name: %v", err)
+	}
+	if _, err := module.Load(with(strings.Repeat("a", 31), func(m *module.Manifest) {
+		m.Signals = []module.SignalKind{{Kind: longest, Explain: "x"}}
+	})); err != nil {
+		t.Errorf("the longest signal the rules allow: %v", err)
 	}
 }

@@ -3,15 +3,21 @@ package git
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 )
 
 // decideTransport resolves the name in the door's read-only unit. A refusal to read and a missing repository both return no id
@@ -71,13 +77,13 @@ const (
 
 // recordTransport writes one entry for each ref Git acknowledged, in raw name order. Encode before splitting: a Git ref
 // need not be UTF-8, and even a valid UTF-8 name could be split inside a character.
-func (*Hosting) recordTransport(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string][2]string) error {
+func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string]api.RefUpdate) error {
 	names := make([]string, 0, len(updates))
 	for name, ids := range updates {
 		if len(name) == 0 || len(name) > transportRefNameBytes {
 			return errTransportRefName
 		}
-		if !validTransportObjectIDs(ids) {
+		if !validTransportObjectIDs([2]string{ids.Old, ids.New}) {
 			return errTransportObjectIDs
 		}
 		names = append(names, name)
@@ -85,7 +91,7 @@ func (*Hosting) recordTransport(ctx context.Context, u *work.Unit, repository uu
 	slices.Sort(names)
 	for _, name := range names {
 		ids := updates[name]
-		facts := map[string]any{"old": ids[0], "new": ids[1], "ref_encoding": transportRefEncoding}
+		facts := map[string]any{"old": ids.Old, "new": ids.New, "ref_encoding": transportRefEncoding}
 		if via, ok := api.TransportViaFrom(ctx); ok {
 			facts["way"], facts["key"] = via.Way, via.Credential
 		}
@@ -99,8 +105,62 @@ func (*Hosting) recordTransport(ctx context.Context, u *work.Unit, repository uu
 		if err := u.Record(ctx, entry.Entry{Kind: KindPushRefUpdated, Target: target(repository), Facts: facts}); err != nil {
 			return err
 		}
+		if err := h.sendRefUpdated(ctx, u, repository, name, ids); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// SignalRefUpdated is the signal of a ref a push moved: a module that acts on pushes subscribes to it (RefUpdatedSignal is its payload).
+const SignalRefUpdated = "git.ref_updated"
+
+// RefUpdatedSignal is the payload of SignalRefUpdated. Ref is the full name of the ref; Old and New are the object ids it moved from and
+// to (all zeros when the push made or deleted the ref). Changed lists the paths the move changed when ChangedKnown is set, and is empty
+// when it is not: an unknown list is not an empty one, and a reader that filters on paths treats it as matching every path.
+type RefUpdatedSignal struct {
+	Repository   uuid.UUID `json:"repository"`
+	Ref          string    `json:"ref"`
+	Old          string    `json:"old"`
+	New          string    `json:"new"`
+	Changed      []string  `json:"changed"`
+	ChangedKnown bool      `json:"changed_known"`
+	// Order is the number the push was given in its Organization, in the unit that recorded it: a push that follows another has a larger
+	// one, whatever the clocks say, and a reader orders the pushes of a ref by it.
+	Order int64 `json:"order"`
+	// Push is the id of the push the ref moved in, the same for every ref of it and different for every push, even of the same move.
+	Push uuid.UUID `json:"push"`
+	// PusherKind and Pusher name who pushed, and Holds lists the permissions the door asked after that the pusher holds.
+	PusherKind string    `json:"pusher_kind"`
+	Pusher     uuid.UUID `json:"pusher"`
+	Holds      []string  `json:"holds"`
+}
+
+// sendRefUpdated sends the signal of one ref, in the unit that recorded it, so the signal and the record exist together or not at all.
+// The signal's id is made from the push and the ref, so a push is one signal for each ref and a later push of the same move (a tag
+// deleted and made again at the same commit, a branch that goes from A to B to A to B) is another. A ref whose name is not text (Git allows
+// any bytes) is not signaled: its entry holds its name, and no filter a person writes names it. A list of paths that would not fit
+// the signal is sent as unknown.
+func (h *Hosting) sendRefUpdated(ctx context.Context, u *work.Unit, repository uuid.UUID, name string, ids api.RefUpdate) error {
+	if h.signals == nil || !utf8.ValidString(name) {
+		return nil
+	}
+	by := u.Actor()
+	push := uuid.NewSHA1(repository, []byte(u.Call().Request))
+	order, err := gitdb.New(u.Tx()).NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: u.Organization(), ID: uuid.New()})
+	if err != nil {
+		return err
+	}
+	body := RefUpdatedSignal{Repository: repository, Ref: name, Old: ids.Old, New: ids.New, Changed: []string{}, ChangedKnown: ids.ChangedKnown,
+		Order: order, Push: push, PusherKind: string(by.Kind), Pusher: by.Ref, Holds: append([]string{}, ids.Held...)}
+	if ids.ChangedKnown {
+		body.Changed = ids.Changed
+		if raw, err := json.Marshal(body); err != nil || len(raw) > module.MaxSignalPayload-1024 {
+			body.Changed, body.ChangedKnown = []string{}, false
+		}
+	}
+	id := uuid.NewSHA1(push, []byte(name))
+	return h.signals.Send(ctx, u, SignalRefUpdated, id, body)
 }
 
 func validTransportObjectIDs(ids [2]string) bool {
@@ -116,4 +176,39 @@ func validTransportObjectIDs(ids [2]string) bool {
 		}
 	}
 	return true
+}
+
+// SignalRemoved is the signal of a repository removed for good (RemovedSignal is its payload).
+const SignalRemoved = "git.repository_removed"
+
+// RemovedSignal is the payload of SignalRemoved.
+type RemovedSignal struct {
+	Repository uuid.UUID `json:"repository"`
+}
+
+// sendRemoved tells the modules that subscribed that a repository is gone for good, in the unit that removed it.
+func (h *Hosting) sendRemoved(ctx context.Context, u *work.Unit, repository uuid.UUID) error {
+	if h.signals == nil {
+		return nil
+	}
+	return h.signals.Send(ctx, u, SignalRemoved, repository, RemovedSignal{Repository: repository})
+}
+
+// LookupRepository is the lookup of a live repository by id, for the modules that link to one.
+const LookupRepository = "git.repository"
+
+// lookupRepository says whether an id names a live repository of the unit's Organization.
+func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return module.Found{}, false, nil
+	}
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	found := module.Found{Name: row.Name, DefaultBranch: row.DefaultBranch}
+	if h.cfg.CloneBase != "" {
+		found.Address = strings.TrimSuffix(h.cfg.CloneBase, "/") + "/" + u.Slug() + "/" + row.Name
+	}
+	return found, true, nil
 }

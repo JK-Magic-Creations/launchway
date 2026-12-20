@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockTrashed", "NextPushOrder", "PurgeRepository", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
 			{Name: "AliasByKey", Run: runAliasByKey},
@@ -22,15 +22,18 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "DefaultServer", Run: runDefaultServer},
 			{Name: "DeleteAlias", Run: runDeleteAlias},
 			{Name: "EraseAliases", Run: runEraseAliases},
+			{Name: "ErasePushCounters", Run: runErasePushCounters},
 			{Name: "EraseRepositories", Run: runEraseRepositories},
 			{Name: "EraseServers", Run: runEraseServers},
 			{Name: "ListLive", Run: runListLive},
 			{Name: "ListServers", Run: runListServers},
 			{Name: "ListTrashed", Run: runListTrashed},
 			{Name: "LiveByAlias", Run: runLiveByAlias},
+			{Name: "LiveByID", Run: runLiveByID},
 			{Name: "LiveByKey", Run: runLiveByKey},
 			{Name: "LockLive", Run: runLockLive},
 			{Name: "LockTrashed", Run: runLockTrashed},
+			{Name: "NextPushOrder", Run: runNextPushOrder},
 			{Name: "PurgeRepository", Run: runPurgeRepository},
 			{Name: "ReconcilePage", Run: runReconcilePage},
 			{Name: "ReleaseAlias", Run: runReleaseAlias},
@@ -131,6 +134,17 @@ func runEraseAliases(ctx context.Context, qr *gitdb.Queries, v call.Values, tune
 	return out
 }
 
+func runErasePushCounters(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "ErasePushCounters", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.ErasePushCounters(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runEraseRepositories(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbEraseRepositoriesParams(v)
@@ -197,6 +211,17 @@ func runLiveByAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune 
 	return out
 }
 
+func runLiveByID(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbLiveByIDParams(v)
+	call.Tune(tune, "LiveByID", &a1)
+	collectgitdbLiveByIDParams(&out.Given, a1)
+	r0, err := qr.LiveByID(ctx, a1)
+	out.Err = err
+	collectgitdbGitRepository(&out.Returned, r0)
+	return out
+}
+
 func runLiveByKey(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbLiveByKeyParams(v)
@@ -227,6 +252,17 @@ func runLockTrashed(ctx context.Context, qr *gitdb.Queries, v call.Values, tune 
 	r0, err := qr.LockTrashed(ctx, a1)
 	out.Err = err
 	collectgitdbGitRepository(&out.Returned, r0)
+	return out
+}
+
+func runNextPushOrder(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbNextPushOrderParams(v)
+	call.Tune(tune, "NextPushOrder", &a1)
+	collectgitdbNextPushOrderParams(&out.Given, a1)
+	r0, err := qr.NextPushOrder(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -548,6 +584,18 @@ func collectgitdbLiveByAliasParams(dst *[]string, v gitdb.LiveByAliasParams) {
 	call.Bytes(dst, v.NameKey)
 }
 
+func makegitdbLiveByIDParams(v call.Values) gitdb.LiveByIDParams {
+	var out gitdb.LiveByIDParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectgitdbLiveByIDParams(dst *[]string, v gitdb.LiveByIDParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makegitdbLiveByKeyParams(v call.Values) gitdb.LiveByKeyParams {
 	var out gitdb.LiveByKeyParams
 	out.OrgID = v.OrgID()
@@ -580,6 +628,18 @@ func makegitdbLockTrashedParams(v call.Values) gitdb.LockTrashedParams {
 }
 
 func collectgitdbLockTrashedParams(dst *[]string, v gitdb.LockTrashedParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makegitdbNextPushOrderParams(v call.Values) gitdb.NextPushOrderParams {
+	var out gitdb.NextPushOrderParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectgitdbNextPushOrderParams(dst *[]string, v gitdb.NextPushOrderParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }

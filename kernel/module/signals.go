@@ -49,7 +49,11 @@ var ErrSignal = errors.New("module: the signal is not sent")
 // MaxSignalPayload is the most bytes of payload a signal carries; a larger fact is kept in a blob and the signal names it.
 const MaxSignalPayload = 64 << 10
 
-var signalKindName = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_-]{0,63}$`)
+var signalKindName = regexp.MustCompile(`^[a-z][a-z0-9]{0,30}\.[a-z][a-z0-9_-]{0,63}$`)
+
+// maxSignalKind is the longest a signal's name can be: a module's name (at most 31 bytes), a dot and 64 more. With ":" and an id (36
+// bytes) it is the key of the job's deduplication, which the queue holds to 200 bytes: it always fits, and the test of the bound says so.
+const maxSignalKind = 31 + 1 + 64
 
 // Signals is how a module sends the signals its manifest declares (Kit.Signals).
 type Signals struct {
@@ -117,7 +121,7 @@ func checkSignals(m Manifest) error {
 	seen := map[string]bool{}
 	for _, s := range m.Signals {
 		switch {
-		case !signalKindName.MatchString(s.Kind) || !strings.HasPrefix(s.Kind, m.Name+"."):
+		case !signalKindName.MatchString(s.Kind) || len(s.Kind) > maxSignalKind || !strings.HasPrefix(s.Kind, m.Name+"."):
 			return fmt.Errorf("the signal %q is not its name, a dot and a lower-case name", s.Kind)
 		case seen[s.Kind]:
 			return fmt.Errorf("the signal %s is declared twice", s.Kind)

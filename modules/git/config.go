@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 // The bounds the tables keep, by the checks of the migration: a setting above them is refused, so the tables never refuse what
@@ -16,6 +18,10 @@ const (
 // Config holds the limits of the module, each a setting with a default. Until the kernel serves the values of a module's
 // settings per Organization, they are set for the whole installation when the module is made (Module.Config).
 type Config struct {
+	// CloneBase is the address clients reach the server's own Git at, with the prefix of the address if the server answers at one, such as
+	// "https://git.example.com" or "https://example.com/git"; a repository is read from CloneBase/<organization>/<repository>. Empty when the
+	// server does not know it, and then nothing can be linked to a repository of it.
+	CloneBase string
 	// MaxNameLength is the longest name of a repository or a Git server, in bytes (a name is ASCII); at most 100.
 	MaxNameLength int
 	// MaxBranchLength is the longest default branch, in bytes; at most 200.
@@ -89,6 +95,8 @@ type Hosting struct {
 	// recordsOnly lets a repository of the platform's Git server be made with no disk (the tests of the records ask for it).
 	recordsOnly bool
 	log         *slog.Logger
+	// signals sends the signals the module declares (SignalRefUpdated); nil when the server gave the module no queue.
+	signals *module.Signals
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

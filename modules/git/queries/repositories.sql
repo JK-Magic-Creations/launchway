@@ -34,6 +34,10 @@ DELETE FROM git.aliases WHERE org_id = @org_id AND id = @id;
 -- An old name of one repository ends; no row when the name is not an old name of that repository.
 DELETE FROM git.aliases WHERE org_id = @org_id AND repository_id = @repository_id AND name_key = @name_key;
 
+-- name: LiveByID :one
+-- The live repository of an id, read and not locked.
+SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'live';
+
 -- name: LockLive :one
 -- The live repository of an id, locked for a change: changes of one repository run one after the other.
 SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'live' FOR UPDATE;
@@ -121,3 +125,13 @@ LIMIT @page_size;
 -- name: RepositoryStatesOf :many
 -- The state (live or trashed) of each of the given repositories of an Organization; an id that is gone has no row.
 SELECT id, state FROM git.repositories WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: ErasePushCounters :execrows
+-- The push number of an Organization, for its deletion.
+DELETE FROM git.push_counters WHERE org_id = @org_id::uuid;
+
+-- name: NextPushOrder :one
+-- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
+INSERT INTO git.push_counters (org_id, id, last_order) VALUES (@org_id, @id, 1)
+ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
+RETURNING last_order;

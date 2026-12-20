@@ -357,7 +357,8 @@ func TestNegativeLimitsAreRefusedAndZeroTakesTheDefaults(t *testing.T) {
 	}
 	want := Limits{AdvertiseTimeout: time.Minute, IdleTimeout: 5 * time.Minute, MaxDuration: 6 * time.Hour, MaxPushBytes: 2 << 30,
 		MaxFetchBytes: 32 << 20, MaxCommandBytes: 8 << 20, MaxConcurrent: 32, MaxPerCaller: 16, QueueWait: 30 * time.Second,
-		MaxPending: 128, RatePerCaller: 50, RateBurst: 200, HeaderTimeout: 20 * time.Second}
+		MaxPending: 128, RatePerCaller: 50, RateBurst: 200, HeaderTimeout: 20 * time.Second,
+		MaxChangedPaths: 1000, MaxChangedBytes: 32 << 10, ChangedPathsTimeout: 10 * time.Second}
 	if l != want {
 		t.Fatalf("the defaults are %+v, want %+v", l, want)
 	}

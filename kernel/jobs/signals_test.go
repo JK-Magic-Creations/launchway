@@ -11,11 +11,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
@@ -214,3 +216,75 @@ func TestASubscriptionMustNameADeclaredSignalOfAModuleItNeeds(t *testing.T) {
 		t.Errorf("a job that is not declared: %v", err)
 	}
 }
+
+// A module asks whether the actor of its unit holds a permission in the unit's Organization: yes when the authorizer allows it, no when it
+// refuses, and an error when the authorizer fails; the question carries the principal and the Organization of the unit.
+func TestAModuleAsksWhetherTheActorOfItsUnitHoldsAPermission(t *testing.T) {
+	w := newSignalWorld(t)
+	var asked []api.AuthzRequest
+	answer := error(nil)
+	late := &module.LateAuthorizer{}
+	if err := late.Set(authzAnswering{answer: &answer, asked: &asked}); err != nil {
+		t.Fatal(err)
+	}
+	kit := askingKit(t, late, w.a)
+	person := uuid.New()
+	ask := func(permission string) (bool, error) {
+		var held bool
+		err := w.units.Do(actortest.User(t.Context(), person, uuid.New()), w.a, true, func(ctx context.Context, u *work.Unit) (e error) {
+			held, e = kit.Authorize(ctx, u, permission)
+			return e
+		})
+		return held, err
+	}
+	if held, err := ask("things.read"); err != nil || !held {
+		t.Errorf("a permission that is held: %v %v", held, err)
+	}
+	answer = api.ErrDenied
+	if held, err := ask("things.write"); err != nil || held {
+		t.Errorf("a permission that is refused: %v %v", held, err)
+	}
+	answer = errors.New("the authorizer is down")
+	if _, err := ask("things.read"); err == nil {
+		t.Error("an authorizer that fails answered")
+	}
+	if len(asked) != 3 || asked[0].Principal.ID != person || asked[0].Organization.ID() != w.a.Organization().ID() || asked[0].Permission != "things.read" {
+		t.Errorf("what was asked: %+v", asked)
+	}
+}
+
+type authzAnswering struct {
+	answer *error
+	asked  *[]api.AuthzRequest
+}
+
+func (a authzAnswering) Authorize(_ context.Context, req api.AuthzRequest) error {
+	*a.asked = append(*a.asked, req)
+	return *a.answer
+}
+
+// askingKit starts a module of its own that has the authorizer given and returns its kit.
+func askingKit(t *testing.T, authz api.Authorizer, scope tenancy.Scope) *module.Kit {
+	t.Helper()
+	var kit *module.Kit
+	asker := plain{man: module.Manifest{Name: "asker", Explain: "Asks."}, start: func(_ context.Context, k *module.Kit) error { kit = k; return nil }}
+	set, err := module.Load(asker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := moduletest.Deps()
+	d.Authorizer, d.Organizations = authz, onlyOrganization{scope}
+	if _, err = set.Start(t.Context(), d); err != nil {
+		t.Fatal(err)
+	}
+	return kit
+}
+
+// onlyOrganization is the finder of Organizations of a test with one: it knows the one, whatever slug it is asked for.
+type onlyOrganization struct{ scope tenancy.Scope }
+
+func (o onlyOrganization) Organization(context.Context, string) (tenancy.Organization, error) {
+	return o.scope.Organization(), nil
+}
+
+func (o onlyOrganization) Scope(tenancy.Organization) tenancy.Scope { return o.scope }

@@ -1,0 +1,552 @@
+package pipelines
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+// JobPush is the job of a push: the module subscribes it to the Git module's signal of a moved ref (SignalRefUpdated).
+const JobPush = "pipelines.on-push"
+
+// SignalRefUpdated is the signal of the Git module the module subscribes to, and refUpdated its payload (the Git module's
+// RefUpdatedSignal, read by name so the two modules do not import each other).
+const SignalRefUpdated = "git.ref_updated"
+
+type refUpdated struct {
+	Repository   uuid.UUID `json:"repository"`
+	Ref          string    `json:"ref"`
+	Old          string    `json:"old"`
+	New          string    `json:"new"`
+	Changed      []string  `json:"changed"`
+	ChangedKnown bool      `json:"changed_known"`
+	Order        int64     `json:"order"`
+	Push         uuid.UUID `json:"push"`
+	PusherKind   string    `json:"pusher_kind"`
+	Pusher       uuid.UUID `json:"pusher"`
+	Holds        []string  `json:"holds"`
+}
+
+// PushTrigger is what a push told the Flight it started: the id of the push's event, the commit the ref moved to, whether the ref is a
+// branch or a tag, and the paths the push changed when they are known.
+type PushTrigger struct {
+	Event   uuid.UUID
+	Commit  string
+	RefKind string
+	// Changed holds the paths of the push when ChangedKnown is set; when it is not, the server could not list them.
+	Changed      []string
+	ChangedKnown bool
+	// Push is the id of the push, and Order the number it was given in its Organization, in the unit that recorded it: a push that follows
+	// another has a larger one, which orders it against another push to the same ref.
+	Push  uuid.UUID
+	Order int64
+}
+
+// column is the value of the changed-paths column: no value when the paths are unknown.
+func (t *PushTrigger) column() []string {
+	if !t.ChangedKnown {
+		return nil
+	}
+	if t.Changed == nil {
+		return []string{}
+	}
+	return t.Changed
+}
+
+// The events that start a Flight, as a step is told of them: EventPush for a Flight a push started, EventManual for one a person, a
+// service, an agent or the system asked for.
+const (
+	EventPush   = "push"
+	EventManual = "manual"
+)
+
+// eventOf is what started a Flight.
+func eventOf(fl pipelinesdb.PipelinesFlight) string {
+	if fl.TriggerEvent != nil {
+		return EventPush
+	}
+	return EventManual
+}
+
+// refKindOf is what a Flight's ref is, when it is known: a push says at the start whether it moved a branch or a tag, a full commit id
+// is a commit, and any other ref is what the Station reported when it read the definition (empty before that).
+func refKindOf(fl pipelinesdb.PipelinesFlight) string {
+	switch {
+	case fl.TriggerRefKind != nil:
+		return *fl.TriggerRefKind
+	case fullCommit(fl.Ref):
+		return RefCommit
+	}
+	return deref(fl.RefKind)
+}
+
+// fullRefOf is the full name of the ref a Flight runs for: refs/heads/main for the branch main, refs/tags/main for a tag named main,
+// the commit id for a commit, and empty while it is not known what the ref is. A branch and a tag that share a name are two refs.
+func fullRefOf(fl pipelinesdb.PipelinesFlight) string {
+	switch refKindOf(fl) {
+	case RefBranch:
+		return "refs/heads/" + fl.Ref
+	case RefTag:
+		return "refs/tags/" + fl.Ref
+	case RefCommit:
+		return fl.Ref
+	}
+	return ""
+}
+
+// The reasons a step is given no secrets, which the step work says (secrets_withheld).
+const (
+	// WithheldUnlinked: the pipeline is linked to no repository of the server, so there is no default branch of the repository's to name.
+	WithheldUnlinked = "unlinked"
+	// WithheldRef: the ref of the Flight is not one the secrets may be used on.
+	WithheldRef = "ref_not_allowed"
+)
+
+// secretRefPatterns are the patterns on full ref names that a pipeline's secrets may be used on: the default branch of the repository the
+// pipeline is linked to, as Git says it (never what the pipeline row holds, which a member who makes a pipeline writes), and the refs an
+// administrator named in the pipeline's secret_refs. Protected refs of the repository will join them when the Git module has rules that
+// protect refs.
+func secretRefPatterns(pr pipelinesdb.PipelinesPipeline, gitDefault string) []string {
+	if gitDefault == "" {
+		return slices.Clone(pr.SecretRefs)
+	}
+	return append([]string{"refs/heads/" + gitDefault}, pr.SecretRefs...)
+}
+
+// secretsWithheldFor says why a Flight may not be given its pipeline's secrets, or nothing when it may: the pipeline is linked to a
+// repository the Git module knows, the Flight's full ref is known, is not a commit, and matches a pattern. The patterns are matched on the
+// whole name, so a tag named main never matches the rule for the branch main.
+func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.PipelinesFlight, gitDefault string) string {
+	full := fullRefOf(fl)
+	switch {
+	case pr.RepositoryID == nil || gitDefault == "":
+		return WithheldUnlinked
+	case full == "" || refKindOf(fl) == RefCommit || !anyMatch(secretRefPatterns(pr, gitDefault), full):
+		return WithheldRef
+	}
+	return ""
+}
+
+// The decisions a trigger records.
+const (
+	DecisionStarted = "started"
+	DecisionSkipped = "skipped"
+	// CauseNotTriggered is the cause of a Flight a push started and the definition's on.push did not want.
+	CauseNotTriggered = "not_triggered"
+	// CauseSuperseded is the cause of a Flight a push started and a newer push to the same ref replaced while it waited for its definition.
+	CauseSuperseded = "superseded"
+)
+
+// KindTriggerDecided is the entry of a push's decision for one pipeline: started, or skipped with the reason.
+const KindTriggerDecided entry.Kind = "pipelines.trigger_decided"
+
+func triggerKinds() []entry.Spec {
+	return []entry.Spec{{
+		Kind: KindUnlinked, Explain: "A pipeline was unlinked from the hosted repository it was linked to, and why.",
+		Fields: []entry.Field{{Name: "pipeline", Type: entry.FieldUUID}, {Name: "repository", Type: entry.FieldUUID}, {Name: "reason", Type: entry.FieldString, Max: 200}},
+	}, {
+		Kind: KindTriggerDecided, Explain: "A push was weighed for a pipeline: it started a Flight, or it did not, with the reason in words.",
+		Fields: []entry.Field{
+			{Name: "pipeline", Type: entry.FieldUUID}, {Name: "flight", Type: entry.FieldUUID}, {Name: "ref", Type: entry.FieldString, Max: refBound},
+			{Name: "decision", Type: entry.FieldString, Max: 16}, {Name: "reason", Type: entry.FieldString, Max: 200},
+		},
+	}}
+}
+
+// JobUnlink is the job of a repository removed for good: the module subscribes it to the Git module's signal (SignalRemoved).
+const JobUnlink = "pipelines.unlink-repository"
+
+// SignalRemoved is the signal of the Git module for a repository removed for good, and removed its payload.
+const SignalRemoved = "git.repository_removed"
+
+type removed struct {
+	Repository uuid.UUID `json:"repository"`
+}
+
+// KindUnlinked is the entry of a pipeline whose link to a hosted repository was taken off, and why.
+const KindUnlinked entry.Kind = "pipelines.pipeline_unlinked"
+
+// Unlink is the job of a repository removed for good: every pipeline linked to it is unlinked, and each says why in the ledger. A
+// pipeline linked to nothing starts no Flight for a push, and shows no link.
+func Unlink(ctx context.Context, u *work.Unit, raw []byte) error {
+	var body module.SignalBody
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return fmt.Errorf("the payload of a removed repository: %w", err)
+	}
+	var gone removed
+	if body.Version != 1 || body.Signal != SignalRemoved || json.Unmarshal(body.Payload, &gone) != nil || gone.Repository == uuid.Nil {
+		return fmt.Errorf("the payload of a removed repository is not one this module reads")
+	}
+	ids, err := pipelinesdb.New(u.Tx()).UnlinkRepository(ctx, pipelinesdb.UnlinkRepositoryParams{OrgID: u.Organization(), RepositoryID: &gone.Repository})
+	if err != nil {
+		return err
+	}
+	if err = removeGrantsOf(ctx, u, GrantToRepository, gone.Repository); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err = u.Record(ctx, entry.Entry{Kind: KindUnlinked, Target: entry.Ref{Kind: TargetPipeline, ID: id}, Facts: map[string]any{
+			"pipeline": id, "repository": gone.Repository, "reason": "the repository was removed for good",
+		}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// maxLinked is the most pipelines of one repository a push is weighed for: the most an Organization may hold.
+const maxLinked = 10001
+
+// JobPushStart is the job that starts the Flight of one pipeline for one push; the job of the push queues one for each pipeline linked to
+// the repository, so each pipeline is started in a unit of its own, retried alone, and none stalls another.
+const JobPushStart = "pipelines.start-push"
+
+// pushStart is the payload of the job that starts one pipeline's Flight for a push.
+type pushStart struct {
+	Version      int       `json:"v"`
+	Pipeline     uuid.UUID `json:"pipeline"`
+	Event        uuid.UUID `json:"event"`
+	Name         string    `json:"name"`
+	Kind         string    `json:"kind"`
+	Commit       string    `json:"commit"`
+	Changed      []string  `json:"changed"`
+	ChangedKnown bool      `json:"changed_known"`
+	PusherKind   string    `json:"pusher_kind"`
+	Pusher       uuid.UUID `json:"pusher"`
+	// MayRun says the pusher held pipelines.run in the Organization when the push was recorded.
+	MayRun bool `json:"may_run"`
+	// Push and Order order the push against another to the same ref; Until is when a start that finds a limit held is given up.
+	Push  uuid.UUID `json:"push"`
+	Order int64     `json:"order"`
+	Until time.Time `json:"until"`
+}
+
+// jobEnqueuer is the module's way to queue its own jobs (module.Jobs).
+type jobEnqueuer interface {
+	EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error)
+}
+
+// WithJobs gives the work on Flights the module's way to queue its own jobs, which the job of a push needs.
+func (f *Flights) WithJobs(q jobEnqueuer) *Flights {
+	f.queue = q
+	return f
+}
+
+// OnPush is the job of a ref a push moved. For every live pipeline linked to the repository it queues the job that starts that pipeline's
+// Flight (StartPush), once for each pipeline however often the signal is delivered. A ref that is neither a branch nor a tag, and one the
+// push deleted, start nothing.
+func (f *Flights) OnPush(ctx context.Context, u *work.Unit, raw []byte) error {
+	var body module.SignalBody
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return fmt.Errorf("the payload of a push: %w", err)
+	}
+	if body.Version != 1 || body.Signal != SignalRefUpdated {
+		return fmt.Errorf("the payload of a push is version %d of %q, not one this module reads", body.Version, body.Signal)
+	}
+	var ev refUpdated
+	if err := json.Unmarshal(body.Payload, &ev); err != nil {
+		return fmt.Errorf("the push: %w", err)
+	}
+	kind, name, ok := refOf(ev.Ref)
+	if !ok || zeroID(ev.New) || ev.Repository == uuid.Nil {
+		return nil
+	}
+	if f.queue == nil {
+		return ErrNoQueue
+	}
+	rows, err := pipelinesdb.New(u.Tx()).LivePipelinesOfRepository(ctx, pipelinesdb.LivePipelinesOfRepositoryParams{
+		OrgID: u.Organization(), RepositoryID: &ev.Repository, Most: maxLinked,
+	})
+	if err != nil {
+		return err
+	}
+	hours, err := f.records.settings.Int(ctx, u, SettingPushRetryHours)
+	if err != nil {
+		return err
+	}
+	start := pushStart{Version: 1, Event: body.ID, Name: name, Kind: kind, Commit: ev.New, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
+		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun),
+		Push: ev.Push, Order: ev.Order, Until: u.Now().Add(time.Duration(hours) * time.Hour)}
+	for _, row := range rows {
+		start.Pipeline = row.ID
+		if _, err = f.queue.EnqueueFor(ctx, u, JobPushStart, start, jobs.DedupKey(body.ID.String()+":"+row.ID.String()), jobs.MaxAttempts(pushStartAttempts)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pushStartAttempts is how many times the job that starts a pipeline's Flight for a push is tried: with the queue's back-off, which
+// doubles up to its ceiling, that is a couple of hours, and the setting push_retry_hours says when a start that still finds a limit held
+// is given up and recorded instead.
+const pushStartAttempts = 20
+
+// PermissionRun is the permission to start Flights, which a pusher must hold for a push to start any.
+const PermissionRun = "pipelines.run"
+
+// StartPush is the job that starts the Flight of one pipeline for a push, as the pusher, or records why it does not. It starts none for a
+// pusher who does not hold pipelines.run (the right to push is not the right to run what a file names, secrets included), for a pipeline
+// with no pool, or for a ref a Flight cannot run at; those leave an entry. A Flight of the same push exists already: nothing. A newer push
+// to the same ref replaces a Flight still waiting for its definition (it ends canceled with the cause superseded). Flights waiting for
+// their definition are counted apart from open Flights, in a cap for the repository; a start past that cap, or past the pipeline's open
+// Flights, is refused with an error, so the job is retried when room has been made, and takes no Flight number.
+func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error {
+	var in pushStart
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return fmt.Errorf("the payload of the start of a push: %w", err)
+	}
+	if in.Version != 1 {
+		return fmt.Errorf("the payload of the start of a push is version %d, not one this module reads", in.Version)
+	}
+	t := PushTrigger{Event: in.Event, Commit: in.Commit, RefKind: in.Kind, Changed: in.Changed, ChangedKnown: in.ChangedKnown, Push: in.Push, Order: in.Order}
+	if f.units == nil {
+		return ErrNoQueue
+	}
+	row, ok, err := startable(ctx, u, in.Pipeline, t.Event)
+	if err != nil || !ok {
+		return err
+	}
+	by := entry.Actor{Kind: entry.ActorKind(in.PusherKind), Ref: in.Pusher}
+	pool := poolOf(row.PoolID)
+	if reason := refusalOf(in, by, pool); reason != "" {
+		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
+	}
+	if reason, rerr := f.holdsOff(ctx, u, row, in); rerr != nil || reason != "" {
+		if rerr != nil {
+			return rerr
+		}
+		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
+	}
+	if err = f.roomToWait(ctx, u, row); err != nil {
+		return err
+	}
+	hours, number, err := f.admit(ctx, u, row.ID)
+	if err != nil {
+		return err
+	}
+	_, err = f.begin(ctx, u, row, pool, in.Name, number, hours, by, &t)
+	return err
+}
+
+// startable finds the pipeline a push is to start a Flight of, held against a change while it is started, and says whether there is one to
+// start: not when the event started a Flight of it before (the job is delivered again), and not when the pipeline was archived, trashed or
+// removed since the push was queued.
+func startable(ctx context.Context, u *work.Unit, pipeline, event uuid.UUID) (pipelinesdb.PipelinesPipeline, bool, error) {
+	db := pipelinesdb.New(u.Tx())
+	if _, err := db.TriggeredFlight(ctx, pipelinesdb.TriggeredFlightParams{OrgID: u.Organization(), PipelineID: pipeline, TriggerEvent: &event}); err == nil {
+		return pipelinesdb.PipelinesPipeline{}, false, nil
+	} else if !tenancy.IsNoRows(err) {
+		return pipelinesdb.PipelinesPipeline{}, false, err
+	}
+	row, err := db.LockLiveShared(ctx, pipelinesdb.LockLiveSharedParams{OrgID: u.Organization(), ID: pipeline})
+	if tenancy.IsNoRows(err) || err == nil && row.IsArchived {
+		return row, false, nil
+	}
+	return row, err == nil, err
+}
+
+// holdsOff says why the start of a push is not made and not retried, or nothing when it goes on: it was retried past its time and still finds
+// a limit held (it is given up), or it is older than a push to the same ref that waits (it is superseded). When it goes on, the older
+// pushes of the ref that still wait have ended superseded.
+func (f *Flights) holdsOff(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, in pushStart) (string, error) {
+	if u.Now().After(in.Until) {
+		reason, err := f.limitHeld(ctx, u, row)
+		if err != nil || reason != "" {
+			return "gave_up: " + reason, err
+		}
+	}
+	older, err := f.supersede(ctx, u, row.ID, in)
+	if err != nil || !older {
+		return "", err
+	}
+	return "superseded: a newer push to the ref is waiting for its definition", nil
+}
+
+// limitHeld says, for a start that has been retried past its time, whether it still finds a limit held (in words), without changing
+// anything: the open Flights of the pipeline, or the Flights waiting for their definition in the repository's pipelines. The error is a
+// failure to look.
+func (f *Flights) limitHeld(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline) (string, error) {
+	db := pipelinesdb.New(u.Tx())
+	most, err := f.records.settings.Int(ctx, u, SettingMaxOpenFlights)
+	if err != nil {
+		return "", err
+	}
+	open, err := db.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: u.Organization(), PipelineID: row.ID, Most: clampInt32(most)})
+	if err != nil {
+		return "", err
+	}
+	if open >= most {
+		return fmt.Sprintf("the pipeline still holds its limit of %d open Flights after the time a push is retried", most), nil
+	}
+	if row.RepositoryID == nil {
+		return "", nil
+	}
+	most, err = f.records.settings.Int(ctx, u, SettingMaxWaitingPushes)
+	if err != nil {
+		return "", err
+	}
+	waiting, err := db.CountWaitingPushes(ctx, pipelinesdb.CountWaitingPushesParams{OrgID: u.Organization(), RepositoryID: row.RepositoryID, Most: clampInt32(most)})
+	if err != nil {
+		return "", err
+	}
+	if waiting >= most {
+		return fmt.Sprintf("the pipelines of the repository still hold their limit of %d Flights waiting for their definition after the time a push is retried", most), nil
+	}
+	return "", nil
+}
+
+// refusalOf says why a push starts no Flight of a pipeline, in words, or nothing when it may: the pusher may not run it, the pipeline has
+// no pool, or the ref is not one a Flight runs at.
+func refusalOf(in pushStart, by entry.Actor, pool uuid.UUID) string {
+	switch {
+	case !in.MayRun:
+		return "pusher_may_not_run: the pusher does not hold pipelines.run in this Organization"
+	case !mayStart(by.Kind):
+		return "pusher_may_not_run: what pushed is not a principal that starts Flights"
+	case pool == uuid.Nil:
+		return "the pipeline names no pool of Stations"
+	case validRef(in.Name) != nil:
+		return "the name of the ref is not one a Flight runs at"
+	}
+	return ""
+}
+
+// supersede ends the Flights that older pushes to the same ref of the pipeline started and that still wait for their definition: the newer
+// push is the one that is wanted. Pushes are ordered by the number each was given in the unit that recorded it, whatever order the jobs are
+// delivered in. When a push that waits is newer than this one, this one is the older and nothing is ended: it says so by answering true.
+func (*Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older bool, err error) {
+	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, TriggerRefKind: in.Kind})
+	if err != nil {
+		return false, err
+	}
+	for _, waiting := range rows {
+		if waiting.TriggerPushOrder.Int64 > in.Order {
+			return true, nil
+		}
+	}
+	for _, waiting := range rows {
+		if err = endFlight(ctx, u, waiting, flight.Canceled, CauseSuperseded, nil, "", ""); err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// roomToWait refuses a start when the repository's pipelines already hold the most Flights waiting for their definition that the
+// setting allows.
+func (f *Flights) roomToWait(ctx context.Context, u *work.Unit, pipeline pipelinesdb.PipelinesPipeline) error {
+	if pipeline.RepositoryID == nil {
+		return nil
+	}
+	most, err := f.records.settings.Int(ctx, u, SettingMaxWaitingPushes)
+	if err != nil {
+		return err
+	}
+	waiting, err := pipelinesdb.New(u.Tx()).CountWaitingPushes(ctx, pipelinesdb.CountWaitingPushesParams{OrgID: u.Organization(), RepositoryID: pipeline.RepositoryID, Most: clampInt32(most)})
+	if err != nil {
+		return err
+	}
+	if waiting >= most {
+		return refuse(ErrWaitingLimit, fmt.Sprintf("the pipelines of the repository already hold %d Flights that wait for their definition to be read", most))
+	}
+	return nil
+}
+
+// skipped records that a push started no Flight of a pipeline and why, once for each pipeline and push however often the job is delivered.
+func skipped(ctx context.Context, u *work.Unit, pipeline, event uuid.UUID, ref, reason string) error {
+	n, err := pipelinesdb.New(u.Tx()).InsertPushSkip(ctx, pipelinesdb.InsertPushSkipParams{OrgID: u.Organization(), ID: uuid.New(), PipelineID: pipeline, EventID: event})
+	if err != nil || n == 0 {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindTriggerDecided, Target: entry.Ref{Kind: TargetPipeline, ID: pipeline}, Facts: map[string]any{
+		"pipeline": pipeline, "ref": truncate(ref, refBound), "decision": DecisionSkipped, "reason": reason,
+	}})
+}
+
+// refOf names what a full ref is: a branch or a tag and its short name, or false for any other ref.
+func refOf(ref string) (kind, name string, ok bool) {
+	if n, found := strings.CutPrefix(ref, "refs/heads/"); found && n != "" {
+		return RefBranch, n, true
+	}
+	if n, found := strings.CutPrefix(ref, "refs/tags/"); found && n != "" {
+		return RefTag, n, true
+	}
+	return "", "", false
+}
+
+func zeroID(id string) bool { return id != "" && strings.Trim(id, "0") == "" }
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}
+
+// decidePush says whether the on.push of a definition wants a push, and why in words. A push of a branch is wanted when the file lists no
+// branch and no tag (any branch), or lists a pattern the branch matches; a push of a tag, when a listed tag pattern matches it. On a branch
+// the paths narrow it: with paths, one changed path must match one of them; with paths_ignore, not every changed path may match one of
+// them. A push whose changed paths are unknown matches every paths filter, and says so. The patterns are the definition's own: * matches
+// within one path segment, ? one character, [a-z] a range.
+func decidePush(t *definition.PushTrigger, kind, name string, changed []string, known bool) (bool, string) {
+	if t == nil {
+		return false, "the definition has no on.push"
+	}
+	switch kind {
+	case RefBranch:
+		if !t.AllBranches && !anyMatch(t.Branches, name) {
+			return false, fmt.Sprintf("the branch %s matches none of on.push.branches", name)
+		}
+	case RefTag:
+		if !anyMatch(t.Tags, name) {
+			return false, fmt.Sprintf("the tag %s matches none of on.push.tags", name)
+		}
+		return true, fmt.Sprintf("the tag %s matches on.push.tags", name)
+	default:
+		return false, "the push is not of a branch or a tag"
+	}
+	if len(t.Paths) == 0 && len(t.PathsIgnore) == 0 {
+		return true, fmt.Sprintf("the branch %s matches on.push", name)
+	}
+	if !known {
+		return true, fmt.Sprintf("the branch %s matches on.push, and the changed paths are unknown, so the paths filter is taken as matching", name)
+	}
+	if len(t.Paths) > 0 {
+		for _, p := range changed {
+			if anyMatch(t.Paths, p) {
+				return true, fmt.Sprintf("the branch %s matches on.push and the path %s matches on.push.paths", name, p)
+			}
+		}
+		return false, "no changed path matches on.push.paths"
+	}
+	for _, p := range changed {
+		if !anyMatch(t.PathsIgnore, p) {
+			return true, fmt.Sprintf("the branch %s matches on.push and the path %s is not in on.push.paths_ignore", name, p)
+		}
+	}
+	return false, "every changed path matches on.push.paths_ignore"
+}
+
+func anyMatch(patterns []string, s string) bool {
+	for _, p := range patterns {
+		if ok, err := path.Match(p, s); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}

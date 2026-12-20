@@ -478,7 +478,10 @@ func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	if err = h.purgeDisk(ctx, u, q, row); err != nil {
 		return err
 	}
-	return u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name}})
+	if err = u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name}}); err != nil {
+		return err
+	}
+	return h.sendRemoved(ctx, u, id)
 }
 
 // List reads a page of the live repositories of the unit's Organization in the order of their names (in lower case, byte by

@@ -327,6 +327,12 @@ func (p *parser) setSecretField(ref *keys.SecretRef, name, text string, val *yam
 			p.fail(val, fp, CodeRequired, "key is empty", "name the secret in the store")
 			return
 		}
+		for seg := range strings.SplitSeq(text, "/") {
+			if seg == "" || seg == "." || seg == ".." {
+				p.fail(val, fp, CodeValue, fmt.Sprintf("the key %q has an empty, . or .. segment", text), "write the key as plain segments between slashes, such as apps/payments/token: a Station resolves . and .. to another key")
+				return
+			}
+		}
 		ref.Key = text
 	case "field":
 		if strings.TrimSpace(text) == "" {

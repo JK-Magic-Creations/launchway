@@ -1,0 +1,78 @@
+package module
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// ErrAuthorize means the module's question of a permission could not be answered: the server gave the module no way to ask, or the
+// actor of the unit is not a principal that holds permissions (the system, by way of a job).
+var ErrAuthorize = errors.New("module: the permission cannot be asked")
+
+// LateAuthorizer is the server's Authorizer as the modules are given it: they start before the identity part that decides exists, so
+// the server hands them this and sets the real one when it is made. Until then a question is answered with an error, never with yes.
+type LateAuthorizer struct {
+	mu sync.Mutex
+	a  api.Authorizer
+}
+
+// Set gives the late authorizer the one it answers with. It may be called once: a second call is refused, so that nothing replaces the
+// authorizer modules were given a way to ask.
+func (l *LateAuthorizer) Set(a api.Authorizer) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.a != nil {
+		return fmt.Errorf("%w: the authorizer was set already", ErrAuthorize)
+	}
+	if a == nil {
+		return fmt.Errorf("%w: no authorizer was given", ErrAuthorize)
+	}
+	l.a = a
+	return nil
+}
+
+// Authorize is the answer of the Authorizer that was set, and an error before one was.
+func (l *LateAuthorizer) Authorize(ctx context.Context, req api.AuthzRequest) error {
+	l.mu.Lock()
+	a := l.a
+	l.mu.Unlock()
+	if a == nil {
+		return fmt.Errorf("%w: the server has no authorizer yet", ErrAuthorize)
+	}
+	return a.Authorize(ctx, req)
+}
+
+// Authorize asks whether the actor of the unit holds a permission in the unit's Organization, as the door asks it of a caller: true when
+// it does, false when the Authorizer refuses it. A unit whose actor is the system (a job) holds none, and the question is an error.
+func (k *Kit) Authorize(ctx context.Context, u *work.Unit, permission string) (bool, error) {
+	if k.authz == nil || k.orgs == nil {
+		return false, fmt.Errorf("%w: the server gave module %s no way to ask", ErrAuthorize, k.name)
+	}
+	a := u.Actor()
+	if a.Kind == entry.ActorSystem || a.Ref == uuid.Nil {
+		return false, fmt.Errorf("%w: the actor of the unit is the system", ErrAuthorize)
+	}
+	org, err := k.orgs.Organization(ctx, u.Slug())
+	if err != nil {
+		return false, fmt.Errorf("the Organization of the unit: %w", err)
+	}
+	err = k.authz.Authorize(ctx, api.AuthzRequest{
+		Principal:   api.Principal{ID: a.Ref, Kind: a.Kind, Via: a.Via, OnBehalfOf: a.OnBehalfOf, TokenRef: a.TokenRef},
+		OperationID: "module/" + k.name, Method: "UNIT", Permission: permission, Safety: "read", Organization: org,
+	})
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, api.ErrDenied):
+		return false, nil
+	}
+	return false, err
+}
