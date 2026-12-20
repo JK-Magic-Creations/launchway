@@ -105,7 +105,8 @@ func refused(t *testing.T, err error) string {
 
 // Each rule refuses what it forbids, by the name of the ref alone and before anything of the push is stored: a deletion, a direct push, the
 // making of a ref; a rule that forbids a forced update does not refuse it here, but tells Git to refuse every update that is not a
-// fast-forward. A ref no rule covers, and a tag named like a protected branch, are free of the rules.
+// fast-forward for a branch, and refuses it by name for a tag. Where no rule covers a ref, a branch is not forced and a tag is not moved
+// or removed; a tag named like a protected branch is not covered by that branch's rule, so it is held to the default alone.
 func TestEachRuleRefusesWhatItForbidsAndATagNamedLikeABranchIsNotCovered(t *testing.T) {
 	w := newJudgeWorld(t)
 	person := uuid.New()
@@ -127,18 +128,27 @@ func TestEachRuleRefusesWhatItForbidsAndATagNamedLikeABranchIsNotCovered(t *test
 	if m := msg(make1("refs/tags/v1")); !strings.Contains(m, "refs/tags/v1: it may not be made") {
 		t.Errorf("the making of a tag: %q", m)
 	}
-	for _, free := range []api.RefChange{del("refs/tags/main"), update("refs/heads/main"), make1("refs/heads/dev"), del("refs/heads/dev"), update("refs/notes/commits")} {
+	for _, free := range []api.RefChange{update("refs/heads/main"), make1("refs/heads/dev"), del("refs/heads/dev"), make1("refs/tags/main"), update("refs/notes/commits")} {
 		if _, err := w.judge(t, person, free); err != nil {
 			t.Errorf("%s moved by %s was refused: %v", free.Ref, free.Old[:4], err)
 		}
 	}
-	plan, err := w.judge(t, person, update("refs/tags/v1"))
-	if err != nil || !plan.DenyNonFastForward {
-		t.Errorf("a forced update of a protected tag: %+v %v", plan, err)
+	if m := msg(update("refs/tags/v1")); !strings.Contains(m, "refs/tags/v1: it may not be forced") || !strings.Contains(m, "the rule \"refs/tags/v*\"") {
+		t.Errorf("a forced update of a protected tag is held by name: %q", m)
 	}
-	plan, err = w.judge(t, person, update("refs/heads/dev"))
+	if m := msg(update("refs/tags/main")); !strings.Contains(m, "no rule covers this tag") || strings.Contains(m, "refs/heads/main") {
+		t.Errorf("a tag named like a protected branch is held to the default: %q", m)
+	}
+	if m := msg(del("refs/tags/main")); !strings.Contains(m, "refs/tags/main: it may not be deleted (no rule covers this tag") {
+		t.Errorf("the deletion of a tag no rule covers: %q", m)
+	}
+	plan, err := w.judge(t, person, update("refs/heads/dev"))
+	if err != nil || !plan.DenyNonFastForward {
+		t.Errorf("an update of a branch no rule covers is held to a fast-forward: %+v %v", plan, err)
+	}
+	plan, err = w.judge(t, person, update("refs/heads/main"))
 	if err != nil || plan.DenyNonFastForward {
-		t.Errorf("an update of a ref no rule forbids to force: %+v %v", plan, err)
+		t.Errorf("an update of a branch a rule lets be forced: %+v %v", plan, err)
 	}
 }
 

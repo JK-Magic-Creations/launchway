@@ -66,6 +66,10 @@ var refusedWords = map[string]string{
 func refusalLine(ref string, uses []refrule.Use) string {
 	parts := make([]string, 0, len(uses))
 	for _, use := range uses {
+		if use.Scope == refrule.ScopeDefault {
+			parts = append(parts, fmt.Sprintf("%s (no rule covers this tag, and a tag is not moved or removed unless a rule says it may be)", refusedWords[use.Kind]))
+			continue
+		}
 		place := "this repository"
 		if use.Scope == refrule.ScopeOrganization {
 			place = "the Organization"
@@ -106,7 +110,10 @@ type refusedRef struct {
 // refusalEntry is the entry of a refused push: the repository, how many refs broke a rule, and the first of them with the rule and what
 // it forbade (the pusher is the entry's actor). One entry for a push, whatever the number of its refs.
 func refusalEntry(repo uuid.UUID, first *refusedRef, refs int) *entry.Entry {
-	facts := map[string]any{"repository": repo, "refs": int64(refs), "rule": first.use.Rule, "forbade": first.use.Kind}
+	facts := map[string]any{"repository": repo, "refs": int64(refs), "forbade": first.use.Kind}
+	if first.use.Rule != uuid.Nil { // a ref no rule covers is held by the default, which has no rule to name
+		facts["rule"] = first.use.Rule
+	}
 	putRefName(facts, first.ref)
 	return &entry.Entry{Kind: KindPushRefused, Target: target(repo), Outcome: entry.Denied, Facts: facts}
 }

@@ -13,6 +13,8 @@ import (
 const (
 	ScopeOrganization = "organization"
 	ScopeRepository   = "repository"
+	// ScopeDefault is the place of what holds where no rule covers a ref: a branch is not forced, and a tag is not moved or removed.
+	ScopeDefault = "default"
 )
 
 // Bounds on the rules of a place.
@@ -106,7 +108,11 @@ func Covering(rules []Rule, ref string) []Rule {
 // change does refuses it, unless the actor is in that rule's bypass.
 func Judge(rules []Rule, who Actor, ch Change) Verdict {
 	v := Verdict{Ref: ch.Ref}
-	for _, r := range Covering(rules, ch.Ref) {
+	covering := Covering(rules, ch.Ref)
+	if len(covering) == 0 {
+		v.addDefault(ch)
+	}
+	for _, r := range covering {
 		for _, kind := range forbidden(r, who, ch) {
 			use := Use{Rule: r.ID, Scope: r.Scope, Pattern: r.Pattern, Kind: kind}
 			if who.in(r.Bypass) {
@@ -122,6 +128,25 @@ func Judge(rules []Rule, who Actor, ch Change) Verdict {
 		}
 	}
 	return v
+}
+
+// addDefault holds a change to a ref that no rule covers to what holds without one: a branch is not forced (so the update must be a
+// fast-forward, which Git says), and a tag is neither moved nor removed. A rule that covers the ref and allows it is how it is done; no
+// bypass applies, because there is no rule to bypass.
+func (v *Verdict) addDefault(ch Change) {
+	switch {
+	case ch.Created:
+	case strings.HasPrefix(ch.Ref, "refs/heads/"):
+		if !ch.Deleted {
+			v.NeedsFastForward = true
+		}
+	case strings.HasPrefix(ch.Ref, "refs/tags/"):
+		kind := KindForce
+		if ch.Deleted {
+			kind = KindDelete
+		}
+		v.Refused = append(v.Refused, Use{Scope: ScopeDefault, Kind: kind})
+	}
 }
 
 // forbidden are the kinds of change the rule forbids that the change is.

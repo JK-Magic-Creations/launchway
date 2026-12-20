@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
@@ -99,6 +100,24 @@ func TestTheRulesOfRefsHoldEveryPushOverTheGitDoor(t *testing.T) {
 	w.must(t, local, "", "tag", "release/1")
 	w.must(t, local, w.owner.Text, "push", "-q", remote, "refs/tags/release/1")
 
+	// Where no rule covers a ref, a branch is not forced either, and a tag is not moved: the rule is the way to allow it.
+	w.must(t, local, "", "checkout", "-q", "-b", "side", "main~1")
+	w.commitMore(t, local, "side\n")
+	fine := w.remoteRef(t, local, "shop", "refs/heads/fine")
+	if out, err = w.git(t, local, w.owner.Text, "push", "--force", remote, "side:refs/heads/fine"); err == nil {
+		t.Fatalf("a forced update of a branch no rule covers was taken: %s", out)
+	}
+	if got := w.remoteRef(t, local, "shop", "refs/heads/fine"); got != fine {
+		t.Fatalf("the uncovered branch moved: %s, was %s", got, fine)
+	}
+	w.must(t, local, "", "tag", "loose")
+	w.must(t, local, w.owner.Text, "push", "-q", remote, "refs/tags/loose")
+	w.must(t, local, "", "tag", "-f", "loose", "main")
+	if out, err = w.git(t, local, w.owner.Text, "push", "--force", remote, "refs/tags/loose"); err == nil || !strings.Contains(out, "may not be forced") || !strings.Contains(out, "no rule covers this tag") {
+		t.Fatalf("the move of a tag no rule covers: %v\n%s", err, out)
+	}
+	w.must(t, local, "", "checkout", "-q", "main")
+
 	// The Organization's rule covers every repository: the tags may not be deleted.
 	w.makeRule(t, "", `{"pattern":"refs/tags/**","allow_force":true,"allow_direct":true}`)
 	if out, err = w.git(t, local, w.owner.Text, "push", remote, ":refs/tags/release/1"); err == nil || !strings.Contains(out, "the Organization") {
@@ -146,9 +165,9 @@ func TestTheRulesOfRefsHoldEveryPushOverTheGitDoor(t *testing.T) {
 	}
 	w.auditEntries(t, "git.ref_rule_created", 6) // the default rule, and the five made here
 	// Each refusal of a rule (the default branch's deletion is the storage's own, before the rules) is on the trail, as the act of the token that pushed, with the rule that refused and what it forbade.
-	refused := w.auditEntries(t, "git.push_refused", 5)
-	if len(refused) != 5 {
-		t.Fatalf("the refused pushes on the trail: %d, want 5", len(refused))
+	refused := w.auditEntries(t, "git.push_refused", 6)
+	if len(refused) != 6 {
+		t.Fatalf("the refused pushes on the trail: %d, want 6", len(refused))
 	}
 	for _, e := range refused {
 		if e.Outcome != "denied" || e.Actor.Via != "token" || e.Actor.Token == nil || *e.Actor.Token != w.owner.ID {

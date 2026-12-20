@@ -175,3 +175,36 @@ func TestAnUpdateOfATagThatARuleForbidsToForceIsRefusedByName(t *testing.T) {
 		}
 	}
 }
+
+// Where no rule covers a ref, a branch is not forced and a tag is neither moved nor removed: only a rule that covers the ref and allows it
+// lets either be done, and no bypass is in question because there is no rule.
+func TestWhereNoRuleCoversARefABranchIsNotForcedAndATagIsNotMovedOrRemoved(t *testing.T) {
+	who := refrule.Actor{ID: ann}
+	cases := []struct {
+		name    string
+		rules   []refrule.Rule
+		change  refrule.Change
+		refused string
+		needsFF bool
+	}{
+		{"a branch updated", nil, refrule.Change{Ref: "refs/heads/topic"}, "", true},
+		{"a branch made", nil, refrule.Change{Ref: "refs/heads/topic", Created: true}, "", false},
+		{"a branch deleted", nil, refrule.Change{Ref: "refs/heads/topic", Deleted: true}, "", false},
+		{"a tag made", nil, refrule.Change{Ref: "refs/tags/v1", Created: true}, "", false},
+		{"a tag moved", nil, refrule.Change{Ref: "refs/tags/v1"}, refrule.KindForce, false},
+		{"a tag removed", nil, refrule.Change{Ref: "refs/tags/v1", Deleted: true}, refrule.KindDelete, false},
+		{"a branch a rule allows to force", []refrule.Rule{allowing("refs/heads/topic")}, refrule.Change{Ref: "refs/heads/topic"}, "", false},
+		{"a tag a rule allows to move", []refrule.Rule{allowing("refs/tags/v*")}, refrule.Change{Ref: "refs/tags/v1"}, "", false},
+		{"a tag a rule allows to remove", []refrule.Rule{allowing("refs/tags/v*")}, refrule.Change{Ref: "refs/tags/v1", Deleted: true}, "", false},
+		{"a tag another rule covers", []refrule.Rule{allowing("refs/tags/w*")}, refrule.Change{Ref: "refs/tags/v1"}, refrule.KindForce, false},
+	}
+	for _, c := range cases {
+		v := refrule.Judge(c.rules, who, c.change)
+		if got := strings.Join(kinds(v.Refused), ","); got != c.refused || v.NeedsFastForward != c.needsFF || len(v.Bypassed) != 0 {
+			t.Errorf("%s: refused %q, needs fast-forward %v, bypassed %d; want %q, %v", c.name, got, v.NeedsFastForward, len(v.Bypassed), c.refused, c.needsFF)
+		}
+	}
+}
+
+// allowing is a rule that allows everything, which is how a rule lets a ref be forced, moved or removed.
+func allowing(pattern string) refrule.Rule { return with(pattern, func(*refrule.Rule) {}) }
