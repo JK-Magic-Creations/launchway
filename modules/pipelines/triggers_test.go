@@ -92,11 +92,17 @@ func push(t *testing.T, event uuid.UUID, repository uuid.UUID, ref, from, to str
 // pushAs is push by a pusher who holds the permissions given.
 func pushAs(t *testing.T, event uuid.UUID, repository uuid.UUID, ref, from, to string, changed []string, known bool, holds []string) []byte {
 	t.Helper()
+	return pushHolding(t, event, repository, ref, from, to, changed, known, holds, false)
+}
+
+// pushHolding is pushAs, with whether the pusher's rights could not be read.
+func pushHolding(t *testing.T, event uuid.UUID, repository uuid.UUID, ref, from, to string, changed []string, known bool, holds []string, unknown bool) []byte {
+	t.Helper()
 	if changed == nil {
 		changed = []string{}
 	}
 	inner, err := json.Marshal(map[string]any{"repository": repository, "ref": ref, "old": from, "new": to, "changed": changed, "changed_known": known,
-		"push": uuid.New(), "order": nextPushOrder(), "pusher_kind": "person", "pusher": pusherID, "holds": holds})
+		"push": uuid.New(), "order": nextPushOrder(), "pusher_kind": "person", "pusher": pusherID, "holds": holds, "holds_unknown": unknown})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,6 +416,13 @@ func TestAPushStartsAFlightOnlyAsAPusherWhoMayRunIt(t *testing.T) {
 	rows := w.entriesOf(pipelines.KindTriggerDecided)
 	if len(rows) != 1 || !strings.Contains(string(rows[0].Facts), "pusher_may_not_run") {
 		t.Fatalf("the decisions: %v", rows)
+	}
+	// A pusher whose rights could not be read starts nothing either, and the decision says so.
+	if err := w.onPush(t, pushHolding(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false, []string{}, true)); err != nil {
+		t.Fatal(err)
+	}
+	if rows = w.entriesOf(pipelines.KindTriggerDecided); len(rows) != 2 || !strings.Contains(string(rows[1].Facts), "pusher_rights_unreadable") || len(w.flightsOf(t, "p")) != 0 {
+		t.Fatalf("the decisions after a push whose rights could not be read: %v", rows)
 	}
 	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); err != nil {
 		t.Fatal(err)

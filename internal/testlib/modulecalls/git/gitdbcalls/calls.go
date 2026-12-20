@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockTrashed", "NextPushOrder", "PurgeRepository", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockTrashed", "NextPushOrder", "PlatformRepositoriesBefore", "PurgeRepository", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
 			{Name: "AliasByKey", Run: runAliasByKey},
@@ -34,6 +34,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "LockLive", Run: runLockLive},
 			{Name: "LockTrashed", Run: runLockTrashed},
 			{Name: "NextPushOrder", Run: runNextPushOrder},
+			{Name: "PlatformRepositoriesBefore", Run: runPlatformRepositoriesBefore},
 			{Name: "PurgeRepository", Run: runPurgeRepository},
 			{Name: "ReconcilePage", Run: runReconcilePage},
 			{Name: "ReleaseAlias", Run: runReleaseAlias},
@@ -263,6 +264,17 @@ func runNextPushOrder(ctx context.Context, qr *gitdb.Queries, v call.Values, tun
 	r0, err := qr.NextPushOrder(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runPlatformRepositoriesBefore(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbPlatformRepositoriesBeforeParams(v)
+	call.Tune(tune, "PlatformRepositoriesBefore", &a1)
+	collectgitdbPlatformRepositoriesBeforeParams(&out.Given, a1)
+	r0, err := qr.PlatformRepositoriesBefore(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
 	return out
 }
 
@@ -642,6 +654,19 @@ func makegitdbNextPushOrderParams(v call.Values) gitdb.NextPushOrderParams {
 func collectgitdbNextPushOrderParams(dst *[]string, v gitdb.NextPushOrderParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbPlatformRepositoriesBeforeParams(v call.Values) gitdb.PlatformRepositoriesBeforeParams {
+	var out gitdb.PlatformRepositoriesBeforeParams
+	out.OrgID = v.OrgID()
+	out.After = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectgitdbPlatformRepositoriesBeforeParams(dst *[]string, v gitdb.PlatformRepositoriesBeforeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.After)
 }
 
 func makegitdbPurgeRepositoryParams(v call.Values) gitdb.PurgeRepositoryParams {

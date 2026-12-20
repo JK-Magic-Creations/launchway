@@ -26,6 +26,10 @@
       "reason": "the ledger"
     },
     {
+      "table": "kernel.storage_roots",
+      "reason": "the disk a holder keeps its data on"
+    },
+    {
       "table": "kernel.job_orgs",
       "reason": "the round of Organizations with work"
     },

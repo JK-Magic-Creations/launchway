@@ -52,6 +52,10 @@ type Disk interface {
 // ErrDiskNotReady means the disk was asked for before the server gave it: the work is tried again.
 var ErrDiskNotReady = errors.New("git: the disk of the repositories is not ready yet")
 
+// ErrStorageNotVerified means a repository was asked for on a disk the server has not verified yet: a record made now would have no
+// directory behind it until the check ends, so nothing is made and the caller tries again.
+var ErrStorageNotVerified = errors.New("git: the storage is not verified yet")
+
 // ErrDiskSet means a DiskLink was given its disk twice, or none.
 var ErrDiskSet = errors.New("git: the disk is nil or was already set")
 
@@ -70,6 +74,9 @@ func (l *DiskLink) Set(d Disk) error {
 	}
 	return nil
 }
+
+// Ready says the link was given its disk, which the server does once the storage is verified (see ErrStorageNotVerified).
+func (l *DiskLink) Ready() bool { return l.d.Load() != nil }
 
 func (l *DiskLink) get() (Disk, error) {
 	d := l.d.Load()
@@ -165,6 +172,9 @@ func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, rep
 			return nil
 		}
 		return h.noDisk()
+	}
+	if link, ok := h.disk.(*DiskLink); ok && !link.Ready() {
+		return ErrStorageNotVerified
 	}
 	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch})
 }

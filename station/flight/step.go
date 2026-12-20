@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -196,6 +197,9 @@ func oneLine(s string) string {
 	}, s)
 	if len(s) > noteBound {
 		s = s[:noteBound]
+		for !utf8.ValidString(s) { // the cut may fall inside a character: drop its start
+			s = s[:len(s)-1]
+		}
 	}
 	return s
 }

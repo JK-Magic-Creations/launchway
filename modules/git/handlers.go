@@ -136,6 +136,8 @@ func problem(err error) error {
 		return api.NewError("unprocessable", sentence(err))
 	case errors.Is(err, ErrMoved):
 		return api.NewError("conflict", sentence(err))
+	case errors.Is(err, ErrStorageNotVerified):
+		return api.NewError("unavailable", "Storage not verified: the Git storage is being checked at start. Try again in a moment.").WithRetryAfter(30)
 	case errors.Is(err, ErrVersion):
 		return api.NewError("precondition_failed", "The repository changed since it was read. Read it again.")
 	}

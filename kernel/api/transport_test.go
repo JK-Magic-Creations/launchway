@@ -569,3 +569,48 @@ func TestThePushRecordIsToldWhichPermissionsThePusherHolds(t *testing.T) {
 		})
 	}
 }
+
+// An Authorizer that fails, and does not refuse, when what the pusher holds is asked does not lose the record of a push that is on disk:
+// the push is recorded holding nothing, marked as not read.
+func TestAPushIsRecordedWhenWhatThePusherHoldsCannotBeRead(t *testing.T) {
+	w := newTransportWorld(t)
+	repository := uuid.New()
+	principal := api.Principal{ID: uuid.New(), Kind: entry.ActorPerson, Via: entry.ViaToken}
+	var recorded []api.RefUpdate
+	backend := transportBackendFunc(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {
+		call = call.Resolve(t.Context())
+		if err := call.Record(t.Context(), map[string]api.RefUpdate{"refs/heads/main": {Old: "old", New: "new"}}); err != nil {
+			t.Errorf("the record was lost: %v", err)
+		}
+		out.WriteHeader(http.StatusOK)
+	})
+	cfg := w.config(backend)
+	cfg.PushEnabled = true
+	cfg.RecordPermissions = []string{"pipelines.run"}
+	cfg.Authenticator = transportAuthnFunc(func(context.Context, string) (api.Principal, error) { return principal, nil })
+	cfg.Authorizer = transportAuthzFunc(func(_ context.Context, req api.AuthzRequest) error {
+		if req.Permission == "pipelines.run" {
+			return errors.New("the authorizer is busy")
+		}
+		return nil
+	})
+	cfg.Decide = func(ctx context.Context, _ *work.Unit, _, _ string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+		return repository, 7, true, authorize(ctx, "git.push")
+	}
+	cfg.Record = func(_ context.Context, _ *work.Unit, _ uuid.UUID, updates map[string]api.RefUpdate) error {
+		for _, u := range updates {
+			recorded = append(recorded, u)
+		}
+		return nil
+	}
+	handler, err := api.NewTransport(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/git/acme/open.git/git-receive-pack", nil)
+	req.Header.Set("Authorization", "test-only-not-a-secret")
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+	if len(recorded) != 1 || len(recorded[0].Held) != 0 || !recorded[0].HeldUnknown {
+		t.Errorf("what was recorded: %+v", recorded)
+	}
+}

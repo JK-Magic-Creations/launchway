@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -665,5 +666,15 @@ func TestAReadCutShortByTheStopIsLeftToTheLeaseAndNotHandedBack(t *testing.T) {
 	r.m.failure = map[string]error{"plan": errors.New("context canceled")}
 	if res, err := pr.Handle(ctx, work(t, 1)); err == nil || res.Release || !res.Started {
 		t.Errorf("a plan read cut short: %+v, %v", res, err)
+	}
+}
+
+// A note is cut at its bound on a whole character, never inside one, and holds no control character.
+func TestANoteIsCutOnAWholeCharacter(t *testing.T) {
+	for _, r := range []string{"é", "日", "😀"} {
+		got := oneLine(strings.Repeat(r, 1000))
+		if len(got) > noteBound || !utf8.ValidString(got) || len(got) < noteBound-4 {
+			t.Errorf("%q cut to %d bytes, valid %v", r, len(got), utf8.ValidString(got))
+		}
 	}
 }

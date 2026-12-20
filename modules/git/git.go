@@ -49,6 +49,7 @@ const (
 	KindDiskRefused          entry.Kind = "git.disk_removal_refused"
 	KindDiskGaveUp           entry.Kind = "git.disk_job_gave_up"
 	KindDiskReconciled       entry.Kind = "git.disk_reconciled"
+	KindImported             entry.Kind = "git.repository_imported"
 )
 
 func kinds() []entry.Spec {
@@ -86,6 +87,9 @@ func kinds() []entry.Spec {
 			{Name: "old", Type: entry.FieldString, Max: 64}, {Name: "new", Type: entry.FieldString, Max: 64},
 			{Name: "way", Type: entry.FieldString, Max: 16}, {Name: "key", Type: entry.FieldString, Max: 64},
 		}},
+		{Kind: KindImported, Explain: "A repository was imported onto the disk and proved: every ref on disk equals the ref given, and Git's full check of the repository passed.",
+			Fields: []entry.Field{{Name: "refs", Type: entry.FieldInt}, {Name: "compared", Type: entry.FieldInt},
+				{Name: "pack_bytes", Type: entry.FieldInt}, {Name: "resumed", Type: entry.FieldBool}}},
 		{Kind: KindDiskRefused, Explain: "A job asked to remove a repository from disk and its record exists, so nothing was removed."},
 		{Kind: KindDiskGaveUp, Explain: "A disk job failed its last attempt and gave up; the repository on disk is as it was, and the reconciler or an operator makes it right.",
 			Fields: []entry.Field{{Name: "wanted", Type: entry.FieldString, Max: 16}, {Name: "attempts", Type: entry.FieldInt}}},

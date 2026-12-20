@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -412,4 +413,25 @@ func TestAGeneratedHostKeyIsRefusedForAListenerOthersReach(t *testing.T) {
 	if err := (sshArgs{listen: ":2222", hostKeyFile: "/k"}).validate(git); err != nil {
 		t.Errorf("a given host key on every interface: %v", err)
 	}
+}
+
+// While the storage is being checked, and for good after it failed, nothing is served over SSH: a fetch and a push are both refused
+// before the address is looked at, as the HTTP door answers 503.
+func TestOverSSHNothingIsServedBeforeTheStorageIsVerified(t *testing.T) {
+	for name, gate := range map[string]*verifyGate{"checking": newVerifyGate(false), "failed": failedGate()} {
+		h := sshHandler{gate: gate, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		for _, service := range []string{gitssh.UploadPack, gitssh.ReceivePack} {
+			var said bytes.Buffer
+			s := gitssh.Session{Identity: gitssh.Identity{Data: access.SSHKeyOwner{}}, Err: &said}
+			if code := h.Serve(t.Context(), s, gitssh.Command{Service: service, Organization: "acme", Repository: "payments"}); code == 0 || !strings.Contains(said.String(), "Storage not verified") {
+				t.Errorf("%s, %s: code %d, said %q", name, service, code, said.String())
+			}
+		}
+	}
+}
+
+func failedGate() *verifyGate {
+	g := newVerifyGate(false)
+	g.fail()
+	return g
 }

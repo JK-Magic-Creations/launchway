@@ -40,6 +40,8 @@ type refUpdated struct {
 	PusherKind   string    `json:"pusher_kind"`
 	Pusher       uuid.UUID `json:"pusher"`
 	Holds        []string  `json:"holds"`
+	// HoldsUnknown says the pusher's rights could not be read when the push was recorded.
+	HoldsUnknown bool `json:"holds_unknown"`
 }
 
 // PushTrigger is what a push told the Flight it started: the id of the push's event, the commit the ref moved to, whether the ref is a
@@ -230,6 +232,8 @@ type pushStart struct {
 	Pusher       uuid.UUID `json:"pusher"`
 	// MayRun says the pusher held pipelines.run in the Organization when the push was recorded.
 	MayRun bool `json:"may_run"`
+	// RightsUnknown says they could not be read (the authorizer failed), so MayRun is false for that reason.
+	RightsUnknown bool `json:"rights_unknown"`
 	// Push and Order order the push against another to the same ref; Until is when a start that finds a limit held is given up.
 	Push  uuid.UUID `json:"push"`
 	Order int64     `json:"order"`
@@ -280,7 +284,7 @@ func (f *Flights) OnPush(ctx context.Context, u *work.Unit, raw []byte) error {
 		return err
 	}
 	start := pushStart{Version: 1, Event: body.ID, Name: name, Kind: kind, Commit: ev.New, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
-		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun),
+		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun), RightsUnknown: ev.HoldsUnknown,
 		Push: ev.Push, Order: ev.Order, Until: u.Now().Add(time.Duration(hours) * time.Hour)}
 	for _, row := range rows {
 		start.Pipeline = row.ID
@@ -414,6 +418,8 @@ func (f *Flights) limitHeld(ctx context.Context, u *work.Unit, row pipelinesdb.P
 // no pool, or the ref is not one a Flight runs at.
 func refusalOf(in pushStart, by entry.Actor, pool uuid.UUID) string {
 	switch {
+	case in.RightsUnknown:
+		return "pusher_rights_unreadable: the pusher's rights could not be read when the push was recorded, so no Flight was started for them"
 	case !in.MayRun:
 		return "pusher_may_not_run: the pusher does not hold pipelines.run in this Organization"
 	case !mayStart(by.Kind):

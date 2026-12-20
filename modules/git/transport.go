@@ -134,6 +134,8 @@ type RefUpdatedSignal struct {
 	PusherKind string    `json:"pusher_kind"`
 	Pusher     uuid.UUID `json:"pusher"`
 	Holds      []string  `json:"holds"`
+	// HoldsUnknown says the rights of the pusher could not be read when the push was recorded: Holds is empty for that reason.
+	HoldsUnknown bool `json:"holds_unknown"`
 }
 
 // sendRefUpdated sends the signal of one ref, in the unit that recorded it, so the signal and the record exist together or not at all.
@@ -152,7 +154,7 @@ func (h *Hosting) sendRefUpdated(ctx context.Context, u *work.Unit, repository u
 		return err
 	}
 	body := RefUpdatedSignal{Repository: repository, Ref: name, Old: ids.Old, New: ids.New, Changed: []string{}, ChangedKnown: ids.ChangedKnown,
-		Order: order, Push: push, PusherKind: string(by.Kind), Pusher: by.Ref, Holds: append([]string{}, ids.Held...)}
+		Order: order, Push: push, PusherKind: string(by.Kind), Pusher: by.Ref, Holds: append([]string{}, ids.Held...), HoldsUnknown: ids.HeldUnknown}
 	if ids.ChangedKnown {
 		body.Changed = ids.Changed
 		if raw, err := json.Marshal(body); err != nil || len(raw) > module.MaxSignalPayload-1024 {
