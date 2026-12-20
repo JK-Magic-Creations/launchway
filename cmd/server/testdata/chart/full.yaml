@@ -806,6 +806,8 @@ spec:
               install -m 0600 /run/secrets/station/stores.json /run/station/cfg/stores.json
               install -m 0600 /run/ceiling/ceiling.json /run/station/cfg/ceiling.json
               install -m 0600 /run/secrets/station/join-code /run/station-join/join-code
+              # The program refuses a certificate authority file that others can read (station/git/trust.go), and a ConfigMap is mounted 0444.
+              install -m 0600 /run/ca-src/ca.pem /run/station/cfg/ca.pem
           securityContext:
             privileged: false
             allowPrivilegeEscalation: false
@@ -831,6 +833,9 @@ spec:
               mountPath: /run/station
             - name: join
               mountPath: /run/station-join
+            - name: ca
+              mountPath: /run/ca-src
+              readOnly: true
         - name: join
           image: "registry.internal.example/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333"
           imagePullPolicy: IfNotPresent
@@ -876,6 +881,12 @@ spec:
             - "--grace=30s"
             - "--log-format=json"
             - "--ca-file=/etc/station/ca/ca.pem"
+            - "--git-ca-file=/run/station/cfg/ca.pem"
+            - "--executor=kubernetes"
+            - "--namespace=launchway-steps"
+            - "--helper-image=registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555"
+            - "--git=/usr/bin/git"
+            - "--work-dir=/work"
             - "--secret-stores=/run/station/cfg/stores.json"
             - "--ceiling=/run/station/cfg/ceiling.json"
           securityContext:
@@ -897,6 +908,8 @@ spec:
               mountPath: /var/lib/station
             - name: tmp
               mountPath: /tmp
+            - name: work
+              mountPath: /work
             - name: config
               mountPath: /run/station
               readOnly: true
@@ -907,6 +920,11 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
+        # --work-dir: the workspaces of the steps, their logs and Git's scratch space. Lost with the pod, by design: the identity is in
+        # the state volume alone.
+        - name: work
+          emptyDir:
+            sizeLimit: "2Gi"
         - name: config
           emptyDir:
             medium: Memory

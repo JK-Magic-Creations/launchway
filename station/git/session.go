@@ -323,6 +323,8 @@ func (s *session) submodules(ctx context.Context, dir string) error {
 	if len(urls) == 0 {
 		return nil
 	}
+	// A .gitmodules entry of the form `update = !command` would run a command: the Station relies on git, at or above the minimum version
+	// it enforces (MinVersion), refusing that setting from .gitmodules.
 	if _, err = s.git(ctx, dir, networkTimeout, "submodule", "update", "--quiet"); err != nil {
 		return err
 	}
