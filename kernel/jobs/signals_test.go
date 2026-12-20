@@ -224,7 +224,9 @@ func TestAModuleAsksWhetherTheActorOfItsUnitHoldsAPermission(t *testing.T) {
 	var asked []api.AuthzRequest
 	answer := error(nil)
 	late := &module.LateAuthorizer{}
-	late.Set(authzAnswering{answer: &answer, asked: &asked})
+	if err := late.Set(authzAnswering{answer: &answer, asked: &asked}); err != nil {
+		t.Fatal(err)
+	}
 	kit := askingKit(t, late, w.a)
 	person := uuid.New()
 	ask := func(permission string) (bool, error) {

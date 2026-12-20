@@ -205,7 +205,7 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 	}
 	f.RefKind, f.Cause = deref(r.RefKind), deref(r.Cause)
 	if r.TriggerEvent != nil {
-		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil, Push: deref2(r.TriggerPush), PushedAt: derefTime(r.TriggerPushedAt)}
+		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil, Push: deref2(r.TriggerPush), Order: r.TriggerPushOrder.Int64}
 	}
 	if len(r.Problems) > 0 {
 		if err := json.Unmarshal(r.Problems, &f.Problems); err != nil {
@@ -302,10 +302,12 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 			DeadlineAt: deadline,
 		})
 	} else {
-		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, pipelinesdb.InsertTriggeredFlightParams{
+		params := pipelinesdb.InsertTriggeredFlightParams{
 			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
-			DeadlineAt: deadline, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(), TriggerPush: &trigger.Push, TriggerPushedAt: &trigger.PushedAt,
-		})
+			DeadlineAt: deadline, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(), TriggerPush: &trigger.Push,
+		}
+		params.TriggerPushOrder.Int64, params.TriggerPushOrder.Valid = trigger.Order, true
+		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, params)
 	}
 	if tenancy.IsNoRows(err) {
 		return Flight{}, ErrNotFound
@@ -461,11 +463,4 @@ func deref2(id *uuid.UUID) uuid.UUID {
 		return uuid.Nil
 	}
 	return *id
-}
-
-func derefTime(t *time.Time) time.Time {
-	if t == nil {
-		return time.Time{}
-	}
-	return *t
 }

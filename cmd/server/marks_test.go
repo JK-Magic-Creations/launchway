@@ -108,6 +108,7 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 		"devicesUpdateAssignment", "devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateRepository",
 		"gitPurgeRepository", "gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateRepository",
 		"issueInstallationRoleJoinCode", "issueRoleJoinCode", "issueStationJoinCode", "pipelinesCreateSecretGrant", "pipelinesPurgePipeline",
+		"pipelinesSetCredential", "pipelinesSetSecretRefs",
 		"reissueOwnerInvitation", "rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas",
 		"rejectPendingRoleReplicas", "rejectRoleReplica", "removeMemberPasskey", "removeOperatorPasskey", "resumeOrganization",
 		"revokeInstallationRoleReplica", "revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession",
@@ -123,6 +124,24 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("the decisions are %v, want %v", got, want)
+	}
+}
+
+// What widens who is given a secret needs a passkey of the last five minutes, as a deploy key does: making a grant, naming the refs a
+// pipeline's secrets may be used on, and naming the credential that clones its repository. A change of any of these is a decision.
+func TestWhatWidensWhoIsGivenASecretNeedsARecentPasskey(t *testing.T) {
+	want := map[string]bool{"pipelinesCreateSecretGrant": true, "pipelinesSetSecretRefs": true, "pipelinesSetCredential": true}
+	for _, op := range builtDocument(t).Operations() {
+		if !want[op.ID] {
+			continue
+		}
+		delete(want, op.ID)
+		if op.StepUp != 300 || op.Safety != contract.SafetyDecision {
+			t.Errorf("%s: step-up %d, safety %v, want 300 and a decision", op.ID, op.StepUp, op.Safety)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("not in the contract: %v", want)
 	}
 }
 

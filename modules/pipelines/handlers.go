@@ -68,14 +68,11 @@ type NewPipelineBody struct {
 	PoolID         string          `json:"pool_id,omitempty"`
 	// RepositoryID is the id of the hosted repository whose pushes start the pipeline.
 	RepositoryID string `json:"repository_id,omitempty"`
-	// SecretRefs are patterns on full ref names the pipeline's secrets may be used on besides the default branch.
-	SecretRefs []string `json:"secret_refs,omitempty"`
 }
 
-// ChangeBody is the body of pipelinesUpdatePipeline. A credential given as an empty object clears the reference.
+// ChangeBody is the body of pipelinesUpdatePipeline. The credential and the refs secrets may be used on are changed by routes of their own.
 type ChangeBody struct {
 	RepositoryURL  *string         `json:"repository_url,omitempty"`
-	Credential     *keys.SecretRef `json:"credential,omitempty"`
 	DefaultBranch  *string         `json:"default_branch,omitempty"`
 	DefinitionPath *string         `json:"definition_path,omitempty"`
 	Settings       json.RawMessage `json:"settings,omitempty"`
@@ -83,8 +80,6 @@ type ChangeBody struct {
 	PoolID *string `json:"pool_id,omitempty"`
 	// RepositoryID links the pipeline to a hosted repository; an empty string removes the link.
 	RepositoryID *string `json:"repository_id,omitempty"`
-	// SecretRefs replaces the refs the pipeline's secrets may be used on besides the default branch; an empty list means the default branch only.
-	SecretRefs *[]string `json:"secret_refs,omitempty"`
 }
 
 // RestoreBody is the body of pipelinesRestorePipeline; a restore is under the name the pipeline had.
@@ -131,6 +126,8 @@ func problem(err error) error {
 		return nil
 	case errors.Is(err, ErrNotFound):
 		return api.NewError("not_found", "There is no such pipeline.")
+	case errors.Is(err, ErrNeedsAdmin):
+		return api.NewError("forbidden", "A member who holds pipelines.admin must do this: the repository has grants of secrets, or the pipeline names a credential and is linked to no repository.")
 	case errors.Is(err, ErrNoRepository):
 		return api.NewError("not_found", "There is no such repository.")
 	case errors.Is(err, ErrTaken):
@@ -185,7 +182,7 @@ func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in New
 	}
 	p, err := h.Create(ctx, call.Unit, NewPipeline{
 		Name: in.Name, RepositoryURL: in.RepositoryURL, Credential: credentialOfBody(in.Credential), DefaultBranch: in.DefaultBranch,
-		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool, RepositoryID: repository, SecretRefs: in.SecretRefs,
+		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool, RepositoryID: repository,
 	})
 	if err != nil {
 		return PipelineBody{}, problem(err)
@@ -251,11 +248,7 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 	if err != nil {
 		return PipelineBody{}, err
 	}
-	c := Change{RepositoryURL: in.RepositoryURL, DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: in.Settings, SecretRefs: in.SecretRefs}
-	if in.Credential != nil {
-		ref := *in.Credential
-		c.Credential = &ref
-	}
+	c := Change{RepositoryURL: in.RepositoryURL, DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: in.Settings}
 	if in.PoolID != nil {
 		pool, perr := parsePool(*in.PoolID)
 		if perr != nil {
@@ -385,4 +378,39 @@ func (h *handlers) listTrash(ctx context.Context, call *api.OrgCall, _ api.None)
 		out.Items = append(out.Items, trashedOf(p))
 	}
 	return out, err
+}
+
+// SecretRefsBody is the body of pipelinesSetSecretRefs: the patterns on full ref names the pipeline's secrets may be used on besides the
+// default branch of its repository; an empty list means the default branch only.
+type SecretRefsBody struct {
+	Refs []string `json:"refs"`
+}
+
+// CredentialBody is the body of pipelinesSetCredential: the reference to the credential that clones the repository; an empty object clears it.
+type CredentialBody struct {
+	Credential keys.SecretRef `json:"credential"`
+}
+
+// setSecretRefs is the change of the refs the pipeline's secrets may be used on: a decision of its own, with a passkey of the last five
+// minutes, since it widens who is given secrets.
+func (h *handlers) setSecretRefs(ctx context.Context, call *api.OrgCall, in SecretRefsBody) (PipelineBody, error) {
+	return h.changeSensitive(ctx, call, Change{SecretRefs: &in.Refs})
+}
+
+// setCredential is the change of the credential reference that clones the repository, a decision like setSecretRefs.
+func (h *handlers) setCredential(ctx context.Context, call *api.OrgCall, in CredentialBody) (PipelineBody, error) {
+	return h.changeSensitive(ctx, call, Change{Credential: &in.Credential})
+}
+
+func (h *handlers) changeSensitive(ctx context.Context, call *api.OrgCall, c Change) (PipelineBody, error) {
+	p, err := h.Find(ctx, call.Unit, call.Path("pipeline"))
+	if err != nil {
+		return PipelineBody{}, problem(err)
+	}
+	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, c)
+	if err != nil {
+		return PipelineBody{}, problem(err)
+	}
+	call.SetETag(etagOf(p))
+	return bodyOf(p), nil
 }

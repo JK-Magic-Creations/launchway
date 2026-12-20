@@ -88,6 +88,8 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesRestorePipeline", h.restorePipeline),
 		api.HandleOrg(r, "pipelinesPurgePipeline", h.purgePipeline),
 		api.HandleOrg(r, "pipelinesStartFlight", h.startFlight),
+		api.HandleOrg(r, "pipelinesSetSecretRefs", h.setSecretRefs),
+		api.HandleOrg(r, "pipelinesSetCredential", h.setCredential),
 		api.HandleOrg(r, "pipelinesCreateSecretGrant", h.createSecretGrant),
 		api.HandleOrg(r, "pipelinesListSecretGrants", h.listSecretGrants),
 		api.HandleOrg(r, "pipelinesRevokeSecretGrant", h.revokeSecretGrant),
@@ -134,7 +136,10 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 				return eraseErr
 			}
 		}
-		// The rows are gone, so the count goes with them.
+		// The rows are gone, so the counts go with them.
+		if _, eraseErr := q.EraseGrantCounts(ctx, org); eraseErr != nil {
+			return eraseErr
+		}
 		_, eraseErr := q.EraseCounts(ctx, org)
 		done = eraseErr == nil
 		return eraseErr

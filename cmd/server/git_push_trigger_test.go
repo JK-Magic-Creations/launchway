@@ -296,8 +296,18 @@ func TestAGitPushStartsAQueuedFlightOfTheLinkedPipeline(t *testing.T) {
 	if newest.Trigger == nil || newest.Trigger.Commit != second || !newest.Trigger.ChangedKnown || !slices.Equal(newest.Trigger.Changed, []string{"a.txt", "src/b.go"}) {
 		t.Fatalf("the Flight of the second push: %+v %+v", newest, newest.Trigger)
 	}
+	// The pushes are numbered in the order their units committed, whatever the clock says: each is after the one before.
+	checkPushOrder(t, f, newest)
 	w.pushTagTwice(t, dir, remote, second)
 	if got := w.flightsOf(t, "elsewhere"); len(got) != 0 {
 		t.Errorf("a pipeline linked to no repository of this push started %d Flights", len(got))
+	}
+}
+
+// checkPushOrder checks that the second push was numbered after the first.
+func checkPushOrder(t *testing.T, first, second pipelines.Flight) {
+	t.Helper()
+	if first.Trigger.Order < 1 || second.Trigger.Order <= first.Trigger.Order {
+		t.Errorf("the numbers of the pushes: %d then %d", first.Trigger.Order, second.Trigger.Order)
 	}
 }

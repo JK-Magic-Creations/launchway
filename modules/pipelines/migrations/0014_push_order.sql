@@ -1,12 +1,12 @@
 -- What orders the pushes that start Flights, and which push was skipped for a pipeline. A Flight that a push started keeps the id of the
--- push and the time it was received on the server's clock: a newer push to a ref replaces an older one that still waits, never the other
+-- push and the number it was given, taken in the unit that recorded it: a newer push to a ref replaces an older one that still waits, never the other
 -- way round, however the jobs of the two are delivered. A skipped push is kept once for each pipeline (its event), so a job that is
 -- delivered again does not record the skip a second time.
 ALTER TABLE pipelines.flights ADD COLUMN trigger_push uuid;
-ALTER TABLE pipelines.flights ADD COLUMN trigger_pushed_at timestamptz;
+ALTER TABLE pipelines.flights ADD COLUMN trigger_push_order bigint;
 
 COMMENT ON COLUMN pipelines.flights.trigger_push IS 'class=operational; note=the id of the push that started the Flight, the same for every ref of one push';
-COMMENT ON COLUMN pipelines.flights.trigger_pushed_at IS 'class=operational; note=when the server received the push, which orders it against another push to the same ref';
+COMMENT ON COLUMN pipelines.flights.trigger_push_order IS 'class=operational; note=the number the push was given in its Organization, which orders it against another push to the same ref';
 
 CREATE TABLE pipelines.push_skips (
     org_id uuid NOT NULL,

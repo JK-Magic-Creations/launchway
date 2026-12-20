@@ -47,6 +47,7 @@ type flightWorld struct {
 	pool    uuid.UUID
 	station stationsfix.Station
 	repos   *fakeRepos
+	clk     *clock.Fake
 	auth    *fakeAuth
 	queued  *recordedJobs
 }
@@ -75,11 +76,12 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	}
 	fix := stationsfix.New(t, cell, keys, a, map[string]string{pipelines.KindPlanItem: pipelines.Name, pipelines.KindStepItem: pipelines.Name})
 	pool, st := fix.Provision(t)
+	clk := clock.NewFake(fixedNow)
 	repos, queued, auth := &fakeRepos{names: map[uuid.UUID]string{}, branch: map[uuid.UUID]string{}}, &recordedJobs{}, &fakeAuth{denied: map[string]bool{}}
 	records := pipelines.New(started.Set.Settings(pipelines.Name)).WithLookups(repos).WithAuthorizer(auth)
 	return &flightWorld{
 		cell: cell, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units()).WithJobs(queued), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
-		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clock.NewFake(fixedNow)},
+		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clk}, clk: clk,
 	}
 }
 

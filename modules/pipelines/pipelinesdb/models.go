@@ -81,8 +81,8 @@ type PipelinesFlight struct {
 	TriggerChanged []string
 	// class=operational; note=the id of the push that started the Flight, the same for every ref of one push
 	TriggerPush *uuid.UUID
-	// class=operational; note=when the server received the push, which orders it against another push to the same ref
-	TriggerPushedAt *time.Time
+	// class=operational; note=the number the push was given in its Organization, which orders it against another push to the same ref
+	TriggerPushOrder pgtype.Int8
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -95,6 +95,16 @@ type PipelinesFlightCounter struct {
 	PipelineID uuid.UUID
 	// class=operational; note=the number of the next Flight, one more than the last one taken
 	NextNumber int64
+}
+
+// class=operational; about=how many grants each Organization holds against its limit
+type PipelinesGrantCount struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the grants held
+	Held int64
 }
 
 // class=operational; about=how many pipelines each Organization holds against its limit
@@ -177,10 +187,16 @@ type PipelinesSecretGrant struct {
 	KeyPattern string
 	// class=operational; note=the one field of the secret that is granted, empty for any
 	Field string
+	// class=operational; note=secret for a secret a step names, git for the credential that clones the repository
+	Use string
 	// class=operational; note=repository or pipeline
 	TargetKind string
 	// class=operational; note=the id of the repository or the pipeline the secret is granted to
 	TargetID uuid.UUID
+	// class=operational; note=for a grant to a repository, whether it covers every pipeline linked to it, now and later, which is a choice made out loud
+	AllowAnyPipeline bool
+	// class=operational; note=for a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers
+	DefinitionPaths []string
 	// class=operational; note=the kind of the principal that granted it
 	GrantedByKind string
 	// class=operational; note=the id of the principal that granted it

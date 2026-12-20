@@ -121,3 +121,13 @@ FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.g
 WHERE r.org_id = @org_id AND s.run_by = 'platform' AND r.id > @after
 ORDER BY r.id
 LIMIT @page_size;
+
+-- name: ErasePushCounters :execrows
+-- The push number of an Organization, for its deletion.
+DELETE FROM git.push_counters WHERE org_id = @org_id::uuid;
+
+-- name: NextPushOrder :one
+-- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
+INSERT INTO git.push_counters (org_id, id, last_order) VALUES (@org_id, @id, 1)
+ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
+RETURNING last_order;

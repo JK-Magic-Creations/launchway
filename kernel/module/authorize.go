@@ -24,11 +24,19 @@ type LateAuthorizer struct {
 	a  api.Authorizer
 }
 
-// Set gives the late authorizer the one it answers with.
-func (l *LateAuthorizer) Set(a api.Authorizer) {
+// Set gives the late authorizer the one it answers with. It may be called once: a second call is refused, so that nothing replaces the
+// authorizer modules were given a way to ask.
+func (l *LateAuthorizer) Set(a api.Authorizer) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.a != nil {
+		return fmt.Errorf("%w: the authorizer was set already", ErrAuthorize)
+	}
+	if a == nil {
+		return fmt.Errorf("%w: no authorizer was given", ErrAuthorize)
+	}
 	l.a = a
+	return nil
 }
 
 // Authorize is the answer of the Authorizer that was set, and an error before one was.

@@ -35,7 +35,7 @@ type refUpdated struct {
 	New          string    `json:"new"`
 	Changed      []string  `json:"changed"`
 	ChangedKnown bool      `json:"changed_known"`
-	PushedAt     time.Time `json:"pushed_at"`
+	Order        int64     `json:"order"`
 	Push         uuid.UUID `json:"push"`
 	PusherKind   string    `json:"pusher_kind"`
 	Pusher       uuid.UUID `json:"pusher"`
@@ -51,9 +51,10 @@ type PushTrigger struct {
 	// Changed holds the paths of the push when ChangedKnown is set; when it is not, the server could not list them.
 	Changed      []string
 	ChangedKnown bool
-	// Push is the id of the push, and PushedAt when the server received it: they order it against another push to the same ref.
-	Push     uuid.UUID
-	PushedAt time.Time
+	// Push is the id of the push, and Order the number it was given in its Organization, in the unit that recorded it: a push that follows
+	// another has a larger one, which orders it against another push to the same ref.
+	Push  uuid.UUID
+	Order int64
 }
 
 // column is the value of the changed-paths column: no value when the paths are unknown.
@@ -195,6 +196,9 @@ func Unlink(ctx context.Context, u *work.Unit, raw []byte) error {
 	if err != nil {
 		return err
 	}
+	if err = removeGrantsOf(ctx, u, GrantToRepository, gone.Repository); err != nil {
+		return err
+	}
 	for _, id := range ids {
 		if err = u.Record(ctx, entry.Entry{Kind: KindUnlinked, Target: entry.Ref{Kind: TargetPipeline, ID: id}, Facts: map[string]any{
 			"pipeline": id, "repository": gone.Repository, "reason": "the repository was removed for good",
@@ -226,10 +230,10 @@ type pushStart struct {
 	Pusher       uuid.UUID `json:"pusher"`
 	// MayRun says the pusher held pipelines.run in the Organization when the push was recorded.
 	MayRun bool `json:"may_run"`
-	// Push and PushedAt order the push against another to the same ref; Until is when a start that finds a limit held is given up.
-	Push     uuid.UUID `json:"push"`
-	PushedAt time.Time `json:"pushed_at"`
-	Until    time.Time `json:"until"`
+	// Push and Order order the push against another to the same ref; Until is when a start that finds a limit held is given up.
+	Push  uuid.UUID `json:"push"`
+	Order int64     `json:"order"`
+	Until time.Time `json:"until"`
 }
 
 // jobEnqueuer is the module's way to queue its own jobs (module.Jobs).
@@ -277,7 +281,7 @@ func (f *Flights) OnPush(ctx context.Context, u *work.Unit, raw []byte) error {
 	}
 	start := pushStart{Version: 1, Event: body.ID, Name: name, Kind: kind, Commit: ev.New, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
 		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun),
-		Push: ev.Push, PushedAt: ev.PushedAt, Until: ev.PushedAt.Add(time.Duration(hours) * time.Hour)}
+		Push: ev.Push, Order: ev.Order, Until: u.Now().Add(time.Duration(hours) * time.Hour)}
 	for _, row := range rows {
 		start.Pipeline = row.ID
 		if _, err = f.queue.EnqueueFor(ctx, u, JobPushStart, start, jobs.DedupKey(body.ID.String()+":"+row.ID.String()), jobs.MaxAttempts(pushStartAttempts)); err != nil {
@@ -309,7 +313,7 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if in.Version != 1 {
 		return fmt.Errorf("the payload of the start of a push is version %d, not one this module reads", in.Version)
 	}
-	t := PushTrigger{Event: in.Event, Commit: in.Commit, RefKind: in.Kind, Changed: in.Changed, ChangedKnown: in.ChangedKnown, Push: in.Push, PushedAt: in.PushedAt}
+	t := PushTrigger{Event: in.Event, Commit: in.Commit, RefKind: in.Kind, Changed: in.Changed, ChangedKnown: in.ChangedKnown, Push: in.Push, Order: in.Order}
 	if f.units == nil {
 		return ErrNoQueue
 	}
@@ -423,7 +427,7 @@ func refusalOf(in pushStart, by entry.Actor, pool uuid.UUID) string {
 }
 
 // supersede ends the Flights that older pushes to the same ref of the pipeline started and that still wait for their definition: the newer
-// push is the one that is wanted. Pushes are ordered by when the server received them, then by their ids, whatever order the jobs are
+// push is the one that is wanted. Pushes are ordered by the number each was given in the unit that recorded it, whatever order the jobs are
 // delivered in. When a push that waits is newer than this one, this one is the older and nothing is ended: it says so by answering true.
 func (*Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older bool, err error) {
 	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, TriggerRefKind: in.Kind})
@@ -431,7 +435,7 @@ func (*Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID,
 		return false, err
 	}
 	for _, waiting := range rows {
-		if !pushedBefore(derefTime(waiting.TriggerPushedAt), deref2(waiting.TriggerPush), in.PushedAt, in.Push) {
+		if waiting.TriggerPushOrder.Int64 > in.Order {
 			return true, nil
 		}
 	}
@@ -441,15 +445,6 @@ func (*Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID,
 		}
 	}
 	return false, nil
-}
-
-// pushedBefore says whether the first push came before the second: by the time the server received it, and by the id of the push when the
-// times are the same.
-func pushedBefore(at time.Time, push uuid.UUID, otherAt time.Time, other uuid.UUID) bool {
-	if !at.Equal(otherAt) {
-		return at.Before(otherAt)
-	}
-	return push.String() < other.String()
 }
 
 // roomToWait refuses a start when the repository's pipelines already hold the most Flights waiting for their definition that the

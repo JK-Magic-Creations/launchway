@@ -24,13 +24,15 @@ type CredentialRefBody struct {
 
 // PlanWorkBody is what a Station reads of a plan item: where the Flight's definition is read from.
 type PlanWorkBody struct {
-	RepositoryURL  string             `json:"repository_url"`
-	Credential     *CredentialRefBody `json:"credential,omitempty"`
-	Ref            string             `json:"ref"`
-	DefinitionPath string             `json:"definition_path"`
-	FlightRef      string             `json:"flight_ref"`
-	RefKind        string             `json:"ref_kind,omitempty"`
-	Event          string             `json:"event"`
+	RepositoryURL string             `json:"repository_url"`
+	Credential    *CredentialRefBody `json:"credential,omitempty"`
+	// CredentialWithheld says the pipeline names a credential and no grant covers it, so none is given (no_grant).
+	CredentialWithheld string `json:"credential_withheld,omitempty"`
+	Ref                string `json:"ref"`
+	DefinitionPath     string `json:"definition_path"`
+	FlightRef          string `json:"flight_ref"`
+	RefKind            string `json:"ref_kind,omitempty"`
+	Event              string `json:"event"`
 }
 
 // PlanResultBody is a Station's report of a plan item.
@@ -66,7 +68,7 @@ func (h *handlers) heldPlan(ctx context.Context, call *api.OrgCall, in PlanFence
 	if err != nil {
 		return PlanWorkBody{}, flightProblem(err)
 	}
-	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath, FlightRef: w.FlightRef, RefKind: w.RefKind, Event: w.Event}
+	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath, FlightRef: w.FlightRef, RefKind: w.RefKind, Event: w.Event, CredentialWithheld: w.CredentialWithheld}
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
 	}
@@ -92,15 +94,17 @@ type StepWorkBody struct {
 	Attempt       int                `json:"attempt"`
 	RepositoryURL string             `json:"repository_url"`
 	Credential    *CredentialRefBody `json:"credential,omitempty"`
-	Commit        string             `json:"commit"`
-	Ref           string             `json:"ref"`
-	RefKind       string             `json:"ref_kind,omitempty"`
-	Event         string             `json:"event"`
-	Checkout      CheckoutBody       `json:"checkout"`
-	Image         ImageBody          `json:"image"`
-	Run           string             `json:"run"`
-	Env           []EnvBody          `json:"env"`
-	Secrets       []SecretBody       `json:"secrets"`
+	// CredentialWithheld says the pipeline names a credential for the clone and no grant covers it, so none is given (no_grant).
+	CredentialWithheld string       `json:"credential_withheld,omitempty"`
+	Commit             string       `json:"commit"`
+	Ref                string       `json:"ref"`
+	RefKind            string       `json:"ref_kind,omitempty"`
+	Event              string       `json:"event"`
+	Checkout           CheckoutBody `json:"checkout"`
+	Image              ImageBody    `json:"image"`
+	Run                string       `json:"run"`
+	Env                []EnvBody    `json:"env"`
+	Secrets            []SecretBody `json:"secrets"`
 	// SecretsWithheld says why the step, which names secrets, was given none or only some (unlinked, ref_not_allowed, no_grant); empty when it
 	// was given them. Withheld names those it was given none of, and GrantHint says how a missing grant is made.
 	SecretsWithheld string         `json:"secrets_withheld,omitempty"`
@@ -178,7 +182,7 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 
 func stepWorkBodyOf(w StepWork) StepWorkBody {
 	out := StepWorkBody{
-		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, GrantHint: w.GrantHint, Run: w.Run,
+		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, CredentialWithheld: w.CredentialWithheld, GrantHint: w.GrantHint, Run: w.Run,
 		Checkout: CheckoutBody{Enabled: w.Checkout.Enabled, Depth: w.Checkout.Depth, Sparse: nonNil(w.Checkout.Sparse), Submodules: w.Checkout.Submodules, LargeFiles: w.Checkout.LargeFiles},
 		Image:    ImageBody{Ref: w.Image.Ref, Digest: w.Image.Digest}, TimeoutSeconds: w.TimeoutSeconds,
 		Env: []EnvBody{}, Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},

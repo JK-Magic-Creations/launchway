@@ -27,6 +27,9 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 			if _, err := q.ReserveSlot(ctx, pipelinesdb.ReserveSlotParams{OrgID: org, ID: uuid.New(), Most: 100}); err != nil {
 				return err
 			}
+			if _, err := q.ReserveGrantSlot(ctx, pipelinesdb.ReserveGrantSlotParams{OrgID: org, ID: uuid.New(), Most: 100}); err != nil {
+				return err
+			}
 			for _, name := range []string{tag + "-one", tag + "-two"} {
 				p, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
 					OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), RepositoryUrl: "https://git.example.com/" + name + ".git",
@@ -39,7 +42,7 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 					return err
 				}
 				if _, err = q.InsertGrant(ctx, pipelinesdb.InsertGrantParams{OrgID: org, ID: uuid.New(), Store: "vault", KeyPattern: tag + "-" + name,
-					TargetKind: "pipeline", TargetID: p.ID, GrantedByKind: "person", GrantedBy: uuid.New()}); err != nil {
+					Use: "secret", DefinitionPaths: []string{}, TargetKind: "pipeline", TargetID: p.ID, GrantedByKind: "person", GrantedBy: uuid.New()}); err != nil {
 					return err
 				}
 				if _, err = q.InsertPushSkip(ctx, pipelinesdb.InsertPushSkipParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, EventID: uuid.New()}); err != nil {
@@ -63,7 +66,7 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 			case *pipelinesdb.KeepDefinitionParams:
 				p.Sha256, p.Body, p.SchemaVersion = bytes.Repeat([]byte{7}, 32), []byte("{}"), 1
 			case *pipelinesdb.InsertGrantParams:
-				p.Store, p.KeyPattern, p.Field, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "pipeline", "person"
+				p.Store, p.KeyPattern, p.Field, p.Use, p.DefinitionPaths, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "secret", []string{}, "pipeline", "person"
 			case *pipelinesdb.InsertStepAttemptParams:
 				p.Step, p.Attempt, p.Status, p.Needs = "build", 1, "pending", []byte("[]")
 			}

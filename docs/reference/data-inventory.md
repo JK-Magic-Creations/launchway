@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-90 tables and 873 columns.
+92 tables and 882 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 836 |
+| operational | 845 |
 | public | 2 |
 
 ## Tables
@@ -38,6 +38,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.profiles` | operational | the configuration profiles of an Organization, each a name for a series of immutable versions |
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
+| `git.push_counters` | operational | the number of the last push of each Organization, which numbers the next one |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
@@ -114,6 +115,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
+| `pipelines.grant_counts` | operational | how many grants each Organization holds against its limit |
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
 | `pipelines.pipelines` | operational | the pipelines of an Organization: where each one reads its definition from |
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
@@ -212,6 +214,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.aliases` | `repository_id` | operational | clear | - | - | - |
 | `git.aliases` | `name_key` | operational | clear | - | - | an old name of the repository in lower case, as bytes |
 | `git.aliases` | `created_at` | operational | clear | - | - | - |
+| `git.push_counters` | `org_id` | operational | clear | - | - | - |
+| `git.push_counters` | `id` | operational | clear | - | - | - |
+| `git.push_counters` | `last_order` | operational | clear | - | - | the number the last push was given |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |
@@ -941,7 +946,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `trigger_ref_kind` | operational | clear | - | - | branch or tag, what the pushed ref is |
 | `pipelines.flights` | `trigger_changed` | operational | clear | - | - | the paths the push changed, in order, or null when the server could not list them |
 | `pipelines.flights` | `trigger_push` | operational | clear | - | - | the id of the push that started the Flight, the same for every ref of one push |
-| `pipelines.flights` | `trigger_pushed_at` | operational | clear | - | - | when the server received the push, which orders it against another push to the same ref |
+| `pipelines.flights` | `trigger_push_order` | operational | clear | - | - | the number the push was given in its Organization, which orders it against another push to the same ref |
+| `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
+| `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
+| `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |
 | `pipelines.org_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `held` | operational | clear | - | - | the pipelines held, the trash included until each is removed for good |
@@ -975,8 +983,11 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.secret_grants` | `store` | operational | clear | - | - | the name of the store a secret is kept in, never a value |
 | `pipelines.secret_grants` | `key_pattern` | operational | clear | - | - | the key of the secret in its store, or a prefix that ends in a slash and a star, never a value |
 | `pipelines.secret_grants` | `field` | operational | clear | - | - | the one field of the secret that is granted, empty for any |
+| `pipelines.secret_grants` | `use` | operational | clear | - | - | secret for a secret a step names, git for the credential that clones the repository |
 | `pipelines.secret_grants` | `target_kind` | operational | clear | - | - | repository or pipeline |
 | `pipelines.secret_grants` | `target_id` | operational | clear | - | - | the id of the repository or the pipeline the secret is granted to |
+| `pipelines.secret_grants` | `allow_any_pipeline` | operational | clear | - | - | for a grant to a repository, whether it covers every pipeline linked to it, now and later, which is a choice made out loud |
+| `pipelines.secret_grants` | `definition_paths` | operational | clear | - | - | for a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers |
 | `pipelines.secret_grants` | `granted_by_kind` | operational | clear | - | - | the kind of the principal that granted it |
 | `pipelines.secret_grants` | `granted_by` | operational | clear | - | - | the id of the principal that granted it |
 | `pipelines.secret_grants` | `created_at` | operational | clear | - | - | - |

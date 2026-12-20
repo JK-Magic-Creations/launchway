@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -123,8 +122,9 @@ type RefUpdatedSignal struct {
 	New          string    `json:"new"`
 	Changed      []string  `json:"changed"`
 	ChangedKnown bool      `json:"changed_known"`
-	// PushedAt is when the server received the push, which orders it against another push to the same ref.
-	PushedAt time.Time `json:"pushed_at"`
+	// Order is the number the push was given in its Organization, in the unit that recorded it: a push that follows another has a larger
+	// one, whatever the clocks say, and a reader orders the pushes of a ref by it.
+	Order int64 `json:"order"`
 	// Push is the id of the push the ref moved in, the same for every ref of it and different for every push, even of the same move.
 	Push uuid.UUID `json:"push"`
 	// PusherKind and Pusher name who pushed, and Holds lists the permissions the door asked after that the pusher holds.
@@ -144,8 +144,12 @@ func (h *Hosting) sendRefUpdated(ctx context.Context, u *work.Unit, repository u
 	}
 	by := u.Actor()
 	push := uuid.NewSHA1(repository, []byte(u.Call().Request))
+	order, err := gitdb.New(u.Tx()).NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: u.Organization(), ID: uuid.New()})
+	if err != nil {
+		return err
+	}
 	body := RefUpdatedSignal{Repository: repository, Ref: name, Old: ids.Old, New: ids.New, Changed: []string{}, ChangedKnown: ids.ChangedKnown,
-		PushedAt: u.Now(), Push: push, PusherKind: string(by.Kind), Pusher: by.Ref, Holds: append([]string{}, ids.Held...)}
+		Order: order, Push: push, PusherKind: string(by.Kind), Pusher: by.Ref, Holds: append([]string{}, ids.Held...)}
 	if ids.ChangedKnown {
 		body.Changed = ids.Changed
 		if raw, err := json.Marshal(body); err != nil || len(raw) > module.MaxSignalPayload-1024 {

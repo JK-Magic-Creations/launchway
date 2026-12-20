@@ -11,18 +11,18 @@ import (
 	"github.com/google/uuid"
 )
 
-const countGrants = `-- name: CountGrants :one
-SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = $1 LIMIT $2::int) AS g
+const countGrantsOfRepository = `-- name: CountGrantsOfRepository :one
+SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = $1 AND target_kind = 'repository' AND target_id = $2 LIMIT 1) AS g
 `
 
-type CountGrantsParams struct {
-	OrgID uuid.UUID
-	Most  int32
+type CountGrantsOfRepositoryParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
 }
 
-// How many grants the Organization holds, counted up to most and no further.
-func (q *Queries) CountGrants(ctx context.Context, arg CountGrantsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countGrants, arg.OrgID, arg.Most)
+// How many grants are made to a repository, counted up to one: whether there are any.
+func (q *Queries) CountGrantsOfRepository(ctx context.Context, arg CountGrantsOfRepositoryParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countGrantsOfRepository, arg.OrgID, arg.RepositoryID)
 	var held int64
 	err := row.Scan(&held)
 	return held, err
@@ -98,7 +98,7 @@ func (q *Queries) CreatePipeline(ctx context.Context, arg CreatePipelineParams) 
 }
 
 const deleteGrant = `-- name: DeleteGrant :one
-DELETE FROM pipelines.secret_grants WHERE org_id = $1 AND id = $2 RETURNING org_id, id, store, key_pattern, field, target_kind, target_id, granted_by_kind, granted_by, created_at
+DELETE FROM pipelines.secret_grants WHERE org_id = $1 AND id = $2 RETURNING org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at
 `
 
 type DeleteGrantParams struct {
@@ -116,13 +116,61 @@ func (q *Queries) DeleteGrant(ctx context.Context, arg DeleteGrantParams) (Pipel
 		&i.Store,
 		&i.KeyPattern,
 		&i.Field,
+		&i.Use,
 		&i.TargetKind,
 		&i.TargetID,
+		&i.AllowAnyPipeline,
+		&i.DefinitionPaths,
 		&i.GrantedByKind,
 		&i.GrantedBy,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deleteGrantsOfTarget = `-- name: DeleteGrantsOfTarget :many
+DELETE FROM pipelines.secret_grants WHERE org_id = $1 AND target_kind = $2 AND target_id = $3 RETURNING org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at
+`
+
+type DeleteGrantsOfTargetParams struct {
+	OrgID      uuid.UUID
+	TargetKind string
+	TargetID   uuid.UUID
+}
+
+// Takes away the grants made to a repository or a pipeline, when it is removed for good, and answers them.
+func (q *Queries) DeleteGrantsOfTarget(ctx context.Context, arg DeleteGrantsOfTargetParams) ([]PipelinesSecretGrant, error) {
+	rows, err := q.db.Query(ctx, deleteGrantsOfTarget, arg.OrgID, arg.TargetKind, arg.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesSecretGrant{}
+	for rows.Next() {
+		var i PipelinesSecretGrant
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.Store,
+			&i.KeyPattern,
+			&i.Field,
+			&i.Use,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.AllowAnyPipeline,
+			&i.DefinitionPaths,
+			&i.GrantedByKind,
+			&i.GrantedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const eraseBatch = `-- name: EraseBatch :execrows
@@ -159,6 +207,19 @@ func (q *Queries) EraseCounts(ctx context.Context, orgID uuid.UUID) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const eraseGrantCounts = `-- name: EraseGrantCounts :execrows
+DELETE FROM pipelines.grant_counts WHERE org_id = $1
+`
+
+// The count of grants of an Organization, for its deletion.
+func (q *Queries) EraseGrantCounts(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseGrantCounts, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const eraseGrants = `-- name: EraseGrants :execrows
 DELETE FROM pipelines.secret_grants WHERE (org_id, id) IN (SELECT g.org_id, g.id FROM pipelines.secret_grants g WHERE g.org_id = $1 LIMIT $2)
 `
@@ -186,7 +247,8 @@ type GetPipelineForGrantParams struct {
 	ID    uuid.UUID
 }
 
-// The live or trashed pipeline of an id, read and not locked, to say whether it exists.
+// The id of the live pipeline of an id, read and not locked, to say whether a grant may be made to it: a pipeline in the trash keeps its
+// grants, which are listed, but is not granted to.
 func (q *Queries) GetPipelineForGrant(ctx context.Context, arg GetPipelineForGrantParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, getPipelineForGrant, arg.OrgID, arg.ID)
 	var id uuid.UUID
@@ -195,7 +257,7 @@ func (q *Queries) GetPipelineForGrant(ctx context.Context, arg GetPipelineForGra
 }
 
 const grantsFor = `-- name: GrantsFor :many
-SELECT org_id, id, store, key_pattern, field, target_kind, target_id, granted_by_kind, granted_by, created_at FROM pipelines.secret_grants
+SELECT org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at FROM pipelines.secret_grants
 WHERE org_id = $1 AND ((target_kind = 'pipeline' AND target_id = $2) OR (target_kind = 'repository' AND target_id = $3))
 `
 
@@ -221,8 +283,11 @@ func (q *Queries) GrantsFor(ctx context.Context, arg GrantsForParams) ([]Pipelin
 			&i.Store,
 			&i.KeyPattern,
 			&i.Field,
+			&i.Use,
 			&i.TargetKind,
 			&i.TargetID,
+			&i.AllowAnyPipeline,
+			&i.DefinitionPaths,
 			&i.GrantedByKind,
 			&i.GrantedBy,
 			&i.CreatedAt,
@@ -238,24 +303,27 @@ func (q *Queries) GrantsFor(ctx context.Context, arg GrantsForParams) ([]Pipelin
 }
 
 const insertGrant = `-- name: InsertGrant :one
-INSERT INTO pipelines.secret_grants (org_id, id, store, key_pattern, field, target_kind, target_id, granted_by_kind, granted_by, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
-RETURNING org_id, id, store, key_pattern, field, target_kind, target_id, granted_by_kind, granted_by, created_at
+INSERT INTO pipelines.secret_grants (org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, now())
+RETURNING org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at
 `
 
 type InsertGrantParams struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	Store         string
-	KeyPattern    string
-	Field         string
-	TargetKind    string
-	TargetID      uuid.UUID
-	GrantedByKind string
-	GrantedBy     uuid.UUID
+	OrgID            uuid.UUID
+	ID               uuid.UUID
+	Store            string
+	KeyPattern       string
+	Field            string
+	Use              string
+	TargetKind       string
+	TargetID         uuid.UUID
+	AllowAnyPipeline bool
+	DefinitionPaths  []string
+	GrantedByKind    string
+	GrantedBy        uuid.UUID
 }
 
-// A grant of a secret reference to a repository or a pipeline; one that exists already is refused by the unique key.
+// A grant of a secret reference, for a use, to a repository or a pipeline; one that exists already is refused by the unique key.
 func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) (PipelinesSecretGrant, error) {
 	row := q.db.QueryRow(ctx, insertGrant,
 		arg.OrgID,
@@ -263,8 +331,11 @@ func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) (Pipel
 		arg.Store,
 		arg.KeyPattern,
 		arg.Field,
+		arg.Use,
 		arg.TargetKind,
 		arg.TargetID,
+		arg.AllowAnyPipeline,
+		arg.DefinitionPaths,
 		arg.GrantedByKind,
 		arg.GrantedBy,
 	)
@@ -275,8 +346,11 @@ func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) (Pipel
 		&i.Store,
 		&i.KeyPattern,
 		&i.Field,
+		&i.Use,
 		&i.TargetKind,
 		&i.TargetID,
+		&i.AllowAnyPipeline,
+		&i.DefinitionPaths,
 		&i.GrantedByKind,
 		&i.GrantedBy,
 		&i.CreatedAt,
@@ -284,8 +358,38 @@ func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) (Pipel
 	return i, err
 }
 
+const linkedDefinitionPaths = `-- name: LinkedDefinitionPaths :many
+SELECT definition_path FROM pipelines.pipelines WHERE org_id = $1 AND repository_id = $2 AND state = 'live' ORDER BY definition_path
+`
+
+type LinkedDefinitionPathsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID *uuid.UUID
+}
+
+// The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.
+func (q *Queries) LinkedDefinitionPaths(ctx context.Context, arg LinkedDefinitionPathsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, linkedDefinitionPaths, arg.OrgID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var definition_path string
+		if err := rows.Scan(&definition_path); err != nil {
+			return nil, err
+		}
+		items = append(items, definition_path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGrants = `-- name: ListGrants :many
-SELECT org_id, id, store, key_pattern, field, target_kind, target_id, granted_by_kind, granted_by, created_at FROM pipelines.secret_grants WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3::int
+SELECT org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at FROM pipelines.secret_grants WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3::int
 `
 
 type ListGrantsParams struct {
@@ -310,8 +414,11 @@ func (q *Queries) ListGrants(ctx context.Context, arg ListGrantsParams) ([]Pipel
 			&i.Store,
 			&i.KeyPattern,
 			&i.Field,
+			&i.Use,
 			&i.TargetKind,
 			&i.TargetID,
+			&i.AllowAnyPipeline,
+			&i.DefinitionPaths,
 			&i.GrantedByKind,
 			&i.GrantedBy,
 			&i.CreatedAt,
@@ -568,6 +675,24 @@ func (q *Queries) PurgePipeline(ctx context.Context, arg PurgePipelineParams) (i
 	return result.RowsAffected(), nil
 }
 
+const releaseGrantSlots = `-- name: ReleaseGrantSlots :execrows
+UPDATE pipelines.grant_counts SET held = GREATEST(held - $1::bigint, 0) WHERE org_id = $2
+`
+
+type ReleaseGrantSlotsParams struct {
+	Taken int64
+	OrgID uuid.UUID
+}
+
+// Fewer grants counted for the Organization: the ones taken away.
+func (q *Queries) ReleaseGrantSlots(ctx context.Context, arg ReleaseGrantSlotsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseGrantSlots, arg.Taken, arg.OrgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const releaseSlot = `-- name: ReleaseSlot :execrows
 UPDATE pipelines.org_counts SET held = held - 1 WHERE org_id = $1 AND held > 0
 `
@@ -579,6 +704,28 @@ func (q *Queries) ReleaseSlot(ctx context.Context, orgID uuid.UUID) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const reserveGrantSlot = `-- name: ReserveGrantSlot :one
+INSERT INTO pipelines.grant_counts (org_id, id, held) VALUES ($1, $2, 1)
+ON CONFLICT (org_id) DO UPDATE SET held = pipelines.grant_counts.held + 1
+WHERE pipelines.grant_counts.held < $3::bigint
+RETURNING held
+`
+
+type ReserveGrantSlotParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Most  int64
+}
+
+// One more grant counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved in the
+// transaction of the creation, so two creations at once cannot both take the last place.
+func (q *Queries) ReserveGrantSlot(ctx context.Context, arg ReserveGrantSlotParams) (int64, error) {
+	row := q.db.QueryRow(ctx, reserveGrantSlot, arg.OrgID, arg.ID, arg.Most)
+	var held int64
+	err := row.Scan(&held)
+	return held, err
 }
 
 const reserveSlot = `-- name: ReserveSlot :one

@@ -29,13 +29,11 @@ const (
 	zeroID = "0000000000000000000000000000000000000000"
 )
 
-// pushes counts the pushes the tests make, so that each is received a second after the one before, as pushes are in the order they were made.
+// pushes counts the pushes the tests make, so that each is numbered after the one before, as pushes are in the order their units commit.
 var pushes atomic.Int64
 
-// nextPushTime is when the server received the next push of a test: after the last, and not later than the clock of the units.
-func nextPushTime() time.Time {
-	return fixedNow.Add(-time.Hour).Add(time.Duration(pushes.Add(1)) * time.Second)
-}
+// nextPushOrder is the number the next push of a test is given.
+func nextPushOrder() int64 { return pushes.Add(1) }
 
 // pusherID is the person who pushes in these tests.
 var pusherID = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")
@@ -98,7 +96,7 @@ func pushAs(t *testing.T, event uuid.UUID, repository uuid.UUID, ref, from, to s
 		changed = []string{}
 	}
 	inner, err := json.Marshal(map[string]any{"repository": repository, "ref": ref, "old": from, "new": to, "changed": changed, "changed_known": known,
-		"push": uuid.New(), "pushed_at": nextPushTime(), "pusher_kind": "person", "pusher": pusherID, "holds": holds})
+		"push": uuid.New(), "order": nextPushOrder(), "pusher_kind": "person", "pusher": pusherID, "holds": holds})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +111,19 @@ func pushAs(t *testing.T, event uuid.UUID, repository uuid.UUID, ref, from, to s
 // time, each in a unit of its own. It answers the errors of the starts together: a failing start leaves the others to run.
 func (w *flightWorld) onPush(t *testing.T, raw []byte) error {
 	t.Helper()
+	return w.onPushAfter(t, raw, 0)
+}
+
+// onPushAfter is onPush with the clock of the units moved on by delay between the job of the push and the starts it queued.
+func (w *flightWorld) onPushAfter(t *testing.T, raw []byte, delay time.Duration) error {
+	t.Helper()
 	w.queued.jobs = nil
 	if err := w.units.Do(actortest.Job(t.Context(), pipelines.JobPush, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
 		return w.flights.OnPush(ctx, u, raw)
 	}); err != nil {
 		return err
 	}
+	w.clk.Advance(delay)
 	var errs []error
 	for _, j := range w.queued.jobs {
 		for range 1 + map[bool]int{true: 1}[w.queued.again] {
@@ -582,15 +587,14 @@ func TestAnOlderPushDoesNotReplaceANewerOne(t *testing.T) {
 	w := newFlightWorld(t)
 	repo := uuid.New()
 	w.linked(t, "p", repo)
-	newer, older := time.Date(2026, 1, 2, 3, 4, 6, 0, time.UTC), time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	if err := w.onPush(t, pushAt(t, uuid.New(), repo, "refs/heads/main", newer)); err != nil {
+	if err := w.onPush(t, pushNumbered(t, uuid.New(), repo, "refs/heads/main", 1000)); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.onPush(t, pushAt(t, uuid.New(), repo, "refs/heads/main", older)); err != nil {
+	if err := w.onPush(t, pushNumbered(t, uuid.New(), repo, "refs/heads/main", 999)); err != nil {
 		t.Fatal(err)
 	}
 	got := w.flightsOf(t, "p")
-	if len(got) != 1 || got[0].Trigger == nil || !got[0].Trigger.PushedAt.Equal(newer) {
+	if len(got) != 1 || got[0].Trigger == nil || got[0].Trigger.Order != 1000 {
 		t.Fatalf("the Flights: %+v", got)
 	}
 	if rows := w.entriesOf(pipelines.KindTriggerDecided); len(rows) != 1 || !strings.Contains(string(rows[0].Facts), "superseded") {
@@ -598,11 +602,11 @@ func TestAnOlderPushDoesNotReplaceANewerOne(t *testing.T) {
 	}
 }
 
-// pushAt is a push that the server received at the time given.
-func pushAt(t *testing.T, event, repo uuid.UUID, ref string, at time.Time) []byte {
+// pushNumbered is a push that was given the number given in its Organization.
+func pushNumbered(t *testing.T, event, repo uuid.UUID, ref string, order int64) []byte {
 	t.Helper()
 	inner, err := json.Marshal(map[string]any{"repository": repo, "ref": ref, "old": pushA, "new": pushB, "changed": []string{}, "changed_known": false,
-		"push": uuid.New(), "pushed_at": at, "pusher_kind": "person", "pusher": pusherID, "holds": []string{pipelines.PermissionRun}})
+		"push": uuid.New(), "order": order, "pusher_kind": "person", "pusher": pusherID, "holds": []string{pipelines.PermissionRun}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -643,8 +647,8 @@ func TestAStartAtALimitIsRetriedAndThenGivenUpWithItsReason(t *testing.T) {
 	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); !errors.Is(err, pipelines.ErrFlightLimit) {
 		t.Fatalf("a start at the limit, soon: %v", err)
 	}
-	late := pushAt(t, uuid.New(), repo, "refs/heads/main", fixedNow.Add(-3*time.Hour))
-	if err := w.onPush(t, late); err != nil {
+	late := pushNumbered(t, uuid.New(), repo, "refs/heads/main", nextPushOrder())
+	if err := w.onPushAfter(t, late, 3*time.Hour); err != nil {
 		t.Fatalf("a start at the limit, past the time: %v", err)
 	}
 	if rows := w.entriesOf(pipelines.KindTriggerDecided); len(rows) != 1 || !strings.Contains(string(rows[0].Facts), "gave_up") {

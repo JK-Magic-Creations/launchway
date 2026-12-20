@@ -985,12 +985,6 @@ export interface Schemas {
   };
   /** The changes to make; a field left out is not changed. */
   readonly PipelineChange: {
-    /** The new credential reference, with the fields of a SecretReference. An empty object clears it. */
-    readonly credential?: {
-      readonly field?: string;
-      readonly key?: string;
-      readonly store?: string;
-    };
     /** The new default branch, without refs/heads/. */
     readonly default_branch?: string;
     /** The new path of the definition file. */
@@ -1001,9 +995,16 @@ export interface Schemas {
     readonly repository_id?: string;
     /** The new address of the repository. */
     readonly repository_url?: string;
-    /** Patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the repository's default branch, where they always may. A Flight at any other ref is given none. An empty list means the default branch only; the list given replaces the one held. */
-    readonly secret_refs?: readonly string[];
     readonly settings?: Schemas["PipelineSettings"];
+  };
+  /** The credential reference that clones the repository. */
+  readonly PipelineCredential: {
+    /** The credential reference, with the fields of a SecretReference. An empty object clears it. */
+    readonly credential: {
+      readonly field?: string;
+      readonly key?: string;
+      readonly store?: string;
+    };
   };
   /** An empty body; the operation takes no fields. */
   readonly PipelineEmpty: Record<string, never>;
@@ -1022,8 +1023,6 @@ export interface Schemas {
     readonly repository_id?: string;
     /** The address of the repository, https or ssh, kept as given. */
     readonly repository_url: string;
-    /** Patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the repository's default branch, where they always may. A Flight at any other ref is given none. Empty means the default branch only. */
-    readonly secret_refs?: readonly string[];
     readonly settings?: Schemas["PipelineSettings"];
   };
   /** A page of live pipelines. */
@@ -1037,6 +1036,11 @@ export interface Schemas {
   readonly PipelinePurge: {
     /** The name of the pipeline, typed exactly as it is shown. */
     readonly confirm: string;
+  };
+  /** The refs a pipeline's secrets may be used on. */
+  readonly PipelineSecretRefs: {
+    /** Patterns on full ref names (refs/heads/release/*, refs/tags/v*) besides the default branch of the repository. Empty means the default branch only. */
+    readonly refs: readonly string[];
   };
   /** The settings of a pipeline. None are defined yet, so the object is empty. */
   readonly PipelineSettings: Record<string, never>;
@@ -1115,6 +1119,8 @@ export interface Schemas {
   /** Where the definition of a Flight is read from. */
   readonly PlanWork: {
     readonly credential?: Schemas["PlanCredentialRef"];
+    /** Present when the pipeline names a credential for the clone and none is given, because no grant of the use git covers it (no_grant) or because the pipeline's address is no longer its repository's own (unlinked). */
+    readonly credential_withheld?: "no_grant" | "unlinked";
     /** The path of the definition file in the repository. */
     readonly definition_path: string;
     /** What started the Flight. */
@@ -1385,8 +1391,12 @@ export interface Schemas {
   };
   /** A grant of the use of a secret reference. It holds the name of a secret, never a value. */
   readonly SecretGrant: {
+    /** Whether a grant to a repository covers every pipeline linked to it. */
+    readonly any_pipeline: boolean;
     /** When the grant was made. */
     readonly created_at: string;
+    /** The definition paths of the pipelines a grant to a repository covers, when it is not for any pipeline. */
+    readonly definition_paths: readonly string[];
     /** The field that is granted; absent for any. */
     readonly field?: string;
     readonly granted_by: Schemas["FlightPrincipal"];
@@ -1397,9 +1407,15 @@ export interface Schemas {
     /** The name of the store. */
     readonly store: string;
     readonly target: Schemas["SecretGrantTarget"];
+    /** What the grant is for. */
+    readonly use: "secret" | "git";
   };
   /** What a grant is made with. */
   readonly SecretGrantNew: {
+    /** For a grant to a repository, grant every pipeline linked to it, now and later. It is a choice made out loud and the trail shows it. When it is not set, the grant covers the definition paths below. */
+    readonly any_pipeline?: boolean;
+    /** For a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers. When none are given, the definition paths of the pipelines linked to the repository now. */
+    readonly definition_paths?: readonly string[];
     /** The one field that is granted; any field when it is left out. */
     readonly field?: string;
     /** The key of the secret in its store, or a prefix that ends in /* to grant every key under it. */
@@ -1407,6 +1423,8 @@ export interface Schemas {
     /** The name of the store the secret is kept in. */
     readonly store: string;
     readonly target: Schemas["SecretGrantTarget"];
+    /** What the grant is for. secret, the default, is a secret a step names; git is the credential that clones the repository. */
+    readonly use?: "secret" | "git";
   };
   /** A page of grants. */
   readonly SecretGrantPage: {
@@ -1674,6 +1692,8 @@ export interface Schemas {
     /** The full commit id to check out, the one the definition was read at. */
     readonly commit: string;
     readonly credential?: Schemas["PlanCredentialRef"];
+    /** Present when the pipeline names a credential for the clone and none is given, because no grant of the use git covers it (no_grant) or because the pipeline's address is no longer its repository's own (unlinked). */
+    readonly credential_withheld?: "no_grant" | "unlinked";
     /** The environment the author wrote, by name. These are text, not secrets. */
     readonly env: readonly {
       readonly name: string;
@@ -3467,6 +3487,24 @@ export interface Operations {
     readonly body: Schemas["PipelineEmpty"];
     readonly result: Schemas["Pipeline"];
   };
+  /** Name the credential that clones a pipeline's repository */
+  readonly pipelinesSetCredential: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelineCredential"];
+    readonly result: Schemas["Pipeline"];
+  };
   /** List the Flights of a pipeline */
   readonly pipelinesListFlights: {
     readonly path: {
@@ -3506,6 +3544,24 @@ export interface Operations {
     };
     readonly body: Schemas["FlightStart"];
     readonly result: Schemas["Flight"];
+  };
+  /** Name the refs a pipeline's secrets may be used on */
+  readonly pipelinesSetSecretRefs: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelineSecretRefs"];
+    readonly result: Schemas["Pipeline"];
   };
   /** Take a pipeline out of the archive */
   readonly pipelinesUnarchivePipeline: {
@@ -5506,6 +5562,17 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  pipelinesSetCredential: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/credential",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   pipelinesListFlights: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights",
@@ -5526,6 +5593,17 @@ export const operations = {
     answer: "json",
     status: 201,
     idempotency: "required",
+    timeoutMs: 15000,
+  },
+  pipelinesSetSecretRefs: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/secret-refs",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   pipelinesUnarchivePipeline: {

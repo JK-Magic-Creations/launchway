@@ -23,6 +23,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
@@ -37,9 +38,11 @@ type server struct {
 // to the owner alone. The bearer token "maintainer" makes that caller; any other token is the owner.
 var maintainer = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")
 
-type callers struct{}
+// callers makes the caller of a request from its bearer token. Each has made a passkey assertion at the time the clock of the server
+// stands at, but the token "stale", which is the owner whose last assertion is long ago.
+type callers struct{ now time.Time }
 
-func (callers) Authenticate(_ context.Context, r *http.Request) (api.Principal, error) {
+func (c callers) Authenticate(_ context.Context, r *http.Request) (api.Principal, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
@@ -48,7 +51,11 @@ func (callers) Authenticate(_ context.Context, r *http.Request) (api.Principal, 
 	if token == "maintainer" {
 		id = maintainer
 	}
-	return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
+	at := c.now
+	if token == "stale" {
+		at = c.now.Add(-time.Hour)
+	}
+	return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaToken, AuthTime: at}, nil
 }
 
 // roles holds the permissions each caller has in the Organization, as the contract's roles give them.
@@ -70,20 +77,29 @@ var contractRoles = roles{byCaller: map[uuid.UUID][]string{
 
 func newServer(t *testing.T) *server {
 	t.Helper()
-	started := moduletest.Start(t, pipelines.Module{}, gitStub{}, identityStub{})
+	set, err := module.Load(pipelines.Module{}, gitStub{}, identityStub{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	keys := crypttest.New(t)
-	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
+	participants := append([]tenancy.Participant{keys.Participant()}, set.Participants(clock.NewFake(time.Now()))...)
 	man := pipelines.Module{}.Manifest()
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	deps := moduletest.Deps()
+	deps.Authorizer, deps.Organizations = contractRoles, api.CellOrganizations(cell) // the module asks what the door would answer
+	started, err := set.Start(t.Context(), deps)
+	if err != nil {
+		t.Fatal(err)
+	}
 	scope := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, scope)
 	rec := recordtest.Memory()
-	if err := errors.Join(api.DeclareKinds(rec.Registry()), started.Set.DeclareKinds(rec.Registry())); err != nil {
+	if err = errors.Join(api.DeclareKinds(rec.Registry()), set.DeclareKinds(rec.Registry())); err != nil {
 		t.Fatal(err)
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
-		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{},
+		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
 		Authorizer: contractRoles, Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Recorder: rec, Crypt: keys, Ready: started.Ready(),

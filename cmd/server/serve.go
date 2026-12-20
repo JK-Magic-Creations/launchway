@@ -685,7 +685,9 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	}
 	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
 	authn, authz := w.hooks(p.access)
-	p.authz.Set(authz) // the modules ask what the door would answer
+	if err = p.authz.Set(authz); err != nil { // the modules ask what the door would answer
+		return err
+	}
 	srv, err := api.NewServer(base, api.Config{
 		Modules: append(p.started.API(), trailModule, p.orgs, p.places), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web, MCP: mcp.New(a.more.mcp.options(mcp.Options{Clock: clk, Origins: []string{a.origin}})),

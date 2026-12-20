@@ -156,6 +156,19 @@ func (q *Queries) EraseAliases(ctx context.Context, arg EraseAliasesParams) (int
 	return result.RowsAffected(), nil
 }
 
+const erasePushCounters = `-- name: ErasePushCounters :execrows
+DELETE FROM git.push_counters WHERE org_id = $1::uuid
+`
+
+// The push number of an Organization, for its deletion.
+func (q *Queries) ErasePushCounters(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, erasePushCounters, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const eraseRepositories = `-- name: EraseRepositories :execrows
 DELETE FROM git.repositories
 WHERE git.repositories.org_id = $1::uuid AND git.repositories.id IN (
@@ -429,6 +442,25 @@ func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (GitRe
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const nextPushOrder = `-- name: NextPushOrder :one
+INSERT INTO git.push_counters (org_id, id, last_order) VALUES ($1, $2, 1)
+ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
+RETURNING last_order
+`
+
+type NextPushOrderParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
+func (q *Queries) NextPushOrder(ctx context.Context, arg NextPushOrderParams) (int64, error) {
+	row := q.db.QueryRow(ctx, nextPushOrder, arg.OrgID, arg.ID)
+	var last_order int64
+	err := row.Scan(&last_order)
+	return last_order, err
 }
 
 const purgeRepository = `-- name: PurgeRepository :execrows

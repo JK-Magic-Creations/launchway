@@ -16,12 +16,17 @@ func TestTheLateAuthorizerAnswersOnlyOnceItIsSet(t *testing.T) {
 	if err := late.Authorize(t.Context(), api.AuthzRequest{Permission: "p.read"}); !errors.Is(err, module.ErrAuthorize) {
 		t.Fatalf("before it is set: %v", err)
 	}
-	late.Set(authzFunc(func(_ context.Context, req api.AuthzRequest) error {
+	if err := late.Set(authzFunc(func(_ context.Context, req api.AuthzRequest) error {
 		if req.Permission == "p.read" {
 			return nil
 		}
 		return api.ErrDenied
-	}))
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if err := late.Set(authzFunc(func(context.Context, api.AuthzRequest) error { return nil })); !errors.Is(err, module.ErrAuthorize) {
+		t.Errorf("the authorizer was replaced: %v", err)
+	}
 	if err := late.Authorize(t.Context(), api.AuthzRequest{Permission: "p.read"}); err != nil {
 		t.Errorf("a permission that is held: %v", err)
 	}

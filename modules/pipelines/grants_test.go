@@ -16,9 +16,15 @@ import (
 // grant grants a secret reference to a repository or a pipeline of the first Organization, as a person.
 func (w *flightWorld) grant(t *testing.T, store, key, field, kind string, target uuid.UUID) (pipelines.Grant, error) {
 	t.Helper()
+	return w.grantNew(t, pipelines.NewGrant{Store: store, Key: key, Field: field, TargetKind: kind, TargetID: target})
+}
+
+// grantNew makes a grant of the first Organization as a person.
+func (w *flightWorld) grantNew(t *testing.T, in pipelines.NewGrant) (pipelines.Grant, error) {
+	t.Helper()
 	var g pipelines.Grant
 	err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (e error) {
-		g, e = w.records.CreateGrant(ctx, u, pipelines.NewGrant{Store: store, Key: key, Field: field, TargetKind: kind, TargetID: target})
+		g, e = w.records.CreateGrant(ctx, u, in)
 		return e
 	})
 	return g, err
@@ -200,6 +206,9 @@ func TestTheGrantRoutesAnswerAsTheContractNamesAndAreRefusedWithoutThePermission
 	if got := grant("maintainer", "apps/x", id); got.status != 404 {
 		t.Errorf("a member without secrets.grant made a grant: %d (inside an Organization a refusal is not found)", got.status)
 	}
+	if got := grant("stale", "apps/x", id); got.status != 401 || got.body["code"] != "step_up_required" {
+		t.Errorf("a grant with no passkey of the last five minutes: %d %v", got.status, got.body)
+	}
 	created := grant("owner", "apps/x", id)
 	if created.status != 201 || created.body["key"] != "apps/x" {
 		t.Fatalf("the grant: %d %v", created.status, created.body)
@@ -220,5 +229,49 @@ func TestTheGrantRoutesAnswerAsTheContractNamesAndAreRefusedWithoutThePermission
 	}
 	if again := s.rawAs(t, "owner", "DELETE", "/secret-grants/"+fmt.Sprint(created.body["id"]), ""); again.status != 404 {
 		t.Errorf("taking it away again: %d", again.status)
+	}
+}
+
+// mustGrantUse is mustGrant for a use.
+func (w *flightWorld) mustGrantUse(t *testing.T, use, store, key, kind string, target uuid.UUID) pipelines.Grant {
+	t.Helper()
+	g, err := w.grantNew(t, pipelines.NewGrant{Store: store, Key: key, Use: use, TargetKind: kind, TargetID: target})
+	if err != nil {
+		t.Fatalf("grant %s/%s: %v", store, key, err)
+	}
+	return g
+}
+
+// The refs a pipeline's secrets may be used on and the credential that clones its repository are changed by routes of their own, each a
+// decision that needs a passkey of the last five minutes and the permission pipelines.admin, and not by the change of the pipeline, which
+// refuses both.
+func TestWhatWidensWhoIsGivenASecretIsChangedOnlyByARouteThatAsksForAPasskey(t *testing.T) {
+	s := newServer(t)
+	made := s.call(t, "POST", "", `{"name":"payments","repository_url":"https://git.example.com/acme/payments.git"}`)
+	if made.status != 201 {
+		t.Fatalf("make the pipeline: %d %v", made.status, made.body)
+	}
+	for _, c := range []struct{ path, body string }{
+		{"/pipelines/payments/secret-refs", `{"refs":["refs/heads/release/*"]}`},
+		{"/pipelines/payments/credential", `{"credential":{"store":"vault","key":"apps/git/robot","field":"token"}}`},
+	} {
+		if got := s.rawAs(t, "stale", "PUT", c.path, c.body, "Idempotency-Key", "stale-"+strings.ReplaceAll(c.path[len("/pipelines/payments/"):], "/", "-")); got.status != 401 || got.body["code"] != "step_up_required" {
+			t.Errorf("%s with no recent passkey: %d %v", c.path, got.status, got.body)
+		}
+		if got := s.rawAs(t, "owner", "PUT", c.path, c.body, "Idempotency-Key", "owner-"+strings.ReplaceAll(c.path[len("/pipelines/payments/"):], "/", "-")); got.status != 200 {
+			t.Errorf("%s: %d %v", c.path, got.status, got.body)
+		}
+	}
+	read := s.call(t, "GET", "/payments", "")
+	if refs, ok := read.body["secret_refs"].([]any); !ok || len(refs) != 1 || fmt.Sprint(read.body["credential"]) == "<nil>" {
+		t.Errorf("the pipeline after the changes: %v", read.body)
+	}
+	for _, body := range []string{`{"secret_refs":["refs/heads/x"]}`, `{"credential":{"store":"vault","key":"k"}}`} {
+		if got := s.call(t, "PATCH", "/payments", body, "If-Match", read.etag); got.status != 400 {
+			t.Errorf("the change of the pipeline with %s: %d %v", body, got.status, got.body)
+		}
+	}
+	if got := s.call(t, "POST", "", `{"name":"other","repository_url":"https://git.example.com/acme/other.git","secret_refs":["refs/heads/x"]}`); got.status != 400 {
+		t.Errorf("a creation with secret_refs: %d %v", got.status, got.body)
 	}
 }

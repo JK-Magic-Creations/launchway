@@ -100,6 +100,8 @@ type PlanWork struct {
 	// is the pushed commit), what the ref is when it is known (empty before the definition is read, unless a push or a commit says), and
 	// what started it (EventPush or EventManual).
 	FlightRef, RefKind, Event string
+	// CredentialWithheld says the pipeline names a credential for the clone and no grant of the use git covers it, so none is given.
+	CredentialWithheld string
 }
 
 // PlanResult is what a Station reports of a plan item: CodeRead with the commit, the kind of ref and the text of the file, or why it could not.
@@ -182,12 +184,17 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		return PlanWork{}, notFound(err)
 	}
 	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
-	if pr.CredentialStore != nil && pr.CredentialKey != nil {
-		ref := keys.SecretRef{Store: *pr.CredentialStore, Key: *pr.CredentialKey}
-		if pr.CredentialField != nil {
-			ref.Field = *pr.CredentialField
+	if ref, named := namedCredential(pr); named {
+		_, grants, stale, gerr := f.linkAndGrants(ctx, u, pr)
+		if gerr != nil {
+			return PlanWork{}, gerr
 		}
-		out.Credential = &ref
+		if covered(grants, UseGit, ref) {
+			out.Credential = &ref
+		} else {
+			out.CredentialWithheld = WithheldNoGrant
+		}
+		withholdStale(&out.Credential, &out.CredentialWithheld, stale)
 	}
 	return out, nil
 }

@@ -18,21 +18,27 @@ type GrantTargetBody struct {
 
 // NewGrantBody is the body of pipelinesCreateSecretGrant.
 type NewGrantBody struct {
-	Store  string          `json:"store"`
-	Key    string          `json:"key"`
-	Field  string          `json:"field,omitempty"`
-	Target GrantTargetBody `json:"target"`
+	Store           string          `json:"store"`
+	Key             string          `json:"key"`
+	Field           string          `json:"field,omitempty"`
+	Use             string          `json:"use,omitempty"`
+	AnyPipeline     bool            `json:"any_pipeline,omitempty"`
+	DefinitionPaths []string        `json:"definition_paths,omitempty"`
+	Target          GrantTargetBody `json:"target"`
 }
 
 // GrantBody is a grant as the API shows it: the name of a secret and what it is granted to, never a value.
 type GrantBody struct {
-	ID        string          `json:"id"`
-	Store     string          `json:"store"`
-	Key       string          `json:"key"`
-	Field     string          `json:"field,omitempty"`
-	Target    GrantTargetBody `json:"target"`
-	GrantedBy PrincipalBody   `json:"granted_by"`
-	CreatedAt time.Time       `json:"created_at"`
+	ID              string          `json:"id"`
+	Store           string          `json:"store"`
+	Key             string          `json:"key"`
+	Field           string          `json:"field,omitempty"`
+	Use             string          `json:"use"`
+	AnyPipeline     bool            `json:"any_pipeline"`
+	DefinitionPaths []string        `json:"definition_paths"`
+	Target          GrantTargetBody `json:"target"`
+	GrantedBy       PrincipalBody   `json:"granted_by"`
+	CreatedAt       time.Time       `json:"created_at"`
 }
 
 // GrantPage is a page of grants.
@@ -42,7 +48,7 @@ type GrantPage struct {
 }
 
 func grantBodyOf(g Grant) GrantBody {
-	return GrantBody{ID: g.ID.String(), Store: g.Store, Key: g.Key, Field: g.Field, Target: GrantTargetBody{Kind: g.TargetKind, ID: g.TargetID.String()},
+	return GrantBody{ID: g.ID.String(), Store: g.Store, Key: g.Key, Field: g.Field, Use: g.Use, AnyPipeline: g.AnyPipeline, DefinitionPaths: nonNilPaths(g.DefinitionPaths), Target: GrantTargetBody{Kind: g.TargetKind, ID: g.TargetID.String()},
 		GrantedBy: PrincipalBody{Kind: string(g.GrantedByKind), ID: g.GrantedBy.String()}, CreatedAt: g.CreatedAt.UTC()}
 }
 
@@ -63,7 +69,7 @@ func (h *handlers) createSecretGrant(ctx context.Context, call *api.OrgCall, in 
 	if err != nil {
 		return GrantBody{}, grantProblem(refuse(ErrInvalid, "the target is the id of a repository or a pipeline"))
 	}
-	g, err := h.CreateGrant(ctx, call.Unit, NewGrant{Store: in.Store, Key: in.Key, Field: in.Field, TargetKind: in.Target.Kind, TargetID: target})
+	g, err := h.CreateGrant(ctx, call.Unit, NewGrant{Store: in.Store, Key: in.Key, Field: in.Field, Use: in.Use, AnyPipeline: in.AnyPipeline, DefinitionPaths: in.DefinitionPaths, TargetKind: in.Target.Kind, TargetID: target})
 	if err != nil {
 		return GrantBody{}, grantProblem(err)
 	}

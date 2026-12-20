@@ -328,7 +328,43 @@ func (r *Records) checkNew(ctx context.Context, u *work.Unit, in NewPipeline) er
 	if len(in.SecretRefs) > 0 {
 		return refuse(ErrInvalid, "the refs secrets may be used on are set by an administrator, in a change of the pipeline, not when it is made")
 	}
-	return r.checkLink(ctx, u, in.RepositoryID, in.RepositoryURL, in.DefaultBranch)
+	if err := r.checkLink(ctx, u, in.RepositoryID, in.RepositoryURL, in.DefaultBranch); err != nil {
+		return err
+	}
+	return r.checkAdminCreate(ctx, u, in)
+}
+
+// PermissionAdmin is the permission to change pipelines; the one who makes a pipeline that would take what grants gave must hold it.
+const PermissionAdmin = "pipelines.admin"
+
+// ErrNeedsAdmin means what was asked takes pipelines.admin: a pipeline linked to a repository that has grants would take them, and one
+// linked to no repository that names a credential would reach a store with no grant to judge it.
+var ErrNeedsAdmin = errors.New("pipelines: this needs a member who holds pipelines.admin")
+
+// checkAdminCreate holds the making of a pipeline to pipelines.admin when it is linked to a repository that has grants (a grant to the
+// repository must not be picked up by a pipeline a developer links later), or names a credential while linked to none.
+func (r *Records) checkAdminCreate(ctx context.Context, u *work.Unit, in NewPipeline) error {
+	needs := false
+	if in.RepositoryID != uuid.Nil {
+		held, err := pipelinesdb.New(u.Tx()).CountGrantsOfRepository(ctx, pipelinesdb.CountGrantsOfRepositoryParams{OrgID: u.Organization(), RepositoryID: in.RepositoryID})
+		if err != nil {
+			return err
+		}
+		needs = held > 0
+	} else if in.Credential != (keys.SecretRef{}) {
+		needs = true
+	}
+	if !needs {
+		return nil
+	}
+	held, err := r.authorized(ctx, u, PermissionAdmin)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return ErrNeedsAdmin
+	}
+	return nil
 }
 
 // Find finds a live pipeline of the unit's Organization by its name, in any case.
@@ -643,6 +679,9 @@ func (*Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 		return err
 	}
 	if _, err = q.ReleaseSlot(ctx, org); err != nil {
+		return err
+	}
+	if err = removeGrantsOf(ctx, u, GrantToPipeline, id); err != nil {
 		return err
 	}
 	return u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name}})

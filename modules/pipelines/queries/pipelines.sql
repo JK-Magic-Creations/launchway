@@ -87,9 +87,9 @@ WHERE pipelines.pipelines.org_id = @org_id::uuid AND pipelines.pipelines.id IN (
 );
 
 -- name: InsertGrant :one
--- A grant of a secret reference to a repository or a pipeline; one that exists already is refused by the unique key.
-INSERT INTO pipelines.secret_grants (org_id, id, store, key_pattern, field, target_kind, target_id, granted_by_kind, granted_by, created_at)
-VALUES (@org_id, @id, @store, @key_pattern, @field, @target_kind, @target_id, @granted_by_kind, @granted_by, now())
+-- A grant of a secret reference, for a use, to a repository or a pipeline; one that exists already is refused by the unique key.
+INSERT INTO pipelines.secret_grants (org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at)
+VALUES (@org_id, @id, @store, @key_pattern, @field, @use, @target_kind, @target_id, @allow_any_pipeline, @definition_paths::text[], @granted_by_kind, @granted_by, now())
 RETURNING *;
 
 -- name: ListGrants :many
@@ -100,9 +100,29 @@ SELECT * FROM pipelines.secret_grants WHERE org_id = @org_id AND id > @after ORD
 -- Takes a grant away, and answers it; no row when there is none.
 DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND id = @id RETURNING *;
 
--- name: CountGrants :one
--- How many grants the Organization holds, counted up to most and no further.
-SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = @org_id LIMIT @most::int) AS g;
+-- name: DeleteGrantsOfTarget :many
+-- Takes away the grants made to a repository or a pipeline, when it is removed for good, and answers them.
+DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = @target_kind AND target_id = @target_id RETURNING *;
+
+-- name: CountGrantsOfRepository :one
+-- How many grants are made to a repository, counted up to one: whether there are any.
+SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = 'repository' AND target_id = @repository_id LIMIT 1) AS g;
+
+-- name: ReserveGrantSlot :one
+-- One more grant counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved in the
+-- transaction of the creation, so two creations at once cannot both take the last place.
+INSERT INTO pipelines.grant_counts (org_id, id, held) VALUES (@org_id, @id, 1)
+ON CONFLICT (org_id) DO UPDATE SET held = pipelines.grant_counts.held + 1
+WHERE pipelines.grant_counts.held < @most::bigint
+RETURNING held;
+
+-- name: ReleaseGrantSlots :execrows
+-- Fewer grants counted for the Organization: the ones taken away.
+UPDATE pipelines.grant_counts SET held = GREATEST(held - @taken::bigint, 0) WHERE org_id = @org_id;
+
+-- name: EraseGrantCounts :execrows
+-- The count of grants of an Organization, for its deletion.
+DELETE FROM pipelines.grant_counts WHERE org_id = @org_id;
 
 -- name: GrantsFor :many
 -- The grants that can cover a pipeline: those to the pipeline and those to the repository it is linked to (the nil id for none).
@@ -114,5 +134,10 @@ WHERE org_id = @org_id AND ((target_kind = 'pipeline' AND target_id = @pipeline_
 DELETE FROM pipelines.secret_grants WHERE (org_id, id) IN (SELECT g.org_id, g.id FROM pipelines.secret_grants g WHERE g.org_id = @org_id LIMIT @batch);
 
 -- name: GetPipelineForGrant :one
--- The live or trashed pipeline of an id, read and not locked, to say whether it exists.
+-- The id of the live pipeline of an id, read and not locked, to say whether a grant may be made to it: a pipeline in the trash keeps its
+-- grants, which are listed, but is not granted to.
 SELECT id FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live';
+
+-- name: LinkedDefinitionPaths :many
+-- The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.
+SELECT definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @repository_id AND state = 'live' ORDER BY definition_path;

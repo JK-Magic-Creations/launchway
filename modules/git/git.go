@@ -221,8 +221,12 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		}
 		// Every repository is gone, so no row names a Git server any longer.
 		servers, serr := q.EraseServers(ctx, gitdb.EraseServersParams{OrgID: e.Organization(), Batch: p.batch})
+		if serr != nil {
+			return serr
+		}
+		_, cerr := q.ErasePushCounters(ctx, e.Organization())
 		done = aliases < int64(p.batch) && servers < int64(p.batch)
-		return serr
+		return cerr
 	})
 	return done, err
 }
