@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -70,7 +71,11 @@ func (h *Hosting) LostMirror(ctx context.Context, u *work.Unit, raw []byte) erro
 
 // RecordTransport is what the Git transport does for the refs a push acknowledged.
 func (h *Hosting) RecordTransport(ctx context.Context, u *work.Unit, repo uuid.UUID, updates map[string][2]string) error {
-	return h.recordTransport(ctx, u, repo, updates)
+	ids := make(map[string]api.RefUpdate, len(updates))
+	for name, v := range updates {
+		ids[name] = api.RefUpdate{Old: v[0], New: v[1]}
+	}
+	return h.recordTransport(ctx, u, repo, ids)
 }
 
 // FinishMirror is the module's end of a push for the item given, whichever item the mirror holds.
