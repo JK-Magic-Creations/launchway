@@ -190,6 +190,12 @@ The sandbox is the same as the container executor's: no privileges and no capabi
 
 A file that another person can read, or a directory another person can enter, is refused. The program writes each file in one step, so a write that is interrupted leaves the file it replaces.
 
+## Git over HTTPS with a private authority
+
+The Git the Station runs (for a step's checkout, and for the push of a mirror) verifies every HTTPS server against the machine's certificate authorities. A Git server whose certificate was signed by an authority of your own is trusted by passing its certificates in a PEM file: `station run --git-ca-file ~/launchway-git-ca.pem ...`. The Station adds the file to the system's authorities (it never replaces them) in a file of its own inside the state directory, mode 600, and hands that file to Git as `http.sslCAInfo`. The file must be a regular file that only its owner can read or write, and must hold at least one certificate: a file another user can read, or one with no certificate in it, stops the Station at start with a message that says so. A machine where the system's authorities cannot be found is refused too, rather than trusting less than it should or more.
+
+The setting is for the whole Station: it applies to the steps' Git and to the mirrors' Git alike. It is not a way to skip verification, and nothing in the program can be told to skip it.
+
 ## Flags
 
 | Flag | Commands | Meaning |
@@ -202,7 +208,8 @@ A file that another person can read, or a directory another person can enter, is
 | `--grace DURATION` | `run` | How long running work may go on after a stop. Default 30s. |
 | `--secret-stores PATH` | `run` | The store file: the stores this Station reads secrets from. |
 | `--ceiling PATH` | `run` | The ceiling file: what this Station will ever read. Required with `--secret-stores`, and needs it. |
-| `--ca-file PATH` | all but `version` | A PEM file of a private certificate authority. |
+| `--ca-file PATH` | all but `version` | A PEM file of a private certificate authority, for the Station's own calls to the server. |
+| `--git-ca-file PATH` | `run` | A PEM file of certificate authorities that the Station's Git trusts over HTTPS, added to the system's: for this installation's own Git server and for outside hosts that use a private authority. Readable and writable by its owner only (mode 600). There is no setting that turns verification off. See [Git over HTTPS with a private authority](#git-over-https-with-a-private-authority). |
 | `--log-format text\|json` | all but `version` | The format of the log on standard error. Default text. |
 
 The program reads no environment variables and takes no setting from a file besides the ones above and the two files of the secret layer, so a command line says everything it does.

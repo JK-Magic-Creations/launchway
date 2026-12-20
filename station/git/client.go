@@ -103,6 +103,9 @@ type Config struct {
 	// AllowLocal lets an origin be a local repository, as a plain path or a file:// address. Off, such an origin is refused before git
 	// runs. Production leaves it off.
 	AllowLocal bool
+	// CAFile is the absolute path of a PEM bundle of certificate authorities Git verifies HTTPS servers with: made by TrustBundle, so it holds
+	// the system's as well as the Station owner's. Empty leaves Git with the system's alone. There is no setting that turns verification off.
+	CAFile string
 }
 
 // Client materializes repositories and reads files from them. It is safe for concurrent use.
@@ -209,7 +212,10 @@ type Source struct {
 // HTTP basic authentication. The value is sent only to the origin of the URL, and redirects are refused.
 type Auth struct {
 	Credential string
-	User       string
+	// Token is a credential the caller holds in memory (the read credential the server made for one item): it is sent as Credential is,
+	// to the one address of the URL and below its path only, and masked from every output. It is given instead of Credential, never with it.
+	Token string
+	User  string
 	// Hosts is the list the platform holds for the credential's entry: the addresses it may be sent to, each "host", "host:port" or
 	// either followed by a path prefix of one or more segments ("github.com/acme"). A prefix limits the credential to addresses whose
 	// path is the prefix or is under it at a segment boundary. An empty list sends the credential nowhere. The Station's ceiling

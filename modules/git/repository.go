@@ -391,7 +391,7 @@ func (h *Hosting) apply(row gitdb.GitRepository, c Change) (gitdb.GitRepository,
 
 // Trash moves a live repository of the unit's Organization to the trash, made against version, and records it. Its name is
 // free from then on; its old names stop answering until it is restored.
-func (*Hosting) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Repository, error) {
+func (h *Hosting) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Repository, error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
 	if err != nil {
@@ -401,7 +401,12 @@ func (*Hosting) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 	if err != nil {
 		return Repository{}, err
 	}
-	return fromRow(trashed), u.Record(ctx, entry.Entry{Kind: KindTrashed, Target: target(id), Facts: map[string]any{"name": row.Name}})
+	if err = u.Record(ctx, entry.Entry{Kind: KindTrashed, Target: target(id), Facts: map[string]any{"name": row.Name}}); err != nil {
+		return Repository{}, err
+	}
+	// A repository in the trash is not pushed to, so its mirrors stop with a reason that stays on record, and a restore does not turn
+	// them on again: a person does, once they have looked at them.
+	return fromRow(trashed), h.disableMirrors(ctx, u, id, ReasonTrashed)
 }
 
 // lockTrashed locks a repository of the trash, so a restore and a purge of it run one after the other, and refuses it when it

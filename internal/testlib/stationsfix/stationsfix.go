@@ -58,7 +58,7 @@ func (noRecord) Record(context.Context, tenancy.Tx, tenancy.Scope, entry.Entry) 
 func New(t testing.TB, cell *wall.Cell, keys *crypt.Service, scope tenancy.Scope, kinds map[string]string) *Fixture {
 	t.Helper()
 	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	q, err := stations.New(stations.Config{Clock: clk, Recorder: noRecord{}, ModuleKinds: kinds})
+	q, err := stations.New(stations.Config{Clock: clk, Recorder: noRecord{}, ModuleKinds: kinds, Keys: keys})
 	must(t, err)
 	svc, err := access.New(access.Config{
 		Door: directory.New(cell), Keys: keys, Origin: "https://launchway.test", Cell: "test", Clock: clk, Pacer: wait.Real(),

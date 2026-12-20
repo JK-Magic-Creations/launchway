@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-103 tables and 965 columns.
+105 tables and 988 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 924 |
+| operational | 947 |
 | public | 6 |
 
 ## Tables
@@ -44,6 +44,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
 | `git.push_counters` | operational | the number of the last push of each Organization, which numbers the next one |
+| `git.push_mirror_states` | operational | the state of the copying of each push mirror |
+| `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
@@ -274,6 +276,29 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_counters` | `org_id` | operational | clear | - | - | - |
 | `git.push_counters` | `id` | operational | clear | - | - | - |
 | `git.push_counters` | `last_order` | operational | clear | - | - | the number the last push was given |
+| `git.push_mirror_states` | `org_id` | operational | clear | - | - | - |
+| `git.push_mirror_states` | `id` | operational | clear | - | - | - |
+| `git.push_mirror_states` | `state` | operational | clear | - | - | - |
+| `git.push_mirror_states` | `due_gen` | operational | clear | - | - | counts the changes that make the target out of date |
+| `git.push_mirror_states` | `queued_gen` | operational | clear | - | - | the count the item out now brings the target to |
+| `git.push_mirror_states` | `item_id` | operational | clear | - | - | the Station item that is out, when state is queued |
+| `git.push_mirror_states` | `attempts` | operational | clear | - | - | failed pushes in a row |
+| `git.push_mirror_states` | `next_due_at` | operational | clear | - | - | when the next push may be queued |
+| `git.push_mirror_states` | `last_success_at` | operational | clear | - | - | - |
+| `git.push_mirror_states` | `last_result` | operational | clear | - | - | the result code the Station reported for the last push, never a message from the target |
+| `git.push_mirrors` | `org_id` | operational | clear | - | - | - |
+| `git.push_mirrors` | `id` | operational | clear | - | - | - |
+| `git.push_mirrors` | `repository_id` | operational | clear | - | - | - |
+| `git.push_mirrors` | `target_url` | operational | clear | - | - | where to push, an https address, never holding a password or token |
+| `git.push_mirrors` | `credential_store` | operational | clear | - | - | the name of the store a Station resolves the credential in, a reference, never a value |
+| `git.push_mirrors` | `credential_key` | operational | clear | - | - | the key in that store, a reference, never a value |
+| `git.push_mirrors` | `prune_mode` | operational | clear | - | - | whether a push takes away the refs the source no longer has: off, on, or on even when that is every ref under a prefix |
+| `git.push_mirrors` | `pool_id` | operational | clear | - | - | the pool of Stations that does the push |
+| `git.push_mirrors` | `interval_ms` | operational | clear | - | - | milliseconds between pushes when nothing was pushed to the repository, zero for none |
+| `git.push_mirrors` | `refs_filter` | operational | clear | - | - | the ref prefixes that are copied |
+| `git.push_mirrors` | `is_enabled` | operational | clear | - | - | - |
+| `git.push_mirrors` | `allow_internal` | operational | clear | - | - | whether the address may be a name or a private address inside a network, which a person chose on purpose with a fresh passkey, and the Station must allow the host too |
+| `git.push_mirrors` | `created_at` | operational | clear | - | - | - |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |
