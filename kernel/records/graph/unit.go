@@ -96,7 +96,7 @@ func (u *Units) readable(kind string) bool {
 // the module's own statements that follow are not held. The Organization is the unit's: its transaction is bound to it and the
 // wall shows it that Organization's rows only. The unit's operation has already asked who may do the work; the kinds are the
 // module's and its needs'.
-func (u *Units) open(ctx context.Context, unit *work.Unit) (q *recordsdb.Queries, settled time.Time, done func(context.Context, error) error, err error) {
+func (*Units) open(ctx context.Context, unit *work.Unit) (q *recordsdb.Queries, settled time.Time, done func(context.Context, error) error, err error) {
 	settled, release, err := tenancy.HoldToIndexesBriefly(ctx, unit.Tx())
 	if err != nil {
 		return nil, time.Time{}, nil, err

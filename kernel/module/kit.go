@@ -253,11 +253,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 		if len(man.Resources) > 0 {
 			places = d.Projects
 		}
-		doors, err := graphFor(d.Graph, man)
-		if err != nil {
-			return nil, err
-		}
-		forms, err := sealerFor(d.Crypt, man)
+		forms, doors, err := doorsFor(d, man)
 		if err != nil {
 			return nil, err
 		}

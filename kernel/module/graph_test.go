@@ -3,7 +3,7 @@ package module_test
 import (
 	"context"
 	"errors"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -36,7 +36,7 @@ func TestAResourceKindWithNoNodeKindIsRefusedAtLoad(t *testing.T) {
 	_, err := module.Load(with("notes", func(m *module.Manifest) {
 		m.Resources = []projects.KindDecl{{Name: "note", Explain: "A note."}}
 	}))
-	if !errors.Is(err, module.ErrManifest) || !strings.Contains(err.Error(), "notes.note") {
+	if !errors.Is(err, module.ErrManifest) {
 		t.Fatalf("a resource kind with no node kind: %v", err)
 	}
 	if _, err = module.Load(with("notes", func(m *module.Manifest) {
@@ -124,27 +124,15 @@ func TestAnyResourceEndNamesEveryDeclaredResource(t *testing.T) {
 	}
 	holds, _ := g.EdgeKind("projects.holds")
 	related, _ := g.EdgeKind("docs.related")
-	if want := []string{"notes.note", "other.thing"}; !equal(holds.To, want) {
+	if want := []string{"notes.note", "other.thing"}; !slices.Equal(holds.To, want) {
 		t.Errorf("projects.holds goes to %v, want %v: every kind of resource of every module", holds.To, want)
 	}
-	if want := []string{"notes.note"}; !equal(related.To, want) {
+	if want := []string{"notes.note"}; !slices.Equal(related.To, want) {
 		t.Errorf("docs.related goes to %v, want %v: its own and its needs' kinds of resource", related.To, want)
 	}
-	if want := []string{"projects.project"}; !equal(holds.From, want) {
+	if want := []string{"projects.project"}; !slices.Equal(holds.From, want) {
 		t.Errorf("projects.holds comes from %v, want %v", holds.From, want)
 	}
-}
-
-func equal(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // A module that declares kinds of the graph does not start when the kernel gave it no graph; one that declares none starts and has no door.

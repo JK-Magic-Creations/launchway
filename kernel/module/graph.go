@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 )
@@ -17,7 +18,7 @@ func (k *Kit) Graph() *graph.Units { return k.graph }
 // checkGraph holds a module's declaration of graph kinds to what one module can say alone: its names and properties, an
 // explanation of each kind, and that each kind of resource it declares is also a kind of node of that name.
 func checkGraph(m Manifest) error {
-	if err := m.Graph.Check(m.Name); err != nil {
+	if err := graph.CheckDecl(m.Name, m.Graph); err != nil {
 		return fmt.Errorf("its graph kinds: %w", err)
 	}
 	nodes := map[string]bool{}
@@ -104,7 +105,7 @@ func (s *Set) GraphRegistry(kernel map[string]graph.Decl) (*graph.Registry, erro
 	}
 	slices.Sort(owners)
 	for _, o := range owners {
-		if err := reg.Declare(o, kernel[o].Resolve(every)); err != nil {
+		if err := reg.Declare(o, graph.ResolveDecl(kernel[o], every)); err != nil {
 			return nil, fmt.Errorf("%w: kernel part %s: %w", ErrManifest, o, err)
 		}
 	}
@@ -116,7 +117,7 @@ func (s *Set) GraphRegistry(kernel map[string]graph.Decl) (*graph.Registry, erro
 		for _, n := range m.Needs {
 			reach = append(reach, all[n]...)
 		}
-		if err := reg.Declare(m.Name, m.Graph.Resolve(reach)); err != nil {
+		if err := reg.Declare(m.Name, graph.ResolveDecl(m.Graph, reach)); err != nil {
 			return nil, fmt.Errorf("%w: module %s: %w", ErrManifest, m.Name, err)
 		}
 	}
@@ -136,4 +137,14 @@ func graphFor(g *graph.Graph, man Manifest) (*graph.Units, error) {
 		return nil, nil
 	}
 	return g.UnitsFor(man.Name, man.Needs), nil
+}
+
+// doorsFor are the doors a module is given to the kernel parts that need a check at start: the key service's sealer and the graph.
+func doorsFor(d Deps, man Manifest) (*sealer.Units, *graph.Units, error) {
+	forms, err := sealerFor(d.Crypt, man)
+	if err != nil {
+		return nil, nil, err
+	}
+	doors, err := graphFor(d.Graph, man)
+	return forms, doors, err
 }

@@ -507,11 +507,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	places, err := projectsPart(a, rec, clk, set)
-	if err != nil {
-		return nil, err
-	}
-	softwareGraph, err := graphPart(set)
+	places, softwareGraph, err := registerParts(a, rec, clk, set)
 	if err != nil {
 		return nil, err
 	}

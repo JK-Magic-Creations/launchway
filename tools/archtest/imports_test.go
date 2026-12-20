@@ -220,11 +220,13 @@ func layerFindings(s *scanned, layers []string) []string {
 var buildTags = regexp.MustCompile(`^go1\.\d+$`)
 
 // allowedTag says whether a build constraint may name the tag: an operating system, an architecture,
-// unix, a Go release, or runtime. Anything else (cgo, ignore, a custom tag) makes a file invisible to some builds.
+// unix, a Go release, runtime, or scale. Anything else (cgo, ignore, a custom tag) makes a file invisible to some builds.
 // runtime: the file builds only where a container runtime is provided to the tests (the default and CI lanes build without it, so the
 // tests that need real containers are compiled in no lane that lacks one).
+// scale: the file builds only when a run asks for it (-tags scale): the tests of the graph at five million edges, which fill a database
+// of several gigabytes, are in no ordinary lane.
 func allowedTag(tag string) bool {
-	if tag == "unix" || tag == "runtime" || buildTags.MatchString(tag) {
+	if tag == "unix" || tag == "runtime" || tag == "scale" || buildTags.MatchString(tag) {
 		return true
 	}
 	for _, p := range platforms {

@@ -65,8 +65,8 @@ type Decl struct {
 	Edges []EdgeKind
 }
 
-// AnyResource, as an end of an edge kind, stands for every kind of resource the declaring owner may name: the kinds of resource of the
-// modules in the set that its needs reach (a kernel part's, every module's). It is resolved when the server is composed (Resolve),
+// AnyResource stands, as an end of an edge kind, for every kind of resource the declaring owner may name: the kinds of resource of the
+// modules in the set that its needs reach (a kernel part's, every module's). It is resolved when the server is composed (ResolveDecl),
 // so the catalog the writer checks against holds the kinds, never the word.
 const AnyResource = "*resource"
 
@@ -243,10 +243,10 @@ func (r *Registry) touching(node string) (out, in []string) {
 	return out, in
 }
 
-// Resolve is the declaration with each end that names AnyResource given the kinds of resource instead, in the order of their names
+// ResolveDecl is the declaration with each end that names AnyResource given the kinds of resource instead, in the order of their names
 // and without a kind twice. An edge kind whose end has no kind to stand for is left out: nothing could be written on it. The
 // declaration given is not changed.
-func (d Decl) Resolve(resources []string) Decl {
+func ResolveDecl(d Decl, resources []string) Decl {
 	names := slices.Clone(resources)
 	slices.Sort(names)
 	names = slices.Compact(names)
@@ -273,15 +273,15 @@ func resolveEnd(end, resources []string) []string {
 	return slices.Compact(out)
 }
 
-// Check says whether the owner may declare this: the names, the properties and the ends, with AnyResource allowed as an end. It
+// CheckDecl says whether the owner may declare this: the names, the properties and the ends, with AnyResource allowed as an end. It
 // declares nothing. A module's manifest is held to it when the modules are loaded.
-func (d Decl) Check(owner string) error {
+func CheckDecl(owner string, d Decl) error {
 	for _, e := range d.Edges {
 		if err := checkEnds(e); err != nil {
 			return err
 		}
 	}
-	return NewRegistry().Declare(owner, d.Resolve([]string{owner + ".resource"}))
+	return NewRegistry().Declare(owner, ResolveDecl(d, []string{owner + ".resource"}))
 }
 
 // NodeKind is the declaration of a kind of node, and whether it is declared.

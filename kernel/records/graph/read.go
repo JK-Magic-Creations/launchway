@@ -216,7 +216,7 @@ func (g *Graph) Node(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v 
 }
 
 // node is Node on a reader that is open: the Organization's id and the statements of its transaction.
-func (g *Graph) node(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ref Ref, at *time.Time) (NodeSpan, error) {
+func (*Graph) node(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ref Ref, at *time.Time) (NodeSpan, error) {
 	id := NodeID(org, ref.Kind, ref.Key)
 	var rows []recordsdb.GraphNodeHoldingRow
 	var err error
