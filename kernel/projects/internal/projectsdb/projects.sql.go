@@ -587,7 +587,7 @@ func (q *Queries) ListChildProjects(ctx context.Context, arg ListChildProjectsPa
 }
 
 const listHookMarks = `-- name: ListHookMarks :many
-SELECT module, after_id, done FROM kernel.project_hook_marks WHERE org_id = $1 ORDER BY module LIMIT $2
+SELECT module, after_id, is_done FROM kernel.project_hook_marks WHERE org_id = $1 ORDER BY module LIMIT $2
 `
 
 type ListHookMarksParams struct {
@@ -598,7 +598,7 @@ type ListHookMarksParams struct {
 type ListHookMarksRow struct {
 	Module  string
 	AfterID uuid.UUID
-	Done    bool
+	IsDone  bool
 }
 
 // How far each module's hooks have been told of the Organization's existing Projects: at most one row for each module.
@@ -611,7 +611,7 @@ func (q *Queries) ListHookMarks(ctx context.Context, arg ListHookMarksParams) ([
 	items := []ListHookMarksRow{}
 	for rows.Next() {
 		var i ListHookMarksRow
-		if err := rows.Scan(&i.Module, &i.AfterID, &i.Done); err != nil {
+		if err := rows.Scan(&i.Module, &i.AfterID, &i.IsDone); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1290,9 +1290,9 @@ func (q *Queries) UpdateProjectPlace(ctx context.Context, arg UpdateProjectPlace
 }
 
 const upsertHookMark = `-- name: UpsertHookMark :exec
-INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, done, updated_at)
+INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, is_done, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
-ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, done = excluded.done, updated_at = excluded.updated_at
+ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, is_done = excluded.is_done, updated_at = excluded.updated_at
 `
 
 type UpsertHookMarkParams struct {
@@ -1300,7 +1300,7 @@ type UpsertHookMarkParams struct {
 	ID      uuid.UUID
 	Module  string
 	AfterID uuid.UUID
-	Done    bool
+	IsDone  bool
 	Now     time.Time
 }
 
@@ -1311,7 +1311,7 @@ func (q *Queries) UpsertHookMark(ctx context.Context, arg UpsertHookMarkParams) 
 		arg.ID,
 		arg.Module,
 		arg.AfterID,
-		arg.Done,
+		arg.IsDone,
 		arg.Now,
 	)
 	return err

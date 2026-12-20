@@ -182,10 +182,10 @@ SELECT id, state FROM kernel.projects WHERE org_id = @org_id AND id = ANY (@ids:
 
 -- name: ListHookMarks :many
 -- How far each module's hooks have been told of the Organization's existing Projects: at most one row for each module.
-SELECT module, after_id, done FROM kernel.project_hook_marks WHERE org_id = @org_id ORDER BY module LIMIT @row_limit;
+SELECT module, after_id, is_done FROM kernel.project_hook_marks WHERE org_id = @org_id ORDER BY module LIMIT @row_limit;
 
 -- name: UpsertHookMark :exec
 -- Moves a module's mark: the last Project it was told of, and whether it has been told of them all.
-INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, done, updated_at)
-VALUES (@org_id, @id, @module, @after_id, @done, @now::timestamptz)
-ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, done = excluded.done, updated_at = excluded.updated_at;
+INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, is_done, updated_at)
+VALUES (@org_id, @id, @module, @after_id, @is_done, @now::timestamptz)
+ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, is_done = excluded.is_done, updated_at = excluded.updated_at;

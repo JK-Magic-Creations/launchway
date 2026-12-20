@@ -493,7 +493,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_edges` | `begun_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `ended_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
-| `kernel.graph_edges` | `spans` | operational | clear | - | - | how many spans this edge has had, this one included |
+| `kernel.graph_edges` | `spans` | operational | clear | - | - | how many spans this edge has had, this one included, and a span with none counts one |
 | `kernel.graph_nodes` | `org_id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `node_id` | operational | clear | - | - | derived from the Organization, the kind and the key |
@@ -764,7 +764,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.project_hook_marks` | `id` | operational | clear | - | - | derived from the Organization and the module |
 | `kernel.project_hook_marks` | `module` | operational | clear | - | - | the name of a module |
 | `kernel.project_hook_marks` | `after_id` | operational | clear | - | - | the id of the last Project the module was told of, in the order of ids |
-| `kernel.project_hook_marks` | `done` | operational | clear | - | - | - |
+| `kernel.project_hook_marks` | `is_done` | operational | clear | - | - | - |
 | `kernel.project_hook_marks` | `updated_at` | operational | clear | - | - | - |
 | `kernel.project_settings` | `org_id` | operational | clear | - | - | - |
 | `kernel.project_settings` | `id` | operational | clear | - | - | - |

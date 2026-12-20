@@ -331,7 +331,7 @@ func runListHookMarks(ctx context.Context, qr *projectsdb.Queries, v call.Values
 	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.ListHookMarksRow) {
 		call.Text(dst, r.Module)
 		call.ID(dst, r.AfterID)
-		call.Text(dst, strconv.FormatBool(r.Done))
+		call.Text(dst, strconv.FormatBool(r.IsDone))
 	})
 	return out
 }

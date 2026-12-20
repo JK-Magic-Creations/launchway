@@ -280,6 +280,7 @@
           {"table": "kernel.projects", "ops": ["select", "insert", "update", "delete"], "reason": "the folders: made, read, renamed, moved, archived and removed when empty"},
           {"table": "kernel.project_aliases", "ops": ["select", "insert", "delete"], "reason": "old paths: written by a rename or a move, read to resolve a path, removed when a Project takes the path or the oldest past the limit"},
           {"table": "kernel.project_settings", "ops": ["select", "insert", "update"], "reason": "the Organization's settings of its Projects: set and read; removed only by the erasure of the Organization"},
+          {"table": "kernel.project_hook_marks", "ops": ["select", "insert", "update"], "reason": "how far each module's hooks on Projects have been told of the Projects that were there before them: read and moved on by the backfill job; removed only by the erasure of the Organization"},
           {"table": "kernel.resources", "ops": ["select", "insert", "update", "delete"], "reason": "the resources modules place: registered, read for a check, moved, given a visibility and removed by their module"}
         ]
       },

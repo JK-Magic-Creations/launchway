@@ -175,7 +175,7 @@ func (s *Service) catchUp(ctx context.Context, u *work.Unit, k work.Kernel, q *p
 		if i >= 0 {
 			mark = marks[i]
 		}
-		if mark.Done {
+		if mark.IsDone {
 			continue
 		}
 		more, perr := s.tellModule(ctx, u, k, q, h, mark.AfterID)
@@ -201,7 +201,7 @@ func (s *Service) tellModule(ctx context.Context, u *work.Unit, k work.Kernel, q
 		after = r.ID
 	}
 	more := len(rows) >= int(s.limit(backfillPage))
-	if err = q.UpsertHookMark(ctx, projectsdb.UpsertHookMarkParams{OrgID: org, ID: uuid.NewSHA1(org, []byte(h.Module)), Module: h.Module, AfterID: after, Done: !more, Now: s.now()}); err != nil {
+	if err = q.UpsertHookMark(ctx, projectsdb.UpsertHookMarkParams{OrgID: org, ID: uuid.NewSHA1(org, []byte(h.Module)), Module: h.Module, AfterID: after, IsDone: !more, Now: s.now()}); err != nil {
 		return false, err
 	}
 	return more, u.Record(ctx, entry.Entry{Kind: KindHooksCaughtUp, Target: entry.Ref{Kind: "projects.settings", ID: u.Organization()}, Outcome: entry.Succeeded,

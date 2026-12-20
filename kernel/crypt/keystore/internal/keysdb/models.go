@@ -1087,8 +1087,8 @@ type KernelGraphEdge struct {
 	EndedAt time.Time
 	// class=operational; note=the id of the request or job, made by the server
 	EndedRequest pgtype.Text
-	// class=operational; note=how many spans this edge has had, this one included
-	Spans int32
+	// class=operational; note=how many spans this edge has had, this one included, and a span with none counts one
+	Spans pgtype.Int4
 }
 
 // class=operational; about=the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it
@@ -1788,7 +1788,7 @@ type KernelProjectHookMark struct {
 	// class=operational; note=the id of the last Project the module was told of, in the order of ids
 	AfterID uuid.UUID
 	// class=operational
-	Done bool
+	IsDone bool
 	// class=operational
 	UpdatedAt time.Time
 }
