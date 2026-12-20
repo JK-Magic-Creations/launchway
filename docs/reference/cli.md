@@ -160,6 +160,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `projects get-project <project>` | `getProject` | Read a Project | `project.read` |
 | `projects get-project-settings` | `getProjectSettings` | Read the Organization's settings of its Projects | `project.read` |
 | `projects list-projects` | `listProjects` | List the Projects of an Organization | `project.read` |
+| `projects list-project-resources <project>` | `listProjectResources` | List what a Project holds | `project.read` |
+| `projects move-project-resource <project> <resource>` | `moveProjectResource` | Move a resource to another Project | `project.manage` |
 | `projects resolve-project-path` | `resolveProjectPath` | Find the Project at a path | `project.read` |
 | `projects update-project <project>` | `updateProject` | Rename, move, archive or restore a Project | `project.manage` |
 

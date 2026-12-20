@@ -655,6 +655,63 @@ func (q *Queries) ListProjectRange(ctx context.Context, arg ListProjectRangePara
 	return items, nil
 }
 
+const listProjectResources = `-- name: ListProjectResources :many
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = $1 AND project_id = $2 AND (kind_name, id) > ($3::text, $4::uuid) ORDER BY kind_name, id LIMIT $5
+`
+
+type ListProjectResourcesParams struct {
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	AfterKind string
+	AfterID   uuid.UUID
+	RowLimit  int32
+}
+
+type ListProjectResourcesRow struct {
+	ID         uuid.UUID
+	KindName   string
+	ProjectID  uuid.UUID
+	Visibility string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// The resources of every kind in a Project after a kind and an id, in the order of kind and id: at most row_limit. The index leads with
+// the Organization, the Project, the kind and the id, so the walk is one range of it.
+func (q *Queries) ListProjectResources(ctx context.Context, arg ListProjectResourcesParams) ([]ListProjectResourcesRow, error) {
+	rows, err := q.db.Query(ctx, listProjectResources,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.AfterKind,
+		arg.AfterID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectResourcesRow{}
+	for rows.Next() {
+		var i ListProjectResourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.KindName,
+			&i.ProjectID,
+			&i.Visibility,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listResources = `-- name: ListResources :many
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
 WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 ORDER BY id LIMIT $5
@@ -974,7 +1031,7 @@ func (q *Queries) SetResourceVisibility(ctx context.Context, arg SetResourceVisi
 }
 
 const subtreeIDs = `-- name: SubtreeIDs :many
-SELECT id, path, is_default FROM kernel.projects
+SELECT id, path, is_default, name, state FROM kernel.projects
 WHERE org_id = $1 AND path >= $2 AND path < $3 ORDER BY depth DESC, path LIMIT $4
 `
 
@@ -989,9 +1046,11 @@ type SubtreeIDsRow struct {
 	ID        uuid.UUID
 	Path      []byte
 	IsDefault bool
+	Name      string
+	State     string
 }
 
-// The ids of the Projects in [from_path, to_path), deepest first, at most row_limit: what a recursive deletion removes.
+// The Projects in [from_path, to_path), deepest first, at most row_limit: what a recursive deletion removes and a move rewrites.
 func (q *Queries) SubtreeIDs(ctx context.Context, arg SubtreeIDsParams) ([]SubtreeIDsRow, error) {
 	rows, err := q.db.Query(ctx, subtreeIDs,
 		arg.OrgID,
@@ -1006,7 +1065,13 @@ func (q *Queries) SubtreeIDs(ctx context.Context, arg SubtreeIDsParams) ([]Subtr
 	items := []SubtreeIDsRow{}
 	for rows.Next() {
 		var i SubtreeIDsRow
-		if err := rows.Scan(&i.ID, &i.Path, &i.IsDefault); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Path,
+			&i.IsDefault,
+			&i.Name,
+			&i.State,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

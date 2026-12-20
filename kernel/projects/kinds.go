@@ -18,6 +18,7 @@ const (
 	KindResourceMoved     entry.Kind = "projects.resource.moved"
 	KindResourceRemoved   entry.Kind = "projects.resource.removed"
 	KindVisibilityChanged entry.Kind = "projects.resource.visibility_changed"
+	KindGraphBackfilled   entry.Kind = "projects.graph.backfilled"
 )
 
 // fields are the facts the part's entries may carry.
@@ -59,10 +60,15 @@ func Kinds() []entry.Spec {
 		{KindResourceMoved, "A resource was moved to another Project, and takes what is granted there from then on."},
 		{KindResourceRemoved, "A module removed one of its resources from the register."},
 		{KindVisibilityChanged, "Who may read a resource beyond its grants was changed."},
+		{KindGraphBackfilled, "The Projects that were there before the software graph were written into it."},
 	}
 	out := make([]entry.Spec, 0, len(explain))
 	for _, e := range explain {
-		out = append(out, entry.Spec{Kind: e.kind, Explain: e.text, Fields: fields()})
+		fs := fields()
+		if e.kind == KindGraphBackfilled {
+			fs = []entry.Field{{Name: "projects", Type: entry.FieldInt}}
+		}
+		out = append(out, entry.Spec{Kind: e.kind, Explain: e.text, Fields: fs})
 	}
 	return out
 }

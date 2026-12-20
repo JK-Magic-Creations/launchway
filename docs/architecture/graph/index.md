@@ -91,7 +91,7 @@ The reads take the transaction, the scope and a `Viewer`, and return pages with 
 | Setting | Default | Most |
 |---|---|---|
 | `MaxBatch`: the most nodes, edges, ends and removals in one write | 1000 | 100000 |
-| `MaxKeyBytes`, `MaxPropsBytes`, `MaxStringBytes` | 512, 4096, 1024 | 512, 8192 (the tables' checks) |
+| `MaxKeyBytes`, `MaxPropsBytes`, `MaxStringBytes` | 512, 5120, 1024 | 512, 8192 (the tables' checks) |
 | `MaxEndedByRemove`: the most edges the removals of one write end | 10000 | 1000000 |
 | `Page`, `MaxPage`: the items of a page | 100 | 10000 |
 | `WalkDepth`, `WalkRows`, `WalkTime`: a walk's budget | 8, 2000, 5 s | `MaxWalkDepth` 64, `MaxWalkRows` 50000, `MaxWalkTime` 1 min |
@@ -122,7 +122,7 @@ The reads take the transaction, the scope and a `Viewer`, and return pages with 
 ## Known limits
 
 - No module writes the graph yet: the door exists (`Kit.Graph`), and the Git, pipelines and inventory modules are to adopt it.
-- A module reads only its own kinds and those of the modules it needs; it does not read a kernel part's kinds (the Projects part's `projects.project` and `projects.holds`). Which Project holds a resource is asked of the Projects part.
+- A module reads only its own kinds and those of the modules it needs; it does not read a kernel part's kinds (the Projects part's `projects.project` and `projects.holds`, which the part writes, see [Projects](../projects/index.md)). Which Project holds a resource is asked of the Projects part.
 - The word `graph.AnyResource` stands for at most 64 kinds of resource at one end of an edge kind (`MaxEndKinds`).
 - The public query API (and its command line and MCP form), the inventory, overrides with a reason, per-source refreshes and the code graph of a repository are not built.
 - Ended spans are kept until the Organization is erased; no retention setting exists. An edge seen again after it ended begins a new span each time, with no merge of a brief gap and no cap on the spans kept for one edge: a flapping edge grows its history without bound.

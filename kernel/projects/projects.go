@@ -13,6 +13,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -136,6 +137,13 @@ type Config struct {
 	SubtreeLimit int
 	// PageLimit is the most Projects or resources one list returns (DefaultPageLimit).
 	PageLimit int
+	// Hooks are what the modules hear of the Projects (Hooks), by module.
+	Hooks []NamedHooks
+	// HookBatch is the most Projects one call of a hook is given (DefaultHookBatch).
+	HookBatch int
+	// Graph, when set, is the software graph the part writes each Project and each resource's home into, in the transaction of the
+	// change (see graphwrite.go). Nil writes none.
+	Graph *graph.Graph
 }
 
 // The defaults of the limits.
@@ -155,6 +163,10 @@ type Service struct {
 	clock clock.Clock
 	kinds map[string]map[string]bool
 	lim   Config
+	hooks []NamedHooks
+	graph *graph.Graph
+	// backfill starts the backfill of an Organization's graph (jobs.go).
+	backfill backfills
 }
 
 // New makes the part.
@@ -167,7 +179,7 @@ func New(cfg Config) (*Service, error) {
 		v   *int
 		def int
 	}{{&lim.DepthCeiling, DefaultDepthCeiling}, {&lim.Depth, DefaultDepth}, {&lim.ProjectLimit, DefaultProjectLimit},
-		{&lim.AliasLimit, DefaultAliasLimit}, {&lim.SubtreeLimit, DefaultSubtreeLimit}, {&lim.PageLimit, DefaultPageLimit}}
+		{&lim.AliasLimit, DefaultAliasLimit}, {&lim.SubtreeLimit, DefaultSubtreeLimit}, {&lim.PageLimit, DefaultPageLimit}, {&lim.HookBatch, DefaultHookBatch}}
 	for _, d := range defaults {
 		if *d.v == 0 {
 			*d.v = d.def
@@ -189,7 +201,7 @@ func New(cfg Config) (*Service, error) {
 			kinds[module][FullKind(module, d.Name)] = true
 		}
 	}
-	return &Service{rec: cfg.Recorder, clock: cfg.Clock, kinds: kinds, lim: lim}, nil
+	return &Service{rec: cfg.Recorder, clock: cfg.Clock, kinds: kinds, lim: lim, hooks: ordered(cfg.Hooks), graph: cfg.Graph}, nil
 }
 
 // Limits returns the installation's limits the part was made with.

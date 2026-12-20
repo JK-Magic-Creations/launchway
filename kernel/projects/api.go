@@ -34,6 +34,8 @@ func (s *Service) Register(r *api.Registry) error {
 		api.HandlePart(r, "updateProject", s.updateProject),
 		api.HandlePart(r, "deleteProject", s.deleteProject),
 		api.HandlePart(r, "resolveProjectPath", s.resolveProjectPath),
+		api.HandlePart(r, "listProjectResources", s.listProjectResources),
+		api.HandlePart(r, "moveProjectResource", s.moveProjectResource),
 		api.HandlePart(r, "getProjectSettings", s.getSettings),
 		api.HandlePart(r, "updateProjectSettings", s.updateSettings),
 	)
@@ -292,4 +294,79 @@ func (s *Service) updateSettings(ctx context.Context, call *api.PartCall, in Set
 	}
 	call.SetETag(settingsETag(st))
 	return s.settingsJSON(st), nil
+}
+
+// ResourceJSON is a resource of a Project in an answer.
+type ResourceJSON struct {
+	Kind     string    `json:"kind"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name,omitempty"`
+	PlacedAt time.Time `json:"placed_at"`
+}
+
+// ResourcePage is a page of the resources of a Project.
+type ResourcePage struct {
+	Items      []ResourceJSON `json:"items"`
+	NextCursor *string        `json:"next_cursor,omitempty"`
+}
+
+// ResourceMove is the body of a move of a resource.
+type ResourceMove struct {
+	To uuid.UUID `json:"to"`
+}
+
+// resourceJSON is a resource as an answer says it, with the name its module gave it in the graph when there is one.
+func (s *Service) resourceJSON(ctx context.Context, call *api.PartCall, r Resource) ResourceJSON {
+	return ResourceJSON{Kind: r.Kind, ID: r.ID, Name: s.nameOf(ctx, call.Tx, call.Scope, r.Kind, r.ID), PlacedAt: r.UpdatedAt}
+}
+
+func (s *Service) listProjectResources(ctx context.Context, call *api.PartCall, _ api.None) (ResourcePage, error) {
+	project, err := projectOf(call)
+	if err != nil {
+		return ResourcePage{}, err
+	}
+	page, err := call.Page()
+	if err != nil {
+		return ResourcePage{}, err
+	}
+	if _, err = s.Get(ctx, call.Tx, call.Scope, project); err != nil {
+		return ResourcePage{}, answer(err)
+	}
+	kind, _ := call.Query("kind")
+	afterKind, after := "", uuid.Nil
+	if len(page.After) == 2 {
+		afterKind = page.After[0]
+		if after, err = uuid.Parse(page.After[1]); err != nil {
+			return ResourcePage{}, api.ErrCursor
+		}
+	}
+	rows, err := s.Held(ctx, call.Tx, call.Scope, project, kind, afterKind, after, int(page.Fetch()))
+	if err != nil {
+		return ResourcePage{}, answer(err)
+	}
+	items, next, err := api.Paginate(page, rows, func(r Resource) []string { return []string{r.Kind, r.ID.String()} })
+	if err != nil {
+		return ResourcePage{}, err
+	}
+	out := ResourcePage{Items: make([]ResourceJSON, 0, len(items)), NextCursor: next}
+	for _, r := range items {
+		out.Items = append(out.Items, s.resourceJSON(ctx, call, r))
+	}
+	return out, nil
+}
+
+func (s *Service) moveProjectResource(ctx context.Context, call *api.PartCall, in ResourceMove) (ResourceJSON, error) {
+	from, err := projectOf(call)
+	if err != nil {
+		return ResourceJSON{}, err
+	}
+	id, err := uuid.Parse(call.Path("resource"))
+	if err != nil {
+		return ResourceJSON{}, answer(ErrNotFound)
+	}
+	r, err := s.MoveResourceOf(ctx, call.Tx, call.Scope, from, id, in.To)
+	if err != nil {
+		return ResourceJSON{}, answer(err)
+	}
+	return s.resourceJSON(ctx, call, r), nil
 }

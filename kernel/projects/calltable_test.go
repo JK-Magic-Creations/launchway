@@ -19,7 +19,7 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DropOldestAliases", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListProjectRange", "ListResources", "ListTopProjects", "LockAncestors", "LockProject", "MoveDescendants", "MoveResource", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertSettings"},
+		Names: []string{"AnyChildOf", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DropOldestAliases", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListProjectRange", "ListProjectResources", "ListResources", "ListTopProjects", "LockAncestors", "LockProject", "MoveDescendants", "MoveResource", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertSettings"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AnyChildOf", Run: runAnyChildOf},
 			{Name: "AnyResourceIn", Run: runAnyResourceIn},
@@ -42,6 +42,7 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "InsertResource", Run: runInsertResource},
 			{Name: "ListChildProjects", Run: runListChildProjects},
 			{Name: "ListProjectRange", Run: runListProjectRange},
+			{Name: "ListProjectResources", Run: runListProjectResources},
 			{Name: "ListResources", Run: runListResources},
 			{Name: "ListTopProjects", Run: runListTopProjects},
 			{Name: "LockAncestors", Run: runLockAncestors},
@@ -280,6 +281,17 @@ func runListProjectRange(ctx context.Context, qr *projectsdb.Queries, v call.Val
 	r0, err := qr.ListProjectRange(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectprojectsdbListProjectRangeRow)
+	return out
+}
+
+func runListProjectResources(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbListProjectResourcesParams(v)
+	call.Tune(tune, "ListProjectResources", &a1)
+	collectprojectsdbListProjectResourcesParams(&out.Given, a1)
+	r0, err := qr.ListProjectResources(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectprojectsdbListProjectResourcesRow)
 	return out
 }
 
@@ -721,6 +733,30 @@ func collectprojectsdbListProjectRangeRow(dst *[]string, v projectsdb.ListProjec
 	call.Text(dst, v.State)
 }
 
+func makeprojectsdbListProjectResourcesParams(v call.Values) projectsdb.ListProjectResourcesParams {
+	var out projectsdb.ListProjectResourcesParams
+	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
+	out.AfterKind = v.Text()
+	out.AfterID = v.ID()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectprojectsdbListProjectResourcesParams(dst *[]string, v projectsdb.ListProjectResourcesParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
+	call.Text(dst, v.AfterKind)
+	call.ID(dst, v.AfterID)
+}
+
+func collectprojectsdbListProjectResourcesRow(dst *[]string, v projectsdb.ListProjectResourcesRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.KindName)
+	call.ID(dst, v.ProjectID)
+	call.Text(dst, v.Visibility)
+}
+
 func makeprojectsdbListResourcesParams(v call.Values) projectsdb.ListResourcesParams {
 	var out projectsdb.ListResourcesParams
 	out.OrgID = v.OrgID()
@@ -868,6 +904,8 @@ func collectprojectsdbSubtreeIDsParams(dst *[]string, v projectsdb.SubtreeIDsPar
 func collectprojectsdbSubtreeIDsRow(dst *[]string, v projectsdb.SubtreeIDsRow) {
 	call.ID(dst, v.ID)
 	call.Bytes(dst, v.Path)
+	call.Text(dst, v.Name)
+	call.Text(dst, v.State)
 }
 
 func makeprojectsdbSubtreeSizeParams(v call.Values) projectsdb.SubtreeSizeParams {

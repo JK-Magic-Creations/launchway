@@ -6,9 +6,12 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // graphOf is the graph of a set of modules, made as the server makes it.
@@ -158,5 +161,32 @@ func TestAModuleIsGivenItsDoorToTheGraphOrDoesNotStart(t *testing.T) {
 	door = &graph.Units{}
 	if _, err = set.Start(t.Context(), deps()); err != nil || door != nil {
 		t.Fatalf("a module with no kinds and no graph: %v, door %v", err, door)
+	}
+}
+
+// noHooks is a module's hooks on the Projects that hear nothing.
+type noHooks struct{}
+
+func (noHooks) Created(context.Context, tenancy.Tx, uuid.UUID, uuid.UUID, string) error { return nil }
+func (noHooks) PathsChanged(context.Context, tenancy.Tx, uuid.UUID, []uuid.UUID, []string) error {
+	return nil
+}
+func (noHooks) Deleted(context.Context, tenancy.Tx, uuid.UUID, []uuid.UUID) error { return nil }
+
+// The set gives the Projects part the hooks the modules declare, each with its module's name, and only those.
+func TestTheSetGivesTheProjectsPartTheHooksOfTheModules(t *testing.T) {
+	hooked := func(name string) plain {
+		return with(name, func(m *module.Manifest) { m.ProjectHooks = noHooks{} })
+	}
+	set, err := module.Load(hooked("zeta"), named("plain"), hooked("alpha"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, h := range set.ProjectHooks() {
+		got = append(got, h.Module)
+	}
+	if !slices.Equal(got, []string{"alpha", "zeta"}) {
+		t.Fatalf("the hooks: %v", got)
 	}
 }

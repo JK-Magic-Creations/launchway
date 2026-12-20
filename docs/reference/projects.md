@@ -25,6 +25,8 @@ Every operation is an Organization operation under `/v1/organizations/{organizat
 | `updateProject` | `PATCH /projects/{project}` | `project.manage` | Any of `name`, `parent` (a Project) or `top: true`, and `archived`. Requires `If-Match`. A restore is made first, then the move, then an archive. |
 | `deleteProject` | `DELETE /projects/{project}` | `project.delete` | `recursive=true` deletes the empty Projects below as well. Requires `If-Match`. |
 | `resolveProjectPath` | `GET /project-path?path=` | `project.read` | The Project at a path, or the one an old path leads to. |
+| `listProjectResources` | `GET /projects/{project}/resources` | `project.read` | What the Project holds, of every module or of one `kind`, in the order of kind and id, with the name each module gave it in the software graph. A page of at most 200. |
+| `moveProjectResource` | `POST /projects/{project}/resources/{resource}/move` | `project.manage` | Body `to`, a Project. Moves a resource of any module out of the Project the route names. Neither Project may be archived; to the Project it is in changes nothing. `Idempotency-Key` optional. |
 | `getProjectSettings` | `GET /project-settings` | `project.read` | The Organization's depth, the installation's ceiling and whether public resources are allowed. |
 | `updateProjectSettings` | `PUT /project-settings` | `project_settings.manage` | Requires `If-Match`. |
 

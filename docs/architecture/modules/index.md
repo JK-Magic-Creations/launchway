@@ -137,6 +137,10 @@ A module that needs to know whether a thing of another module exists, such as th
 
 `Kit.Authorize(ctx, u, permission)` answers whether the actor of the unit holds a permission in the unit's Organization, as the door would for that principal: true, false when the authorizer refuses, and an error when it cannot answer or the actor is the system (a job holds no permission). The server hands the modules a `LateAuthorizer`, since they start before the identity part exists, and sets the real one when it is made, once: a second setting is refused, so nothing replaces it; until then a question is an error, never yes.
 
+### Hooks on Projects
+
+A module that keeps something by Project (facts about a Project, by its path) sets `Manifest.ProjectHooks` to a value that implements `projects.Hooks`: `Created` when a Project is made, `PathsChanged` when a rename or a move changes the paths of a Project and the Projects below it, and `Deleted` when Projects are deleted. The Projects part calls them in its own transaction, in the order of the modules' names, at most 500 Projects to a call, and an error from one fails the change. The transaction is the kernel's and is the hook's only for the call. See [Projects](../projects/index.md).
+
 ### Lost station items
 
 A kind of station item (`module.ItemKind`) may name a job of the module as its `OnLost`, a kind the module declares in `Jobs` (`Load` refuses a kind of job the module does not declare, and one another module declares). When a Station's claim fails an item of the kind as lost, the kernel's hand-off job queues that job in its own transaction and marks the item, once; the job is an ordinary job of the module, run in the module's unit of work, which records its own entry. The job's payload is versioned JSON, written by the kernel: `v` (1), `kind` (the item's kind), `subject` (the id of the module's row for the item), `attempt` (the claims the item had) and `fence` (the fence the loss took). A module reads the version it knows and refuses another. `Set.LostHandlers` gives the kernel the map. The details are in [Stations](../access/stations.md#lost-items).

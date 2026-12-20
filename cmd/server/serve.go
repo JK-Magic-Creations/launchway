@@ -34,6 +34,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/profile"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/trail"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
@@ -514,6 +515,9 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, err
 	}
 	askable := &module.LateAuthorizer{}
+	if err = places.RegisterJobs(jobs.RegistryOf(jobReg), 0); err != nil {
+		return nil, err
+	}
 	started, err := set.Start(ctx, module.Deps{Graph: softwareGraph, Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Crypt: keys, Authorizer: askable, Organizations: api.CellOrganizations(cell)})
 	if err != nil {
 		return nil, err
@@ -522,6 +526,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the job queue: %w", err)
 	}
+	places.UseQueue(jobs.QueueOf(queue))
 	if err = queueUp(ctx, log, fwd, late, jobs.QueueOf(queue), svc); err != nil {
 		return nil, err
 	}
@@ -546,8 +551,8 @@ func jobRegistry(cell *admin.Cell, clk clock.Clock, log *slog.Logger, rec *recor
 }
 
 // projectsPart builds the Projects part, which keeps the resources of the modules in Projects, with the kinds the modules declare.
-func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *module.Set) (*projects.Service, error) {
-	places, err := projects.New(a.more.projects.config(projects.Config{Recorder: rec, Clock: clk, Kinds: set.ResourceKinds()}))
+func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *module.Set, softwareGraph *graph.Graph) (*projects.Service, error) {
+	places, err := projects.New(a.more.projects.config(projects.Config{Recorder: rec, Clock: clk, Kinds: set.ResourceKinds(), Hooks: set.ProjectHooks(), Graph: softwareGraph}))
 	if err != nil {
 		return nil, fmt.Errorf("the Projects part: %w", err)
 	}

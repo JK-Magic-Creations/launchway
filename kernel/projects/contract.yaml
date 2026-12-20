@@ -467,8 +467,139 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/projects/{project}/resources:
+    get:
+      operationId: listProjectResources
+      summary: List what a Project holds
+      description: "Returns a page of the resources placed in the Project, those of every module, in the order of their kind and id, or only those of one kind. Each says its kind, its id, the name its module gave it in the software graph (left out when the module has written none) and when it was placed there."
+      tags: [projects]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: project.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found, unprocessable]
+      x-launchway-list:
+        sorts: [kind]
+        default-sort: kind
+        default-limit: 50
+        max-limit: 200
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/ProjectID"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: "The most resources a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: sort
+          in: query
+          required: false
+          description: "The order of the list."
+          schema:
+            type: string
+            enum: [kind]
+        - name: kind
+          in: query
+          required: false
+          description: "Only the resources of this kind: the module's name, a dot and the kind's name."
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9]{1,30}\\.[a-z][a-z0-9_]{0,39}$"
+            maxLength: 72
+      responses:
+        "200":
+          description: "A page of resources."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResourcePage"
+              example:
+                items:
+                  - kind: git.repository
+                    id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                    name: api-server
+                    placed_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/projects/{project}/resources/{resource}/move:
+    post:
+      operationId: moveProjectResource
+      summary: Move a resource to another Project
+      description: "Moves a resource that lives in the Project to the Project named by to, whatever module it belongs to: from then on it takes what is granted there. Neither Project may be archived. Moving it to the Project it is in changes nothing."
+      tags: [projects]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: project.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [projects.resource.moved]
+      x-launchway-error-codes: [unprocessable, not_found, project_archived, organization_suspended, idempotency_key_reuse]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/ProjectID"
+        - $ref: "#/components/parameters/ResourceID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectResourceMove"
+            example:
+              to: 0193b9e1-1f00-7a2b-8c3d-4e5f60718292
+      responses:
+        "200":
+          description: "The resource as it is now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResource"
+              example:
+                kind: git.repository
+                id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                name: api-server
+                placed_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
 components:
   parameters:
+    ResourceID:
+      name: resource
+      in: path
+      required: true
+      description: "The id of the resource, which its module gave it."
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
     ProjectID:
       name: project
       in: path
@@ -479,6 +610,54 @@ components:
         format: uuid
         maxLength: 36
   schemas:
+    ProjectResource:
+      type: object
+      description: "A resource of a module, as the Project that holds it lists it."
+      additionalProperties: false
+      required: [kind, id, placed_at]
+      properties:
+        kind:
+          type: string
+          description: "The kind: the module's name, a dot and the kind's name."
+          maxLength: 72
+        id:
+          type: string
+          format: uuid
+          description: "The id the module gave the resource."
+        name:
+          type: string
+          description: "The name the module gave it in the software graph; left out when it has written none."
+          maxLength: 1024
+        placed_at:
+          type: string
+          format: date-time
+          description: "When it was placed in the Project it is in now."
+    ProjectResourcePage:
+      type: object
+      description: "A page of resources of a Project."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The resources of the page, in the order of their kinds and ids."
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/ProjectResource"
+        next_cursor:
+          type: string
+          description: "Where the next page starts; left out on the last page."
+          maxLength: 1024
+    ProjectResourceMove:
+      type: object
+      description: "Where a resource goes."
+      additionalProperties: false
+      required: [to]
+      properties:
+        to:
+          type: string
+          format: uuid
+          description: "The id of the Project it moves to."
     Project:
       type: object
       description: "A Project: a folder of the Organization."

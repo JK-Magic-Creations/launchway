@@ -62,6 +62,10 @@ type Manifest struct {
 	// kinds and those of the modules it needs, and a kernel part's; graph.AnyResource as an end stands for every kind of resource of
 	// the module and its needs. The module writes and retires only these kinds, in its unit of work.
 	Graph graph.Decl
+	// ProjectHooks, when set, is told in the kernel's own transaction when a Project is made, when the paths of Projects change and
+	// when Projects are deleted (projects.Hooks), so the module can keep what it holds by Project in step. The hooks of the modules
+	// run in the order of the modules' names; an error from one fails the change.
+	ProjectHooks projects.Hooks
 	// Sealed are the columns of the module's own schema that hold sealed values (Kit.Sealer): a secret the module must use again, such
 	// as the key a webhook is signed with, is kept sealed, not hashed. The migration check holds each to the classification: a column
 	// of class secret, enc=sealed.

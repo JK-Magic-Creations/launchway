@@ -8,11 +8,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
@@ -20,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // bearer authenticates a caller named by a uuid in the Authorization header, as a token would.
@@ -41,23 +44,31 @@ func (allowed) Authorize(context.Context, api.AuthzRequest) error { return nil }
 
 // apiWorld is the part served over HTTP, for two Organizations.
 type apiWorld struct {
-	t  *testing.T
-	ts *httptest.Server
+	t     *testing.T
+	ts    *httptest.Server
+	svc   *projects.Service
+	mem   *recordtest.MemoryRecorder
+	scope tenancy.Scope
 }
 
 func newAPIWorld(t *testing.T) *apiWorld {
 	t.Helper()
 	cell := wall.NewCell(t)
 	keys := crypttest.New(t)
+	var acme tenancy.Scope
 	for _, slug := range []string{"acme", "other"} {
-		crypttest.Provision(t, keys, wall.NewOrganization(t, cell, slug))
+		scope := wall.NewOrganization(t, cell, slug)
+		crypttest.Provision(t, keys, scope)
+		if slug == "acme" {
+			acme = scope
+		}
 	}
 	clk := clock.NewFake(start())
 	mem := recordtest.Memory(entry.WithClock(clk))
 	if err := projects.DeclareKinds(mem.Registry()); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := projects.New(projects.Config{Recorder: mem, Clock: clk})
+	svc, err := projects.New(projects.Config{Recorder: mem, Clock: clk, Kinds: map[string][]projects.KindDecl{pingModule: {{Name: thing, Explain: "A thing the ping module keeps."}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +81,7 @@ func newAPIWorld(t *testing.T) *apiWorld {
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &apiWorld{t: t, ts: ts}
+	return &apiWorld{t: t, ts: ts, svc: svc, mem: mem, scope: acme}
 }
 
 // reply is an answer of the server.
@@ -322,5 +333,83 @@ func TestTheOrganizationsSettingsOfItsProjectsAreChangedFromTheVersionRead(t *te
 	}
 	if r := w.do("PUT", base+"/project-settings", map[string]any{"max_depth": 4, "allow_public": true}, "If-Match", tag); r.status != 412 {
 		t.Errorf("from the old version: %d %s", r.status, r.body)
+	}
+}
+
+// place registers a thing of the ping module in a Project of the first Organization.
+func (w *apiWorld) place(id, project uuid.UUID) {
+	w.t.Helper()
+	err := w.mem.InOrg(actortest.User(w.t.Context(), person, uuid.New()), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, perr := w.svc.Place(ctx, tx, w.scope, pingModule, thing, id, project, projects.VisibilityPrivate)
+		return perr
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// The resources a Project holds are listed in pages, of every module or of one kind, and a person moves one to another Project: the
+// route names the Project it is in, the Project it goes to must not be archived, and another Organization's resource is not found.
+func TestTheResourcesOfAProjectAreListedAndMovedOverTheAPI(t *testing.T) {
+	w := newAPIWorld(t)
+	home := projects.DefaultID(w.scope.Organization().ID())
+	var folder projects.ProjectJSON
+	w.do("POST", base+"/projects", map[string]any{"name": "folder"}).into(t, &folder)
+	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	for _, id := range ids {
+		w.place(id, home)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	list := base + "/projects/" + home.String() + "/resources"
+	var first, second projects.ResourcePage
+	w.do("GET", list+"?limit=2", nil).into(t, &first)
+	if len(first.Items) != 2 || first.NextCursor == nil || first.Items[0].Kind != "ping.thing" || first.Items[0].ID != ids[0] || first.Items[1].ID != ids[1] {
+		t.Fatalf("the first page: %+v", first)
+	}
+	w.do("GET", list+"?limit=2&cursor="+*first.NextCursor, nil).into(t, &second)
+	if len(second.Items) != 1 || second.NextCursor != nil || second.Items[0].ID != ids[2] {
+		t.Fatalf("the second page: %+v", second)
+	}
+	var onlyKind projects.ResourcePage
+	w.do("GET", list+"?kind=ping.thing", nil).into(t, &onlyKind)
+	if len(onlyKind.Items) != 3 {
+		t.Fatalf("one kind: %+v", onlyKind)
+	}
+	if r := w.do("GET", list+"?kind=Bad%20Kind", nil); r.status != 400 && r.status != 422 {
+		t.Errorf("a kind outside the grammar: %d %s", r.status, r.body)
+	}
+	if r := w.do("GET", base+"/projects/"+uuid.New().String()+"/resources", nil); r.status != 404 {
+		t.Errorf("the resources of a Project that is not there: %d %s", r.status, r.body)
+	}
+	move := func(from, id, to uuid.UUID) reply {
+		return w.do("POST", base+"/projects/"+from.String()+"/resources/"+id.String()+"/move", map[string]any{"to": to})
+	}
+	if r := move(home, ids[0], folder.ID); r.status != 200 {
+		t.Fatalf("the move: %d %s", r.status, r.body)
+	}
+	if r := move(home, ids[0], folder.ID); r.status != 404 {
+		t.Errorf("a move from the Project it left: %d %s", r.status, r.body)
+	}
+	if r := move(folder.ID, ids[0], folder.ID); r.status != 200 {
+		t.Errorf("a move to where it is: %d %s", r.status, r.body)
+	}
+	if r := move(home, ids[1], uuid.New()); r.status != 404 {
+		t.Errorf("a move to a Project that is not there: %d %s", r.status, r.body)
+	}
+	if r := w.do("POST", "/v1/organizations/other/projects/"+home.String()+"/resources/"+ids[1].String()+"/move", map[string]any{"to": folder.ID}); r.status != 404 {
+		t.Errorf("another Organization moves it: %d %s", r.status, r.body)
+	}
+	yes := true
+	if r := w.do("PATCH", base+"/projects/"+folder.ID.String(), map[string]any{"archived": yes}, "If-Match", w.do("GET", base+"/projects/"+folder.ID.String(), nil).header.Get("ETag")); r.status != 200 {
+		t.Fatalf("archive: %d %s", r.status, r.body)
+	}
+	if r := move(home, ids[1], folder.ID); r.status != 409 || r.code() != "project_archived" {
+		t.Errorf("a move into an archived Project: %d %s", r.status, r.body)
+	}
+	var left, right projects.ResourcePage
+	w.do("GET", list, nil).into(t, &left)
+	w.do("GET", base+"/projects/"+folder.ID.String()+"/resources", nil).into(t, &right)
+	if len(left.Items) != 2 || len(right.Items) != 1 || right.Items[0].ID != ids[0] {
+		t.Errorf("after the moves: %d here, %+v there", len(left.Items), right.Items)
 	}
 }

@@ -52,8 +52,8 @@ SELECT count(*)::int8 AS projects, coalesce(max(depth), 0)::int2 AS deepest, coa
 FROM (SELECT depth, path FROM kernel.projects WHERE org_id = @org_id AND path >= @from_path AND path < @to_path LIMIT @bound) AS below;
 
 -- name: SubtreeIDs :many
--- The ids of the Projects in [from_path, to_path), deepest first, at most row_limit: what a recursive deletion removes.
-SELECT id, path, is_default FROM kernel.projects
+-- The Projects in [from_path, to_path), deepest first, at most row_limit: what a recursive deletion removes and a move rewrites.
+SELECT id, path, is_default, name, state FROM kernel.projects
 WHERE org_id = @org_id AND path >= @from_path AND path < @to_path ORDER BY depth DESC, path LIMIT @row_limit;
 
 -- name: AnyResourceIn :one
@@ -156,6 +156,12 @@ DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind_name =
 -- The resources of a kind in a Project after an id, in the order of their ids: at most row_limit.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
 WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: ListProjectResources :many
+-- The resources of every kind in a Project after a kind and an id, in the order of kind and id: at most row_limit. The index leads with
+-- the Organization, the Project, the kind and the id, so the walk is one range of it.
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = @org_id AND project_id = @project_id AND (kind_name, id) > (@after_kind::text, @after_id::uuid) ORDER BY kind_name, id LIMIT @row_limit;
 
 -- name: LockAncestors :many
 -- The Projects named (a Project and those above it), each locked against a change for the rest of the transaction, with their

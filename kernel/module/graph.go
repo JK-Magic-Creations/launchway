@@ -162,3 +162,15 @@ func (s *Set) NewGraph(set graph.Settings) (*graph.Graph, error) {
 	}
 	return g, nil
 }
+
+// ProjectHooks are the modules' hooks on the Projects, each with its module's name, for the Projects part (the part runs them in
+// the order of the names).
+func (s *Set) ProjectHooks() []projects.NamedHooks {
+	var out []projects.NamedHooks
+	for _, m := range s.manifests {
+		if m.ProjectHooks != nil {
+			out = append(out, projects.NamedHooks{Module: m.Name, Hooks: m.ProjectHooks})
+		}
+	}
+	return out
+}
