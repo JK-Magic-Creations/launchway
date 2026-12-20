@@ -225,7 +225,11 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `ping` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `pingFinishStationEcho` | route of a Station, which signs its own requests |
 | `pingGetStationEcho` | route of a Station, which signs its own requests |
+| `pipelinesFinishPlan` | route of a Station, which signs its own requests |
+| `pipelinesFinishStep` | route of a Station, which signs its own requests |
 | `pipelinesGetFlight` | the route does not take a bearer token |
+| `pipelinesHeldPlan` | route of a Station, which signs its own requests |
+| `pipelinesHeldStep` | route of a Station, which signs its own requests |
 | `pipelinesListFlightSteps` | the route does not take a bearer token |
 | `pipelinesListFlights` | the route does not take a bearer token |
 | `pipelinesPurgePipeline` | the route does not take a bearer token |
