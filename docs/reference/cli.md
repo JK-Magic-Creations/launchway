@@ -211,15 +211,26 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `getRoleSelf` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `getRoleServer` | the route does not take a bearer token |
 | `gitCreateMirror` | the route does not take a bearer token |
+| `gitCreateOrgRefRule` | the route does not take a bearer token |
+| `gitCreateRefRule` | the route does not take a bearer token |
 | `gitDeleteMirror` | the route does not take a bearer token |
+| `gitDeleteOrgRefRule` | the route does not take a bearer token |
+| `gitDeleteRefRule` | the route does not take a bearer token |
 | `gitFinishMirrorPush` | route of a Station, which signs its own requests |
 | `gitGetMirror` | the route does not take a bearer token |
 | `gitGetMirrorPush` | route of a Station, which signs its own requests |
+| `gitGetOrgRefRule` | the route does not take a bearer token |
+| `gitGetRefProtection` | the route does not take a bearer token |
+| `gitGetRefRule` | the route does not take a bearer token |
 | `gitListMirrors` | the route does not take a bearer token |
+| `gitListOrgRefRules` | the route does not take a bearer token |
+| `gitListRefRules` | the route does not take a bearer token |
 | `gitPurgeRepository` | the route does not take a bearer token |
 | `gitReconcileDisk` | the route does not take a bearer token |
 | `gitSyncMirror` | the route does not take a bearer token |
 | `gitUpdateMirror` | the route does not take a bearer token |
+| `gitUpdateOrgRefRule` | the route does not take a bearer token |
+| `gitUpdateRefRule` | the route does not take a bearer token |
 | `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `issueRoleJoinCode` | the route does not take a bearer token |
 | `issueStationJoinCode` | the route does not take a bearer token |
