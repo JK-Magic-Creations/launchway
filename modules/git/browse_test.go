@@ -3,8 +3,10 @@ package git_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
@@ -280,3 +283,47 @@ type authorizerFunc func(context.Context, api.AuthzRequest) error
 func (f authorizerFunc) Authorize(ctx context.Context, r api.AuthzRequest) error { return f(ctx, r) }
 
 var browseOps = map[string]bool{"gitListRefs": true, "gitListCommits": true, "gitGetCommit": true, "gitListTree": true, "gitGetBlob": true, "gitCompare": true, "gitGetBlame": true}
+
+// limitable is an authenticator whose callers are people until a limit is set, and then deploy keys limited to the repositories of the
+// limit: the credential a repository limit is for.
+type limitable struct{ limit atomic.Pointer[[]uuid.UUID] }
+
+func (l *limitable) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
+	ids := l.limit.Load()
+	if ids == nil {
+		return anyone{}.Authenticate(ctx, r)
+	}
+	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		return api.Principal{}, api.ErrUnauthenticated
+	}
+	return api.Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"), Kind: entry.ActorDeployKey, Via: entry.ViaToken, Repositories: &api.RepositoryScope{IDs: *ids}}, nil
+}
+
+// A credential limited to some repositories reads those and is answered, for every other one, as for a repository that is not there; every
+// read is held to it.
+func TestACredentialLimitedToOtherRepositoriesBrowsesNone(t *testing.T) {
+	auth := &limitable{}
+	w, fb := browseWorld(t, func(c *api.Config) { c.Authenticator = auth })
+	ledger := w.call(t, "POST", "/repositories", `{"name":"ledger"}`, "Idempotency-Key", key())
+	expect(t, "create the second repository", ledger, 201)
+	idText, ok := ledger.body["id"].(string)
+	if !ok {
+		t.Fatalf("the repository made: %+v", ledger.body)
+	}
+	id, err := uuid.Parse(idText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.limit.Store(&[]uuid.UUID{id})
+	for _, p := range []string{"/refs", "/commits", "/commits/main", "/tree", "/blob?path=a", "/compare?head=a", "/blame?path=a"} {
+		if a := w.call(t, "GET", "/repositories/payments"+p, ""); a.status != 404 {
+			t.Errorf("%s of a repository the credential does not name: %d, want 404", p, a.status)
+		}
+	}
+	if fb.asked() != 0 {
+		t.Errorf("the Browser was asked %d times for a credential that may not reach the repository", fb.asked())
+	}
+	if a := w.call(t, "GET", "/repositories/ledger/refs", ""); a.status != 200 {
+		t.Errorf("a repository the credential names: %d, want 200", a.status)
+	}
+}

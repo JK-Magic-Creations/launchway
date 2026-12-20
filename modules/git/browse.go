@@ -81,6 +81,10 @@ func (h *Hosting) target(ctx context.Context, call *api.OrgCall) (Browser, gitvi
 	if err != nil {
 		return nil, gitview.Caller{}, Repository{}, problem(err)
 	}
+	if !call.Principal.Reaches(r.ID) {
+		// A credential limited to other repositories is told what anyone is told of a repository that is not there.
+		return nil, gitview.Caller{}, Repository{}, problem(ErrNotFound)
+	}
 	b, err := h.browser()
 	if err != nil {
 		return nil, gitview.Caller{}, Repository{}, browseProblem(err)
