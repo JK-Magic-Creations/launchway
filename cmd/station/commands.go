@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/git"
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 	"github.com/jk-magic-creations/launchway-kernel/station/state"
 )
@@ -289,6 +290,8 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	addCommon(fs, &c)
 	addFlightFlags(fs, &ff)
 	mf := addMirrorFlags(fs)
+	var gitCA string
+	fs.StringVar(&gitCA, "git-ca-file", "", "a PEM file of certificate authorities, added to the system's, that the Station's Git trusts over HTTPS (for this server and for hosts with a private authority); readable only by its owner; verification cannot be turned off")
 	fs.IntVar(&maxItems, "max-items", 1, "how many items run at once, from 1 to 32")
 	fs.DurationVar(&grace, "grace", 30*time.Second, "how long running handlers may go on after the program is asked to stop")
 	fs.StringVar(&storesFile, "secret-stores", "", "a JSON file that names the stores this Station reads secrets from, readable only by its owner")
@@ -313,6 +316,9 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	}
 	a, id, err := c.newAgent(layer, maxItems, grace, log, clk)
 	if err != nil {
+		return failed(stderr, err)
+	}
+	if err = c.gitTrust(gitCA, ff, mf); err != nil {
 		return failed(stderr, err)
 	}
 	root, cancelRoot := context.WithCancel(context.Background())
@@ -492,4 +498,19 @@ func rotateKey(args []string, stderr io.Writer, clk clock.Clock) int {
 		return failed(stderr, fmt.Errorf("the server moved the Station to a new key, but the new key could not be saved: join again with a new join code: %w", err))
 	}
 	return say(stderr, exitOK, "station: moved to key version %d\n", ver)
+}
+
+// gitTrust makes the bundle of certificate authorities the Station's Git verifies HTTPS servers with from the file --git-ca-file names, in
+// the Station's state directory, and gives its path to both Git clients (the steps' and the mirrors'). With no file the clients keep the
+// system's authorities.
+func (c common) gitTrust(file string, ff *flightFlags, mf *mirrorFlags) error {
+	if file == "" {
+		return nil
+	}
+	path, err := git.TrustBundle(file, c.stateDir)
+	if err != nil {
+		return err
+	}
+	ff.caFile, mf.caFile = path, path
+	return nil
 }

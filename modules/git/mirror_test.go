@@ -687,8 +687,8 @@ func (w *mirrorWorld) resync(t *testing.T, id uuid.UUID) {
 }
 
 // With no source configured a Station is told nothing of one. With one, it is told where to read the repository and given the read credential
-// made for this push; a queue that has no key service cannot make one, and the answer is then a refusal, never a push with no credential
-// (the whole of it, with a real key service, is proved through the real server in cmd/server).
+// made for this push: the same text each time it reads under the same fence, never in an entry, and the Station that does not hold the item
+// cannot read it (the credential's checks at the Git door are proved in kernel/access).
 func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
 	w := newMirrorWorld(t)
 	w.create(t, w.settings())
@@ -706,12 +706,28 @@ func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
 	withSource := newMirrorWorldWith(t, git.Config{MirrorSourceURL: "https://git.example.com/"})
 	withSource.create(t, withSource.settings())
 	item, fence = withSource.claim(t)
-	err := withSource.asStation(t, func(ctx context.Context, u *work.Unit) error {
-		_, err := withSource.h.Held(ctx, u, item, fence)
-		return err
-	})
-	if !errors.Is(err, stations.ErrConfig) {
-		t.Errorf("a source, and no key service to make the credential with: %v, want ErrConfig", err)
+	read := func() git.MirrorPushHeld {
+		var h git.MirrorPushHeld
+		if err := withSource.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
+			h, err = withSource.h.Held(ctx, u, item, fence)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	first := read()
+	const textLen = 4 + 3*32 + 16 + 66
+	if first.SourceURL != "https://git.example.com/git-mirrors/payments.git" || !strings.HasPrefix(first.SourceToken, "lwj_") || len(first.SourceToken) != textLen {
+		t.Fatalf("the source: %+v", first)
+	}
+	if again := read(); again.SourceToken != first.SourceToken {
+		t.Error("a second read under the same fence gave another credential")
+	}
+	for _, e := range withSource.rec.Entries() {
+		if strings.Contains(fmt.Sprint(e.Facts), first.SourceToken) {
+			t.Errorf("an entry of %s holds the credential", e.Kind)
+		}
 	}
 	for _, bad := range []git.Config{{MirrorSourceURL: "http://git.example.com"}, {MirrorSourceURL: "https://user@git.example.com"}, {MirrorSourceURL: "https://git.example.com/x"}} {
 		if _, err := git.New(bad); err == nil {
