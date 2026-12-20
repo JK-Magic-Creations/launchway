@@ -502,7 +502,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
-	sp, err := newStationParts(pool, clk, log, rec, set.ItemKinds())
+	sp, err := newStationParts(pool, clk, log, rec, set.ItemKinds(), keys)
 	if err != nil {
 		return nil, err
 	}
@@ -711,7 +711,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
-	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
+	ready := withSSHReadiness(&a, append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...))
 	authn, authz := w.hooks(p.access)
 	if err = p.authz.Set(authz); err != nil { // the modules ask what the door would answer
 		return err
