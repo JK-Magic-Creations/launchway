@@ -63,6 +63,17 @@ func TestTheServerImageRunsAsAUserThatIsNotRoot(t *testing.T) {
 	}
 }
 
+func TestTheStationImageRunsAsTheUserTheChartNamesAndHoldsGit(t *testing.T) {
+	text := string(repoFile(t, "deploy/images/station/Containerfile"))
+	last := text[strings.LastIndex(text, "\nFROM "):]
+	if !strings.Contains(last, "\nUSER 10001:10001\n") {
+		t.Error("the last stage does not run as 10001:10001, the user podSecurity of the Station chart names")
+	}
+	if !strings.Contains(last, "\nENTRYPOINT [\"/usr/local/bin/station\"]\n") || !strings.Contains(last, "git=${GIT_VERSION}") {
+		t.Error("the last stage does not hold the station program as its entry point and a git at an exact version")
+	}
+}
+
 func TestThePathsTheDeploymentFilesNameExist(t *testing.T) {
 	root := testlib.Root(t)
 	path := regexp.MustCompile(`\b(?:docs|deploy|web|cmd|kernel|scripts|api)/[A-Za-z0-9_./-]*[A-Za-z0-9_-]\.(?:md|yaml|json|go|sh|ts|sql)\b`)

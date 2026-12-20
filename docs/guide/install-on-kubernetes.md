@@ -28,7 +28,7 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 | Station Kubernetes executor | Built as a package, not started by `station run` | The Role it needs renders when `station.executor.kubernetes.enabled` is true |
 | First Owner token from a host command | Planned | Operators sign in with a passkey until it exists |
 | `/metrics`, backup and restore jobs, support bundle | Planned | The chart has no resources for them |
-| Station image | No definition in the repository yet | Its digest is a required value |
+| Station image | Built | `deploy/images/station/Containerfile`, built with `make station-image`; its digest is a required value |
 
 ## Before you start
 
@@ -157,6 +157,8 @@ station:
   networkPolicy:
     serverPeers: [{namespace: ingress-nginx}]
 ```
+
+**The image.** `make station-image` builds `deploy/images/station/Containerfile` from the committed tree: the `station` program at `/usr/local/bin/station` (the entry point), git 2.56.1 at `/usr/bin/git` (the Station refuses a git older than 2.55.1, which the stable Debian releases do not carry), the certificate authorities and a user with the ids 10001:10001, on an Alpine base named by digest. It runs with a read-only root file system; the pod's writable places are `/var/lib/station` (the identity) and `/tmp`. Scan it, push it to your own registry and put the digest it has there in `station.image`. The step namespace and the helper image are the two settings the Kubernetes executor adds (`station.executor.kubernetes`, `station.helperImage`).
 
 Each replica is a pod with a volume of its own for its identity and private key, and each joins with the code, so the code must allow as many uses as there are replicas. The join step runs only while `join.enabled` is true, and there is a trap in that today: `station join` refuses a state directory that already holds an identity. With `join.enabled: true`, any restart of a Station that has joined (a node drain, an upgrade, a crash) fails its join step and the pod stays in `Init:Error` and restarts in a loop. So set `join.enabled: false` for every release after the first start. A `join` that does nothing when the Station has already joined is planned in the Station program, and then the setting goes away. A lost volume is a Station that must join again with a new code.
 
