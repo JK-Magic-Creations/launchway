@@ -196,20 +196,8 @@ func New(cfg Config) (*Service, error) {
 			return nil, fmt.Errorf("%w: a limit is below one", ErrConfig)
 		}
 	}
-	if lim.HookTimeout == 0 {
-		lim.HookTimeout = DefaultHookTimeout
-	}
-	if lim.SettleDelay == 0 {
-		lim.SettleDelay = DefaultSettleDelay
-	}
-	if lim.SettleDelay < 0 {
-		return nil, fmt.Errorf("%w: the settle delay is below zero", ErrConfig)
-	}
-	if slices.ContainsFunc(cfg.Hooks, func(h NamedHooks) bool { return h.Module == graphMark }) {
-		return nil, fmt.Errorf("%w: %s is the name of the mark of the graph, not of a module", ErrConfig, graphMark)
-	}
-	if lim.HookTimeout < 0 {
-		return nil, fmt.Errorf("%w: the hook timeout is below zero", ErrConfig)
+	if err := lim.timesAndHooks(); err != nil {
+		return nil, err
 	}
 	if lim.DepthCeiling > HardDepth || lim.Depth > lim.DepthCeiling {
 		return nil, fmt.Errorf("%w: the depth is above its ceiling", ErrConfig)
@@ -225,6 +213,24 @@ func New(cfg Config) (*Service, error) {
 		}
 	}
 	return &Service{rec: cfg.Recorder, clock: cfg.Clock, kinds: kinds, lim: lim, hooks: ordered(cfg.Hooks), graph: cfg.Graph}, nil
+}
+
+// timesAndHooks gives the times of the configuration their defaults and refuses what cannot be: a time below zero, and hooks under the
+// name of the graph's mark.
+func (c *Config) timesAndHooks() error {
+	if c.HookTimeout == 0 {
+		c.HookTimeout = DefaultHookTimeout
+	}
+	if c.SettleDelay == 0 {
+		c.SettleDelay = DefaultSettleDelay
+	}
+	if c.HookTimeout < 0 || c.SettleDelay < 0 {
+		return fmt.Errorf("%w: the hook timeout or the settle delay is below zero", ErrConfig)
+	}
+	if slices.ContainsFunc(c.Hooks, func(h NamedHooks) bool { return h.Module == graphMark }) {
+		return fmt.Errorf("%w: %s is the name of the mark of the graph, not of a module", ErrConfig, graphMark)
+	}
+	return nil
 }
 
 // Limits returns the installation's limits the part was made with.

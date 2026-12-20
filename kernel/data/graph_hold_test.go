@@ -271,12 +271,11 @@ func (s stalling) Exec(ctx context.Context, sql string, args ...any) (pgconn.Com
 	if strings.HasPrefix(sql, "ROLLBACK TO SAVEPOINT") {
 		_, has := ctx.Deadline()
 		s.deadlines <- has
-		select {
-		case <-ctx.Done():
-			return pgconn.CommandTag{}, ctx.Err()
-		case <-time.After(30 * time.Second):
-			return pgconn.CommandTag{}, errors.New("the rollback stalled for good: it had no deadline")
+		if !has {
+			return pgconn.CommandTag{}, errors.New("the rollback had no deadline, and would stall for good")
 		}
+		<-ctx.Done()
+		return pgconn.CommandTag{}, ctx.Err()
 	}
 	return s.DBTX.Exec(ctx, sql, args...)
 }
@@ -312,22 +311,23 @@ func TestTheRollbackOfALentCallIsDetachedAndBounded(t *testing.T) {
 // The release of a read's hold is bounded the same way, whatever context the caller hands it.
 func TestTheReleaseOfAReadsHoldIsBounded(t *testing.T) {
 	w := newHoldWorld(t)
-	_ = w.do(func(ctx context.Context, u *work.Unit) error {
+	err := w.do(func(ctx context.Context, u *work.Unit) error {
 		s := stalling{DBTX: u.Tx(), deadlines: make(chan bool, 2)}
 		_, release, err := data.HoldToIndexesBriefly(ctx, s, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := make(chan error, 1)
-		go func() { done <- release(context.Background()) }()
-		select {
-		case err = <-done:
-			if !errors.Is(err, context.DeadlineExceeded) || !<-s.deadlines {
-				t.Errorf("a release that stalled: %v", err)
-			}
-		case <-time.After(data.DetachGrace + 5*time.Second):
-			t.Error("the release of the hold was not bounded")
+		start := time.Now()
+		err = release(ctx)
+		if !errors.Is(err, context.DeadlineExceeded) || !<-s.deadlines {
+			t.Errorf("a release that stalled: %v", err)
+		}
+		if took := time.Since(start); took > data.DetachGrace+5*time.Second {
+			t.Errorf("the release of the hold was not bounded: it took %v", took)
 		}
 		return errors.New("end the unit")
 	})
+	if err == nil {
+		t.Fatal("the unit committed")
+	}
 }

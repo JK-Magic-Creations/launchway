@@ -150,12 +150,13 @@ type Graph struct {
 	reg *Registry
 	set Settings
 	ids func() (uuid.UUID, error)
-	// log, trail, refused, slots and pending are the report of an edge refused for too many spans (refusal.go).
+	// log, trail, refused, slots and tasks are the report of an edge refused for too many spans (refusal.go).
 	log     *slog.Logger
 	trail   *Trail
 	refused atomic.Int64
 	slots   chan struct{}
-	pending sync.WaitGroup
+	mu      sync.Mutex
+	tasks   []*refusalTask
 }
 
 // New makes the graph on a sealed catalog of kinds, with the settings given (a setting left at zero is its default).
@@ -376,7 +377,7 @@ func (g *Graph) refuseTooManySpans(ctx context.Context, q *recordsdb.Queries, or
 		return err
 	}
 	if len(kinds) > 0 {
-		g.refuse(ctx, org, writer, kinds[0])
+		g.refuse(org, writer, kinds[0])
 		return fmt.Errorf("%w: an edge of kind %s has had %d spans, the most it may", ErrTooManySpans, kinds[0], g.set.MaxEdgeSpans)
 	}
 	return nil

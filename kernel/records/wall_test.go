@@ -95,8 +95,15 @@ func tuneGraph(params any) {
 	tuneGraphReads(params)
 }
 
-// tuneGraphWrites names the rows of the write statements of the graph, each type in one case.
+// tuneGraphWrites names the rows of the write statements of the graph, each type in one case: those of the nodes, then those of the
+// edges.
 func tuneGraphWrites(params any) {
+	tuneGraphNodeWrites(params)
+	tuneGraphEdgeWrites(params)
+}
+
+// tuneGraphNodeWrites names the rows of the write statements of the nodes.
+func tuneGraphNodeWrites(params any) {
 	other := []byte(`{"tag":"probe"}`)
 	switch p := params.(type) {
 	case *recordsdb.ChangeNodesBegunHereParams:
@@ -106,6 +113,21 @@ func tuneGraphWrites(params any) {
 	case *recordsdb.InsertNodesParams:
 		p.Writer, p.Operation, p.Request, p.Ids, p.NodeIds = wallWriter, "wall.probe", "probe", []uuid.UUID{uuid.New()}, []uuid.UUID{uuid.New()}
 		p.Kinds, p.Keys, p.Props, p.Hows = []string{"wall.node"}, []string{"probe"}, [][]byte{other}, []string{"observed"}
+	case *recordsdb.RecreatedNodesParams:
+		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
+	case *recordsdb.MissingNodesParams:
+		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
+	case *recordsdb.DeleteNodesBegunHereParams:
+		p.NodeIds, p.Writer, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, wallWriter, wallRequest
+	case *recordsdb.EndNodesParams:
+		p.NodeIds, p.Request = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, "probe"
+	}
+}
+
+// tuneGraphEdgeWrites names the rows of the write statements of the edges.
+func tuneGraphEdgeWrites(params any) {
+	other := []byte(`{"tag":"probe"}`)
+	switch p := params.(type) {
 	case *recordsdb.ChangeEdgesBegunHereParams:
 		p.FromIds, p.Kinds, p.ToIds, p.Props, p.Hows, p.Writer, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, [][]byte{other}, []string{"declared"}, wallWriter, wallRequest
 	case *recordsdb.EndChangedEdgesParams:
@@ -115,22 +137,14 @@ func tuneGraphWrites(params any) {
 		p.Kinds, p.Props, p.Hows = []string{"wall.edge"}, [][]byte{other}, []string{"observed"}
 	case *recordsdb.EdgeAtTheCapParams:
 		p.FromIds, p.Kinds, p.ToIds, p.Most = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, 1000
-	case *recordsdb.RecreatedNodesParams:
-		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
 	case *recordsdb.ReopenEdgesParams:
 		p.FromIds, p.Kinds, p.ToIds, p.Props, p.Hows, p.GapSeconds = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, [][]byte{other}, []string{"declared"}, 60
-	case *recordsdb.MissingNodesParams:
-		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
 	case *recordsdb.LiveEdgesFromParams:
 		p.NodeIds, p.Kinds, p.Most = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, 100
 	case *recordsdb.LiveEdgesToParams:
 		p.NodeIds, p.Kinds, p.Most = []uuid.UUID{seedNode(p.OrgID, 1)}, []string{"wall.edge"}, 100
 	case *recordsdb.LiveEdgeIDsParams:
 		p.FromIds, p.Kinds, p.ToIds = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}
-	case *recordsdb.DeleteNodesBegunHereParams:
-		p.NodeIds, p.Writer, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, wallWriter, wallRequest
-	case *recordsdb.EndNodesParams:
-		p.NodeIds, p.Request = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, "probe"
 	case *recordsdb.DeleteEdgesBegunHereParams, *recordsdb.EndEdgesParams:
 		// these name edges by their ids, which a probe cannot know: a random id reaches no row of either Organization
 	}

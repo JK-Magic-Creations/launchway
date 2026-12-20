@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -144,7 +146,7 @@ func TestAnEdgeRefusedForTooManySpansIsCountedLoggedAndRecordedApart(t *testing.
 		}
 		return func(g *graph.Graph) {
 			graph.WithLogger(log)(g)
-			graph.WithTrail(graph.Trail{Context: t.Context(), Door: memoryDoor{w: w}, Recorder: w.door})(g)
+			graph.WithTrail(graph.Trail{Context: t.Context(), Record: memoryRecord(w)})(g)
 		}
 	})
 	w.seedDepends()
@@ -189,7 +191,7 @@ func TestARefusalThatCannotBeRecordedIsLoggedAndOneWithoutATrailOnlyCounts(t *te
 	w := newWorld(t, graph.Settings{ReopenGap: graph.Gap(0), MaxEdgeSpans: 1}, func(w *world) graph.Option {
 		return func(g *graph.Graph) {
 			graph.WithLogger(log)(g)
-			graph.WithTrail(graph.Trail{Context: t.Context(), Door: memoryDoor{w: w}, Recorder: w.door})(g) // the kind is not declared: the record fails
+			graph.WithTrail(graph.Trail{Context: t.Context(), Record: memoryRecord(w)})(g) // the kind is not declared: the record fails
 		}
 	})
 	w.seedDepends()
@@ -213,13 +215,14 @@ func TestARefusalThatCannotBeRecordedIsLoggedAndOneWithoutATrailOnlyCounts(t *te
 	}
 }
 
-// memoryDoor opens the transactions of a world's Organizations for the graph's own records.
-type memoryDoor struct{ w *world }
-
-func (d memoryDoor) Org(ctx context.Context, org uuid.UUID, _ bool, fn func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error) error {
-	scope := d.w.a
-	if d.w.b.Organization().ID() == org {
-		scope = d.w.b
+// memoryRecord records an entry of an Organization of the world in a transaction of its own, as api.RecordApart does.
+func memoryRecord(w *world) graph.RecordFunc {
+	return func(ctx context.Context, org uuid.UUID, operation string, e entry.Entry) error {
+		ctx = actortest.Job(ctx, operation, uuid.New())
+		scope := w.a
+		if w.b.Organization().ID() == org {
+			scope = w.b
+		}
+		return w.door.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return w.door.Record(ctx, tx, scope, e) })
 	}
-	return d.w.door.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return fn(ctx, tx, scope) })
 }

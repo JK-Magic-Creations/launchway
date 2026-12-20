@@ -587,7 +587,7 @@ func (q *Queries) ListChildProjects(ctx context.Context, arg ListChildProjectsPa
 }
 
 const listHookMarks = `-- name: ListHookMarks :many
-SELECT module, after_id, is_done, is_settled, began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = $1 ORDER BY module LIMIT $2
+SELECT module, after_id, is_done, coalesce(is_settled, false)::boolean AS is_settled, coalesce(began_at, updated_at)::timestamptz AS began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = $1 ORDER BY module LIMIT $2
 `
 
 type ListHookMarksParams struct {
@@ -1368,7 +1368,7 @@ func (q *Queries) UpdateProjectPlace(ctx context.Context, arg UpdateProjectPlace
 
 const upsertHookMark = `-- name: UpsertHookMark :exec
 INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, is_done, is_settled, began_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz)
+VALUES ($1, $2, $3, $4, $5, $6::boolean, $7::timestamptz, $7::timestamptz)
 ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, is_done = excluded.is_done, is_settled = excluded.is_settled, updated_at = excluded.updated_at
 `
 

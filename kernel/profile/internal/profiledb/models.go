@@ -1792,9 +1792,9 @@ type KernelProjectHookMark struct {
 	// class=operational
 	UpdatedAt time.Time
 	// class=operational; note=when the catch-up of the module began: the second look reads the Projects made since
-	BeganAt time.Time
+	BeganAt pgtype.Timestamptz
 	// class=operational; note=the second look at the Projects made since the catch-up began is done
-	IsSettled bool
+	IsSettled pgtype.Bool
 }
 
 // class=operational; about=how deep the Organization lets its Projects nest, and whether its resources may be public
