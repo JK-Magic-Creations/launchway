@@ -48,6 +48,8 @@ type Limits struct {
 	// ChangedPathsTimeout is how long reading the changed paths of all the refs of one push may take; the refs not read in time are
 	// told as unknown. Default 10 seconds.
 	ChangedPathsTimeout time.Duration
+	// Browse bounds the read operations.
+	Browse BrowseLimits
 }
 
 // Default values of Limits.
@@ -84,7 +86,10 @@ func (l Limits) withDefaults() (Limits, error) {
 		{"MaxConcurrent", int64(l.MaxConcurrent)}, {"MaxPerCaller", int64(l.MaxPerCaller)}, {"QueueWait", int64(l.QueueWait)},
 		{"MaxPending", int64(l.MaxPending)}, {"RatePerCaller", int64(l.RatePerCaller)}, {"RateBurst", int64(l.RateBurst)},
 		{"HeaderTimeout", int64(l.HeaderTimeout)}, {"MaxChangedPaths", int64(l.MaxChangedPaths)}, {"MaxChangedBytes", l.MaxChangedBytes},
-		{"ChangedPathsTimeout", int64(l.ChangedPathsTimeout)},
+		{"ChangedPathsTimeout", int64(l.ChangedPathsTimeout)}, {"Browse.Timeout", int64(l.Browse.Timeout)}, {"Browse.MaxOutput", l.Browse.MaxOutput},
+		{"Browse.MaxConcurrent", int64(l.Browse.MaxConcurrent)}, {"Browse.MaxPerCaller", int64(l.Browse.MaxPerCaller)}, {"Browse.MaxBlob", l.Browse.MaxBlob},
+		{"Browse.MaxPatch", l.Browse.MaxPatch}, {"Browse.MaxFiles", int64(l.Browse.MaxFiles)}, {"Browse.MaxCount", int64(l.Browse.MaxCount)},
+		{"Browse.MaxSkip", int64(l.Browse.MaxSkip)}, {"Browse.MaxBlameLines", int64(l.Browse.MaxBlameLines)},
 	} {
 		if f.value < 0 {
 			return l, fmt.Errorf("%w: %s is %d", ErrLimits, f.name, f.value)
@@ -118,6 +123,7 @@ func (l Limits) withDefaults() (Limits, error) {
 	if l.MaxChangedPaths == 0 {
 		l.MaxChangedPaths = defaultMaxChangedPaths
 	}
+	l.Browse = l.Browse.withDefaults(l.MaxConcurrent)
 	return l, nil
 }
 
