@@ -5813,6 +5813,8 @@ paths:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 pattern: refs/heads/main
                 scope: repository
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -7209,6 +7211,8 @@ paths:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 pattern: refs/heads/main
                 scope: repository
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
