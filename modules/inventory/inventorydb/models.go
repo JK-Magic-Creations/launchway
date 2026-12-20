@@ -148,6 +148,10 @@ type InventoryProduct struct {
 	Source string
 	// class=operational
 	IsArchived bool
+	// class=operational; note=true while a background job still rewrites the words of the Product name in its Projects after a rename
+	WordsPending bool
+	// class=operational; note=counts the renames, so a job of an older rename stops when a newer one began
+	WordsGen int64
 	// class=operational
 	Version int64
 	// class=operational

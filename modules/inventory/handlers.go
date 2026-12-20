@@ -19,16 +19,18 @@ type handlers struct {
 
 // ProductBody is a Product as the API shows it.
 type ProductBody struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Slug        string    `json:"slug"`
-	Description string    `json:"description"`
-	Owner       string    `json:"owner,omitempty"`
-	Importance  string    `json:"importance,omitempty"`
-	Source      string    `json:"source"`
-	Archived    bool      `json:"archived"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	Owner       string `json:"owner,omitempty"`
+	Importance  string `json:"importance,omitempty"`
+	Source      string `json:"source"`
+	Archived    bool   `json:"archived"`
+	// WordsPending is true while a job still rewrites the words of the Product's name in its Projects after a rename.
+	WordsPending bool      `json:"words_pending"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 	// Identifiers are the external identifiers of the Product, and Fields the values of its custom fields.
 	Identifiers []Identifier `json:"identifiers"`
 	Fields      []FieldValue `json:"fields"`
@@ -126,7 +128,7 @@ func idText(id uuid.UUID) string {
 
 func productBody(p Product) ProductBody {
 	return ProductBody{ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description, Owner: idText(p.Owner), Importance: p.Importance, Source: p.Source,
-		Archived: p.Archived, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Identifiers: p.Identifiers, Fields: fieldsBody(p.Fields)}
+		Archived: p.Archived, WordsPending: p.WordsPending, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Identifiers: p.Identifiers, Fields: fieldsBody(p.Fields)}
 }
 
 func projectBody(v ProjectView) ProjectBody {

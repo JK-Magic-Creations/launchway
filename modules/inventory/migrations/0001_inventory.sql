@@ -12,6 +12,8 @@ CREATE TABLE inventory.products (
     importance text,
     source text NOT NULL DEFAULT 'manual',
     is_archived boolean NOT NULL DEFAULT false,
+    words_pending boolean NOT NULL DEFAULT false,
+    words_gen bigint NOT NULL DEFAULT 0,
     version bigint NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -130,6 +132,8 @@ COMMENT ON COLUMN inventory.products.owner_id IS 'class=operational; note=the id
 COMMENT ON COLUMN inventory.products.importance IS 'class=operational; note=critical, high, medium or low, when set';
 COMMENT ON COLUMN inventory.products.source IS 'class=operational; note=manual when a person wrote it, default when the platform filled it, external when a connected system gave it';
 COMMENT ON COLUMN inventory.products.is_archived IS 'class=operational';
+COMMENT ON COLUMN inventory.products.words_pending IS 'class=operational; note=true while a background job still rewrites the words of the Product name in its Projects after a rename';
+COMMENT ON COLUMN inventory.products.words_gen IS 'class=operational; note=counts the renames, so a job of an older rename stops when a newer one began';
 COMMENT ON COLUMN inventory.products.version IS 'class=operational';
 COMMENT ON COLUMN inventory.products.created_at IS 'class=operational';
 COMMENT ON COLUMN inventory.products.updated_at IS 'class=operational';

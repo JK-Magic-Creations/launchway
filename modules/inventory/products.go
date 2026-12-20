@@ -2,11 +2,14 @@ package inventory
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -25,9 +28,12 @@ type Product struct {
 	Importance string
 	Source     string
 	Archived   bool
-	Version    int64
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// WordsPending says a background job still rewrites the words of the Product's name in its Projects, after a rename: a search by the
+	// new name may miss some of them until it is done.
+	WordsPending bool
+	Version      int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 	// Identifiers are the external identifiers the Product carries, and Fields the values of its custom fields.
 	Identifiers []Identifier
 	Fields      []FieldValue
@@ -59,7 +65,7 @@ type ProductChange struct {
 
 func productOf(r inventorydb.InventoryProduct) Product {
 	return Product{Identifiers: []Identifier{}, Fields: []FieldValue{}, ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, Owner: idOf(r.OwnerID), Importance: text(r.Importance), Source: r.Source,
-		Archived: r.IsArchived, Version: r.Version, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
+		Archived: r.IsArchived, WordsPending: r.WordsPending, Version: r.Version, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
 }
 
 // CreateProduct makes a Product of the unit's Organization and records it.
@@ -175,7 +181,7 @@ func (r *Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID,
 	if cur.Version != version {
 		return Product{}, ErrVersion
 	}
-	next, changed, renamed, err := c.settle(ctx, u, q, cur)
+	next, changed, renamed, err := c.settle(u, cur)
 	if err != nil {
 		return Product{}, err
 	}
@@ -200,7 +206,7 @@ func (r *Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID,
 		return Product{}, notFoundAsVersion(err)
 	}
 	if renamed {
-		if err = r.refreshProductWords(ctx, u, id, next.Name); err != nil {
+		if row, err = r.renamed(ctx, u, id, next.Name); err != nil {
 			return Product{}, err
 		}
 	}
@@ -211,9 +217,9 @@ func (r *Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID,
 }
 
 // settle makes the change to a copy of the Product, held to the rules: the owner of a record changes only as checkOwnerChange says, the
-// fields to their bounds, and a rename to the number of Projects whose words it rewrites. It returns the copy, the names of the fields
+// fields to their bounds. It returns the copy, the names of the fields
 // that changed and whether the name did.
-func (c ProductChange) settle(ctx context.Context, u *work.Unit, q *inventorydb.Queries, cur inventorydb.InventoryProduct) (next Product, changed []string, renamed bool, err error) {
+func (c ProductChange) settle(u *work.Unit, cur inventorydb.InventoryProduct) (next Product, changed []string, renamed bool, err error) {
 	next = productOf(cur)
 	if c.Owner != nil && *c.Owner != next.Owner {
 		if err = checkOwnerChange(u, next.Owner, *c.Owner); err != nil {
@@ -224,10 +230,7 @@ func (c ProductChange) settle(ctx context.Context, u *work.Unit, q *inventorydb.
 	if err = checkProduct(next.Name, next.Description, next.Importance); err != nil {
 		return next, nil, false, err
 	}
-	if renamed = next.Name != cur.Name; renamed {
-		err = roomToRename(ctx, q, u.Organization(), cur.ID)
-	}
-	return next, changed, renamed, err
+	return next, changed, next.Name != cur.Name, nil
 }
 
 // applyTo makes the change to the Product and returns the names of the fields that changed. The archive mark is not among them.
@@ -342,30 +345,108 @@ func (*Records) decorate(ctx context.Context, u *work.Unit, ps []Product) error 
 }
 
 // productRefreshBound is the most Projects a rename of a Product rewrites the words of in the unit of the rename: the words of a
-// Project hold the words of its Product's name, so a rename rewrites them. A Product with more Projects is not renamed until the
-// kernel's hooks and the background refresh that go with them are built (docs/architecture/inventory).
+// Project hold the words of its Product's name, so a rename rewrites them. A Product with more Projects is renamed at once all the
+// same, and a background job rewrites the words in batches of the same size (words_pending is true until it is done).
 const productRefreshBound = 500
 
-// roomToRename refuses the rename of a Product that has more Projects than a rename rewrites the words of.
-func roomToRename(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID) error {
+// renamed follows a rename of a Product: the words of its Projects are rewritten in the unit when there are few of them, and by a job
+// otherwise, and the Product is returned as it reads now.
+func (r *Records) renamed(ctx context.Context, u *work.Unit, id uuid.UUID, name string) (inventorydb.InventoryProduct, error) {
+	q, org := inventorydb.New(u.Tx()), u.Organization()
 	held, err := q.CountProjectsOfProduct(ctx, inventorydb.CountProjectsOfProductParams{OrgID: org, ProductID: &id, Bound: productRefreshBound + 1})
 	if err != nil {
-		return err
+		return inventorydb.InventoryProduct{}, err
 	}
-	if held > productRefreshBound {
-		return refuse(ErrLimit, "a Product with more than %d Projects cannot be renamed yet: the words of every Project hold the name", productRefreshBound)
+	later := held > productRefreshBound
+	if later && r.jobs == nil {
+		return inventorydb.InventoryProduct{}, refuse(ErrNotAvailable, "this server runs no background jobs, so a Product with more than %d Projects cannot be renamed", productRefreshBound)
 	}
-	return nil
+	gen, err := q.BeginProductWords(ctx, inventorydb.BeginProductWordsParams{OrgID: org, ID: id, Pending: later})
+	if err != nil {
+		return inventorydb.InventoryProduct{}, err
+	}
+	if later {
+		err = r.enqueueWords(ctx, u, wordsTask{Product: id, Gen: gen})
+	} else {
+		var rows []inventorydb.ProductProjectsAfterRow
+		if rows, err = q.ProductProjectsAfter(ctx, inventorydb.ProductProjectsAfterParams{OrgID: org, ProductID: &id, AfterPath: []byte{}, RowLimit: productRefreshBound}); err == nil {
+			err = r.refreshWords(ctx, u, mapRows(rows, func(r inventorydb.ProductProjectsAfterRow) uuid.UUID { return r.ID }), name)
+		}
+	}
+	if err != nil {
+		return inventorydb.InventoryProduct{}, err
+	}
+	return q.GetProduct(ctx, inventorydb.GetProductParams{OrgID: org, ID: id})
 }
 
-// refreshProductWords makes the words, and the path kept beside each fact, of every Project of a Product fit the name the Product has
-// now and the path its Project has now, in the unit of the rename, a hundred Projects at a time.
-func (r *Records) refreshProductWords(ctx context.Context, u *work.Unit, product uuid.UUID, name string) error {
+// KindProductWords is the kind of the job that rewrites, in batches, the words of a renamed Product's name in its Projects.
+const KindProductWords = "inventory.product_words"
+
+// wordsTask is the payload of the job: the Product, the count of its renames the job is for, and the position after which the next
+// batch starts (the path and the id of the last Project of the batch before). It is written in the same transaction as the batch
+// it follows, so a crash between batches leaves the next one queued where the last ended.
+type wordsTask struct {
+	Product   uuid.UUID `json:"product"`
+	Gen       int64     `json:"gen"`
+	AfterPath []byte    `json:"after_path,omitempty"`
+	AfterID   uuid.UUID `json:"after_id,omitempty"`
+}
+
+// enqueuer is the part of the module's job queue the module uses.
+type enqueuer interface {
+	EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error)
+}
+
+func (r *Records) enqueueWords(ctx context.Context, u *work.Unit, t wordsTask) error {
+	_, err := r.jobs.EnqueueFor(ctx, u, KindProductWords, t, jobs.MaxAttempts(5))
+	return err
+}
+
+// RewriteWords is the handler of the job: one batch of at most productRefreshBound Projects in the unit of the run. It rewrites the
+// words and the paths kept beside the facts of each Project from the name the Product has now, then queues the next batch from where
+// this one ended, or, at the end, marks the words as no longer pending. A job of a rename that a newer rename has replaced does
+// nothing: the newer one has its own job. Run again with the same payload it does the same work again, so a retry is safe.
+func (r *Records) RewriteWords(ctx context.Context, u *work.Unit, payload []byte) error {
+	var t wordsTask
+	if err := json.Unmarshal(payload, &t); err != nil {
+		return fmt.Errorf("inventory: the words job's payload is not one: %w", err)
+	}
 	q, org := inventorydb.New(u.Tx()), u.Organization()
-	ids, err := q.ProjectsOfProduct(ctx, inventorydb.ProjectsOfProductParams{OrgID: org, ProductID: &product, RowLimit: productRefreshBound})
+	prod, err := q.GetProduct(ctx, inventorydb.GetProductParams{OrgID: org, ID: t.Product})
+	if tenancy.IsNoRows(err) || err == nil && prod.WordsGen != t.Gen {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
+	if t.AfterPath == nil {
+		t.AfterPath = []byte{} // the first batch starts before every path, and a missing position is not a position
+	}
+	rows, err := q.ProductProjectsAfter(ctx, inventorydb.ProductProjectsAfterParams{OrgID: org, ProductID: &t.Product, AfterPath: t.AfterPath, AfterID: t.AfterID, RowLimit: productRefreshBound})
+	if err != nil {
+		return err
+	}
+	ids := mapRows(rows, func(r inventorydb.ProductProjectsAfterRow) uuid.UUID { return r.ID })
+	if err = r.refreshWords(ctx, u, ids, prod.Name); err != nil {
+		return err
+	}
+	done := len(rows) < productRefreshBound
+	if done {
+		_, err = q.FinishProductWords(ctx, inventorydb.FinishProductWordsParams{OrgID: org, ID: t.Product, Gen: t.Gen})
+	} else {
+		last := rows[len(rows)-1]
+		err = r.enqueueWords(ctx, u, wordsTask{Product: t.Product, Gen: t.Gen, AfterPath: last.Path, AfterID: last.ID})
+	}
+	if err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindProductWordsRewritten, Target: productTarget(t.Product), Facts: map[string]any{"projects": int64(len(rows)), "done": done}})
+}
+
+// refreshWords makes the words, and the path kept beside each fact, of the Projects named fit the name the Product has and the path
+// each Project has now, a hundred Projects at a time.
+func (r *Records) refreshWords(ctx context.Context, u *work.Unit, ids []uuid.UUID, name string) error {
+	q, org := inventorydb.New(u.Tx()), u.Organization()
 	const chunk = 100
 	for from := 0; from < len(ids); from += chunk {
 		part := ids[from:min(from+chunk, len(ids))]

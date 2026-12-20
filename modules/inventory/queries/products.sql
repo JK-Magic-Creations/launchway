@@ -50,6 +50,17 @@ WHERE inventory.products.org_id = @org_id::uuid AND inventory.products.id IN (
 -- How many Projects have a Product's facts, counted up to a bound from the index of the Product's Projects.
 SELECT count(*) FROM (SELECT 1 FROM inventory.project_facts f WHERE f.org_id = @org_id AND f.product_id = @product_id LIMIT @bound::int) AS counted;
 
--- name: ProjectsOfProduct :many
--- The ids of the Projects of a Product, in the order of their paths, at most row_limit.
-SELECT f.id FROM inventory.project_facts f WHERE f.org_id = @org_id AND f.product_id = @product_id ORDER BY f.path, f.id LIMIT @row_limit::int;
+-- name: BeginProductWords :one
+-- A rename begins: the count of renames moves, so a job of an older rename stops, and the words are pending when a job will rewrite them.
+-- The version does not move, for no fact a person wrote changed.
+UPDATE inventory.products SET words_pending = @pending, words_gen = words_gen + 1 WHERE org_id = @org_id AND id = @id RETURNING words_gen;
+
+-- name: FinishProductWords :execrows
+-- The job of the rename that is the latest has rewritten every Project: the words are no longer pending.
+UPDATE inventory.products SET words_pending = false WHERE org_id = @org_id AND id = @id AND words_gen = @gen;
+
+-- name: ProductProjectsAfter :many
+-- The Projects of a Product after a position, in the order of their paths, at most row_limit: one batch of the job that rewrites words.
+SELECT f.id, f.path FROM inventory.project_facts f
+WHERE f.org_id = @org_id AND f.product_id = @product_id AND (f.path, f.id) > (@after_path::bytea, @after_id::uuid)
+ORDER BY f.path, f.id LIMIT @row_limit::int;

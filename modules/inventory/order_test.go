@@ -2,15 +2,18 @@ package inventory_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -279,15 +282,170 @@ func TestTheNameOfTheProductIsAWordOfItsProjects(t *testing.T) {
 	}
 }
 
-// A Product with more Projects than a rename rewrites the words of is not renamed, and nothing of it changes.
-func TestAProductWithTooManyProjectsIsNotRenamedYet(t *testing.T) {
-	w := newWorld(t)
-	_, product, rare := fillScale(t, w)
-	if _, err := w.changeProduct(t, w.a, product, inventory.ProductChange{Name: ptr("Renamed")}); !errors.Is(err, inventory.ErrLimit) {
-		t.Fatalf("the rename of a Product of ten thousand Projects: %v", err)
+// jobQueue keeps the jobs the module adds, as the kernel's queue would hold them until they are run.
+type jobQueue struct {
+	mu   sync.Mutex
+	jobs [][]byte
+}
+
+func (q *jobQueue) EnqueueFor(_ context.Context, _ *work.Unit, kind string, payload any, _ ...jobs.Option) (jobs.JobID, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil || kind != inventory.KindProductWords {
+		return jobs.JobID{}, fmt.Errorf("the job %q: %w", kind, err)
 	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.jobs = append(q.jobs, raw)
+	return jobs.JobID{}, nil
+}
+
+// take removes and returns the oldest job, nil when there is none.
+func (q *jobQueue) take() []byte {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.jobs) == 0 {
+		return nil
+	}
+	first := q.jobs[0]
+	q.jobs = q.jobs[1:]
+	return first
+}
+
+// peek returns the oldest job and leaves it queued.
+func (q *jobQueue) peek() []byte {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.jobs) == 0 {
+		return nil
+	}
+	return q.jobs[0]
+}
+
+func (q *jobQueue) size() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.jobs)
+}
+
+// dropRepeats removes the jobs that repeat an earlier one.
+func (q *jobQueue) dropRepeats() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var kept [][]byte
+	for _, j := range q.jobs {
+		if !slices.ContainsFunc(kept, func(k []byte) bool { return string(k) == string(j) }) {
+			kept = append(kept, j)
+		}
+	}
+	q.jobs = kept
+}
+
+// runJob runs one job in a unit of the module, as the queue would.
+func (w *world) runJob(t *testing.T, payload []byte) {
+	t.Helper()
+	if err := w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.r.RewriteWords(ctx, u, payload) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A Product with more Projects than one unit rewrites is renamed at once, and a job rewrites the words of its Projects in batches of
+// 500 while words_pending says so; a job run twice, or left from an older rename, does no harm, and when the jobs are done the words
+// of the old name are gone and those of the new one are there for every Project.
+func TestAProductWithManyProjectsIsRenamedAtOnceAndItsWordsFollowInBatches(t *testing.T) {
+	w := newWorld(t)
+	queue := &jobQueue{}
+	w.r.UseJobs(queue)
+	_, product, _ := fillScaleOf(t, w, 12, 100)
+	every := len(w.walk(t, inventory.ProjectQuery{Product: product.ID, Limit: 501}))
+	if every < 1100 {
+		t.Fatalf("the Product has %d Projects, want more than a thousand", every)
+	}
+	renamed, err := w.changeProduct(t, w.a, product, inventory.ProductChange{Name: ptr("Alpha Platform")})
+	if err != nil || renamed.Name != "Alpha Platform" || !renamed.WordsPending {
+		t.Fatalf("the rename: %+v %v", renamed, err)
+	}
+	if got := len(w.walk(t, inventory.ProjectQuery{Q: "alpha", Limit: 501})); got != 0 {
+		t.Errorf("before the job, the new name finds %d Projects", got)
+	}
+	older := queue.peek() // a job of this rename that the next one will leave behind
+	// A crash between batches leaves the next batch queued where this one ended; running a batch again repeats its work and no more.
+	w.runJob(t, queue.take())
+	next := queue.take()
+	if next == nil {
+		t.Fatal("the first batch queued no second one")
+	}
+	w.runJob(t, next)
+	w.runJob(t, next)
+	queue.dropRepeats() // the queue holds a job once, whatever the number of times its predecessor ran
+	if batches := 2 + w.drain(t, queue); batches != (every+productRefreshBatch-1)/productRefreshBatch {
+		t.Errorf("%d batches for %d Projects", batches, every)
+	}
+	if p := w.mustProductBySlug(t, product.Slug); p.WordsPending {
+		t.Error("the words are still pending after the last batch")
+	}
+	if got := len(w.walk(t, inventory.ProjectQuery{Q: "alpha", Limit: 501})); got != every {
+		t.Errorf("the new name finds %d of %d Projects", got, every)
+	}
+	w.renameAgainAndFinish(t, queue, product.Slug, older, every)
+}
+
+// renameAgainAndFinish renames the Product a second time: the job of the first that is left behind does nothing, and when the jobs
+// are done the words of the first name are gone and those of the second are there for every Project.
+func (w *world) renameAgainAndFinish(t *testing.T, queue *jobQueue, slug string, older []byte, every int) {
+	t.Helper()
+	if _, err := w.changeProduct(t, w.a, w.mustProductBySlug(t, slug), inventory.ProductChange{Name: ptr("Beta Platform")}); err != nil {
+		t.Fatal(err)
+	}
+	if queue.size() != 1 {
+		t.Fatalf("the second rename queued %d jobs", queue.size())
+	}
+	w.runJob(t, older)
+	if p := w.mustProductBySlug(t, slug); !p.WordsPending || queue.size() != 1 {
+		t.Errorf("a job of an older rename went on: pending %v, %d jobs queued", p.WordsPending, queue.size())
+	}
+	w.drain(t, queue)
+	if got, old := len(w.walk(t, inventory.ProjectQuery{Q: "beta", Limit: 501})), len(w.walk(t, inventory.ProjectQuery{Q: "alpha", Limit: 501})); got != every || old != 0 {
+		t.Errorf("after the second rename: beta finds %d of %d, alpha finds %d", got, every, old)
+	}
+	if p := w.mustProductBySlug(t, slug); p.WordsPending || p.Name != "Beta Platform" {
+		t.Errorf("the Product: %+v", p)
+	}
+}
+
+// drain runs the jobs in the queue, and the ones they queue, to the end, and returns how many ran.
+func (w *world) drain(t *testing.T, queue *jobQueue) (ran int) {
+	t.Helper()
+	for job := queue.take(); job != nil; job = queue.take() {
+		w.runJob(t, job)
+		ran++
+	}
+	return ran
+}
+
+// productRefreshBatch is the size of a batch of the words job.
+const productRefreshBatch = 500
+
+func (w *world) mustProductBySlug(t *testing.T, slug string) inventory.Product {
+	t.Helper()
+	var p inventory.Product
+	if err := w.as(t, alice, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		p, err = w.r.Product(ctx, u, slug)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A Product with few Projects is renamed in the unit of the rename, with no job and nothing pending; a server with no job queue cannot
+// rename a Product with many.
+func TestARenameWithFewProjectsNeedsNoJobAndWithManyNeedsTheQueue(t *testing.T) {
+	w := newWorld(t)
+	queue := &jobQueue{}
+	w.r.UseJobs(queue)
+	_, _, rare := fillScaleOf(t, w, 2, 10)
 	renamed, err := w.changeProduct(t, w.a, rare, inventory.ProductChange{Name: ptr("Zebra Unit")})
-	if err != nil || renamed.Name != "Zebra Unit" {
+	if err != nil || renamed.Name != "Zebra Unit" || renamed.WordsPending || queue.take() != nil {
 		t.Fatalf("the rename of a Product of twelve Projects: %+v %v", renamed, err)
 	}
 	if got := w.walk(t, inventory.ProjectQuery{Q: "zebra", Limit: 101}); len(got) != scaleRareProduct {

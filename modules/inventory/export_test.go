@@ -30,3 +30,6 @@ var (
 
 // TermsBound is the most term rows one Project has.
 const TermsBound = termsBound
+
+// UseJobs gives the module the queue a test keeps, where the kernel's would be.
+func (r *Records) UseJobs(q enqueuer) { r.jobs = q }

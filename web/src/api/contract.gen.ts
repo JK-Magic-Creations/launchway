@@ -952,6 +952,8 @@ export interface Schemas {
     readonly source: "manual" | "default" | "external";
     /** When the Product was last changed. */
     readonly updated_at: string;
+    /** True while a background job still rewrites the words of the Product's name in its Projects after a rename, so a search by the new name may miss some of them. */
+    readonly words_pending: boolean;
   };
   /** The changes to make; a field left out is not changed. */
   readonly InventoryProductChange: {

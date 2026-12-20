@@ -7,6 +7,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -59,6 +60,7 @@ func (Module) Manifest() module.Manifest {
 		},
 		Bookkeeping: []work.Bookkeeping{{Table: "inventory.stars",
 			Reason: "a star is a person's own bookmark, so it records nothing: a ledger of stars would be a browsable list of who starred what"}},
+		Jobs:        []module.JobKind{{Kind: KindProductWords, Explain: "Rewrites, in batches of 500 Projects, the words of a renamed Product's name in its Projects, and clears the Product's words_pending when it is done."}},
 		Participant: participant{},
 	}
 }
@@ -70,8 +72,12 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		return errors.New("inventory: the kernel gave no register of Projects")
 	}
 	h := &handlers{Records: New(kit.Settings(), kit.Projects())}
+	if jq := kit.Jobs(); jq != nil {
+		h.jobs = jq
+	}
 	r := kit.API()
 	return errors.Join(
+		kit.Job(KindProductWords, h.RewriteWords, jobs.KindOptions{}),
 		api.HandleOrg(r, "inventoryListProducts", h.listProducts),
 		api.HandleOrg(r, "inventoryCreateProduct", h.createProduct),
 		api.HandleOrg(r, "inventoryGetProduct", h.getProduct),

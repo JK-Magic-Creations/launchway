@@ -36,9 +36,15 @@ const (
 // by the fixture of the kernel's tests; their facts are written with the module's own statements, a few hundred Projects to a unit.
 func fillScale(t *testing.T, w *world) (org uuid.UUID, product, rareProduct inventory.Product) {
 	t.Helper()
+	return fillScaleOf(t, w, scaleTops, scaleChildren)
+}
+
+// fillScaleOf is fillScale for a tree of tops and children to each top.
+func fillScaleOf(t *testing.T, w *world, tops, children int) (org uuid.UUID, product, rareProduct inventory.Product) {
+	t.Helper()
 	org = w.a.Organization().ID()
 	w.project(t, w.a, uuid.Nil, "made-first")
-	projectsfix.WriteTree(t, w.appURL, org, projectsfix.Tree{Tops: scaleTops, Children: scaleChildren}, time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
+	projectsfix.WriteTree(t, w.appURL, org, projectsfix.Tree{Tops: tops, Children: children}, time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
 	product = w.mustProduct(t, w.a, "Everything")
 	rareProduct = w.mustProduct(t, w.a, "Rare")
 	w.mustProduct(t, w.b, "Other")

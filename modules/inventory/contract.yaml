@@ -94,6 +94,7 @@ paths:
                   importance: critical
                   source: manual
                   archived: false
+                  words_pending: false
                   created_at: "2026-01-02T03:04:05Z"
                   updated_at: "2026-01-02T03:04:05Z"
                   identifiers:
@@ -161,6 +162,7 @@ paths:
                 importance: critical
                 source: manual
                 archived: false
+                words_pending: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
                 identifiers:
@@ -220,6 +222,7 @@ paths:
                 importance: critical
                 source: manual
                 archived: false
+                words_pending: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
                 identifiers:
@@ -292,6 +295,7 @@ paths:
                 importance: critical
                 source: manual
                 archived: false
+                words_pending: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
                 identifiers:
@@ -373,6 +377,7 @@ paths:
                 importance: critical
                 source: manual
                 archived: false
+                words_pending: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
                 identifiers:
@@ -454,6 +459,7 @@ paths:
                 importance: critical
                 source: manual
                 archived: false
+                words_pending: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
                 identifiers:
@@ -1030,6 +1036,7 @@ paths:
                 importance: critical
                 source: manual
                 archived: false
+                words_pending: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
                 identifiers:
@@ -1113,6 +1120,7 @@ paths:
                 importance: critical
                 source: manual
                 archived: false
+                words_pending: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
                 identifiers:
@@ -1969,6 +1977,7 @@ components:
       - description
       - source
       - archived
+      - words_pending
       - created_at
       - updated_at
       - identifiers
@@ -2006,6 +2015,9 @@ components:
           - manual
           - default
           - external
+        words_pending:
+          type: boolean
+          description: True while a background job still rewrites the words of the Product's name in its Projects after a rename, so a search by the new name may miss some of them.
         archived:
           type: boolean
           description: Whether the Product is archived.

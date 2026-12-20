@@ -6514,6 +6514,7 @@ paths:
                     slug: payments
                     source: manual
                     updated_at: "2026-01-02T03:04:05Z"
+                    words_pending: false
         "400":
           $ref: '#/components/responses/BadRequest'
         "404":
@@ -6582,6 +6583,7 @@ paths:
                 slug: payments
                 source: manual
                 updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -6648,6 +6650,7 @@ paths:
                 slug: payments
                 source: manual
                 updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
@@ -6711,6 +6714,7 @@ paths:
                 slug: payments
                 source: manual
                 updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -6793,6 +6797,7 @@ paths:
                 slug: payments
                 source: manual
                 updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -6875,6 +6880,7 @@ paths:
                 slug: payments
                 source: manual
                 updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -6958,6 +6964,7 @@ paths:
                 slug: payments
                 source: manual
                 updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -7040,6 +7047,7 @@ paths:
                 slug: payments
                 source: manual
                 updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -14317,6 +14325,7 @@ components:
         - description
         - source
         - archived
+        - words_pending
         - created_at
         - updated_at
         - identifiers
@@ -14379,6 +14388,9 @@ components:
           description: When the Product was last changed.
           type: string
           format: date-time
+        words_pending:
+          description: True while a background job still rewrites the words of the Product's name in its Projects after a rename, so a search by the new name may miss some of them.
+          type: boolean
     InventoryProductChange:
       description: The changes to make; a field left out is not changed.
       type: object

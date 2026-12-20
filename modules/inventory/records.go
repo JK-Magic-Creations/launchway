@@ -11,23 +11,24 @@ import (
 
 // The kinds of entry the module records, and the kind of target of each.
 const (
-	KindProductCreated    entry.Kind = "inventory.product_created"
-	KindProductChanged    entry.Kind = "inventory.product_changed"
-	KindProductArchived   entry.Kind = "inventory.product_archived"
-	KindProductUnarchived entry.Kind = "inventory.product_unarchived"
-	KindProjectUpdated    entry.Kind = "inventory.project_updated"
-	KindOwnerCleared      entry.Kind = "inventory.owner_cleared"
-	KindOwnerTaken        entry.Kind = "inventory.owner_taken"
-	KindSchemeDefined                = "inventory.scheme_defined"
-	KindSchemeRetired                = "inventory.scheme_retired"
-	KindFieldDefined                 = "inventory.field_defined"
-	KindFieldRetired                 = "inventory.field_retired"
-	KindLevelNamesChanged            = "inventory.level_names_changed"
-	TargetProduct                    = "inventory.product"
-	TargetProject                    = "inventory.project"
-	TargetScheme                     = "inventory.scheme"
-	TargetField                      = "inventory.field"
-	TargetLevels                     = "inventory.levels"
+	KindProductCreated        entry.Kind = "inventory.product_created"
+	KindProductChanged        entry.Kind = "inventory.product_changed"
+	KindProductArchived       entry.Kind = "inventory.product_archived"
+	KindProductUnarchived     entry.Kind = "inventory.product_unarchived"
+	KindProjectUpdated        entry.Kind = "inventory.project_updated"
+	KindProductWordsRewritten entry.Kind = "inventory.product_words_rewritten"
+	KindOwnerCleared          entry.Kind = "inventory.owner_cleared"
+	KindOwnerTaken            entry.Kind = "inventory.owner_taken"
+	KindSchemeDefined                    = "inventory.scheme_defined"
+	KindSchemeRetired                    = "inventory.scheme_retired"
+	KindFieldDefined                     = "inventory.field_defined"
+	KindFieldRetired                     = "inventory.field_retired"
+	KindLevelNamesChanged                = "inventory.level_names_changed"
+	TargetProduct                        = "inventory.product"
+	TargetProject                        = "inventory.project"
+	TargetScheme                         = "inventory.scheme"
+	TargetField                          = "inventory.field"
+	TargetLevels                         = "inventory.levels"
 )
 
 // The settings of the module.
@@ -69,6 +70,7 @@ func kinds() []entry.Spec {
 		{Kind: KindProductArchived, Explain: "A Product was archived: it keeps its record and its Projects, and takes no more."},
 		{Kind: KindProductUnarchived, Explain: "A Product was taken out of the archive."},
 		{Kind: KindProjectUpdated, Explain: "Facts of a Project were changed; the entry names the fields and the keys of its custom fields, never their values.", Fields: []entry.Field{str("fields", factsBound), str("keys", keysBound)}},
+		{Kind: KindProductWordsRewritten, Explain: "A batch of the Projects of a renamed Product had the words of its name rewritten; the entry says how many and whether it was the last.", Fields: []entry.Field{{Name: "projects", Type: entry.FieldInt}, {Name: "done", Type: entry.FieldBool}}},
 		{Kind: KindOwnerCleared, Explain: "A holder of the permission to configure the inventory emptied the owner of a Product or a Project whose owner had left; the entry names the level, the reason and the owner there was.", Fields: []entry.Field{str("level", 20), str("reason", ownerReasonBound), str("previous", 36)}},
 		{Kind: KindOwnerTaken, Explain: "A holder of the permission to configure the inventory took the ownership of a Product or a Project; the entry names the level, the reason and the owner there was.", Fields: []entry.Field{str("level", 20), str("reason", ownerReasonBound), str("previous", 36)}},
 		{Kind: KindSchemeDefined, Explain: "An identifier scheme was defined.", Fields: []entry.Field{str("key", 40), {Name: "unique", Type: entry.FieldBool}}},
@@ -83,6 +85,7 @@ func kinds() []entry.Spec {
 type Records struct {
 	settings *module.Settings
 	places   *projects.Units
+	jobs     enqueuer
 }
 
 // New makes the module's work with its settings and the register of Projects, which the module's Start has from the kernel.
