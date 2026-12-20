@@ -235,11 +235,30 @@ func (w *doorWorld) seedReads() {
 		Edges: []graph.Edge{{Kind: "docs.cites", From: graph.Ref{Kind: "docs.page", Key: "p"}, To: repo("acme/svc"), How: graph.Declared}}})
 }
 
-// mustRead runs a read-only unit of the module and fails the test when the unit does.
-func (w *doorWorld) mustRead(mod string, fn func(ctx context.Context, u *work.Unit, d *graph.Units)) {
+// A read of a test says what it finds wrong through fail, and the test reports it where the test itself fails.
+type failer func(format string, args ...any)
+
+// check runs a read-only unit of the module in Organization a and returns what the read found wrong.
+func (w *doorWorld) check(mod string, fn func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer)) []string {
 	w.t.Helper()
-	if err := w.read(mod, w.a, func(ctx context.Context, u *work.Unit, d *graph.Units) error { fn(ctx, u, d); return nil }); err != nil {
+	return w.checkIn(mod, w.a, fn)
+}
+
+// checkIn is check in the Organization of the scope given.
+func (w *doorWorld) checkIn(mod string, scope tenancy.Scope, fn func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer)) []string {
+	w.t.Helper()
+	var problems []string
+	fail := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+	if err := w.read(mod, scope, func(ctx context.Context, u *work.Unit, d *graph.Units) error { fn(ctx, u, d, fail); return nil }); err != nil {
 		w.t.Fatal(err)
+	}
+	return problems
+}
+
+func report(t *testing.T, problems []string) {
+	t.Helper()
+	for _, p := range problems {
+		t.Error(p)
 	}
 }
 
@@ -249,48 +268,48 @@ func TestAModuleReadsOnlyItsOwnKindsAndTheKindsOfItsNeeds(t *testing.T) {
 	w.seedReads()
 	page, release := graph.Ref{Kind: "docs.page", Key: "p"}, graph.Ref{Kind: "ship.release", Key: "v1"}
 	// notes needs ship, not docs.
-	w.mustRead("notes", func(ctx context.Context, u *work.Unit, d *graph.Units) {
+	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
 		if _, err := d.NodeIn(ctx, u, release, nil); err != nil {
-			t.Errorf("notes reads a node of a module it needs: %v", err)
+			fail("notes reads a node of a module it needs: %v", err)
 		}
 		if _, err := d.NodeIn(ctx, u, page, nil); !errors.Is(err, graph.ErrNotReadable) {
-			t.Errorf("notes reads a node of a module it does not need: %v", err)
+			fail("notes reads a node of a module it does not need: %v", err)
 		}
 		if _, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("acme/svc"), Kind: "docs.cites", Direction: graph.In}); !errors.Is(err, graph.ErrNotReadable) {
-			t.Errorf("notes reads an edge of a module it does not need: %v", err)
+			fail("notes reads an edge of a module it does not need: %v", err)
 		}
 		if _, err := d.WalkIn(ctx, u, graph.WalkQuery{From: repo("acme/svc"), Kinds: []string{"docs.cites"}, Direction: graph.In}); !errors.Is(err, graph.ErrNotReadable) {
-			t.Errorf("notes walks an edge of a module it does not need: %v", err)
+			fail("notes walks an edge of a module it does not need: %v", err)
 		}
 		if _, err := d.WalkIn(ctx, u, graph.WalkQuery{From: page, Kinds: []string{"notes.builds"}, Direction: graph.Out}); !errors.Is(err, graph.ErrNotReadable) {
-			t.Errorf("notes starts a walk at a node of a module it does not need: %v", err)
+			fail("notes starts a walk at a node of a module it does not need: %v", err)
 		}
 		if _, err := d.NodeIn(ctx, u, graph.Ref{Kind: "notes.nothing", Key: "x"}, nil); !errors.Is(err, graph.ErrUndeclared) {
-			t.Errorf("an undeclared kind: %v", err)
+			fail("an undeclared kind: %v", err)
 		}
 		q := graph.NeighborQuery{Of: image("sha256:aa"), Kind: "notes.shipped_in", Direction: graph.Out}
 		if p, err := d.NeighborsIn(ctx, u, q); err != nil || len(p.Items) != 1 {
-			t.Errorf("notes follows its own edge to a kind of a module it needs: %+v, %v", p.Items, err)
+			fail("notes follows its own edge to a kind of a module it needs: %+v, %v", p.Items, err)
 		}
-	})
+	}))
 	// docs needs notes, not ship: it follows notes' edge only as far as the kinds it reads.
-	w.mustRead("docs", func(ctx context.Context, u *work.Unit, d *graph.Units) {
+	report(t, w.check("docs", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
 		if _, err := d.NodeIn(ctx, u, release, nil); !errors.Is(err, graph.ErrNotReadable) {
-			t.Errorf("docs reads a node of a module it does not need: %v", err)
+			fail("docs reads a node of a module it does not need: %v", err)
 		}
 		q := graph.NeighborQuery{Of: image("sha256:aa"), Kind: "notes.shipped_in", Direction: graph.Out}
 		if p, err := d.NeighborsIn(ctx, u, q); err != nil || len(p.Items) != 0 {
-			t.Errorf("an edge to a kind docs does not read is left out: %+v, %v", p.Items, err)
+			fail("an edge to a kind docs does not read is left out: %+v, %v", p.Items, err)
 		}
 		wq := graph.WalkQuery{From: image("sha256:aa"), Kinds: []string{"notes.shipped_in"}, Direction: graph.Out}
 		if got, err := d.WalkIn(ctx, u, wq); err != nil || len(got.Reached) != 0 {
-			t.Errorf("a walk does not reach a kind docs does not read: %+v, %v", got.Reached, err)
+			fail("a walk does not reach a kind docs does not read: %+v, %v", got.Reached, err)
 		}
 		// A door is its module's: notes' door in docs' unit does not read what notes' needs allow.
 		if _, err := w.doors["notes"].NodeIn(ctx, u, release, nil); !errors.Is(err, graph.ErrNotYourKind) {
-			t.Errorf("notes' door in docs' unit reads a release: %v", err)
+			fail("notes' door in docs' unit reads a release: %v", err)
 		}
-	})
+	}))
 }
 
 // What one Organization's unit wrote, another's does not read, by the door as by the wall.
@@ -300,37 +319,29 @@ func TestAModuleReadIsWalled(t *testing.T) {
 	if a, b := graph.NodeID(w.a.Organization().ID(), "notes.repository", "acme/svc"), graph.NodeID(w.b.Organization().ID(), "notes.repository", "acme/svc"); a == b {
 		t.Fatal("the same key in two Organizations is the same node id")
 	}
-	err := w.read("notes", w.b, func(ctx context.Context, u *work.Unit, d *graph.Units) error {
+	report(t, w.checkIn("notes", w.b, func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
 		if _, err := d.NodeIn(ctx, u, repo("acme/svc"), nil); !errors.Is(err, graph.ErrNotFound) {
-			t.Errorf("another Organization's node: %v", err)
+			fail("another Organization's node: %v", err)
 		}
 		p, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("acme/svc"), Kind: "notes.depends_on", Direction: graph.Out})
 		if err != nil || len(p.Items) != 0 {
-			t.Errorf("another Organization's edges: %+v, %v", p.Items, err)
+			fail("another Organization's edges: %+v, %v", p.Items, err)
 		}
 		got, err := d.WalkIn(ctx, u, graph.WalkQuery{From: repo("acme/svc"), Kinds: []string{"notes.depends_on"}, Direction: graph.Out})
 		if err != nil || len(got.Reached) != 0 {
-			t.Errorf("a walk in another Organization: %+v, %v", got.Reached, err)
+			fail("a walk in another Organization: %+v, %v", got.Reached, err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 	// Written in b, the same key is its own node, and a's is unchanged.
-	if _, err = w.write("notes", w.b, graph.Batch{Nodes: repoNodes("acme/svc")}); err != nil {
+	if _, err := w.write("notes", w.b, graph.Batch{Nodes: repoNodes("acme/svc")}); err != nil {
 		t.Fatal(err)
 	}
-	err = w.read("notes", w.a, func(ctx context.Context, u *work.Unit, d *graph.Units) error {
+	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
 		p, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("acme/svc"), Kind: "notes.depends_on", Direction: graph.Out})
 		if err != nil || len(p.Items) != 1 {
-			t.Errorf("a's edge after b wrote the same key: %+v, %v", p.Items, err)
+			fail("a's edge after b wrote the same key: %+v, %v", p.Items, err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 // An edge that stops holding is closed, never deleted: what held before is still read at the time, and not now.
@@ -339,60 +350,48 @@ func TestAnEdgeThatDisappearsIsClosedNeverDeleted(t *testing.T) {
 	w.mustWrite("notes", graph.Batch{Nodes: repoNodes("a", "b"), Edges: []graph.Edge{dependsOn("a", "b")}})
 	before := time.Now()
 	w.mustWrite("notes", graph.Batch{Ends: []graph.EdgeEnd{{Kind: "notes.depends_on", From: repo("a"), To: repo("b")}}})
-	err := w.read("notes", w.a, func(ctx context.Context, u *work.Unit, d *graph.Units) error {
+	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
 		q := graph.NeighborQuery{Of: repo("a"), Kind: "notes.depends_on", Direction: graph.Out}
 		now, err := d.NeighborsIn(ctx, u, q)
 		if err != nil || len(now.Items) != 0 {
-			t.Errorf("the closed edge still holds: %+v, %v", now.Items, err)
+			fail("the closed edge still holds: %+v, %v", now.Items, err)
 		}
 		q.At = &before
 		then, err := d.NeighborsIn(ctx, u, q)
 		if err != nil || len(then.Items) != 1 || then.Items[0].Edge.Ended == nil || then.Items[0].Edge.EndedBy == "" {
-			t.Errorf("the closed edge is gone from history: %+v, %v", then.Items, err)
+			fail("the closed edge is gone from history: %+v, %v", then.Items, err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 	// Seen again, it begins again: a second span, the first kept.
 	w.mustWrite("notes", graph.Batch{Edges: []graph.Edge{dependsOn("a", "b")}})
-	err = w.read("notes", w.a, func(ctx context.Context, u *work.Unit, d *graph.Units) error {
+	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
 		now, err := d.NeighborsIn(ctx, u, graph.NeighborQuery{Of: repo("a"), Kind: "notes.depends_on", Direction: graph.Out})
 		if err != nil || len(now.Items) != 1 || now.Items[0].Edge.Ended != nil {
-			t.Errorf("the edge seen again: %+v, %v", now.Items, err)
+			fail("the edge seen again: %+v, %v", now.Items, err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 // The write is in the transaction of the module's own change: it commits with it and goes with it.
 func TestAGraphWriteIsInTheTransactionOfTheModulesChange(t *testing.T) {
 	w := newDoorWorld(t, graph.Settings{})
 	boom := errors.New("the module's own change failed")
-	err := w.units["notes"].Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
+	failed := w.units["notes"].Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
 		if _, err := w.doors["notes"].WriteIn(ctx, u, graph.Batch{Nodes: repoNodes("a")}); err != nil {
 			return err
 		}
 		return boom
 	})
-	if !errors.Is(err, boom) {
-		t.Fatal(err)
+	if !errors.Is(failed, boom) {
+		t.Fatal(failed)
 	}
-	err = w.read("notes", w.a, func(ctx context.Context, u *work.Unit, d *graph.Units) error {
+	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
 		if _, err := d.NodeIn(ctx, u, repo("a"), nil); !errors.Is(err, graph.ErrNotFound) {
-			t.Errorf("a node written in a unit that failed: %v", err)
+			fail("a node written in a unit that failed: %v", err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 	// A write and a read in one unit: the read sees what the unit wrote, before either commits.
-	err = w.units["notes"].Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
+	committed := w.units["notes"].Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
 		if _, err := w.doors["notes"].WriteIn(ctx, u, graph.Batch{Nodes: repoNodes("a")}); err != nil {
 			return err
 		}
@@ -401,8 +400,8 @@ func TestAGraphWriteIsInTheTransactionOfTheModulesChange(t *testing.T) {
 		}
 		return u.Record(ctx, entry.Entry{Kind: "notes.changed", Target: entry.Ref{Kind: "notes.repository", ID: uuid.New()}, Outcome: entry.Succeeded})
 	})
-	if err != nil {
-		t.Fatal(err)
+	if committed != nil {
+		t.Fatal(committed)
 	}
 }
 
@@ -445,25 +444,25 @@ func TestTheLimitsOfTheDoorHold(t *testing.T) {
 	w := newDoorWorld(t, graph.Settings{MaxBatch: 5, MaxKeyBytes: 12, MaxPropsBytes: 48, MaxStringBytes: 30, Page: 2, MaxPage: 3, WalkDepth: 3, MaxWalkDepth: 4, WalkRows: 5, MaxWalkRows: 6})
 	w.checkWriteLimits()
 	w.seedChainAndFan()
-	w.mustRead("notes", func(ctx context.Context, u *work.Unit, d *graph.Units) {
+	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
 		q := graph.NeighborQuery{Of: repo("c0"), Kind: "notes.depends_on", Direction: graph.Out}
 		if p, err := d.NeighborsIn(ctx, u, q); err != nil || len(p.Items) != 2 || p.Next == "" {
-			t.Errorf("a page that asks for none is the default: %d items, next %q, %v", len(p.Items), p.Next, err)
+			fail("a page that asks for none is the default: %d items, next %q, %v", len(p.Items), p.Next, err)
 		}
 		q.Limit = 1000
 		if p, err := d.NeighborsIn(ctx, u, q); err != nil || len(p.Items) != 3 || p.Next == "" {
-			t.Errorf("a page that asks for more is the most: %d items, next %q, %v", len(p.Items), p.Next, err)
+			fail("a page that asks for more is the most: %d items, next %q, %v", len(p.Items), p.Next, err)
 		}
 		budget := graph.Budget{Depth: 1000, Rows: 1000}
 		got, err := d.WalkIn(ctx, u, graph.WalkQuery{From: repo("c0"), Kinds: []string{"notes.depends_on"}, Direction: graph.Out, Budget: budget})
 		if err != nil || got.Cut != graph.CutRows || len(got.Reached) != 6 {
-			t.Errorf("a walk that asks for more rows than the most: cut %q, %d reached, %v", got.Cut, len(got.Reached), err)
+			fail("a walk that asks for more rows than the most: cut %q, %d reached, %v", got.Cut, len(got.Reached), err)
 		}
 		got, err = d.WalkIn(ctx, u, graph.WalkQuery{From: repo("c1"), Kinds: []string{"notes.depends_on"}, Direction: graph.Out, Budget: budget})
 		if err != nil || got.Cut != graph.CutDepth || len(got.Reached) != 4 {
-			t.Errorf("a walk that asks for more depth than the most: cut %q, %d reached, %v", got.Cut, len(got.Reached), err)
+			fail("a walk that asks for more depth than the most: cut %q, %d reached, %v", got.Cut, len(got.Reached), err)
 		}
-	})
+	}))
 }
 
 // checkWriteLimits sends writes that break each limit of a write, and one that does not.
