@@ -212,13 +212,19 @@ func (g *Graph) Node(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v 
 	if err != nil {
 		return NodeSpan{}, err
 	}
-	id := NodeID(scope.Organization().ID(), ref.Kind, ref.Key)
+	return g.node(ctx, q, id0(scope), ref, at)
+}
+
+// node is Node on a reader that is open: the Organization's id and the statements of its transaction.
+func (g *Graph) node(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ref Ref, at *time.Time) (NodeSpan, error) {
+	id := NodeID(org, ref.Kind, ref.Key)
 	var rows []recordsdb.GraphNodeHoldingRow
+	var err error
 	if at == nil {
-		rows, err = q.GraphNodeHolding(ctx, recordsdb.GraphNodeHoldingParams{OrgID: id0(scope), NodeID: id})
+		rows, err = q.GraphNodeHolding(ctx, recordsdb.GraphNodeHoldingParams{OrgID: org, NodeID: id})
 	} else {
 		var got []recordsdb.GraphNodeAtRow
-		got, err = q.GraphNodeAt(ctx, recordsdb.GraphNodeAtParams{OrgID: id0(scope), NodeID: id, At: *at})
+		got, err = q.GraphNodeAt(ctx, recordsdb.GraphNodeAtParams{OrgID: org, NodeID: id, At: *at})
 		for _, r := range got {
 			if !r.BegunAt.After(*at) {
 				rows = append(rows, recordsdb.GraphNodeHoldingRow(r))
@@ -317,15 +323,20 @@ func (g *Graph) Neighbors(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err := g.checkNeighbor(nq); err != nil {
 		return NeighborPage{}, err
 	}
-	phase, afterAt, afterID, err := neighborCursor(nq.After)
-	if err != nil {
-		return NeighborPage{}, err
-	}
 	q, settled, err := g.open(ctx, tx, scope, v)
 	if err != nil {
 		return NeighborPage{}, err
 	}
-	org, node, limit := id0(scope), NodeID(id0(scope), nq.Of.Kind, nq.Of.Key), g.limit(nq.Limit)
+	return g.neighbors(ctx, q, id0(scope), settled, nq)
+}
+
+// neighbors is Neighbors on a reader that is open.
+func (g *Graph) neighbors(ctx context.Context, q *recordsdb.Queries, orgID uuid.UUID, settled time.Time, nq NeighborQuery) (NeighborPage, error) {
+	phase, afterAt, afterID, err := neighborCursor(nq.After)
+	if err != nil {
+		return NeighborPage{}, err
+	}
+	org, node, limit := orgID, NodeID(orgID, nq.Of.Kind, nq.Of.Key), g.limit(nq.Limit)
 	page := NeighborPage{SettledBefore: settled}
 	// held says whether an edge a statement read held at the time of the read; a read now keeps every edge, since every one read
 	// holds now. A page reads at most Limit rows and returns those that held: a page of a read at a time may be short, and Next
@@ -456,10 +467,17 @@ func (g *Graph) Walk(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v 
 	if err != nil {
 		return Walk{}, err
 	}
+	return g.walk(ctx, q, id0(scope), settled, wq, nil)
+}
+
+// walk is Walk on a reader that is open. A node of a kind that allow refuses is not reached, and the walk does not go on through
+// it; a nil allow refuses nothing.
+func (g *Graph) walk(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, settled time.Time, wq WalkQuery, allow func(kind string) bool) (Walk, error) {
+	var err error
 	b := g.budget(wq.Budget)
 	wctx, cancel := context.WithTimeout(ctx, b.Time)
 	defer cancel()
-	w := &walker{g: g, q: q, ctx: ctx, wctx: wctx, org: id0(scope), wq: wq, at: farAhead(), seen: map[uuid.UUID]bool{}}
+	w := &walker{g: g, q: q, ctx: ctx, wctx: wctx, org: org, allow: allow, wq: wq, at: farAhead(), seen: map[uuid.UUID]bool{}}
 	if wq.At != nil {
 		w.at = *wq.At
 	}
@@ -518,6 +536,7 @@ type walker struct {
 	q         *recordsdb.Queries
 	ctx, wctx context.Context
 	org       uuid.UUID
+	allow     func(kind string) bool
 	wq        WalkQuery
 	at        time.Time
 	seen      map[uuid.UUID]bool
@@ -543,7 +562,7 @@ func (w *walker) timedOut(err error) bool {
 
 // fresh says whether an edge read leads to a node not yet reached and held at the walk's time.
 func (w *walker) fresh(r edgeRow) bool {
-	return !w.seen[w.g.end(r, w.wq.Direction)] && !r.BegunAt.After(w.at)
+	return !w.seen[w.g.end(r, w.wq.Direction)] && !r.BegunAt.After(w.at) && (w.allow == nil || w.allow(r.EndKind))
 }
 
 // reach marks the nodes the edges read lead to, and returns those reached for the first time.

@@ -6,6 +6,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -54,6 +55,11 @@ type Manifest struct {
 	// Resources are the kinds of resource the module places in Projects (a repository, a pipeline): each lives in one Project,
 	// and is placed, moved and removed with Kit.Projects in the module's unit of work.
 	Resources []projects.KindDecl
+	// Graph are the kinds of node and of edge the module owns in the software graph (Kit.Graph): each named with the module's name and
+	// a dot. Every kind of resource the module declares is also a kind of node of the same name. An edge kind may join the module's
+	// kinds and those of the modules it needs, and a kernel part's; graph.AnyResource as an end stands for every kind of resource of
+	// the module and its needs. The module writes and retires only these kinds, in its unit of work.
+	Graph graph.Decl
 	// Sealed are the columns of the module's own schema that hold sealed values (Kit.Sealer): a secret the module must use again, such
 	// as the key a webhook is signed with, is kept sealed, not hashed. The migration check holds each to the classification: a column
 	// of class secret, enc=sealed.

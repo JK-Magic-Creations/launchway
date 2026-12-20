@@ -1,0 +1,23 @@
+package projects
+
+import "github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
+
+// GraphName is the owner name of the kinds the part declares in the software graph.
+const GraphName = "projects"
+
+// GraphDecl is what the part declares of the software graph: a Project is a node, and a Project holds a resource (of any kind a
+// module registers) by an edge, which the part writes in the transaction that places, moves or removes the resource. The module
+// that owns a resource owns its node, and declares it (the manifest's Graph); the part only holds it. Nothing writes these kinds
+// yet.
+func GraphDecl() graph.Decl {
+	return graph.Decl{
+		Nodes: []graph.NodeKind{{
+			Name: "projects.project", Explain: "a Project of an Organization, by its id",
+			Props: []graph.Prop{{Name: "name", Type: graph.PropString, Max: 255}, {Name: "path", Type: graph.PropString, Max: 2048}, {Name: "archived", Type: graph.PropBool}},
+		}},
+		Edges: []graph.EdgeKind{{
+			Name: "projects.holds", Explain: "a Project is the home of a resource",
+			From: []string{"projects.project"}, To: []string{graph.AnyResource},
+		}},
+	}
+}

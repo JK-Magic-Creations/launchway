@@ -65,6 +65,11 @@ type Decl struct {
 	Edges []EdgeKind
 }
 
+// AnyResource, as an end of an edge kind, stands for every kind of resource the declaring owner may name: the kinds of resource of the
+// modules in the set that its needs reach (a kernel part's, every module's). It is resolved when the server is composed (Resolve),
+// so the catalog the writer checks against holds the kinds, never the word.
+const AnyResource = "*resource"
+
 // Limits of a declaration. They bound what one kind costs to check and to store, and are not settings of a running server: a
 // declaration is code, reviewed with the code.
 const (
@@ -179,7 +184,7 @@ func checkProps(name string, props []Prop) error {
 // checkEnds says whether each end of an edge kind names one to MaxEndKinds kinds of node, each a valid kind name.
 func checkEnds(k EdgeKind) error {
 	for _, end := range [][]string{k.From, k.To} {
-		if len(end) == 0 || len(end) > MaxEndKinds || slices.ContainsFunc(end, func(s string) bool { return !kindName.MatchString(s) }) {
+		if len(end) == 0 || len(end) > MaxEndKinds || slices.ContainsFunc(end, func(s string) bool { return s != AnyResource && !kindName.MatchString(s) }) {
 			return fmt.Errorf("%w: edge kind %s: each end names 1 to %d kinds of node", ErrDeclaration, k.Name, MaxEndKinds)
 		}
 	}
@@ -236,4 +241,58 @@ func (r *Registry) touching(node string) (out, in []string) {
 	slices.Sort(out)
 	slices.Sort(in)
 	return out, in
+}
+
+// Resolve is the declaration with each end that names AnyResource given the kinds of resource instead, in the order of their names
+// and without a kind twice. An edge kind whose end has no kind to stand for is left out: nothing could be written on it. The
+// declaration given is not changed.
+func (d Decl) Resolve(resources []string) Decl {
+	names := slices.Clone(resources)
+	slices.Sort(names)
+	names = slices.Compact(names)
+	out := Decl{Nodes: slices.Clone(d.Nodes)}
+	for _, e := range d.Edges {
+		from, to := resolveEnd(e.From, names), resolveEnd(e.To, names)
+		if len(from) == 0 || len(to) == 0 {
+			continue
+		}
+		e.From, e.To = from, to
+		out.Edges = append(out.Edges, e)
+	}
+	return out
+}
+
+// resolveEnd is one end of an edge kind with AnyResource replaced by the kinds of resource.
+func resolveEnd(end, resources []string) []string {
+	if !slices.Contains(end, AnyResource) {
+		return slices.Clone(end)
+	}
+	out := slices.DeleteFunc(slices.Clone(end), func(s string) bool { return s == AnyResource })
+	out = append(out, resources...)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// Check says whether the owner may declare this: the names, the properties and the ends, with AnyResource allowed as an end. It
+// declares nothing. A module's manifest is held to it when the modules are loaded.
+func (d Decl) Check(owner string) error {
+	for _, e := range d.Edges {
+		if err := checkEnds(e); err != nil {
+			return err
+		}
+	}
+	return NewRegistry().Declare(owner, d.Resolve([]string{owner + ".resource"}))
+}
+
+// NodeKind is the declaration of a kind of node, and whether it is declared.
+func (g *Graph) NodeKind(name string) (NodeKind, bool) {
+	d, ok := g.reg.node(name)
+	return d.kind, ok
+}
+
+// EdgeKind is the declaration of a kind of edge, with its ends as the catalog holds them (AnyResource resolved), and whether it is
+// declared.
+func (g *Graph) EdgeKind(name string) (EdgeKind, bool) {
+	d, ok := g.reg.edge(name)
+	return d.kind, ok
 }

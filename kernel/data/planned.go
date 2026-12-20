@@ -49,3 +49,28 @@ func HoldToIndexes(ctx context.Context, tx DBTX) (time.Time, error) {
 // PartitionIndexName is the name the migration runner gives the copy, on one partition, of an index of a partitioned table
 // built by a .partitioned.sql file: the partition's name and the index's, cut to fit, and a short hash of both.
 func PartitionIndexName(partition, index string) string { return childIndexName(partition, index) }
+
+// planSettings reads the six settings the hold changes, as the transaction has them, so a short hold can put them back.
+const planSettings = `SELECT current_setting('enable_seqscan'), current_setting('enable_bitmapscan'), current_setting('enable_sort'), current_setting('enable_incremental_sort'), current_setting('jit'), current_setting('statement_timeout')`
+
+// restorePlan puts the six settings back to the values planSettings read.
+const restorePlan = `SELECT set_config('enable_seqscan', $1, true), set_config('enable_bitmapscan', $2, true), set_config('enable_sort', $3, true), set_config('enable_incremental_sort', $4, true), set_config('jit', $5, true), set_config('statement_timeout', $6, true)`
+
+// HoldToIndexesBriefly is HoldToIndexes for a transaction that is not the reader's alone: a module's unit of work, whose own
+// statements follow the reads and must not be held to indexes or to the hold's statement timeout. It returns the settled time and a
+// function that puts the transaction's planner settings back as they were; the caller calls it when its reads are done.
+func HoldToIndexesBriefly(ctx context.Context, tx DBTX) (time.Time, func(context.Context) error, error) {
+	var was [6]string
+	if err := tx.QueryRow(ctx, planSettings).Scan(&was[0], &was[1], &was[2], &was[3], &was[4], &was[5]); err != nil {
+		return time.Time{}, nil, err
+	}
+	settled, err := HoldToIndexes(ctx, tx)
+	if err != nil {
+		return time.Time{}, nil, err
+	}
+	release := func(ctx context.Context) error {
+		var a, b, c, d, e, f string
+		return tx.QueryRow(ctx, restorePlan, was[0], was[1], was[2], was[3], was[4], was[5]).Scan(&a, &b, &c, &d, &e, &f)
+	}
+	return settled, release, nil
+}

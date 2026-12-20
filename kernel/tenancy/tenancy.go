@@ -319,3 +319,9 @@ type KernelSchema = core.KernelSchema
 
 // KernelSchemaOf is data.KernelSchemaOf.
 func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return core.KernelSchemaOf(recorded) }
+
+// HoldToIndexesBriefly is HoldToIndexes for a transaction whose later statements are not the reader's: it also returns the function
+// that puts the planner's settings back (data.HoldToIndexesBriefly).
+func HoldToIndexesBriefly(ctx context.Context, tx Tx) (time.Time, func(context.Context) error, error) {
+	return core.HoldToIndexesBriefly(ctx, tx)
+}

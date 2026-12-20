@@ -253,3 +253,8 @@ func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return data.Kernel
 
 // WallTrigger is data.WallTrigger.
 type WallTrigger = data.WallTrigger
+
+// HoldToIndexesBriefly is HoldToIndexes that can be undone: see data.HoldToIndexesBriefly.
+func HoldToIndexesBriefly(ctx context.Context, tx Tx) (time.Time, func(context.Context) error, error) {
+	return data.HoldToIndexesBriefly(ctx, tx)
+}

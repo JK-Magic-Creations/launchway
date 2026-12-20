@@ -20,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -40,6 +41,7 @@ type Kit struct {
 	enqueue   *Jobs
 	signals   *Signals
 	places    *projects.Units
+	graph     *graph.Units
 	clock     clock.Clock
 	logger    *slog.Logger
 	bound     map[string]bool
@@ -199,6 +201,9 @@ type Deps struct {
 	// Projects is the register of resources, given to the modules that declare kinds of resource; a set with such a module does not
 	// start without it.
 	Projects *projects.Units
+	// Graph is the software graph, given to the modules that declare kinds of it (Manifest.Graph) or need a module that does; a set
+	// with a module that declares kinds does not start without it.
+	Graph *graph.Graph
 	// StartBudget is the time each module's Start may take; zero is StartBudget.
 	StartBudget time.Duration
 	// Stations is the queue of station items as the modules use it; nil when the server has none.
@@ -248,12 +253,16 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 		if len(man.Resources) > 0 {
 			places = d.Projects
 		}
+		doors, err := graphFor(d.Graph, man)
+		if err != nil {
+			return nil, err
+		}
 		forms, err := sealerFor(d.Crypt, man)
 		if err != nil {
 			return nil, err
 		}
 		k := &Kit{
-			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), clock: d.Clock, places: places,
+			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), clock: d.Clock, places: places, graph: doors,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 			settings: s.Settings(man.Name), stations: d.Stations, sealer: forms,
 		}

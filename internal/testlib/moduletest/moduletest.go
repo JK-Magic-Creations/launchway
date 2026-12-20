@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 )
 
 // Started is a set of modules that started, with the registry of kinds of job they bound theirs on.
@@ -31,6 +32,13 @@ func Start(t testing.TB, mods ...module.Module) Started {
 	reg := operate.NewRegistry()
 	deps := Deps()
 	deps.Jobs = jobs.RegistryOf(reg)
+	kinds, err := set.GraphRegistry(module.KernelGraph())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deps.Graph, err = graph.New(kinds, graph.Settings{}); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)

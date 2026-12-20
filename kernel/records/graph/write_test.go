@@ -104,7 +104,7 @@ func (w *world) write(scope tenancy.Scope, b graph.Batch) (graph.Result, error) 
 func (w *world) writeIn(ctx context.Context, scope tenancy.Scope, b graph.Batch) (graph.Result, error) {
 	var r graph.Result
 	err := w.units.Do(ctx, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		if r, err = w.g.Units().WriteIn(ctx, u, b); err != nil {
+		if r, err = w.g.UnitsFor("notes", nil).WriteIn(ctx, u, b); err != nil {
 			return err
 		}
 		return u.Record(ctx, entry.Entry{Kind: "notes.changed", Target: entry.Ref{Kind: "notes.repository", ID: uuid.New()}, Outcome: entry.Succeeded})
@@ -267,7 +267,7 @@ func TestAWriteThatBreaksTheCatalogIsRefusedAndLeavesNothing(t *testing.T) {
 func TestAGraphWriteWithNoEntryDoesNotCommit(t *testing.T) {
 	w := newWorld(t, graph.Settings{})
 	err := w.units.Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.g.Units().WriteIn(ctx, u, twoNodesAndAnEdge("build"))
+		_, err := w.g.UnitsFor("notes", nil).WriteIn(ctx, u, twoNodesAndAnEdge("build"))
 		return err
 	})
 	if !errors.Is(err, work.ErrUnrecorded) {
@@ -319,7 +319,7 @@ func TestASpanBegunAndEndedInOneTransactionLeavesNoHistory(t *testing.T) {
 			{Ends: []graph.EdgeEnd{{Kind: "notes.builds", From: repo("acme/svc"), To: image("sha256:aa")}}},
 			{Removes: []graph.Ref{image("sha256:aa")}},
 		} {
-			if _, err := w.g.Units().WriteIn(ctx, u, b); err != nil {
+			if _, err := w.g.UnitsFor("notes", nil).WriteIn(ctx, u, b); err != nil {
 				return err
 			}
 		}
@@ -371,7 +371,7 @@ func TestRemovingANodeEndsItsEdgesWithinTheSetting(t *testing.T) {
 func TestAReadOnlyUnitWritesNothing(t *testing.T) {
 	w := newWorld(t, graph.Settings{})
 	err := w.units.Do(t.Context(), w.a, true, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.g.Units().WriteIn(ctx, u, twoNodesAndAnEdge("x"))
+		_, err := w.g.UnitsFor("notes", nil).WriteIn(ctx, u, twoNodesAndAnEdge("x"))
 		return err
 	})
 	if !errors.Is(err, graph.ErrReadOnly) {
