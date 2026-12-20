@@ -55,13 +55,15 @@ In scope: Products, the facts of Projects, stars, the Projects list with its sea
 
 ## Mechanism
 
-With no filter, the list is a range of the kernel's index of paths. With a filter (Product, owner, tag, stars, identifier, custom field), one statement walks the index of the kind of fact that selects the fewest, in the order of the path kept beside each fact, and probes the others by the Project's id; the kernel then returns the Projects of the page, by primary key. A search takes up to three words and finds a Project that has all of them among the words of its path, description, support group and tags; one word also finds the paths that start with it, by the kernel's index. The module reads the facts, tags, Products and the caller's stars of the page's Projects with one statement each, never one per Project.
+With no filter, the list is a range of the kernel's index of paths. With a filter (Product, owner, tag, stars, identifier, custom field), one statement walks the index of one kind of fact, in the order of the path kept beside each fact, and probes the others by the Project's id; the kernel then returns the Projects of the page, by primary key. The kind walked is the one that selects the fewest Projects: with two or more filters given, the module counts each one in its own index up to 1,000 entries (at most 1,000 entries of each filter, and nothing at all when one filter is given) and walks the smallest; filters that all select more than 1,000 go by a fixed order (stars, identifier, field, Product, owner, tag, word). The Product and the owner have indexes of their own, so a rare Product with a tag every Project has reads the rare Product's rows, not the tag's. A search takes up to three words and finds a Project that has all of them among the words of its path, the name of its Product, its tags, its support group and its description; each word of the search is a whole word or its first two to twenty characters, because every word of a Project is kept with its prefixes of two to twenty characters as rows of `search_terms`, at most 300 rows for a Project (whole words first, then prefixes from the shortest), and a lookup is an exact match on the term in the order of the paths. The rarest word is walked and the others probed. One word also finds the paths that start with it, by the kernel's index. A search word of one character, one of more than forty, and a text with no letter or digit are refused with a reason: a word dropped without a word would list every Project.
 
-The path kept beside a fact is written with every write of the facts of the Project, so it is as old as the last of them: a Project renamed or moved keeps its old place in a list selected by facts until its facts are written again. The kernel tells modules of no rename yet. A page asked for a state may hold fewer items than the limit while more follow, because the state is read from the kernel after the index has chosen the page.
+Every copy of a path (beside the facts, tags, stars, identifiers, values and words) is kept as `bytea`, as the kernel keeps its own, so no collation of the database can order two copies differently and a keyset that continues after a path means the same in the database, in the kernel and in the module's own merge of a search; the cursor of a list selected by facts or by words holds the path and the id. Every Project of a page is read again from the kernel by id, in one read of at most 500, so the path and the state shown are the current ones, a Project that is gone is kept as a row with no Project (so a page ends where the index ended) and is not shown, and none is shown twice. The module reads the facts, tags, Products and the caller's stars of the page's Projects with one statement each, never one per Project.
 
-An identifier or a custom value is written in the same unit as the facts it belongs to. A list filtered by an identifier or a field reads the matching ids through the index of that value, and intersects them with the ids the other filters found, so a filter costs what it matches and not what the Organization holds.
+The path kept beside a fact is written with every write of the facts of the Project, so it is as old as the last of them: a Project renamed or moved keeps its old place, and the words of its old path, in a list selected by facts or words until its facts are written again (the next section says how that ends). The name of a Product is a word of each of its Projects: a Project that changes Product has the new name's words, and a rename of a Product rewrites the words and paths of its Projects in the rename's own transaction, which is why a Product with more than 500 Projects is not renamed yet. A page asked for a state may hold fewer items than the limit while more follow, because the state is read from the kernel after the index has chosen the page.
 
-The first person who describes a Project that has no facts and names no owner becomes its owner. A change is made at the version that was read: the answer of a read carries an ETag, the change sends it in `If-Match`, and a stale one is refused.
+An identifier or a custom value is written in the same unit as the facts it belongs to. A list filtered by an identifier or a field walks the index of that value when it is the smallest, and probes it otherwise, so a filter costs what it matches and not what the Organization holds.
+
+The owner of a record stays empty until a person names themself; only the owner changes it after that, and nobody else can be named until the members of an Organization can be looked up. When the owner has left, a holder of `inventory.configure` clears the owner or takes the ownership with four operations of their own (`inventoryClearProductOwner`, `inventoryTakeProductOwnership`, `inventoryClearProjectOwner`, `inventoryTakeProjectOwnership`), each with a required reason, and the ledger names who did it, the reason and the owner there was. A change is made at the version that was read: the answer of a read carries an ETag, the change sends it in `If-Match`, and a stale one is refused.
 
 ## Data model
 
@@ -85,18 +87,51 @@ The first person who describes a Project that has no facts and names no owner be
 | A Project is archived | Its facts are read and not changed. |
 | A Product is archived | It keeps its record and its Projects and takes no more. |
 | A scheme or a custom field is retired | Its values stay on their records and are shown; no new value is given. |
-| A Project is deleted in the kernel | Its facts and stars stay in the tables and are never listed; the Organization's deletion removes them. |
+| A Project is deleted in the kernel | Its facts, stars, words, identifiers and values stay in the tables, are never shown (the page reads the kernel again) and are removed by the Organization's deletion; a unique identifier value it held stays held until the fix below. |
+| A Project is renamed or moved in the kernel | The list shows its current path and state; its place in the order and the words of its old path lag until its facts are written again. |
 
 ## Trade-offs
 
-Facts are kept in a table of their own, not in the kernel's Project row, so the kernel stays small and a module can be left out. The price is that the path is copied beside each fact and can be out of date. A search finds whole words, not parts of words, because no index of parts of words is available to modules yet.
+Facts are kept in a table of their own, not in the kernel's Project row, so the kernel stays small and a module can be left out. The price is that the path is copied beside each fact and can be out of date. A search finds the start of a word by storing each word's prefixes as rows (up to 300 rows for a Project), which makes a write of facts heavier and a search an exact lookup; a search for the middle of a word finds nothing.
 
-## Known limits
+## Known limits and the fix
 
-- An owner can be only the person who acts: the members and groups of an Organization cannot be looked up by a module yet, so no other person is named an owner, and a field of the type person or group takes no value. Both wait for the lookup.
+Known limits, today:
+
+- An owner can be only the person who acts: the members and groups of an Organization cannot be looked up by a module yet, so no other person is named an owner, and a field of the type person or group takes no value. Both wait for the lookup. Until then a holder of `inventory.configure` can clear an owner who left, or take the ownership.
 - Required fields and identifiers are held when a Product is made and are not taken off; they are not enforced on records that were there before, which waits for the completeness rules.
-- A Project removed in the kernel leaves its facts, stars, identifiers and values behind; a held unique identifier stays held. A member who leaves leaves their owner and star references. Both wait for what the kernel tells modules.
+- The copies of a Project's path go stale on a rename or a move, and orphan on a delete. The list is safe meanwhile (it reads each row's current path and state from the kernel, drops a Project that is gone and shows none twice), but the order of a list selected by facts or words and the words of a renamed path lag until the facts of the Project are written again. A unique identifier a deleted Project held stays held. A member who leaves leaves their owner and star references.
+- A Project nobody described has no search words: it is found only by one word that starts its path (the kernel's index), and not by two words or by a word with a filter.
+- Words are the ASCII letters and digits after lowercasing: text in other scripts has no words and is not searchable yet, and a search for it is refused. A word is found by its first two to twenty characters; a word of more than twenty characters is found by itself or by its first twenty.
+- A Product with more than 500 Projects is not renamed (the rename rewrites their words in its own transaction).
 - The module declares one kind of resource, for the components a person will add by hand to a Project, so that it is given the kernel's register of Projects. Nothing is placed under it yet.
 - Identifiers and custom fields are for Products and Projects. Components will carry them when components are built.
 - A list filters by one custom field at a time, by equal values.
 - The list sorts by path only. Sorting by activity needs the activity records of the pipelines, which are not built.
+
+### The fix: hooks the kernel calls in its own transaction
+
+The kernel will call modules in the transaction of the change itself, so a copy can never be out of date for longer than the change. Nothing of this is built yet; this is what the module needs of the kernel.
+
+```go
+// package projects
+type Hook interface {
+	// Created is called once for each Project the kernel makes (the default Project when it is made included), after its row is written.
+	Created(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID, path string) error
+	// PathsChanged is called once for a rename or a move, after the Project and everything below it have their new paths: ids[i]
+	// now has paths[i]. The Project itself is first. At most SubtreeLimit ids (the kernel already refuses a change of more).
+	PathsChanged(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids []uuid.UUID, paths []string) error
+	// Deleted is called once for a deletion, after the rows are removed, with the ids of the Project and, in a recursive deletion,
+	// of everything below it: at most SubtreeLimit.
+	Deleted(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids []uuid.UUID) error
+}
+```
+
+- **Where.** In `kernel/projects/store.go`: `Create` after `InsertProject`, and `structure` when `InsertDefaultProject` wrote its row (`Created`); `Update` after `UpdateProjectPlace` and the rewrite of the Projects below (`rewrite` and `moveBelow`), for a rename and for a move, not for an archive (`PathsChanged`); `Delete` after the rows are removed (`Deleted`). Each is called once per operation, never once per Project, and the arguments are slices in the order the kernel wrote the rows.
+- **How a module registers.** A manifest field, `module.Manifest.ProjectHook projects.Hook` (nil for none). The set of modules collects them in the order `module.Load` was given the modules and hands them to `projects.Config.Hooks`, as it hands `ResourceKinds` today. Two names are added to the module surface: `projects.Hook` and `Manifest.ProjectHook`.
+- **Ordering and failure.** A hook runs in the kernel's transaction, after the kernel's own writes of the operation and before the kernel records its entry; hooks run one after the other in the order of registration. An error from a hook fails the operation and rolls the transaction back, so a Project is never changed without its copies and never the other way round. A hook writes only to its own schema, does not change a Project, and fails only when the database does. The context carries the actor and the request of the operation.
+- **Bounds.** `Created` is one Project; `PathsChanged` and `Deleted` are at most `SubtreeLimit` (1,000 by default), the limit the kernel already holds a move and a recursive deletion to. The module's work is set by that: a rename rewrites the six copies of the path with one statement each and rebuilds the words of at most that many Projects (at most 300 rows each, in practice far fewer); a deletion is one statement for each table. The cost is measured with a subtree of 1,000 described Projects when this is built.
+- **What the module does with them.** `Created` writes the words of the path for the new Project (so one nobody described is found by every word of its path, with its prefixes, with no row of facts). `PathsChanged` writes the new path beside the facts, tags, stars, identifiers and values of each id, and rebuilds the words of each (path, Product name, tags, support group, description, from the facts the module reads for the ids in one statement). `Deleted` removes the facts, tags, stars, words, identifiers and values of each id, which releases every unique identifier value it held. The tables are declared bookkeeping with the kernel's entry as their record. The rename of a Product then also becomes the work of a bounded job, so the limit of 500 Projects goes.
+- **Existing Projects.** A bounded job of the module (long form, declared in its manifest) backfills the words for Projects made before the hooks, in keyset batches of 500 by path for each Organization, one batch for each run, idempotent and resumed from a stored position; a second sweep, by id in batches of 500, removes the rows of Projects the kernel no longer has. It runs once after the hooks land and its progress is a setting a person can read.
+- **Tests that must fail.** A rename and a move of a subtree of 1,000 move every copy and every word; a hook that returns an error leaves the Project unchanged; a deleted Project releases its unique identifier value to another; a Project created and never described is found by two words of its path; the sweeps leave a Project that exists alone.
+

@@ -921,6 +921,11 @@ export interface Schemas {
     /** The http or https address. */
     readonly url: string;
   };
+  /** Why an owner is cleared or ownership is taken. */
+  readonly InventoryOwnerReason: {
+    /** The reason, kept in the ledger. */
+    readonly reason: string;
+  };
   /** A Product of the Organization. */
   readonly InventoryProduct: {
     /** What the Product is for. */
@@ -3729,6 +3734,46 @@ export interface Operations {
     readonly body: Schemas["InventoryEmpty"];
     readonly result: Schemas["InventoryProduct"];
   };
+  /** Clear the owner of a Product */
+  readonly inventoryClearProductOwner: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The short name of the Product. */
+      readonly product: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryOwnerReason"];
+    readonly result: Schemas["InventoryProduct"];
+  };
+  /** Take the ownership of a Product */
+  readonly inventoryTakeProductOwnership: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The short name of the Product. */
+      readonly product: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryOwnerReason"];
+    readonly result: Schemas["InventoryProduct"];
+  };
   /** Take a Product out of the archive a Product */
   readonly inventoryUnarchiveProduct: {
     readonly path: {
@@ -3762,7 +3807,7 @@ export interface Operations {
       readonly limit?: number;
       /** The order of the list. */
       readonly sort?: "path";
-      /** Up to three words to find among the words of the path, description, support group and tags of a Project; one word also finds the paths that start with it. */
+      /** Up to three words to find, each a whole word or the first two to twenty characters of one, among the words of the path, the Product's name, tags, support group and description of a Project; one word also finds the paths that start with it. */
       readonly q?: string;
       /** Only the Projects that are part of this Product, by its id. */
       readonly product?: string;
@@ -3816,6 +3861,46 @@ export interface Operations {
       readonly "Idempotency-Key"?: string;
     };
     readonly body: Schemas["InventoryProjectChange"];
+    readonly result: Schemas["InventoryProject"];
+  };
+  /** Clear the owner of a Project */
+  readonly inventoryClearProjectOwner: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryOwnerReason"];
+    readonly result: Schemas["InventoryProject"];
+  };
+  /** Take the ownership of a Project */
+  readonly inventoryTakeProjectOwnership: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryOwnerReason"];
     readonly result: Schemas["InventoryProject"];
   };
   /** Star a Project */
@@ -6229,6 +6314,28 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  inventoryClearProductOwner: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/products/{product}/owner/clear",
+    pathParams: ["organization", "product"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryTakeProductOwnership: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/products/{product}/owner/take",
+    pathParams: ["organization", "product"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   inventoryUnarchiveProduct: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/products/{product}/unarchive",
@@ -6278,6 +6385,28 @@ export const operations = {
   inventoryUpdateProject: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/inventory/projects/{project}",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryClearProjectOwner: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/projects/{project}/owner/clear",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryTakeProjectOwnership: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/projects/{project}/owner/take",
     pathParams: ["organization", "project"],
     queryParams: [],
     headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],

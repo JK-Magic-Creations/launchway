@@ -6,7 +6,6 @@ import (
 	"math"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -79,7 +78,6 @@ const (
 	linkURLBound     = 500
 	slugBound        = 60
 	factsBound       = 200
-	termsBound       = 100
 	keysBound        = 250
 	levelWordBound   = 40
 	patternBound     = 200
@@ -188,22 +186,6 @@ func bySubject[R, V any](rows []R, subject func(R) uuid.UUID, value func(R) V) m
 	out := map[uuid.UUID][]V{}
 	for _, r := range rows {
 		out[subject(r)] = append(out[subject(r)], value(r))
-	}
-	return out
-}
-
-var notWord = regexp.MustCompile(`[^a-z0-9]+`)
-
-// wordsOf are the words of the texts, in lower case: runs of letters and digits of two to forty characters, each once, at most
-// termsBound of them. They are what a search names and what a Project is found by.
-func wordsOf(texts ...string) []string {
-	var out []string
-	for _, t := range texts {
-		for _, w := range notWord.Split(strings.ToLower(t), -1) {
-			if len(w) >= 2 && len(w) <= 40 && !slices.Contains(out, w) && len(out) < termsBound {
-				out = append(out, w)
-			}
-		}
 	}
 	return out
 }

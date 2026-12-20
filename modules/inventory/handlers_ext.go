@@ -5,7 +5,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // LevelNameBody is what an Organization calls a level, as the API shows it.
@@ -202,4 +205,60 @@ func fieldsBody(m []FieldValue) []FieldValue {
 		return []FieldValue{}
 	}
 	return m
+}
+
+// OwnerReasonBody is the body of the four operations that clear an owner or take ownership: why it is done, which the ledger keeps.
+type OwnerReasonBody struct {
+	Reason string `json:"reason"`
+}
+
+// ownerProduct changes the owner of the Product of the route, at the version If-Match names.
+func (h *handlers) ownerProduct(ctx context.Context, call *api.OrgCall, in OwnerReasonBody, move func(context.Context, *work.Unit, uuid.UUID, int64, string) (Product, error)) (ProductBody, error) {
+	p, err := h.currentProduct(ctx, call)
+	if err != nil {
+		return ProductBody{}, err
+	}
+	p, err = move(ctx, call.Unit, p.ID, p.Version, in.Reason)
+	if err != nil {
+		return ProductBody{}, problem(err)
+	}
+	call.SetETag(productETag(p))
+	return productBody(p), nil
+}
+
+// ownerProject changes the owner of the Project of the route, at the version of its facts that If-Match names.
+func (h *handlers) ownerProject(ctx context.Context, call *api.OrgCall, in OwnerReasonBody, move func(context.Context, *work.Unit, uuid.UUID, int64, string) (ProjectView, error)) (ProjectBody, error) {
+	id, err := projectID(call)
+	if err != nil {
+		return ProjectBody{}, err
+	}
+	cur, err := h.ProjectOf(ctx, call.Unit, id)
+	if err != nil {
+		return ProjectBody{}, problem(err)
+	}
+	if err = call.CheckIfMatch(projectETag(cur)); err != nil {
+		return ProjectBody{}, err
+	}
+	v, err := move(ctx, call.Unit, id, cur.Facts.Version, in.Reason)
+	if err != nil {
+		return ProjectBody{}, problem(err)
+	}
+	call.SetETag(projectETag(v))
+	return projectBody(v), nil
+}
+
+func (h *handlers) clearProductOwner(ctx context.Context, call *api.OrgCall, in OwnerReasonBody) (ProductBody, error) {
+	return h.ownerProduct(ctx, call, in, h.ClearProductOwner)
+}
+
+func (h *handlers) takeProductOwnership(ctx context.Context, call *api.OrgCall, in OwnerReasonBody) (ProductBody, error) {
+	return h.ownerProduct(ctx, call, in, h.TakeProductOwnership)
+}
+
+func (h *handlers) clearProjectOwner(ctx context.Context, call *api.OrgCall, in OwnerReasonBody) (ProjectBody, error) {
+	return h.ownerProject(ctx, call, in, h.ClearProjectOwner)
+}
+
+func (h *handlers) takeProjectOwnership(ctx context.Context, call *api.OrgCall, in OwnerReasonBody) (ProjectBody, error) {
+	return h.ownerProject(ctx, call, in, h.TakeProjectOwnership)
 }

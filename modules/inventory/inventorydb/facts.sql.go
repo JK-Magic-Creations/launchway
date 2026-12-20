@@ -130,7 +130,7 @@ type InsertFactsParams struct {
 	Importance   *string
 	ProductID    *uuid.UUID
 	Links        []byte
-	Path         string
+	Path         []byte
 	Source       string
 }
 
@@ -177,7 +177,7 @@ JOIN unnest($5::text[]) WITH ORDINALITY AS t (tag, n) ON t.n = i.n
 type InsertTagsParams struct {
 	OrgID     uuid.UUID
 	ProjectID uuid.UUID
-	Path      string
+	Path      []byte
 	Ids       []uuid.UUID
 	Tags      []string
 }
@@ -223,6 +223,25 @@ func (q *Queries) LockFacts(ctx context.Context, arg LockFactsParams) (Inventory
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const refreshFactsPath = `-- name: RefreshFactsPath :execrows
+UPDATE inventory.project_facts SET path = $1 WHERE org_id = $2 AND id = $3 AND path <> $1
+`
+
+type RefreshFactsPathParams struct {
+	Path  []byte
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The path of a Project, written beside its facts; the version does not move, for no fact changed.
+func (q *Queries) RefreshFactsPath(ctx context.Context, arg RefreshFactsPathParams) (int64, error) {
+	result, err := q.db.Exec(ctx, refreshFactsPath, arg.Path, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const tagsByProjects = `-- name: TagsByProjects :many
@@ -275,7 +294,7 @@ type UpdateFactsParams struct {
 	Importance   *string
 	ProductID    *uuid.UUID
 	Links        []byte
-	Path         string
+	Path         []byte
 	Source       string
 	OrgID        uuid.UUID
 	ID           uuid.UUID

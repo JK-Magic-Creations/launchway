@@ -25,17 +25,22 @@ const (
 	scaleChildren = 100
 	scaleQueries  = "modules/inventory/inventorydb"
 	scaleRare     = 3
+	// scaleRareProduct Projects are in a Product of their own, and scaleRareOwner of them have an owner nobody else is.
+	scaleRareProduct = 12
+	scaleRareOwner   = 5
 )
 
 // fillScale gives one Organization ten thousand Projects, all described, in one Product, all with the tag "bulk" and the word
-// "common", and three of them the word "rare", and another Organization a Product of its own. The Projects are made in one statement
+// "common", and three of them the word "rare", twelve of them a Product of their own and five an owner of their own, and another
+// Organization a Product of its own. The Projects are made in one statement
 // by the fixture of the kernel's tests; their facts are written with the module's own statements, a few hundred Projects to a unit.
-func fillScale(t *testing.T, w *world) (org uuid.UUID, product inventory.Product) {
+func fillScale(t *testing.T, w *world) (org uuid.UUID, product, rareProduct inventory.Product) {
 	t.Helper()
 	org = w.a.Organization().ID()
 	w.project(t, w.a, uuid.Nil, "made-first")
 	projectsfix.WriteTree(t, w.appURL, org, projectsfix.Tree{Tops: scaleTops, Children: scaleChildren}, time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
 	product = w.mustProduct(t, w.a, "Everything")
+	rareProduct = w.mustProduct(t, w.a, "Rare")
 	w.mustProduct(t, w.b, "Other")
 	var all []projects.Project
 	for after := ""; ; {
@@ -62,13 +67,20 @@ func fillScale(t *testing.T, w *world) (org uuid.UUID, product inventory.Product
 					terms = append(terms, "rare")
 				}
 				ids := []uuid.UUID{uuid.New(), uuid.New()}
+				facts := inventorydb.InsertFactsParams{OrgID: org, ID: p.ID, ProductID: &product.ID, Links: []byte("[]"), Path: []byte(p.Path), Source: "manual"}
+				if from+n >= len(all)-scaleRareProduct {
+					facts.ProductID = &rareProduct.ID
+				}
+				if from+n >= len(all)-scaleRareOwner {
+					facts.OwnerID = ptr(bob)
+				}
 				if err := errors.Join(
 					func() error {
-						_, err := q.InsertFacts(ctx, inventorydb.InsertFactsParams{OrgID: org, ID: p.ID, ProductID: &product.ID, Links: []byte("[]"), Path: p.Path, Source: "manual"})
+						_, err := q.InsertFacts(ctx, facts)
 						return err
 					}(),
-					q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: p.ID, Path: p.Path, Ids: ids[:1], Tags: []string{"bulk"}}),
-					q.InsertTerms(ctx, inventorydb.InsertTermsParams{OrgID: org, ProjectID: p.ID, Path: p.Path, Ids: ids[:len(terms)], Terms: terms}),
+					q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: p.ID, Path: []byte(p.Path), Ids: ids[:1], Tags: []string{"bulk"}}),
+					q.InsertTerms(ctx, inventorydb.InsertTermsParams{OrgID: org, ProjectID: p.ID, Path: []byte(p.Path), Ids: ids[:len(terms)], Terms: terms}),
 				); err != nil {
 					return err
 				}
@@ -81,14 +93,14 @@ func fillScale(t *testing.T, w *world) (org uuid.UUID, product inventory.Product
 	for _, table := range []string{"project_facts", "project_tags", "search_terms"} {
 		testlib.Analyze(t, w.appURL, "inventory."+table)
 	}
-	return org, product
+	return org, product, rareProduct
 }
 
 // A Product, a tag or a word that selects more than ten thousand Projects is listed in full, a page at a time, in the order of the
 // paths, none twice and none missed; a rare word is found at once.
 func TestAListSelectedByFactsPagesPastTenThousandProjects(t *testing.T) {
 	w := newWorld(t)
-	_, product := fillScale(t, w)
+	_, product, _ := fillScale(t, w)
 	for name, q := range map[string]inventory.ProjectQuery{
 		"a Product": {Product: product.ID, Limit: 998},
 		"a tag":     {Tag: "bulk", Limit: 998},
@@ -118,17 +130,17 @@ func TestAListSelectedByFactsPagesPastTenThousandProjects(t *testing.T) {
 
 func uuidArg(id uuid.UUID) string { return "'" + id.String() + "'::uuid" }
 
-// The statement of the lists reads by index, and a page costs the page, never the number of Projects it selects: a rare word reads a
-// handful of rows, and a word, a tag or a Product that selects every Project reads the rows of the page and one probe of each filter
-// for each of them (the most is written beside each case).
+// The statement of the lists reads by index, and a page costs the page, never the number of Projects it selects: a rare word, a rare
+// Product and a rare owner read a handful of rows, and a word, a tag or a Product that selects every Project reads the rows of the page
+// and one probe of each other filter for each of them (the most is written beside each case).
 func TestTheStatementsOfTheListsReadAPageAndNoMore(t *testing.T) {
 	w := newWorld(t)
-	org, product := fillScale(t, w)
+	org, product, rare := fillScale(t, w)
 	zero, none := uuidArg(uuid.Nil), "NULL::uuid"
-	// org, after path, after id, driver, has product, has owner, product, owner, tag, starred, member, has identifier, scheme,
+	// org, product, after path, after id, driver, has product, has owner, owner, tag, starred, member, has identifier, scheme,
 	// identifier value, has field, definition, field value, term1, term2, term3, limit
-	args := func(driver, product string, hasProduct bool, tag, term string) []string {
-		return []string{uuidArg(org), "''", zero, "'" + driver + "'", fmt.Sprint(hasProduct), "false", product, none, "'" + tag + "'", "false", zero, "false", zero, "''",
+	args := func(driver, product, owner string, hasProduct, hasOwner bool, tag, term string) []string {
+		return []string{uuidArg(org), product, "''", zero, "'" + driver + "'", fmt.Sprint(hasProduct), fmt.Sprint(hasOwner), owner, "'" + tag + "'", "false", zero, "false", zero, "''",
 			"false", zero, "''", "'" + term + "'", "''", "''", "100"}
 	}
 	for _, c := range []struct {
@@ -136,14 +148,19 @@ func TestTheStatementsOfTheListsReadAPageAndNoMore(t *testing.T) {
 		args []string
 		most int64
 	}{
-		{"a rare word", args("term", none, false, "", "rare"), 10},
-		{"a common word", args("term", none, false, "", "common"), 200},
-		{"a tag every Project has", args("tag", none, false, "bulk", ""), 200},
-		{"a Product every Project is part of", args("facts", uuidArg(product.ID), true, "", ""), 200},
-		{"a Product and a tag", args("tag", uuidArg(product.ID), true, "bulk", ""), 300},
+		{"a rare word", args("term", none, none, false, false, "", "rare"), 10},
+		{"a common word", args("term", none, none, false, false, "", "common"), 200},
+		{"a tag every Project has", args("tag", none, none, false, false, "bulk", ""), 200},
+		{"a Product every Project is part of", args("product", uuidArg(product.ID), none, false, false, "", ""), 110},
+		{"a Product and a tag, walking the Product", args("product", uuidArg(product.ID), none, false, false, "bulk", ""), 210},
+		{"a rare Product", args("product", uuidArg(rare.ID), none, false, false, "", ""), scaleRareProduct + 3},
+		{"a rare Product and the tag every Project has, walking the Product", args("product", uuidArg(rare.ID), none, false, false, "bulk", ""), 3 * scaleRareProduct},
+		{"a rare owner", args("owner", none, uuidArg(bob), false, false, "", ""), scaleRareOwner + 3},
+		{"a rare owner and the tag every Project has, walking the owner", args("owner", none, uuidArg(bob), false, false, "bulk", ""), 3 * scaleRareOwner},
+		{"a common Product and a rare owner, walking the owner", args("owner", uuidArg(product.ID), uuidArg(bob), true, false, "", ""), 3 * scaleRareOwner},
 	} {
 		plan := testlib.ExplainGenericBound(t, w.appURL, org.String(), scaleQueries, "listBy", c.args...)
-		t.Logf("%-36s indexes %v, rows read %d, thrown away %d", c.name, plan.Indexes, plan.Read, plan.Discarded)
+		t.Logf("%-66s indexes %v, rows read %d, thrown away %d", c.name, plan.Indexes, plan.Read, plan.Discarded)
 		if len(plan.SeqScans) != 0 || len(plan.Indexes) == 0 {
 			t.Errorf("%s reads %v from beginning to end, indexes %v", c.name, plan.SeqScans, plan.Indexes)
 		}
@@ -154,6 +171,51 @@ func TestTheStatementsOfTheListsReadAPageAndNoMore(t *testing.T) {
 		}
 		if plan.Read > c.most || plan.Sorted != 0 {
 			t.Errorf("%s reads %d rows and sorts %d, more than the %d its page needs", c.name, plan.Read, plan.Sorted, c.most)
+		}
+	}
+}
+
+// The index a list walks is the one of the filter that selects the fewest Projects, whatever the order the filters are listed in: a
+// rare Product with a tag every Project has walks the Product, a rare owner the owner, a rare word the word, and filters that all
+// select many go by the order star, identifier, field, Product, owner, tag, word. The words are read rarest first.
+func TestTheListWalksTheIndexOfTheFilterThatSelectsTheFewest(t *testing.T) {
+	w := newWorld(t)
+	_, product, rare := fillScale(t, w)
+	for _, c := range []struct {
+		name      string
+		query     inventory.ProjectQuery
+		kind      string
+		firstWord string
+		found     int
+	}{
+		{"a rare Product and a common tag", inventory.ProjectQuery{Product: rare.ID, Tag: "bulk"}, "product", "", scaleRareProduct},
+		{"a rare owner and a common tag", inventory.ProjectQuery{Owner: bob, Tag: "bulk"}, "owner", "", scaleRareOwner},
+		{"a common Product and a rare owner", inventory.ProjectQuery{Product: product.ID, Owner: bob}, "owner", "", 0},
+		{"a rare Product and a rare owner", inventory.ProjectQuery{Product: rare.ID, Owner: bob}, "owner", "", scaleRareOwner},
+		{"a common tag and a rare word", inventory.ProjectQuery{Tag: "bulk", Q: "rare"}, "term", "rare", scaleRare},
+		{"a rare Product and two words", inventory.ProjectQuery{Product: rare.ID, Q: "common rare"}, "term", "rare", scaleRare},
+		{"a common Product and a common tag go by the order of the kinds", inventory.ProjectQuery{Product: product.ID, Tag: "bulk"}, "product", "", -1},
+		{"a Product alone", inventory.ProjectQuery{Product: rare.ID}, "product", "", scaleRareProduct},
+		{"two words alone put the rarer first", inventory.ProjectQuery{Q: "common rare"}, "", "rare", scaleRare},
+		{"a word alone", inventory.ProjectQuery{Q: "common"}, "", "common", -1},
+	} {
+		var kind string
+		var words []string
+		if err := w.as(t, alice, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+			kind, words, err = w.r.ChosenIndex(ctx, u, c.query)
+			return err
+		}); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if kind != c.kind || (c.firstWord != "" && words[0] != c.firstWord) {
+			t.Errorf("%s walks %q, words %v; want %q first word %q", c.name, kind, words, c.kind, c.firstWord)
+		}
+		if c.found >= 0 {
+			q := c.query
+			q.Limit = 101
+			if got := w.walk(t, q); len(got) != c.found {
+				t.Errorf("%s lists %d Projects, want %d", c.name, len(got), c.found)
+			}
 		}
 	}
 }

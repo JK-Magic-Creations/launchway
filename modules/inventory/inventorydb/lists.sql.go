@@ -29,6 +29,90 @@ func (q *Queries) DeleteTerms(ctx context.Context, arg DeleteTermsParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const driverSizes = `-- name: DriverSizes :one
+SELECT
+  CASE WHEN $1::bool THEN (SELECT count(*) FROM (SELECT 1 FROM inventory.stars x WHERE x.org_id = $2::uuid AND x.member_id = $3::uuid LIMIT $4::int) AS c) ELSE -1 END::int8 AS stars,
+  CASE WHEN $5::bool THEN (SELECT count(*) FROM (SELECT 1 FROM inventory.identifiers x WHERE x.org_id = $2::uuid AND x.scheme_id = $6::uuid AND x.value = $7::text LIMIT $4::int) AS c) ELSE -1 END::int8 AS identifiers,
+  CASE WHEN $8::bool THEN (SELECT count(*) FROM (SELECT 1 FROM inventory.field_values x WHERE x.org_id = $2::uuid AND x.definition_id = $9::uuid AND x.value = $10::text LIMIT $4::int) AS c) ELSE -1 END::int8 AS fields,
+  CASE WHEN $11::bool THEN (SELECT count(*) FROM (SELECT 1 FROM inventory.project_facts x WHERE x.org_id = $2::uuid AND x.product_id = $12::uuid LIMIT $4::int) AS c) ELSE -1 END::int8 AS products,
+  CASE WHEN $13::bool THEN (SELECT count(*) FROM (SELECT 1 FROM inventory.project_facts x WHERE x.org_id = $2::uuid AND x.owner_id = $14::uuid LIMIT $4::int) AS c) ELSE -1 END::int8 AS owners,
+  CASE WHEN $15::text <> '' THEN (SELECT count(*) FROM (SELECT 1 FROM inventory.project_tags x WHERE x.org_id = $2::uuid AND x.tag = $15::text LIMIT $4::int) AS c) ELSE -1 END::int8 AS tags,
+  CASE WHEN $16::text <> '' THEN (SELECT count(*) FROM (SELECT 1 FROM inventory.search_terms x WHERE x.org_id = $2::uuid AND x.term = $16::text LIMIT $4::int) AS c) ELSE -1 END::int8 AS term1,
+  CASE WHEN $17::text <> '' THEN (SELECT count(*) FROM (SELECT 1 FROM inventory.search_terms x WHERE x.org_id = $2::uuid AND x.term = $17::text LIMIT $4::int) AS c) ELSE -1 END::int8 AS term2,
+  CASE WHEN $18::text <> '' THEN (SELECT count(*) FROM (SELECT 1 FROM inventory.search_terms x WHERE x.org_id = $2::uuid AND x.term = $18::text LIMIT $4::int) AS c) ELSE -1 END::int8 AS term3
+`
+
+type DriverSizesParams struct {
+	HasStar         bool
+	OrgID           uuid.UUID
+	MemberID        uuid.UUID
+	Bound           int32
+	HasIdentifier   bool
+	SchemeID        uuid.UUID
+	IdentifierValue string
+	HasField        bool
+	DefinitionID    uuid.UUID
+	FieldValue      string
+	HasProduct      bool
+	ProductID       uuid.UUID
+	HasOwner        bool
+	OwnerID         uuid.UUID
+	Tag             string
+	Term1           string
+	Term2           string
+	Term3           string
+}
+
+type DriverSizesRow struct {
+	Stars       int64
+	Identifiers int64
+	Fields      int64
+	Products    int64
+	Owners      int64
+	Tags        int64
+	Term1       int64
+	Term2       int64
+	Term3       int64
+}
+
+// How many Projects each filter given selects, each counted up to a bound from the index of its own kind, and -1 for a filter not
+// given: what the caller reads to walk the index of the filter that selects the fewest. At most bound entries are read for each.
+func (q *Queries) DriverSizes(ctx context.Context, arg DriverSizesParams) (DriverSizesRow, error) {
+	row := q.db.QueryRow(ctx, driverSizes,
+		arg.HasStar,
+		arg.OrgID,
+		arg.MemberID,
+		arg.Bound,
+		arg.HasIdentifier,
+		arg.SchemeID,
+		arg.IdentifierValue,
+		arg.HasField,
+		arg.DefinitionID,
+		arg.FieldValue,
+		arg.HasProduct,
+		arg.ProductID,
+		arg.HasOwner,
+		arg.OwnerID,
+		arg.Tag,
+		arg.Term1,
+		arg.Term2,
+		arg.Term3,
+	)
+	var i DriverSizesRow
+	err := row.Scan(
+		&i.Stars,
+		&i.Identifiers,
+		&i.Fields,
+		&i.Products,
+		&i.Owners,
+		&i.Tags,
+		&i.Term1,
+		&i.Term2,
+		&i.Term3,
+	)
+	return i, err
+}
+
 const eraseTerms = `-- name: EraseTerms :execrows
 DELETE FROM inventory.search_terms
 WHERE inventory.search_terms.org_id = $1::uuid AND inventory.search_terms.id IN (
@@ -60,7 +144,7 @@ JOIN unnest($5::text[]) WITH ORDINALITY AS t (term, n) ON t.n = i.n
 type InsertTermsParams struct {
 	OrgID     uuid.UUID
 	ProjectID uuid.UUID
-	Path      string
+	Path      []byte
 	Ids       []uuid.UUID
 	Terms     []string
 }
@@ -80,86 +164,93 @@ func (q *Queries) InsertTerms(ctx context.Context, arg InsertTermsParams) error 
 const listBy = `-- name: ListBy :many
 
 SELECT u.project_id, u.path FROM (
-  (SELECT d.project_id, d.path FROM (SELECT f0.id AS project_id, f0.path FROM inventory.project_facts f0 WHERE f0.org_id = $1 AND (f0.path, f0.id) > ($2::text, $3::uuid)
-    AND $4::text = 'facts') AS d
+  (SELECT d.project_id, d.path FROM (SELECT f0.id AS project_id, f0.path FROM inventory.project_facts f0 WHERE f0.org_id = $1 AND f0.product_id = $2 AND (f0.path, f0.id) > ($3::bytea, $4::uuid) AND $5::text = 'product') AS d
   WHERE true
-  AND (NOT $5::bool AND NOT $6::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
-       AND (NOT $5::bool OR f.product_id = $7) AND (NOT $6::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
-  AND ($9::text = '' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $10::bool OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $12::bool OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $15::bool OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND ($18::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $6::bool AND NOT $7::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
+       AND (NOT $6::bool OR f.product_id = $2) AND (NOT $7::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
+  AND ($9::text = '' OR $5::text = 'tag' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $10::bool OR $5::text = 'star' OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $12::bool OR $5::text = 'identifier' OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $15::bool OR $5::text = 'field' OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND ($18::text = '' OR $5::text = 'term' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($19::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $19::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($20::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $20::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   ORDER BY d.path, d.project_id LIMIT $21::int)
   UNION ALL
-  (SELECT d.project_id, d.path FROM (SELECT t0.project_id, t0.path FROM inventory.project_tags t0 WHERE t0.org_id = $1 AND t0.tag = $9::text AND (t0.path, t0.project_id) > ($2::text, $3::uuid)
-    AND $4::text = 'tag') AS d
+  (SELECT d.project_id, d.path FROM (SELECT f0.id AS project_id, f0.path FROM inventory.project_facts f0 WHERE f0.org_id = $1 AND f0.owner_id = $8 AND (f0.path, f0.id) > ($3::bytea, $4::uuid) AND $5::text = 'owner') AS d
   WHERE true
-  AND (NOT $5::bool AND NOT $6::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
-       AND (NOT $5::bool OR f.product_id = $7) AND (NOT $6::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
-  AND ($9::text = '' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $10::bool OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $12::bool OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $15::bool OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND ($18::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $6::bool AND NOT $7::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
+       AND (NOT $6::bool OR f.product_id = $2) AND (NOT $7::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
+  AND ($9::text = '' OR $5::text = 'tag' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $10::bool OR $5::text = 'star' OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $12::bool OR $5::text = 'identifier' OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $15::bool OR $5::text = 'field' OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND ($18::text = '' OR $5::text = 'term' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($19::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $19::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($20::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $20::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   ORDER BY d.path, d.project_id LIMIT $21::int)
   UNION ALL
-  (SELECT d.project_id, d.path FROM (SELECT s0.project_id, s0.path FROM inventory.stars s0 WHERE s0.org_id = $1 AND s0.member_id = $11 AND (s0.path, s0.project_id) > ($2::text, $3::uuid)
-    AND $4::text = 'star') AS d
+  (SELECT d.project_id, d.path FROM (SELECT t0.project_id, t0.path FROM inventory.project_tags t0 WHERE t0.org_id = $1 AND t0.tag = $9::text AND (t0.path, t0.project_id) > ($3::bytea, $4::uuid) AND $5::text = 'tag') AS d
   WHERE true
-  AND (NOT $5::bool AND NOT $6::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
-       AND (NOT $5::bool OR f.product_id = $7) AND (NOT $6::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
-  AND ($9::text = '' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $10::bool OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $12::bool OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $15::bool OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND ($18::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $6::bool AND NOT $7::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
+       AND (NOT $6::bool OR f.product_id = $2) AND (NOT $7::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
+  AND ($9::text = '' OR $5::text = 'tag' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $10::bool OR $5::text = 'star' OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $12::bool OR $5::text = 'identifier' OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $15::bool OR $5::text = 'field' OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND ($18::text = '' OR $5::text = 'term' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($19::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $19::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($20::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $20::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   ORDER BY d.path, d.project_id LIMIT $21::int)
   UNION ALL
-  (SELECT d.project_id, d.path FROM (SELECT i0.subject_id AS project_id, i0.path FROM inventory.identifiers i0 WHERE i0.org_id = $1 AND i0.scheme_id = $13 AND i0.value = $14 AND i0.level = 'project' AND (i0.path, i0.subject_id) > ($2::text, $3::uuid)
-    AND $4::text = 'identifier') AS d
+  (SELECT d.project_id, d.path FROM (SELECT s0.project_id, s0.path FROM inventory.stars s0 WHERE s0.org_id = $1 AND s0.member_id = $11 AND (s0.path, s0.project_id) > ($3::bytea, $4::uuid) AND $5::text = 'star') AS d
   WHERE true
-  AND (NOT $5::bool AND NOT $6::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
-       AND (NOT $5::bool OR f.product_id = $7) AND (NOT $6::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
-  AND ($9::text = '' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $10::bool OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $12::bool OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $15::bool OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND ($18::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $6::bool AND NOT $7::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
+       AND (NOT $6::bool OR f.product_id = $2) AND (NOT $7::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
+  AND ($9::text = '' OR $5::text = 'tag' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $10::bool OR $5::text = 'star' OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $12::bool OR $5::text = 'identifier' OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $15::bool OR $5::text = 'field' OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND ($18::text = '' OR $5::text = 'term' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($19::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $19::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($20::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $20::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   ORDER BY d.path, d.project_id LIMIT $21::int)
   UNION ALL
-  (SELECT d.project_id, d.path FROM (SELECT v0.subject_id AS project_id, v0.path FROM inventory.field_values v0 WHERE v0.org_id = $1 AND v0.definition_id = $16 AND v0.value = $17 AND (v0.path, v0.subject_id) > ($2::text, $3::uuid)
-    AND $4::text = 'field') AS d
+  (SELECT d.project_id, d.path FROM (SELECT i0.subject_id AS project_id, i0.path FROM inventory.identifiers i0 WHERE i0.org_id = $1 AND i0.scheme_id = $13 AND i0.value = $14 AND i0.level = 'project' AND (i0.path, i0.subject_id) > ($3::bytea, $4::uuid) AND $5::text = 'identifier') AS d
   WHERE true
-  AND (NOT $5::bool AND NOT $6::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
-       AND (NOT $5::bool OR f.product_id = $7) AND (NOT $6::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
-  AND ($9::text = '' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $10::bool OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $12::bool OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $15::bool OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND ($18::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $6::bool AND NOT $7::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
+       AND (NOT $6::bool OR f.product_id = $2) AND (NOT $7::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
+  AND ($9::text = '' OR $5::text = 'tag' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $10::bool OR $5::text = 'star' OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $12::bool OR $5::text = 'identifier' OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $15::bool OR $5::text = 'field' OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND ($18::text = '' OR $5::text = 'term' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($19::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $19::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($20::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $20::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   ORDER BY d.path, d.project_id LIMIT $21::int)
   UNION ALL
-  (SELECT d.project_id, d.path FROM (SELECT w0.project_id, w0.path FROM inventory.search_terms w0 WHERE w0.org_id = $1 AND w0.term = $18::text AND (w0.path, w0.project_id) > ($2::text, $3::uuid)
-    AND $4::text = 'term') AS d
+  (SELECT d.project_id, d.path FROM (SELECT v0.subject_id AS project_id, v0.path FROM inventory.field_values v0 WHERE v0.org_id = $1 AND v0.definition_id = $16 AND v0.value = $17 AND (v0.path, v0.subject_id) > ($3::bytea, $4::uuid) AND $5::text = 'field') AS d
   WHERE true
-  AND (NOT $5::bool AND NOT $6::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
-       AND (NOT $5::bool OR f.product_id = $7) AND (NOT $6::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
-  AND ($9::text = '' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $10::bool OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $12::bool OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND (NOT $15::bool OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
-  AND ($18::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $6::bool AND NOT $7::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
+       AND (NOT $6::bool OR f.product_id = $2) AND (NOT $7::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
+  AND ($9::text = '' OR $5::text = 'tag' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $10::bool OR $5::text = 'star' OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $12::bool OR $5::text = 'identifier' OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $15::bool OR $5::text = 'field' OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND ($18::text = '' OR $5::text = 'term' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND ($19::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $19::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND ($20::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $20::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  ORDER BY d.path, d.project_id LIMIT $21::int)
+  UNION ALL
+  (SELECT d.project_id, d.path FROM (SELECT w0.project_id, w0.path FROM inventory.search_terms w0 WHERE w0.org_id = $1 AND w0.term = $18::text AND (w0.path, w0.project_id) > ($3::bytea, $4::uuid) AND $5::text = 'term') AS d
+  WHERE true
+  AND (NOT $6::bool AND NOT $7::bool OR ((SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.id = d.project_id
+       AND (NOT $6::bool OR f.product_id = $2) AND (NOT $7::bool OR f.owner_id = $8) LIMIT 1) IS NOT NULL))
+  AND ($9::text = '' OR $5::text = 'tag' OR ((SELECT 1 FROM inventory.project_tags t WHERE t.org_id = $1 AND t.tag = $9::text AND t.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $10::bool OR $5::text = 'star' OR ((SELECT 1 FROM inventory.stars s WHERE s.org_id = $1 AND s.member_id = $11 AND s.project_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $12::bool OR $5::text = 'identifier' OR ((SELECT 1 FROM inventory.identifiers i WHERE i.org_id = $1 AND i.scheme_id = $13 AND i.value = $14 AND i.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND (NOT $15::bool OR $5::text = 'field' OR ((SELECT 1 FROM inventory.field_values v WHERE v.org_id = $1 AND v.definition_id = $16 AND v.value = $17 AND v.subject_id = d.project_id LIMIT 1) IS NOT NULL))
+  AND ($18::text = '' OR $5::text = 'term' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $18::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($19::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $19::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   AND ($20::text = '' OR ((SELECT 1 FROM inventory.search_terms w WHERE w.org_id = $1 AND w.term = $20::text AND w.project_id = d.project_id LIMIT 1) IS NOT NULL))
   ORDER BY d.path, d.project_id LIMIT $21::int)
@@ -170,12 +261,12 @@ LIMIT $21::int
 
 type ListByParams struct {
 	OrgID           uuid.UUID
-	AfterPath       string
+	ProductID       *uuid.UUID
+	AfterPath       []byte
 	AfterID         uuid.UUID
 	Driver          string
 	HasProduct      bool
 	HasOwner        bool
-	ProductID       *uuid.UUID
 	OwnerID         *uuid.UUID
 	Tag             string
 	Starred         bool
@@ -194,22 +285,26 @@ type ListByParams struct {
 
 type ListByRow struct {
 	ProjectID uuid.UUID
-	Path      string
+	Path      []byte
 }
 
 // The lists of Projects selected by their facts, in one statement. The driver names the index of one kind of fact to walk, in the order
 // of the paths of the Projects kept beside each fact; the other filters given are held by a scalar probe of the index of their own kind
 // for each row (which the database cannot turn into a scan of the whole kind), so a list pages by (path, id) at the cost of the page,
-// whatever the Organization holds. A filter not given is switched off by its flag, and a branch of another driver reads nothing.
+// whatever the Organization holds. A filter not given is switched off by its flag, and a branch of another driver reads nothing. The
+// driver is chosen by the caller from how many Projects each filter selects (list_drivers.go). A probe is skipped for the filter the
+// driver walks, which it holds already; for the Product and the owner the caller does so by sending the flag as false.
+// Every path is kept as bytes (bytea), as the kernel keeps its own, so the keyset after a path means the same everywhere and no
+// collation of the database can order two copies differently.
 func (q *Queries) ListBy(ctx context.Context, arg ListByParams) ([]ListByRow, error) {
 	rows, err := q.db.Query(ctx, listBy,
 		arg.OrgID,
+		arg.ProductID,
 		arg.AfterPath,
 		arg.AfterID,
 		arg.Driver,
 		arg.HasProduct,
 		arg.HasOwner,
-		arg.ProductID,
 		arg.OwnerID,
 		arg.Tag,
 		arg.Starred,
@@ -248,7 +343,7 @@ UPDATE inventory.field_values SET path = $1 WHERE org_id = $2 AND subject_id = $
 `
 
 type RefreshFieldValuesPathParams struct {
-	Path      string
+	Path      []byte
 	OrgID     uuid.UUID
 	ProjectID uuid.UUID
 }
@@ -266,7 +361,7 @@ UPDATE inventory.identifiers SET path = $1 WHERE org_id = $2 AND subject_id = $3
 `
 
 type RefreshIdentifiersPathParams struct {
-	Path      string
+	Path      []byte
 	OrgID     uuid.UUID
 	ProjectID uuid.UUID
 }
@@ -284,7 +379,7 @@ UPDATE inventory.stars SET path = $1 WHERE org_id = $2 AND project_id = $3 AND p
 `
 
 type RefreshStarsPathParams struct {
-	Path      string
+	Path      []byte
 	OrgID     uuid.UUID
 	ProjectID uuid.UUID
 }
@@ -302,7 +397,7 @@ UPDATE inventory.project_tags SET path = $1 WHERE org_id = $2 AND project_id = $
 `
 
 type RefreshTagsPathParams struct {
-	Path      string
+	Path      []byte
 	OrgID     uuid.UUID
 	ProjectID uuid.UUID
 }

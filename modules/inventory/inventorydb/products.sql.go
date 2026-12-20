@@ -28,6 +28,24 @@ func (q *Queries) CountProducts(ctx context.Context, arg CountProductsParams) (i
 	return count, err
 }
 
+const countProjectsOfProduct = `-- name: CountProjectsOfProduct :one
+SELECT count(*) FROM (SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.product_id = $2 LIMIT $3::int) AS counted
+`
+
+type CountProjectsOfProductParams struct {
+	OrgID     uuid.UUID
+	ProductID *uuid.UUID
+	Bound     int32
+}
+
+// How many Projects have a Product's facts, counted up to a bound from the index of the Product's Projects.
+func (q *Queries) CountProjectsOfProduct(ctx context.Context, arg CountProjectsOfProductParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countProjectsOfProduct, arg.OrgID, arg.ProductID, arg.Bound)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createProduct = `-- name: CreateProduct :one
 INSERT INTO inventory.products (org_id, id, name, slug, description, owner_id, importance, source)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -275,6 +293,37 @@ func (q *Queries) ProductsByIDs(ctx context.Context, arg ProductsByIDsParams) ([
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const projectsOfProduct = `-- name: ProjectsOfProduct :many
+SELECT f.id FROM inventory.project_facts f WHERE f.org_id = $1 AND f.product_id = $2 ORDER BY f.path, f.id LIMIT $3::int
+`
+
+type ProjectsOfProductParams struct {
+	OrgID     uuid.UUID
+	ProductID *uuid.UUID
+	RowLimit  int32
+}
+
+// The ids of the Projects of a Product, in the order of their paths, at most row_limit.
+func (q *Queries) ProjectsOfProduct(ctx context.Context, arg ProjectsOfProductParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, projectsOfProduct, arg.OrgID, arg.ProductID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

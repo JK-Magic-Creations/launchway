@@ -109,7 +109,7 @@ type InsertIdentifierParams struct {
 	Level     string
 	SubjectID uuid.UUID
 	SchemeID  uuid.UUID
-	Path      string
+	Path      []byte
 	Value     string
 	IsUnique  bool
 }

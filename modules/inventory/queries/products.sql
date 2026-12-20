@@ -45,3 +45,11 @@ DELETE FROM inventory.products
 WHERE inventory.products.org_id = @org_id::uuid AND inventory.products.id IN (
     SELECT p.id FROM inventory.products p WHERE p.org_id = @org_id::uuid ORDER BY p.id LIMIT @batch::int
 );
+
+-- name: CountProjectsOfProduct :one
+-- How many Projects have a Product's facts, counted up to a bound from the index of the Product's Projects.
+SELECT count(*) FROM (SELECT 1 FROM inventory.project_facts f WHERE f.org_id = @org_id AND f.product_id = @product_id LIMIT @bound::int) AS counted;
+
+-- name: ProjectsOfProduct :many
+-- The ids of the Projects of a Product, in the order of their paths, at most row_limit.
+SELECT f.id FROM inventory.project_facts f WHERE f.org_id = @org_id AND f.product_id = @product_id ORDER BY f.path, f.id LIMIT @row_limit::int;

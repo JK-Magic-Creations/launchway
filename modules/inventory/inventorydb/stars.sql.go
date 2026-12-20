@@ -79,7 +79,7 @@ type InsertStarParams struct {
 	ID        uuid.UUID
 	MemberID  uuid.UUID
 	ProjectID uuid.UUID
-	Path      string
+	Path      []byte
 }
 
 // A member's star on a Project; no row when it is there already.

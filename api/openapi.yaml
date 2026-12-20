@@ -6823,6 +6823,172 @@ paths:
         - inventory.product_archived
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/products/{product}/owner/clear:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryClearProductOwner
+      summary: Clear the owner of a Product
+      description: 'Empties the owner of a Product when If-Match holds the ETag of the version that was read, for a Product whose owner has left: only the owner changes an owner, and nobody else can be named one yet, so a holder of the permission to configure the inventory clears it. The reason is required and the ledger keeps it, with who did it and who the owner was. A Product with no owner is left as it is.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The short name of the Product.
+          name: product
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 60
+            pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryOwnerReason'
+            example:
+              reason: The owner left the company.
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                description: Everything that takes a customer's money.
+                name: Payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                fields:
+                  - key: cost_center
+                    value: CC-42
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-1001
+                importance: critical
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                slug: payments
+                source: manual
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.owner_cleared
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/products/{product}/owner/take:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryTakeProductOwnership
+      summary: Take the ownership of a Product
+      description: Makes the person who acts the owner of a Product, whoever its owner was, when If-Match holds the ETag of the version that was read. The caller must be a person. The reason is required and the ledger keeps it, with who did it and who the owner was. A person who owns the Product already changes nothing.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The short name of the Product.
+          name: product
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 60
+            pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryOwnerReason'
+            example:
+              reason: The owner left the company.
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                description: Everything that takes a customer's money.
+                name: Payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                fields:
+                  - key: cost_center
+                    value: CC-42
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-1001
+                importance: critical
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                slug: payments
+                source: manual
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.owner_taken
+      x-launchway-safety: change
+      x-launchway-scope: organization
   /v1/organizations/{organization}/inventory/products/{product}/unarchive:
     post:
       tags:
@@ -6910,7 +7076,7 @@ paths:
         - inventory
       operationId: inventoryListProjects
       summary: List the Projects of an Organization
-      description: 'Returns a page of the Projects of the Organization in the order of their paths, with the facts the inventory keeps of each: a Project with no Product shows none, and the default Project is listed as the place where nothing has a Project yet. Filters narrow the list and the search takes up to three words, which a Project must all have among the words of its path, description, support group and tags; one word also finds the Projects whose path starts with it. Every page costs the page, whatever the Organization holds. A list selected by facts orders by the path as it was at the last change of the facts of each Project, and one asked for a state may hold fewer items than the limit while more follow.'
+      description: 'Returns a page of the Projects of the Organization in the order of their paths, with the facts the inventory keeps of each: a Project with no Product shows none, and the default Project is listed as the place where nothing has a Project yet. Filters narrow the list and the search takes up to three words, each a whole word or the first two to twenty characters of one, which a Project must all have among the words of its path, the name of its Product, its tags, its support group and its description; one word also finds the Projects whose path starts with it. A word of one character, a word of more than forty, and a text with no letter or digit are refused, and only the ASCII letters and digits are words, so text in other scripts is not searchable yet. Every page costs the page, whatever the Organization holds. Paths sort by their bytes. Each Project shown is read again from the kernel, so its path and state are current and a Project that is gone is not shown; the order and the words come from copies kept beside the facts, which can lag a rename. A list asked for a state may hold fewer items than the limit while more follow.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Cursor'
@@ -6930,7 +7096,7 @@ paths:
             type: string
             enum:
               - path
-        - description: Up to three words to find among the words of the path, description, support group and tags of a Project; one word also finds the paths that start with it.
+        - description: Up to three words to find, each a whole word or the first two to twenty characters of one, among the words of the path, the Product's name, tags, support group and description of a Project; one word also finds the paths that start with it.
           name: q
           in: query
           required: false
@@ -7140,7 +7306,7 @@ paths:
         - inventory
       operationId: inventoryUpdateProject
       summary: Change the facts of a Project
-      description: 'Changes the description, owner, support group, importance, Product, tags or links of a Project when If-Match holds the ETag of the version that was read. Tags and links replace the whole list. The owner is left empty until it is set: a record with no owner takes the person who acts, an owner may let go, and no other person can be named yet. A field only the owner may set is changed by the owner as it stood before the change. Required fields and identifiers are held when a Product is made and not taken off, and are not enforced on records that were there before. The ledger names the fields that changed, never their values. An archived Project is not changed.'
+      description: 'Changes the description, owner, support group, importance, Product, tags or links of a Project when If-Match holds the ETag of the version that was read. Tags and links replace the whole list. The owner is left empty until it is set: a person may name themself the owner of a record with no owner, the owner may let go, and no other person can be named yet. When an owner has left, a holder of the permission to configure the inventory clears the owner or takes the ownership (the owner operations). A field only the owner may set is changed by the owner as it stood before the change. Required fields and identifiers are held when a Product is made and not taken off, and are not enforced on records that were there before. The ledger names the fields that changed, never their values. An archived Project is not changed.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -7234,6 +7400,204 @@ paths:
       x-launchway-permission: inventory.manage
       x-launchway-records:
         - inventory.project_updated
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/projects/{project}/owner/clear:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryClearProjectOwner
+      summary: Clear the owner of a Project
+      description: 'Empties the owner of a Project when If-Match holds the ETag of the version that was read, for a Project whose owner has left: only the owner changes an owner, and nobody else can be named one yet, so a holder of the permission to configure the inventory clears it. The reason is required and the ledger keeps it, with who did it and who the owner was. A Project with no owner is left as it is.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the Project.
+          name: project
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryOwnerReason'
+            example:
+              reason: The owner left the company.
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                tags:
+                  - pci
+                  - web
+                description: The checkout service.
+                name: checkout
+                created_at: "2026-01-02T03:04:05Z"
+                default: false
+                display_name: checkout
+                fields:
+                  - key: pci_scope
+                    value: "true"
+                frozen: false
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-2001
+                importance: high
+                links:
+                  - label: Runbook
+                    url: https://docs.example.com/checkout
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                path: payments/checkout
+                product:
+                  name: Payments
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  slug: payments
+                source: manual
+                starred: true
+                state: active
+                support_group: payments-support
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.owner_cleared
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/projects/{project}/owner/take:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryTakeProjectOwnership
+      summary: Take the ownership of a Project
+      description: Makes the person who acts the owner of a Project, whoever its owner was, when If-Match holds the ETag of the version that was read. The caller must be a person. The reason is required and the ledger keeps it, with who did it and who the owner was. A person who owns the Project already changes nothing.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the Project.
+          name: project
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryOwnerReason'
+            example:
+              reason: The owner left the company.
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                tags:
+                  - pci
+                  - web
+                description: The checkout service.
+                name: checkout
+                created_at: "2026-01-02T03:04:05Z"
+                default: false
+                display_name: checkout
+                fields:
+                  - key: pci_scope
+                    value: "true"
+                frozen: false
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-2001
+                importance: high
+                links:
+                  - label: Runbook
+                    url: https://docs.example.com/checkout
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                path: payments/checkout
+                product:
+                  name: Payments
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  slug: payments
+                source: manual
+                starred: true
+                state: active
+                support_group: payments-support
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.owner_taken
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/inventory/projects/{project}/star:
@@ -13932,6 +14296,18 @@ components:
           type: string
           maxLength: 500
           minLength: 1
+    InventoryOwnerReason:
+      description: Why an owner is cleared or ownership is taken.
+      required:
+        - reason
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          description: The reason, kept in the ledger.
+          type: string
+          maxLength: 200
+          minLength: 1
     InventoryProduct:
       description: A Product of the Organization.
       required:
@@ -16796,7 +17172,7 @@ x-launchway-permissions:
     description: 'Lets an operator read the state of the installation: its cell and how many operators it has.'
     held: installation
   inventory.configure:
-    description: Lets a member name the Organization's levels and define and retire its identifier schemes and custom fields.
+    description: Lets a member name the Organization's levels, define and retire its identifier schemes and custom fields, and clear or take the owner of a Product or a Project.
     held: organization
     roles:
       - owner

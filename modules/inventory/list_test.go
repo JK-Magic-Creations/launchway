@@ -163,7 +163,8 @@ func TestTheSearchFindsProjectsByTheWordsOfThem(t *testing.T) {
 		"a tag":                 {inventory.ProjectQuery{Q: "pci"}, []string{"checkout", "ledger"}},
 		"two words of one":      {inventory.ProjectQuery{Q: "card number"}, []string{"checkout"}},
 		"two words of two":      {inventory.ProjectQuery{Q: "card finance"}, []string{}},
-		"the start of a word":   {inventory.ProjectQuery{Q: "pc"}, []string{}},
+		"the start of a word":   {inventory.ProjectQuery{Q: "pc"}, []string{"checkout", "ledger"}},
+		"not the start of one":  {inventory.ProjectQuery{Q: "ci"}, []string{}},
 		"nothing":               {inventory.ProjectQuery{Q: "zebra"}, []string{}},
 		"words that are a path": {inventory.ProjectQuery{Q: "not product"}, []string{"loose"}},
 	} {

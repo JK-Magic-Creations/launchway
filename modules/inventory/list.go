@@ -48,11 +48,12 @@ type ProjectQuery struct {
 	FieldKey, FieldValue string
 	// State is StateActive (when empty), StateArchived or StateAll.
 	State string
-	// Q is up to three words to find: a Project is found when it has every word among the words of its path, its description, its
-	// support group and its tags, or, for one word, when its path starts with it.
+	// Q is up to three words to find, each a whole word or its first two to twenty characters: a Project is found when it has every
+	// word among the words of its path, its description, its support group, its tags and the name of its Product, or, for one word,
+	// when its path starts with it. A word of one character or of more than forty, and a text with no letter or digit, are refused.
 	Q string
 	// AfterPath and AfterID are the position after which the page starts: the path of the last Project of the page before and, in a
-	// list selected by facts, its id; empty for the first page.
+	// list selected by facts or by words, its id; empty for the first page. Paths are compared by bytes everywhere.
 	AfterPath string
 	AfterID   uuid.UUID
 	// Limit is the most rows returned. The caller asks for one more than a page, to know whether there is another.
@@ -60,18 +61,32 @@ type ProjectQuery struct {
 }
 
 // ProjectRow is one place of a list: where it sorts, the cursor that continues after it, and the Project when the kernel still has one
-// in the state asked for. A row whose Project is gone, or in another state, is kept so the page ends where the index ended.
+// in the state asked for, read from the kernel with the path and the state it has now, not the copy the index sorted by. A row whose
+// Project is gone, or in another state, is kept with no View so the page ends where the index ended; whoever shows the page skips it.
 type ProjectRow struct {
 	ID     uuid.UUID
 	Cursor []string
 	View   *ProjectView
 }
 
-// ListProjects returns a page of the Projects of the unit's Organization in the order of their paths, whatever the Organization holds:
-// the kernel's index of paths for a list with no filter; the index of the kind of fact a filter names, in the order of the paths kept
-// beside each fact, for a list selected by facts; and, for a search by itself, the words of the Projects and the paths that start with
-// the text, put in order together. A Project with no facts is listed all the same, under no Product.
+// listRowsMost is the most rows one call of the list returns: a page and the one more that tells there is another.
+const listRowsMost = 5000
+
+// readChunk is how many Projects one read of the kernel names: the page of a list is read from the kernel by id, in one read for any
+// page the API serves.
+const readChunk = 500
+
+// ListProjects returns a page of the Projects of the unit's Organization in the order of their paths (by bytes), whatever the
+// Organization holds: the kernel's index of paths for a list with no filter; the index of the kind of fact that selects the fewest
+// Projects, in the order of the paths kept beside each fact, for a list selected by facts; and, for a search by itself, the index of
+// the rarest word and the paths that start with the text, put in order together. A Project with no facts is listed all the same,
+// under no Product. Every Project of the page is read from the kernel again, so the path and the state shown are the current ones
+// and a Project that is gone is not shown; the order and the words come from the copies kept beside the facts, which can lag a
+// rename (docs/architecture/inventory).
 func (r *Records) ListProjects(ctx context.Context, u *work.Unit, query ProjectQuery) ([]ProjectRow, error) {
+	if query.Limit < 1 || query.Limit > listRowsMost {
+		return nil, refuse(ErrInvalid, "a page has 1 to %d rows", listRowsMost-1)
+	}
 	state, err := kernelState(query.State)
 	if err != nil {
 		return nil, err
@@ -90,24 +105,12 @@ func (r *Records) ListProjects(ctx context.Context, u *work.Unit, query ProjectQ
 		return nil, err
 	}
 	switch {
-	case d.kind == "" && len(words) == 0:
+	case d.kind == "" && len(d.words) == 0:
 		return r.listByPath(ctx, u, query, state)
 	case d.kind == "":
-		return r.search(ctx, u, q, org, query, words, state)
+		return r.search(ctx, u, q, org, query, d, state)
 	}
 	return r.listByFacts(ctx, u, q, org, query, d, state)
-}
-
-// searchWords are the words of a search text, at most three.
-func searchWords(text string) ([]string, error) {
-	words := wordsOf(text)
-	if len(words) > 3 {
-		return nil, refuse(ErrInvalid, "a search takes at most three words")
-	}
-	if len(text) > nameBound {
-		return nil, refuse(ErrInvalid, "the text to find has at most %d characters", nameBound)
-	}
-	return words, nil
 }
 
 // listByPath is the list with nothing to select by: the kernel's index of paths.
@@ -116,26 +119,18 @@ func (r *Records) listByPath(ctx context.Context, u *work.Unit, query ProjectQue
 	if err != nil {
 		return nil, err
 	}
-	return rowsOf(ctx, u, ps, nil)
+	return rowsOf(ctx, u, ps)
 }
 
-// rowsOf makes the rows of Projects the kernel gave, with the facts of each, and adds the rows named in extra that the kernel did not
-// give, with no Project.
-func rowsOf(ctx context.Context, u *work.Unit, ps []projects.Project, extra []driven) ([]ProjectRow, error) {
+// rowsOf makes the rows of Projects the kernel gave, with the facts of each. The kernel's paths are unique, so a path is a cursor.
+func rowsOf(ctx context.Context, u *work.Unit, ps []projects.Project) ([]ProjectRow, error) {
 	views, err := view(ctx, u, ps)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ProjectRow, 0, len(views)+len(extra))
-	seen := map[uuid.UUID]bool{}
+	out := make([]ProjectRow, 0, len(views))
 	for i := range views {
-		seen[views[i].Project.ID] = true
 		out = append(out, ProjectRow{ID: views[i].Project.ID, Cursor: []string{views[i].Project.Path}, View: &views[i]})
-	}
-	for _, e := range extra {
-		if !seen[e.ProjectID] {
-			out = append(out, ProjectRow{ID: e.ProjectID, Cursor: []string{e.Path}})
-		}
 	}
 	return out, nil
 }
@@ -188,6 +183,9 @@ type driven struct {
 	Path      string
 }
 
+// cursorOf is the position after a place: its path and its id, so two Projects with one path (a copy that lags a rename) are told apart.
+func cursorOf(e driven) []string { return []string{e.Path, e.ProjectID.String()} }
+
 // driver says which index a list walks and what the other filters ask.
 type driver struct {
 	kind                    string
@@ -199,15 +197,19 @@ type driver struct {
 	identifierValue         string
 	definition              uuid.UUID
 	fieldValue              string
+	words                   []string
 	term1, term2, term3     string
 	hasIdentifier, hasField bool
 }
 
-// driverOf settles which kind of fact the list walks (the kinds of the statement ListBy): stars, tags, identifiers, fields, then the Product and owner, in that order. No
-// kind means the list is selected by nothing but the words, or by nothing.
+// driverOf settles which index the list walks. A filter selects Projects through the index of its own kind (stars, identifiers,
+// values of fields, the Product, the owner, tags, words); with two or more given, the one that selects the fewest is walked and the
+// others are probed for each row it finds, so a rare Product with a common tag reads the rare Product's rows and not the tag's
+// (selectivityBound). The words are put in order of rarity, the rarest first. No kind means the list is selected by nothing but the
+// words, or by nothing.
 func driverOf(ctx context.Context, q *inventorydb.Queries, org, who uuid.UUID, query ProjectQuery, words []string) (driver, error) {
-	d := driver{who: who, product: query.Product, owner: query.Owner, tag: query.Tag, starred: query.Starred}
-	d.term1, d.term2, d.term3 = wordAt(words, 0), wordAt(words, 1), wordAt(words, 2)
+	d := driver{who: who, product: query.Product, owner: query.Owner, tag: query.Tag, starred: query.Starred, words: words}
+	d.setWords(words)
 	if query.Identifier != nil {
 		s, err := q.GetSchemeByKey(ctx, inventorydb.GetSchemeByKeyParams{OrgID: org, Key: query.Identifier.Scheme})
 		if tenancy.IsNoRows(err) {
@@ -234,25 +236,93 @@ func driverOf(ctx context.Context, q *inventorydb.Queries, org, who uuid.UUID, q
 		}
 		d.hasField, d.definition = true, row.ID
 	}
-	d.kind = d.pick()
-	return d, nil
+	return d, d.choose(ctx, q, org)
 }
 
-// pick names the kind of fact the list walks.
-func (d driver) pick() string {
-	switch {
-	case d.starred:
-		return "star"
-	case d.tag != "":
-		return "tag"
-	case d.hasIdentifier:
-		return "identifier"
-	case d.hasField:
-		return "field"
-	case d.product != uuid.Nil || d.owner != uuid.Nil:
-		return "facts"
+// setWords puts the words of a search where the statements read them.
+func (d *driver) setWords(words []string) {
+	d.words = words
+	d.term1, d.term2, d.term3 = wordAt(words, 0), wordAt(words, 1), wordAt(words, 2)
+}
+
+// The kinds of index a list can walk, in the order that settles a tie.
+const (
+	kindStar       = "star"
+	kindIdentifier = "identifier"
+	kindField      = "field"
+	kindProduct    = "product"
+	kindOwner      = "owner"
+	kindTag        = "tag"
+	kindTerm       = "term"
+)
+
+// selectivityBound is how many entries of an index are counted to learn how many Projects a filter selects. A filter that selects
+// more than this is "many", and among the many the order of the kinds settles which is walked: the cost of the choice is at most
+// this many entries of each filter given, and nothing when only one is given.
+const selectivityBound = 1000
+
+// choose names the index to walk: the only filter given, or the one that selects the fewest Projects (counted up to
+// selectivityBound), the order star, identifier, field, Product, owner, tag, word breaking a tie. It puts the rarest word first.
+func (d *driver) choose(ctx context.Context, q *inventorydb.Queries, org uuid.UUID) error {
+	type cand struct {
+		kind string
+		word int
 	}
-	return ""
+	var cands []cand
+	for _, c := range []struct {
+		kind string
+		has  bool
+	}{{kindStar, d.starred}, {kindIdentifier, d.hasIdentifier}, {kindField, d.hasField}, {kindProduct, d.product != uuid.Nil},
+		{kindOwner, d.owner != uuid.Nil}, {kindTag, d.tag != ""}} {
+		if c.has {
+			cands = append(cands, cand{c.kind, 0})
+		}
+	}
+	others := len(cands)
+	for i := range d.words {
+		cands = append(cands, cand{kindTerm, i})
+	}
+	switch len(cands) {
+	case 0:
+		return nil
+	case 1:
+		if others == 1 {
+			d.kind = cands[0].kind
+		}
+		return nil
+	}
+	sizes, err := q.DriverSizes(ctx, inventorydb.DriverSizesParams{OrgID: org, Bound: selectivityBound,
+		HasStar: d.starred, MemberID: d.who, HasIdentifier: d.hasIdentifier, SchemeID: d.scheme, IdentifierValue: d.identifierValue,
+		HasField: d.hasField, DefinitionID: d.definition, FieldValue: d.fieldValue, HasProduct: d.product != uuid.Nil, ProductID: d.product,
+		HasOwner: d.owner != uuid.Nil, OwnerID: d.owner, Tag: d.tag, Term1: d.term1, Term2: d.term2, Term3: d.term3})
+	if err != nil {
+		return err
+	}
+	size := map[cand]int64{}
+	for _, c := range []struct {
+		c cand
+		n int64
+	}{{cand{kindStar, 0}, sizes.Stars}, {cand{kindIdentifier, 0}, sizes.Identifiers}, {cand{kindField, 0}, sizes.Fields},
+		{cand{kindProduct, 0}, sizes.Products}, {cand{kindOwner, 0}, sizes.Owners}, {cand{kindTag, 0}, sizes.Tags},
+		{cand{kindTerm, 0}, sizes.Term1}, {cand{kindTerm, 1}, sizes.Term2}, {cand{kindTerm, 2}, sizes.Term3}} {
+		size[c.c] = c.n
+	}
+	best := cands[0]
+	for _, c := range cands[1:] {
+		if size[c] < size[best] {
+			best = c
+		}
+	}
+	if best.kind == kindTerm {
+		words := slices.Clone(d.words)
+		words[0], words[best.word] = words[best.word], words[0]
+		d.setWords(words)
+		if others == 0 {
+			return nil // a search by words alone is put together in search, from the rarest word
+		}
+	}
+	d.kind = best.kind
+	return nil
 }
 
 // listByFacts walks the index of the kind the driver names, a page after the position, and asks the kernel for the Projects it found.
@@ -261,18 +331,25 @@ func (r *Records) listByFacts(ctx context.Context, u *work.Unit, q *inventorydb.
 	if err != nil {
 		return nil, err
 	}
-	return r.rowsFor(ctx, u, found, state, func(e driven) []string { return []string{e.Path, e.ProjectID.String()} })
+	return r.rowsFor(ctx, u, found, state)
 }
 
-// rowsFor asks the kernel for the Projects of the places found, in the state asked for, and makes a row for each place, in order.
-func (r *Records) rowsFor(ctx context.Context, u *work.Unit, found []driven, state string, cursor func(driven) []string) ([]ProjectRow, error) {
+// rowsFor asks the kernel for the Projects of the places found, as they are now and in the state asked for, in one read of at most
+// readChunk ids at a time, and makes a row for each place, in the order of the index, once. A Project the kernel no longer has, or has
+// in another state, makes a row with no View.
+func (r *Records) rowsFor(ctx context.Context, u *work.Unit, found []driven, state string) ([]ProjectRow, error) {
 	ids := make([]uuid.UUID, 0, len(found))
 	for _, e := range found {
 		ids = append(ids, e.ProjectID)
 	}
-	ps, err := r.places.ListIn(ctx, u, projects.Filter{Restrict: true, Within: ids, State: state, Limit: len(ids)})
-	if err != nil {
-		return nil, err
+	var ps []projects.Project
+	for from := 0; from < len(ids); from += readChunk {
+		chunk := ids[from:min(from+readChunk, len(ids))]
+		got, err := r.places.ListIn(ctx, u, projects.Filter{Restrict: true, Within: chunk, State: state, Limit: len(chunk)})
+		if err != nil {
+			return nil, err
+		}
+		ps = append(ps, got...)
 	}
 	views, err := view(ctx, u, ps)
 	if err != nil {
@@ -283,27 +360,31 @@ func (r *Records) rowsFor(ctx context.Context, u *work.Unit, found []driven, sta
 		byID[views[i].Project.ID] = &views[i]
 	}
 	out := make([]ProjectRow, 0, len(found))
+	seen := map[uuid.UUID]bool{}
 	for _, e := range found {
-		out = append(out, ProjectRow{ID: e.ProjectID, Cursor: cursor(e), View: byID[e.ProjectID]})
+		if !seen[e.ProjectID] {
+			seen[e.ProjectID] = true
+			out = append(out, ProjectRow{ID: e.ProjectID, Cursor: cursorOf(e), View: byID[e.ProjectID]})
+		}
 	}
 	return out, nil
 }
 
-// search is a list selected by words alone: the places the words find, and the Projects whose paths start with the text, put in
-// one order. Each is a range of an index, so the cost is the page.
-func (r *Records) search(ctx context.Context, u *work.Unit, q *inventorydb.Queries, org uuid.UUID, query ProjectQuery, words []string, state string) ([]ProjectRow, error) {
-	d := driver{term1: wordAt(words, 0), term2: wordAt(words, 1), term3: wordAt(words, 2)}
-	found, err := runTerms(ctx, q, org, d, query)
+// search is a list selected by words alone: the places the rarest word finds (the others probed), and the Projects whose paths
+// start with the text, put in one order by the bytes of the path and then the id. Each is a range of an index, so the cost is the page.
+func (r *Records) search(ctx context.Context, u *work.Unit, q *inventorydb.Queries, org uuid.UUID, query ProjectQuery, d driver, state string) ([]ProjectRow, error) {
+	d.kind = kindTerm
+	found, err := runDriver(ctx, q, org, d, query)
 	if err != nil {
 		return nil, err
 	}
 	var byPrefix []projects.Project
-	if len(words) == 1 && pathText.MatchString(words[0]) {
-		if byPrefix, err = r.places.ListIn(ctx, u, projects.Filter{After: query.AfterPath, Limit: query.Limit, Prefix: words[0], State: state}); err != nil {
+	if len(d.words) == 1 && pathText.MatchString(d.words[0]) {
+		if byPrefix, err = r.places.ListIn(ctx, u, projects.Filter{After: query.AfterPath, Limit: query.Limit, Prefix: d.words[0], State: state}); err != nil {
 			return nil, err
 		}
 	}
-	rows, err := r.rowsFor(ctx, u, found, state, func(e driven) []string { return []string{e.Path} })
+	rows, err := r.rowsFor(ctx, u, found, state)
 	if err != nil {
 		return nil, err
 	}
@@ -311,21 +392,18 @@ func (r *Records) search(ctx context.Context, u *work.Unit, q *inventorydb.Queri
 	for _, row := range rows {
 		have[row.ID] = true
 	}
-	more, err := rowsOf(ctx, u, slices.DeleteFunc(byPrefix, func(p projects.Project) bool { return have[p.ID] }), nil)
+	more, err := rowsOf(ctx, u, slices.DeleteFunc(byPrefix, func(p projects.Project) bool { return have[p.ID] }))
 	if err != nil {
 		return nil, err
 	}
+	for i := range more {
+		more[i].Cursor = append(more[i].Cursor, more[i].ID.String())
+	}
 	rows = append(rows, more...)
 	slices.SortFunc(rows, func(a, b ProjectRow) int {
-		return cmp.Or(strings.Compare(a.Cursor[0], b.Cursor[0]), strings.Compare(a.ID.String(), b.ID.String()))
+		return cmp.Or(strings.Compare(a.Cursor[0], b.Cursor[0]), strings.Compare(a.Cursor[1], b.Cursor[1]))
 	})
 	return rows[:min(len(rows), query.Limit)], nil
-}
-
-// runTerms walks the index of search words for the words of d, after the position of the query.
-func runTerms(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, d driver, query ProjectQuery) ([]driven, error) {
-	d.kind = "term"
-	return runDriver(ctx, q, org, d, query)
 }
 
 // afterID is the id after which a page starts: the one of the cursor, or the last id when the cursor holds a path alone.

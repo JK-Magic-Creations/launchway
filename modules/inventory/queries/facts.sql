@@ -49,3 +49,7 @@ DELETE FROM inventory.project_tags
 WHERE inventory.project_tags.org_id = @org_id::uuid AND inventory.project_tags.id IN (
     SELECT p.id FROM inventory.project_tags p WHERE p.org_id = @org_id::uuid ORDER BY p.id LIMIT @batch::int
 );
+
+-- name: RefreshFactsPath :execrows
+-- The path of a Project, written beside its facts; the version does not move, for no fact changed.
+UPDATE inventory.project_facts SET path = @path WHERE org_id = @org_id AND id = @id AND path <> @path;

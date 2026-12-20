@@ -395,7 +395,7 @@ type SetFieldValueParams struct {
 	DefinitionID uuid.UUID
 	Level        string
 	SubjectID    uuid.UUID
-	Path         string
+	Path         []byte
 	Value        string
 }
 

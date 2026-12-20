@@ -16,6 +16,8 @@ const (
 	KindProductArchived   entry.Kind = "inventory.product_archived"
 	KindProductUnarchived entry.Kind = "inventory.product_unarchived"
 	KindProjectUpdated    entry.Kind = "inventory.project_updated"
+	KindOwnerCleared      entry.Kind = "inventory.owner_cleared"
+	KindOwnerTaken        entry.Kind = "inventory.owner_taken"
 	KindSchemeDefined                = "inventory.scheme_defined"
 	KindSchemeRetired                = "inventory.scheme_retired"
 	KindFieldDefined                 = "inventory.field_defined"
@@ -67,6 +69,8 @@ func kinds() []entry.Spec {
 		{Kind: KindProductArchived, Explain: "A Product was archived: it keeps its record and its Projects, and takes no more."},
 		{Kind: KindProductUnarchived, Explain: "A Product was taken out of the archive."},
 		{Kind: KindProjectUpdated, Explain: "Facts of a Project were changed; the entry names the fields and the keys of its custom fields, never their values.", Fields: []entry.Field{str("fields", factsBound), str("keys", keysBound)}},
+		{Kind: KindOwnerCleared, Explain: "A holder of the permission to configure the inventory emptied the owner of a Product or a Project whose owner had left; the entry names the level, the reason and the owner there was.", Fields: []entry.Field{str("level", 20), str("reason", ownerReasonBound), str("previous", 36)}},
+		{Kind: KindOwnerTaken, Explain: "A holder of the permission to configure the inventory took the ownership of a Product or a Project; the entry names the level, the reason and the owner there was.", Fields: []entry.Field{str("level", 20), str("reason", ownerReasonBound), str("previous", 36)}},
 		{Kind: KindSchemeDefined, Explain: "An identifier scheme was defined.", Fields: []entry.Field{str("key", 40), {Name: "unique", Type: entry.FieldBool}}},
 		{Kind: KindSchemeRetired, Explain: "An identifier scheme was retired: its identifiers stay and no new value is given.", Fields: []entry.Field{str("key", 40)}},
 		{Kind: KindFieldDefined, Explain: "A custom field was defined.", Fields: []entry.Field{str("level", 20), str("key", 40), str("type", 20)}},

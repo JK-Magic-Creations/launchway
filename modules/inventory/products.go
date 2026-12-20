@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -174,14 +175,8 @@ func (r *Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID,
 	if cur.Version != version {
 		return Product{}, ErrVersion
 	}
-	next := productOf(cur)
-	if c.Owner != nil && *c.Owner != next.Owner {
-		if err = checkOwnerChange(u, next.Owner, *c.Owner); err != nil {
-			return Product{}, err
-		}
-	}
-	changed := c.applyTo(&next)
-	if err = checkProduct(next.Name, next.Description, next.Importance); err != nil {
+	next, changed, renamed, err := c.settle(ctx, u, q, cur)
+	if err != nil {
 		return Product{}, err
 	}
 	archive := c.Archived != nil && *c.Archived != next.Archived
@@ -204,10 +199,35 @@ func (r *Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID,
 	if err != nil {
 		return Product{}, notFoundAsVersion(err)
 	}
+	if renamed {
+		if err = r.refreshProductWords(ctx, u, id, next.Name); err != nil {
+			return Product{}, err
+		}
+	}
 	if err = recordProductChange(ctx, u, id, changed, keys, archive, next.Archived); err != nil {
 		return Product{}, err
 	}
 	return r.one(ctx, u, productOf(row))
+}
+
+// settle makes the change to a copy of the Product, held to the rules: the owner of a record changes only as checkOwnerChange says, the
+// fields to their bounds, and a rename to the number of Projects whose words it rewrites. It returns the copy, the names of the fields
+// that changed and whether the name did.
+func (c ProductChange) settle(ctx context.Context, u *work.Unit, q *inventorydb.Queries, cur inventorydb.InventoryProduct) (next Product, changed []string, renamed bool, err error) {
+	next = productOf(cur)
+	if c.Owner != nil && *c.Owner != next.Owner {
+		if err = checkOwnerChange(u, next.Owner, *c.Owner); err != nil {
+			return next, nil, false, err
+		}
+	}
+	changed = c.applyTo(&next)
+	if err = checkProduct(next.Name, next.Description, next.Importance); err != nil {
+		return next, nil, false, err
+	}
+	if renamed = next.Name != cur.Name; renamed {
+		err = roomToRename(ctx, q, u.Organization(), cur.ID)
+	}
+	return next, changed, renamed, err
 }
 
 // applyTo makes the change to the Product and returns the names of the fields that changed. The archive mark is not among them.
@@ -316,6 +336,58 @@ func (*Records) decorate(ctx context.Context, u *work.Unit, ps []Product) error 
 		}
 		if v := fields[ps[i].ID]; v != nil {
 			ps[i].Fields = v
+		}
+	}
+	return nil
+}
+
+// productRefreshBound is the most Projects a rename of a Product rewrites the words of in the unit of the rename: the words of a
+// Project hold the words of its Product's name, so a rename rewrites them. A Product with more Projects is not renamed until the
+// kernel's hooks and the background refresh that go with them are built (docs/architecture/inventory).
+const productRefreshBound = 500
+
+// roomToRename refuses the rename of a Product that has more Projects than a rename rewrites the words of.
+func roomToRename(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID) error {
+	held, err := q.CountProjectsOfProduct(ctx, inventorydb.CountProjectsOfProductParams{OrgID: org, ProductID: &id, Bound: productRefreshBound + 1})
+	if err != nil {
+		return err
+	}
+	if held > productRefreshBound {
+		return refuse(ErrLimit, "a Product with more than %d Projects cannot be renamed yet: the words of every Project hold the name", productRefreshBound)
+	}
+	return nil
+}
+
+// refreshProductWords makes the words, and the path kept beside each fact, of every Project of a Product fit the name the Product has
+// now and the path its Project has now, in the unit of the rename, a hundred Projects at a time.
+func (r *Records) refreshProductWords(ctx context.Context, u *work.Unit, product uuid.UUID, name string) error {
+	q, org := inventorydb.New(u.Tx()), u.Organization()
+	ids, err := q.ProjectsOfProduct(ctx, inventorydb.ProjectsOfProductParams{OrgID: org, ProductID: &product, RowLimit: productRefreshBound})
+	if err != nil {
+		return err
+	}
+	const chunk = 100
+	for from := 0; from < len(ids); from += chunk {
+		part := ids[from:min(from+chunk, len(ids))]
+		now, err := r.places.ListIn(ctx, u, projects.Filter{Restrict: true, Within: part, Limit: len(part)})
+		if err != nil {
+			return err
+		}
+		facts, err := factsOfProjects(ctx, q, org, part)
+		if err != nil {
+			return err
+		}
+		for _, p := range now {
+			f, ok := facts[p.ID]
+			if !ok {
+				continue
+			}
+			if _, err = q.RefreshFactsPath(ctx, inventorydb.RefreshFactsPathParams{OrgID: org, ID: p.ID, Path: []byte(p.Path)}); err != nil {
+				return err
+			}
+			if err = reindex(ctx, q, org, p.ID, p.Path, f, name, false); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

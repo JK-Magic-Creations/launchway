@@ -295,7 +295,7 @@ func insertIdentifier(ctx context.Context, q *inventorydb.Queries, org uuid.UUID
 	if err != nil {
 		return err
 	}
-	err = q.InsertIdentifier(ctx, inventorydb.InsertIdentifierParams{OrgID: org, ID: row, Level: level, SubjectID: subject, SchemeID: s.ID, Path: path, Value: id.Value, IsUnique: s.IsUnique})
+	err = q.InsertIdentifier(ctx, inventorydb.InsertIdentifierParams{OrgID: org, ID: row, Level: level, SubjectID: subject, SchemeID: s.ID, Path: []byte(path), Value: id.Value, IsUnique: s.IsUnique})
 	if tenancy.IsDuplicate(err) {
 		return refuse(ErrTaken, "another record already has that value in %q", s.Key)
 	}

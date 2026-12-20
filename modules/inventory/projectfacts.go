@@ -239,8 +239,10 @@ func checkLinks(links []Link, most int) error {
 }
 
 // UpdateProject changes the facts of a Project of the unit's Organization at the version that was read (0 for a Project nobody
-// described) and records the fields it changed. A person who describes a Project that has no owner yet and names none becomes its
-// owner. A change that changes nothing writes nothing. A Project that is archived, or below one that is, is frozen and not changed.
+// described) and records the fields it changed. Describing a Project makes nobody its owner: the owner stays empty until a person names
+// themself, and only the owner changes it after that (a holder of inventory.configure clears it or takes it, ClearProjectOwner and
+// TakeProjectOwnership). A change that changes nothing writes nothing. A Project that is archived, or below one that is, is frozen and
+// not changed.
 func (r *Records) UpdateProject(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c FactsChange) (ProjectView, error) {
 	p, err := r.places.ProjectIn(ctx, u, id)
 	if err != nil {
@@ -273,7 +275,11 @@ func (r *Records) UpdateProject(ctx context.Context, u *work.Unit, id uuid.UUID,
 	if err = saveFacts(ctx, q, org, id, version, exists, p.Path, next); err != nil {
 		return ProjectView{}, err
 	}
-	if err = reindex(ctx, q, org, id, p.Path, next, slices.Contains(changed, "tags")); err != nil {
+	product, err := productNameOf(ctx, q, org, next.Product)
+	if err != nil {
+		return ProjectView{}, err
+	}
+	if err = reindex(ctx, q, org, id, p.Path, next, product, slices.Contains(changed, "tags")); err != nil {
 		return ProjectView{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindProjectUpdated, Target: projectTarget(id), Facts: changeFacts(changed, keys)}); err != nil {
@@ -397,20 +403,21 @@ func saveFacts(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, v
 	}
 	if !exists {
 		_, err = q.InsertFacts(ctx, inventorydb.InsertFactsParams{OrgID: org, ID: id, Description: f.Description, OwnerID: ref(f.Owner),
-			SupportGroup: nullable(f.SupportGroup), Importance: nullable(f.Importance), ProductID: ref(f.Product), Links: links, Path: path, Source: SourceManual})
+			SupportGroup: nullable(f.SupportGroup), Importance: nullable(f.Importance), ProductID: ref(f.Product), Links: links, Path: []byte(path), Source: SourceManual})
 		if tenancy.IsDuplicate(err) {
 			return ErrVersion
 		}
 		return err
 	}
 	_, err = q.UpdateFacts(ctx, inventorydb.UpdateFactsParams{OrgID: org, ID: id, Version: version, Description: f.Description, OwnerID: ref(f.Owner),
-		SupportGroup: nullable(f.SupportGroup), Importance: nullable(f.Importance), ProductID: ref(f.Product), Links: links, Path: path, Source: SourceManual})
+		SupportGroup: nullable(f.SupportGroup), Importance: nullable(f.Importance), ProductID: ref(f.Product), Links: links, Path: []byte(path), Source: SourceManual})
 	return notFoundAsVersion(err)
 }
 
 // reindex makes everything that is found by the facts of a Project fit them: its tags when they changed, the path kept beside each of
-// its tags, stars, identifiers and values, and the words by which it is found. The path is as old as the last write of the facts.
-func reindex(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, path string, f Facts, tagsChanged bool) error {
+// its tags, stars, identifiers and values, and the words by which it is found: those of its path, the name of its Product, its tags,
+// its support group and its description, each with its prefixes. The path is as old as the last write of the facts.
+func reindex(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, path string, f Facts, product string, tagsChanged bool) error {
 	if tagsChanged {
 		if _, err := q.DeleteTags(ctx, inventorydb.DeleteTagsParams{OrgID: org, ProjectID: id}); err != nil {
 			return err
@@ -420,23 +427,23 @@ func reindex(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, pat
 			if err != nil {
 				return err
 			}
-			if err = q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: id, Path: path, Ids: ids, Tags: f.Tags}); err != nil {
+			if err = q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: id, Path: []byte(path), Ids: ids, Tags: f.Tags}); err != nil {
 				return err
 			}
 		}
 	}
 	for _, refresh := range []func() (int64, error){
 		func() (int64, error) {
-			return q.RefreshTagsPath(ctx, inventorydb.RefreshTagsPathParams{OrgID: org, ProjectID: id, Path: path})
+			return q.RefreshTagsPath(ctx, inventorydb.RefreshTagsPathParams{OrgID: org, ProjectID: id, Path: []byte(path)})
 		},
 		func() (int64, error) {
-			return q.RefreshStarsPath(ctx, inventorydb.RefreshStarsPathParams{OrgID: org, ProjectID: id, Path: path})
+			return q.RefreshStarsPath(ctx, inventorydb.RefreshStarsPathParams{OrgID: org, ProjectID: id, Path: []byte(path)})
 		},
 		func() (int64, error) {
-			return q.RefreshIdentifiersPath(ctx, inventorydb.RefreshIdentifiersPathParams{OrgID: org, ProjectID: id, Path: path})
+			return q.RefreshIdentifiersPath(ctx, inventorydb.RefreshIdentifiersPathParams{OrgID: org, ProjectID: id, Path: []byte(path)})
 		},
 		func() (int64, error) {
-			return q.RefreshFieldValuesPath(ctx, inventorydb.RefreshFieldValuesPathParams{OrgID: org, ProjectID: id, Path: path})
+			return q.RefreshFieldValuesPath(ctx, inventorydb.RefreshFieldValuesPathParams{OrgID: org, ProjectID: id, Path: []byte(path)})
 		},
 	} {
 		if _, err := refresh(); err != nil {
@@ -446,7 +453,7 @@ func reindex(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, pat
 	if _, err := q.DeleteTerms(ctx, inventorydb.DeleteTermsParams{OrgID: org, ProjectID: id}); err != nil {
 		return err
 	}
-	terms := wordsOf(path, f.Description, f.SupportGroup, strings.Join(f.Tags, " "))
+	terms := termsOf(path, product, strings.Join(f.Tags, " "), f.SupportGroup, f.Description)
 	if len(terms) == 0 {
 		return nil
 	}
@@ -454,7 +461,16 @@ func reindex(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID, pat
 	if err != nil {
 		return err
 	}
-	return q.InsertTerms(ctx, inventorydb.InsertTermsParams{OrgID: org, ProjectID: id, Path: path, Ids: ids, Terms: terms})
+	return q.InsertTerms(ctx, inventorydb.InsertTermsParams{OrgID: org, ProjectID: id, Path: []byte(path), Ids: ids, Terms: terms})
+}
+
+// productNameOf is the name of a Product, empty for none.
+func productNameOf(ctx context.Context, q *inventorydb.Queries, org, id uuid.UUID) (string, error) {
+	if id == uuid.Nil {
+		return "", nil
+	}
+	row, err := q.GetProduct(ctx, inventorydb.GetProductParams{OrgID: org, ID: id})
+	return row.Name, err
 }
 
 // newIDs makes n ids.
@@ -521,7 +537,7 @@ func (r *Records) Star(ctx context.Context, u *work.Unit, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	_, err = q.InsertStar(ctx, inventorydb.InsertStarParams{OrgID: org, ID: row, MemberID: who, ProjectID: id, Path: p.Path})
+	_, err = q.InsertStar(ctx, inventorydb.InsertStarParams{OrgID: org, ID: row, MemberID: who, ProjectID: id, Path: []byte(p.Path)})
 	return err
 }
 

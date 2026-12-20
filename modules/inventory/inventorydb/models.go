@@ -53,7 +53,7 @@ type InventoryFieldValue struct {
 	// class=operational; note=the id of the Product or Project
 	SubjectID uuid.UUID
 	// class=operational; note=the path of the Project, empty for a Product, as it was at the last write of its facts
-	Path string
+	Path []byte
 	// class=operational; note=the value as canonical text, no secret
 	Value string
 	// class=operational
@@ -73,7 +73,7 @@ type InventoryIdentifier struct {
 	// class=operational; note=the id of the scheme
 	SchemeID uuid.UUID
 	// class=operational; note=the path of the Project, empty for a Product, as it was at the last write of its facts
-	Path string
+	Path []byte
 	// class=operational; note=the identifier as the other system gives it, no secret
 	Value string
 	// class=operational; note=a copy of the scheme flag, so the database holds a value unique within its scheme
@@ -175,7 +175,7 @@ type InventoryProjectFact struct {
 	// class=operational; note=a JSON array of label and url pairs with http or https addresses, no credential
 	Links []byte
 	// class=operational; note=the path of the Project as it was at the last write of its facts
-	Path string
+	Path []byte
 	// class=operational; note=manual when a person wrote any of it, default when the platform filled it, external when a connected system gave it
 	Source string
 	// class=operational
@@ -197,7 +197,7 @@ type InventoryProjectTag struct {
 	// class=operational; note=the id of the kernel Project
 	ProjectID uuid.UUID
 	// class=operational; note=the path of the Project as it was at the last write of its facts
-	Path string
+	Path []byte
 	// class=operational
 	CreatedAt time.Time
 }
@@ -213,7 +213,7 @@ type InventorySearchTerm struct {
 	// class=operational; note=the id of the kernel Project
 	ProjectID uuid.UUID
 	// class=operational; note=the path of the Project as it was at the last write of its facts
-	Path string
+	Path []byte
 }
 
 // class=operational; about=the Projects a member marked to find again: the own bookmark of a person
@@ -227,7 +227,7 @@ type InventoryStar struct {
 	// class=operational; note=the id of the kernel Project
 	ProjectID uuid.UUID
 	// class=operational; note=the path of the Project as it was at the last write of its facts
-	Path string
+	Path []byte
 	// class=operational
 	CreatedAt time.Time
 }

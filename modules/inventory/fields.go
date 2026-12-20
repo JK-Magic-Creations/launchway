@@ -326,7 +326,7 @@ func writeField(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, leve
 	if err != nil {
 		return false, err
 	}
-	n, err := q.SetFieldValue(ctx, inventorydb.SetFieldValueParams{OrgID: org, ID: id, DefinitionID: d.ID, Level: level, SubjectID: subject, Path: path, Value: v})
+	n, err := q.SetFieldValue(ctx, inventorydb.SetFieldValueParams{OrgID: org, ID: id, DefinitionID: d.ID, Level: level, SubjectID: subject, Path: []byte(path), Value: v})
 	return n > 0, err
 }
 

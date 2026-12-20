@@ -6,7 +6,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"maps"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -184,6 +187,42 @@ func TestTheModulesPartInDeletionCallsAnEraserForEveryTable(t *testing.T) {
 	for _, table := range slices.Sorted(maps.Keys(erasers)) {
 		if !called[erasers[table]] {
 			t.Errorf("the part in deletion never calls %s, so the rows of %s wait for the kernel's sweep", erasers[table], table)
+		}
+	}
+}
+
+// Each eraser deletes from the table it is mapped to: a statement copied for another table and left naming the first would pass the
+// test above and leave its own table's rows to the kernel's sweep.
+func TestEachEraserDeletesFromTheTableItIsMappedTo(t *testing.T) {
+	dir := os.DirFS("queries")
+	files, err := fs.Glob(dir, "*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the queries: %v %v", files, err)
+	}
+	statements := map[string]string{}
+	for _, f := range files {
+		raw, rerr := fs.ReadFile(dir, f)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		for _, block := range strings.Split(string(raw), "-- name: ")[1:] {
+			name, body, _ := strings.Cut(block, " ")
+			statements[name] = body
+		}
+	}
+	for table, eraser := range erasers {
+		body, ok := statements[eraser]
+		if !ok {
+			t.Errorf("no statement named %s for %s", eraser, table)
+			continue
+		}
+		deletes := regexp.MustCompile(`(?s)\bDELETE\s+FROM\s+inventory\.(\w+)\b`).FindAllStringSubmatch(body, -1)
+		if len(deletes) != 1 || deletes[0][1] != table {
+			t.Errorf("%s deletes from %v, not from %s", eraser, deletes, table)
+		}
+		// The rows it takes are the Organization's alone, and a batch.
+		if !strings.Contains(body, "org_id = @org_id") || !strings.Contains(body, "LIMIT @batch") {
+			t.Errorf("%s does not hold itself to one Organization and a batch", eraser)
 		}
 	}
 }

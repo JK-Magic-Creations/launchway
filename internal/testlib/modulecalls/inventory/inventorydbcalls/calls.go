@@ -12,12 +12,13 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/inventory/inventorydb.
 func Calls() call.Table[inventorydb.Queries] {
 	return call.Table[inventorydb.Queries]{
-		Names: []string{"ClearFieldValue", "ClearLevelName", "CountFieldDefinitions", "CountProducts", "CountSchemes", "CountStars", "CreateProduct", "DeleteIdentifier", "DeleteStar", "DeleteTags", "DeleteTerms", "EraseFacts", "EraseFieldDefinitions", "EraseFieldValues", "EraseIdentifiers", "EraseLevelNames", "EraseProducts", "EraseSchemes", "EraseStars", "EraseTags", "EraseTerms", "FactsByProjects", "FieldDefinitionsOf", "FieldValuesOf", "GetFieldDefinition", "GetProduct", "GetProductBySlug", "GetSchemeByKey", "IdentifiersOf", "InsertFacts", "InsertFieldDefinition", "InsertIdentifier", "InsertScheme", "InsertStar", "InsertTags", "InsertTerms", "ListBy", "ListFieldDefinitions", "ListLevelNames", "ListProducts", "ListSchemes", "LockFacts", "LockFieldDefinition", "LockProduct", "LockSchemeByKey", "ProductsByIDs", "RefreshFieldValuesPath", "RefreshIdentifiersPath", "RefreshStarsPath", "RefreshTagsPath", "RequiredSchemes", "RetireFieldDefinition", "RetireScheme", "SetFieldValue", "SetLevelName", "StarredAmong", "TagsByProjects", "UpdateFacts", "UpdateProduct"},
+		Names: []string{"ClearFieldValue", "ClearLevelName", "CountFieldDefinitions", "CountProducts", "CountProjectsOfProduct", "CountSchemes", "CountStars", "CreateProduct", "DeleteIdentifier", "DeleteStar", "DeleteTags", "DeleteTerms", "DriverSizes", "EraseFacts", "EraseFieldDefinitions", "EraseFieldValues", "EraseIdentifiers", "EraseLevelNames", "EraseProducts", "EraseSchemes", "EraseStars", "EraseTags", "EraseTerms", "FactsByProjects", "FieldDefinitionsOf", "FieldValuesOf", "GetFieldDefinition", "GetProduct", "GetProductBySlug", "GetSchemeByKey", "IdentifiersOf", "InsertFacts", "InsertFieldDefinition", "InsertIdentifier", "InsertScheme", "InsertStar", "InsertTags", "InsertTerms", "ListBy", "ListFieldDefinitions", "ListLevelNames", "ListProducts", "ListSchemes", "LockFacts", "LockFieldDefinition", "LockProduct", "LockSchemeByKey", "ProductsByIDs", "ProjectsOfProduct", "RefreshFactsPath", "RefreshFieldValuesPath", "RefreshIdentifiersPath", "RefreshStarsPath", "RefreshTagsPath", "RequiredSchemes", "RetireFieldDefinition", "RetireScheme", "SetFieldValue", "SetLevelName", "StarredAmong", "TagsByProjects", "UpdateFacts", "UpdateProduct"},
 		Calls: []call.Call[inventorydb.Queries]{
 			{Name: "ClearFieldValue", Run: runClearFieldValue},
 			{Name: "ClearLevelName", Run: runClearLevelName},
 			{Name: "CountFieldDefinitions", Run: runCountFieldDefinitions},
 			{Name: "CountProducts", Run: runCountProducts},
+			{Name: "CountProjectsOfProduct", Run: runCountProjectsOfProduct},
 			{Name: "CountSchemes", Run: runCountSchemes},
 			{Name: "CountStars", Run: runCountStars},
 			{Name: "CreateProduct", Run: runCreateProduct},
@@ -25,6 +26,7 @@ func Calls() call.Table[inventorydb.Queries] {
 			{Name: "DeleteStar", Run: runDeleteStar},
 			{Name: "DeleteTags", Run: runDeleteTags},
 			{Name: "DeleteTerms", Run: runDeleteTerms},
+			{Name: "DriverSizes", Run: runDriverSizes},
 			{Name: "EraseFacts", Run: runEraseFacts},
 			{Name: "EraseFieldDefinitions", Run: runEraseFieldDefinitions},
 			{Name: "EraseFieldValues", Run: runEraseFieldValues},
@@ -60,6 +62,8 @@ func Calls() call.Table[inventorydb.Queries] {
 			{Name: "LockProduct", Run: runLockProduct},
 			{Name: "LockSchemeByKey", Run: runLockSchemeByKey},
 			{Name: "ProductsByIDs", Run: runProductsByIDs},
+			{Name: "ProjectsOfProduct", Run: runProjectsOfProduct},
+			{Name: "RefreshFactsPath", Run: runRefreshFactsPath},
 			{Name: "RefreshFieldValuesPath", Run: runRefreshFieldValuesPath},
 			{Name: "RefreshIdentifiersPath", Run: runRefreshIdentifiersPath},
 			{Name: "RefreshStarsPath", Run: runRefreshStarsPath},
@@ -116,6 +120,17 @@ func runCountProducts(ctx context.Context, qr *inventorydb.Queries, v call.Value
 	call.Tune(tune, "CountProducts", &a1)
 	collectinventorydbCountProductsParams(&out.Given, a1)
 	r0, err := qr.CountProducts(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runCountProjectsOfProduct(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbCountProjectsOfProductParams(v)
+	call.Tune(tune, "CountProjectsOfProduct", &a1)
+	collectinventorydbCountProjectsOfProductParams(&out.Given, a1)
+	r0, err := qr.CountProjectsOfProduct(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -195,6 +210,17 @@ func runDeleteTerms(ctx context.Context, qr *inventorydb.Queries, v call.Values,
 	r0, err := qr.DeleteTerms(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runDriverSizes(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbDriverSizesParams(v)
+	call.Tune(tune, "DriverSizes", &a1)
+	collectinventorydbDriverSizesParams(&out.Given, a1)
+	r0, err := qr.DriverSizes(ctx, a1)
+	out.Err = err
+	collectinventorydbDriverSizesRow(&out.Returned, r0)
 	return out
 }
 
@@ -577,6 +603,28 @@ func runProductsByIDs(ctx context.Context, qr *inventorydb.Queries, v call.Value
 	return out
 }
 
+func runProjectsOfProduct(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbProjectsOfProductParams(v)
+	call.Tune(tune, "ProjectsOfProduct", &a1)
+	collectinventorydbProjectsOfProductParams(&out.Given, a1)
+	r0, err := qr.ProjectsOfProduct(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
+	return out
+}
+
+func runRefreshFactsPath(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbRefreshFactsPathParams(v)
+	call.Tune(tune, "RefreshFactsPath", &a1)
+	collectinventorydbRefreshFactsPathParams(&out.Given, a1)
+	r0, err := qr.RefreshFactsPath(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runRefreshFieldValuesPath(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbRefreshFieldValuesPathParams(v)
@@ -768,6 +816,19 @@ func collectinventorydbCountProductsParams(dst *[]string, v inventorydb.CountPro
 	call.ID(dst, v.OrgID)
 }
 
+func makeinventorydbCountProjectsOfProductParams(v call.Values) inventorydb.CountProjectsOfProductParams {
+	var out inventorydb.CountProjectsOfProductParams
+	out.OrgID = v.OrgID()
+	out.ProductID = call.Ptr(v.ID())
+	out.Bound = int32(100)
+	return out
+}
+
+func collectinventorydbCountProjectsOfProductParams(dst *[]string, v inventorydb.CountProjectsOfProductParams) {
+	call.ID(dst, v.OrgID)
+	call.IDPtr(dst, v.ProductID)
+}
+
 func makeinventorydbCountSchemesParams(v call.Values) inventorydb.CountSchemesParams {
 	var out inventorydb.CountSchemesParams
 	out.OrgID = v.OrgID()
@@ -879,6 +940,42 @@ func makeinventorydbDeleteTermsParams(v call.Values) inventorydb.DeleteTermsPara
 func collectinventorydbDeleteTermsParams(dst *[]string, v inventorydb.DeleteTermsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ProjectID)
+}
+
+func makeinventorydbDriverSizesParams(v call.Values) inventorydb.DriverSizesParams {
+	var out inventorydb.DriverSizesParams
+	out.OrgID = v.OrgID()
+	out.MemberID = v.ID()
+	out.Bound = int32(100)
+	out.SchemeID = v.ID()
+	out.IdentifierValue = v.Text()
+	out.DefinitionID = v.ID()
+	out.FieldValue = v.Text()
+	out.ProductID = v.ID()
+	out.OwnerID = v.ID()
+	out.Tag = v.Text()
+	out.Term1 = v.Text()
+	out.Term2 = v.Text()
+	out.Term3 = v.Text()
+	return out
+}
+
+func collectinventorydbDriverSizesParams(dst *[]string, v inventorydb.DriverSizesParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.MemberID)
+	call.ID(dst, v.SchemeID)
+	call.Text(dst, v.IdentifierValue)
+	call.ID(dst, v.DefinitionID)
+	call.Text(dst, v.FieldValue)
+	call.ID(dst, v.ProductID)
+	call.ID(dst, v.OwnerID)
+	call.Text(dst, v.Tag)
+	call.Text(dst, v.Term1)
+	call.Text(dst, v.Term2)
+	call.Text(dst, v.Term3)
+}
+
+func collectinventorydbDriverSizesRow(dst *[]string, v inventorydb.DriverSizesRow) {
 }
 
 func makeinventorydbEraseFactsParams(v call.Values) inventorydb.EraseFactsParams {
@@ -1012,7 +1109,7 @@ func collectinventorydbInventoryProjectFact(dst *[]string, v inventorydb.Invento
 	call.TextPtr(dst, v.Importance)
 	call.IDPtr(dst, v.ProductID)
 	call.Bytes(dst, v.Links)
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.Text(dst, v.Source)
 }
 
@@ -1149,7 +1246,7 @@ func makeinventorydbInsertFactsParams(v call.Values) inventorydb.InsertFactsPara
 	out.Importance = call.Ptr(v.Text())
 	out.ProductID = call.Ptr(v.ID())
 	out.Links = []byte(nil)
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.Source = v.Text()
 	return out
 }
@@ -1163,7 +1260,7 @@ func collectinventorydbInsertFactsParams(dst *[]string, v inventorydb.InsertFact
 	call.TextPtr(dst, v.Importance)
 	call.IDPtr(dst, v.ProductID)
 	call.Bytes(dst, v.Links)
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.Text(dst, v.Source)
 }
 
@@ -1198,7 +1295,7 @@ func makeinventorydbInsertIdentifierParams(v call.Values) inventorydb.InsertIden
 	out.Level = v.Text()
 	out.SubjectID = v.ID()
 	out.SchemeID = v.ID()
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.Value = v.Text()
 	return out
 }
@@ -1209,7 +1306,7 @@ func collectinventorydbInsertIdentifierParams(dst *[]string, v inventorydb.Inser
 	call.Text(dst, v.Level)
 	call.ID(dst, v.SubjectID)
 	call.ID(dst, v.SchemeID)
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.Text(dst, v.Value)
 }
 
@@ -1241,7 +1338,7 @@ func makeinventorydbInsertStarParams(v call.Values) inventorydb.InsertStarParams
 	out.ID = v.ID()
 	out.MemberID = v.ID()
 	out.ProjectID = v.ID()
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	return out
 }
 
@@ -1250,14 +1347,14 @@ func collectinventorydbInsertStarParams(dst *[]string, v inventorydb.InsertStarP
 	call.ID(dst, v.ID)
 	call.ID(dst, v.MemberID)
 	call.ID(dst, v.ProjectID)
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 }
 
 func makeinventorydbInsertTagsParams(v call.Values) inventorydb.InsertTagsParams {
 	var out inventorydb.InsertTagsParams
 	out.OrgID = v.OrgID()
 	out.ProjectID = v.ID()
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.Ids = v.IDs()
 	out.Tags = v.Texts()
 	return out
@@ -1266,7 +1363,7 @@ func makeinventorydbInsertTagsParams(v call.Values) inventorydb.InsertTagsParams
 func collectinventorydbInsertTagsParams(dst *[]string, v inventorydb.InsertTagsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ProjectID)
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.IDs(dst, v.Ids)
 	call.Texts(dst, v.Tags)
 }
@@ -1275,7 +1372,7 @@ func makeinventorydbInsertTermsParams(v call.Values) inventorydb.InsertTermsPara
 	var out inventorydb.InsertTermsParams
 	out.OrgID = v.OrgID()
 	out.ProjectID = v.ID()
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.Ids = v.IDs()
 	out.Terms = v.Texts()
 	return out
@@ -1284,7 +1381,7 @@ func makeinventorydbInsertTermsParams(v call.Values) inventorydb.InsertTermsPara
 func collectinventorydbInsertTermsParams(dst *[]string, v inventorydb.InsertTermsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ProjectID)
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.IDs(dst, v.Ids)
 	call.Texts(dst, v.Terms)
 }
@@ -1292,10 +1389,10 @@ func collectinventorydbInsertTermsParams(dst *[]string, v inventorydb.InsertTerm
 func makeinventorydbListByParams(v call.Values) inventorydb.ListByParams {
 	var out inventorydb.ListByParams
 	out.OrgID = v.OrgID()
-	out.AfterPath = v.Text()
+	out.ProductID = call.Ptr(v.ID())
+	out.AfterPath = []byte(nil)
 	out.AfterID = v.ID()
 	out.Driver = v.Text()
-	out.ProductID = call.Ptr(v.ID())
 	out.OwnerID = call.Ptr(v.ID())
 	out.Tag = v.Text()
 	out.MemberID = v.ID()
@@ -1312,10 +1409,10 @@ func makeinventorydbListByParams(v call.Values) inventorydb.ListByParams {
 
 func collectinventorydbListByParams(dst *[]string, v inventorydb.ListByParams) {
 	call.ID(dst, v.OrgID)
-	call.Text(dst, v.AfterPath)
+	call.IDPtr(dst, v.ProductID)
+	call.Bytes(dst, v.AfterPath)
 	call.ID(dst, v.AfterID)
 	call.Text(dst, v.Driver)
-	call.IDPtr(dst, v.ProductID)
 	call.IDPtr(dst, v.OwnerID)
 	call.Text(dst, v.Tag)
 	call.ID(dst, v.MemberID)
@@ -1330,7 +1427,7 @@ func collectinventorydbListByParams(dst *[]string, v inventorydb.ListByParams) {
 
 func collectinventorydbListByRow(dst *[]string, v inventorydb.ListByRow) {
 	call.ID(dst, v.ProjectID)
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 }
 
 func makeinventorydbListFieldDefinitionsParams(v call.Values) inventorydb.ListFieldDefinitionsParams {
@@ -1452,58 +1549,85 @@ func collectinventorydbProductsByIDsParams(dst *[]string, v inventorydb.Products
 	call.IDs(dst, v.Ids)
 }
 
+func makeinventorydbProjectsOfProductParams(v call.Values) inventorydb.ProjectsOfProductParams {
+	var out inventorydb.ProjectsOfProductParams
+	out.OrgID = v.OrgID()
+	out.ProductID = call.Ptr(v.ID())
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectinventorydbProjectsOfProductParams(dst *[]string, v inventorydb.ProjectsOfProductParams) {
+	call.ID(dst, v.OrgID)
+	call.IDPtr(dst, v.ProductID)
+}
+
+func makeinventorydbRefreshFactsPathParams(v call.Values) inventorydb.RefreshFactsPathParams {
+	var out inventorydb.RefreshFactsPathParams
+	out.Path = []byte(nil)
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectinventorydbRefreshFactsPathParams(dst *[]string, v inventorydb.RefreshFactsPathParams) {
+	call.Bytes(dst, v.Path)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makeinventorydbRefreshFieldValuesPathParams(v call.Values) inventorydb.RefreshFieldValuesPathParams {
 	var out inventorydb.RefreshFieldValuesPathParams
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.OrgID = v.OrgID()
 	out.ProjectID = v.ID()
 	return out
 }
 
 func collectinventorydbRefreshFieldValuesPathParams(dst *[]string, v inventorydb.RefreshFieldValuesPathParams) {
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ProjectID)
 }
 
 func makeinventorydbRefreshIdentifiersPathParams(v call.Values) inventorydb.RefreshIdentifiersPathParams {
 	var out inventorydb.RefreshIdentifiersPathParams
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.OrgID = v.OrgID()
 	out.ProjectID = v.ID()
 	return out
 }
 
 func collectinventorydbRefreshIdentifiersPathParams(dst *[]string, v inventorydb.RefreshIdentifiersPathParams) {
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ProjectID)
 }
 
 func makeinventorydbRefreshStarsPathParams(v call.Values) inventorydb.RefreshStarsPathParams {
 	var out inventorydb.RefreshStarsPathParams
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.OrgID = v.OrgID()
 	out.ProjectID = v.ID()
 	return out
 }
 
 func collectinventorydbRefreshStarsPathParams(dst *[]string, v inventorydb.RefreshStarsPathParams) {
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ProjectID)
 }
 
 func makeinventorydbRefreshTagsPathParams(v call.Values) inventorydb.RefreshTagsPathParams {
 	var out inventorydb.RefreshTagsPathParams
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.OrgID = v.OrgID()
 	out.ProjectID = v.ID()
 	return out
 }
 
 func collectinventorydbRefreshTagsPathParams(dst *[]string, v inventorydb.RefreshTagsPathParams) {
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ProjectID)
 }
@@ -1553,7 +1677,7 @@ func makeinventorydbSetFieldValueParams(v call.Values) inventorydb.SetFieldValue
 	out.DefinitionID = v.ID()
 	out.Level = v.Text()
 	out.SubjectID = v.ID()
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.Value = v.Text()
 	return out
 }
@@ -1564,7 +1688,7 @@ func collectinventorydbSetFieldValueParams(dst *[]string, v inventorydb.SetField
 	call.ID(dst, v.DefinitionID)
 	call.Text(dst, v.Level)
 	call.ID(dst, v.SubjectID)
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.Text(dst, v.Value)
 }
 
@@ -1625,7 +1749,7 @@ func makeinventorydbUpdateFactsParams(v call.Values) inventorydb.UpdateFactsPara
 	out.Importance = call.Ptr(v.Text())
 	out.ProductID = call.Ptr(v.ID())
 	out.Links = []byte(nil)
-	out.Path = v.Text()
+	out.Path = []byte(nil)
 	out.Source = v.Text()
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
@@ -1640,7 +1764,7 @@ func collectinventorydbUpdateFactsParams(dst *[]string, v inventorydb.UpdateFact
 	call.TextPtr(dst, v.Importance)
 	call.IDPtr(dst, v.ProductID)
 	call.Bytes(dst, v.Links)
-	call.Text(dst, v.Path)
+	call.Bytes(dst, v.Path)
 	call.Text(dst, v.Source)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)

@@ -37,7 +37,7 @@ CREATE TABLE inventory.project_facts (
     importance text,
     product_id uuid,
     links jsonb NOT NULL DEFAULT '[]',
-    path text NOT NULL DEFAULT '',
+    path bytea NOT NULL DEFAULT '',
     source text NOT NULL DEFAULT 'manual',
     version bigint NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -67,7 +67,7 @@ CREATE TABLE inventory.project_tags (
     id uuid NOT NULL,
     tag text NOT NULL,
     project_id uuid NOT NULL,
-    path text NOT NULL DEFAULT '',
+    path bytea NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT project_tags_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT project_tags_tag_check CHECK (tag ~ '^[a-z0-9][a-z0-9._-]{0,39}$')
@@ -87,7 +87,7 @@ CREATE TABLE inventory.stars (
     id uuid NOT NULL,
     member_id uuid NOT NULL,
     project_id uuid NOT NULL,
-    path text NOT NULL DEFAULT '',
+    path bytea NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT stars_pkey PRIMARY KEY (org_id, id)
 );
@@ -108,7 +108,7 @@ CREATE TABLE inventory.search_terms (
     id uuid NOT NULL,
     term text NOT NULL,
     project_id uuid NOT NULL,
-    path text NOT NULL DEFAULT '',
+    path bytea NOT NULL DEFAULT '',
     CONSTRAINT search_terms_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT search_terms_term_check CHECK (length(term) BETWEEN 1 AND 40),
     CONSTRAINT search_terms_path_check CHECK (length(path) <= 4096)
