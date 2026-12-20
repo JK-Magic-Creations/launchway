@@ -15,24 +15,20 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-97 tables and 917 columns.
+98 tables and 919 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 876 |
+| operational | 878 |
 | public | 6 |
 
 ## Tables
 
 | Table | Class | What it is for |
 |---|---|---|
-| `delivery.environments` | operational | the environments of an Organization in promotion order, with their stage, change setting, protection and window |
-| `delivery.freezes` | operational | the periods when no launch is allowed, for one environment or for all of them |
-| `delivery.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
-| `delivery.stages` | operational | the stages an Organization names, each with whether it is production-like |
 | `devices.assignments` | operational | the versions of configuration profiles assigned to targets |
 | `devices.device_facts` | operational | the facts reported about a device, each with its source and the time it was seen |
 | `devices.device_identifiers` | operational | the identifiers of a device, unique in the Organization for each scheme |
@@ -42,6 +38,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.profiles` | operational | the configuration profiles of an Organization, each a name for a series of immutable versions |
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
+| `git.push_counters` | operational | the number of the last push of each Organization, which numbers the next one |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
@@ -115,6 +112,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | operational | the pools an Organization keeps its Stations in |
 | `kernel.station_seen` | operational | when each Station of an Organization was last seen |
 | `kernel.stations` | operational | the Stations of an Organization and the public keys they sign their requests with |
+| `kernel.storage_roots` | operational | the id of the root directory one holder of one kind keeps its data on, the database half of the marker in the root |
 | `kernel.token_feed` | operational | the API tokens and holders whose tokens ended, read by every server of the cell to drop them from memory |
 | `kernel.token_use` | personal | when each API token was last used, how often in the current hour, and from where |
 | `kernel.tokens` | secret | the API tokens of an Organization, each held by a member or a service account |
@@ -123,50 +121,17 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
+| `pipelines.grant_counts` | operational | how many grants each Organization holds against its limit |
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
 | `pipelines.pipelines` | operational | the pipelines of an Organization: where each one reads its definition from |
+| `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
+| `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
 
 ## Columns
 
 | Table | Column | Class | Protection | Purpose | Retention | Note |
 |---|---|---|---|---|---|---|
-| `delivery.environments` | `org_id` | operational | clear | - | - | - |
-| `delivery.environments` | `id` | operational | clear | - | - | - |
-| `delivery.environments` | `name` | operational | clear | - | - | a slug of the Organization: letters, digits, dot, dash and underscore |
-| `delivery.environments` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
-| `delivery.environments` | `description` | operational | clear | - | - | - |
-| `delivery.environments` | `stage` | operational | clear | - | - | the key of a stage of the Organization or a built-in one |
-| `delivery.environments` | `place` | operational | clear | - | - | the place in the order a change is promoted through |
-| `delivery.environments` | `change_mode` | operational | clear | - | - | none, record or required, and empty follows the stage |
-| `delivery.environments` | `protection` | operational | clear | - | - | the word tier follows the stage of the environment, protected and open say so |
-| `delivery.environments` | `min_approvals` | operational | clear | - | - | the fewest different people who must approve a launch here when it is protected |
-| `delivery.environments` | `self_approval` | operational | clear | - | - | inherit, allow or deny: whether the person who asked may approve their own launch |
-| `delivery.environments` | `emergency_rollback` | operational | clear | - | - | inherit, allow or require_approval |
-| `delivery.environments` | `window_spec` | operational | clear | - | - | when launches are allowed: days, from, to, zone and what happens outside |
-| `delivery.environments` | `is_archived` | operational | clear | - | - | - |
-| `delivery.environments` | `version` | operational | clear | - | - | - |
-| `delivery.environments` | `created_at` | operational | clear | - | - | - |
-| `delivery.environments` | `updated_at` | operational | clear | - | - | - |
-| `delivery.freezes` | `org_id` | operational | clear | - | - | - |
-| `delivery.freezes` | `id` | operational | clear | - | - | - |
-| `delivery.freezes` | `environment_id` | operational | clear | - | - | null freezes every environment of the Organization |
-| `delivery.freezes` | `reason` | operational | clear | - | - | why, in a sentence |
-| `delivery.freezes` | `starts_at` | operational | clear | - | - | - |
-| `delivery.freezes` | `ends_at` | operational | clear | - | - | - |
-| `delivery.freezes` | `lifted_at` | operational | clear | - | - | when the freeze was lifted before its end, empty otherwise |
-| `delivery.freezes` | `created_at` | operational | clear | - | - | - |
-| `delivery.quota_locks` | `org_id` | operational | clear | - | - | - |
-| `delivery.quota_locks` | `id` | operational | clear | - | - | - |
-| `delivery.quota_locks` | `kind` | operational | clear | - | - | - |
-| `delivery.stages` | `org_id` | operational | clear | - | - | - |
-| `delivery.stages` | `id` | operational | clear | - | - | - |
-| `delivery.stages` | `key` | operational | clear | - | - | lower-case letters, digits, dash and underscore |
-| `delivery.stages` | `label` | operational | clear | - | - | the name shown to people |
-| `delivery.stages` | `is_production_like` | operational | clear | - | - | whether the rules that guard production apply to environments of the stage |
-| `delivery.stages` | `version` | operational | clear | - | - | - |
-| `delivery.stages` | `created_at` | operational | clear | - | - | - |
-| `delivery.stages` | `updated_at` | operational | clear | - | - | - |
 | `devices.assignments` | `org_id` | operational | clear | - | - | - |
 | `devices.assignments` | `id` | operational | clear | - | - | - |
 | `devices.assignments` | `target_id` | operational | clear | - | - | - |
@@ -255,6 +220,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.aliases` | `repository_id` | operational | clear | - | - | - |
 | `git.aliases` | `name_key` | operational | clear | - | - | an old name of the repository in lower case, as bytes |
 | `git.aliases` | `created_at` | operational | clear | - | - | - |
+| `git.push_counters` | `org_id` | operational | clear | - | - | - |
+| `git.push_counters` | `id` | operational | clear | - | - | - |
+| `git.push_counters` | `last_order` | operational | clear | - | - | the number the last push was given |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |
@@ -941,6 +909,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.stations` | `joined_at` | operational | clear | - | - | - |
 | `kernel.stations` | `rotated_at` | operational | clear | - | - | - |
 | `kernel.stations` | `revoked_at` | operational | clear | - | - | - |
+| `kernel.storage_roots` | `id` | operational | clear | - | - | the id written into the marker of the root |
+| `kernel.storage_roots` | `holds` | operational | clear | - | - | what the root holds, git or a blob placement |
+| `kernel.storage_roots` | `holder` | operational | clear | - | - | the server or placement that keeps the disk |
+| `kernel.storage_roots` | `has_data` | operational | clear | - | - | data was put on the root, so it is never empty again unless an operator says so |
+| `kernel.storage_roots` | `created_at` | operational | clear | - | - | - |
+| `kernel.storage_roots` | `adopted_at` | operational | clear | - | - | when an operator last made the database and the root agree |
 | `kernel.token_feed` | `id` | operational | clear | - | - | - |
 | `kernel.token_feed` | `txn_at` | operational | clear | - | - | - |
 | `kernel.token_feed` | `txid` | operational | clear | - | - | - |
@@ -1010,6 +984,15 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `ref_kind` | operational | clear | - | - | what the ref named when a Station read the definition: branch, tag or commit |
 | `pipelines.flights` | `cause` | operational | clear | - | - | a code that says why a Flight ended failed before any step ran, such as definition_invalid |
 | `pipelines.flights` | `problems` | operational | clear | - | - | the problems of a definition that could not be planned, a JSON array of at most one hundred, with line and column, holding no value of any secret |
+| `pipelines.flights` | `trigger_event` | operational | clear | - | - | the id of the push event that started the Flight, none for a Flight a person or a service started |
+| `pipelines.flights` | `trigger_commit` | operational | clear | - | - | the commit a push moved the ref to, which the definition is read at |
+| `pipelines.flights` | `trigger_ref_kind` | operational | clear | - | - | branch or tag, what the pushed ref is |
+| `pipelines.flights` | `trigger_changed` | operational | clear | - | - | the paths the push changed, in order, or null when the server could not list them |
+| `pipelines.flights` | `trigger_push` | operational | clear | - | - | the id of the push that started the Flight, the same for every ref of one push |
+| `pipelines.flights` | `trigger_push_order` | operational | clear | - | - | the number the push was given in its Organization, which orders it against another push to the same ref |
+| `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
+| `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
+| `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |
 | `pipelines.org_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `held` | operational | clear | - | - | the pipelines held, the trash included until each is removed for good |
@@ -1031,6 +1014,26 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | `created_at` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `updated_at` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `pool_id` | operational | clear | - | - | the pool of Stations that run the Flights of the pipeline, empty until one is named |
+| `pipelines.pipelines` | `repository_id` | operational | clear | - | - | the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start |
+| `pipelines.pipelines` | `secret_refs` | operational | clear | - | - | patterns on full ref names that a secret of the pipeline may be used on besides the default branch, none for the default branch only |
+| `pipelines.push_skips` | `org_id` | operational | clear | - | - | - |
+| `pipelines.push_skips` | `id` | operational | clear | - | - | - |
+| `pipelines.push_skips` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.push_skips` | `event_id` | operational | clear | - | - | the id of the signal of the push |
+| `pipelines.push_skips` | `created_at` | operational | clear | - | - | - |
+| `pipelines.secret_grants` | `org_id` | operational | clear | - | - | - |
+| `pipelines.secret_grants` | `id` | operational | clear | - | - | - |
+| `pipelines.secret_grants` | `store` | operational | clear | - | - | the name of the store a secret is kept in, never a value |
+| `pipelines.secret_grants` | `key_pattern` | operational | clear | - | - | the key of the secret in its store, or a prefix that ends in a slash and a star, never a value |
+| `pipelines.secret_grants` | `field` | operational | clear | - | - | the one field of the secret that is granted, empty for any |
+| `pipelines.secret_grants` | `use` | operational | clear | - | - | secret for a secret a step names, git for the credential that clones the repository |
+| `pipelines.secret_grants` | `target_kind` | operational | clear | - | - | repository or pipeline |
+| `pipelines.secret_grants` | `target_id` | operational | clear | - | - | the id of the repository or the pipeline the secret is granted to |
+| `pipelines.secret_grants` | `allow_any_pipeline` | operational | clear | - | - | for a grant to a repository, whether it covers every pipeline linked to it, now and later, which is a choice made out loud |
+| `pipelines.secret_grants` | `definition_paths` | operational | clear | - | - | for a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers |
+| `pipelines.secret_grants` | `granted_by_kind` | operational | clear | - | - | the kind of the principal that granted it |
+| `pipelines.secret_grants` | `granted_by` | operational | clear | - | - | the id of the principal that granted it |
+| `pipelines.secret_grants` | `created_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `flight_id` | operational | clear | - | - | - |

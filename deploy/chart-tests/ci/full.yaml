@@ -31,6 +31,7 @@ migrate:
     rolledOutImage: registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
 git:
   enabled: true
+  publicURL: https://git.example.com
   ssh:
     enabled: true
     hostKey: {secret: {name: launchway-ssh, key: ssh-host-key}}

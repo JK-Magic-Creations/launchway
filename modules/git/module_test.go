@@ -40,6 +40,9 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 		New:        func(tx tenancy.Tx) *gitdb.Queries { return gitdb.New(tx) },
 		Calls:      gitdbcalls.Calls(),
 		Seed: func(ctx context.Context, q *gitdb.Queries, org uuid.UUID, tag string) error {
+			if _, err := q.NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: org, ID: uuid.New()}); err != nil {
+				return err
+			}
 			server, err := q.CreateServer(ctx, gitdb.CreateServerParams{
 				OrgID: org, ID: uuid.New(), Name: tag, NameKey: []byte(tag), RunBy: "platform", State: "ready",
 			})

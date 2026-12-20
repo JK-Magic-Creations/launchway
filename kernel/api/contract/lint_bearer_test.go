@@ -158,7 +158,7 @@ var (
 		"StepResult":           "a code and the exit code of a step",
 		"FlightProblem":        "a code that names a kind of problem of a definition",
 		"Pipeline":             "a name that points to what is kept elsewhere, never its value",
-		"PipelineChange":       "a name that points to what is kept elsewhere, never its value",
+		"PipelineCredential":   "a name that points to what is kept elsewhere, never its value",
 		"PipelineNew":          "a name that points to what is kept elsewhere, never its value",
 		"PipelineTrashed":      "a name that points to what is kept elsewhere, never its value",
 		"SecretReference":      "a name that points to what is kept elsewhere, never its value",

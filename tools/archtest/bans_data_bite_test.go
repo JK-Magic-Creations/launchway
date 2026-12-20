@@ -355,6 +355,15 @@ var tenancyCallerFixture = map[string]string{
 var namesCaller = head + "import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/tenancy\"\n)\n\n" +
 	"func f(ctx context.Context) context.Context { return tenancy.WithCellCaller(ctx, tenancy.CellCaller{}) }\n"
 
+// walkFixture is a tree with the cell's walk of every Organization.
+var walkFixture = map[string]string{
+	"kernel/tenancy/internal/core/c.go": "package core\n\ntype Cell struct{}\n\nfunc (c *Cell) Walk() error { return nil }\n",
+}
+
+// walks is a file that walks every Organization of the cell.
+var walks = head + "import (\n\t\"example.test/fx/kernel/tenancy/internal/core\"\n)\n\n" +
+	"func f(c *core.Cell) error { return c.Walk() }\n"
+
 // stamps is a file that puts an actor, or a call, in the context.
 func stamps(call string) string {
 	return head + "import (\n\t\"context\"\n\n\t\"example.test/fx/kernel/records/entry\"\n)\n\nfunc f(ctx context.Context) context.Context { return " + call + " }\n"
@@ -386,6 +395,8 @@ var recordsFixtures = []dataFixture{
 	tf("the API part names the caller of global work", "kernel/api/internal/door/a.go", namesCaller, "cell-caller", tenancyCallerFixture),
 	tf("a module names the caller of global work", "modules/evil/a.go", namesCaller, "cell-caller", tenancyCallerFixture),
 	tf("the records part names the caller of global work", "kernel/records/entry/a.go", namesCaller, "", tenancyCallerFixture),
+	tf("a module walks every Organization", "modules/evil/a.go", walks, "cell-walk", walkFixture),
+	tf("the server's start check walks every Organization", "cmd/server/a.go", walks, "", walkFixture),
 	tf("a kind made from text at run time", "modules/m/a.go", kinds("entry.Kind(s)"), "records-kinds", entryFixture),
 	tf("a kind made from joined text", "kernel/jobs/a.go", kinds("entry.Kind(done + s)"), "records-kinds", entryFixture),
 	tf("a kind made from a constant", "modules/m/a.go", kinds("entry.Kind(done)"), "", entryFixture),

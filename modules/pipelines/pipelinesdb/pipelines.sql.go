@@ -11,12 +11,29 @@ import (
 	"github.com/google/uuid"
 )
 
+const countGrantsOfRepository = `-- name: CountGrantsOfRepository :one
+SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = $1 AND target_kind = 'repository' AND target_id = $2 LIMIT 1) AS g
+`
+
+type CountGrantsOfRepositoryParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+// How many grants are made to a repository, counted up to one: whether there are any.
+func (q *Queries) CountGrantsOfRepository(ctx context.Context, arg CountGrantsOfRepositoryParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countGrantsOfRepository, arg.OrgID, arg.RepositoryID)
+	var held int64
+	err := row.Scan(&held)
+	return held, err
+}
+
 const createPipeline = `-- name: CreatePipeline :one
 INSERT INTO pipelines.pipelines (org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field,
-    default_branch, definition_path, settings, pool_id, created_at, updated_at)
+    default_branch, definition_path, settings, pool_id, repository_id, secret_refs, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11::jsonb, $12, now(), now())
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id
+    $8, $9, $10, $11::jsonb, $12, $13, $14::text[], now(), now())
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs
 `
 
 type CreatePipelineParams struct {
@@ -32,6 +49,8 @@ type CreatePipelineParams struct {
 	DefinitionPath  string
 	Settings        []byte
 	PoolID          *uuid.UUID
+	RepositoryID    *uuid.UUID
+	SecretRefs      []string
 }
 
 // A new live pipeline. A name another live pipeline holds is refused by the unique index.
@@ -49,6 +68,8 @@ func (q *Queries) CreatePipeline(ctx context.Context, arg CreatePipelineParams) 
 		arg.DefinitionPath,
 		arg.Settings,
 		arg.PoolID,
+		arg.RepositoryID,
+		arg.SecretRefs,
 	)
 	var i PipelinesPipeline
 	err := row.Scan(
@@ -70,8 +91,86 @@ func (q *Queries) CreatePipeline(ctx context.Context, arg CreatePipelineParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
+}
+
+const deleteGrant = `-- name: DeleteGrant :one
+DELETE FROM pipelines.secret_grants WHERE org_id = $1 AND id = $2 RETURNING org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at
+`
+
+type DeleteGrantParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Takes a grant away, and answers it; no row when there is none.
+func (q *Queries) DeleteGrant(ctx context.Context, arg DeleteGrantParams) (PipelinesSecretGrant, error) {
+	row := q.db.QueryRow(ctx, deleteGrant, arg.OrgID, arg.ID)
+	var i PipelinesSecretGrant
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Store,
+		&i.KeyPattern,
+		&i.Field,
+		&i.Use,
+		&i.TargetKind,
+		&i.TargetID,
+		&i.AllowAnyPipeline,
+		&i.DefinitionPaths,
+		&i.GrantedByKind,
+		&i.GrantedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const deleteGrantsOfTarget = `-- name: DeleteGrantsOfTarget :many
+DELETE FROM pipelines.secret_grants WHERE org_id = $1 AND target_kind = $2 AND target_id = $3 RETURNING org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at
+`
+
+type DeleteGrantsOfTargetParams struct {
+	OrgID      uuid.UUID
+	TargetKind string
+	TargetID   uuid.UUID
+}
+
+// Takes away the grants made to a repository or a pipeline, when it is removed for good, and answers them.
+func (q *Queries) DeleteGrantsOfTarget(ctx context.Context, arg DeleteGrantsOfTargetParams) ([]PipelinesSecretGrant, error) {
+	rows, err := q.db.Query(ctx, deleteGrantsOfTarget, arg.OrgID, arg.TargetKind, arg.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesSecretGrant{}
+	for rows.Next() {
+		var i PipelinesSecretGrant
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.Store,
+			&i.KeyPattern,
+			&i.Field,
+			&i.Use,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.AllowAnyPipeline,
+			&i.DefinitionPaths,
+			&i.GrantedByKind,
+			&i.GrantedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const eraseBatch = `-- name: EraseBatch :execrows
@@ -108,8 +207,234 @@ func (q *Queries) EraseCounts(ctx context.Context, orgID uuid.UUID) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const eraseGrantCounts = `-- name: EraseGrantCounts :execrows
+DELETE FROM pipelines.grant_counts WHERE org_id = $1
+`
+
+// The count of grants of an Organization, for its deletion.
+func (q *Queries) EraseGrantCounts(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseGrantCounts, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const eraseGrants = `-- name: EraseGrants :execrows
+DELETE FROM pipelines.secret_grants WHERE (org_id, id) IN (SELECT g.org_id, g.id FROM pipelines.secret_grants g WHERE g.org_id = $1 LIMIT $2)
+`
+
+type EraseGrantsParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+// Removes at most batch grants of the Organization, for its deletion.
+func (q *Queries) EraseGrants(ctx context.Context, arg EraseGrantsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseGrants, arg.OrgID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getPipelineForGrant = `-- name: GetPipelineForGrant :one
+SELECT id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live'
+`
+
+type GetPipelineForGrantParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The id of the live pipeline of an id, read and not locked, to say whether a grant may be made to it: a pipeline in the trash keeps its
+// grants, which are listed, but is not granted to.
+func (q *Queries) GetPipelineForGrant(ctx context.Context, arg GetPipelineForGrantParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getPipelineForGrant, arg.OrgID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const grantsFor = `-- name: GrantsFor :many
+SELECT org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at FROM pipelines.secret_grants
+WHERE org_id = $1 AND ((target_kind = 'pipeline' AND target_id = $2) OR (target_kind = 'repository' AND target_id = $3))
+`
+
+type GrantsForParams struct {
+	OrgID        uuid.UUID
+	PipelineID   uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+// The grants that can cover a pipeline: those to the pipeline and those to the repository it is linked to (the nil id for none).
+func (q *Queries) GrantsFor(ctx context.Context, arg GrantsForParams) ([]PipelinesSecretGrant, error) {
+	rows, err := q.db.Query(ctx, grantsFor, arg.OrgID, arg.PipelineID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesSecretGrant{}
+	for rows.Next() {
+		var i PipelinesSecretGrant
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.Store,
+			&i.KeyPattern,
+			&i.Field,
+			&i.Use,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.AllowAnyPipeline,
+			&i.DefinitionPaths,
+			&i.GrantedByKind,
+			&i.GrantedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertGrant = `-- name: InsertGrant :one
+INSERT INTO pipelines.secret_grants (org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, now())
+RETURNING org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at
+`
+
+type InsertGrantParams struct {
+	OrgID            uuid.UUID
+	ID               uuid.UUID
+	Store            string
+	KeyPattern       string
+	Field            string
+	Use              string
+	TargetKind       string
+	TargetID         uuid.UUID
+	AllowAnyPipeline bool
+	DefinitionPaths  []string
+	GrantedByKind    string
+	GrantedBy        uuid.UUID
+}
+
+// A grant of a secret reference, for a use, to a repository or a pipeline; one that exists already is refused by the unique key.
+func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) (PipelinesSecretGrant, error) {
+	row := q.db.QueryRow(ctx, insertGrant,
+		arg.OrgID,
+		arg.ID,
+		arg.Store,
+		arg.KeyPattern,
+		arg.Field,
+		arg.Use,
+		arg.TargetKind,
+		arg.TargetID,
+		arg.AllowAnyPipeline,
+		arg.DefinitionPaths,
+		arg.GrantedByKind,
+		arg.GrantedBy,
+	)
+	var i PipelinesSecretGrant
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Store,
+		&i.KeyPattern,
+		&i.Field,
+		&i.Use,
+		&i.TargetKind,
+		&i.TargetID,
+		&i.AllowAnyPipeline,
+		&i.DefinitionPaths,
+		&i.GrantedByKind,
+		&i.GrantedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const linkedDefinitionPaths = `-- name: LinkedDefinitionPaths :many
+SELECT definition_path FROM pipelines.pipelines WHERE org_id = $1 AND repository_id = $2 AND state = 'live' ORDER BY definition_path
+`
+
+type LinkedDefinitionPathsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID *uuid.UUID
+}
+
+// The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.
+func (q *Queries) LinkedDefinitionPaths(ctx context.Context, arg LinkedDefinitionPathsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, linkedDefinitionPaths, arg.OrgID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var definition_path string
+		if err := rows.Scan(&definition_path); err != nil {
+			return nil, err
+		}
+		items = append(items, definition_path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGrants = `-- name: ListGrants :many
+SELECT org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at FROM pipelines.secret_grants WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3::int
+`
+
+type ListGrantsParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+// A page of the grants of the Organization in the order of their ids, after the id given (the nil id for the first page).
+func (q *Queries) ListGrants(ctx context.Context, arg ListGrantsParams) ([]PipelinesSecretGrant, error) {
+	rows, err := q.db.Query(ctx, listGrants, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesSecretGrant{}
+	for rows.Next() {
+		var i PipelinesSecretGrant
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.Store,
+			&i.KeyPattern,
+			&i.Field,
+			&i.Use,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.AllowAnyPipeline,
+			&i.DefinitionPaths,
+			&i.GrantedByKind,
+			&i.GrantedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLive = `-- name: ListLive :many
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines
 WHERE org_id = $1 AND state = 'live' AND name_key > $2::bytea
 ORDER BY name_key
 LIMIT $3::int
@@ -150,6 +475,8 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PoolID,
+			&i.RepositoryID,
+			&i.SecretRefs,
 		); err != nil {
 			return nil, err
 		}
@@ -162,7 +489,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 }
 
 const listTrashed = `-- name: ListTrashed :many
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines
 WHERE org_id = $1 AND state = 'trashed' AND id > $2::uuid
 ORDER BY id
 LIMIT $3::int
@@ -203,6 +530,8 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Pip
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PoolID,
+			&i.RepositoryID,
+			&i.SecretRefs,
 		); err != nil {
 			return nil, err
 		}
@@ -215,7 +544,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Pip
 }
 
 const liveByKey = `-- name: LiveByKey :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines WHERE org_id = $1 AND name_key = $2 AND state = 'live'
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND name_key = $2 AND state = 'live'
 `
 
 type LiveByKeyParams struct {
@@ -246,12 +575,14 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (Pipelines
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
 }
 
 const lockLive = `-- name: LockLive :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
 `
 
 type LockLiveParams struct {
@@ -282,12 +613,14 @@ func (q *Queries) LockLive(ctx context.Context, arg LockLiveParams) (PipelinesPi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
 }
 
 const lockTrashed = `-- name: LockTrashed :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'trashed' FOR UPDATE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'trashed' FOR UPDATE
 `
 
 type LockTrashedParams struct {
@@ -318,6 +651,8 @@ func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (Pipel
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
 }
@@ -340,6 +675,24 @@ func (q *Queries) PurgePipeline(ctx context.Context, arg PurgePipelineParams) (i
 	return result.RowsAffected(), nil
 }
 
+const releaseGrantSlots = `-- name: ReleaseGrantSlots :execrows
+UPDATE pipelines.grant_counts SET held = GREATEST(held - $1::bigint, 0) WHERE org_id = $2
+`
+
+type ReleaseGrantSlotsParams struct {
+	Taken int64
+	OrgID uuid.UUID
+}
+
+// Fewer grants counted for the Organization: the ones taken away.
+func (q *Queries) ReleaseGrantSlots(ctx context.Context, arg ReleaseGrantSlotsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseGrantSlots, arg.Taken, arg.OrgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const releaseSlot = `-- name: ReleaseSlot :execrows
 UPDATE pipelines.org_counts SET held = held - 1 WHERE org_id = $1 AND held > 0
 `
@@ -351,6 +704,28 @@ func (q *Queries) ReleaseSlot(ctx context.Context, orgID uuid.UUID) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const reserveGrantSlot = `-- name: ReserveGrantSlot :one
+INSERT INTO pipelines.grant_counts (org_id, id, held) VALUES ($1, $2, 1)
+ON CONFLICT (org_id) DO UPDATE SET held = pipelines.grant_counts.held + 1
+WHERE pipelines.grant_counts.held < $3::bigint
+RETURNING held
+`
+
+type ReserveGrantSlotParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Most  int64
+}
+
+// One more grant counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved in the
+// transaction of the creation, so two creations at once cannot both take the last place.
+func (q *Queries) ReserveGrantSlot(ctx context.Context, arg ReserveGrantSlotParams) (int64, error) {
+	row := q.db.QueryRow(ctx, reserveGrantSlot, arg.OrgID, arg.ID, arg.Most)
+	var held int64
+	err := row.Scan(&held)
+	return held, err
 }
 
 const reserveSlot = `-- name: ReserveSlot :one
@@ -378,7 +753,7 @@ func (q *Queries) ReserveSlot(ctx context.Context, arg ReserveSlotParams) (int64
 const restorePipeline = `-- name: RestorePipeline :one
 UPDATE pipelines.pipelines SET state = 'live', trashed_at = NULL, version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'trashed'
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs
 `
 
 type RestorePipelineParams struct {
@@ -409,6 +784,8 @@ func (q *Queries) RestorePipeline(ctx context.Context, arg RestorePipelineParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
 }
@@ -416,7 +793,7 @@ func (q *Queries) RestorePipeline(ctx context.Context, arg RestorePipelineParams
 const trashPipeline = `-- name: TrashPipeline :one
 UPDATE pipelines.pipelines SET state = 'trashed', trashed_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'live' AND version = $3
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs
 `
 
 type TrashPipelineParams struct {
@@ -448,17 +825,51 @@ func (q *Queries) TrashPipeline(ctx context.Context, arg TrashPipelineParams) (P
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
+}
+
+const unlinkRepository = `-- name: UnlinkRepository :many
+UPDATE pipelines.pipelines SET repository_id = NULL, version = version + 1, updated_at = now()
+WHERE org_id = $1 AND repository_id = $2
+RETURNING id
+`
+
+type UnlinkRepositoryParams struct {
+	OrgID        uuid.UUID
+	RepositoryID *uuid.UUID
+}
+
+// Takes the link to a hosted repository off every pipeline of the Organization that has it, trashed ones too, and answers which.
+func (q *Queries) UnlinkRepository(ctx context.Context, arg UnlinkRepositoryParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, unlinkRepository, arg.OrgID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updatePipeline = `-- name: UpdatePipeline :one
 UPDATE pipelines.pipelines
 SET repository_url = $1, credential_store = $2, credential_key = $3,
     credential_field = $4, default_branch = $5, definition_path = $6,
-    settings = $7::jsonb, pool_id = $8, is_archived = $9, version = version + 1, updated_at = now()
-WHERE org_id = $10 AND id = $11 AND state = 'live' AND version = $12
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id
+    settings = $7::jsonb, pool_id = $8, repository_id = $9, secret_refs = $10::text[], is_archived = $11, version = version + 1, updated_at = now()
+WHERE org_id = $12 AND id = $13 AND state = 'live' AND version = $14
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs
 `
 
 type UpdatePipelineParams struct {
@@ -470,6 +881,8 @@ type UpdatePipelineParams struct {
 	DefinitionPath  string
 	Settings        []byte
 	PoolID          *uuid.UUID
+	RepositoryID    *uuid.UUID
+	SecretRefs      []string
 	IsArchived      bool
 	OrgID           uuid.UUID
 	ID              uuid.UUID
@@ -487,6 +900,8 @@ func (q *Queries) UpdatePipeline(ctx context.Context, arg UpdatePipelineParams) 
 		arg.DefinitionPath,
 		arg.Settings,
 		arg.PoolID,
+		arg.RepositoryID,
+		arg.SecretRefs,
 		arg.IsArchived,
 		arg.OrgID,
 		arg.ID,
@@ -512,6 +927,8 @@ func (q *Queries) UpdatePipeline(ctx context.Context, arg UpdatePipelineParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
 }

@@ -49,6 +49,7 @@ const (
 	KindDiskRefused          entry.Kind = "git.disk_removal_refused"
 	KindDiskGaveUp           entry.Kind = "git.disk_job_gave_up"
 	KindDiskReconciled       entry.Kind = "git.disk_reconciled"
+	KindImported             entry.Kind = "git.repository_imported"
 )
 
 func kinds() []entry.Spec {
@@ -86,6 +87,9 @@ func kinds() []entry.Spec {
 			{Name: "old", Type: entry.FieldString, Max: 64}, {Name: "new", Type: entry.FieldString, Max: 64},
 			{Name: "way", Type: entry.FieldString, Max: 16}, {Name: "key", Type: entry.FieldString, Max: 64},
 		}},
+		{Kind: KindImported, Explain: "A repository was imported onto the disk and proved: every ref on disk equals the ref given, and Git's full check of the repository passed.",
+			Fields: []entry.Field{{Name: "refs", Type: entry.FieldInt}, {Name: "compared", Type: entry.FieldInt},
+				{Name: "pack_bytes", Type: entry.FieldInt}, {Name: "resumed", Type: entry.FieldBool}}},
 		{Kind: KindDiskRefused, Explain: "A job asked to remove a repository from disk and its record exists, so nothing was removed."},
 		{Kind: KindDiskGaveUp, Explain: "A disk job failed its last attempt and gave up; the repository on disk is as it was, and the reconciler or an operator makes it right.",
 			Fields: []entry.Field{{Name: "wanted", Type: entry.FieldString, Max: 16}, {Name: "attempts", Type: entry.FieldInt}}},
@@ -114,6 +118,8 @@ func (m Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    kinds(),
+		Lookups:    []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
+		Signals:    []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{
 			{Kind: KindDiskSync, Long: true,
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
@@ -142,6 +148,10 @@ func (m Module) start(kit *module.Kit, recordsOnly bool) error {
 			return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
 		}
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
+	}
+	h.signals = kit.Signals()
+	if err = kit.Lookup(LookupRepository, h.lookupRepository); err != nil {
+		return err
 	}
 	r := kit.API()
 	return errors.Join(
@@ -216,8 +226,12 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		}
 		// Every repository is gone, so no row names a Git server any longer.
 		servers, serr := q.EraseServers(ctx, gitdb.EraseServersParams{OrgID: e.Organization(), Batch: p.batch})
+		if serr != nil {
+			return serr
+		}
+		_, cerr := q.ErasePushCounters(ctx, e.Organization())
 		done = aliases < int64(p.batch) && servers < int64(p.batch)
-		return serr
+		return cerr
 	})
 	return done, err
 }

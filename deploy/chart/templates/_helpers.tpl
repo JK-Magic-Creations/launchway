@@ -117,6 +117,9 @@ imagePullSecrets:
 - "-keyring-file=/run/keys/keyring"
 - {{ printf "-key-ref=%s" $v.keyRef | quote }}
 - {{ printf "-public-origin=%s" $v.publicOrigin | quote }}
+{{- if $v.git.publicURL }}
+- {{ printf "-git-public-url=%s" $v.git.publicURL | quote }}
+{{- end }}
 - "-web-dir=/srv/web"
 - "-web-headers-file=/srv/headers/security-headers.json"
 {{- if eq $v.blobs.type "pvc" }}

@@ -166,8 +166,10 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines create-pipeline` | `pipelinesCreatePipeline` | Make a pipeline | `pipelines.create` |
 | `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |
 | `pipelines list-pipelines` | `pipelinesListPipelines` | List the pipelines of an Organization | `pipelines.read` |
+| `pipelines list-secret-grants` | `pipelinesListSecretGrants` | List the grants of secrets | `secrets.grant` |
 | `pipelines list-trash` | `pipelinesListTrash` | List the trash of pipelines | `pipelines.admin` |
 | `pipelines restore-pipeline <pipeline-id>` | `pipelinesRestorePipeline` | Restore a pipeline from the trash | `pipelines.admin` |
+| `pipelines revoke-secret-grant <grant-id>` | `pipelinesRevokeSecretGrant` | Take a grant of a secret away | `secrets.grant` |
 | `pipelines trash-pipeline <pipeline>` | `pipelinesTrashPipeline` | Move a pipeline to the trash | `pipelines.admin` |
 | `pipelines unarchive-pipeline <pipeline>` | `pipelinesUnarchivePipeline` | Take a pipeline out of the archive | `pipelines.admin` |
 | `pipelines update-pipeline <pipeline>` | `pipelinesUpdatePipeline` | Change a pipeline | `pipelines.admin` |
@@ -248,6 +250,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `ping` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `pingFinishStationEcho` | route of a Station, which signs its own requests |
 | `pingGetStationEcho` | route of a Station, which signs its own requests |
+| `pipelinesCreateSecretGrant` | the route does not take a bearer token |
 | `pipelinesFinishPlan` | route of a Station, which signs its own requests |
 | `pipelinesFinishStep` | route of a Station, which signs its own requests |
 | `pipelinesGetFlight` | the route does not take a bearer token |
@@ -256,6 +259,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelinesListFlightSteps` | the route does not take a bearer token |
 | `pipelinesListFlights` | the route does not take a bearer token |
 | `pipelinesPurgePipeline` | the route does not take a bearer token |
+| `pipelinesSetCredential` | the route does not take a bearer token |
+| `pipelinesSetSecretRefs` | the route does not take a bearer token |
 | `pipelinesStartFlight` | the route does not take a bearer token |
 | `reissueOwnerInvitation` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |

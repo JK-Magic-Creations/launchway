@@ -137,6 +137,10 @@ server:
 # StatefulSet of one: it is replaced, never doubled, and a restart or an upgrade has a short stop of Git. It cannot be scaled out.
 git:
   enabled: false
+  # The address clients reach the hosted Git at (-git-public-url), https only, with the path prefix if the route has one: https://git.example.com
+  # or https://example.com/git. A pipeline is linked to a repository only by the address the server writes for it from this; when it
+  # is not set, no repository has an address, so every pipeline linked to one is treated as unlinked. Required with git.enabled.
+  publicURL: ""
   # Only 1 is accepted.
   replicas: 1
   # The absolute path of the Git program in images.git.
