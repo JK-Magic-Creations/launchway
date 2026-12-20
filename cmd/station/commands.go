@@ -318,7 +318,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	if err = c.gitTrust(gitCA, ff, mf); err != nil {
+	if err = c.gitTrust(gitCA, &ff, mf); err != nil {
 		return failed(stderr, err)
 	}
 	root, cancelRoot := context.WithCancel(context.Background())
