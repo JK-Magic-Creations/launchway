@@ -1,16 +1,26 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
+
+// sealerOf is what the module uses of the kernel's sealer (Kit.Sealer): it seals into the columns the manifest declared and opens from
+// them, in a unit of work. It is the kernel's own type seen through the two methods used, so the module names no kernel part off its surface.
+type sealerOf interface {
+	SealIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, plaintext []byte) ([]byte, error)
+	OpenIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, stored []byte) ([]byte, error)
+}
 
 // The bounds the tables keep, by the checks of the migration: a setting above them is refused, so the tables never refuse what
 // the module accepted.
@@ -136,7 +146,7 @@ type Hosting struct {
 	// browse is a Browser given directly, which the tests of the read operations use; the server gives one through the DiskLink.
 	browse Browser
 	// sealer seals the descriptions of pull requests; nil for a Hosting made with New alone.
-	sealer *sealer.Units
+	sealer sealerOf
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

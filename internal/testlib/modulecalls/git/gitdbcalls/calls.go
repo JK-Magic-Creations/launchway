@@ -1043,6 +1043,7 @@ func collectgitdbGitPullRequest(dst *[]string, v gitdb.GitPullRequest) {
 	call.ID(dst, v.RepositoryID)
 	call.Text(dst, v.State)
 	call.Text(dst, v.Title)
+	call.Bytes(dst, v.BodySealed)
 	call.Text(dst, v.SourceBranch)
 	call.Text(dst, v.TargetBranch)
 	call.Text(dst, v.Head)
@@ -1064,7 +1065,7 @@ func makegitdbInsertPullRequestParams(v call.Values) gitdb.InsertPullRequestPara
 	out.RepositoryID = v.ID()
 	out.Number = int32(100)
 	out.Title = v.Text()
-	out.BodySealed = call.Sealed()
+	out.BodySealed = []byte(nil)
 	out.SourceBranch = v.Text()
 	out.TargetBranch = v.Text()
 	out.Head = v.Text()
@@ -1082,6 +1083,7 @@ func collectgitdbInsertPullRequestParams(dst *[]string, v gitdb.InsertPullReques
 	call.ID(dst, v.ID)
 	call.ID(dst, v.RepositoryID)
 	call.Text(dst, v.Title)
+	call.Bytes(dst, v.BodySealed)
 	call.Text(dst, v.SourceBranch)
 	call.Text(dst, v.TargetBranch)
 	call.Text(dst, v.Head)
@@ -1704,7 +1706,7 @@ func collectgitdbUpdateMirrorParams(dst *[]string, v gitdb.UpdateMirrorParams) {
 func makegitdbUpdatePullRequestTextParams(v call.Values) gitdb.UpdatePullRequestTextParams {
 	var out gitdb.UpdatePullRequestTextParams
 	out.Title = v.Text()
-	out.BodySealed = call.Sealed()
+	out.BodySealed = []byte(nil)
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.Version = int64(100)
@@ -1713,6 +1715,7 @@ func makegitdbUpdatePullRequestTextParams(v call.Values) gitdb.UpdatePullRequest
 
 func collectgitdbUpdatePullRequestTextParams(dst *[]string, v gitdb.UpdatePullRequestTextParams) {
 	call.Text(dst, v.Title)
+	call.Bytes(dst, v.BodySealed)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }

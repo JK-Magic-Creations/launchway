@@ -40,7 +40,7 @@ WHERE org_id = @org_id AND repository_id = @repository_id
   AND (@author::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR author_principal = @author::uuid)
   AND (@source_branch::text = '' OR source_branch = @source_branch::text)
   AND (@target_branch::text = '' OR target_branch = @target_branch::text)
-  AND (@title_text::text = '' OR strpos(lower(title), lower(@title_text::text)) > 0)
+  AND (@title_text::text = '' OR position(lower(@title_text::text) in lower(title)) > 0)
   AND (@after::int = 0 OR number < @after::int)
 ORDER BY number DESC
 LIMIT @page_size::int;

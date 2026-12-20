@@ -178,7 +178,9 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
 	h.signals = kit.Signals()
-	h.sealer = kit.Sealer()
+	if s := kit.Sealer(); s != nil {
+		h.sealer = s
+	}
 	h.stations = kit.Stations()
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()

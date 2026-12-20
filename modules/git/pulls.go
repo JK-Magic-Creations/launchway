@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -98,15 +97,15 @@ func pullSentence(err, kind error) string {
 }
 
 // sealBody seals a description for the row of a pull request.
-func (h *Hosting) sealBody(ctx context.Context, u *work.Unit, id uuid.UUID, text string) (crypt.Sealed, error) {
+func (h *Hosting) sealBody(ctx context.Context, u *work.Unit, id uuid.UUID, text string) ([]byte, error) {
 	if h.sealer == nil {
-		return crypt.Sealed{}, errors.New("git: the module was given no key service to seal a description with")
+		return nil, errors.New("git: the module was given no key service to seal a description with")
 	}
 	b, err := h.sealer.SealIn(ctx, u, pullBodyTable, pullBodyColumn, id, []byte(text))
 	if err != nil {
-		return crypt.Sealed{}, err
+		return nil, err
 	}
-	return crypt.ParseSealed(b)
+	return b, nil
 }
 
 // openBody opens the description of a pull request.
@@ -114,7 +113,7 @@ func (h *Hosting) openBody(ctx context.Context, u *work.Unit, row gitdb.GitPullR
 	if h.sealer == nil {
 		return "", errors.New("git: the module was given no key service to open a description with")
 	}
-	b, err := h.sealer.OpenIn(ctx, u, pullBodyTable, pullBodyColumn, row.ID, row.BodySealed.Bytes())
+	b, err := h.sealer.OpenIn(ctx, u, pullBodyTable, pullBodyColumn, row.ID, row.BodySealed)
 	return string(b), err
 }
 

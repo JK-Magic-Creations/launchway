@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 const getPullRequest = `-- name: GetPullRequest :one
@@ -75,7 +73,7 @@ type InsertPullRequestParams struct {
 	Number           int32
 	IsDraft          bool
 	Title            string
-	BodySealed       crypt.Sealed
+	BodySealed       []byte
 	SourceBranch     string
 	TargetBranch     string
 	Head             string
@@ -184,7 +182,7 @@ WHERE org_id = $1 AND repository_id = $2
   AND ($4::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR author_principal = $4::uuid)
   AND ($5::text = '' OR source_branch = $5::text)
   AND ($6::text = '' OR target_branch = $6::text)
-  AND ($7::text = '' OR strpos(lower(title), lower($7::text)) > 0)
+  AND ($7::text = '' OR position(lower($7::text) in lower(title)) > 0)
   AND ($8::int = 0 OR number < $8::int)
 ORDER BY number DESC
 LIMIT $9::int
@@ -466,7 +464,7 @@ RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed
 
 type UpdatePullRequestTextParams struct {
 	Title      string
-	BodySealed crypt.Sealed
+	BodySealed []byte
 	Now        time.Time
 	OrgID      uuid.UUID
 	ID         uuid.UUID

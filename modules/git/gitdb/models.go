@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 // class=operational; about=the old names that still lead to a renamed repository
@@ -55,7 +53,7 @@ type GitPullRequest struct {
 	// class=operational; note=a label for people to read, as a repository name is, kept in the clear so a list can be found by it, no secret
 	Title string
 	// class=secret; enc=sealed; purpose=the description the author wrote; retention=row-lifetime; note=a customer wrote it, so it is held as the strictest class a module may seal into, Markdown, sealed under the Organization key with the row id as the row
-	BodySealed crypt.Sealed
+	BodySealed []byte
 	// class=operational; note=a branch name, as in the Git ref
 	SourceBranch string
 	// class=operational; note=a branch name, as in the Git ref
