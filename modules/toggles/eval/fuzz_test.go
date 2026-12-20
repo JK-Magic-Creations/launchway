@@ -2,7 +2,6 @@ package eval
 
 import (
 	"encoding/json"
-	"reflect"
 	"testing"
 )
 
@@ -43,7 +42,7 @@ func FuzzEvaluate(f *testing.F) {
 		for _, k := range keys {
 			a := Evaluate(&rs, k, ctx)
 			d := Explain(&rs, k, ctx)
-			if !reflect.DeepEqual(a, d.Result) || !reflect.DeepEqual(a, Evaluate(&rs, k, ctx)) {
+			if !sameJSON(a, d.Result) || !sameJSON(a, Evaluate(&rs, k, ctx)) {
 				t.Fatalf("%s: not the same twice: %+v %+v", k, a, d)
 			}
 			if !knownReasons[a.Reason] {

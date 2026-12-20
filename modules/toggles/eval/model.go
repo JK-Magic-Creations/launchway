@@ -76,8 +76,10 @@ const (
 
 // Operators lists every operator. There is no regular-expression operator: a rule that needs one is written with prefix, suffix,
 // contains or a segment, so that no definition can cost more than its size.
-var Operators = []string{OpEquals, OpIn, OpPrefix, OpSuffix, OpContains, OpExists, OpInSegment,
-	OpSemverEq, OpSemverLt, OpSemverLte, OpSemverGt, OpSemverGte, OpNumberEq, OpNumberLt, OpNumberLte, OpNumberGt, OpNumberGte}
+func Operators() []string {
+	return []string{OpEquals, OpIn, OpPrefix, OpSuffix, OpContains, OpExists, OpInSegment,
+		OpSemverEq, OpSemverLt, OpSemverLte, OpSemverGt, OpSemverGte, OpNumberEq, OpNumberLt, OpNumberLte, OpNumberGt, OpNumberGte}
+}
 
 // Share is one share of a rollout: a value and its weight, in hundredths of a percent (2500 is 25%). The weights of a rollout add
 // up to 10000.

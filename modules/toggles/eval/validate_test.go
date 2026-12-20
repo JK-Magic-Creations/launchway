@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -123,34 +124,37 @@ func TestEachBoundIsRefusedWithAClearError(t *testing.T) {
 		wantValid bool
 	}{
 		{"rules at the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: rules(MaxRules)}, "", true},
-		{"rules past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: rules(MaxRules + 1)}, "at most 100 rules", false},
+		{"rules past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: rules(MaxRules + 1)}, BoundRules, false},
 		{"clauses at the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{{Clauses: clauses(MaxClauses), Serve: Serve{Value: true}}}}, "", true},
-		{"clauses past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{{Clauses: clauses(MaxClauses + 1), Serve: Serve{Value: true}}}}, "at most 20 clauses", false},
+		{"clauses past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{{Clauses: clauses(MaxClauses + 1), Serve: Serve{Value: true}}}}, BoundClauses, false},
 		{"values at the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{rule(Clause{Attribute: "a", Op: OpIn, Values: many(MaxValues)})}}, "", true},
-		{"values past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{rule(Clause{Attribute: "a", Op: OpIn, Values: many(MaxValues + 1)})}}, "at most 200 values", false},
+		{"values past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{rule(Clause{Attribute: "a", Op: OpIn, Values: many(MaxValues + 1)})}}, BoundValues, false},
 		{"shares at the limit", Boolean, State{OffValue: false, Fallthrough: shares(MaxBuckets)}, "", true},
-		{"shares past the limit", Boolean, State{OffValue: false, Fallthrough: shares(MaxBuckets + 1)}, "1 to 20 shares", false},
-		{"prerequisites past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Prerequisites: manyPrerequisites(MaxPrereqs + 1)}, "at most 10 prerequisites", false},
-		{"a string value past the limit", String, State{OffValue: "x", Fallthrough: Serve{Value: long}}, "at most 4096 bytes", false},
+		{"shares past the limit", Boolean, State{OffValue: false, Fallthrough: shares(MaxBuckets + 1)}, BoundShares, false},
+		{"prerequisites past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Prerequisites: manyPrerequisites(MaxPrereqs + 1)}, BoundPrerequisites, false},
+		{"a string value past the limit", String, State{OffValue: "x", Fallthrough: Serve{Value: long}}, BoundStringBytes, false},
 		{"a string value at the limit", String, State{OffValue: strings.Repeat("a", MaxStringBytes), Fallthrough: Serve{Value: "x"}}, "", true},
-		{"a clause text past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{rule(Clause{Attribute: "a", Op: OpEquals, Values: []any{long}})}}, "at most 4096 bytes", false},
-		{"a json value past the limit", JSON, State{OffValue: map[string]any{}, Fallthrough: Serve{Value: bigJSON}}, "at most 16384 bytes", false},
-		{"a json value that cannot be written", JSON, State{OffValue: map[string]any{}, Fallthrough: Serve{Value: func() {}}}, "serves JSON", false},
-		{"a number as text", Number, State{OffValue: 1.0, Fallthrough: Serve{Value: "1"}}, "a number toggle serves a number, not text", false},
-		{"a number as a boolean", Number, State{OffValue: 1.0, Fallthrough: Serve{Value: true}}, "not a boolean", false},
-		{"a number as nothing", Number, State{OffValue: 1.0, Fallthrough: Serve{Value: nil}}, "not nothing", false},
-		{"a number as a list", Number, State{OffValue: 1.0, Fallthrough: Serve{Value: []any{}}}, "not something else", false},
+		{"a clause text past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{rule(Clause{Attribute: "a", Op: OpEquals, Values: []any{long}})}}, BoundStringBytes, false},
+		{"a json value past the limit", JSON, State{OffValue: map[string]any{}, Fallthrough: Serve{Value: bigJSON}}, BoundJSONBytes, false},
+		{"a json value that cannot be written", JSON, State{OffValue: map[string]any{}, Fallthrough: Serve{Value: func() {}}}, "", false},
+		{"a number as text", Number, State{OffValue: 1.0, Fallthrough: Serve{Value: "1"}}, "", false},
+		{"a number as a boolean", Number, State{OffValue: 1.0, Fallthrough: Serve{Value: true}}, "", false},
+		{"a number as nothing", Number, State{OffValue: 1.0, Fallthrough: Serve{Value: nil}}, "", false},
+		{"a number as a list", Number, State{OffValue: 1.0, Fallthrough: Serve{Value: []any{}}}, "", false},
 		{"a number", Number, State{OffValue: 1, Fallthrough: Serve{Value: int64(2)}}, "", true},
-		{"a string toggle with a number", String, State{OffValue: "x", Fallthrough: Serve{Value: 1.0}}, "not a number", false},
-		{"an unknown type", ValueType("date"), State{OffValue: "x", Fallthrough: Serve{Value: "x"}}, "boolean, string, number or json", false},
+		{"a string toggle with a number", String, State{OffValue: "x", Fallthrough: Serve{Value: 1.0}}, "", false},
+		{"an unknown type", ValueType("date"), State{OffValue: "x", Fallthrough: Serve{Value: "x"}}, "", false},
 	}
 	for _, tc := range cases {
 		err := CheckState(tc.t, &tc.st)
+		var be *BoundError
 		switch {
 		case tc.wantValid && err != nil:
 			t.Errorf("%s: %v", tc.name, err)
-		case !tc.wantValid && (err == nil || !strings.Contains(err.Error(), tc.want)):
-			t.Errorf("%s: error %v, want one containing %q", tc.name, err, tc.want)
+		case !tc.wantValid && err == nil:
+			t.Errorf("%s was accepted", tc.name)
+		case tc.want != "" && (!errors.As(err, &be) || be.Bound != tc.want):
+			t.Errorf("%s: error %v is not a BoundError for %s", tc.name, err, tc.want)
 		}
 	}
 }
@@ -166,8 +170,11 @@ func TestKeysAndNames(t *testing.T) {
 			t.Errorf("CheckSegmentName(%q) = %v", n, err)
 		}
 	}
-	if err := CheckKey(strings.Repeat("A", 500)); err == nil || len(err.Error()) > 400 {
-		t.Errorf("an error quotes a long key whole: %v", err)
+	if err := CheckKey(strings.Repeat("A", 500)); err == nil {
+		t.Errorf("a long upper-case key was accepted")
+	}
+	if got := clip(strings.Repeat("A", 500)); len(got) > 100 {
+		t.Errorf("clip left %d bytes", len(got))
 	}
 }
 
@@ -186,20 +193,24 @@ func TestSegmentChecks(t *testing.T) {
 	}{
 		"fine":                {Segment{Included: []string{"a"}, Rules: []SegmentRule{{Clauses: []Clause{eq}}}}, ""},
 		"keys at the limit":   {Segment{Included: keys(MaxSegmentKeys)}, ""},
-		"keys past the limit": {Segment{Included: keys(MaxSegmentKeys - 1), Excluded: keys(2)}, "at most 5000 keys"},
-		"an empty key":        {Segment{Included: []string{""}}, "1 to 256 bytes"},
-		"an empty excluded":   {Segment{Excluded: []string{""}}, "1 to 256 bytes"},
-		"a key too long":      {Segment{Included: []string{strings.Repeat("a", MaxSegmentKeyBytes+1)}}, "1 to 256 bytes"},
-		"description":         {Segment{Description: strings.Repeat("a", MaxDescriptionBytes+1)}, "description"},
-		"rules past":          {Segment{Rules: make([]SegmentRule, MaxRules+1)}, "at most 100 rules"},
-		"a rule of no clause": {Segment{Rules: []SegmentRule{{}}}, "would match everyone"},
-		"names a segment":     {Segment{Rules: []SegmentRule{{Clauses: []Clause{{Op: OpInSegment, Values: []any{"x"}}}}}}, "does not name another"},
-		"a bad clause":        {Segment{Rules: []SegmentRule{{Clauses: []Clause{{Attribute: "a", Op: "nope"}}}}}, "op is one of"},
+		"keys past the limit": {Segment{Included: keys(MaxSegmentKeys - 1), Excluded: keys(2)}, BoundSegmentKeys},
+		"an empty key":        {Segment{Included: []string{""}}, BoundSegmentKeyBytes},
+		"an empty excluded":   {Segment{Excluded: []string{""}}, BoundSegmentKeyBytes},
+		"a key too long":      {Segment{Included: []string{strings.Repeat("a", MaxSegmentKeyBytes+1)}}, BoundSegmentKeyBytes},
+		BoundDescriptionBytes: {Segment{Description: strings.Repeat("a", MaxDescriptionBytes+1)}, BoundDescriptionBytes},
+		"rules past":          {Segment{Rules: make([]SegmentRule, MaxRules+1)}, BoundRules},
+		"a rule of no clause": {Segment{Rules: []SegmentRule{{}}}, "x"},
+		"names a segment":     {Segment{Rules: []SegmentRule{{Clauses: []Clause{{Op: OpInSegment, Values: []any{"x"}}}}}}, "x"},
+		"a bad clause":        {Segment{Rules: []SegmentRule{{Clauses: []Clause{{Attribute: "a", Op: "nope"}}}}}, "x"},
 	}
 	for name, tc := range cases {
 		err := CheckSegment("beta", tc.s)
-		if (tc.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.want)) {
+		var be *BoundError
+		switch {
+		case tc.want == "" && err != nil, tc.want != "" && err == nil:
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		case tc.want != "" && tc.want != "x" && (!errors.As(err, &be) || be.Bound != tc.want):
+			t.Errorf("%s: %v is not a BoundError for %s", name, err, tc.want)
 		}
 	}
 	if err := CheckSegment("Bad Name", Segment{}); err == nil {

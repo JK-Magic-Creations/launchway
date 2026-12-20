@@ -29,7 +29,9 @@ const (
 )
 
 // GuardNames lists them.
-var GuardNames = []string{GuardReason, GuardApproval, GuardApprovals, GuardWatch}
+func GuardNames() []string {
+	return []string{GuardReason, GuardApproval, GuardApprovals, GuardWatch}
+}
 
 // Setting is one level's say about the safeguards: what it sets (a pointer
 // left nil is not set) and which of them it locks for everything below.
@@ -60,7 +62,7 @@ type Resolved struct {
 // a safeguard that an earlier layer locked.
 func Resolve(defaults Safeguards, layers []Layer) Resolved {
 	r := Resolved{Safeguards: defaults, From: map[string]string{}, LockedBy: map[string]string{}}
-	for _, g := range GuardNames {
+	for _, g := range GuardNames() {
 		r.From[g] = "default"
 	}
 	for _, l := range layers {
@@ -84,7 +86,7 @@ func Resolve(defaults Safeguards, layers []Layer) Resolved {
 			set(GuardWatch, func() { r.WatchMinutes = max(0, *l.WatchMinutes) })
 		}
 		for _, g := range l.Locked {
-			if slices.Contains(GuardNames, g) {
+			if slices.Contains(GuardNames(), g) {
 				if _, locked := r.LockedBy[g]; !locked {
 					r.LockedBy[g] = l.Where
 				}

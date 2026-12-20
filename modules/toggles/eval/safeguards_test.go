@@ -34,7 +34,7 @@ func TestSafeguardsResolveWithLocks(t *testing.T) {
 func TestRelaxes(t *testing.T) {
 	cur := Safeguards{RequireReason: true, RequireApproval: true, Approvals: 2, WatchMinutes: 30}
 	got := Setting{RequireReason: ptr(false), RequireApproval: ptr(false), Approvals: ptr(1), WatchMinutes: ptr(5)}.Relaxes(cur)
-	if !slices.Equal(got, GuardNames) {
+	if !slices.Equal(got, GuardNames()) {
 		t.Errorf("relaxes %v", got)
 	}
 	if got := (Setting{RequireReason: ptr(true), Approvals: ptr(3), WatchMinutes: ptr(60)}).Relaxes(cur); len(got) != 0 {

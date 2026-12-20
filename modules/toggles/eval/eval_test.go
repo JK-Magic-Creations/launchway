@@ -2,7 +2,6 @@ package eval
 
 import (
 	"encoding/json"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -126,7 +125,7 @@ func versionAndListCases() []opCase {
 func TestAnUnknownAttributeTypeNeverMatches(t *testing.T) {
 	odd := []any{map[string]any{"x": 1}, struct{}{}, make(chan int), func() {}, []int{1}, [2]string{"a", "b"}, json.Number("nope"), new(int)}
 	for _, v := range odd {
-		for _, op := range Operators {
+		for _, op := range Operators() {
 			if op == OpInSegment {
 				continue
 			}
@@ -390,7 +389,7 @@ func TestAListAttributeIsReadUpToItsBound(t *testing.T) {
 func TestServesAValueOfEveryType(t *testing.T) {
 	for _, v := range []any{true, "text", 3.5, map[string]any{"a": []any{1.0}}} {
 		rs := &Ruleset{Schema: 1, Toggles: map[string]Flag{"t": {State: State{On: true, Fallthrough: Serve{Value: v}}}}}
-		if r := Evaluate(rs, "t", nil); r.Reason != ReasonFallthrough || !reflect.DeepEqual(r.Value, v) {
+		if r := Evaluate(rs, "t", nil); r.Reason != ReasonFallthrough || !sameJSON(r.Value, v) {
 			t.Errorf("%v: %+v", v, r)
 		}
 	}
@@ -441,7 +440,7 @@ func TestTypeAndKind(t *testing.T) {
 	if Kind("other").Valid() || Kind("").Valid() {
 		t.Error("an unknown kind")
 	}
-	if !strings.Contains(strings.Join(Operators, " "), OpSemverGte) || len(Operators) != 17 {
+	if !strings.Contains(strings.Join(Operators(), " "), OpSemverGte) || len(Operators()) != 17 {
 		t.Error("operators")
 	}
 }

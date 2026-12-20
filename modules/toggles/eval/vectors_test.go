@@ -3,7 +3,6 @@ package eval
 import (
 	"encoding/json"
 	"os"
-	"reflect"
 	"testing"
 )
 
@@ -21,6 +20,13 @@ type vectorFile struct {
 		Context Context `json:"context"`
 		Expect  Result  `json:"expect"`
 	} `json:"cases"`
+}
+
+// sameJSON compares two values by their JSON text, in which map keys are sorted: the form an SDK compares them in.
+func sameJSON(a, b any) bool {
+	x, err1 := json.Marshal(a)
+	y, err2 := json.Marshal(b)
+	return err1 == nil && err2 == nil && string(x) == string(y)
 }
 
 func loadVectors(t testing.TB) vectorFile {
@@ -50,10 +56,10 @@ func TestSharedEvaluationVectors(t *testing.T) {
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			got := Evaluate(&c.Ruleset, c.Toggle, c.Context)
-			if !reflect.DeepEqual(got, c.Expect) {
+			if !sameJSON(got, c.Expect) {
 				t.Fatalf("got %+v, want %+v", got, c.Expect)
 			}
-			if d := Explain(&c.Ruleset, c.Toggle, c.Context); !reflect.DeepEqual(d.Result, c.Expect) {
+			if d := Explain(&c.Ruleset, c.Toggle, c.Context); !sameJSON(d.Result, c.Expect) {
 				t.Fatalf("Explain gave %+v, want %+v", d.Result, c.Expect)
 			}
 		})

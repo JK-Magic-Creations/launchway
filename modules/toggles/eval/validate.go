@@ -36,6 +36,44 @@ const (
 	MaxContextList       = 1000
 )
 
+// The names of the bounds, as BoundError.Bound reports them.
+const (
+	BoundRules             = "rules"
+	BoundClauses           = "clauses"
+	BoundValues            = "values"
+	BoundShares            = "shares"
+	BoundPrerequisites     = "prerequisites"
+	BoundStringBytes       = "string_bytes"
+	BoundJSONBytes         = "json_bytes"
+	BoundSegmentKeys       = "segment_keys"
+	BoundSegmentKeyBytes   = "segment_key_bytes"
+	BoundKeyBytes          = "key_bytes"
+	BoundSaltBytes         = "salt_bytes"
+	BoundDescriptionBytes  = "description_bytes"
+	BoundToggles           = "toggles"
+	BoundSegments          = "segments"
+	BoundContextAttributes = "context_attributes"
+	BoundContextList       = "context_list"
+	BoundContextTextBytes  = "context_text_bytes"
+	BoundContextKeyBytes   = "context_key_bytes"
+	BoundContextNameBytes  = "context_name_bytes"
+	BoundEnvironmentBytes  = "environment_bytes"
+)
+
+// BoundError is the error of an input that is past one of the limits above. Bound names the limit and Limit is its value, so a caller
+// can answer with the limit and need not read the message.
+type BoundError struct {
+	Bound string
+	Limit int
+	msg   string
+}
+
+func (e *BoundError) Error() string { return e.msg }
+
+func bound(name string, limit int, format string, args ...any) error {
+	return &BoundError{Bound: name, Limit: limit, msg: fmt.Sprintf(format, args...)}
+}
+
 // The patterns are fixed and Go's regexp package is RE2: no backtracking, linear in the length, which the key bound caps.
 var (
 	keyPattern  = regexp.MustCompile(`^[a-z][a-z0-9]*([-_.][a-z0-9]+)*$`)
@@ -79,7 +117,7 @@ func CheckValue(t ValueType, v any) error {
 			return fmt.Errorf("a string toggle serves text, not %s", describe(v))
 		}
 		if len(s) > MaxStringBytes {
-			return fmt.Errorf("a string value is at most %d bytes", MaxStringBytes)
+			return bound(BoundStringBytes, MaxStringBytes, "a string value is at most %d bytes", MaxStringBytes)
 		}
 	case Number:
 		if _, ok := number(v); !ok {
@@ -91,7 +129,7 @@ func CheckValue(t ValueType, v any) error {
 			return fmt.Errorf("a json toggle serves JSON: %w", err)
 		}
 		if len(b) > MaxJSONBytes {
-			return fmt.Errorf("a json value is at most %d bytes", MaxJSONBytes)
+			return bound(BoundJSONBytes, MaxJSONBytes, "a json value is at most %d bytes", MaxJSONBytes)
 		}
 	default:
 		return fmt.Errorf("type is boolean, string, number or json, not %q", clip(string(t)))
@@ -127,10 +165,10 @@ func checkState(t ValueType, s *State, assignIDs bool) error {
 		return fmt.Errorf("fallthrough: %w", err)
 	}
 	if len(s.Rules) > MaxRules {
-		return fmt.Errorf("at most %d rules", MaxRules)
+		return bound(BoundRules, MaxRules, "at most %d rules", MaxRules)
 	}
 	if len(s.Prerequisites) > MaxPrereqs {
-		return fmt.Errorf("at most %d prerequisites", MaxPrereqs)
+		return bound(BoundPrerequisites, MaxPrereqs, "at most %d prerequisites", MaxPrereqs)
 	}
 	for i, p := range s.Prerequisites {
 		if err := CheckKey(p.Toggle); err != nil {
@@ -181,7 +219,7 @@ func checkRule(t ValueType, r *Rule, id string, i int) error {
 		return fmt.Errorf("rule %d: an id is at most 40 characters with no spaces", i+1)
 	}
 	if len(r.Description) > MaxDescriptionBytes {
-		return fmt.Errorf("rule %s: a description is at most %d bytes", id, MaxDescriptionBytes)
+		return bound(BoundDescriptionBytes, MaxDescriptionBytes, "rule %s: a description is at most %d bytes", id, MaxDescriptionBytes)
 	}
 	if err := checkClauses(r.Clauses); err != nil {
 		return fmt.Errorf("rule %s: %w", id, err)
@@ -201,7 +239,7 @@ func checkServe(t ValueType, s Serve) error {
 	}
 	r := s.Rollout
 	if len(r.Buckets) == 0 || len(r.Buckets) > MaxBuckets {
-		return fmt.Errorf("a rollout has 1 to %d shares", MaxBuckets)
+		return bound(BoundShares, MaxBuckets, "a rollout has 1 to %d shares", MaxBuckets)
 	}
 	total := 0
 	for _, b := range r.Buckets {
@@ -229,17 +267,17 @@ func validAttr(a string) bool {
 
 func checkClauses(cs []Clause) error {
 	if len(cs) > MaxClauses {
-		return fmt.Errorf("at most %d clauses", MaxClauses)
+		return bound(BoundClauses, MaxClauses, "at most %d clauses", MaxClauses)
 	}
 	for i, c := range cs {
-		if !slices.Contains(Operators, c.Op) {
-			return fmt.Errorf("clause %d: op is one of %s, not %q", i+1, strings.Join(Operators, ", "), clip(c.Op))
+		if !slices.Contains(Operators(), c.Op) {
+			return fmt.Errorf("clause %d: op is one of %s, not %q", i+1, strings.Join(Operators(), ", "), clip(c.Op))
 		}
 		if c.Op != OpInSegment && !validAttr(c.Attribute) {
 			return fmt.Errorf("clause %d: say which attribute of the context it looks at (at most %d characters, no spaces or dots)", i+1, MaxKeyBytes)
 		}
 		if len(c.Values) > MaxValues {
-			return fmt.Errorf("clause %d: at most %d values", i+1, MaxValues)
+			return bound(BoundValues, MaxValues, "clause %d: at most %d values", i+1, MaxValues)
 		}
 		if c.Op != OpExists && len(c.Values) == 0 {
 			return fmt.Errorf("clause %d: %s needs at least one value", i+1, c.Op)
@@ -257,7 +295,7 @@ func checkClauseValue(n int, op string, v any) error {
 	switch x := Normalize(v).(type) {
 	case string:
 		if len(x) > MaxStringBytes {
-			return fmt.Errorf("clause %d: a value is at most %d bytes", n, MaxStringBytes)
+			return bound(BoundStringBytes, MaxStringBytes, "clause %d: a value is at most %d bytes", n, MaxStringBytes)
 		}
 		if strings.HasPrefix(op, "semver_") {
 			if _, ok := parseSemver(x); !ok {
@@ -286,7 +324,7 @@ func CheckSegment(name string, s Segment) error {
 		return err
 	}
 	if len(s.Included)+len(s.Excluded) > MaxSegmentKeys {
-		return fmt.Errorf("a segment lists at most %d keys; use a rule on an attribute instead", MaxSegmentKeys)
+		return bound(BoundSegmentKeys, MaxSegmentKeys, "a segment lists at most %d keys; use a rule on an attribute instead", MaxSegmentKeys)
 	}
 	for _, k := range s.Included {
 		if err := checkSegmentKey(k); err != nil {
@@ -299,10 +337,10 @@ func CheckSegment(name string, s Segment) error {
 		}
 	}
 	if len(s.Description) > MaxDescriptionBytes {
-		return fmt.Errorf("a description is at most %d bytes", MaxDescriptionBytes)
+		return bound(BoundDescriptionBytes, MaxDescriptionBytes, "a description is at most %d bytes", MaxDescriptionBytes)
 	}
 	if len(s.Rules) > MaxRules {
-		return fmt.Errorf("at most %d rules", MaxRules)
+		return bound(BoundRules, MaxRules, "at most %d rules", MaxRules)
 	}
 	for i, r := range s.Rules {
 		if len(r.Clauses) == 0 {
@@ -322,7 +360,7 @@ func CheckSegment(name string, s Segment) error {
 
 func checkSegmentKey(k string) error {
 	if k == "" || len(k) > MaxSegmentKeyBytes {
-		return fmt.Errorf("a key listed in a segment is 1 to %d bytes", MaxSegmentKeyBytes)
+		return bound(BoundSegmentKeyBytes, MaxSegmentKeyBytes, "a key listed in a segment is 1 to %d bytes", MaxSegmentKeyBytes)
 	}
 	return nil
 }
@@ -338,13 +376,13 @@ func CheckRuleset(rs *Ruleset) error {
 		return fmt.Errorf("the ruleset's schema is %d, and this evaluator reads %d", rs.Schema, SchemaVersion)
 	}
 	if len(rs.Environment) > MaxKeyBytes {
-		return fmt.Errorf("an environment's name is at most %d bytes", MaxKeyBytes)
+		return bound(BoundEnvironmentBytes, MaxKeyBytes, "an environment's name is at most %d bytes", MaxKeyBytes)
 	}
 	if len(rs.Toggles) > MaxToggles {
-		return fmt.Errorf("a ruleset holds at most %d toggles", MaxToggles)
+		return bound(BoundToggles, MaxToggles, "a ruleset holds at most %d toggles", MaxToggles)
 	}
 	if len(rs.Segments) > MaxSegments {
-		return fmt.Errorf("a ruleset holds at most %d segments", MaxSegments)
+		return bound(BoundSegments, MaxSegments, "a ruleset holds at most %d segments", MaxSegments)
 	}
 	for k, f := range rs.Toggles {
 		if err := checkFlag(k, &f, rs); err != nil {
@@ -370,7 +408,7 @@ func checkFlag(k string, f *Flag, rs *Ruleset) error {
 		return fmt.Errorf("the key inside (%q) is not the one it is filed under", clip(f.Key))
 	}
 	if len(f.Salt) > MaxSaltBytes {
-		return fmt.Errorf("a salt is at most %d bytes", MaxSaltBytes)
+		return bound(BoundSaltBytes, MaxSaltBytes, "a salt is at most %d bytes", MaxSaltBytes)
 	}
 	if f.Kind != "" && !f.Kind.Valid() {
 		return fmt.Errorf("kind is release, kill, experiment, operational or permission, not %q", clip(string(f.Kind)))
@@ -391,18 +429,18 @@ func checkFlag(k string, f *Flag, rs *Ruleset) error {
 // that would cost more than it should, with an error that says what to shorten. The key may be a string, a number or a boolean.
 func CheckContext(c Context) error {
 	if len(c) > MaxContextAttributes {
-		return fmt.Errorf("a context holds at most %d attributes", MaxContextAttributes)
+		return bound(BoundContextAttributes, MaxContextAttributes, "a context holds at most %d attributes", MaxContextAttributes)
 	}
 	for name, v := range c {
 		if len(name) > MaxKeyBytes {
-			return fmt.Errorf("an attribute's name is at most %d bytes", MaxKeyBytes)
+			return bound(BoundContextNameBytes, MaxKeyBytes, "an attribute's name is at most %d bytes", MaxKeyBytes)
 		}
 		if err := checkContextValue(name, v, true); err != nil {
 			return err
 		}
 	}
 	if s, ok := c["key"].(string); ok && len(s) > MaxSegmentKeyBytes {
-		return fmt.Errorf("the key is at most %d bytes", MaxSegmentKeyBytes)
+		return bound(BoundContextKeyBytes, MaxSegmentKeyBytes, "the key is at most %d bytes", MaxSegmentKeyBytes)
 	}
 	return nil
 }
@@ -411,11 +449,11 @@ func checkContextValue(name string, v any, list bool) error {
 	switch x := v.(type) {
 	case string:
 		if len(x) > MaxStringBytes {
-			return fmt.Errorf("attribute %s: text is at most %d bytes", name, MaxStringBytes)
+			return bound(BoundContextTextBytes, MaxStringBytes, "attribute %s: text is at most %d bytes", name, MaxStringBytes)
 		}
 	case []any:
 		if !list || len(x) > MaxContextList {
-			return fmt.Errorf("attribute %s: a list of at most %d scalars", name, MaxContextList)
+			return bound(BoundContextList, MaxContextList, "attribute %s: a list of at most %d scalars", name, MaxContextList)
 		}
 		for _, el := range x {
 			if err := checkContextValue(name, el, false); err != nil {
@@ -424,7 +462,7 @@ func checkContextValue(name string, v any, list bool) error {
 		}
 	case []string:
 		if !list || len(x) > MaxContextList {
-			return fmt.Errorf("attribute %s: a list of at most %d scalars", name, MaxContextList)
+			return bound(BoundContextList, MaxContextList, "attribute %s: a list of at most %d scalars", name, MaxContextList)
 		}
 		for _, el := range x {
 			if err := checkContextValue(name, el, false); err != nil {
