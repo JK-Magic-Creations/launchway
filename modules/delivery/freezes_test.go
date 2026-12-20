@@ -135,30 +135,38 @@ func TestAFreezeOfNoEnvironmentHoldsEveryEnvironment(t *testing.T) {
 func TestFreezeValuesAreChecked(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate(t, w.a, "prod")
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	bad := map[string]delivery.NewFreeze{
-		"no reason":             {Reason: " ", StartsAt: now, EndsAt: now.Add(time.Hour)},
-		"a long reason":         {Reason: strings.Repeat("r", 301)},
-		"ends before it starts": {StartsAt: now.Add(48 * time.Hour), EndsAt: now.Add(24 * time.Hour)},
-		"ends as it starts":     {StartsAt: now.Add(24 * time.Hour), EndsAt: now.Add(24 * time.Hour)},
-		"over a year":           {StartsAt: now.Add(24 * time.Hour), EndsAt: now.Add(24*time.Hour + delivery.MaxFreezeSpan + time.Second)},
+	hours := func(n float64) time.Duration { return time.Duration(n * float64(time.Hour)) }
+	cases := []struct {
+		name          string
+		reason        string
+		start, finish time.Duration // from the unit's now
+	}{
+		{"no reason", "", hours(1), hours(2)},
+		{"a blank reason", "   ", hours(1), hours(2)},
+		{"a long reason", strings.Repeat("r", 301), hours(1), hours(2)},
+		{"ends before it starts", "r", hours(48), hours(24)},
+		{"ends as it starts", "r", hours(24), hours(24)},
+		{"over a year", "r", hours(24), hours(24) + delivery.MaxFreezeSpan + time.Second},
+		{"already over", "r", -hours(48), -hours(1)},
 	}
-	for name, in := range bad {
-		if name == "no reason" {
-			in.Reason = ""
-		}
-		if _, err := w.freeze(t, "prod", in); !errors.Is(err, delivery.ErrInvalid) {
-			t.Errorf("%s: %v", name, err)
+	for _, c := range cases {
+		err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			_, _, cerr := w.r.CreateFreeze(ctx, u, delivery.NewFreeze{Environment: "prod", Reason: c.reason, StartsAt: u.Now().Add(c.start), EndsAt: u.Now().Add(c.finish)})
+			return cerr
+		})
+		if !errors.Is(err, delivery.ErrInvalid) {
+			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 	if _, err := w.freeze(t, "nope", delivery.NewFreeze{}); !errors.Is(err, delivery.ErrNotFound) {
 		t.Errorf("an environment that does not exist: %v", err)
 	}
+	// A freeze of exactly the longest span, made now, is allowed.
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, _, err := w.r.CreateFreeze(ctx, u, delivery.NewFreeze{Reason: "past", StartsAt: u.Now().Add(-48 * time.Hour), EndsAt: u.Now().Add(-time.Hour)})
-		return err
-	}); !errors.Is(err, delivery.ErrInvalid) {
-		t.Errorf("a freeze that is already over: %v", err)
+		_, _, cerr := w.r.CreateFreeze(ctx, u, delivery.NewFreeze{Reason: "long", StartsAt: u.Now(), EndsAt: u.Now().Add(delivery.MaxFreezeSpan)})
+		return cerr
+	}); err != nil {
+		t.Errorf("a freeze of the longest span: %v", err)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,7 +41,7 @@ type NewFreeze struct {
 func (r *Records) CreateFreeze(ctx context.Context, u *work.Unit, in NewFreeze) (Freeze, string, error) {
 	now := u.Now()
 	switch {
-	case in.Reason == "" || len(in.Reason) > reasonBound:
+	case strings.TrimSpace(in.Reason) == "" || len(in.Reason) > reasonBound:
 		return Freeze{}, "", refuse(ErrInvalid, fmt.Sprintf("a freeze has a reason of 1 to %d characters", reasonBound))
 	case !in.EndsAt.After(in.StartsAt):
 		return Freeze{}, "", refuse(ErrInvalid, "a freeze ends after it starts")
