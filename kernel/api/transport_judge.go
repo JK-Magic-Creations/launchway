@@ -1,0 +1,86 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// RefChange is one ref a push asks to move: the object ids it is to move from and to, all zeros standing for none, so a make has a zero
+// Old and a delete a zero New.
+type RefChange struct{ Ref, Old, New string }
+
+// RefBypass is a rule a push bypassed: the rule, what it forbade, its pattern and the reason those who bypass it were given.
+type RefBypass struct {
+	Rule    uuid.UUID
+	Kind    string
+	Pattern string
+	Reason  string
+}
+
+// RefPlan is what the judge of a module says of a push it did not refuse.
+type RefPlan struct {
+	// DenyNonFastForward says Git must refuse every update of the push that is not a fast-forward, because a rule that covers a ref of the
+	// push forbids it and the pusher cannot bypass the rule.
+	DenyNonFastForward bool
+	// Bypassed are the rules the push bypasses, by ref; the record of the push carries them for the refs Git acknowledges.
+	Bypassed map[string][]RefBypass
+}
+
+// RefusedPush is the judge's refusal of a push, in words the pusher is shown.
+type RefusedPush struct{ Message string }
+
+// Error is the message.
+func (e *RefusedPush) Error() string { return e.Message }
+
+// TransportJudge judges the refs of a push before Git runs. The unit is read-only and acts in the name of the pusher. An error that is a
+// *RefusedPush refuses the push with its message; any other error refuses it without one, because the rules could not be read.
+type TransportJudge func(ctx context.Context, u *work.Unit, repository uuid.UUID, changes []RefChange) (RefPlan, error)
+
+// judgement keeps what the judge said of a request until the push is recorded.
+type judgement struct {
+	mu   sync.Mutex
+	plan RefPlan
+}
+
+func (j *judgement) keep(p RefPlan) {
+	j.mu.Lock()
+	j.plan = p
+	j.mu.Unlock()
+}
+
+func (j *judgement) bypassedOf(ref string) []RefBypass {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]RefBypass(nil), j.plan.Bypassed[ref]...)
+}
+
+// judgeFunc closes over values, never the decide unit. The role calls it once the commands of a push are read and before Git starts.
+func (d *transportDoor) judgeFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller, judged *judgement) func(context.Context, []RefChange) (RefPlan, error) {
+	return func(ctx context.Context, changes []RefChange) (RefPlan, error) {
+		ctx, cancel := context.WithTimeout(ctx, d.cfg.DecideTimeout)
+		defer cancel()
+		var plan RefPlan
+		err := door.Org(ctx, d.cfg.Organizations.Scope(org), true, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, &caller,
+			func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+				var err error
+				plan, err = d.cfg.Judge(ctx, u, repository, changes)
+				return false, err
+			})
+		if err != nil {
+			var refused *RefusedPush
+			if errors.As(err, &refused) {
+				return RefPlan{}, refused
+			}
+			return RefPlan{}, err
+		}
+		judged.keep(plan)
+		return plan, nil
+	}
+}

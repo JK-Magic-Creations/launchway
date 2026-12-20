@@ -60,12 +60,15 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				if err = seedMirror(ctx, q, org, r.ID, strings.HasSuffix(name, "-one")); err != nil {
 					return err
 				}
+				if err = seedRefRule(ctx, q, org, &r.ID, "refs/heads/"+name); err != nil {
+					return err
+				}
 				old := []byte(name + "-old")
 				if err = q.AddAlias(ctx, gitdb.AddAliasParams{OrgID: org, ID: uuid.New(), RepositoryID: r.ID, NameKey: old}); err != nil {
 					return err
 				}
 			}
-			return nil
+			return seedRefRule(ctx, q, org, nil, "refs/tags/"+tag)
 		},
 		Tune: func(_ string, params any) { tuneGitParams(params) },
 	})
@@ -89,6 +92,11 @@ func tuneGitParams(params any) {
 		p.NameKey = []byte("tuned")
 	case *gitdb.CreateMirrorParams:
 		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
+	case *gitdb.CreateRefRuleParams:
+		p.RepositoryID = nil
+		p.Pattern, p.CreatorIds, p.BypassIds, p.BypassReason = "refs/heads/tuned", []uuid.UUID{}, []uuid.UUID{}, ""
+	case *gitdb.UpdateRefRuleParams:
+		p.Pattern, p.CreatorIds, p.BypassIds, p.BypassReason = "refs/heads/tuned", []uuid.UUID{}, []uuid.UUID{}, ""
 	case *gitdb.CreateMirrorStateParams:
 		p.ID = stateless(p.OrgID)
 	case *gitdb.UpdateMirrorParams:
@@ -298,7 +306,7 @@ func TestTheCreateOperationMakesARepositoryAndRefusesWhatItCannotMake(t *testing
 	if n := len(items(t, servers)); n != 2 {
 		t.Errorf("Git servers: %d", n)
 	}
-	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, entry.CallKind, git.KindServerRegistered, entry.CallKind}
+	want := []entry.Kind{git.KindServerRegistered, git.KindRefRuleCreated, git.KindCreated, entry.CallKind, git.KindServerRegistered, entry.CallKind}
 	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("entries %v", got)
 	}
@@ -326,7 +334,7 @@ func TestTheChangeOperationNeedsTheVersionReadAndKeepsTheOldName(t *testing.T) {
 	expect(t, "release the old name", released, 200, "name", "billing")
 	expect(t, "the released name", w.call(t, "GET", "/repositories/payments", ""), 404)
 	expect(t, "no such repository", w.call(t, "GET", "/repositories/nothing", ""), 404)
-	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, entry.CallKind, git.KindRenamed, git.KindArchived, entry.CallKind, git.KindOldNameReleased, entry.CallKind}
+	want := []entry.Kind{git.KindServerRegistered, git.KindRefRuleCreated, git.KindCreated, entry.CallKind, git.KindRenamed, git.KindArchived, entry.CallKind, git.KindOldNameReleased, entry.CallKind}
 	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("entries\n got %v\nwant %v", got, want)
 	}
@@ -383,7 +391,7 @@ func TestTheTrashOperationsRestoreAndPurgeWhatTheTrashHolds(t *testing.T) {
 	expect(t, "purge", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "If-Match", again.etag, "Idempotency-Key", key()), 204)
 	expect(t, "purge twice", w.call(t, "POST", "/trash/"+id+"/purge", `{"confirm":"billing-old"}`, "If-Match", again.etag, "Idempotency-Key", key()), 404)
 	want := []entry.Kind{
-		git.KindServerRegistered, git.KindCreated, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindCreated, entry.CallKind,
+		git.KindServerRegistered, git.KindRefRuleCreated, git.KindCreated, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindRefRuleCreated, git.KindCreated, entry.CallKind,
 		git.KindRestored, entry.CallKind, git.KindTrashed, entry.CallKind, git.KindPurged, entry.CallKind,
 	}
 	if got := w.kinds(); fmt.Sprint(got) != fmt.Sprint(want) {
@@ -494,3 +502,10 @@ func seedMirror(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, pend
 
 // stateless is the id of the mirror of an Organization that the wall suite's seed leaves without a state.
 func stateless(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("stateless")) }
+
+// seedRefRule makes a rule of a repository (or of the Organization, for none) for the wall suite.
+func seedRefRule(ctx context.Context, q *gitdb.Queries, org uuid.UUID, repository *uuid.UUID, pattern string) error {
+	_, err := q.CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: org, ID: uuid.New(), RepositoryID: repository, Pattern: pattern, AllowCreate: true,
+		CreatorIds: []uuid.UUID{}, BypassIds: []uuid.UUID{}, Now: time.Now()})
+	return err
+}

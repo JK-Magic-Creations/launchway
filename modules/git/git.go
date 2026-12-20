@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
 //go:embed contract.yaml
@@ -109,8 +110,8 @@ func kinds() []entry.Spec {
 		{Kind: KindRefRuleChanged, Explain: "A rule of refs was changed.", Fields: refRuleFields()},
 		{Kind: KindRefRuleDeleted, Explain: "A rule of refs was removed.", Fields: refRuleFields()},
 		{Kind: KindRefRuleBypassed, Explain: "A push used the bypass of a rule: who, which ref, which rule and why they may.",
-			Fields: []entry.Field{{Name: "ref_1", Type: entry.FieldString, Max: 256}, {Name: "rule", Type: entry.FieldUUID}, {Name: "kind", Type: entry.FieldString, Max: 16},
-				{Name: "reason", Type: entry.FieldString, Max: 200}, {Name: "repository", Type: entry.FieldUUID}}},
+			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
+				entry.Field{Name: "reason", Type: entry.FieldString, Max: refrule.MaxReasons}, entry.Field{Name: "repository", Type: entry.FieldUUID})},
 		{Kind: KindMirrorPushed, Explain: "A Station pushed a mirror and reported that it did.",
 			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result_code", Type: entry.FieldString, Max: 64}}},
 		{Kind: KindMirrorFailed, Explain: "The push of a mirror failed, or was lost; it is tried again after the backoff.",
@@ -201,6 +202,17 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitUpdateMirror", h.updateMirror),
 		api.HandleOrg(r, "gitDeleteMirror", h.deleteMirror),
 		api.HandleOrg(r, "gitSyncMirror", h.syncMirror),
+		api.HandleOrg(r, "gitListRefRules", h.listRepoRules),
+		api.HandleOrg(r, "gitCreateRefRule", h.createRepoRule),
+		api.HandleOrg(r, "gitGetRefRule", h.getRepoRule),
+		api.HandleOrg(r, "gitUpdateRefRule", h.updateRepoRule),
+		api.HandleOrg(r, "gitDeleteRefRule", h.deleteRepoRule),
+		api.HandleOrg(r, "gitGetRefProtection", h.getRefProtection),
+		api.HandleOrg(r, "gitListOrgRefRules", h.listOrgRules),
+		api.HandleOrg(r, "gitCreateOrgRefRule", h.createOrgRule),
+		api.HandleOrg(r, "gitGetOrgRefRule", h.getOrgRule),
+		api.HandleOrg(r, "gitUpdateOrgRefRule", h.updateOrgRule),
+		api.HandleOrg(r, "gitDeleteOrgRefRule", h.deleteOrgRule),
 		api.HandleOrg(r, "gitGetMirrorPush", h.heldMirrorPush),
 		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),
@@ -226,6 +238,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitListServers", h.listServers),
 		api.HandleOrg(r, "gitRegisterServer", h.registerServer),
 		kit.Transport("/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.ValidName, h.decideTransport, h.recordTransport),
+		kit.TransportJudge(h.judgePush),
 	)
 }
 

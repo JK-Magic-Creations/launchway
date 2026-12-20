@@ -1,0 +1,93 @@
+package git
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
+)
+
+// judgePush holds the refs a push asks to move to the rules of the repository, before Git runs: by name, so that nothing of the push is
+// stored when a rule refuses it. A rule that forbids a forced update is Git's to enforce, with the objects of the push, and so the
+// plan tells the transport to run Git with the refusal of every update that is not a fast-forward. One refusal for the whole push, with
+// a line for each ref that breaks a rule. Rules that cannot be read refuse the push: an error here is never an allowance.
+func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+	all, err := h.refRulesOf(ctx, u, repo)
+	if err != nil {
+		return api.RefPlan{}, err
+	}
+	rules := make([]refrule.Rule, 0, len(all))
+	for _, r := range all {
+		rules = append(rules, r.judged())
+	}
+	by := u.Actor()
+	who := refrule.Actor{ID: by.Ref, OnBehalfOf: by.OnBehalfOf}
+	var plan api.RefPlan
+	var lines []string
+	for _, c := range changes {
+		v := refrule.Judge(rules, who, refrule.Change{Ref: c.Ref, Deleted: isZeroObject(c.New), Created: !isZeroObject(c.New) && isZeroObject(c.Old)})
+		plan.DenyNonFastForward = plan.DenyNonFastForward || v.NeedsFastForward
+		for _, use := range v.Bypassed {
+			if plan.Bypassed == nil {
+				plan.Bypassed = map[string][]api.RefBypass{}
+			}
+			plan.Bypassed[c.Ref] = append(plan.Bypassed[c.Ref], api.RefBypass{Rule: use.Rule, Kind: use.Kind, Pattern: use.Pattern, Reason: use.Reason})
+		}
+		if len(v.Refused) > 0 {
+			lines = append(lines, refusalLine(c.Ref, v.Refused))
+		}
+	}
+	if len(lines) > 0 {
+		return api.RefPlan{}, &api.RefusedPush{Message: "The push was refused by the rules of this repository's refs, and nothing was changed:\n" + strings.Join(lines, "\n")}
+	}
+	return plan, nil
+}
+
+func isZeroObject(id string) bool { return id != "" && strings.Trim(id, "0") == "" }
+
+var refusedWords = map[string]string{
+	refrule.KindDelete: "it may not be deleted",
+	refrule.KindForce:  "it may not be forced",
+	refrule.KindDirect: "it may not be pushed to directly",
+	refrule.KindCreate: "it may not be made",
+}
+
+func refusalLine(ref string, uses []refrule.Use) string {
+	parts := make([]string, 0, len(uses))
+	for _, use := range uses {
+		place := "this repository"
+		if use.Scope == refrule.ScopeOrganization {
+			place = "the Organization"
+		}
+		parts = append(parts, fmt.Sprintf("%s (the rule %q of %s)", refusedWords[use.Kind], use.Pattern, place))
+	}
+	return fmt.Sprintf("  %s: %s", sanitize(ref), strings.Join(parts, "; "))
+}
+
+// sanitize keeps a ref name that is not plain text from reaching the pusher's terminal.
+func sanitize(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == 0xfffd {
+			return '?'
+		}
+		return r
+	}, s)
+}
+
+// recordBypasses writes one entry for each rule a push bypassed to move a ref Git acknowledged, in the unit that records the push.
+func (*Hosting) recordBypasses(ctx context.Context, u *work.Unit, repo uuid.UUID, name string, ids api.RefUpdate) error {
+	for _, b := range ids.Bypassed {
+		facts := map[string]any{"rule": b.Rule, "forbade": b.Kind, "reason": b.Reason, "repository": repo}
+		putRefName(facts, name)
+		if err := u.Record(ctx, entry.Entry{Kind: KindRefRuleBypassed, Target: entry.Ref{Kind: TargetRefRule, ID: b.Rule}, Facts: facts}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

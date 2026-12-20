@@ -1657,6 +1657,575 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/organizations/{organization}/git/repositories/{repository}/ref-rules:
+    get:
+      operationId: gitListRefRules
+      summary: List the rules of refs of a repository
+      description: "Returns a page of the rules of refs of a repository, in the order of their ids. A rule says what may be done to the refs its pattern covers: deleted, forced, pushed to directly, created, and who may bypass it."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most rules a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: A page of rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRulePage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                    scope: repository
+                    pattern: refs/heads/main
+                    allow_delete: false
+                    allow_force: false
+                    allow_direct: false
+                    allow_create: true
+                    creators: []
+                    bypass: []
+                    default: false
+                    created_at: "2026-01-02T03:04:05Z"
+
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: gitCreateRefRule
+      summary: Make a rule of refs of a repository
+      description: "Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. Send an Idempotency-Key to make a retry safe."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.ref_rule_created]
+      x-launchway-error-codes: [unprocessable, already_exists, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitRefRuleSettings"
+            example:
+              pattern: refs/heads/release/**
+              allow_delete: false
+              allow_force: false
+              allow_direct: false
+              allow_create: true
+              bypass: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01]
+              bypass_reason: the release manager merges hotfixes
+      responses:
+        "201":
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRule"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                scope: repository
+                pattern: refs/heads/main
+                allow_delete: false
+                allow_force: false
+                allow_direct: false
+                allow_create: true
+                creators: []
+                bypass: []
+                default: false
+                created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/ref-rules/{rule}:
+    get:
+      operationId: gitGetRefRule
+      summary: Read a rule of refs of a repository
+      description: "Returns one rule of refs."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitRefRuleID"
+      responses:
+        "200":
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRule"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                scope: repository
+                pattern: refs/heads/main
+                allow_delete: false
+                allow_force: false
+                allow_direct: false
+                allow_create: true
+                creators: []
+                bypass: []
+                default: false
+                created_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: gitUpdateRefRule
+      summary: Change a rule of refs of a repository
+      description: "Replaces the settings of a rule. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.ref_rule_changed]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitRefRuleID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitRefRuleSettings"
+            example:
+              pattern: refs/heads/release/**
+              allow_delete: false
+              allow_force: false
+              allow_direct: false
+              allow_create: true
+              bypass: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01]
+              bypass_reason: the release manager merges hotfixes
+      responses:
+        "200":
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRule"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                scope: repository
+                pattern: refs/heads/main
+                allow_delete: false
+                allow_force: false
+                allow_direct: false
+                allow_create: true
+                creators: []
+                bypass: []
+                default: false
+                created_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: gitDeleteRefRule
+      summary: Remove a rule of refs of a repository
+      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.ref_rule_deleted]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [step_up_required, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitRefRuleID"
+      responses:
+        "200":
+          description: The rule is removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRuleRemoved"
+              example:
+                removed: true
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/git/repositories/{repository}/ref-protection:
+    get:
+      operationId: gitGetRefProtection
+      summary: Say what applies to a ref
+      description: "Returns which rules cover a full ref of a repository, whichever place they are of, and whether the ref is protected: a rule that covers it forbids a direct push, a deletion or a forced update."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [unprocessable, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - name: ref
+          in: query
+          required: true
+          description: The full name of the ref.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: "^refs/[A-Za-z0-9._/-]{1,190}$"
+      responses:
+        "200":
+          description: What applies to the ref.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefProtection"
+              example:
+                ref: refs/heads/main
+                protected: true
+                rules:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                    scope: repository
+                    pattern: refs/heads/main
+                    allow_delete: false
+                    allow_force: false
+                    allow_direct: false
+                    allow_create: true
+                    creators: []
+                    bypass: []
+                    default: false
+                    created_at: "2026-01-02T03:04:05Z"
+
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/ref-rules:
+    get:
+      operationId: gitListOrgRefRules
+      summary: List the rules of refs of the Organization
+      description: "Returns a page of the rules of refs of the Organization, in the order of their ids. A rule says what may be done to the refs its pattern covers: deleted, forced, pushed to directly, created, and who may bypass it."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most rules a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: A page of rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRulePage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                    scope: repository
+                    pattern: refs/heads/main
+                    allow_delete: false
+                    allow_force: false
+                    allow_direct: false
+                    allow_create: true
+                    creators: []
+                    bypass: []
+                    default: false
+                    created_at: "2026-01-02T03:04:05Z"
+
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: gitCreateOrgRefRule
+      summary: Make a rule of refs of the Organization
+      description: "Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. Send an Idempotency-Key to make a retry safe."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.ref_rule_created]
+      x-launchway-error-codes: [unprocessable, already_exists, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitRefRuleSettings"
+            example:
+              pattern: refs/heads/release/**
+              allow_delete: false
+              allow_force: false
+              allow_direct: false
+              allow_create: true
+              bypass: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01]
+              bypass_reason: the release manager merges hotfixes
+      responses:
+        "201":
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRule"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                scope: repository
+                pattern: refs/heads/main
+                allow_delete: false
+                allow_force: false
+                allow_direct: false
+                allow_create: true
+                creators: []
+                bypass: []
+                default: false
+                created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/ref-rules/{rule}:
+    get:
+      operationId: gitGetOrgRefRule
+      summary: Read a rule of refs of the Organization
+      description: "Returns one rule of refs."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRefRuleID"
+      responses:
+        "200":
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRule"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                scope: repository
+                pattern: refs/heads/main
+                allow_delete: false
+                allow_force: false
+                allow_direct: false
+                allow_create: true
+                creators: []
+                bypass: []
+                default: false
+                created_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: gitUpdateOrgRefRule
+      summary: Change a rule of refs of the Organization
+      description: "Replaces the settings of a rule. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.ref_rule_changed]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRefRuleID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitRefRuleSettings"
+            example:
+              pattern: refs/heads/release/**
+              allow_delete: false
+              allow_force: false
+              allow_direct: false
+              allow_create: true
+              bypass: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01]
+              bypass_reason: the release manager merges hotfixes
+      responses:
+        "200":
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRule"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                scope: repository
+                pattern: refs/heads/main
+                allow_delete: false
+                allow_force: false
+                allow_direct: false
+                allow_create: true
+                creators: []
+                bypass: []
+                default: false
+                created_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: gitDeleteOrgRefRule
+      summary: Remove a rule of refs of the Organization
+      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.ref_rule_deleted]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [step_up_required, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRefRuleID"
+      responses:
+        "200":
+          description: The rule is removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRefRuleRemoved"
+              example:
+                removed: true
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
     GitRepositoryName:
@@ -1683,6 +2252,16 @@ components:
       in: path
       required: true
       description: The id of the push mirror.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    GitRefRuleID:
+      name: rule
+      in: path
+      required: true
+      description: The id of the rule of refs.
       schema:
         type: string
         format: uuid
@@ -2008,6 +2587,147 @@ components:
         allow_internal:
           type: boolean
           description: "Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out."
+    GitRefRuleSettings:
+      type: object
+      description: What a rule of refs says.
+      additionalProperties: false
+      required: [pattern]
+      properties:
+        pattern:
+          type: string
+          description: The full ref names the rule covers, such as refs/heads/main, refs/heads/release/** or refs/tags/v*.
+          maxLength: 200
+        allow_delete:
+          type: boolean
+          description: Whether a covered ref may be deleted. False when left out.
+        allow_force:
+          type: boolean
+          description: Whether a covered ref may be moved to a commit that is not a fast-forward. False when left out.
+        allow_direct:
+          type: boolean
+          description: Whether a person may push to a covered ref. False means only a merge the server makes moves it. False when left out.
+        allow_create:
+          type: boolean
+          description: Whether a covered ref that does not exist may be made. True when left out.
+        creators:
+          type: array
+          description: Who may make a covered ref although creation is not allowed, by id.
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        bypass:
+          type: array
+          description: Who may do what the rule forbids, by id. Every use is recorded with the reason.
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        bypass_reason:
+          type: string
+          description: Why those may bypass the rule, recorded with every use. Needed when bypass is not empty.
+          maxLength: 200
+        require_linear_history:
+          type: boolean
+          description: Not available yet; true is refused.
+        require_signed_commits:
+          type: boolean
+          description: Not available yet; true is refused.
+    GitRefRule:
+      type: object
+      description: A rule of refs.
+      additionalProperties: false
+      required: [id, scope, pattern, allow_delete, allow_force, allow_direct, allow_create, creators, bypass, default, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the rule.
+        scope:
+          type: string
+          description: Where the rule is made, in one repository or in the Organization (which every repository inherits).
+          enum: [repository, organization]
+        pattern:
+          type: string
+          description: The full ref names the rule covers.
+        allow_delete:
+          type: boolean
+          description: Whether a covered ref may be deleted.
+        allow_force:
+          type: boolean
+          description: Whether a covered ref may be forced.
+        allow_direct:
+          type: boolean
+          description: Whether a person may push to a covered ref.
+        allow_create:
+          type: boolean
+          description: Whether a covered ref may be made.
+        creators:
+          type: array
+          description: Who may make a covered ref although creation is not allowed.
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        bypass:
+          type: array
+          description: Who may bypass the rule.
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        bypass_reason:
+          type: string
+          description: Why those may bypass the rule.
+          maxLength: 200
+        default:
+          type: boolean
+          description: Whether the rule was made with the repository, for its default branch, and not by a person.
+        created_at:
+          type: string
+          format: date-time
+          description: When the rule was made.
+    GitRefRulePage:
+      type: object
+      description: A page of rules of refs.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The rules of the page.
+          items:
+            $ref: "#/components/schemas/GitRefRule"
+        next_cursor:
+          type: string
+          description: "The cursor of the next page; left out on the last."
+          maxLength: 1024
+    GitRefRuleRemoved:
+      type: object
+      description: The answer of a removal.
+      additionalProperties: false
+      required: [removed]
+      properties:
+        removed:
+          type: boolean
+          description: True.
+    GitRefProtection:
+      type: object
+      description: What applies to one ref and why.
+      additionalProperties: false
+      required: [ref, protected, rules]
+      properties:
+        ref:
+          type: string
+          description: The full name of the ref.
+        protected:
+          type: boolean
+          description: Whether a rule that covers the ref forbids a direct push, a deletion or a forced update.
+        rules:
+          type: array
+          description: The rules that cover the ref, the Organization's and the repository's, with the rule that decides each choice among them.
+          items:
+            $ref: "#/components/schemas/GitRefRule"
     GitMirror:
       type: object
       description: A push mirror of a repository and the state of its copying.

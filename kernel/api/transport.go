@@ -45,6 +45,8 @@ type RefUpdate struct {
 	// Held is which of the config's RecordPermissions the principal who pushed holds in the Organization; the same list for every ref
 	// of a push.
 	Held []string
+	// Bypassed are the rules the pusher bypassed to make this update, as the judge said before Git ran; the record of the push carries them.
+	Bypassed []RefBypass
 	// HeldUnknown says the Authorizer failed (it did not refuse) when what the pusher holds was asked, so Held is empty because it could
 	// not be read and not because the pusher holds none; a module that acts only as far as the pusher could have says so.
 	HeldUnknown bool
@@ -76,6 +78,10 @@ type TransportCall struct {
 	Caller string
 	Err    error
 	Record func(ctx context.Context, updates map[string]RefUpdate) error
+	// Judge is set for an allowed receive of a module that judges pushes: it runs its own short read-only unit in the name of the pusher,
+	// before Git is started, and its answer holds for the refs it was given. An error that is not a RefusedPush means the rules could not be
+	// read, and the push is refused.
+	Judge func(ctx context.Context, changes []RefChange) (RefPlan, error)
 	// Resolve is non-nil while admission is still lazy. A backend invokes it only after its protocol, size, rate and pending
 	// checks, then uses the returned call. It runs authentication, Organization resolution and the decide unit under one deadline.
 	// It is reusable: each call resolves from scratch, with a new start bound.
@@ -92,13 +98,15 @@ type TransportBackend interface {
 // to five seconds and bound only their own phases, never the stream between them. DecideTimeout also bounds the age of a
 // decision before the backend asks the Authorizer again.
 type TransportConfig struct {
-	Module        string
-	Path          string
-	Routes        []string
-	ValidateName  func(string) error
-	PushEnabled   bool // off by default: every receive is refused for every principal until the wiring enables push
-	Decide        TransportDecide
-	Record        TransportRecord
+	Module       string
+	Path         string
+	Routes       []string
+	ValidateName func(string) error
+	PushEnabled  bool // off by default: every receive is refused for every principal until the wiring enables push
+	Decide       TransportDecide
+	Record       TransportRecord
+	// Judge, when set, judges the refs of a receive before Git runs (see TransportJudge); a receive is judged only when it is.
+	Judge         TransportJudge
 	Backend       TransportBackend
 	Organizations Organizations
 	Authenticator TransportAuthenticator
@@ -509,14 +517,20 @@ func (d *transportDoor) decide(request context.Context, method string, call *Tra
 		call.Err = err
 		return
 	}
-	if call.Allowed && a.operation == TransportReceive && d.cfg.Record != nil && !who.IsZero() {
-		call.Record = d.recordFunc(org, call.Repository, *caller, who, method)
+	if call.Allowed && a.operation == TransportReceive && !who.IsZero() {
+		judged := &judgement{}
+		if d.cfg.Judge != nil {
+			call.Judge = d.judgeFunc(org, call.Repository, *caller, judged)
+		}
+		if d.cfg.Record != nil {
+			call.Record = d.recordFunc(org, call.Repository, *caller, who, method, judged)
+		}
 	}
 }
 
 // recordFunc closes over values, never the decide unit. The role calls it under its server-life context after the request may
 // have ended; this function adds its own short deadline and synchronously commits before returning.
-func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller, who Principal, method string) func(context.Context, map[string]RefUpdate) error {
+func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller, who Principal, method string, judged *judgement) func(context.Context, map[string]RefUpdate) error {
 	return func(ctx context.Context, updates map[string]RefUpdate) error {
 		ctx, cancel := context.WithTimeout(ctx, d.cfg.RecordTimeout)
 		defer cancel()
@@ -525,6 +539,7 @@ func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUI
 		held, err := d.held(ctx, org, who, method)
 		for ref, u := range updates {
 			u.Held, u.HeldUnknown = held, err != nil
+			u.Bypassed = judged.bypassedOf(ref)
 			updates[ref] = u
 		}
 		return door.Org(ctx, d.cfg.Organizations.Scope(org), false, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, &caller,

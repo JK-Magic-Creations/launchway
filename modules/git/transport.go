@@ -95,12 +95,9 @@ func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository 
 		if via, ok := api.TransportViaFrom(ctx); ok {
 			facts["way"], facts["key"] = via.Way, via.Credential
 		}
-		encoded := base64.RawURLEncoding.EncodeToString([]byte(name))
-		for i := range transportRefParts {
-			n := min(transportRefPartBytes, len(encoded))
-			part := encoded[:n]
-			encoded = encoded[n:]
-			facts[fmt.Sprintf("ref_%d", i+1)] = part
+		putRefName(facts, name)
+		if err := h.recordBypasses(ctx, u, repository, name, ids); err != nil {
+			return err
 		}
 		if err := u.Record(ctx, entry.Entry{Kind: KindPushRefUpdated, Target: target(repository), Facts: facts}); err != nil {
 			return err
@@ -111,6 +108,27 @@ func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository 
 	}
 	// The repository changed, so its push mirrors are out of date, in this same unit: a push that is recorded is heard by every mirror.
 	return h.markMirrorsDue(ctx, u, repository)
+}
+
+// putRefName puts a ref name in the facts of an entry: unpadded base64url in order in ref_1 to ref_6, because a ref need not be UTF-8.
+func putRefName(facts map[string]any, name string) {
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(name))
+	facts["ref_encoding"] = transportRefEncoding
+	for i := range transportRefParts {
+		n := min(transportRefPartBytes, len(encoded))
+		part := encoded[:n]
+		encoded = encoded[n:]
+		facts[fmt.Sprintf("ref_%d", i+1)] = part
+	}
+}
+
+// refNameFields are the fields putRefName fills.
+func refNameFields() []entry.Field {
+	out := []entry.Field{{Name: "ref_encoding", Type: entry.FieldString, Max: len(transportRefEncoding)}}
+	for i := range transportRefParts {
+		out = append(out, entry.Field{Name: fmt.Sprintf("ref_%d", i+1), Type: entry.FieldString, Max: transportRefPartBytes})
+	}
+	return out
 }
 
 // SignalRefUpdated is the signal of a ref a push moved: a module that acts on pushes subscribes to it (RefUpdatedSignal is its payload).
