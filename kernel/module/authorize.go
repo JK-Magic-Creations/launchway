@@ -45,20 +45,20 @@ func (l *LateAuthorizer) Authorize(ctx context.Context, req api.AuthzRequest) er
 // Authorize asks whether the actor of the unit holds a permission in the unit's Organization, as the door asks it of a caller: true when
 // it does, false when the Authorizer refuses it. A unit whose actor is the system (a job) holds none, and the question is an error.
 func (k *Kit) Authorize(ctx context.Context, u *work.Unit, permission string) (bool, error) {
-	if k.authz == nil {
+	if k.authz == nil || k.orgs == nil {
 		return false, fmt.Errorf("%w: the server gave module %s no way to ask", ErrAuthorize, k.name)
 	}
 	a := u.Actor()
 	if a.Kind == entry.ActorSystem || a.Ref == uuid.Nil {
 		return false, fmt.Errorf("%w: the actor of the unit is the system", ErrAuthorize)
 	}
-	ctx, kn, err := work.KernelOf(ctx, u)
+	org, err := k.orgs.Organization(ctx, u.Slug())
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("the Organization of the unit: %w", err)
 	}
 	err = k.authz.Authorize(ctx, api.AuthzRequest{
 		Principal:   api.Principal{ID: a.Ref, Kind: a.Kind, Via: a.Via, OnBehalfOf: a.OnBehalfOf, TokenRef: a.TokenRef},
-		OperationID: "module/" + k.name, Method: "UNIT", Permission: permission, Safety: "read", Organization: kn.Scope.Organization(),
+		OperationID: "module/" + k.name, Method: "UNIT", Permission: permission, Safety: "read", Organization: org,
 	})
 	switch {
 	case err == nil:

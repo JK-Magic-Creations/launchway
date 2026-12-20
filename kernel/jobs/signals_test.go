@@ -225,7 +225,7 @@ func TestAModuleAsksWhetherTheActorOfItsUnitHoldsAPermission(t *testing.T) {
 	answer := error(nil)
 	late := &module.LateAuthorizer{}
 	late.Set(authzAnswering{answer: &answer, asked: &asked})
-	kit := askingKit(t, late)
+	kit := askingKit(t, late, w.a)
 	person := uuid.New()
 	ask := func(permission string) (bool, error) {
 		var held bool
@@ -262,7 +262,7 @@ func (a authzAnswering) Authorize(_ context.Context, req api.AuthzRequest) error
 }
 
 // askingKit starts a module of its own that has the authorizer given and returns its kit.
-func askingKit(t *testing.T, authz api.Authorizer) *module.Kit {
+func askingKit(t *testing.T, authz api.Authorizer, scope tenancy.Scope) *module.Kit {
 	t.Helper()
 	var kit *module.Kit
 	asker := plain{man: module.Manifest{Name: "asker", Explain: "Asks."}, start: func(_ context.Context, k *module.Kit) error { kit = k; return nil }}
@@ -271,9 +271,18 @@ func askingKit(t *testing.T, authz api.Authorizer) *module.Kit {
 		t.Fatal(err)
 	}
 	d := moduletest.Deps()
-	d.Authorizer = authz
+	d.Authorizer, d.Organizations = authz, onlyOrganization{scope}
 	if _, err = set.Start(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}
 	return kit
 }
+
+// onlyOrganization is the finder of Organizations of a test with one: it knows the one, whatever slug it is asked for.
+type onlyOrganization struct{ scope tenancy.Scope }
+
+func (o onlyOrganization) Organization(context.Context, string) (tenancy.Organization, error) {
+	return o.scope.Organization(), nil
+}
+
+func (o onlyOrganization) Scope(tenancy.Organization) tenancy.Scope { return o.scope }
