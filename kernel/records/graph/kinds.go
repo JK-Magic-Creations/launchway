@@ -59,10 +59,20 @@ type EdgeKind struct {
 	Props    []Prop
 }
 
-// Decl is what an owner declares of the graph: in a module's manifest, or by a kernel part when the server is composed.
+// Shared is a kind of node or of edge a kernel part lets modules read though they did not declare it and do not need its owner: a
+// module opts in by name (Manifest.GraphReads). A module that reads it sees only the properties listed here, never the others; and
+// it sees an edge of a shared kind only when the node at its other end is of a kind the module reads.
+type Shared struct {
+	Kind  string
+	Props []string
+}
+
+// Decl is what an owner declares of the graph: in a module's manifest, or by a kernel part when the server is composed. Shared is for
+// a kernel part: a module's declaration with any is refused.
 type Decl struct {
-	Nodes []NodeKind
-	Edges []EdgeKind
+	Nodes  []NodeKind
+	Edges  []EdgeKind
+	Shared []Shared
 }
 
 // AnyResource stands, as an end of an edge kind, for every kind of resource the declaring owner may name: the kinds of resource of the
@@ -104,12 +114,13 @@ type Registry struct {
 	owners map[string]bool
 	nodes  map[string]nodeDecl
 	edges  map[string]edgeDecl
+	shared map[string][]string
 	sealed bool
 }
 
 // NewRegistry makes an empty catalog.
 func NewRegistry() *Registry {
-	return &Registry{owners: map[string]bool{}, nodes: map[string]nodeDecl{}, edges: map[string]edgeDecl{}}
+	return &Registry{owners: map[string]bool{}, nodes: map[string]nodeDecl{}, edges: map[string]edgeDecl{}, shared: map[string][]string{}}
 }
 
 // Declare adds what an owner declares. Every kind starts with the owner's name and a dot; a kind is declared once; an owner
@@ -139,12 +150,43 @@ func (r *Registry) Declare(owner string, d Decl) error {
 			return err
 		}
 	}
+	if err := checkShared(owner, d); err != nil {
+		return err
+	}
 	r.owners[owner] = true
+	for _, sh := range d.Shared {
+		r.shared[sh.Kind] = slices.Clone(sh.Props)
+	}
 	for _, k := range d.Nodes {
 		r.nodes[k.Name] = nodeDecl{owner: owner, kind: k}
 	}
 	for _, k := range d.Edges {
 		r.edges[k.Name] = edgeDecl{owner: owner, kind: k}
+	}
+	return nil
+}
+
+// checkShared says whether what an owner shares is its own kinds, each once, with properties the kind declares.
+func checkShared(owner string, d Decl) error {
+	seen := map[string]bool{}
+	for _, sh := range d.Shared {
+		var props []Prop
+		switch i, j := slices.IndexFunc(d.Nodes, func(k NodeKind) bool { return k.Name == sh.Kind }), slices.IndexFunc(d.Edges, func(k EdgeKind) bool { return k.Name == sh.Kind }); {
+		case seen[sh.Kind]:
+			return fmt.Errorf("%w: kind %s is shared twice", ErrDeclaration, sh.Kind)
+		case i >= 0:
+			props = d.Nodes[i].Props
+		case j >= 0:
+			props = d.Edges[j].Props
+		default:
+			return fmt.Errorf("%w: %s shares kind %s, which it does not declare", ErrDeclaration, owner, sh.Kind)
+		}
+		seen[sh.Kind] = true
+		for _, name := range sh.Props {
+			if !slices.ContainsFunc(props, func(p Prop) bool { return p.Name == name }) {
+				return fmt.Errorf("%w: %s shares property %s of %s, which the kind does not declare", ErrDeclaration, owner, name, sh.Kind)
+			}
+		}
 	}
 	return nil
 }
@@ -247,9 +289,48 @@ func (r *Registry) touching(node, owner string) (out, in []string) {
 	return out, in
 }
 
+// touchingAny are the kinds of edge, of any owner, that may go out of and into a kind of node.
+func (r *Registry) touchingAny(node string) (out, in []string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for name, e := range r.edges {
+		if slices.Contains(e.kind.From, node) {
+			out = append(out, name)
+		}
+		if slices.Contains(e.kind.To, node) {
+			in = append(in, name)
+		}
+	}
+	slices.Sort(out)
+	slices.Sort(in)
+	return out, in
+}
+
+// sharedKind says whether a kind is shared and which of its properties a module that reads it sees.
+func (r *Registry) sharedKind(kind string) ([]string, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.shared[kind]
+	return p, ok
+}
+
+// nodeKindsOf are the kinds of node of the owners given, in the order of their names.
+func (r *Registry) nodeKindsOf(owners []string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []string
+	for name, d := range r.nodes {
+		if slices.Contains(owners, d.owner) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // ResolveDecl is the declaration with each end that names AnyResource given the kinds of resource instead, in the order of their names
 // and without a kind twice. An edge kind whose end has no kind to stand for is left out: nothing could be written on it. The
-// declaration given is not changed.
+// declaration given is not changed. What it shares of a kind that is left out is left out with it.
 func ResolveDecl(d Decl, resources []string) Decl {
 	names := slices.Clone(resources)
 	slices.Sort(names)
@@ -262,6 +343,11 @@ func ResolveDecl(d Decl, resources []string) Decl {
 		}
 		e.From, e.To = from, to
 		out.Edges = append(out.Edges, e)
+	}
+	for _, sh := range d.Shared {
+		if slices.ContainsFunc(out.Nodes, func(k NodeKind) bool { return k.Name == sh.Kind }) || slices.ContainsFunc(out.Edges, func(k EdgeKind) bool { return k.Name == sh.Kind }) {
+			out.Shared = append(out.Shared, sh)
+		}
 	}
 	return out
 }
@@ -280,6 +366,9 @@ func resolveEnd(end, resources []string) []string {
 // CheckDecl says whether the owner may declare this: the names, the properties and the ends, with AnyResource allowed as an end. It
 // declares nothing. A module's manifest is held to it when the modules are loaded.
 func CheckDecl(owner string, d Decl) error {
+	if len(d.Shared) > 0 {
+		return fmt.Errorf("%w: only a kernel part shares kinds", ErrDeclaration)
+	}
 	for _, e := range d.Edges {
 		if err := checkEnds(e); err != nil {
 			return err

@@ -11,6 +11,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 )
 
 //go:embed contract.yaml
@@ -315,9 +316,18 @@ type ResourceMove struct {
 	To uuid.UUID `json:"to"`
 }
 
-// resourceJSON is a resource as an answer says it, with the name its module gave it in the graph when there is one.
-func (s *Service) resourceJSON(ctx context.Context, call *api.PartCall, r Resource) ResourceJSON {
-	return ResourceJSON{Kind: r.Kind, ID: r.ID, Name: s.nameOf(ctx, call.Tx, call.Scope, r.Kind, r.ID), PlacedAt: r.UpdatedAt}
+// resourcesJSON are the resources as an answer says them, each with the name its module gave it in the graph when there is one, the
+// names read together.
+func (s *Service) resourcesJSON(ctx context.Context, call *api.PartCall, rs []Resource) ([]ResourceJSON, error) {
+	names, err := s.namesOf(ctx, call.Tx, call.Scope, rs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ResourceJSON, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, ResourceJSON{Kind: r.Kind, ID: r.ID, Name: names[r.ID], PlacedAt: r.UpdatedAt})
+	}
+	return out, nil
 }
 
 func (s *Service) listProjectResources(ctx context.Context, call *api.PartCall, _ api.None) (ResourcePage, error) {
@@ -340,7 +350,13 @@ func (s *Service) listProjectResources(ctx context.Context, call *api.PartCall, 
 			return ResourcePage{}, api.ErrCursor
 		}
 	}
-	rows, err := s.Held(ctx, call.Tx, call.Scope, project, kind, afterKind, after, int(page.Fetch()))
+	// A private resource is the business of those who manage Projects: the others are not shown it, nameless or counted. Per-resource
+	// grants will refine this; until they exist the permission to manage the Organization's Projects is the line.
+	manage, err := api.May(ctx, call.Call, "project.manage")
+	if err != nil {
+		return ResourcePage{}, err
+	}
+	rows, err := s.Held(ctx, call.Tx, call.Scope, project, kind, afterKind, after, int(page.Fetch()), manage)
 	if err != nil {
 		return ResourcePage{}, answer(err)
 	}
@@ -348,10 +364,11 @@ func (s *Service) listProjectResources(ctx context.Context, call *api.PartCall, 
 	if err != nil {
 		return ResourcePage{}, err
 	}
-	out := ResourcePage{Items: make([]ResourceJSON, 0, len(items)), NextCursor: next}
-	for _, r := range items {
-		out.Items = append(out.Items, s.resourceJSON(ctx, call, r))
+	shown, err := s.resourcesJSON(ctx, call, items)
+	if err != nil {
+		return ResourcePage{}, err
 	}
+	out := ResourcePage{Items: shown, NextCursor: next}
 	return out, nil
 }
 
@@ -365,8 +382,15 @@ func (s *Service) moveProjectResource(ctx context.Context, call *api.PartCall, i
 		return ResourceJSON{}, answer(ErrNotFound)
 	}
 	r, err := s.MoveResourceOf(ctx, call.Tx, call.Scope, from, id, in.To)
-	if err != nil {
+	switch {
+	case errors.Is(err, graph.ErrNoNode):
+		return ResourceJSON{}, api.NewError("unprocessable", "The resource has no node in the software graph, so it cannot be moved: its module has not written it.").WithCause(err)
+	case err != nil:
 		return ResourceJSON{}, answer(err)
 	}
-	return s.resourceJSON(ctx, call, r), nil
+	shown, err := s.resourcesJSON(ctx, call, []Resource{r})
+	if err != nil {
+		return ResourceJSON{}, err
+	}
+	return shown[0], nil
 }

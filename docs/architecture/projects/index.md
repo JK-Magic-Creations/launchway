@@ -98,7 +98,7 @@ Archiving writes the state of the one Project. Everything below is frozen by rea
 
 ### A module's resources
 
-A module lists its kinds in `Manifest.Resources`. `module.Load` refuses a kind that breaks the grammar and a repeat, and `Set.Start` refuses to start a module with kinds when it is given no register; `module.Set.ResourceKinds` hands every module's kinds to `projects.New`. A started module reaches the register through `Kit.Projects()`, whose methods take the module's unit of work: the change runs in its transaction, and the unit refuses to commit without its entry. The register answers another module's resource as `ErrNotFound`.
+A module lists its kinds in `Manifest.Resources`. `module.Load` refuses a kind that breaks the grammar and a repeat, and `Set.Start` refuses to start a module with kinds when it is given no register; `module.Set.ResourceKinds` hands every module's kinds to `projects.New`. A started module reaches the register through `Kit.Projects()`, whose methods take the module's unit of work: the change runs in its transaction, and the unit refuses to commit without its entry. The register answers another module's resource as `ErrNotFound`. A resource is locked (`FOR UPDATE`) by every change of it, and a move names the Project the resource was read in, so two moves at once, or a move against a removal, run one after the other and leave the register and the graph's `projects.holds` edge in step; the one that finds the resource gone is refused. A listing leaves a private resource out entirely, and out of the count of a page, unless the caller holds `project.manage`; per-resource grants will refine this.
 
 ## Data model
 

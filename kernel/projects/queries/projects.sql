@@ -24,6 +24,12 @@ INSERT INTO kernel.projects (org_id, id, parent_id, name, path, ancestors, depth
 VALUES (@org_id, @id, NULL, @name, @path, @ancestors::uuid[], 1, true, @now::timestamptz, @now::timestamptz)
 ON CONFLICT DO NOTHING;
 
+-- name: ListProjectsAfterID :many
+-- The Projects of the Organization after an id, in the order of their ids: at most row_limit. A Project that is renamed or moved
+-- keeps its id, so a walk by id sees each Project once whatever happens to its path.
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+
 -- name: ListTopProjects :many
 -- The Projects at the top of the Organization after a path, in the order of their paths: at most row_limit.
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
@@ -135,14 +141,19 @@ WHERE kernel.project_settings.version = @version;
 -- A resource of the Organization, by the module's id.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources WHERE org_id = @org_id AND id = @id;
 
+-- name: LockResource :one
+-- A resource of the Organization, by the module's id, locked for the rest of the transaction: a move and a removal of one resource are
+-- made one after the other, and each reads the Project the last one left it in.
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
 -- name: InsertResource :exec
 -- A resource of a module, placed in a Project.
 INSERT INTO kernel.resources (org_id, id, kind_name, project_id, visibility, created_at, updated_at)
 VALUES (@org_id, @id, @kind_name, @project_id, @visibility, @now::timestamptz, @now::timestamptz);
 
 -- name: MoveResource :execrows
--- Moves a resource of a kind to another Project.
-UPDATE kernel.resources SET project_id = @project_id, updated_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND kind_name = @kind_name;
+-- Moves a resource of a kind from the Project it was read in to another: none moved means it is no longer there.
+UPDATE kernel.resources SET project_id = @project_id, updated_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND kind_name = @kind_name AND project_id = @from_project_id;
 
 -- name: SetResourceVisibility :execrows
 -- Sets who may read a resource beyond its grants.
@@ -155,15 +166,26 @@ DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind_name =
 -- name: ListResources :many
 -- The resources of a kind in a Project after an id, in the order of their ids: at most row_limit.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after ORDER BY id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND (@with_private::bool OR visibility <> 'private') ORDER BY id LIMIT @row_limit;
 
 -- name: ListProjectResources :many
 -- The resources of every kind in a Project after a kind and an id, in the order of kind and id: at most row_limit. The index leads with
--- the Organization, the Project, the kind and the id, so the walk is one range of it.
+-- the Organization, the Project, the kind and the id, so the walk is one range of it. A private resource is left out before the
+-- page is taken unless with_private says the caller may see them, so the size of a page says nothing of the ones left out.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND (kind_name, id) > (@after_kind::text, @after_id::uuid) ORDER BY kind_name, id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND (kind_name, id) > (@after_kind::text, @after_id::uuid) AND (@with_private::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT @row_limit;
 
 -- name: LockAncestors :many
 -- The Projects named (a Project and those above it), each locked against a change for the rest of the transaction, with their
 -- states: a resource placed in a Project is placed in one that is not archived and not deleted while the placement commits.
 SELECT id, state FROM kernel.projects WHERE org_id = @org_id AND id = ANY (@ids::uuid[]) ORDER BY depth FOR SHARE;
+
+-- name: ListHookMarks :many
+-- How far each module's hooks have been told of the Organization's existing Projects: at most one row for each module.
+SELECT module, after_id, done FROM kernel.project_hook_marks WHERE org_id = @org_id ORDER BY module LIMIT @row_limit;
+
+-- name: UpsertHookMark :exec
+-- Moves a module's mark: the last Project it was told of, and whether it has been told of them all.
+INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, done, updated_at)
+VALUES (@org_id, @id, @module, @after_id, @done, @now::timestamptz)
+ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, done = excluded.done, updated_at = excluded.updated_at;

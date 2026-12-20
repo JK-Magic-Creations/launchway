@@ -37,10 +37,19 @@ func (bearer) Authenticate(_ context.Context, r *http.Request) (api.Principal, e
 	return api.Principal{}, api.ErrUnauthenticated
 }
 
-// allowed lets every caller do everything: the checks of rights are the access part's, tested there.
+// reader is a caller who holds every permission but project.manage.
+var reader = uuid.MustParse("0192a3b4-1111-7000-8000-000000000002")
+
+// allowed lets every caller do everything but, for the reader, manage Projects: the checks of rights are the access part's, tested
+// there.
 type allowed struct{}
 
-func (allowed) Authorize(context.Context, api.AuthzRequest) error { return nil }
+func (allowed) Authorize(_ context.Context, r api.AuthzRequest) error {
+	if r.Principal.ID == reader && r.Permission == "project.manage" {
+		return api.ErrDenied
+	}
+	return nil
+}
 
 // apiWorld is the part served over HTTP, for two Organizations.
 type apiWorld struct {
@@ -337,10 +346,12 @@ func TestTheOrganizationsSettingsOfItsProjectsAreChangedFromTheVersionRead(t *te
 }
 
 // place registers a thing of the ping module in a Project of the first Organization.
-func (w *apiWorld) place(id, project uuid.UUID) {
+func (w *apiWorld) place(id, project uuid.UUID) { w.placeAs(id, project, projects.VisibilityPrivate) }
+
+func (w *apiWorld) placeAs(id, project uuid.UUID, visibility string) {
 	w.t.Helper()
 	err := w.mem.InOrg(actortest.User(w.t.Context(), person, uuid.New()), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, perr := w.svc.Place(ctx, tx, w.scope, pingModule, thing, id, project, projects.VisibilityPrivate)
+		_, perr := w.svc.Place(ctx, tx, w.scope, pingModule, thing, id, project, visibility)
 		return perr
 	})
 	if err != nil {
@@ -423,5 +434,38 @@ func (w *apiWorld) moveResources(t *testing.T, home uuid.UUID, folder projects.P
 	}
 	if r := move(home, ids[1], folder.ID); r.status != 409 || r.code() != "project_archived" {
 		t.Errorf("a move into an archived Project: %d %s", r.status, r.body)
+	}
+}
+
+// A private resource is left out of the listing of a caller who may not manage Projects, before the page is taken: the page is as full
+// as what the caller may see, and nothing in the answer counts or names the ones left out. A caller who manages sees all.
+func TestAPrivateResourceIsLeftOutOfTheListingOfThoseWhoDoNotManage(t *testing.T) {
+	w := newAPIWorld(t)
+	home := projects.DefaultID(w.scope.Organization().ID())
+	hidden, shown := uuid.New(), []uuid.UUID{uuid.New(), uuid.New()}
+	w.place(hidden, home)
+	for _, id := range shown {
+		w.placeAs(id, home, projects.VisibilityOrganization)
+	}
+	list := base + "/projects/" + home.String() + "/resources"
+	as := func(who uuid.UUID, query string) projects.ResourcePage {
+		var page projects.ResourcePage
+		w.do("GET", list+query, nil, "Authorization", "Bearer "+who.String()).into(t, &page)
+		return page
+	}
+	if got := as(person, ""); len(got.Items) != 3 {
+		t.Fatalf("a manager sees %d resources, want 3", len(got.Items))
+	}
+	for _, query := range []string{"", "?limit=2", "?kind=ping.thing&limit=2"} {
+		got := as(reader, query)
+		ids := []uuid.UUID{}
+		for _, item := range got.Items {
+			ids = append(ids, item.ID)
+		}
+		slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+		slices.SortFunc(shown, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+		if !slices.Equal(ids, shown) || got.NextCursor != nil {
+			t.Errorf("a reader%s sees %v with next %v, want %v and no next", query, ids, got.NextCursor, shown)
+		}
 	}
 }

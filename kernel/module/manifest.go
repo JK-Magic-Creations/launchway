@@ -62,6 +62,11 @@ type Manifest struct {
 	// kinds and those of the modules it needs, and a kernel part's; graph.AnyResource as an end stands for every kind of resource of
 	// the module and its needs. The module writes and retires only these kinds, in its unit of work.
 	Graph graph.Decl
+	// GraphReads are the shared kinds of the kernel's parts the module reads besides its own and its needs' ("projects.project" and
+	// "projects.holds": which Project holds one of its resources, and the Project's name and path). A name that no kernel part shares
+	// stops the server at start. A module sees a shared kind's shared properties only, and a shared edge only when the node at its
+	// other end is a kind the module reads.
+	GraphReads []string
 	// ProjectHooks, when set, is told in the kernel's own transaction when a Project is made, when the paths of Projects change and
 	// when Projects are deleted (projects.Hooks), so the module can keep what it holds by Project in step. The hooks of the modules
 	// run in the order of the modules' names; an error from one fails the change.

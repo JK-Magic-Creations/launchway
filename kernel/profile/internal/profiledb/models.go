@@ -1087,6 +1087,8 @@ type KernelGraphEdge struct {
 	EndedAt time.Time
 	// class=operational; note=the id of the request or job, made by the server
 	EndedRequest pgtype.Text
+	// class=operational; note=how many spans this edge has had, this one included
+	Spans int32
 }
 
 // class=operational; about=the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it
@@ -1773,6 +1775,22 @@ type KernelProjectAlias struct {
 	ProjectID uuid.UUID
 	// class=operational
 	CreatedAt time.Time
+}
+
+// class=operational; about=how far the hooks of each module on Projects have been told of the Projects an Organization already had
+type KernelProjectHookMark struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=derived from the Organization and the module
+	ID uuid.UUID
+	// class=operational; note=the name of a module
+	Module string
+	// class=operational; note=the id of the last Project the module was told of, in the order of ids
+	AfterID uuid.UUID
+	// class=operational
+	Done bool
+	// class=operational
+	UpdatedAt time.Time
 }
 
 // class=operational; about=how deep the Organization lets its Projects nest, and whether its resources may be public

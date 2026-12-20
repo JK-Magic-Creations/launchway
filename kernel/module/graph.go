@@ -21,6 +21,17 @@ func checkGraph(m Manifest) error {
 	if err := graph.CheckDecl(m.Name, m.Graph); err != nil {
 		return fmt.Errorf("its graph kinds: %w", err)
 	}
+	shared := map[string]bool{}
+	for _, d := range KernelGraph() {
+		for _, sh := range d.Shared {
+			shared[sh.Kind] = true
+		}
+	}
+	for _, r := range m.GraphReads {
+		if !shared[r] {
+			return fmt.Errorf("it reads graph kind %s, which no kernel part shares", r)
+		}
+	}
 	nodes := map[string]bool{}
 	for _, n := range m.Graph.Nodes {
 		if strings.TrimSpace(n.Explain) == "" {
@@ -136,7 +147,7 @@ func graphFor(g *graph.Graph, man Manifest) (*graph.Units, error) {
 		}
 		return nil, nil
 	}
-	return g.UnitsFor(man.Name, man.Needs), nil
+	return g.UnitsFor(man.Name, man.Needs, man.GraphReads), nil
 }
 
 // doorsFor are the doors a module is given to the kernel parts that need a check at start: the key service's sealer and the graph.

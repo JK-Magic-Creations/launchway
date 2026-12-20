@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -153,20 +154,36 @@ type kernelViewer struct{}
 
 func (kernelViewer) MayReadGraph(context.Context, tenancy.Scope) error { return nil }
 
-// nameOf is the name a module gave a resource in the graph, or "" when it has written none.
-func (s *Service) nameOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, id uuid.UUID) string {
-	if s.graph == nil {
-		return ""
+// namesOf is the name each resource's module gave it in the graph (its node's property name), by the resource's id; a resource whose
+// module wrote no node or no name is not in the answer. It is one read in a savepoint for the whole page (in chunks of the graph's
+// page limit), so the part's statements after it are not held to indexes, and an error of it is returned, never swallowed.
+func (s *Service) namesOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, rs []Resource) (map[uuid.UUID]string, error) {
+	out := make(map[uuid.UUID]string, len(rs))
+	if s.graph == nil || len(rs) == 0 {
+		return out, nil
 	}
-	n, err := s.graph.Node(ctx, tx, scope, kernelViewer{}, holdRef(kind, id), nil)
-	if err != nil {
-		return ""
+	refs := make([]graph.Ref, 0, len(rs))
+	byRef := make(map[graph.Ref]uuid.UUID, len(rs))
+	for _, r := range rs {
+		if _, ok := s.graph.NodeKind(r.Kind); !ok {
+			continue
+		}
+		ref := holdRef(r.Kind, r.ID)
+		refs, byRef[ref] = append(refs, ref), r.ID
 	}
-	var props struct {
-		Name string `json:"name"`
+	for most := s.graph.Settings().MaxPage; len(refs) > 0; refs = refs[min(most, len(refs)):] {
+		got, err := s.graph.NodesNow(ctx, tx, scope, kernelViewer{}, refs[:min(most, len(refs))])
+		if err != nil {
+			return nil, fmt.Errorf("projects: read the names of resources from the graph: %w", err)
+		}
+		for ref, props := range got {
+			var p struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(props, &p) == nil && p.Name != "" {
+				out[byRef[ref]] = p.Name
+			}
+		}
 	}
-	if json.Unmarshal(n.Props, &props) != nil {
-		return ""
-	}
-	return props.Name
+	return out, nil
 }

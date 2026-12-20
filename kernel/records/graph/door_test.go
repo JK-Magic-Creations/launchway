@@ -48,10 +48,14 @@ func testModules(doors map[string]**graph.Units) []module.Module {
 	str := func(name string, most int) graph.Prop {
 		return graph.Prop{Name: name, Type: graph.PropString, Max: most}
 	}
-	mk := func(name string, needs []string, d graph.Decl) module.Module {
+	mk := func(name string, needs []string, d graph.Decl, change ...func(*module.Manifest)) module.Module {
 		var door *graph.Units
 		doors[name] = &door
-		return testModule{man: module.Manifest{Name: name, Explain: "A module of the tests.", Needs: needs, Records: moduleKinds(name), Graph: d}, door: &door}
+		man := module.Manifest{Name: name, Explain: "A module of the tests.", Needs: needs, Records: moduleKinds(name), Graph: d}
+		for _, c := range change {
+			c(&man)
+		}
+		return testModule{man: man, door: &door}
 	}
 	return []module.Module{
 		mk("ship", nil, graph.Decl{Nodes: []graph.NodeKind{{Name: "ship.release", Explain: "A release.", Props: []graph.Prop{str("name", 20)}}}}),
@@ -63,13 +67,14 @@ func testModules(doors map[string]**graph.Units) []module.Module {
 			Edges: []graph.EdgeKind{
 				{Name: "notes.builds", Explain: "A repository builds an image.", From: []string{"notes.repository"}, To: []string{"notes.image"}},
 				{Name: "notes.depends_on", Explain: "A repository depends on another.", From: []string{"notes.repository"}, To: []string{"notes.repository"}},
+				{Name: "notes.relates", Explain: "A repository relates to another, or to a release.", From: []string{"notes.repository"}, To: []string{"notes.repository", "ship.release"}},
 				{Name: "notes.shipped_in", Explain: "An image shipped in a release.", From: []string{"notes.image"}, To: []string{"ship.release"}},
 			},
 		}),
 		mk("docs", []string{"notes"}, graph.Decl{
 			Nodes: []graph.NodeKind{{Name: "docs.page", Explain: "A page."}},
 			Edges: []graph.EdgeKind{{Name: "docs.cites", Explain: "A page cites a repository.", From: []string{"docs.page"}, To: []string{"notes.repository"}}},
-		}),
+		}, func(m *module.Manifest) { m.GraphReads = []string{"projects.project"} }),
 	}
 }
 
@@ -435,7 +440,7 @@ func TestTheDoorRefusesOutsideAUnit(t *testing.T) {
 	if _, err := none.WriteIn(t.Context(), kept, graph.Batch{}); !errors.Is(err, graph.ErrNotReady) {
 		t.Errorf("no door: %v", err)
 	}
-	if _, err := (*graph.Graph)(nil).UnitsFor("notes", nil).NodeIn(t.Context(), kept, repo("a"), nil); !errors.Is(err, graph.ErrNotReady) {
+	if _, err := (*graph.Graph)(nil).UnitsFor("notes", nil, nil).NodeIn(t.Context(), kept, repo("a"), nil); !errors.Is(err, graph.ErrNotReady) {
 		t.Errorf("a door on no graph: %v", err)
 	}
 }

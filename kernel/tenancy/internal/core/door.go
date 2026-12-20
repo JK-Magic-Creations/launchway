@@ -259,5 +259,13 @@ func HoldToIndexesBriefly(ctx context.Context, tx Tx, timeout time.Duration) (ti
 	return data.HoldToIndexesBriefly(ctx, tx, timeout)
 }
 
+// Lend runs a call with the transaction lent to it for that call alone: see data.Lend.
+func Lend(ctx context.Context, tx Tx, timeout time.Duration, call func(context.Context, Tx) error) error {
+	return data.Lend(ctx, tx, timeout, call)
+}
+
+// ErrLentClosed is data.ErrLentClosed.
+const ErrLentClosed = data.ErrLentClosed
+
 // StatementTimedOut says whether a statement was ended by the statement timeout: see data.StatementTimedOut.
 func StatementTimedOut(err error) bool { return data.StatementTimedOut(err) }

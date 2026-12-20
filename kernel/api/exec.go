@@ -29,6 +29,18 @@ func (p *pipe) newCall() *Call {
 		RequestID: p.rq.id, Principal: p.principal, op: p.rt.op, values: p.values,
 		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr,
 	}
+	if p.principal.valid() && p.s.cfg.Authorizer != nil {
+		c.may = func(ctx context.Context, permission string) (bool, error) {
+			err := p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: permission, Safety: p.rt.op.Safety, Organization: p.org, MCP: p.mcp})
+			switch {
+			case err == nil:
+				return true, nil
+			case errors.Is(err, ErrDenied):
+				return false, nil
+			}
+			return false, err
+		}
+	}
 	// Only a caller the server authenticated is given the installation: the lint refuses a route that changes something and needs no
 	// authentication, and this holds even for one that slipped by.
 	if p.rt.op.Scope == "global" && !p.rt.op.Safe() && p.s.cfg.Platform != nil && p.principal.valid() {

@@ -73,6 +73,9 @@ type EdgeSpan struct {
 type Neighbor struct {
 	Edge EdgeSpan
 	Node Ref
+	// NodeEnded says the edge holds but the node at its other end does not: its owner removed it and the edge is another owner's,
+	// left behind. The edge is as stale as the node; a reader that follows it should treat the node as gone.
+	NodeEnded bool
 }
 
 // NeighborQuery asks for the edges of one kind out of or into a node, now (At nil) or at a time, a page at a time.
@@ -130,6 +133,9 @@ type Reached struct {
 	ID    uuid.UUID
 	Depth int
 	Via   EdgeSpan
+	// NodeEnded says the node holds no span now though the edge that led to it does (see Neighbor.NodeEnded); the walk does not go on
+	// through such a node.
+	NodeEnded bool
 }
 
 // Walk is what a walk reached, in the order reached (breadth first), and whether it was cut.
@@ -215,6 +221,54 @@ func (g *Graph) Node(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v 
 	return g.node(ctx, q, id0(scope), ref, at)
 }
 
+// NodesNow returns the properties of the nodes among refs that hold now, by their refs: a node that holds none is not in the answer.
+// It is for a kernel part that is in the middle of a change of its own, on the transaction of the change: the hold on the planner is
+// made inside a savepoint that is rolled back when the read is done, so the part's own statements that follow are not held, and an
+// error of the read (a timeout, a refusal) does not end the transaction. At most MaxPage refs are asked for at once, and the cost is
+// one probe of the key of the nodes for each, in one statement.
+func (g *Graph) NodesNow(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, refs []Ref) (out map[Ref]json.RawMessage, err error) {
+	if tx == nil {
+		return nil, ErrNoTransaction
+	}
+	if len(refs) > g.set.MaxPage {
+		return nil, fmt.Errorf("%w: %d nodes asked for at once, at most %d", ErrTooLarge, len(refs), g.set.MaxPage)
+	}
+	if err = tenancy.BoundTo(ctx, tx, scope); err != nil {
+		return nil, err
+	}
+	if err = g.allowed(ctx, v, scope); err != nil {
+		return nil, err
+	}
+	out = make(map[Ref]json.RawMessage, len(refs))
+	if len(refs) == 0 {
+		return out, nil
+	}
+	org := id0(scope)
+	byID := make(map[uuid.UUID]Ref, len(refs))
+	ids := make([]uuid.UUID, 0, len(refs))
+	for _, ref := range refs {
+		if _, err = g.own(ref.Kind, "", false); err != nil {
+			return nil, err
+		}
+		id := NodeID(org, ref.Kind, ref.Key)
+		byID[id] = ref
+		ids = append(ids, id)
+	}
+	_, release, err := tenancy.HoldToIndexesBriefly(ctx, tx, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, release(context.WithoutCancel(ctx))) }()
+	rows, err := recordsdb.New(tx).GraphNodesHolding(ctx, recordsdb.GraphNodesHoldingParams{OrgID: org, NodeIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[byID[r.NodeID]] = json.RawMessage(r.Props)
+	}
+	return out, nil
+}
+
 // node is Node on a reader that is open: the Organization's id and the statements of its transaction.
 func (*Graph) node(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ref Ref, at *time.Time) (NodeSpan, error) {
 	id := NodeID(org, ref.Kind, ref.Key)
@@ -264,7 +318,8 @@ type edgeRow = recordsdb.GraphFrontierOutRow
 
 func neighbor(r edgeRow) Neighbor {
 	return Neighbor{Edge: EdgeSpan{ID: r.ID, Kind: r.KindName, From: r.FromID, To: r.ToID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer,
-		Operation: r.Operation, Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}, Node: Ref{Kind: r.EndKind, Key: r.EndKey}}
+		Operation: r.Operation, Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}, Node: Ref{Kind: r.EndKind, Key: r.EndKey},
+		NodeEnded: r.EndGone && ended(r.EndsAt) == nil}
 }
 
 // The cursors of the reads are opaque text: base64 of the phase and the position after which the next page starts.
@@ -327,11 +382,12 @@ func (g *Graph) Neighbors(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err != nil {
 		return NeighborPage{}, err
 	}
-	return g.neighbors(ctx, q, id0(scope), settled, nq)
+	return g.neighbors(ctx, q, id0(scope), settled, nq, nil)
 }
 
-// neighbors is Neighbors on a reader that is open.
-func (g *Graph) neighbors(ctx context.Context, q *recordsdb.Queries, orgID uuid.UUID, settled time.Time, nq NeighborQuery) (NeighborPage, error) {
+// neighbors is Neighbors on a reader that is open. allowed, when it is not empty, is the kinds of node at the other end the read may
+// return: the statement leaves out the others before it takes its page, so the size of a page does not say how many were left out.
+func (g *Graph) neighbors(ctx context.Context, q *recordsdb.Queries, orgID uuid.UUID, settled time.Time, nq NeighborQuery, allowed []string) (NeighborPage, error) {
 	phase, afterAt, afterID, err := neighborCursor(nq.After)
 	if err != nil {
 		return NeighborPage{}, err
@@ -344,7 +400,7 @@ func (g *Graph) neighbors(ctx context.Context, q *recordsdb.Queries, orgID uuid.
 	held := func(r edgeRow) bool { return nq.At == nil || !r.BegunAt.After(*nq.At) }
 	examined := 0
 	if phase == "h" {
-		rows, herr := g.holding(ctx, q, nq.Direction, org, node, nq.Kind, afterID, limit+1)
+		rows, herr := g.holding(ctx, q, edgeAt{nq.Direction, org, node, nq.Kind, allowed}, afterID, limit+1)
 		if herr != nil {
 			return NeighborPage{}, herr
 		}
@@ -366,7 +422,7 @@ func (g *Graph) neighbors(ctx context.Context, q *recordsdb.Queries, orgID uuid.
 		page.Next = encodeCursor("e", micros(*nq.At), uuid.Nil.String())
 		return page, nil
 	}
-	rows, err := g.endedAfter(ctx, q, nq.Direction, org, node, nq.Kind, *nq.At, afterAt, afterID, room+1)
+	rows, err := g.endedAfter(ctx, q, edgeAt{nq.Direction, org, node, nq.Kind, allowed}, *nq.At, afterAt, afterID, room+1)
 	if err != nil {
 		return NeighborPage{}, err
 	}
@@ -399,29 +455,38 @@ func neighborCursor(c string) (phase string, afterAt time.Time, afterID uuid.UUI
 	return parts[0], afterAt, afterID, nil
 }
 
-func (*Graph) holding(ctx context.Context, q *recordsdb.Queries, d Direction, org, node uuid.UUID, kind string, after uuid.UUID, n int) ([]edgeRow, error) {
+// edgeAt is the node and kind of edge a page of neighbors reads, the way, and the kinds of node at the other end it may return.
+type edgeAt struct {
+	dir     Direction
+	org     uuid.UUID
+	node    uuid.UUID
+	kind    string
+	allowed []string
+}
+
+func (*Graph) holding(ctx context.Context, q *recordsdb.Queries, e edgeAt, after uuid.UUID, n int) ([]edgeRow, error) {
 	size, serr := int32Of(n)
 	if serr != nil {
 		return nil, serr
 	}
-	if d == In {
-		rows, err := q.GraphInHolding(ctx, recordsdb.GraphInHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: size})
+	if e.dir == In {
+		rows, err := q.GraphInHolding(ctx, recordsdb.GraphInHoldingParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, AfterID: after, Allowed: e.allowed, PageSize: size})
 		return convert(rows, func(r recordsdb.GraphInHoldingRow) edgeRow { return edgeRow(r) }), err
 	}
-	rows, err := q.GraphOutHolding(ctx, recordsdb.GraphOutHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: size})
+	rows, err := q.GraphOutHolding(ctx, recordsdb.GraphOutHoldingParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, AfterID: after, Allowed: e.allowed, PageSize: size})
 	return convert(rows, func(r recordsdb.GraphOutHoldingRow) edgeRow { return edgeRow(r) }), err
 }
 
-func (*Graph) endedAfter(ctx context.Context, q *recordsdb.Queries, d Direction, org, node uuid.UUID, kind string, at, afterAt time.Time, after uuid.UUID, n int) ([]edgeRow, error) {
+func (*Graph) endedAfter(ctx context.Context, q *recordsdb.Queries, e edgeAt, at, afterAt time.Time, after uuid.UUID, n int) ([]edgeRow, error) {
 	size, serr := int32Of(n)
 	if serr != nil {
 		return nil, serr
 	}
-	if d == In {
-		rows, err := q.GraphInEndedAfter(ctx, recordsdb.GraphInEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: size})
+	if e.dir == In {
+		rows, err := q.GraphInEndedAfter(ctx, recordsdb.GraphInEndedAfterParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, Allowed: e.allowed, PageSize: size})
 		return convert(rows, func(r recordsdb.GraphInEndedAfterRow) edgeRow { return edgeRow(r) }), err
 	}
-	rows, err := q.GraphOutEndedAfter(ctx, recordsdb.GraphOutEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: size})
+	rows, err := q.GraphOutEndedAfter(ctx, recordsdb.GraphOutEndedAfterParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, Allowed: e.allowed, PageSize: size})
 	return convert(rows, func(r recordsdb.GraphOutEndedAfterRow) edgeRow { return edgeRow(r) }), err
 }
 
@@ -585,8 +650,10 @@ func (w *walker) reach(rows []edgeRow, depth int) ([]uuid.UUID, []Reached) {
 		id := w.g.end(r, w.wq.Direction)
 		w.seen[id] = true
 		n := neighbor(r)
-		reached = append(reached, Reached{Node: n.Node, ID: id, Depth: depth, Via: n.Edge})
-		next = append(next, id)
+		reached = append(reached, Reached{Node: n.Node, ID: id, Depth: depth, Via: n.Edge, NodeEnded: n.NodeEnded})
+		if !n.NodeEnded {
+			next = append(next, id)
+		}
 	}
 	return next, reached
 }

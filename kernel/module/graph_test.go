@@ -172,6 +172,9 @@ func (noHooks) PathsChanged(context.Context, tenancy.Tx, uuid.UUID, []uuid.UUID,
 	return nil
 }
 func (noHooks) Deleted(context.Context, tenancy.Tx, uuid.UUID, []uuid.UUID) error { return nil }
+func (noHooks) ResourceMoved(context.Context, tenancy.Tx, uuid.UUID, uuid.UUID, string, uuid.UUID, uuid.UUID) error {
+	return nil
+}
 
 // The set gives the Projects part the hooks the modules declare, each with its module's name, and only those.
 func TestTheSetGivesTheProjectsPartTheHooksOfTheModules(t *testing.T) {
@@ -188,5 +191,19 @@ func TestTheSetGivesTheProjectsPartTheHooksOfTheModules(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{"alpha", "zeta"}) {
 		t.Fatalf("the hooks: %v", got)
+	}
+}
+
+// A module may read only the shared kinds a kernel part names; a name nobody shares stops the server at load.
+func TestAModuleThatReadsAKindNoKernelPartSharesDoesNotLoad(t *testing.T) {
+	_, err := module.Load(with("notes", func(m *module.Manifest) { m.GraphReads = []string{"projects.archived_flag"} }))
+	if !errors.Is(err, module.ErrManifest) {
+		t.Fatalf("a read of a kind nobody shares: %v", err)
+	}
+	if _, err = module.Load(with("notes", func(m *module.Manifest) { m.GraphReads = []string{"projects.project", "projects.holds"} })); err != nil {
+		t.Fatalf("a read of the kinds the Projects part shares: %v", err)
+	}
+	if err = graph.CheckDecl("notes", graph.Decl{Shared: []graph.Shared{{Kind: "notes.note"}}}); !errors.Is(err, graph.ErrDeclaration) {
+		t.Fatalf("a module that shares a kind: %v", err)
 	}
 }

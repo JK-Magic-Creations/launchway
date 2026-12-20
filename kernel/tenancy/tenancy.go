@@ -327,5 +327,14 @@ func HoldToIndexesBriefly(ctx context.Context, tx Tx, timeout time.Duration) (ti
 	return core.HoldToIndexesBriefly(ctx, tx, timeout)
 }
 
+// Lend runs a call with the transaction lent to it for that call alone, each statement and the call bounded by the timeout: see
+// data.Lend.
+func Lend(ctx context.Context, tx Tx, timeout time.Duration, call func(context.Context, Tx) error) error {
+	return core.Lend(ctx, tx, timeout, call)
+}
+
+// ErrLentClosed means a transaction lent for one call was used after the call.
+const ErrLentClosed = core.ErrLentClosed
+
 // StatementTimedOut says whether a statement was ended by the statement timeout, as the driver reported it mid-transaction.
 func StatementTimedOut(err error) bool { return core.StatementTimedOut(err) }

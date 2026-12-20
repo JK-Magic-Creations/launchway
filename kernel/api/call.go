@@ -30,15 +30,17 @@ type Call struct {
 	// op is the operation of the contract that is served: the kernel's to read (the cookies it may set, the sorts of its pages).
 	op contract.Operation
 
-	values    map[string]string
-	status    int
-	etag      string
-	location  string
-	codec     *CursorCodec
-	clk       clock.Clock
-	filter    string
-	org       string
-	platform  func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
+	values   map[string]string
+	status   int
+	etag     string
+	location string
+	codec    *CursorCodec
+	clk      clock.Clock
+	filter   string
+	org      string
+	platform func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
+	// may asks the server's Authorizer whether the caller holds a permission in the Organization of the call (May).
+	may       func(ctx context.Context, permission string) (bool, error)
 	cookies   []string
 	address   string
 	read      entry.Ref
@@ -87,6 +89,17 @@ func CallPlatform(ctx context.Context, c *Call, fn func(ctx context.Context, tx 
 		return ErrNoPlatform
 	}
 	return c.platform(ctx, fn)
+}
+
+// May says whether the caller holds a permission (project.manage, say) in the Organization of the call, for a kernel part whose
+// answer shows more to a caller who holds more than the operation's own permission. It asks the server's Authorizer as the door
+// does, for the operation that is served with the permission given in its place; an error is a failure to find out, and the part
+// must then show the less. It is a function, not a method of the call, so a module handed a call does not reach it.
+func May(ctx context.Context, c *Call, permission string) (bool, error) {
+	if c.may == nil {
+		return false, nil
+	}
+	return c.may(ctx, permission)
 }
 
 // Now is the time, from the clock the server was given.

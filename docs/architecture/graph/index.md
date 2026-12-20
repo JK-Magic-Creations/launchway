@@ -95,6 +95,8 @@ The reads take the transaction, the scope and a `Viewer`, and return pages with 
 | `MaxEndedByRemove`: the most edges the removals of one write end | 10000 | 1000000 |
 | `Page`, `MaxPage`: the items of a page | 100 | 10000 |
 | `WalkDepth`, `WalkRows`, `WalkTime`: a walk's budget | 8, 2000, 5 s | `MaxWalkDepth` 64, `MaxWalkRows` 50000, `MaxWalkTime` 1 min |
+| `ReopenGap`: an edge that comes back within this gap of ending reopens its last span | 1 min | 1 h (0 turns it off) |
+| `MaxEdgeSpans`: the most spans one edge keeps | 1000 | 1000000 |
 
 ## Decisions
 
@@ -116,15 +118,17 @@ The reads take the transaction, the scope and a `Viewer`, and return pages with 
 | An edge names a node that does not hold | Nothing is written | `ErrNoNode` |
 | Two transactions begin the first span of the same node or edge at once | The second waits for the first, then fails on the unique key; the caller retries | `tenancy.IsDuplicate` |
 | The unit records no entry | The transaction does not commit | `work.ErrUnrecorded` |
+| An edge has kept `MaxEdgeSpans` spans and is seen again after it ended | Nothing of the batch is written and the unit fails; the failed call is what is recorded, since a failed unit's transaction keeps no entry of its own | `ErrTooManySpans` |
 | A walk reaches its budget | It returns what it reached and the reason it stopped | `Cut` is `depth`, `rows` or `time` |
 | The graph tables have never been analyzed | A connection may keep a plan made for an empty table, which scans the table for each element of a batch, until the table is analyzed; autovacuum analyzes it after its first rows | none: the write is slow, not wrong |
 
 ## Known limits
 
 - No module writes the graph yet: the door exists (`Kit.Graph`), and the Git, pipelines and inventory modules are to adopt it.
-- A module reads only its own kinds and those of the modules it needs; it does not read a kernel part's kinds (the Projects part's `projects.project` and `projects.holds`, which the part writes, see [Projects](../projects/index.md)). Which Project holds a resource is asked of the Projects part.
+- A module reads only its own kinds and those of the modules it needs, and the kernel kinds a kernel part marks shared when the module lists them in `Manifest.GraphReads` (checked at load): today `projects.project`, of which a module sees the name and path and no other property, and `projects.holds`. A shared read is filtered in the query, before the page's limit, so a page is as full as what the module may read and says nothing of what it may not. Per-Project permission on a read comes with scoped permissions.
 - The word `graph.AnyResource` stands for at most 64 kinds of resource at one end of an edge kind (`MaxEndKinds`).
 - The public query API (and its command line and MCP form), the inventory, overrides with a reason, per-source refreshes and the code graph of a repository are not built.
-- Ended spans are kept until the Organization is erased; no retention setting exists. An edge seen again after it ended begins a new span each time, with no merge of a brief gap and no cap on the spans kept for one edge: a flapping edge grows its history without bound.
+- Ended spans are kept until the Organization is erased; no retention setting exists. A flapping edge is held two ways: an edge that comes back within `ReopenGap` of ending, with the same properties and the same way of knowing, reopens its last span instead of adding a row (so a gap shorter than the setting is not in the history; set it to 0 to keep every gap), and an edge that has kept `MaxEdgeSpans` spans is refused with `ErrTooManySpans` rather than grown further. The cap is a failed write, never a silent drop: the owner learns its edge flaps and decides.
+- A node removed by its owner ends only the owner's edges; an edge another module drew to it stays, and reads that reach the node through it mark it `ended`; a walk reports it and does not go on through it. When the owner makes the node again, the edges of every owner that touch it are ended first, in the same write (at most `MaxEndedByRemove`), so a live edge never points at a node that was not live when the edge began; an edge another module wants after the node is back is drawn again by that module. This rule was chosen over a node generation or a check at read time because it costs nothing on a read and is provable from the write alone.
 - A read at a time of a node with many edges begun since that time pages through them: each page is cheap and may be short.
 - The permission of a read is asked once per Organization; the check per Project comes with scoped permissions.

@@ -61,7 +61,7 @@ func newHoldWorld(t *testing.T) *holdWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &holdWorld{t: t, url: url, scope: scope, notes: g.UnitsFor("notes", nil), units: worktest.Units{Module: "notes", Recorder: rec, Checker: wall.Checker(t, cell)}}
+	return &holdWorld{t: t, url: url, scope: scope, notes: g.UnitsFor("notes", nil, nil), units: worktest.Units{Module: "notes", Recorder: rec, Checker: wall.Checker(t, cell)}}
 }
 
 func note(key string) graph.Ref { return graph.Ref{Kind: "notes.note", Key: key} }
@@ -210,6 +210,46 @@ func TestABriefHoldIsUndoneAndSurvivesAStatementItEnded(t *testing.T) {
 		var after string
 		if err = tx.QueryRow(ctx, planSetting).Scan(&after); err != nil || after != before {
 			t.Errorf("after the hold: %s, %v, want %s", after, err, before)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A transaction lent to a call is bounded and closed: a statement that runs past the timeout is an error of the call and leaves the
+// transaction usable, the transaction's own statement timeout is put back when the call is done, and a handle kept past the call is
+// refused.
+func TestATransactionLentForOneCallIsBoundedAndClosedAfterIt(t *testing.T) {
+	w := newHoldWorld(t)
+	err := w.do(func(ctx context.Context, u *work.Unit) error {
+		var before, during, after string
+		if err := u.Tx().QueryRow(ctx, "SELECT current_setting('statement_timeout')").Scan(&before); err != nil {
+			return err
+		}
+		var kept data.DBTX
+		if err := data.Lend(ctx, u.Tx(), 300*time.Millisecond, func(ctx context.Context, lent data.DBTX) error {
+			kept = lent
+			return lent.QueryRow(ctx, "SELECT current_setting('statement_timeout')").Scan(&during)
+		}); err != nil {
+			t.Errorf("a call that answered: %v", err)
+		}
+		if err := u.Tx().QueryRow(ctx, "SELECT current_setting('statement_timeout')").Scan(&after); err != nil || after != before || during != "300ms" {
+			t.Errorf("the statement timeout was %s before, %s during the call and %s after (%v)", before, during, after, err)
+		}
+		if _, err := kept.Exec(ctx, "SELECT 1"); !errors.Is(err, data.ErrLentClosed) {
+			t.Errorf("a handle kept past the call: %v", err)
+		}
+		err := data.Lend(ctx, u.Tx(), 100*time.Millisecond, func(ctx context.Context, lent data.DBTX) error {
+			_, serr := lent.Exec(ctx, "SELECT pg_sleep(2)")
+			return serr
+		})
+		if !data.StatementTimedOut(err) {
+			t.Errorf("a statement past the timeout: %v", err)
+		}
+		if _, err = u.Tx().Exec(ctx, "SELECT 1"); err != nil {
+			t.Errorf("the transaction after a call that timed out: %v", err)
 		}
 		return nil
 	})

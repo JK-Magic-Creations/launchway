@@ -141,6 +141,8 @@ type Config struct {
 	Hooks []NamedHooks
 	// HookBatch is the most Projects one call of a hook is given (DefaultHookBatch).
 	HookBatch int
+	// HookTimeout is how long each statement of a hook call may run, and (a margin later) the call itself (DefaultHookTimeout).
+	HookTimeout time.Duration
 	// Graph, when set, is the software graph the part writes each Project and each resource's home into, in the transaction of the
 	// change (see graphwrite.go). Nil writes none.
 	Graph *graph.Graph
@@ -187,6 +189,12 @@ func New(cfg Config) (*Service, error) {
 		if *d.v < 1 {
 			return nil, fmt.Errorf("%w: a limit is below one", ErrConfig)
 		}
+	}
+	if lim.HookTimeout == 0 {
+		lim.HookTimeout = DefaultHookTimeout
+	}
+	if lim.HookTimeout < 0 {
+		return nil, fmt.Errorf("%w: the hook timeout is below zero", ErrConfig)
 	}
 	if lim.DepthCeiling > HardDepth || lim.Depth > lim.DepthCeiling {
 		return nil, fmt.Errorf("%w: the depth is above its ceiling", ErrConfig)

@@ -68,6 +68,10 @@ func (h hook) Deleted(_ context.Context, _ tenancy.Tx, _ uuid.UUID, ids []uuid.U
 	return h.say("Deleted", len(ids))
 }
 
+func (h hook) ResourceMoved(_ context.Context, _ tenancy.Tx, _, _ uuid.UUID, _ string, _, _ uuid.UUID) error {
+	return h.say("ResourceMoved", 1)
+}
+
 // graphWorld is the part on a graph that holds the Projects, the things of the ping module and the balls of the pong module, with
 // the units of work of ping.
 type graphWorld struct {
@@ -111,7 +115,7 @@ func newGraphWorld(t *testing.T, change ...func(*projects.Config)) *graphWorld {
 	svc, err := projects.New(cfg)
 	must(err)
 	w := &world{t: t, mem: mem, svc: svc, clock: clk, a: wall.NewOrganization(t, cell, "projects-a"), b: wall.NewOrganization(t, cell, "projects-b"), cell: &wallCell{appURL: appURL}}
-	return &graphWorld{world: w, g: g, cfg: cfg, pings: g.UnitsFor("ping", nil),
+	return &graphWorld{world: w, g: g, cfg: cfg, pings: g.UnitsFor("ping", nil, nil),
 		ping:   worktest.Units{Module: pingModule, Recorder: mem, Checker: wall.Checker(t, cell)},
 		kernel: worktest.Units{Module: "projects", Recorder: mem, Checker: wall.Checker(t, cell)}}
 }
@@ -311,7 +315,7 @@ func TestAPersonMovesAResourceOfAnyModule(t *testing.T) {
 	}
 	var held []projects.Resource
 	w.must(w.a, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		held, err = w.svc.Held(ctx, tx, w.a, folder.ID, "", "", uuid.Nil, 10)
+		held, err = w.svc.Held(ctx, tx, w.a, folder.ID, "", "", uuid.Nil, 10, true)
 		return err
 	})
 	if len(held) != 1 || held[0].ID != id || held[0].Kind != "ping.thing" {
@@ -434,6 +438,11 @@ func (h hookFailing) PathsChanged(ctx context.Context, tx tenancy.Tx, org uuid.U
 	return h.hook.PathsChanged(ctx, tx, org, ids, paths)
 }
 
+func (h hookFailing) ResourceMoved(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID, kind string, from, to uuid.UUID) error {
+	h.hook.fail = *h.fail
+	return h.hook.ResourceMoved(ctx, tx, org, id, kind, from, to)
+}
+
 func (h hookFailing) Deleted(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids []uuid.UUID) error {
 	h.hook.fail = *h.fail
 	return h.hook.Deleted(ctx, tx, org, ids)
@@ -454,20 +463,7 @@ func TestTheBackfillWritesTheProjectsThatWereThereBeforeTheGraph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The queue commits the run that ends its schedule, so the unit here does too.
-	run := func() error {
-		var stopped error
-		derr := w.kernel.Do(actortest.Job(t.Context(), "projects.graph_backfill", uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
-			if stopped = projects.BackfillJob(ctx, graphed, u); errors.Is(stopped, projects.ErrStopSchedule) {
-				return nil
-			}
-			return stopped
-		})
-		if derr != nil {
-			return derr
-		}
-		return stopped
-	}
+	run := func() error { return w.backfill(t.Context(), graphed) }
 	if err = run(); !errors.Is(err, projects.ErrStopSchedule) {
 		t.Fatalf("the first run: %v", err)
 	}
