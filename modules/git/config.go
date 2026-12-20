@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
@@ -44,7 +45,8 @@ type Config struct {
 	// MirrorBackoffMax.
 	MirrorBackoff, MirrorBackoffMax time.Duration
 	// MirrorSourceURL is the address a Station reads a repository from to push it to a mirror: the public address of this installation's Git
-	// transport, https, with no user part ("https://git.example.com"). The repository is read at it as /{organization}/{repository}.git.
+	// transport, in the form CheckGitAddress holds, as CloneBase is, with the prefix of the address if the server answers at one
+	// ("https://git.example.com" or "https://example.com/git"). The repository is read at it as /{organization}/{repository}.git.
 	// Empty means no mirror can be pushed: a Station is told there is no source.
 	MirrorSourceURL string
 	// The Station reads with a credential made for the push it holds: one repository, that item, read only, ending with the item
@@ -170,15 +172,46 @@ func (h *Hosting) ValidName(s string) error { return validName(s, h.cfg.MaxNameL
 // ValidBranch says whether a default branch is allowed, and what is wrong with it when it is not.
 func (h *Hosting) ValidBranch(s string) error { return validBranch(s, h.cfg.MaxBranchLength) }
 
-// checkMirrorSource holds the address a Station reads from to an https address with no user part and a plain host, and its credential
-// reference to the form a credential reference has.
+// checkMirrorSource holds the address a Station reads from to the form of a Git address, and its credential reference to the form a
+// credential reference has.
 func checkMirrorSource(c Config) error {
 	if c.MirrorSourceURL == "" {
 		return nil
 	}
-	u, err := url.Parse(c.MirrorSourceURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
-		return fmt.Errorf("git: MirrorSourceURL is an https address with a host only, not %q", c.MirrorSourceURL)
+	if err := CheckGitAddress(c.MirrorSourceURL); err != nil {
+		return fmt.Errorf("git: MirrorSourceURL %w", err)
 	}
 	return nil
+}
+
+// CheckGitAddress holds the address of an installation's Git (the form CloneBase and MirrorSourceURL take) to one rule: https, a host,
+// no user part, no query, no fragment, and an optional path prefix of clean segments ("https://example.com/git"), with no dot
+// segment, no empty segment, no escape and no slash at the end of a prefix. A bare "/" is the same as no prefix.
+func CheckGitAddress(raw string) error {
+	bad := fmt.Errorf("is an https address with a host and at most a clean path prefix, not %q", raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
+		return bad
+	}
+	if u.Path == "" || u.Path == "/" {
+		return nil
+	}
+	if u.RawPath != "" || strings.ContainsAny(u.Path, "\\%") || !cleanPrefix(u.Path) {
+		return bad
+	}
+	return nil
+}
+
+// cleanPrefix says whether a path is "/" and segments with a name each, no dot segment, no control or space character, and no slash at
+// its end.
+func cleanPrefix(p string) bool {
+	if !strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") {
+		return false
+	}
+	for _, seg := range strings.Split(p[1:], "/") {
+		if seg == "" || seg == "." || seg == ".." || strings.ContainsFunc(seg, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
+			return false
+		}
+	}
+	return true
 }

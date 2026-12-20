@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
-	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,11 +207,10 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 	return authn, api.RefuseAgentDecisions(authz)
 }
 
-// mirrorSource is the address a Station reads a repository from to push it to a mirror: the address of the server's own Git when it is
-// a plain https host (the module takes no address prefix there), else none, and then a mirror push has no source to read.
+// mirrorSource is the address a Station reads a repository from to push it to a mirror: the address of the server's own Git, with its
+// prefix, when it is one the module accepts, else none, and then a mirror push has no source to read.
 func mirrorSource(cloneBase string) string {
-	u, err := neturl.Parse(cloneBase)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+	if git.CheckGitAddress(cloneBase) != nil {
 		return ""
 	}
 	return cloneBase

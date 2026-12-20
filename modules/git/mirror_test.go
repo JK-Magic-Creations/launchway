@@ -729,10 +729,45 @@ func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
 			t.Errorf("an entry of %s holds the credential", e.Kind)
 		}
 	}
-	for _, bad := range []git.Config{{MirrorSourceURL: "http://git.example.com"}, {MirrorSourceURL: "https://user@git.example.com"}, {MirrorSourceURL: "https://git.example.com/x"}} {
-		if _, err := git.New(bad); err == nil {
-			t.Errorf("a source of %+v was accepted", bad)
+}
+
+// One rule holds an installation's Git address: https, a host, and at most a clean path prefix.
+func TestTheGitAddressRuleAcceptsAHostWithACleanPrefixOnly(t *testing.T) {
+	for _, ok := range []string{"https://git.example.com", "https://git.example.com/", "https://example.com/git", "https://example.com/a/b-c_d.e", "https://example.com:8443/git"} {
+		if err := git.CheckGitAddress(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
 		}
+		if _, err := git.New(git.Config{MirrorSourceURL: ok}); err != nil {
+			t.Errorf("a source of %q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"http://git.example.com", "http://example.com/git", "https://user@git.example.com", "https://user:pw@example.com/git", "https://example.com/git/",
+		"https://example.com/git?x=1", "https://example.com/git?", "https://example.com/git#f", "https://example.com/#f", "https://example.com/./git", "https://example.com/git/..",
+		"https://example.com/../git", "https://example.com//git", "https://example.com/git//x", "https://example.com/g%2fit", "https://example.com/a%20b", "https://example.com/a\\b",
+		"https://example.com/a b", "https:///git", "https://", "example.com/git", "ssh://example.com/git", "https://example.com/git/."} {
+		if err := git.CheckGitAddress(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+		if _, err := git.New(git.Config{MirrorSourceURL: bad}); err == nil {
+			t.Errorf("a source of %q accepted", bad)
+		}
+	}
+}
+
+// A source with a prefix is carried whole: the Station is given the prefix, then the Organization and the repository.
+func TestAMirrorSourceWithAPrefixIsCarriedToTheStation(t *testing.T) {
+	w := newMirrorWorldWith(t, git.Config{MirrorSourceURL: "https://example.com/git"})
+	w.create(t, w.settings())
+	item, fence := w.claim(t)
+	var held git.MirrorPushHeld
+	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
+		held, err = w.h.Held(ctx, u, item, fence)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if held.SourceURL != "https://example.com/git/git-mirrors/payments.git" || held.SourceToken == "" {
+		t.Fatalf("the source: %+v", held)
 	}
 }
 
