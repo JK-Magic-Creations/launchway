@@ -774,6 +774,8 @@ export interface Schemas {
   readonly GitMirrorPushHeld: {
     /** Whether this push may take away every ref under a prefix, which a mirror allows only with prune on_even_if_all. */
     readonly allow_delete_all: boolean;
+    /** The mirror's recorded choice to push to a name or an address inside a network, made with a fresh passkey. The Station pushes to one only when its own list of hosts allows the host as well: both must agree. */
+    readonly allow_internal?: boolean;
     /** The attempt of the item. */
     readonly attempt: number;
     readonly credential: Schemas["GitMirrorCredential"];
@@ -785,7 +787,8 @@ export interface Schemas {
     readonly refs: readonly string[];
     /** The name of the repository to read from this server. */
     readonly repository: string;
-    readonly source_credential?: Schemas["GitMirrorCredential"];
+    /** The credential the Station reads the repository with, over HTTPS, as the password of a Basic credential (any user name) or as a bearer token. It is made for this push: it reads this one repository and nothing else, and works only while the Station holds the item. It is a secret: keep it in memory, never write it to a file or a log. */
+    readonly source_token?: string;
     /** The address the Station reads the repository from, when the installation names one. */
     readonly source_url?: string;
     /** Where to push. */

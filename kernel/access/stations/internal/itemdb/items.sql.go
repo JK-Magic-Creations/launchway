@@ -270,7 +270,7 @@ func (q *Queries) GetItem(ctx context.Context, arg GetItemParams) (GetItemRow, e
 }
 
 const getItemRead = `-- name: GetItemRead :one
-SELECT i.topic, i.state, i.fence, i.station_id, i.lease_expires_at, (s.revoked_at IS NOT NULL)::boolean AS station_revoked
+SELECT i.topic, i.state, i.fence, i.station_id, i.lease_expires_at, (s.id IS NULL OR s.revoked_at IS NOT NULL)::boolean AS station_revoked
 FROM kernel.station_items i LEFT JOIN kernel.stations s ON s.org_id = i.org_id AND s.id = i.station_id
 WHERE i.org_id = $1 AND i.id = $2
 `
@@ -289,7 +289,8 @@ type GetItemReadRow struct {
 	StationRevoked bool
 }
 
-// What decides whether a read credential still works: the item's state, holder, fence and lease, and whether the holder is revoked.
+// What decides whether a read credential still works: the item's state, holder, fence and lease, and whether the holder is revoked (or has
+// no row, which is as good as revoked: it fails closed).
 func (q *Queries) GetItemRead(ctx context.Context, arg GetItemReadParams) (GetItemReadRow, error) {
 	row := q.db.QueryRow(ctx, getItemRead, arg.OrgID, arg.ID)
 	var i GetItemReadRow
