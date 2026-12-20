@@ -74,6 +74,9 @@ type MirrorPushHeld struct {
 	Credential keys.SecretRef `json:"credential"`
 	Refs       []string       `json:"refs"`
 	Attempt    int            `json:"attempt"`
+	// AllowInternal is the mirror's recorded choice to push to a name or an address inside a network. The Station pushes to one only when
+	// its own list of hosts allows the host too: both must agree.
+	AllowInternal bool `json:"allow_internal"`
 	// Prune says the push takes away the refs under the prefixes the source no longer has; AllowDeleteAll that it may take away every
 	// ref under a prefix. A mirror that has never been pushed never prunes.
 	Prune          bool `json:"prune"`
@@ -338,7 +341,7 @@ func (h *Hosting) describePush(ctx context.Context, u *work.Unit, item uuid.UUID
 		return MirrorPushHeld{}, err
 	}
 	m := row.mirror()
-	out := MirrorPushHeld{Mirror: m.ID.String(), Repository: name, URL: m.URL, Credential: m.Credential, Refs: m.Refs, Attempt: held.Attempt,
+	out := MirrorPushHeld{Mirror: m.ID.String(), Repository: name, URL: m.URL, Credential: m.Credential, Refs: m.Refs, Attempt: held.Attempt, AllowInternal: m.AllowInternal,
 		Prune: m.Prune != PruneOff && row.st.LastSuccessAt != nil, AllowDeleteAll: m.Prune == PruneOnEvenIfAll}
 	if base := h.cfg.MirrorSourceURL; base != "" {
 		cred := h.cfg.MirrorSourceCredential

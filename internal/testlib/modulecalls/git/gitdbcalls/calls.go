@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DisableMirror", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListMirrors", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateMirror", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DisableMirror", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListMirrors", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateMirror", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
 			{Name: "AliasByKey", Run: runAliasByKey},
@@ -44,6 +44,9 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "MarkMirrorDue", Run: runMarkMirrorDue},
 			{Name: "MarkMirrorsDue", Run: runMarkMirrorsDue},
 			{Name: "MirrorByID", Run: runMirrorByID},
+			{Name: "MirrorNewTarget", Run: runMirrorNewTarget},
+			{Name: "MirrorNoPool", Run: runMirrorNoPool},
+			{Name: "MirrorNoSource", Run: runMirrorNoSource},
 			{Name: "MirrorPushFailed", Run: runMirrorPushFailed},
 			{Name: "MirrorPushed", Run: runMirrorPushed},
 			{Name: "MirrorRepositoryName", Run: runMirrorRepositoryName},
@@ -393,6 +396,39 @@ func runMirrorByID(ctx context.Context, qr *gitdb.Queries, v call.Values, tune c
 	r0, err := qr.MirrorByID(ctx, a1)
 	out.Err = err
 	collectgitdbGitPushMirror(&out.Returned, r0)
+	return out
+}
+
+func runMirrorNewTarget(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbMirrorNewTargetParams(v)
+	call.Tune(tune, "MirrorNewTarget", &a1)
+	collectgitdbMirrorNewTargetParams(&out.Given, a1)
+	r0, err := qr.MirrorNewTarget(ctx, a1)
+	out.Err = err
+	collectgitdbGitPushMirrorState(&out.Returned, r0)
+	return out
+}
+
+func runMirrorNoPool(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbMirrorNoPoolParams(v)
+	call.Tune(tune, "MirrorNoPool", &a1)
+	collectgitdbMirrorNoPoolParams(&out.Given, a1)
+	r0, err := qr.MirrorNoPool(ctx, a1)
+	out.Err = err
+	collectgitdbGitPushMirrorState(&out.Returned, r0)
+	return out
+}
+
+func runMirrorNoSource(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbMirrorNoSourceParams(v)
+	call.Tune(tune, "MirrorNoSource", &a1)
+	collectgitdbMirrorNoSourceParams(&out.Given, a1)
+	r0, err := qr.MirrorNoSource(ctx, a1)
+	out.Err = err
+	collectgitdbGitPushMirrorState(&out.Returned, r0)
 	return out
 }
 
@@ -1044,6 +1080,44 @@ func collectgitdbMirrorByIDParams(dst *[]string, v gitdb.MirrorByIDParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.RepositoryID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbMirrorNewTargetParams(v call.Values) gitdb.MirrorNewTargetParams {
+	var out gitdb.MirrorNewTargetParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectgitdbMirrorNewTargetParams(dst *[]string, v gitdb.MirrorNewTargetParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makegitdbMirrorNoPoolParams(v call.Values) gitdb.MirrorNoPoolParams {
+	var out gitdb.MirrorNoPoolParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectgitdbMirrorNoPoolParams(dst *[]string, v gitdb.MirrorNoPoolParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makegitdbMirrorNoSourceParams(v call.Values) gitdb.MirrorNoSourceParams {
+	var out gitdb.MirrorNoSourceParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.ItemID = call.Ptr(v.ID())
+	return out
+}
+
+func collectgitdbMirrorNoSourceParams(dst *[]string, v gitdb.MirrorNoSourceParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.ItemID)
 }
 
 func makegitdbMirrorPushFailedParams(v call.Values) gitdb.MirrorPushFailedParams {

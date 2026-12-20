@@ -1102,6 +1102,7 @@ paths:
                 attempt: 1
                 prune: false
                 allow_delete_all: false
+                allow_internal: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1638,6 +1639,9 @@ components:
         prune:
           type: boolean
           description: Whether this push takes away the refs under the prefixes that the source no longer has. False on the first push of a mirror.
+        allow_internal:
+          type: boolean
+          description: "The mirror's recorded choice to push to a name or an address inside a network, made with a fresh passkey. The Station pushes to one only when its own list of hosts allows the host as well: both must agree."
         allow_delete_all:
           type: boolean
           description: Whether this push may take away every ref under a prefix, which a mirror allows only with prune on_even_if_all.

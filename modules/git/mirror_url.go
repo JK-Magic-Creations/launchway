@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -48,8 +49,8 @@ func validTargetHost(host string, internal bool) error {
 		return bad("starts with '-'")
 	}
 	if ip, err := netip.ParseAddr(h); err == nil {
-		if internal && ip.IsPrivate() {
-			return nil // a private address, chosen on purpose; loopback, link-local and the rest stay refused
+		if internal && insideAddress(ip) {
+			return nil // a private address, chosen on purpose; loopback, link-local, a cloud's metadata address and the rest stay refused
 		}
 		if blockedAddress(ip) {
 			return bad("is an address that is not public: loopback, link-local, private, shared, reserved, multicast, or one that embeds another")
@@ -60,6 +61,9 @@ func validTargetHost(host string, internal bool) error {
 		return bad("is a number that is not four decimal parts: a resolver may read it as an address of this installation's side of the network")
 	}
 	if internal {
+		if h == "localhost" || strings.HasSuffix(h, ".localhost") || slices.Contains(metadataNames(), h) {
+			return bad("is this machine or a cloud's metadata service, which no choice allows")
+		}
 		return nil // a name inside a network, chosen on purpose
 	}
 	if !strings.Contains(h, ".") {
@@ -71,6 +75,21 @@ func validTargetHost(host string, internal bool) error {
 		}
 	}
 	return nil
+}
+
+// metadataNames are the names a cloud gives its metadata service, which hands out credentials: no choice allows a mirror to push to them.
+func metadataNames() []string {
+	return []string{"metadata", "metadata.google.internal", "metadata.goog", "instance-data", "instance-data.ec2.internal", "metadata.tencentyun.com", "metadata.azure.internal"}
+}
+
+// insideAddress says whether an address is one a person may choose a mirror to push to: private (RFC 1918), unique local and shared
+// (CGNAT), but not the metadata addresses inside those ranges.
+func insideAddress(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if ip == netip.MustParseAddr("fd00:ec2::254") || ip == netip.MustParseAddr("100.100.100.200") {
+		return false
+	}
+	return ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
 }
 
 // blockedPrefixes are the ranges besides those netip names that are not public: this network, shared address space (CGNAT), the

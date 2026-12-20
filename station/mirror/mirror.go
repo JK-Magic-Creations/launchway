@@ -30,6 +30,9 @@ const (
 	CodeWouldDeleteAll = "would_delete_all"
 	CodeReadFailed     = "read_failed"
 	CodePushFailed     = "push_failed"
+	// CodeTargetMoved is a push that did not go because the refs of the target had moved since the Station listed them (another push, or
+	// another Station, got there first): nothing was overwritten, and the push is tried again.
+	CodeTargetMoved = "target_moved"
 )
 
 const (
@@ -75,14 +78,17 @@ type credentialRef struct {
 
 // pushWork is what the server says to push, as the module's route answers it (modules/git/contract.yaml, GitMirrorPushHeld).
 type pushWork struct {
-	Mirror           string         `json:"mirror"`
-	Repository       string         `json:"repository"`
-	URL              string         `json:"url"`
-	Credential       credentialRef  `json:"credential"`
-	Refs             []string       `json:"refs"`
-	Attempt          int            `json:"attempt"`
-	Prune            bool           `json:"prune"`
-	AllowDeleteAll   bool           `json:"allow_delete_all"`
+	Mirror         string        `json:"mirror"`
+	Repository     string        `json:"repository"`
+	URL            string        `json:"url"`
+	Credential     credentialRef `json:"credential"`
+	Refs           []string      `json:"refs"`
+	Attempt        int           `json:"attempt"`
+	Prune          bool          `json:"prune"`
+	AllowDeleteAll bool          `json:"allow_delete_all"`
+	// AllowInternal is the choice of the mirror, made with a fresh passkey, to push to a name or an address inside a network. The Station
+	// pushes to one only when its own list of hosts allows the host as well.
+	AllowInternal    bool           `json:"allow_internal"`
 	SourceURL        string         `json:"source_url"`
 	SourceCredential *credentialRef `json:"source_credential"`
 }
@@ -142,7 +148,7 @@ func (h *Handler) push(ctx context.Context, work pushWork) pushResult {
 	if !ok {
 		return failed(CodeUnsupported)
 	}
-	pins, err := h.checkedPins(ctx, work.URL)
+	pins, err := h.checkedPins(ctx, work.URL, work.AllowInternal)
 	if err != nil {
 		h.logFailure("the mirror's address was refused", err)
 		return failed(codeOf(err))
@@ -176,6 +182,8 @@ func codeOf(err error) string {
 		return CodeRefused
 	case errors.Is(err, errAddressRefused):
 		return CodeAddressRefused
+	case errors.Is(err, git.ErrTargetMoved):
+		return CodeTargetMoved
 	case errors.Is(err, errUnresolved):
 		return CodeUnresolved
 	case errors.Is(err, git.ErrSourceEmpty):

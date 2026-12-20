@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-100 tables and 941 columns.
+100 tables and 942 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 900 |
+| operational | 901 |
 | public | 6 |
 
 ## Tables
@@ -238,7 +238,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_mirrors` | `org_id` | operational | clear | - | - | - |
 | `git.push_mirrors` | `id` | operational | clear | - | - | - |
 | `git.push_mirrors` | `repository_id` | operational | clear | - | - | - |
-| `git.push_mirrors` | `target_url` | operational | clear | - | - | where to push, https or ssh, never holding a password or token |
+| `git.push_mirrors` | `target_url` | operational | clear | - | - | where to push, an https address, never holding a password or token |
 | `git.push_mirrors` | `credential_store` | operational | clear | - | - | the name of the store a Station resolves the credential in, a reference, never a value |
 | `git.push_mirrors` | `credential_key` | operational | clear | - | - | the key in that store, a reference, never a value |
 | `git.push_mirrors` | `prune_mode` | operational | clear | - | - | whether a push takes away the refs the source no longer has: off, on, or on even when that is every ref under a prefix |
@@ -246,6 +246,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_mirrors` | `interval_ms` | operational | clear | - | - | milliseconds between pushes when nothing was pushed to the repository, zero for none |
 | `git.push_mirrors` | `refs_filter` | operational | clear | - | - | the ref prefixes that are copied |
 | `git.push_mirrors` | `is_enabled` | operational | clear | - | - | - |
+| `git.push_mirrors` | `allow_internal` | operational | clear | - | - | whether the address may be a name or a private address inside a network, which a person chose on purpose with a fresh passkey, and the Station must allow the host too |
 | `git.push_mirrors` | `created_at` | operational | clear | - | - | - |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |

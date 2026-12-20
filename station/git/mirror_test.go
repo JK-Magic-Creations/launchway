@@ -227,10 +227,35 @@ func TestMirrorDoesNotOverwriteATargetThatMovedSinceItWasListed(t *testing.T) {
 		t.Fatal("the target was not moved before the push")
 	}
 	var ce *CommandError
-	if !errors.As(err, &ce) {
-		t.Fatalf("a push over a target that moved: %v, want the push to fail", err)
+	if !errors.As(err, &ce) || !errors.Is(err, ErrTargetMoved) {
+		t.Fatalf("a push over a target that moved: %v, want the push to fail with ErrTargetMoved", err)
 	}
 	if got := refsOf(t, target); strings.Contains(got, strings.TrimSpace(gitIn(t, origin, "rev-parse", "refs/heads/main"))) {
 		t.Errorf("the target was overwritten: %s", got)
+	}
+}
+
+// A copy is one push for all its refs: git applies all of them or none (--atomic).
+func TestMirrorPushesAllItsRefsOrNone(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	target := newTarget(t)
+	rec := &recorder{next: execRunner{}}
+	c := newClient(t, rec, nil)
+	if err := c.Mirror(context.Background(), Source{URL: fileURL(origin)}, Source{URL: fileURL(target)}, MirrorOptions{Prefixes: []string{"refs/heads/"}}); err != nil {
+		t.Fatal(err)
+	}
+	pushes := 0
+	rec.mu.Lock()
+	for _, cmd := range rec.cmds {
+		if slices.Contains(cmd.Args, "push") {
+			pushes++
+			if !slices.Contains(cmd.Args, "--atomic") {
+				t.Errorf("a push that is not atomic: %v", cmd.Args)
+			}
+		}
+	}
+	rec.mu.Unlock()
+	if pushes != 1 {
+		t.Errorf("%d pushes, want one", pushes)
 	}
 }

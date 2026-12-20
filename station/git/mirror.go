@@ -20,6 +20,9 @@ var (
 	ErrSourceEmpty = errors.New("git: the source has no ref under the prefixes, so nothing is pushed")
 	// ErrWouldDeleteAll is a push that would take away every ref the target has under a prefix, which the mirror did not allow.
 	ErrWouldDeleteAll = errors.New("git: the push would take away every ref the target has under a prefix")
+	// ErrTargetMoved is a push that was refused because a ref of the target is no longer what the copy found when it listed them: it was
+	// moved by someone else in between, and nothing of the push was applied.
+	ErrTargetMoved = errors.New("git: the target moved since its refs were listed, so nothing was pushed")
 )
 
 // MirrorOptions say what a copy does besides adding and moving refs.
@@ -106,7 +109,7 @@ func pushMirror(ctx context.Context, dst *session, dir string, o MirrorOptions, 
 	if err := ctx.Err(); err != nil {
 		return err // the lease on the item is gone, or the Station is stopping: nothing is pushed
 	}
-	push := append([]string{"push", "--quiet"}, leases(m.names, m.theirs)...)
+	push := append([]string{"push", "--quiet", "--atomic"}, leases(m.names, m.theirs)...)
 	if o.Prune {
 		push = append(push, "--prune")
 	}
@@ -116,6 +119,10 @@ func pushMirror(ctx context.Context, dst *session, dir string, o MirrorOptions, 
 		pushSpecs[i] = strings.TrimPrefix(sp, "+")
 	}
 	_, err := dst.git(ctx, dir, networkTimeout, append(append(push, "--", dst.url), pushSpecs...)...)
+	var ce *CommandError
+	if errors.As(err, &ce) && strings.Contains(ce.said+ce.Output, "stale info") {
+		return fmt.Errorf("%w: %w", ErrTargetMoved, err)
+	}
 	return err
 }
 

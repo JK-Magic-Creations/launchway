@@ -5604,6 +5604,7 @@ paths:
                 $ref: '#/components/schemas/GitMirrorPushHeld'
               example:
                 allow_delete_all: false
+                allow_internal: false
                 attempt: 1
                 credential:
                   key: mirrors/github
@@ -13328,6 +13329,9 @@ components:
       properties:
         allow_delete_all:
           description: Whether this push may take away every ref under a prefix, which a mirror allows only with prune on_even_if_all.
+          type: boolean
+        allow_internal:
+          description: 'The mirror''s recorded choice to push to a name or an address inside a network, made with a fresh passkey. The Station pushes to one only when its own list of hosts allows the host as well: both must agree.'
           type: boolean
         attempt:
           description: The attempt of the item.

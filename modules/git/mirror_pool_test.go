@@ -212,3 +212,40 @@ func TestAMirrorMayPushInsideANetworkOnlyOnPurposeAndWithAFreshPasskey(t *testin
 	expect(t, "link-local, chosen", post(body("https://169.254.169.254/o/r.git", true), "X-Test-Fresh", "yes"), 422)
 	expect(t, "a public name needs no choice", post(body("https://github.com/o/r.git", false)), 201)
 }
+
+// Whatever is chosen, a mirror never pushes to this machine or to a cloud's metadata service, by name or by address; and a private address
+// is allowed only when chosen.
+func TestNoChoiceAllowsLoopbackOrAMetadataServiceAndAPrivateAddressNeedsTheChoice(t *testing.T) {
+	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
+	pool := uuid.NewString()
+	post := func(url string, internal bool) answer {
+		body := fmt.Sprintf(`{"url":%q,"credential":{"store":"vault","key":"k"},"pool":%q,"allow_internal":%v}`, url, pool, internal)
+		return w.call(t, "POST", "/repositories/payments/mirrors", body, "Idempotency-Key", key(), "X-Test-Fresh", "yes")
+	}
+	for _, refused := range []string{"https://localhost/o/r.git", "https://git.localhost/o/r.git", "https://metadata.google.internal/o/r.git", "https://metadata/o/r.git",
+		"https://instance-data/o/r.git", "https://127.0.0.1/o/r.git", "https://[::1]/o/r.git", "https://169.254.169.254/o/r.git", "https://[fd00:ec2::254]/o/r.git",
+		"https://100.100.100.200/o/r.git", "https://0.0.0.0/o/r.git", "https://224.0.0.1/o/r.git"} {
+		expect(t, refused+" even when chosen", post(refused, true), 422)
+	}
+	for _, allowed := range []string{"https://10.1.2.3/o/r.git", "https://[fd12::7]/o/r.git", "https://100.64.1.1/o/r.git", "https://git.corp.internal/o/r.git"} {
+		expect(t, allowed+" not chosen", post(allowed, false), 422)
+		expect(t, allowed+" chosen", post(allowed, true), 201)
+	}
+}
+
+// The Station is told the mirror's own choice about inside addresses, so it can require both that and its own list.
+func TestAStationIsToldWhetherTheMirrorChoseAnInsideTarget(t *testing.T) {
+	for _, chosen := range []bool{false, true} {
+		w := newMirrorWorld(t)
+		s := w.settings()
+		if chosen {
+			s.URL, s.AllowInternal = "https://git.corp.internal/o/r.git", true
+		}
+		w.create(t, s)
+		held, _, _ := w.held(t)
+		if held.AllowInternal != chosen {
+			t.Errorf("chosen %v: the Station is told %v", chosen, held.AllowInternal)
+		}
+	}
+}

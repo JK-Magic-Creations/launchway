@@ -210,6 +210,7 @@ func refusedAddresses(t *testing.T, answer func(...string) Resolver) {
 func namedAndLiteralAndUnresolved(t *testing.T, answer func(...string) Resolver) {
 	t.Helper()
 	srv, cp := &server{work: goodWork}, &copier{}
+	srv.work = strings.Replace(goodWork, `"attempt":1,`, `"attempt":1,"allow_internal":true,`, 1)
 	h := &Handler{Git: cp, Resolve: answer("10.0.0.7"), AllowHosts: []string{"github.com"}, Caller: func(agent.Work) Caller { return srv }}
 	if res, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Fence: 1}); err != nil || res.Code != CodePushed || cp.to.Pin[0] != "github.com:443:10.0.0.7" {
 		t.Errorf("a host the operator named: %+v %v %v", res, err, cp.to.Pin)
@@ -246,5 +247,48 @@ func TestThePruneOptionsArePassedOnAndAFailureIsLogged(t *testing.T) {
 	h = &Handler{Git: cp, Resolve: publicResolver, Caller: func(agent.Work) Caller { return srv }}
 	if _, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Fence: 1}); err != nil || cp.opts.Prune || cp.opts.AllowDeleteAll {
 		t.Errorf("a push the server did not ask to prune: %+v %v", cp.opts, err)
+	}
+}
+
+// An allow-listed host reaches only the private, unique local and shared addresses, never loopback, link-local (the metadata address),
+// unspecified or multicast ones; and only when the mirror's own settings chose to push inside a network too: both must agree.
+func TestAnAllowedHostReachesOnlyPrivateAddressesAndOnlyWhenTheMirrorChoseIt(t *testing.T) {
+	answer := func(addrs ...string) Resolver {
+		return func(context.Context, string) ([]netip.Addr, error) {
+			var out []netip.Addr
+			for _, a := range addrs {
+				out = append(out, netip.MustParseAddr(a))
+			}
+			return out, nil
+		}
+	}
+	for name, c := range map[string]struct {
+		addr, chosen string
+		listed       bool
+		want         string
+	}{
+		"private, listed and chosen":       {"10.0.0.7", "true", true, CodePushed},
+		"unique local, listed and chosen":  {"fd12::7", "true", true, CodePushed},
+		"shared, listed and chosen":        {"100.64.1.1", "true", true, CodePushed},
+		"private, listed, not chosen":      {"10.0.0.7", "false", true, CodeAddressRefused},
+		"private, chosen, not listed":      {"10.0.0.7", "true", false, CodeAddressRefused},
+		"loopback, listed and chosen":      {"127.0.0.1", "true", true, CodeAddressRefused},
+		"the metadata address":             {"169.254.169.254", "true", true, CodeAddressRefused},
+		"the IPv6 metadata address":        {"fd00:ec2::254", "true", true, CodeAddressRefused},
+		"link-local IPv6":                  {"fe80::1", "true", true, CodeAddressRefused},
+		"unspecified":                      {"0.0.0.0", "true", true, CodeAddressRefused},
+		"multicast":                        {"224.0.0.1", "true", true, CodeAddressRefused},
+		"loopback written as IPv4 in IPv6": {"::ffff:127.0.0.1", "true", true, CodeAddressRefused},
+	} {
+		work := strings.Replace(goodWork, `"attempt":1,`, `"attempt":1,"allow_internal":`+c.chosen+`,`, 1)
+		srv, cp := &server{work: work}, &copier{}
+		h := &Handler{Git: cp, Resolve: answer(c.addr), Caller: func(agent.Work) Caller { return srv }}
+		if c.listed {
+			h.AllowHosts = []string{"github.com"}
+		}
+		res, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Fence: 1})
+		if err != nil || res.Code != c.want {
+			t.Errorf("%s: %+v %v, want %s", name, res, err, c.want)
+		}
 	}
 }

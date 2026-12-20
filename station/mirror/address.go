@@ -45,10 +45,33 @@ func blocked(ip netip.Addr) bool {
 	return slices.ContainsFunc(blockedPrefixes(), func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
+// metadataV6 is the metadata address of a cloud's IPv6 network, which is inside the unique local range.
+func metadataV6() netip.Addr { return netip.MustParseAddr("fd00:ec2::254") }
+
+// allowable says whether an address is one an operator may allow a host to be at: private (RFC 1918), unique local and shared (CGNAT)
+// addresses, an in-house network, and nothing else. Loopback, link-local (the metadata address among them), unspecified and multicast
+// addresses, the reserved and documentation ranges and every form that embeds another address are never allowable, whatever the list says.
+func allowable(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if ip == metadataV6() || ip == netip.MustParseAddr("100.100.100.200") {
+		return false // a cloud's metadata addresses, inside the private and shared ranges
+	}
+	return ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+}
+
+// refusedAddress says whether the Station refuses to push to an address: any that is not public, but an allowable one when the host was
+// named by the operator AND the mirror's own settings say it may be inside a network (both must agree).
+func refusedAddress(ip netip.Addr, mayBeInside bool) bool {
+	if allowable(ip) {
+		return !mayBeInside
+	}
+	return blocked(ip)
+}
+
 // checkedPins resolves the host of the mirror's address, refuses it when any address it gave is not public (unless the operator named the
 // host), and returns the pins for git (http.curloptResolve entries) that make git connect to the addresses that were checked and to no
 // other, so a name that answers differently a moment later cannot lead the push somewhere else. A literal address needs no pin.
-func (h *Handler) checkedPins(ctx context.Context, raw string) ([]string, error) {
+func (h *Handler) checkedPins(ctx context.Context, raw string, insideChosen bool) ([]string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" {
 		return nil, errAddressRefused
@@ -57,9 +80,9 @@ func (h *Handler) checkedPins(ctx context.Context, raw string) ([]string, error)
 	if port == "" {
 		port = "443"
 	}
-	allowed := slices.Contains(h.AllowHosts, host)
+	allowed := insideChosen && slices.Contains(h.AllowHosts, host)
 	if ip, perr := netip.ParseAddr(host); perr == nil {
-		if blocked(ip) && !allowed {
+		if refusedAddress(ip, allowed) {
 			return nil, fmt.Errorf("%w: %s", errAddressRefused, "a literal address that is not public")
 		}
 		return nil, nil
@@ -74,7 +97,7 @@ func (h *Handler) checkedPins(ctx context.Context, raw string) ([]string, error)
 	}
 	list := make([]string, 0, len(addrs))
 	for _, a := range addrs {
-		if blocked(a) && !allowed {
+		if refusedAddress(a, allowed) {
 			return nil, fmt.Errorf("%w: %s resolves to an address that is not public", errAddressRefused, host)
 		}
 		if a.Is6() && !a.Is4In6() {

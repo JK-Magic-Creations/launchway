@@ -714,6 +714,8 @@ export interface Schemas {
   };
   /** A push mirror of a repository and the state of its copying. */
   readonly GitMirror: {
+    /** Whether the address may be a name or a private address inside a network, chosen on purpose. Left out when false. */
+    readonly allow_internal?: boolean;
     /** How many pushes failed in a row. */
     readonly attempts: number;
     /** When the mirror was made. */
@@ -737,8 +739,8 @@ export interface Schemas {
     readonly prune: "off" | "on" | "on_even_if_all";
     /** The ref prefixes that are copied. */
     readonly refs: readonly string[];
-    /** idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another. */
-    readonly state: "idle" | "due" | "queued" | "no_pool";
+    /** idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another, no_source when the installation has no address to read the repository from. */
+    readonly state: "idle" | "due" | "queued" | "no_pool" | "no_source";
     /** Where the repository is pushed. */
     readonly url: string;
   };
@@ -805,6 +807,8 @@ export interface Schemas {
   };
   /** The settings of a push mirror. */
   readonly GitMirrorSettings: {
+    /** Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out. */
+    readonly allow_internal?: boolean;
     readonly credential: Schemas["GitMirrorCredential"];
     /** Whether the mirror pushes. True when left out. */
     readonly enabled?: boolean;

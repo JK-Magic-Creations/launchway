@@ -66,30 +66,33 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 			}
 			return nil
 		},
-		Tune: func(_ string, params any) {
-			// The values the table's checks hold a row to; the suite's own values are not ones a repository can have.
-			switch p := params.(type) {
-			case *gitdb.CreateRepositoryParams:
-				p.Name, p.NameKey, p.Visibility, p.DefaultBranch = "tuned", []byte("tuned"), "private", "main"
-			case *gitdb.CreateServerParams:
-				p.Name, p.NameKey, p.RunBy, p.State = "tuned", []byte("tuned"), "customer", "pending"
-			case *gitdb.CreateDefaultServerParams:
-				p.Name, p.NameKey = "tuned", []byte("tuned")
-			case *gitdb.UpdateRepositoryParams:
-				p.Name, p.NameKey, p.Visibility, p.DefaultBranch = "tuned", []byte("tuned"), "private", "main"
-			case *gitdb.RestoreRepositoryParams:
-				p.Name, p.NameKey = "tuned", []byte("tuned")
-			case *gitdb.AddAliasParams:
-				p.NameKey = []byte("tuned")
-			case *gitdb.CreateMirrorParams:
-				p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
-			case *gitdb.CreateMirrorStateParams:
-				p.ID = stateless(p.OrgID)
-			case *gitdb.UpdateMirrorParams:
-				p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
-			}
-		},
+		Tune: func(_ string, params any) { tuneGitParams(params) },
 	})
+}
+
+// tuneGitParams gives the wall suite's parameters the values the tables' checks hold a row to; the suite's own are not ones a row can have.
+func tuneGitParams(params any) {
+	// The values the table's checks hold a row to; the suite's own values are not ones a repository can have.
+	switch p := params.(type) {
+	case *gitdb.CreateRepositoryParams:
+		p.Name, p.NameKey, p.Visibility, p.DefaultBranch = "tuned", []byte("tuned"), "private", "main"
+	case *gitdb.CreateServerParams:
+		p.Name, p.NameKey, p.RunBy, p.State = "tuned", []byte("tuned"), "customer", "pending"
+	case *gitdb.CreateDefaultServerParams:
+		p.Name, p.NameKey = "tuned", []byte("tuned")
+	case *gitdb.UpdateRepositoryParams:
+		p.Name, p.NameKey, p.Visibility, p.DefaultBranch = "tuned", []byte("tuned"), "private", "main"
+	case *gitdb.RestoreRepositoryParams:
+		p.Name, p.NameKey = "tuned", []byte("tuned")
+	case *gitdb.AddAliasParams:
+		p.NameKey = []byte("tuned")
+	case *gitdb.CreateMirrorParams:
+		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
+	case *gitdb.CreateMirrorStateParams:
+		p.ID = stateless(p.OrgID)
+	case *gitdb.UpdateMirrorParams:
+		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
+	}
 }
 
 // serverWorld is the module loaded and started as the server does it, in a cell with its tables and one Organization, served
