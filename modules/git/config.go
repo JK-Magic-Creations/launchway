@@ -3,6 +3,7 @@ package git
 import (
 	"errors"
 	"fmt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"log/slog"
 	"net/url"
 	"time"
@@ -134,6 +135,8 @@ type Hosting struct {
 	stations *stations.Units
 	// browse is a Browser given directly, which the tests of the read operations use; the server gives one through the DiskLink.
 	browse Browser
+	// sealer seals the descriptions of pull requests; nil for a Hosting made with New alone.
+	sealer *sealer.Units
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

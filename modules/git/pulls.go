@@ -1,0 +1,561 @@
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
+)
+
+// The pull requests of a repository (docs/architecture/git/review.md). The rules of their life are in modules/git/pulls; this file keeps
+// them, seals what a customer wrote, and records every decision.
+
+const (
+	// TargetPull is the kind of target of every entry about a pull request.
+	TargetPull = "git.pull_request"
+
+	pullBodyTable  = "git.pull_requests"
+	pullBodyColumn = "body_sealed"
+)
+
+// The kinds of entry about pull requests. No entry holds a title or a description: a pull request is named by its number and its id.
+const (
+	KindPullOpened   entry.Kind = "git.pull_opened"
+	KindPullEdited   entry.Kind = "git.pull_edited"
+	KindPullReady    entry.Kind = "git.pull_ready"
+	KindPullDrafted  entry.Kind = "git.pull_drafted"
+	KindPullClosed   entry.Kind = "git.pull_closed"
+	KindPullReopened entry.Kind = "git.pull_reopened"
+)
+
+func pullKinds() []entry.Spec {
+	number := entry.Field{Name: "number", Type: entry.FieldInt}
+	return []entry.Spec{
+		{Kind: KindPullOpened, Explain: "A pull request was opened between two branches of a repository, at the commits given.", Fields: []entry.Field{
+			number, {Name: "source_branch", Type: entry.FieldString, Max: branchBound}, {Name: "target_branch", Type: entry.FieldString, Max: branchBound},
+			{Name: "head", Type: entry.FieldString, Max: 64}, {Name: "base", Type: entry.FieldString, Max: 64}, {Name: "draft", Type: entry.FieldBool},
+			{Name: "by_agent", Type: entry.FieldBool},
+		}},
+		{Kind: KindPullEdited, Explain: "The title or the description of a pull request was changed; which of them, not what they say.", Fields: []entry.Field{
+			number, {Name: "title", Type: entry.FieldBool}, {Name: "body", Type: entry.FieldBool},
+		}},
+		{Kind: KindPullReady, Explain: "A draft pull request was marked ready for review.", Fields: []entry.Field{number}},
+		{Kind: KindPullDrafted, Explain: "A pull request was put back to draft.", Fields: []entry.Field{number}},
+		{Kind: KindPullClosed, Explain: "A pull request was closed without merging.", Fields: []entry.Field{number}},
+		{Kind: KindPullReopened, Explain: "A closed pull request was reopened.", Fields: []entry.Field{number}},
+	}
+}
+
+func pullTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetPull, ID: id} }
+
+// pullStatusKinds say which entry each event of the state machine leaves.
+var pullStatusKinds = map[pulls.Event]entry.Kind{
+	pulls.EventReady: KindPullReady, pulls.EventDraft: KindPullDrafted, pulls.EventClose: KindPullClosed, pulls.EventReopen: KindPullReopened,
+}
+
+// Pull is a pull request with what a customer wrote, opened.
+type Pull struct {
+	Row  gitdb.GitPullRequest
+	Body string
+}
+
+// pullProblem turns the errors of the pull request rules into the API's.
+func pullProblem(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, pulls.ErrNotFound):
+		return api.NewError("not_found", "There is no such pull request.")
+	case errors.Is(err, pulls.ErrInvalid):
+		return api.NewError("unprocessable", pullSentence(err, pulls.ErrInvalid))
+	case errors.Is(err, pulls.ErrConflict):
+		return api.NewError("conflict", pullSentence(err, pulls.ErrConflict))
+	}
+	return problem(err)
+}
+
+// pullSentence is the sentence of an error of the pull request rules: the words after the name of its kind, ending in a full stop.
+func pullSentence(err, kind error) string {
+	text := strings.TrimPrefix(err.Error(), kind.Error()+": ")
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+	return text
+}
+
+// sealBody seals a description for the row of a pull request.
+func (h *Hosting) sealBody(ctx context.Context, u *work.Unit, id uuid.UUID, text string) (crypt.Sealed, error) {
+	if h.sealer == nil {
+		return crypt.Sealed{}, errors.New("git: the module was given no key service to seal a description with")
+	}
+	b, err := h.sealer.SealIn(ctx, u, pullBodyTable, pullBodyColumn, id, []byte(text))
+	if err != nil {
+		return crypt.Sealed{}, err
+	}
+	return crypt.ParseSealed(b)
+}
+
+// openBody opens the description of a pull request.
+func (h *Hosting) openBody(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest) (string, error) {
+	if h.sealer == nil {
+		return "", errors.New("git: the module was given no key service to open a description with")
+	}
+	b, err := h.sealer.OpenIn(ctx, u, pullBodyTable, pullBodyColumn, row.ID, row.BodySealed.Bytes())
+	return string(b), err
+}
+
+// PullBody is a pull request as the API shows it.
+type PullBody struct {
+	ID           string     `json:"id"`
+	Number       int        `json:"number"`
+	Title        string     `json:"title"`
+	Body         string     `json:"body"`
+	State        string     `json:"state"`
+	Draft        bool       `json:"draft"`
+	SourceBranch string     `json:"source_branch"`
+	TargetBranch string     `json:"target_branch"`
+	Head         string     `json:"head"`
+	Base         string     `json:"base"`
+	MergeBase    string     `json:"merge_base"`
+	MergeCommit  string     `json:"merge_commit,omitempty"`
+	MergeMethod  string     `json:"merge_method,omitempty"`
+	Author       string     `json:"author"`
+	AuthorKind   string     `json:"author_kind"`
+	OnBehalfOf   string     `json:"on_behalf_of,omitempty"`
+	Reverts      int        `json:"reverts,omitempty"`
+	Revisions    int        `json:"revisions"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	MergedAt     *time.Time `json:"merged_at,omitempty"`
+	ClosedAt     *time.Time `json:"closed_at,omitempty"`
+}
+
+// PullSummary is a pull request as a list shows it: the description is left out.
+type PullSummary struct {
+	PullBody
+}
+
+func pullBodyOf(row gitdb.GitPullRequest, text string) PullBody {
+	out := PullBody{
+		ID: row.ID.String(), Number: int(row.Number), Title: row.Title, Body: text, State: row.State, Draft: row.IsDraft,
+		SourceBranch: row.SourceBranch, TargetBranch: row.TargetBranch, Head: row.Head, Base: row.Base, MergeBase: row.MergeBase,
+		MergeCommit: row.MergeCommit, MergeMethod: row.MergeMethod, Author: row.AuthorPrincipal.String(), AuthorKind: row.AuthorActorKind,
+		Reverts: int(row.RevertsNumber), Revisions: int(row.RevisionCount), CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
+	}
+	if row.AuthorOnBehalfOf != nil {
+		out.OnBehalfOf = row.AuthorOnBehalfOf.String()
+	}
+	if row.MergedAt != nil {
+		t := row.MergedAt.UTC()
+		out.MergedAt = &t
+	}
+	if row.ClosedAt != nil {
+		t := row.ClosedAt.UTC()
+		out.ClosedAt = &t
+	}
+	return out
+}
+
+func pullETag(row gitdb.GitPullRequest) string {
+	return api.ETagOf(row.ID.String(), strconv.FormatInt(row.Version, 10))
+}
+
+// NewPullBody is the body of gitOpenPullRequest.
+type NewPullBody struct {
+	Title        string `json:"title"`
+	Body         string `json:"body,omitempty"`
+	SourceBranch string `json:"source_branch"`
+	TargetBranch string `json:"target_branch"`
+	Draft        bool   `json:"draft,omitempty"`
+}
+
+// PullChangeBody is the body of gitUpdatePullRequest: each field that is given is the new value.
+type PullChangeBody struct {
+	Title *string `json:"title,omitempty"`
+	Body  *string `json:"body,omitempty"`
+	Draft *bool   `json:"draft,omitempty"`
+}
+
+// PullPage is a page of pull requests.
+type PullPage struct {
+	Items      []PullSummary `json:"items"`
+	NextCursor *string       `json:"next_cursor,omitempty"`
+}
+
+// RevisionBody is a revision of a pull request.
+type RevisionBody struct {
+	Seq       int       `json:"seq"`
+	Head      string    `json:"head"`
+	Base      string    `json:"base"`
+	Forced    bool      `json:"forced"`
+	ActorKind string    `json:"actor_kind"`
+	Actor     string    `json:"actor"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// RevisionPage is the revisions of a pull request, oldest first.
+type RevisionPage struct {
+	Items []RevisionBody `json:"items"`
+}
+
+func pullNumber(call *api.OrgCall) (int32, error) {
+	n, err := strconv.ParseInt(call.Path("number"), 10, 32)
+	if err != nil || n < 1 {
+		return 0, pullProblem(pulls.ErrNotFound)
+	}
+	return int32(n), nil
+}
+
+// pullRepository is the repository of the route, for a caller who may reach it.
+func (h *Hosting) pullRepository(ctx context.Context, call *api.OrgCall) (Repository, error) {
+	r, _, err := h.Find(ctx, call.Unit, call.Path("repository"))
+	if err != nil {
+		return Repository{}, problem(err)
+	}
+	if !call.Principal.Reaches(r.ID) {
+		return Repository{}, problem(ErrNotFound)
+	}
+	return r, nil
+}
+
+// lockPull finds a pull request of a repository by its number and locks it, when If-Match (if the caller sent one) names its version.
+func (h *Hosting) lockPull(ctx context.Context, call *api.OrgCall, repo uuid.UUID, number int32) (gitdb.GitPullRequest, error) {
+	row, err := gitdb.New(call.Unit.Tx()).LockPullRequest(ctx, gitdb.LockPullRequestParams{OrgID: call.Unit.Organization(), RepositoryID: repo, Number: number})
+	if tenancy.IsNoRows(err) {
+		return row, pullProblem(pulls.ErrNotFound)
+	}
+	if err != nil {
+		return row, err
+	}
+	return row, call.CheckIfMatch(pullETag(row))
+}
+
+func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBody) (PullBody, error) {
+	u, p := call.Unit, call.Principal
+	repo, err := h.pullRepository(ctx, call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	n := pulls.New{Title: in.Title, Body: in.Body, SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Draft: in.Draft}
+	if err = n.Validate(); err != nil {
+		return PullBody{}, pullProblem(err)
+	}
+	for _, b := range []string{n.SourceBranch, n.TargetBranch} {
+		if err = h.ValidBranch(b); err != nil {
+			return PullBody{}, pullProblem(fmt.Errorf("%w: %s", pulls.ErrInvalid, err.Error()))
+		}
+	}
+	b, c, _, err := h.target(ctx, call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	cmp, err := b.Compare(ctx, c, gitview.CompareQuery{Base: "refs/heads/" + n.TargetBranch, Head: "refs/heads/" + n.SourceBranch})
+	if err != nil {
+		return PullBody{}, browseProblem(err)
+	}
+	if cmp.Ahead == 0 {
+		return PullBody{}, pullProblem(fmt.Errorf("%w: %s has nothing that %s lacks, so there is nothing to merge", pulls.ErrInvalid, n.SourceBranch, n.TargetBranch))
+	}
+	q, org := gitdb.New(u.Tx()), u.Organization()
+	if num, qerr := q.OpenPullBetween(ctx, gitdb.OpenPullBetweenParams{OrgID: org, RepositoryID: repo.ID, SourceBranch: n.SourceBranch, TargetBranch: n.TargetBranch}); qerr == nil {
+		return PullBody{}, pullProblem(pulls.Refuse("pull request #%d is already open between %s and %s", num, n.SourceBranch, n.TargetBranch))
+	} else if !tenancy.IsNoRows(qerr) {
+		return PullBody{}, qerr
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return PullBody{}, err
+	}
+	sealed, err := h.sealBody(ctx, u, id, n.Body)
+	if err != nil {
+		return PullBody{}, err
+	}
+	number, err := h.takePullNumber(ctx, q, org, repo.ID)
+	if err != nil {
+		return PullBody{}, err
+	}
+	var behalf *uuid.UUID
+	if p.OnBehalfOf != uuid.Nil {
+		v := p.OnBehalfOf
+		behalf = &v
+	}
+	now := u.Now()
+	row, err := q.InsertPullRequest(ctx, gitdb.InsertPullRequestParams{
+		OrgID: org, ID: id, RepositoryID: repo.ID, Number: number, IsDraft: n.Draft, Title: n.Title, BodySealed: sealed,
+		SourceBranch: n.SourceBranch, TargetBranch: n.TargetBranch, Head: cmp.Head, Base: cmp.Base, MergeBase: cmp.MergeBase,
+		AuthorActorKind: string(p.Kind), AuthorPrincipal: p.ID, AuthorOnBehalfOf: behalf, Now: now,
+	})
+	if err != nil {
+		return PullBody{}, err
+	}
+	rid, err := uuid.NewV7()
+	if err != nil {
+		return PullBody{}, err
+	}
+	if err = q.InsertPullRevision(ctx, gitdb.InsertPullRevisionParams{
+		OrgID: org, ID: rid, PullRequestID: id, Seq: 1, Head: cmp.Head, Base: cmp.Base, ActorKind: string(p.Kind), Actor: p.ID, Now: now,
+	}); err != nil {
+		return PullBody{}, err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindPullOpened, Target: pullTarget(id), Facts: map[string]any{
+		"number": int64(number), "source_branch": n.SourceBranch, "target_branch": n.TargetBranch, "head": cmp.Head, "base": cmp.Base, "draft": n.Draft,
+		"by_agent": p.Kind == entry.ActorAgent,
+	}}); err != nil {
+		return PullBody{}, err
+	}
+	call.SetStatus(201)
+	call.SetETag(pullETag(row))
+	call.SetLocation("/v1/organizations/" + u.Slug() + "/git/repositories/" + repo.Name + "/pulls/" + strconv.Itoa(int(number)))
+	return pullBodyOf(row, n.Body), nil
+}
+
+func (h *Hosting) takePullNumber(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID) (int32, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return 0, err
+	}
+	return q.TakePullNumber(ctx, gitdb.TakePullNumberParams{OrgID: org, ID: id, RepositoryID: repo})
+}
+
+func (h *Hosting) getPull(ctx context.Context, call *api.OrgCall, _ api.None) (PullBody, error) {
+	repo, err := h.pullRepository(ctx, call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	number, err := pullNumber(call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	row, err := gitdb.New(call.Unit.Tx()).GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: call.Unit.Organization(), RepositoryID: repo.ID, Number: number})
+	if tenancy.IsNoRows(err) {
+		return PullBody{}, pullProblem(pulls.ErrNotFound)
+	}
+	if err != nil {
+		return PullBody{}, err
+	}
+	text, err := h.openBody(ctx, call.Unit, row)
+	if err != nil {
+		return PullBody{}, err
+	}
+	call.SetETag(pullETag(row))
+	return pullBodyOf(row, text), nil
+}
+
+func (h *Hosting) listPulls(ctx context.Context, call *api.OrgCall, _ api.None) (PullPage, error) {
+	repo, err := h.pullRepository(ctx, call)
+	if err != nil {
+		return PullPage{}, err
+	}
+	page, err := call.Page()
+	if err != nil {
+		return PullPage{}, err
+	}
+	var after int32
+	if len(page.After) > 0 {
+		v, perr := strconv.ParseInt(page.After[0], 10, 32)
+		if perr != nil {
+			return PullPage{}, api.NewError("invalid_cursor", "The cursor is not one this list gave.")
+		}
+		after = int32(v)
+	}
+	state, _ := call.Query("state")
+	if state != "" && !pulls.State(state).Valid() {
+		return PullPage{}, pullProblem(fmt.Errorf("%w: a state is open, queued, merged or closed", pulls.ErrInvalid))
+	}
+	var author uuid.UUID
+	if v, ok := call.Query("author"); ok && v != "" {
+		if author, err = uuid.Parse(v); err != nil {
+			return PullPage{}, pullProblem(fmt.Errorf("%w: an author is named by the id of the principal", pulls.ErrInvalid))
+		}
+	}
+	source, _ := call.Query("source_branch")
+	targetBranch, _ := call.Query("target_branch")
+	text, _ := call.Query("q")
+	rows, err := gitdb.New(call.Unit.Tx()).ListPullRequests(ctx, gitdb.ListPullRequestsParams{
+		OrgID: call.Unit.Organization(), RepositoryID: repo.ID, State: state, Author: author, SourceBranch: source, TargetBranch: targetBranch,
+		TitleText: text, After: after, PageSize: int32(page.Limit) + 1,
+	})
+	if err != nil {
+		return PullPage{}, err
+	}
+	more := len(rows) > page.Limit
+	if more {
+		rows = rows[:page.Limit]
+	}
+	out := PullPage{Items: make([]PullSummary, 0, len(rows))}
+	for _, r := range rows {
+		out.Items = append(out.Items, PullSummary{pullBodyOf(r, "")})
+	}
+	if more {
+		if out.NextCursor, err = page.Next([]string{strconv.Itoa(int(rows[len(rows)-1].Number))}); err != nil {
+			return PullPage{}, err
+		}
+	}
+	return out, nil
+}
+
+// changePull moves a pull request through the state machine and records what the move was.
+func (h *Hosting) changePull(ctx context.Context, call *api.OrgCall, ev pulls.Event) (PullBody, error) {
+	repo, err := h.pullRepository(ctx, call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	number, err := pullNumber(call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	row, err := h.lockPull(ctx, call, repo.ID, number)
+	if err != nil {
+		return PullBody{}, err
+	}
+	text, err := h.openBody(ctx, call.Unit, row)
+	if err != nil {
+		return PullBody{}, err
+	}
+	row, err = h.moveState(ctx, call.Unit, call.Principal.ID, row, ev)
+	if err != nil {
+		return PullBody{}, pullProblem(err)
+	}
+	call.SetETag(pullETag(row))
+	return pullBodyOf(row, text), nil
+}
+
+// moveState applies an event to a locked pull request, and records it.
+func (h *Hosting) moveState(ctx context.Context, u *work.Unit, by uuid.UUID, row gitdb.GitPullRequest, ev pulls.Event) (gitdb.GitPullRequest, error) {
+	state, draft, err := pulls.Next(pulls.State(row.State), row.IsDraft, ev)
+	if err != nil {
+		return row, err
+	}
+	now := u.Now()
+	p := gitdb.SetPullRequestStateParams{OrgID: u.Organization(), ID: row.ID, Version: row.Version, State: string(state), IsDraft: draft, Now: now}
+	if state == pulls.Closed {
+		p.ClosedBy, p.ClosedAt = &by, &now
+	}
+	next, err := gitdb.New(u.Tx()).SetPullRequestState(ctx, p)
+	if tenancy.IsNoRows(err) {
+		return row, pulls.Refuse("the pull request changed while it was being changed; read it again")
+	}
+	if err != nil {
+		return row, err
+	}
+	return next, u.Record(ctx, entry.Entry{Kind: pullStatusKinds[ev], Target: pullTarget(row.ID), Facts: map[string]any{"number": int64(row.Number)}})
+}
+
+func (h *Hosting) closePull(ctx context.Context, call *api.OrgCall, _ api.None) (PullBody, error) {
+	return h.changePull(ctx, call, pulls.EventClose)
+}
+
+func (h *Hosting) reopenPull(ctx context.Context, call *api.OrgCall, _ api.None) (PullBody, error) {
+	return h.changePull(ctx, call, pulls.EventReopen)
+}
+
+func (h *Hosting) updatePull(ctx context.Context, call *api.OrgCall, in PullChangeBody) (PullBody, error) {
+	repo, err := h.pullRepository(ctx, call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	number, err := pullNumber(call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	row, err := h.lockPull(ctx, call, repo.ID, number)
+	if err != nil {
+		return PullBody{}, err
+	}
+	if pulls.State(row.State) == pulls.Merged || pulls.State(row.State) == pulls.Closed {
+		return PullBody{}, pullProblem(pulls.Refuse("a pull request that is %s cannot be edited", row.State))
+	}
+	u := call.Unit
+	text, err := h.openBody(ctx, u, row)
+	if err != nil {
+		return PullBody{}, err
+	}
+	title, body := row.Title, text
+	if in.Title != nil {
+		n := pulls.New{Title: *in.Title, SourceBranch: "a", TargetBranch: "b"}
+		if err = n.Validate(); err != nil {
+			return PullBody{}, pullProblem(err)
+		}
+		title = n.Title
+	}
+	if in.Body != nil {
+		if len(*in.Body) > pulls.MaxBody {
+			return PullBody{}, pullProblem(fmt.Errorf("%w: the description is more than %d KiB", pulls.ErrInvalid, pulls.MaxBody/1024))
+		}
+		body = *in.Body
+	}
+	titleChanged, bodyChanged := title != row.Title, body != text
+	if titleChanged || bodyChanged {
+		sealed, serr := h.sealBody(ctx, u, row.ID, body)
+		if serr != nil {
+			return PullBody{}, serr
+		}
+		next, uerr := gitdb.New(u.Tx()).UpdatePullRequestText(ctx, gitdb.UpdatePullRequestTextParams{
+			OrgID: u.Organization(), ID: row.ID, Version: row.Version, Title: title, BodySealed: sealed, Now: u.Now(),
+		})
+		if tenancy.IsNoRows(uerr) {
+			return PullBody{}, pullProblem(pulls.Refuse("the pull request changed while it was being changed; read it again"))
+		}
+		if uerr != nil {
+			return PullBody{}, uerr
+		}
+		row = next
+		if err = u.Record(ctx, entry.Entry{Kind: KindPullEdited, Target: pullTarget(row.ID), Facts: map[string]any{
+			"number": int64(row.Number), "title": titleChanged, "body": bodyChanged,
+		}}); err != nil {
+			return PullBody{}, err
+		}
+	}
+	if in.Draft != nil && *in.Draft != row.IsDraft {
+		ev := pulls.EventReady
+		if *in.Draft {
+			ev = pulls.EventDraft
+		}
+		if row, err = h.moveState(ctx, u, call.Principal.ID, row, ev); err != nil {
+			return PullBody{}, pullProblem(err)
+		}
+	}
+	call.SetETag(pullETag(row))
+	return pullBodyOf(row, body), nil
+}
+
+func (h *Hosting) listPullRevisions(ctx context.Context, call *api.OrgCall, _ api.None) (RevisionPage, error) {
+	repo, err := h.pullRepository(ctx, call)
+	if err != nil {
+		return RevisionPage{}, err
+	}
+	number, err := pullNumber(call)
+	if err != nil {
+		return RevisionPage{}, err
+	}
+	q, org := gitdb.New(call.Unit.Tx()), call.Unit.Organization()
+	row, err := q.GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: org, RepositoryID: repo.ID, Number: number})
+	if tenancy.IsNoRows(err) {
+		return RevisionPage{}, pullProblem(pulls.ErrNotFound)
+	}
+	if err != nil {
+		return RevisionPage{}, err
+	}
+	revs, err := q.ListPullRevisions(ctx, gitdb.ListPullRevisionsParams{OrgID: org, PullRequestID: row.ID})
+	if err != nil {
+		return RevisionPage{}, err
+	}
+	out := RevisionPage{Items: make([]RevisionBody, 0, len(revs))}
+	for _, r := range revs {
+		out.Items = append(out.Items, RevisionBody{Seq: int(r.Seq), Head: r.Head, Base: r.Base, Forced: r.IsForced, ActorKind: r.ActorKind, Actor: r.Actor.String(), CreatedAt: r.CreatedAt.UTC()})
+	}
+	return out, nil
+}

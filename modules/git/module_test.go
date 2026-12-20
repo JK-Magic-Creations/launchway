@@ -145,8 +145,8 @@ func newServerWorldTuned(t *testing.T, tune ...func(*api.Config)) *serverWorld {
 // newServerWorldWith is newServerWorld with the module given, for the tests that start it another way.
 func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Config)) *serverWorld {
 	t.Helper()
-	started := moduletest.Start(t, mod)
 	keys := crypttest.New(t)
+	started := moduletest.StartWith(t, keys, mod)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
 	man := git.Module{}.Manifest()
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants},

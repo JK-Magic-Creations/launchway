@@ -177,6 +177,267 @@ func (q *Queries) InsertPullRevision(ctx context.Context, arg InsertPullRevision
 	return err
 }
 
+const listPullRequests = `-- name: ListPullRequests :many
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+WHERE org_id = $1 AND repository_id = $2
+  AND ($3::text = '' OR state = $3::text)
+  AND ($4::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR author_principal = $4::uuid)
+  AND ($5::text = '' OR source_branch = $5::text)
+  AND ($6::text = '' OR target_branch = $6::text)
+  AND ($7::text = '' OR strpos(lower(title), lower($7::text)) > 0)
+  AND ($8::int = 0 OR number < $8::int)
+ORDER BY number DESC
+LIMIT $9::int
+`
+
+type ListPullRequestsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	State        string
+	Author       uuid.UUID
+	SourceBranch string
+	TargetBranch string
+	TitleText    string
+	After        int32
+	PageSize     int32
+}
+
+// A page of the pull requests of a repository, newest first, narrowed by what is given (an empty text or a nil id narrows nothing). A title
+// is found by its text in any case, as a plain substring; a number after the cursor is the last one of the page before.
+func (q *Queries) ListPullRequests(ctx context.Context, arg ListPullRequestsParams) ([]GitPullRequest, error) {
+	rows, err := q.db.Query(ctx, listPullRequests,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.State,
+		arg.Author,
+		arg.SourceBranch,
+		arg.TargetBranch,
+		arg.TitleText,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GitPullRequest{}
+	for rows.Next() {
+		var i GitPullRequest
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.RepositoryID,
+			&i.Number,
+			&i.State,
+			&i.IsDraft,
+			&i.Title,
+			&i.BodySealed,
+			&i.SourceBranch,
+			&i.TargetBranch,
+			&i.Head,
+			&i.Base,
+			&i.MergeBase,
+			&i.MergeCommit,
+			&i.MergeMethod,
+			&i.MergedBy,
+			&i.ClosedBy,
+			&i.AuthorActorKind,
+			&i.AuthorPrincipal,
+			&i.AuthorOnBehalfOf,
+			&i.RevertsNumber,
+			&i.RevisionCount,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MergedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPullRevisions = `-- name: ListPullRevisions :many
+SELECT org_id, id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 ORDER BY seq
+`
+
+type ListPullRevisionsParams struct {
+	OrgID         uuid.UUID
+	PullRequestID uuid.UUID
+}
+
+// The revisions of a pull request, oldest first.
+func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsParams) ([]GitPullRevision, error) {
+	rows, err := q.db.Query(ctx, listPullRevisions, arg.OrgID, arg.PullRequestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GitPullRevision{}
+	for rows.Next() {
+		var i GitPullRevision
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.PullRequestID,
+			&i.Seq,
+			&i.Head,
+			&i.Base,
+			&i.IsForced,
+			&i.ActorKind,
+			&i.Actor,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockPullRequest = `-- name: LockPullRequest :one
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests WHERE org_id = $1 AND repository_id = $2 AND number = $3 FOR UPDATE
+`
+
+type LockPullRequestParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Number       int32
+}
+
+// A pull request of a repository by its number, locked for a change: changes of one pull request run one after the other.
+func (q *Queries) LockPullRequest(ctx context.Context, arg LockPullRequestParams) (GitPullRequest, error) {
+	row := q.db.QueryRow(ctx, lockPullRequest, arg.OrgID, arg.RepositoryID, arg.Number)
+	var i GitPullRequest
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.RepositoryID,
+		&i.Number,
+		&i.State,
+		&i.IsDraft,
+		&i.Title,
+		&i.BodySealed,
+		&i.SourceBranch,
+		&i.TargetBranch,
+		&i.Head,
+		&i.Base,
+		&i.MergeBase,
+		&i.MergeCommit,
+		&i.MergeMethod,
+		&i.MergedBy,
+		&i.ClosedBy,
+		&i.AuthorActorKind,
+		&i.AuthorPrincipal,
+		&i.AuthorOnBehalfOf,
+		&i.RevertsNumber,
+		&i.RevisionCount,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MergedAt,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
+const openPullBetween = `-- name: OpenPullBetween :one
+SELECT number FROM git.pull_requests
+WHERE org_id = $1 AND repository_id = $2 AND source_branch = $3 AND target_branch = $4 AND state IN ('open', 'queued')
+LIMIT 1
+`
+
+type OpenPullBetweenParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	SourceBranch string
+	TargetBranch string
+}
+
+// The number of a pull request that is still open (or queued) between the two branches of a repository; no row when there is none.
+func (q *Queries) OpenPullBetween(ctx context.Context, arg OpenPullBetweenParams) (int32, error) {
+	row := q.db.QueryRow(ctx, openPullBetween,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.SourceBranch,
+		arg.TargetBranch,
+	)
+	var number int32
+	err := row.Scan(&number)
+	return number, err
+}
+
+const setPullRequestState = `-- name: SetPullRequestState :one
+UPDATE git.pull_requests SET state = $1, is_draft = $2, closed_by = $3, closed_at = $4, version = version + 1, updated_at = $5
+WHERE org_id = $6 AND id = $7 AND version = $8
+RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at
+`
+
+type SetPullRequestStateParams struct {
+	State    string
+	IsDraft  bool
+	ClosedBy *uuid.UUID
+	ClosedAt *time.Time
+	Now      time.Time
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+	Version  int64
+}
+
+// The state and draft mark of a pull request, at the version that was read; no row when the version moved. The closing is kept
+// with the one who closed it, and cleared when it is reopened.
+func (q *Queries) SetPullRequestState(ctx context.Context, arg SetPullRequestStateParams) (GitPullRequest, error) {
+	row := q.db.QueryRow(ctx, setPullRequestState,
+		arg.State,
+		arg.IsDraft,
+		arg.ClosedBy,
+		arg.ClosedAt,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.Version,
+	)
+	var i GitPullRequest
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.RepositoryID,
+		&i.Number,
+		&i.State,
+		&i.IsDraft,
+		&i.Title,
+		&i.BodySealed,
+		&i.SourceBranch,
+		&i.TargetBranch,
+		&i.Head,
+		&i.Base,
+		&i.MergeBase,
+		&i.MergeCommit,
+		&i.MergeMethod,
+		&i.MergedBy,
+		&i.ClosedBy,
+		&i.AuthorActorKind,
+		&i.AuthorPrincipal,
+		&i.AuthorOnBehalfOf,
+		&i.RevertsNumber,
+		&i.RevisionCount,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MergedAt,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
 const takePullNumber = `-- name: TakePullNumber :one
 INSERT INTO git.pull_counters (org_id, id, repository_id, next_number) VALUES ($1, $2, $3, 2)
 ON CONFLICT (org_id, repository_id) DO UPDATE SET next_number = git.pull_counters.next_number + 1
@@ -195,4 +456,62 @@ func (q *Queries) TakePullNumber(ctx context.Context, arg TakePullNumberParams) 
 	var number int32
 	err := row.Scan(&number)
 	return number, err
+}
+
+const updatePullRequestText = `-- name: UpdatePullRequestText :one
+UPDATE git.pull_requests SET title = $1, body_sealed = $2, version = version + 1, updated_at = $3
+WHERE org_id = $4 AND id = $5 AND version = $6
+RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at
+`
+
+type UpdatePullRequestTextParams struct {
+	Title      string
+	BodySealed crypt.Sealed
+	Now        time.Time
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	Version    int64
+}
+
+// A new title and description of a pull request, at the version that was read; no row when the version moved.
+func (q *Queries) UpdatePullRequestText(ctx context.Context, arg UpdatePullRequestTextParams) (GitPullRequest, error) {
+	row := q.db.QueryRow(ctx, updatePullRequestText,
+		arg.Title,
+		arg.BodySealed,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.Version,
+	)
+	var i GitPullRequest
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.RepositoryID,
+		&i.Number,
+		&i.State,
+		&i.IsDraft,
+		&i.Title,
+		&i.BodySealed,
+		&i.SourceBranch,
+		&i.TargetBranch,
+		&i.Head,
+		&i.Base,
+		&i.MergeBase,
+		&i.MergeCommit,
+		&i.MergeMethod,
+		&i.MergedBy,
+		&i.ClosedBy,
+		&i.AuthorActorKind,
+		&i.AuthorPrincipal,
+		&i.AuthorOnBehalfOf,
+		&i.RevertsNumber,
+		&i.RevisionCount,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MergedAt,
+		&i.ClosedAt,
+	)
+	return i, err
 }

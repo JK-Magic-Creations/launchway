@@ -3,13 +3,14 @@
 package moduletest
 
 import (
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"io"
 	"log/slog"
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -25,13 +26,19 @@ type Started struct {
 // Start loads the modules and starts them, and fails the test when either is refused.
 func Start(t testing.TB, mods ...module.Module) Started {
 	t.Helper()
+	return StartWith(t, crypttest.New(t), mods...)
+}
+
+// StartWith is Start with the key service the modules are given, for a test whose Organizations are provisioned in it.
+func StartWith(t testing.TB, keys *crypt.Service, mods ...module.Module) Started {
+	t.Helper()
 	set, err := module.Load(mods...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reg := operate.NewRegistry()
 	deps := Deps()
-	deps.Jobs, deps.Crypt = jobs.RegistryOf(reg), crypttest.New(t)
+	deps.Jobs, deps.Crypt = jobs.RegistryOf(reg), keys
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)

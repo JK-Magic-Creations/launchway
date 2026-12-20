@@ -136,7 +136,7 @@ func (m Module) Manifest() module.Manifest {
 		Explain:    "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
-		Records:    kinds(),
+		Records:    append(kinds(), pullKinds()...),
 		Sealed:     []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
 		Lookups:    []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
 		Signals:    []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
@@ -178,6 +178,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
 	h.signals = kit.Signals()
+	h.sealer = kit.Sealer()
 	h.stations = kit.Stations()
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()
@@ -208,6 +209,13 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitGetBlob", h.getBlob),
 		api.HandleOrg(r, "gitCompare", h.compare),
 		api.HandleOrg(r, "gitGetBlame", h.blame),
+		api.HandleOrg(r, "gitListPullRequests", h.listPulls),
+		api.HandleOrg(r, "gitOpenPullRequest", h.openPull),
+		api.HandleOrg(r, "gitGetPullRequest", h.getPull),
+		api.HandleOrg(r, "gitUpdatePullRequest", h.updatePull),
+		api.HandleOrg(r, "gitClosePullRequest", h.closePull),
+		api.HandleOrg(r, "gitReopenPullRequest", h.reopenPull),
+		api.HandleOrg(r, "gitListPullRevisions", h.listPullRevisions),
 		api.HandleOrg(r, "gitListRepositories", h.listRepositories),
 		api.HandleOrg(r, "gitCreateRepository", h.createRepository),
 		api.HandleOrg(r, "gitGetRepository", h.getRepository),
