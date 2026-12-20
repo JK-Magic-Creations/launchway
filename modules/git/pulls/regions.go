@@ -51,35 +51,40 @@ func ParseRegions(merged string) ([]Region, bool) {
 			continue
 		}
 		flush()
-		var ours, base, theirs strings.Builder
-		part := &ours
-		stage := 0
-		closed := false
-		for i++; i < len(lines); i++ {
-			m := lines[i]
-			switch {
-			case stage == 0 && strings.HasPrefix(m, markBase):
-				stage, part = 1, &base
-			case stage <= 1 && strings.TrimRight(m, "\r\n") == markSep:
-				stage, part = 2, &theirs
-			case stage == 2 && strings.HasPrefix(m, markTheirs):
-				closed = true
-			case strings.HasPrefix(m, markOurs):
-				return nil, false
-			default:
-				part.WriteString(m)
-			}
-			if closed {
-				break
-			}
-		}
-		if !closed {
+		region, next, ok := readConflict(lines, i+1)
+		if !ok {
 			return nil, false
 		}
-		out = append(out, Region{Index: len(out), Kind: "conflict", Ours: ours.String(), Base: base.String(), Theirs: theirs.String()})
+		i = next
+		region.Index = len(out)
+		out = append(out, region)
 	}
 	flush()
 	return out, true
+}
+
+// readConflict reads one conflict whose first line after the opening marker is lines[from], and returns it with the index of the line
+// that closes it.
+func readConflict(lines []string, from int) (Region, int, bool) {
+	var ours, base, theirs strings.Builder
+	part := &ours
+	stage := 0
+	for i := from; i < len(lines); i++ {
+		m := lines[i]
+		switch {
+		case stage == 0 && strings.HasPrefix(m, markBase):
+			stage, part = 1, &base
+		case stage <= 1 && strings.TrimRight(m, "\r\n") == markSep:
+			stage, part = 2, &theirs
+		case stage == 2 && strings.HasPrefix(m, markTheirs):
+			return Region{Kind: "conflict", Ours: ours.String(), Base: base.String(), Theirs: theirs.String()}, i, true
+		case strings.HasPrefix(m, markOurs):
+			return Region{}, i, false
+		default:
+			part.WriteString(m)
+		}
+	}
+	return Region{}, len(lines), false
 }
 
 // RegionChoice is a person's answer for one conflicting region.

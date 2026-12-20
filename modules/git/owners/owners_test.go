@@ -65,6 +65,9 @@ func TestProblemsAreSaidPlainlyWithTheirLine(t *testing.T) {
 	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "line 2") || !strings.Contains(err.Error(), "and ") || !strings.Contains(err.Error(), File) {
 		t.Errorf("Valid: %v", err)
 	}
+}
+
+func TestAFileOverTheLimitAndAnEmptyFileAreJudgedWhole(t *testing.T) {
 	if got := Parse(strings.Repeat("a", maxBytes+1)); len(got.Problems) != 1 || got.Problems[0].Line != 0 {
 		t.Errorf("a file over the limit: %+v", got)
 	}

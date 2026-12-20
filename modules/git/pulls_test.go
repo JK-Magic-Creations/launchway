@@ -91,8 +91,8 @@ func TestAListIsNewestFirstPagedAndNarrowedWithoutShowingDescriptions(t *testing
 	if len(list) != 2 || first.body["next_cursor"] == nil {
 		t.Fatalf("the page: %+v", first)
 	}
-	top := list[0].(map[string]any)
-	if top["number"].(float64) != 3 || top["body"] != "" {
+	top, _ := list[0].(map[string]any)
+	if top["number"] != float64(3) || top["body"] != "" {
 		t.Errorf("newest first, no description: %+v", top)
 	}
 	second := w.call(t, "GET", "/repositories/payments/pulls?limit=2&cursor="+fmt.Sprint(first.body["next_cursor"]), "")

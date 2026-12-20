@@ -48,21 +48,10 @@ func Reviewers(in Pick) (people, groups []string) {
 	picked := map[string]bool{}
 	load := map[string]int{}
 	for _, f := range in.Files {
-		var cands []string
-		covered := false
-		for _, o := range f.Owners {
-			if g, ok := strings.CutPrefix(o, owners.GroupPrefix); ok {
-				if !slices.Contains(in.Groups, g) && !slices.Contains(groups, g) {
-					groups = append(groups, g)
-				}
-				covered = true
-				continue
-			}
-			switch {
-			case picked[o] || (in.Done[o] && o != in.Author):
-				covered = true // one of this file's owners is already involved
-			case o != in.Author:
-				cands = append(cands, o)
+		cands, covered, fileGroups := splitOwners(in, f.Owners, picked)
+		for _, g := range fileGroups {
+			if !slices.Contains(groups, g) {
+				groups = append(groups, g)
 			}
 		}
 		if covered && in.Mode != AssignOwners || len(cands) == 0 {
@@ -75,23 +64,51 @@ func Reviewers(in Pick) (people, groups []string) {
 			}
 			continue
 		}
-		pick := cands[in.Number%len(cands)]
-		if in.Mode == AssignLeastLoaded && in.Load != nil {
-			best := -1
-			for _, c := range cands {
-				if _, ok := load[c]; !ok {
-					load[c] = in.Load(c)
-				}
-				if best < 0 || load[c] < best {
-					best, pick = load[c], c
-				}
-			}
-		}
+		pick := pickOne(in, cands, load)
 		picked[pick] = true
 		load[pick]++
 		people = append(people, pick)
 	}
 	return people, groups
+}
+
+// splitOwners sorts the owners of one file: the people who could be asked, whether one of them is already involved (so the file is
+// covered), and the groups not yet asked.
+func splitOwners(in Pick, fileOwners []string, picked map[string]bool) (cands []string, covered bool, groups []string) {
+	for _, o := range fileOwners {
+		if g, ok := strings.CutPrefix(o, owners.GroupPrefix); ok {
+			if !slices.Contains(in.Groups, g) {
+				groups = append(groups, g)
+			}
+			covered = true
+			continue
+		}
+		switch {
+		case picked[o] || (in.Done[o] && o != in.Author):
+			covered = true // one of this file's owners is already involved
+		case o != in.Author:
+			cands = append(cands, o)
+		}
+	}
+	return cands, covered, groups
+}
+
+// pickOne chooses one of the candidates: by turns of the pull request's number, or the one with the fewest open requests.
+func pickOne(in Pick, cands []string, load map[string]int) string {
+	pick := cands[in.Number%len(cands)]
+	if in.Mode != AssignLeastLoaded || in.Load == nil {
+		return pick
+	}
+	best := -1
+	for _, c := range cands {
+		if _, ok := load[c]; !ok {
+			load[c] = in.Load(c)
+		}
+		if best < 0 || load[c] < best {
+			best, pick = load[c], c
+		}
+	}
+	return pick
 }
 
 // Eligible says a pull request may be given reviewers by the rule: it is open, ready (not a draft, no work-in-progress title)

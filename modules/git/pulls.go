@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -232,7 +233,7 @@ func (h *Hosting) pullRepository(ctx context.Context, call *api.OrgCall) (Reposi
 }
 
 // lockPull finds a pull request of a repository by its number and locks it, when If-Match (if the caller sent one) names its version.
-func (h *Hosting) lockPull(ctx context.Context, call *api.OrgCall, repo uuid.UUID, number int32) (gitdb.GitPullRequest, error) {
+func lockPull(ctx context.Context, call *api.OrgCall, repo uuid.UUID, number int32) (gitdb.GitPullRequest, error) {
 	row, err := gitdb.New(call.Unit.Tx()).LockPullRequest(ctx, gitdb.LockPullRequestParams{OrgID: call.Unit.Organization(), RepositoryID: repo, Number: number})
 	if tenancy.IsNoRows(err) {
 		return row, pullProblem(pulls.ErrNotFound)
@@ -243,31 +244,40 @@ func (h *Hosting) lockPull(ctx context.Context, call *api.OrgCall, repo uuid.UUI
 	return row, call.CheckIfMatch(pullETag(row))
 }
 
+// readBranches checks the new pull request and reads the two branches it names, as they are now.
+func (h *Hosting) readBranches(ctx context.Context, call *api.OrgCall, in NewPullBody) (pulls.New, gitview.Compare, error) {
+	n := pulls.New{Title: in.Title, Body: in.Body, SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Draft: in.Draft}
+	if err := n.Validate(); err != nil {
+		return n, gitview.Compare{}, pullProblem(err)
+	}
+	for _, b := range []string{n.SourceBranch, n.TargetBranch} {
+		if err := h.ValidBranch(b); err != nil {
+			return n, gitview.Compare{}, pullProblem(fmt.Errorf("%w: %s", pulls.ErrInvalid, err.Error()))
+		}
+	}
+	b, c, _, err := h.target(ctx, call)
+	if err != nil {
+		return n, gitview.Compare{}, err
+	}
+	cmp, err := b.Compare(ctx, c, gitview.CompareQuery{Base: "refs/heads/" + n.TargetBranch, Head: "refs/heads/" + n.SourceBranch})
+	if err != nil {
+		return n, cmp, browseProblem(err)
+	}
+	if cmp.Ahead == 0 {
+		return n, cmp, pullProblem(fmt.Errorf("%w: %s has nothing that %s lacks, so there is nothing to merge", pulls.ErrInvalid, n.SourceBranch, n.TargetBranch))
+	}
+	return n, cmp, nil
+}
+
 func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBody) (PullBody, error) {
 	u, p := call.Unit, call.Principal
 	repo, err := h.pullRepository(ctx, call)
 	if err != nil {
 		return PullBody{}, err
 	}
-	n := pulls.New{Title: in.Title, Body: in.Body, SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Draft: in.Draft}
-	if err = n.Validate(); err != nil {
-		return PullBody{}, pullProblem(err)
-	}
-	for _, b := range []string{n.SourceBranch, n.TargetBranch} {
-		if err = h.ValidBranch(b); err != nil {
-			return PullBody{}, pullProblem(fmt.Errorf("%w: %s", pulls.ErrInvalid, err.Error()))
-		}
-	}
-	b, c, _, err := h.target(ctx, call)
+	n, cmp, err := h.readBranches(ctx, call, in)
 	if err != nil {
 		return PullBody{}, err
-	}
-	cmp, err := b.Compare(ctx, c, gitview.CompareQuery{Base: "refs/heads/" + n.TargetBranch, Head: "refs/heads/" + n.SourceBranch})
-	if err != nil {
-		return PullBody{}, browseProblem(err)
-	}
-	if cmp.Ahead == 0 {
-		return PullBody{}, pullProblem(fmt.Errorf("%w: %s has nothing that %s lacks, so there is nothing to merge", pulls.ErrInvalid, n.SourceBranch, n.TargetBranch))
 	}
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	if num, qerr := q.OpenPullBetween(ctx, gitdb.OpenPullBetweenParams{OrgID: org, RepositoryID: repo.ID, SourceBranch: n.SourceBranch, TargetBranch: n.TargetBranch}); qerr == nil {
@@ -283,7 +293,7 @@ func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBod
 	if err != nil {
 		return PullBody{}, err
 	}
-	number, err := h.takePullNumber(ctx, q, org, repo.ID)
+	number, err := takePullNumber(ctx, q, org, repo.ID)
 	if err != nil {
 		return PullBody{}, err
 	}
@@ -322,7 +332,7 @@ func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBod
 	return pullBodyOf(row, n.Body), nil
 }
 
-func (h *Hosting) takePullNumber(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID) (int32, error) {
+func takePullNumber(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID) (int32, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return 0, err
@@ -386,7 +396,7 @@ func (h *Hosting) listPulls(ctx context.Context, call *api.OrgCall, _ api.None) 
 	text, _ := call.Query("q")
 	rows, err := gitdb.New(call.Unit.Tx()).ListPullRequests(ctx, gitdb.ListPullRequestsParams{
 		OrgID: call.Unit.Organization(), RepositoryID: repo.ID, State: state, Author: author, SourceBranch: source, TargetBranch: targetBranch,
-		TitleText: text, After: after, PageSize: int32(page.Limit) + 1,
+		TitleText: text, After: after, PageSize: pageSize(page.Limit),
 	})
 	if err != nil {
 		return PullPage{}, err
@@ -417,7 +427,7 @@ func (h *Hosting) changePull(ctx context.Context, call *api.OrgCall, ev pulls.Ev
 	if err != nil {
 		return PullBody{}, err
 	}
-	row, err := h.lockPull(ctx, call, repo.ID, number)
+	row, err := lockPull(ctx, call, repo.ID, number)
 	if err != nil {
 		return PullBody{}, err
 	}
@@ -425,7 +435,7 @@ func (h *Hosting) changePull(ctx context.Context, call *api.OrgCall, ev pulls.Ev
 	if err != nil {
 		return PullBody{}, err
 	}
-	row, err = h.moveState(ctx, call.Unit, call.Principal.ID, row, ev)
+	row, err = moveState(ctx, call.Unit, call.Principal.ID, row, ev)
 	if err != nil {
 		return PullBody{}, pullProblem(err)
 	}
@@ -434,7 +444,7 @@ func (h *Hosting) changePull(ctx context.Context, call *api.OrgCall, ev pulls.Ev
 }
 
 // moveState applies an event to a locked pull request, and records it.
-func (h *Hosting) moveState(ctx context.Context, u *work.Unit, by uuid.UUID, row gitdb.GitPullRequest, ev pulls.Event) (gitdb.GitPullRequest, error) {
+func moveState(ctx context.Context, u *work.Unit, by uuid.UUID, row gitdb.GitPullRequest, ev pulls.Event) (gitdb.GitPullRequest, error) {
 	state, draft, err := pulls.Next(pulls.State(row.State), row.IsDraft, ev)
 	if err != nil {
 		return row, err
@@ -471,7 +481,7 @@ func (h *Hosting) updatePull(ctx context.Context, call *api.OrgCall, in PullChan
 	if err != nil {
 		return PullBody{}, err
 	}
-	row, err := h.lockPull(ctx, call, repo.ID, number)
+	row, err := lockPull(ctx, call, repo.ID, number)
 	if err != nil {
 		return PullBody{}, err
 	}
@@ -483,48 +493,16 @@ func (h *Hosting) updatePull(ctx context.Context, call *api.OrgCall, in PullChan
 	if err != nil {
 		return PullBody{}, err
 	}
-	title, body := row.Title, text
-	if in.Title != nil {
-		n := pulls.New{Title: *in.Title, SourceBranch: "a", TargetBranch: "b"}
-		if err = n.Validate(); err != nil {
-			return PullBody{}, pullProblem(err)
-		}
-		title = n.Title
-	}
-	if in.Body != nil {
-		if len(*in.Body) > pulls.MaxBody {
-			return PullBody{}, pullProblem(fmt.Errorf("%w: the description is more than %d KiB", pulls.ErrInvalid, pulls.MaxBody/1024))
-		}
-		body = *in.Body
-	}
-	titleChanged, bodyChanged := title != row.Title, body != text
-	if titleChanged || bodyChanged {
-		sealed, serr := h.sealBody(ctx, u, row.ID, body)
-		if serr != nil {
-			return PullBody{}, serr
-		}
-		next, uerr := gitdb.New(u.Tx()).UpdatePullRequestText(ctx, gitdb.UpdatePullRequestTextParams{
-			OrgID: u.Organization(), ID: row.ID, Version: row.Version, Title: title, BodySealed: sealed, Now: u.Now(),
-		})
-		if tenancy.IsNoRows(uerr) {
-			return PullBody{}, pullProblem(pulls.Refuse("the pull request changed while it was being changed; read it again"))
-		}
-		if uerr != nil {
-			return PullBody{}, uerr
-		}
-		row = next
-		if err = u.Record(ctx, entry.Entry{Kind: KindPullEdited, Target: pullTarget(row.ID), Facts: map[string]any{
-			"number": int64(row.Number), "title": titleChanged, "body": bodyChanged,
-		}}); err != nil {
-			return PullBody{}, err
-		}
+	row, body, err := h.editText(ctx, u, row, text, in)
+	if err != nil {
+		return PullBody{}, err
 	}
 	if in.Draft != nil && *in.Draft != row.IsDraft {
 		ev := pulls.EventReady
 		if *in.Draft {
 			ev = pulls.EventDraft
 		}
-		if row, err = h.moveState(ctx, u, call.Principal.ID, row, ev); err != nil {
+		if row, err = moveState(ctx, u, call.Principal.ID, row, ev); err != nil {
 			return PullBody{}, pullProblem(err)
 		}
 	}
@@ -558,4 +536,51 @@ func (h *Hosting) listPullRevisions(ctx context.Context, call *api.OrgCall, _ ap
 		out.Items = append(out.Items, RevisionBody{Seq: int(r.Seq), Head: r.Head, Base: r.Base, Forced: r.IsForced, ActorKind: r.ActorKind, Actor: r.Actor.String(), CreatedAt: r.CreatedAt.UTC()})
 	}
 	return out, nil
+}
+
+// pageSize is how many rows to read for a page of limit items: one more, to know whether another page follows.
+func pageSize(limit int) int32 {
+	if limit < 0 || limit >= math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(limit) + 1
+}
+
+// editText applies a new title and description to a locked pull request, seals the description and records the change; the row it
+// returns is the one as it is now.
+func (h *Hosting) editText(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, text string, in PullChangeBody) (gitdb.GitPullRequest, string, error) {
+	title, body := row.Title, text
+	if in.Title != nil {
+		n := pulls.New{Title: *in.Title, SourceBranch: "a", TargetBranch: "b"}
+		if err := n.Validate(); err != nil {
+			return row, text, pullProblem(err)
+		}
+		title = n.Title
+	}
+	if in.Body != nil {
+		if len(*in.Body) > pulls.MaxBody {
+			return row, text, pullProblem(fmt.Errorf("%w: the description is more than %d KiB", pulls.ErrInvalid, pulls.MaxBody/1024))
+		}
+		body = *in.Body
+	}
+	titleChanged, bodyChanged := title != row.Title, body != text
+	if !titleChanged && !bodyChanged {
+		return row, body, nil
+	}
+	sealed, err := h.sealBody(ctx, u, row.ID, body)
+	if err != nil {
+		return row, text, err
+	}
+	next, err := gitdb.New(u.Tx()).UpdatePullRequestText(ctx, gitdb.UpdatePullRequestTextParams{
+		OrgID: u.Organization(), ID: row.ID, Version: row.Version, Title: title, BodySealed: sealed, Now: u.Now(),
+	})
+	if tenancy.IsNoRows(err) {
+		return row, text, pullProblem(pulls.Refuse("the pull request changed while it was being changed; read it again"))
+	}
+	if err != nil {
+		return row, text, err
+	}
+	return next, body, u.Record(ctx, entry.Entry{Kind: KindPullEdited, Target: pullTarget(next.ID), Facts: map[string]any{
+		"number": int64(next.Number), "title": titleChanged, "body": bodyChanged,
+	}})
 }

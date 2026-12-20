@@ -3,12 +3,12 @@ package git
 import (
 	"errors"
 	"fmt"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"log/slog"
 	"net/url"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
