@@ -99,6 +99,8 @@ type Flight struct {
 	CreatedAt  time.Time
 	StartedAt  *time.Time
 	FinishedAt *time.Time
+	// Trigger is what the push that started the Flight told; nil for a Flight a person or a service started.
+	Trigger *PushTrigger
 }
 
 // Step is one attempt of one step of a Flight.
@@ -194,6 +196,9 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 		f.CancelReason = *r.CancelReason
 	}
 	f.RefKind, f.Cause = deref(r.RefKind), deref(r.Cause)
+	if r.TriggerEvent != nil {
+		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil}
+	}
 	if len(r.Problems) > 0 {
 		if err := json.Unmarshal(r.Problems, &f.Problems); err != nil {
 			f.Problems = []definition.Problem{{Severity: definition.SeverityError, Code: "problems_unreadable", Message: "The problems of this definition could not be read."}}
@@ -270,15 +275,31 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	if err != nil {
 		return Flight{}, err
 	}
+	return f.begin(ctx, u, row, pool, ref, number, hours, nil)
+}
+
+// begin makes the Flight of a pipeline at ref, with the number and the hours admit gave, queues the work that reads its definition and
+// records it. trigger is what a push told, nil for a Flight a principal asked for.
+func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, pool uuid.UUID, ref string, number, hours int64, trigger *PushTrigger) (Flight, error) {
+	by := u.Actor()
 	id, err := uuid.NewV7()
 	if err != nil {
 		return Flight{}, err
 	}
 	wait := flight.WaitDefinitionPending
-	inserted, err := pipelinesdb.New(u.Tx()).InsertFlight(ctx, pipelinesdb.InsertFlightParams{
-		OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
-		DeadlineAt: u.Now().Add(time.Duration(hours) * time.Hour),
-	})
+	deadline := u.Now().Add(time.Duration(hours) * time.Hour)
+	var inserted pipelinesdb.PipelinesFlight
+	if trigger == nil {
+		inserted, err = pipelinesdb.New(u.Tx()).InsertFlight(ctx, pipelinesdb.InsertFlightParams{
+			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
+			DeadlineAt: deadline,
+		})
+	} else {
+		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, pipelinesdb.InsertTriggeredFlightParams{
+			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
+			DeadlineAt: deadline, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(),
+		})
+	}
 	if tenancy.IsNoRows(err) {
 		return Flight{}, ErrNotFound
 	}

@@ -72,7 +72,7 @@ type transportBinding struct {
 // transport streams. A module declares at most one transport.
 func (k *Kit) Transport(path string, routes []string, validate func(string) error,
 	decide func(context.Context, *work.Unit, string, string, func(context.Context, string) error) (uuid.UUID, int64, bool, error),
-	record func(context.Context, *work.Unit, uuid.UUID, map[string][2]string) error,
+	record func(context.Context, *work.Unit, uuid.UUID, map[string]api.RefUpdate) error,
 ) error {
 	switch {
 	case k.closed:

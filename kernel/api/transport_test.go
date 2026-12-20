@@ -74,8 +74,8 @@ func transportPermissionMatches(req api.AuthzRequest, principal api.Principal, o
 	return req.Principal == principal && req.Permission == "git.push" && req.Organization.ID() == org
 }
 
-func transportRecordMatches(id uuid.UUID, repository uuid.UUID, updates map[string][2]string) bool {
-	return id == repository && updates["refs/heads/main"] == [2]string{"old", "new"}
+func transportRecordMatches(id uuid.UUID, repository uuid.UUID, updates map[string]api.RefUpdate) bool {
+	return id == repository && updates["refs/heads/main"].Old == "old" && updates["refs/heads/main"].New == "new"
 }
 
 func TestTheTransportDoorEndsTheDecideUnitBeforeStreamingAndRecordsInAnotherUnit(t *testing.T) {
@@ -89,7 +89,7 @@ func TestTheTransportDoorEndsTheDecideUnitBeforeStreamingAndRecordsInAnotherUnit
 		call = call.Resolve(t.Context())
 		unitEnded = errors.Is(unit.Err(), work.ErrUnitEnded)
 		validCall = transportCallMatches(call, repository)
-		recordErr = call.Record(t.Context(), map[string][2]string{"refs/heads/main": {"old", "new"}})
+		recordErr = call.Record(t.Context(), map[string]api.RefUpdate{"refs/heads/main": {Old: "old", New: "new"}})
 		out.WriteHeader(http.StatusOK)
 	})
 	cfg := w.config(backend)
@@ -107,7 +107,7 @@ func TestTheTransportDoorEndsTheDecideUnitBeforeStreamingAndRecordsInAnotherUnit
 		validNames = name == "open" && operation == api.TransportReceive
 		return repository, 7, true, authorize(ctx, "git.push")
 	}
-	cfg.Record = func(ctx context.Context, u *work.Unit, id uuid.UUID, updates map[string][2]string) error {
+	cfg.Record = func(ctx context.Context, u *work.Unit, id uuid.UUID, updates map[string]api.RefUpdate) error {
 		validRecord = transportRecordMatches(id, repository, updates)
 		return u.Record(ctx, entry.Entry{Kind: "example.push_recorded", Target: entry.Ref{Kind: "example.repository", ID: id}, Facts: map[string]any{"ref": "refs/heads/main"}})
 	}

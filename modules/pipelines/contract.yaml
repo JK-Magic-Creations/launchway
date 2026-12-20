@@ -1149,6 +1149,11 @@ components:
           description: The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one.
           minLength: 36
           maxLength: 36
+        repository_id:
+          type: string
+          description: The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start.
+          minLength: 36
+          maxLength: 36
     PipelineChange:
       type: object
       description: The changes to make; a field left out is not changed.
@@ -1188,6 +1193,10 @@ components:
         pool_id:
           type: string
           description: The id of the pool of Stations that run the pipeline's Flights; an empty string clears it.
+          maxLength: 36
+        repository_id:
+          type: string
+          description: The id of the hosted repository whose pushes start the pipeline; an empty string removes the link.
           maxLength: 36
     PipelinePurge:
       type: object
@@ -1230,6 +1239,10 @@ components:
           type: string
           format: uuid
           description: The id of the pool of Stations that run the pipeline's Flights; absent until one is named.
+        repository_id:
+          type: string
+          format: uuid
+          description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
         archived:
           type: boolean
           description: Whether the pipeline is archived.
@@ -1271,6 +1284,10 @@ components:
           type: string
           format: uuid
           description: The id of the pool of Stations that run the pipeline's Flights; absent until one is named.
+        repository_id:
+          type: string
+          format: uuid
+          description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
         archived:
           type: boolean
           description: Whether the pipeline was archived.

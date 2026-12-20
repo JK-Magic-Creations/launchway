@@ -30,6 +30,7 @@ type PipelineBody struct {
 	DefinitionPath string          `json:"definition_path"`
 	Settings       json.RawMessage `json:"settings"`
 	PoolID         string          `json:"pool_id,omitempty"`
+	RepositoryID   string          `json:"repository_id,omitempty"`
 	Archived       bool            `json:"archived"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
@@ -64,6 +65,8 @@ type NewPipelineBody struct {
 	DefinitionPath string          `json:"definition_path,omitempty"`
 	Settings       json.RawMessage `json:"settings,omitempty"`
 	PoolID         string          `json:"pool_id,omitempty"`
+	// RepositoryID is the id of the hosted repository whose pushes start the pipeline.
+	RepositoryID string `json:"repository_id,omitempty"`
 }
 
 // ChangeBody is the body of pipelinesUpdatePipeline. A credential given as an empty object clears the reference.
@@ -75,6 +78,8 @@ type ChangeBody struct {
 	Settings       json.RawMessage `json:"settings,omitempty"`
 	// PoolID names the pool of Stations that run the Flights; an empty string clears it.
 	PoolID *string `json:"pool_id,omitempty"`
+	// RepositoryID links the pipeline to a hosted repository; an empty string removes the link.
+	RepositoryID *string `json:"repository_id,omitempty"`
 }
 
 // RestoreBody is the body of pipelinesRestorePipeline; a restore is under the name the pipeline had.
@@ -92,6 +97,9 @@ func bodyOf(p Pipeline) PipelineBody {
 	}
 	if p.PoolID != uuid.Nil {
 		out.PoolID = p.PoolID.String()
+	}
+	if p.RepositoryID != uuid.Nil {
+		out.RepositoryID = p.RepositoryID.String()
 	}
 	if p.Credential != (keys.SecretRef{}) {
 		ref := p.Credential
@@ -164,9 +172,13 @@ func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in New
 	if err != nil {
 		return PipelineBody{}, problem(err)
 	}
+	repository, err := parseRepository(in.RepositoryID)
+	if err != nil {
+		return PipelineBody{}, problem(err)
+	}
 	p, err := h.Create(ctx, call.Unit, NewPipeline{
 		Name: in.Name, RepositoryURL: in.RepositoryURL, Credential: credentialOfBody(in.Credential), DefaultBranch: in.DefaultBranch,
-		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool,
+		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool, RepositoryID: repository,
 	})
 	if err != nil {
 		return PipelineBody{}, problem(err)
@@ -185,6 +197,18 @@ func parsePool(s string) (uuid.UUID, error) {
 	id, err := uuid.Parse(s)
 	if err != nil || id == uuid.Nil {
 		return uuid.Nil, refuse(ErrInvalid, "the pool is the id of a pool of Stations")
+	}
+	return id, nil
+}
+
+// parseRepository reads the id of a hosted repository; empty is none.
+func parseRepository(s string) (uuid.UUID, error) {
+	if s == "" {
+		return uuid.Nil, nil
+	}
+	id, err := uuid.Parse(s)
+	if err != nil || id == uuid.Nil {
+		return uuid.Nil, refuse(ErrInvalid, "the repository is the id of a hosted repository")
 	}
 	return id, nil
 }
@@ -231,6 +255,13 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 			return PipelineBody{}, problem(perr)
 		}
 		c.PoolID = &pool
+	}
+	if in.RepositoryID != nil {
+		repository, perr := parseRepository(*in.RepositoryID)
+		if perr != nil {
+			return PipelineBody{}, problem(perr)
+		}
+		c.RepositoryID = &repository
 	}
 	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, c)
 	if err != nil {

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 // The bounds the tables keep, by the checks of the migration: a setting above them is refused, so the tables never refuse what
@@ -89,6 +91,8 @@ type Hosting struct {
 	// recordsOnly lets a repository of the platform's Git server be made with no disk (the tests of the records ask for it).
 	recordsOnly bool
 	log         *slog.Logger
+	// signals sends the signals the module declares (SignalRefUpdated); nil when the server gave the module no queue.
+	signals *module.Signals
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

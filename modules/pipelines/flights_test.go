@@ -50,7 +50,7 @@ type flightWorld struct {
 
 func newFlightWorld(t *testing.T) *flightWorld {
 	t.Helper()
-	started := moduletest.Start(t, pipelines.Module{})
+	started := moduletest.Start(t, pipelines.Module{}, gitStub{})
 	keys := crypttest.New(t)
 	erasure := &watched{}
 	participants := []tenancy.Participant{keys.Participant()}

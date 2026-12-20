@@ -13,10 +13,10 @@ import (
 
 const createPipeline = `-- name: CreatePipeline :one
 INSERT INTO pipelines.pipelines (org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field,
-    default_branch, definition_path, settings, pool_id, created_at, updated_at)
+    default_branch, definition_path, settings, pool_id, repository_id, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11::jsonb, $12, now(), now())
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id
+    $8, $9, $10, $11::jsonb, $12, $13, now(), now())
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id
 `
 
 type CreatePipelineParams struct {
@@ -32,6 +32,7 @@ type CreatePipelineParams struct {
 	DefinitionPath  string
 	Settings        []byte
 	PoolID          *uuid.UUID
+	RepositoryID    *uuid.UUID
 }
 
 // A new live pipeline. A name another live pipeline holds is refused by the unique index.
@@ -49,6 +50,7 @@ func (q *Queries) CreatePipeline(ctx context.Context, arg CreatePipelineParams) 
 		arg.DefinitionPath,
 		arg.Settings,
 		arg.PoolID,
+		arg.RepositoryID,
 	)
 	var i PipelinesPipeline
 	err := row.Scan(
@@ -70,6 +72,7 @@ func (q *Queries) CreatePipeline(ctx context.Context, arg CreatePipelineParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
 	)
 	return i, err
 }
@@ -109,7 +112,7 @@ func (q *Queries) EraseCounts(ctx context.Context, orgID uuid.UUID) (int64, erro
 }
 
 const listLive = `-- name: ListLive :many
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id FROM pipelines.pipelines
 WHERE org_id = $1 AND state = 'live' AND name_key > $2::bytea
 ORDER BY name_key
 LIMIT $3::int
@@ -150,6 +153,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PoolID,
+			&i.RepositoryID,
 		); err != nil {
 			return nil, err
 		}
@@ -162,7 +166,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 }
 
 const listTrashed = `-- name: ListTrashed :many
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id FROM pipelines.pipelines
 WHERE org_id = $1 AND state = 'trashed' AND id > $2::uuid
 ORDER BY id
 LIMIT $3::int
@@ -203,6 +207,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Pip
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PoolID,
+			&i.RepositoryID,
 		); err != nil {
 			return nil, err
 		}
@@ -215,7 +220,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Pip
 }
 
 const liveByKey = `-- name: LiveByKey :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines WHERE org_id = $1 AND name_key = $2 AND state = 'live'
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id FROM pipelines.pipelines WHERE org_id = $1 AND name_key = $2 AND state = 'live'
 `
 
 type LiveByKeyParams struct {
@@ -246,12 +251,13 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (Pipelines
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
 	)
 	return i, err
 }
 
 const lockLive = `-- name: LockLive :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
 `
 
 type LockLiveParams struct {
@@ -282,12 +288,13 @@ func (q *Queries) LockLive(ctx context.Context, arg LockLiveParams) (PipelinesPi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
 	)
 	return i, err
 }
 
 const lockTrashed = `-- name: LockTrashed :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'trashed' FOR UPDATE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'trashed' FOR UPDATE
 `
 
 type LockTrashedParams struct {
@@ -318,6 +325,7 @@ func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (Pipel
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
 	)
 	return i, err
 }
@@ -378,7 +386,7 @@ func (q *Queries) ReserveSlot(ctx context.Context, arg ReserveSlotParams) (int64
 const restorePipeline = `-- name: RestorePipeline :one
 UPDATE pipelines.pipelines SET state = 'live', trashed_at = NULL, version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'trashed'
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id
 `
 
 type RestorePipelineParams struct {
@@ -409,6 +417,7 @@ func (q *Queries) RestorePipeline(ctx context.Context, arg RestorePipelineParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
 	)
 	return i, err
 }
@@ -416,7 +425,7 @@ func (q *Queries) RestorePipeline(ctx context.Context, arg RestorePipelineParams
 const trashPipeline = `-- name: TrashPipeline :one
 UPDATE pipelines.pipelines SET state = 'trashed', trashed_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'live' AND version = $3
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id
 `
 
 type TrashPipelineParams struct {
@@ -448,6 +457,7 @@ func (q *Queries) TrashPipeline(ctx context.Context, arg TrashPipelineParams) (P
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
 	)
 	return i, err
 }
@@ -456,9 +466,9 @@ const updatePipeline = `-- name: UpdatePipeline :one
 UPDATE pipelines.pipelines
 SET repository_url = $1, credential_store = $2, credential_key = $3,
     credential_field = $4, default_branch = $5, definition_path = $6,
-    settings = $7::jsonb, pool_id = $8, is_archived = $9, version = version + 1, updated_at = now()
-WHERE org_id = $10 AND id = $11 AND state = 'live' AND version = $12
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id
+    settings = $7::jsonb, pool_id = $8, repository_id = $9, is_archived = $10, version = version + 1, updated_at = now()
+WHERE org_id = $11 AND id = $12 AND state = 'live' AND version = $13
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id
 `
 
 type UpdatePipelineParams struct {
@@ -470,6 +480,7 @@ type UpdatePipelineParams struct {
 	DefinitionPath  string
 	Settings        []byte
 	PoolID          *uuid.UUID
+	RepositoryID    *uuid.UUID
 	IsArchived      bool
 	OrgID           uuid.UUID
 	ID              uuid.UUID
@@ -487,6 +498,7 @@ func (q *Queries) UpdatePipeline(ctx context.Context, arg UpdatePipelineParams) 
 		arg.DefinitionPath,
 		arg.Settings,
 		arg.PoolID,
+		arg.RepositoryID,
 		arg.IsArchived,
 		arg.OrgID,
 		arg.ID,
@@ -512,6 +524,7 @@ func (q *Queries) UpdatePipeline(ctx context.Context, arg UpdatePipelineParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
 	)
 	return i, err
 }

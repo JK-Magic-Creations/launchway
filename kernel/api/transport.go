@@ -34,9 +34,18 @@ const (
 // repository the caller may not know; a real id and false on receive distinguish a reader who may not push. The unit is read-only.
 type TransportDecide func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error)
 
+// RefUpdate is one ref a receive acknowledged: the object ids it moved from and to, and the paths the move changed. Changed holds
+// them in order when ChangedKnown is set; when it is not (the ref is new or deleted, the change touched more files than the
+// server reads, or reading them took too long) the paths are unknown and Changed is empty: an unknown list is not an empty one.
+type RefUpdate struct {
+	Old, New     string
+	Changed      []string
+	ChangedKnown bool
+}
+
 // TransportRecord records the refs a receive acknowledged, keyed by full ref name with old and new object ids. It runs in a
 // short write unit after streaming, in the name of the principal the transport authenticated.
-type TransportRecord func(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string][2]string) error
+type TransportRecord func(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string]RefUpdate) error
 
 // TransportAuthenticator is the one credential seam of a raw transport. It receives only the Authorization header, never a
 // cookie or the request body. A zero Principal and nil error mean anonymous. The implementation defines the credential format;
@@ -59,7 +68,7 @@ type TransportCall struct {
 	Denied bool
 	Caller string
 	Err    error
-	Record func(ctx context.Context, updates map[string][2]string) error
+	Record func(ctx context.Context, updates map[string]RefUpdate) error
 	// Resolve is non-nil while admission is still lazy. A backend invokes it only after its protocol, size, rate and pending
 	// checks, then uses the returned call. It runs authentication, Organization resolution and the decide unit under one deadline.
 	// It is reusable: each call resolves from scratch, with a new start bound.
@@ -446,8 +455,8 @@ func (d *transportDoor) decide(ctx context.Context, r *http.Request, call *Trans
 
 // recordFunc closes over values, never the decide unit. The role calls it under its server-life context after the request may
 // have ended; this function adds its own short deadline and synchronously commits before returning.
-func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller) func(context.Context, map[string][2]string) error {
-	return func(ctx context.Context, updates map[string][2]string) error {
+func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller) func(context.Context, map[string]RefUpdate) error {
+	return func(ctx context.Context, updates map[string]RefUpdate) error {
 		ctx, cancel := context.WithTimeout(ctx, d.cfg.RecordTimeout)
 		defer cancel()
 		return door.Org(ctx, d.cfg.Organizations.Scope(org), false, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, &caller,

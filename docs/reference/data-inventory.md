@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-88 tables and 850 columns.
+88 tables and 855 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 813 |
+| operational | 818 |
 | public | 2 |
 
 ## Tables
@@ -934,6 +934,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `ref_kind` | operational | clear | - | - | what the ref named when a Station read the definition: branch, tag or commit |
 | `pipelines.flights` | `cause` | operational | clear | - | - | a code that says why a Flight ended failed before any step ran, such as definition_invalid |
 | `pipelines.flights` | `problems` | operational | clear | - | - | the problems of a definition that could not be planned, a JSON array of at most one hundred, with line and column, holding no value of any secret |
+| `pipelines.flights` | `trigger_event` | operational | clear | - | - | the id of the push event that started the Flight, none for a Flight a person or a service started |
+| `pipelines.flights` | `trigger_commit` | operational | clear | - | - | the commit a push moved the ref to, which the definition is read at |
+| `pipelines.flights` | `trigger_ref_kind` | operational | clear | - | - | branch or tag, what the pushed ref is |
+| `pipelines.flights` | `trigger_changed` | operational | clear | - | - | the paths the push changed, in order, or null when the server could not list them |
 | `pipelines.org_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `held` | operational | clear | - | - | the pipelines held, the trash included until each is removed for good |
@@ -955,6 +959,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | `created_at` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `updated_at` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `pool_id` | operational | clear | - | - | the pool of Stations that run the Flights of the pipeline, empty until one is named |
+| `pipelines.pipelines` | `repository_id` | operational | clear | - | - | the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start |
 | `pipelines.step_attempts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `flight_id` | operational | clear | - | - | - |

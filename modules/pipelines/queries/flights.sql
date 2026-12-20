@@ -24,6 +24,27 @@ SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @started_by_k
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
 
+-- name: InsertTriggeredFlight :one
+-- A new Flight that a push started, queued and waiting for its definition, with what the push told: the event, the commit, the kind of
+-- the ref and the changed paths (null when unknown). No row when there is no such pipeline; the one event starts one Flight of a pipeline.
+INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, started_by_kind, started_by, deadline_at, created_at,
+    trigger_event, trigger_commit, trigger_ref_kind, trigger_changed)
+SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_kind::text, @started_by_kind, @started_by, @deadline_at, now(),
+    @trigger_event, @trigger_commit, @trigger_ref_kind::text, sqlc.narg('trigger_changed')::text[]
+FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
+RETURNING *;
+
+-- name: TriggeredFlight :one
+-- The Flight a push event started in a pipeline, when it did.
+SELECT id FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND trigger_event = @trigger_event;
+
+-- name: LivePipelinesOfRepository :many
+-- The live, unarchived pipelines linked to a hosted repository, oldest first, at most most of them.
+SELECT * FROM pipelines.pipelines
+WHERE org_id = @org_id AND repository_id = @repository_id AND state = 'live' AND NOT is_archived
+ORDER BY created_at, id
+LIMIT @most::int;
+
 -- name: KeepDefinition :one
 -- The row of a definition, made when no row of the Organization holds its SHA-256 yet and kept as it is when one does; its id either way.
 INSERT INTO pipelines.definitions (org_id, id, sha256, body, schema_version, created_at)

@@ -118,9 +118,13 @@ func (n transportNotifier) PushReceived(ctx context.Context, result role.PushRes
 	if result.RepositoryVersion != n.call.RepositoryVersion {
 		return errors.New("server: the push notice and door decision have different repository versions")
 	}
-	updates := make(map[string][2]string, len(result.Updates))
+	updates := make(map[string]api.RefUpdate, len(result.Updates))
 	for _, update := range result.Updates {
-		updates[update.Ref] = [2]string{update.Old, update.New}
+		moved := api.RefUpdate{Old: update.Old, New: update.New}
+		if changed, ok := result.Changed[update.Ref]; ok && changed.Known {
+			moved.Changed, moved.ChangedKnown = changed.Paths, true
+		}
+		updates[update.Ref] = moved
 	}
 	return n.call.Record(ctx, updates)
 }

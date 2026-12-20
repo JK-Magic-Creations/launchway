@@ -90,6 +90,14 @@ flowchart LR
 | Result trigger | a CEL filter over the finished Flight, an allow-list of pipelines | One pipeline's finish starts another. |
 | Merge queue | the queue's candidate commit | See [merge queue](../git/review.md#merge-queue). |
 
+#### How a push starts a Flight
+
+A push is a signal of the Git module (`git.ref_updated`, one for each ref the push moved), sent in the unit that records the push's entry, so a push and its signal exist together or not at all. The pipelines module subscribes with a job. For each live pipeline, not archived, linked to the repository (the pipeline's `repository_id`), the job starts one Flight at the pushed commit, and starts it once however often the signal is delivered: the signal's id is kept on the Flight and is unique for the pipeline. A ref that is neither a branch nor a tag, and a ref the push deleted, start nothing. A pipeline that names no pool, or holds its limit of open Flights, starts nothing and records why (`pipelines.trigger_decided`).
+
+The definition of a pipeline is in its repository, so the push cannot be weighed against `on.push` until a Station has read it. The Flight waits for the Station like any other; the Station is told to read at the pushed commit, and the Flight must be planned from that commit. When the definition is read, `on.push` decides: a branch push is wanted when the file lists no branch and no tag, or lists a pattern the branch matches; a tag push, when a listed tag pattern matches. On a branch, `paths` need one changed path to match, and `paths_ignore` need one changed path that does not. A push that is not wanted ends the Flight canceled with the cause `not_triggered`; either way one `pipelines.trigger_decided` entry records the decision and its reason in words. Patterns are the definition's own (`*` within one path segment, `?`, `[a-z]`).
+
+The paths a push changed are read by the Git server when the ref moves (`git diff-tree` between the old and the new commit, at most `MaxChangedPaths` files and `MaxChangedBytes` of names for a ref, within `ChangedPathsTimeout` for the push). A ref the push made, or a list past a limit, is told as unknown, never as the part that was read; a filter on paths takes an unknown list as matching every path, which starts the Flight and says so in the reason.
+
 Tiers are the author's choice and a starter's default: a branch push runs the affected steps (path rules against each step's last covered commit); a pull request runs everything on the branch merged with the target; the target does not run again for a tree that was already tested.
 
 ### Event sources
@@ -225,5 +233,8 @@ erDiagram
 Not built. Each delivery module carries its wall suite and integration tests for its invariants; DLV-6 is held by a test that tries every blocking mechanism against a rollback.
 
 ## Known limits
+
+- A push is weighed against `on.push` only after a Station has read the definition, so a push the file does not want still costs a Flight number and a read of the file; the Flight ends canceled with the cause `not_triggered`. Nothing yet supersedes a Flight a newer push on the same ref makes obsolete (the cancel of Flights belongs to the next slice), and a pipeline is linked to a hosted repository by its id with no check that the repository exists: a link to none never matches a push.
+- The changed paths of a push are read at receive time and kept on the Flight; a push that made its ref has none, and the event is signaled as unknown rather than read against the empty tree.
 
 Package stores for every protocol, the platform's own container registry, and intake of upstream images are specified on [Shared library](../library/index.md#native-library) and the [roadmap](../../roadmap.md), not here.

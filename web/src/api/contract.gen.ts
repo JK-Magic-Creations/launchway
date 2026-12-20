@@ -973,6 +973,8 @@ export interface Schemas {
     readonly id: string;
     /** The id of the pool of Stations that run the pipeline's Flights; absent until one is named. */
     readonly pool_id?: string;
+    /** The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked. */
+    readonly repository_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
     readonly settings: Schemas["PipelineSettings"];
@@ -993,6 +995,8 @@ export interface Schemas {
     readonly definition_path?: string;
     /** The id of the pool of Stations that run the pipeline's Flights; an empty string clears it. */
     readonly pool_id?: string;
+    /** The id of the hosted repository whose pushes start the pipeline; an empty string removes the link. */
+    readonly repository_id?: string;
     /** The new address of the repository. */
     readonly repository_url?: string;
     readonly settings?: Schemas["PipelineSettings"];
@@ -1010,6 +1014,8 @@ export interface Schemas {
     readonly definition_path?: string;
     /** The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one. */
     readonly pool_id?: string;
+    /** The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start. */
+    readonly repository_id?: string;
     /** The address of the repository, https or ssh, kept as given. */
     readonly repository_url: string;
     readonly settings?: Schemas["PipelineSettings"];
@@ -1054,6 +1060,8 @@ export interface Schemas {
     readonly id: string;
     /** The id of the pool of Stations that run the pipeline's Flights; absent until one is named. */
     readonly pool_id?: string;
+    /** The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked. */
+    readonly repository_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
     readonly settings: Schemas["PipelineSettings"];

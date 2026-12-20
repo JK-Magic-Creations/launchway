@@ -33,12 +33,15 @@ type Module struct{}
 // deletion of an Organization.
 func (Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:       Name,
-		Explain:    "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
-		Migrations: &module.Migrations{FS: migrations},
-		Contract:   contractYAML,
-		Records:    append(kinds(), flightKinds()...),
+		Name:          Name,
+		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
+		Migrations:    &module.Migrations{FS: migrations},
+		Contract:      contractYAML,
+		Records:       append(append(kinds(), flightKinds()...), triggerKinds()...),
+		Needs:         []string{"git"},
+		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}},
 		Jobs: []module.JobKind{
+			{Kind: JobPush, Explain: "Starts a Flight of each pipeline linked to a repository for a push to one of its branches or tags, once for each pipeline however often the push is delivered; the definition read at the pushed commit decides whether the push was wanted."},
 			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
 			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
 		},
@@ -63,6 +66,7 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	h := &handlers{Records: records, Flights: NewFlights(records, kit.Stations())}
 	r := kit.API()
 	return errors.Join(
+		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
 		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),

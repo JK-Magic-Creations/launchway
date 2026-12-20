@@ -441,6 +441,9 @@ func (s *Server) notifyPush(j *pushJob, res PushResult) {
 		return
 	}
 	res.Push = Push{Organization: c.req.org, Repository: c.req.repo, RepositoryVersion: c.version, Caller: c.caller, Updates: res.Updates}
+	if len(res.Updates) > 0 {
+		res.Changed = s.changedPaths(s.auditLife, j.l.path, res.Updates)
+	}
 	if err := s.auditLife.Err(); err != nil {
 		s.log.Error("telling that a push was received", "organization", c.req.org, "repository", c.req.repo, "error", err)
 		return

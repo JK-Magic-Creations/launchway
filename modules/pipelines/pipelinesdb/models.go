@@ -71,6 +71,14 @@ type PipelinesFlight struct {
 	Cause *string
 	// class=operational; note=the problems of a definition that could not be planned, a JSON array of at most one hundred, with line and column, holding no value of any secret
 	Problems []byte
+	// class=operational; note=the id of the push event that started the Flight, none for a Flight a person or a service started
+	TriggerEvent *uuid.UUID
+	// class=operational; note=the commit a push moved the ref to, which the definition is read at
+	TriggerCommit *string
+	// class=operational; note=branch or tag, what the pushed ref is
+	TriggerRefKind *string
+	// class=operational; note=the paths the push changed, in order, or null when the server could not list them
+	TriggerChanged []string
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -133,6 +141,8 @@ type PipelinesPipeline struct {
 	UpdatedAt time.Time
 	// class=operational; note=the pool of Stations that run the Flights of the pipeline, empty until one is named
 	PoolID *uuid.UUID
+	// class=operational; note=the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start
+	RepositoryID *uuid.UUID
 }
 
 // class=operational; about=the tries of the steps of a Flight, each with its status and how it ended

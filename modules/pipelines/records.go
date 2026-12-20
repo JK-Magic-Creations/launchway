@@ -46,11 +46,13 @@ type Pipeline struct {
 	DefinitionPath string
 	Settings       json.RawMessage
 	// PoolID is the pool of Stations that run the pipeline's Flights; the nil id when none is named yet.
-	PoolID    uuid.UUID
-	Archived  bool
-	Version   int64
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	PoolID uuid.UUID
+	// RepositoryID is the hosted repository whose pushes start the pipeline's Flights; the nil id when the pipeline is linked to none.
+	RepositoryID uuid.UUID
+	Archived     bool
+	Version      int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 	// TrashedAt is when the pipeline was moved to the trash; nil for a live one.
 	TrashedAt *time.Time
 }
@@ -66,6 +68,8 @@ type NewPipeline struct {
 	Settings       json.RawMessage
 	// PoolID is the pool of Stations that run the pipeline's Flights; the nil id names none, and a Flight cannot start until one is named.
 	PoolID uuid.UUID
+	// RepositoryID is the hosted repository whose pushes start the pipeline's Flights; the nil id links none.
+	RepositoryID uuid.UUID
 }
 
 // Change is a change of a pipeline: each field that is not nil is the new value. A credential that is empty clears the reference.
@@ -76,8 +80,10 @@ type Change struct {
 	DefinitionPath *string
 	Settings       json.RawMessage
 	// PoolID is the new pool; a pointer to the nil id clears it.
-	PoolID   *uuid.UUID
-	Archived *bool
+	PoolID *uuid.UUID
+	// RepositoryID is the new link to a hosted repository; a pointer to the nil id removes the link.
+	RepositoryID *uuid.UUID
+	Archived     *bool
 }
 
 // The kinds of entry the module records, and the kind of target of each.
@@ -163,7 +169,7 @@ func credentialOf(store, key, field *string) keys.SecretRef {
 func fromRow(r pipelinesdb.PipelinesPipeline) Pipeline {
 	return Pipeline{
 		ID: r.ID, Name: r.Name, RepositoryURL: r.RepositoryUrl, Credential: credentialOf(r.CredentialStore, r.CredentialKey, r.CredentialField),
-		DefaultBranch: r.DefaultBranch, DefinitionPath: r.DefinitionPath, Settings: json.RawMessage(r.Settings), PoolID: poolOf(r.PoolID), Archived: r.IsArchived,
+		DefaultBranch: r.DefaultBranch, DefinitionPath: r.DefinitionPath, Settings: json.RawMessage(r.Settings), PoolID: poolOf(r.PoolID), RepositoryID: poolOf(r.RepositoryID), Archived: r.IsArchived,
 		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
 	}
 }
@@ -214,7 +220,7 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 	row, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
 		OrgID: org, ID: id, Name: in.Name, NameKey: nameKey(in.Name), RepositoryUrl: in.RepositoryURL,
 		CredentialStore: nullable(in.Credential.Store), CredentialKey: nullable(in.Credential.Key), CredentialField: nullable(in.Credential.Field),
-		DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: settings, PoolID: poolColumn(in.PoolID),
+		DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: settings, PoolID: poolColumn(in.PoolID), RepositoryID: poolColumn(in.RepositoryID),
 	})
 	if err != nil {
 		if tenancy.IsDuplicate(err) {
@@ -288,7 +294,7 @@ func (*Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version 
 		OrgID: org, ID: id, Version: version, RepositoryUrl: next.RepositoryURL,
 		CredentialStore: nullable(next.Credential.Store), CredentialKey: nullable(next.Credential.Key),
 		CredentialField: nullable(next.Credential.Field), DefaultBranch: next.DefaultBranch, DefinitionPath: next.DefinitionPath,
-		Settings: next.Settings, PoolID: poolColumn(next.PoolID), IsArchived: next.Archived,
+		Settings: next.Settings, PoolID: poolColumn(next.PoolID), RepositoryID: poolColumn(next.RepositoryID), IsArchived: next.Archived,
 	})
 	if err != nil {
 		return Pipeline{}, err
@@ -306,7 +312,7 @@ func (*Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version 
 func apply(p Pipeline, c Change) (Pipeline, []entry.Entry, error) {
 	var out []entry.Entry
 	for _, step := range []func(*Pipeline, Change) (string, bool, error){
-		setRepositoryURL, setCredential, setDefaultBranch, setDefinitionPath, setSettings, setPool,
+		setRepositoryURL, setCredential, setDefaultBranch, setDefinitionPath, setSettings, setPool, setRepository,
 	} {
 		field, changed, err := step(&p, c)
 		if err != nil {
@@ -395,6 +401,14 @@ func setPool(p *Pipeline, c Change) (string, bool, error) {
 	}
 	p.PoolID = *c.PoolID
 	return "pool", true, nil
+}
+
+func setRepository(p *Pipeline, c Change) (string, bool, error) {
+	if c.RepositoryID == nil || *c.RepositoryID == p.RepositoryID {
+		return "", false, nil
+	}
+	p.RepositoryID = *c.RepositoryID
+	return "repository", true, nil
 }
 
 // sameJSON says whether two JSON objects hold the same values, whatever their spacing and order of keys: each is decoded and

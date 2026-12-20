@@ -177,7 +177,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return PlanWork{}, notFound(err)
 	}
-	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: fl.Ref, DefinitionPath: pr.DefinitionPath}
+	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath}
 	if pr.CredentialStore != nil && pr.CredentialKey != nil {
 		ref := keys.SecretRef{Store: *pr.CredentialStore, Key: *pr.CredentialKey}
 		if pr.CredentialField != nil {
@@ -225,15 +225,22 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if fl.DefinitionID != nil {
 		return false, ErrNotHeld // planned already, by another item: a second result is a conflict, not a second set of steps
 	}
-	if err = in.checkAgainst(fl.Ref); err != nil {
+	if err = in.checkAgainst(planRef(fl)); err != nil {
 		return false, err
 	}
 	if in.Outcome == stations.OutcomeFailed {
 		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{unreadable(in.Code)}, "", "")
 	}
-	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
+	in = forTrigger(fl, in)
+	return false, f.planRead(ctx, u, fl, in)
+}
+
+// planRead parses the definition a Station read for a Flight that is still queued. A definition that does not read fails the Flight; one
+// that does is held to the push that started the Flight, if one did, and planned if it was wanted.
+func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, in PlanResult) error {
+	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
-		return false, notFound(err)
+		return notFound(err)
 	}
 	key, ok := definition.PathKey(pr.DefinitionPath)
 	if !ok {
@@ -241,9 +248,53 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	res := definition.Parse([]byte(in.Definition), definition.Options{File: pr.DefinitionPath, Key: key})
 	if res.Err() != nil {
-		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, res.Problems, in.Commit, in.RefKind)
+		return endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, res.Problems, in.Commit, in.RefKind)
 	}
-	return false, f.plan(ctx, u, fl, pr, res.Definition, in)
+	if wanted, err := f.decideTrigger(ctx, u, fl, pr, res.Definition, in); err != nil || !wanted {
+		return err
+	}
+	return f.plan(ctx, u, fl, pr, res.Definition, in)
+}
+
+// planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, and
+// otherwise the ref the Flight was asked to run at.
+func planRef(fl pipelinesdb.PipelinesFlight) string {
+	if fl.TriggerCommit != nil {
+		return *fl.TriggerCommit
+	}
+	return fl.Ref
+}
+
+// forTrigger gives a result the kind of ref a push moved: the Station read a commit, and the Flight runs for the branch or the tag.
+func forTrigger(fl pipelinesdb.PipelinesFlight, in PlanResult) PlanResult {
+	if fl.TriggerRefKind != nil {
+		in.RefKind = *fl.TriggerRefKind
+	}
+	return in
+}
+
+// decideTrigger holds a Flight that a push started to the on.push of the definition read at the pushed commit: it records the decision with its
+// reason, and when the push was not wanted it ends the Flight canceled with the cause not_triggered. It answers whether to plan; a Flight
+// no push started is always planned.
+func (*Flights) decideTrigger(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult) (bool, error) {
+	if fl.TriggerRefKind == nil {
+		return true, nil
+	}
+	kind := deref(fl.TriggerRefKind)
+	wanted, reason := decidePush(def.On.Push, kind, fl.Ref, fl.TriggerChanged, fl.TriggerChanged != nil)
+	decision := DecisionStarted
+	if !wanted {
+		decision = DecisionSkipped
+	}
+	if err := u.Record(ctx, entry.Entry{Kind: KindTriggerDecided, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"pipeline": pr.ID, "flight": fl.ID, "ref": truncate(fl.Ref, refBound), "decision": decision, "reason": truncate(reason, 200),
+	}}); err != nil {
+		return false, err
+	}
+	if wanted {
+		return true, nil
+	}
+	return false, endFlight(ctx, u, fl, flight.Canceled, CauseNotTriggered, nil, in.Commit, in.RefKind)
 }
 
 // unreadable is the problem a Flight keeps of a definition the Station could not read.
