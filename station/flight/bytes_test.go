@@ -137,9 +137,10 @@ func sumHex(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-// The log of a step is sent to the server in parts of at most the bound, in order, as the masker let it out: a value the step prints
-// never leaves the Station, the object is ended with its size and the SHA-256 of what was sent, and the step's result follows.
-func TestTheLogOfAStepIsSentMaskedInPartsAndEnded(t *testing.T) {
+// logRun runs a step that prints a value and then a long log, with the Station able to send, and answers the objects the server saw and the
+// work of the item.
+func logRun(t *testing.T) (*rig, *fakeObjects, agent.Work) {
+	t.Helper()
 	out := strings.Repeat("a line of the log that is long enough to fill the parts\n", 50000) // 2.7 MiB
 	r := newRig(t, func(w *stepWork) {
 		w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy"}}
@@ -154,10 +155,15 @@ func TestTheLogOfAStepIsSentMaskedInPartsAndEnded(t *testing.T) {
 	r.withObjects(objs)
 	w := work(t, 7)
 	w.Secrets = r.layer()
-	res, report, err := r.handle(w)
-	if err != nil || !res.Reported || report.Outcome != "succeeded" {
+	if res, report, err := r.handle(w); err != nil || !res.Reported || report.Outcome != "succeeded" {
 		t.Fatalf("%+v, %+v, %v", res, report, err)
 	}
+	return r, objs, w
+}
+
+// The log of a step is sent to the server in parts of at most the bound, in order, under the fence of the claim.
+func TestTheLogOfAStepIsSentInPartsInOrder(t *testing.T) {
+	_, objs, _ := logRun(t)
 	appends := objs.callsOf("append")
 	if len(appends) < 3 {
 		t.Fatalf("a log of 2.7 MiB went in %d parts, want at least three", len(appends))
@@ -169,16 +175,21 @@ func TestTheLogOfAStepIsSentMaskedInPartsAndEnded(t *testing.T) {
 		}
 		offset += int64(len(c.data))
 	}
-	log := objs.object("log")
-	if int64(len(log)) != offset || strings.Contains(string(log), fakeValue) || !strings.Contains(string(log), "the key is ***") {
-		t.Errorf("the log the server holds (%d bytes) shows a value or lost the mask", len(log))
-	}
 	commits := objs.callsOf("commit")
-	if len(commits) != 1 || commits[0].name != "log" || commits[0].fence != 7 || commits[0].offset != offset || commits[0].sum != sumHex(log) {
+	if log := objs.object("log"); len(commits) != 1 || commits[0].name != "log" || commits[0].fence != 7 || commits[0].offset != offset || commits[0].sum != sumHex(log) {
 		t.Errorf("the end of the log: %+v, want one commit of %d bytes with their SHA-256", commits, offset)
 	}
-	onDisk, err := os.ReadFile(filepath.Join(r.dirs.logs, w.Item.String()+".log"))
-	if err != nil || !bytes.Equal(onDisk, log) {
+}
+
+// A value the step prints never leaves the Station: the log the server holds is the masked one the Station keeps in its own file, and no
+// request to the module's routes carries the value.
+func TestTheLogOfAStepIsSentMasked(t *testing.T) {
+	r, objs, w := logRun(t)
+	log := objs.object("log")
+	if strings.Contains(string(log), fakeValue) || !strings.Contains(string(log), "the key is ***") {
+		t.Errorf("the log the server holds (%d bytes) shows a value or lost the mask", len(log))
+	}
+	if onDisk, err := os.ReadFile(filepath.Join(r.dirs.logs, w.Item.String()+".log")); err != nil || !bytes.Equal(onDisk, log) {
 		t.Errorf("the Station's own file and the server's log differ: %v", err)
 	}
 	if strings.Contains(r.m.allBodies(), fakeValue) {
@@ -308,7 +319,7 @@ func writeWorkspace(t *testing.T, dir string, files map[string]string) {
 			}
 			continue
 		}
-		if err := os.WriteFile(path, []byte(text), 0o640); err != nil {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -335,13 +346,12 @@ func entriesOfTar(t *testing.T, raw []byte) map[string]string {
 	}
 }
 
-// The files a step names are packed from its workspace into one tar file for each named set, sent whole to the slot the set's place in the
-// list gives it, and listed with each file's path, size, SHA-256 and mode in the result. A link out of the workspace, a directory, and a file
-// no pattern names are not in it.
-func TestAStepsNamedFilesAreKeptAsOneObjectEachAndListed(t *testing.T) {
+// packRun runs a step that names two sets of files in a workspace with files in and out of them, a link out of it among them.
+func packRun(t *testing.T) (*fakeObjects, stepResult) {
+	t.Helper()
 	r := newRig(t, func(w *stepWork) {
 		w.Artifacts = []artifactWork{{Name: "dist", Paths: []string{"dist/"}}, {Name: "reports", Paths: []string{"reports/*.txt", "notes.md"}}}
-	}, func(w io.Writer, s agent.Step) (agent.Outcome, error) {
+	}, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
 		writeWorkspace(t, s.Workspace, map[string]string{
 			"dist/app.bin": strings.Repeat("b", 1300), "dist/sub/deep.txt": "deep\n", "dist/escape": "link:/etc/hostname", "dist/up": "link:../outside",
 			"reports/a.txt": "report a\n", "reports/b.log": "not named\n", "notes.md": "notes\n", "other/c.txt": "not named\n",
@@ -354,6 +364,13 @@ func TestAStepsNamedFilesAreKeptAsOneObjectEachAndListed(t *testing.T) {
 	if err != nil || !res.Reported || report.Outcome != "succeeded" || len(report.Artifacts) != 2 {
 		t.Fatalf("%+v, %+v, %v", res, report, err)
 	}
+	return objs, report
+}
+
+// The files a step names are packed from its workspace into one tar file for each named set: a link out of the workspace, a directory and a
+// file no pattern names are not in it.
+func TestAStepsNamedFilesArePackedIntoOneTarFileEach(t *testing.T) {
+	objs, _ := packRun(t)
 	dist := entriesOfTar(t, objs.object("artifact-1"))
 	if len(dist) != 2 || dist["dist/app.bin"] != strings.Repeat("b", 1300) || dist["dist/sub/deep.txt"] != "deep\n" {
 		t.Errorf("the first artifact holds %v, want dist/app.bin and dist/sub/deep.txt and no link", keysOf(dist))
@@ -362,20 +379,24 @@ func TestAStepsNamedFilesAreKeptAsOneObjectEachAndListed(t *testing.T) {
 	if len(reports) != 2 || reports["reports/a.txt"] != "report a\n" || reports["notes.md"] != "notes\n" {
 		t.Errorf("the second artifact holds %v", keysOf(reports))
 	}
+}
+
+// Each set is sent whole in the parts the server says, to the slot the set's place in the list gives it, ended with its size and SHA-256 under
+// the fence, and listed with each file's path, size, SHA-256 and mode in the result.
+func TestAStepsNamedFilesAreSentWholeEndedAndListed(t *testing.T) {
+	objs, report := packRun(t)
 	m := report.Artifacts[0].Manifest
-	if report.Artifacts[0].Name != "dist" || len(m) != 2 || m[0].Path != "dist/app.bin" || m[0].Size != 1300 || m[0].SHA256 != sumHex([]byte(strings.Repeat("b", 1300))) || m[0].Mode != 0o640 {
+	if report.Artifacts[0].Name != "dist" || len(m) != 2 || m[0].Path != "dist/app.bin" || m[0].Size != 1300 || m[0].SHA256 != sumHex([]byte(strings.Repeat("b", 1300))) || m[0].Mode != 0o600 {
 		t.Errorf("the manifest of the first artifact: %+v", report.Artifacts[0])
+	}
+	commits := map[string]sent{}
+	for _, c := range objs.callsOf("commit") {
+		commits[c.name] = c
 	}
 	for _, name := range []string{"artifact-1", "artifact-2"} {
 		raw := objs.object(name)
-		var commit *sent
-		for _, c := range objs.callsOf("commit") {
-			if c.name == name {
-				commit = &c
-			}
-		}
-		if commit == nil || commit.fence != 4 || commit.offset != int64(len(raw)) || commit.sum != sumHex(raw) {
-			t.Errorf("the end of %s: %+v for %d bytes", name, commit, len(raw))
+		if c := commits[name]; c.fence != 4 || c.offset != int64(len(raw)) || c.sum != sumHex(raw) {
+			t.Errorf("the end of %s: %+v for %d bytes", name, c, len(raw))
 		}
 	}
 	if parts := objs.callsOf("part"); len(parts) < 3 {
@@ -396,7 +417,7 @@ func keysOf(m map[string]string) []string {
 func TestAnArtifactThatCannotBeKeptNeverChangesTheStepsOutcome(t *testing.T) {
 	r := newRig(t, func(w *stepWork) {
 		w.Artifacts = []artifactWork{{Name: "big", Paths: []string{"big/"}}, {Name: "many", Paths: []string{"many/"}}, {Name: "ok", Paths: []string{"ok/"}}, {Name: "refused", Paths: []string{"ok/"}}}
-	}, func(w io.Writer, s agent.Step) (agent.Outcome, error) {
+	}, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
 		files := map[string]string{"big/file": strings.Repeat("z", 4096), "ok/file": "fine\n"}
 		for i := range 5 {
 			files["many/f"+string(rune('a'+i))] = "x"
@@ -433,7 +454,7 @@ func TestAStepWhoseHoldWasLostSendsNothingMore(t *testing.T) {
 	objs := newFakeObjects()
 	r.withObjects(objs)
 	ctx, cancel := context.WithCancel(t.Context())
-	r.e.run = func(w io.Writer, _ agent.Step) (agent.Outcome, error) {
+	r.e.run = func(io.Writer, agent.Step) (agent.Outcome, error) {
 		cancel()
 		return agent.Outcome{}, ctx.Err()
 	}

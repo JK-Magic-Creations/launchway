@@ -35,21 +35,39 @@ func (w *testWorld) readIn(module string, scope tenancy.Scope, id uuid.UUID) (bl
 	return read, err
 }
 
-// A module decides, in its unit, to read an object of its own kinds, and reads it after the unit: the object while it grows and once it was
-// ended, with a wait for bytes past a place that is answered when they come. An object of another module's kind, one of another
-// Organization and one that is not there are told the same.
-func TestAModuleReadsAnObjectOfItsOwnKindsAfterItsUnitHasEnded(t *testing.T) {
-	w := newWorld(t)
+// layer is a growing object of the kind of the module "image", with the lease it is written under and what it holds.
+type layer struct {
+	w     *testWorld
+	g     blob.Growing
+	lease blob.Lease
+	sent  int64
+}
+
+func (w *testWorld) startLayer() *layer {
+	w.T.Helper()
 	g, lease, err := w.Svc.CreateGrowing(w.Ctx(), w.A, blob.GrowParams{Kind: blob.KindImageLayer, Holder: newHolder()})
 	if err != nil {
-		t.Fatal(err)
+		w.T.Fatal(err)
 	}
-	part := []byte("the first part of a layer\n")
-	if _, err = w.Svc.Append(w.Ctx(), w.A, g.ID, lease.Token, 0, bytes.NewReader(part), int64(len(part)), store.SHA256Hex(part)); err != nil {
-		t.Fatal(err)
+	return &layer{w: w, g: g, lease: lease}
+}
+
+// add appends a part at the end of the object.
+func (l *layer) add(part []byte) {
+	l.w.T.Helper()
+	if _, err := l.w.Svc.Append(l.w.Ctx(), l.w.A, l.g.ID, l.lease.Token, l.sent, bytes.NewReader(part), int64(len(part)), store.SHA256Hex(part)); err != nil {
+		l.w.T.Fatal(err)
 	}
-	read, err := w.readIn("image", w.A, g.ID)
-	if err != nil || read.State.Size != int64(len(part)) || read.State.Final {
+	l.sent += int64(len(part))
+}
+
+// A module decides, in its unit, to read an object of its own kinds, and reads it after the unit: a range of it while it grows.
+func TestAModuleReadsAGrowingObjectOfItsOwnKindsAfterItsUnitHasEnded(t *testing.T) {
+	w := newWorld(t)
+	l := w.startLayer()
+	l.add([]byte("the first part of a layer\n"))
+	read, err := w.readIn("image", w.A, l.g.ID)
+	if err != nil || read.State.Size != l.sent || read.State.Final {
 		t.Fatalf("the read of a growing object: %+v %v", read.State, err)
 	}
 	rc, _, err := read.Open(w.Ctx(), 4, 5)
@@ -62,42 +80,60 @@ func TestAModuleReadsAnObjectOfItsOwnKindsAfterItsUnitHasEnded(t *testing.T) {
 	if err = rc.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// A wait for bytes past the end is answered when a part comes.
-	more := []byte("and another\n")
+}
+
+// A wait for bytes past the end of a growing object is answered when a part comes, and once the object was ended a read of it says so.
+func TestAModuleWaitsForTheBytesOfAGrowingObjectAndSeesItEnded(t *testing.T) {
+	w := newWorld(t)
+	l := w.startLayer()
+	l.add([]byte("the first part\n"))
+	read, err := w.readIn("image", w.A, l.g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := l.sent
 	done := make(chan blob.Growing, 1)
 	go func() {
-		got, _ := read.Wait(w.Ctx(), int64(len(part)))
+		got, werr := read.Wait(w.Ctx(), before)
+		if werr != nil {
+			w.T.Error(werr)
+		}
 		done <- got
 	}()
 	time.Sleep(100 * time.Millisecond)
-	if _, err = w.Svc.Append(w.Ctx(), w.A, g.ID, lease.Token, int64(len(part)), bytes.NewReader(more), int64(len(more)), store.SHA256Hex(more)); err != nil {
-		t.Fatal(err)
-	}
+	l.add([]byte("and another\n"))
 	select {
 	case got := <-done:
-		if got.Size != int64(len(part)+len(more)) {
+		if got.Size != l.sent {
 			t.Errorf("the wait ended at %+v", got)
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("a wait for bytes was not answered when they came")
 	}
-	if _, err = w.Svc.CommitGrowing(w.Ctx(), w.A, g.ID, lease.Token, int64(len(part)+len(more)), nil); err != nil {
+	if _, err = w.Svc.CommitGrowing(w.Ctx(), w.A, l.g.ID, l.lease.Token, l.sent, nil); err != nil {
 		t.Fatal(err)
 	}
-	if ended, rerr := w.readIn("image", w.A, g.ID); rerr != nil || !ended.State.Final || ended.State.Size != int64(len(part)+len(more)) {
+	if ended, rerr := w.readIn("image", w.A, l.g.ID); rerr != nil || !ended.State.Final || ended.State.Size != l.sent {
 		t.Errorf("the read of an object that was ended: %+v %v", ended.State, rerr)
 	}
+}
+
+// An object of another module's kind, one of another Organization's and one that is not there are told the same.
+func TestAnObjectAModuleDoesNotOwnIsNotFoundToIt(t *testing.T) {
+	w := newWorld(t)
+	l := w.startLayer()
+	l.add([]byte("a layer\n"))
 	for name, c := range map[string]struct {
 		module string
 		scope  tenancy.Scope
 		id     uuid.UUID
 	}{
-		"a module that does not own the kind": {"other", w.A, g.ID},
-		"another Organization":                {"image", w.B, g.ID},
+		"a module that does not own the kind": {"other", w.A, l.g.ID},
+		"another Organization":                {"image", w.B, l.g.ID},
 		"an object that is not there":         {"image", w.A, uuid.New()},
 	} {
-		if _, rerr := w.readIn(c.module, c.scope, c.id); !errors.Is(rerr, blob.ErrNotFound) {
-			t.Errorf("%s: %v", name, rerr)
+		if _, err := w.readIn(c.module, c.scope, c.id); !errors.Is(err, blob.ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

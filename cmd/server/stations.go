@@ -63,7 +63,7 @@ type stationParts struct {
 // newStationParts makes them. An item queued on this server wakes the Stations waiting here once its transaction has committed
 // (the queue's after-commit wake), and is told to the other servers by the notifier. moduleKinds are the kinds of item the modules
 // declare (module.Set.ItemKinds); the units the modules are handed check them, and access.HoldStation holds each Station.
-func newStationParts(pool *data.Pool, clk clock.Clock, log *slog.Logger, rec *records.Recorder, moduleKinds map[string]string) (stationParts, error) {
+func newStationParts(pool *data.Pool, clk clock.Clock, log *slog.Logger, rec *records.Recorder, svc stations.BlobParts, set *module.Set) (stationParts, error) {
 	waiters := stations.NewWaiters(stations.WaitLimits{})
 	notifier, err := stations.NewNotifier(poolSignals{pool: pool, log: log}, waiters, stations.NotifyLimits{}, func(err error) {
 		log.Warn("a signal of work queued for Stations could not be sent; the waiting Stations find it at their next sweep", slog.Any("error", err))
@@ -71,14 +71,18 @@ func newStationParts(pool *data.Pool, clk clock.Clock, log *slog.Logger, rec *re
 	if err != nil {
 		return stationParts{}, fmt.Errorf("the Stations' notifier: %w", err)
 	}
-	queue, err := stations.New(stations.Config{Clock: clk, Recorder: rec, ModuleKinds: moduleKinds, Wake: func(org, pool uuid.UUID, labels []string) {
+	queue, err := stations.New(stations.Config{Clock: clk, Recorder: rec, ModuleKinds: set.ItemKinds(), Wake: func(org, pool uuid.UUID, labels []string) {
 		waiters.Wake(org, pool, labels)
 		notifier.Queued(org, pool, labels)
 	}})
 	if err != nil {
 		return stationParts{}, fmt.Errorf("the queue of station items: %w", err)
 	}
-	return stationParts{queue: queue, units: queue.Units(access.HoldStation), waiters: waiters, notifier: notifier}, nil
+	objects, err := newStationObjects(clk, svc, set)
+	if err != nil {
+		return stationParts{}, err
+	}
+	return stationParts{queue: queue, units: queue.Units(access.HoldStation), waiters: waiters, notifier: notifier, objects: objects}, nil
 }
 
 // run starts what the Stations' queue runs on every server: the notifier's hearing of the other servers' signals and its sending of

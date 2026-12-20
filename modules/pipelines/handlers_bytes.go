@@ -97,7 +97,7 @@ func (h *handlers) readStepLogText(ctx context.Context, call *api.OrgCall, _ api
 		if rerr != nil {
 			return nil, flightProblem(rerr)
 		}
-		return LogTextBody{Attempt: t.Attempt, Offset: t.Offset, NextOffset: t.NextOffset, Size: t.Size, Complete: t.Complete, Text: t.Text}, nil
+		return LogTextBody(t), nil
 	})
 	return LogTextBody{}, nil
 }

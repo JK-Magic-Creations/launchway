@@ -130,41 +130,40 @@ var (
 	maxFileHeader = 4
 )
 
-// open runs the opener of a file under the request's context and checks what it says before any byte is written: the media type is
-// one the contract allows, the part is inside the file, and the headers and the name are plain.
-func (p *pipe) openFile(ctx context.Context, f File) (*opened, error) {
-	want := parseRange(p.r.Header.Get("Range"))
-	rc, info, err := f.Open(ctx, want)
-	if err != nil {
-		return nil, err
-	}
-	fail := func(why string) (*opened, error) {
-		return nil, internal().WithCause(errors.Join(errBadFile, errors.New(why), rc.Close()))
-	}
+// refusedInfo says what is wrong with what an opener said, or "": the media type is one the contract allows, the part is inside the file, and
+// the name and the headers are plain.
+func refusedInfo(info FileInfo) string {
 	switch {
 	case !containsString(contract.AnswerMedia(), info.Media):
-		return fail("the media type " + info.Media)
+		return "the media type " + info.Media
 	case info.Total < 0 || info.Start < 0 || info.Length < 0 || info.Start+info.Length > info.Total:
-		return fail("the part is not inside the file")
+		return "the part is not inside the file"
 	case info.Name != "" && !attachmentRe.MatchString(info.Name):
-		return fail("the name of the file")
+		return "the name of the file"
 	case len(info.Headers) > maxFileHeader:
-		return fail("too many headers")
+		return "too many headers"
 	}
 	for name, value := range info.Headers {
 		if !headerName.MatchString(name) || !safeHeader(value) {
-			return fail("the header " + name)
+			return "the header " + name
 		}
+	}
+	return ""
+}
+
+// openFile runs the opener of a file under the request's context and checks what it says before any byte is written.
+func (p *pipe) openFile(ctx context.Context, f File) (*opened, error) {
+	rc, info, err := f.Open(ctx, parseRange(p.r.Header.Get("Range")))
+	if err != nil {
+		return nil, err
+	}
+	if why := refusedInfo(info); why != "" {
+		return nil, internal().WithCause(errors.Join(errBadFile, errors.New(why), rc.Close()))
 	}
 	status := http.StatusOK
-	if info.Length > 0 && (info.Start != 0 || info.Length != info.Total) {
+	if _, declared := p.rt.op.Responses[http.StatusPartialContent]; declared && info.Length > 0 && (info.Start != 0 || info.Length != info.Total) {
 		// A part with bytes in it is a 206; an empty one (a read at the end of a growing file) is a 200 that holds nothing.
 		status = http.StatusPartialContent
-	}
-	if status == http.StatusPartialContent {
-		if _, declared := p.rt.op.Responses[status]; !declared {
-			status = http.StatusOK
-		}
 	}
 	return &opened{rc: rc, info: info, status: status}, nil
 }

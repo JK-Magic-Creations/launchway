@@ -20,6 +20,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/objectblob"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
@@ -121,6 +122,8 @@ type world struct {
 	// cell is the cell, for a test that suspends or deletes an Organization; rec is the ledger of the Organizations.
 	cell *wall.Cell
 	rec  *records.Recorder
+	// blob stands for the blob service the objects Stations write are kept through.
+	blob *objectblob.Blob
 	// refuseAgents puts the rule that refuses an agent every decision around the server's Authorizer, as the server of the product has
 	// it; a test that wants the identity part's own answers leaves it off.
 	refuseAgents bool
@@ -150,7 +153,7 @@ func newWorldWith(t testing.TB, size wall.Pool) *world {
 	}
 	return &world{
 		repos: &fakeRepositories{gone: map[uuid.UUID]bool{}, trashed: map[uuid.UUID]bool{}}, t: t, door: directory.New(cell), orgs: api.CellOrganizations(cell), platform: api.CellPlatform(cell),
-		clk: clk, logs: &lockedBuffer{}, url: url, cell: cell, rec: rec,
+		clk: clk, logs: &lockedBuffer{}, url: url, cell: cell, rec: rec, blob: objectblob.New(),
 	}
 }
 
@@ -183,8 +186,16 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	limit := func(context.Context, tenancy.Tx, tenancy.Scope) (int64, error) { return 64, nil }
+	objects, err := stations.NewObjects(stations.ObjectsConfig{Blob: w.blob, Clock: w.clk, Writes: map[string]map[string]stations.Write{"test.step": {
+		"log":      {Module: "test", Name: "log", BlobKind: "test-log", Growing: true, MaxBytes: limit},
+		"artifact": {Module: "test", Name: "artifact", BlobKind: "test-artifact", MaxBytes: limit},
+	}}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
 	svc, err := access.New(access.Config{
-		Queue: queue, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
+		Queue: queue, Objects: objects, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
 		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.cell.GetByID, Permissions: permissions(w.t),
 	})

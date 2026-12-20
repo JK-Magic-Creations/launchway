@@ -210,19 +210,22 @@ var shaHex = func(s string) bool {
 	return true
 }
 
-// checkManifest says what is wrong with a list of files, or "": every path relative, plain, bounded and listed once, every size not
-// negative, every digest SHA-256 in lower-case hexadecimal, and every mode a permission.
+// plainPath says whether the path of a file of an artifact is one the Station may name: relative, inside the workspace, bounded, text, with
+// no control byte.
+func plainPath(p string) bool {
+	return p != "" && len(p) <= manifestPathBound && !strings.HasPrefix(p, "/") && !slices.Contains(strings.Split(p, "/"), "..") &&
+		!strings.ContainsRune(p, 0) && utf8.ValidString(p)
+}
+
+// checkManifest says what is wrong with a list of files, or "": every path plain and listed once, every size not negative, every digest
+// SHA-256 in lower-case hexadecimal, every mode a permission, the list no longer than the setting and the text of it bounded.
 func checkManifest(m []ManifestEntry, maxFiles int64) string {
 	if int64(len(m)) > maxFiles {
 		return dropTooMany
 	}
 	seen := make(map[string]bool, len(m))
 	for _, e := range m {
-		switch {
-		case e.Path == "" || len(e.Path) > manifestPathBound || strings.HasPrefix(e.Path, "/") || slices.Contains(strings.Split(e.Path, "/"), "..") ||
-			strings.ContainsRune(e.Path, 0) || !utf8.ValidString(e.Path) || seen[e.Path]:
-			return dropManifest
-		case e.Size < 0 || !shaHex(e.SHA256) || e.Mode < 0 || e.Mode > 0o7777:
+		if !plainPath(e.Path) || seen[e.Path] || e.Size < 0 || !shaHex(e.SHA256) || e.Mode < 0 || e.Mode > 0o7777 {
 			return dropManifest
 		}
 		seen[e.Path] = true
@@ -235,8 +238,7 @@ func checkManifest(m []ManifestEntry, maxFiles int64) string {
 
 // keepBytes accepts what the Station wrote for the attempt's item under the fence it reported under, in the unit that finishes the
 // attempt: it notes the log, keeps each artifact the Station listed that is there, within the settings, and lets go of every object any
-// other fence wrote. It changes nothing of the attempt's outcome: an artifact that cannot be kept is recorded as dropped. attempt is
-// the row as finished, and the result is the Station's.
+// other fence wrote. It changes nothing of the attempt's outcome: an artifact that cannot be kept is recorded as dropped.
 func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult) error {
 	if f.blobs == nil {
 		return nil
@@ -245,28 +247,20 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	if err != nil {
 		return err
 	}
-	db := pipelinesdb.New(u.Tx())
-	keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: s.attempt.ID}
 	byName := map[string]uuid.UUID{}
 	for _, w := range written {
 		byName[w.Name] = w.ID
 	}
-	if id, ok := byName[WriteLog]; ok {
-		if rd, rerr := f.blobs.Read(ctx, u, id); rerr == nil && rd.State().Final {
-			keep.LogObjectID = &id
-			keep.LogBytes.Int64, keep.LogBytes.Valid = rd.State().Size, true
-			keep.LogComplete.Bool, keep.LogComplete.Valid = true, true
-		} else if rerr != nil && !errors.Is(rerr, blob.ErrNotFound) {
-			return rerr
-		}
-		// A log the Station did not end is kept by nothing: the blob part removes it when it expires.
+	keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: s.attempt.ID}
+	if err = f.noteLog(ctx, u, byName[WriteLog], &keep); err != nil {
+		return err
 	}
 	keptIDs, err := f.keepArtifacts(ctx, u, s, byName, in)
 	if err != nil {
 		return err
 	}
 	keep.ArtifactCount = clampInt32(int64(len(keptIDs)))
-	if _, err = db.KeepAttemptLog(ctx, keep); err != nil {
+	if _, err = pipelinesdb.New(u.Tx()).KeepAttemptLog(ctx, keep); err != nil {
 		return err
 	}
 	// Whatever another fence wrote, and whatever this one wrote that was not kept, is let go of: the blob part collects it.
@@ -283,6 +277,25 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	return nil
 }
 
+// noteLog notes the log of the attempt in the row to keep when the Station wrote it and ended it. A log the Station did not end is kept by
+// nothing: the blob part removes it when it expires.
+func (f *Flights) noteLog(ctx context.Context, u *work.Unit, id uuid.UUID, keep *pipelinesdb.KeepAttemptLogParams) error {
+	if id == uuid.Nil {
+		return nil
+	}
+	rd, err := f.blobs.Read(ctx, u, id)
+	if errors.Is(err, blob.ErrNotFound) || (err == nil && !rd.State().Final) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	keep.LogObjectID = &id
+	keep.LogBytes.Int64, keep.LogBytes.Valid = rd.State().Size, true
+	keep.LogComplete.Bool, keep.LogComplete.Valid = true, true
+	return nil
+}
+
 // letGoOf lets go of every object the Stations wrote for an item whose result is not taken (its attempt was lost or ended before the
 // report): the objects they ended are collected by the blob part, and the ones they did not end expire.
 func (f *Flights) letGoOf(ctx context.Context, u *work.Unit, item uuid.UUID) error {
@@ -295,67 +308,89 @@ func (f *Flights) letGoOf(ctx context.Context, u *work.Unit, item uuid.UUID) err
 	return nil
 }
 
+// artifactLimits are the settings that bound the artifacts of a result, and what the Flight holds already.
+type artifactLimits struct {
+	maxFiles, budget, used int64
+}
+
 // keepArtifacts keeps the artifacts of the result that are there and within the settings, and says which objects it kept.
 func (f *Flights) keepArtifacts(ctx context.Context, u *work.Unit, s stepOf, byName map[string]uuid.UUID, in StepResult) (map[uuid.UUID]bool, error) {
 	kept := map[uuid.UUID]bool{}
 	if len(in.Artifacts) == 0 {
 		return kept, nil
 	}
-	declared := definedArtifacts(s)
-	maxFiles, err := f.records.settings.Int(ctx, u, SettingArtifactMaxFiles)
+	lim, err := f.limitsOf(ctx, u, s)
 	if err != nil {
 		return nil, err
 	}
-	budget, err := f.records.settings.Int(ctx, u, SettingArtifactMaxFlightBytes)
-	if err != nil {
-		return nil, err
-	}
-	db := pipelinesdb.New(u.Tx())
-	used, err := db.FlightArtifactBytes(ctx, pipelinesdb.FlightArtifactBytesParams{OrgID: u.Organization(), FlightID: s.flight.ID})
-	if err != nil {
-		return nil, err
-	}
-	seen := map[string]bool{}
+	declared, seen := definedArtifacts(s), map[string]bool{}
 	for _, a := range in.Artifacts {
 		slot := slices.Index(declared, a.Name)
-		id, there := byName[artifactSlot(slot)]
-		reason := ""
-		var size int64
-		switch {
-		case slot < 0 || seen[a.Name]:
-			reason = dropUnknown
-		case !there:
-			reason = dropMissing
-		default:
-			reason, size, err = f.sizeOfArtifact(ctx, u, id, a, maxFiles)
-			if err != nil {
-				return nil, err
-			}
+		id := byName[artifactSlot(slot)]
+		reason, size, err := f.reasonFor(ctx, u, a, slot < 0 || seen[a.Name], id, lim)
+		if err != nil {
+			return nil, err
 		}
 		seen[a.Name] = true
-		if reason == "" && used+size > budget {
-			reason = dropOverFlow
-		}
 		if reason != "" {
-			if err = f.dropArtifact(ctx, u, s, a.Name, reason, size); err != nil {
+			if err = dropArtifact(ctx, u, s, a.Name, reason, size); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		manifest, merr := json.Marshal(a.Manifest)
-		if merr != nil {
-			return nil, merr
-		}
-		if _, err = db.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
-			OrgID: u.Organization(), ID: uuid.New(), FlightID: s.flight.ID, AttemptID: s.attempt.ID,
-			Name: a.Name, ObjectID: id, Files: clampInt32(int64(len(a.Manifest))), Bytes: size, Manifest: manifest,
-		}); err != nil {
+		if err = keepArtifact(ctx, u, s, a, id, size); err != nil {
 			return nil, err
 		}
-		used += size
+		lim.used += size
 		kept[id] = true
 	}
 	return kept, nil
+}
+
+// limitsOf reads the settings that bound the artifacts of a result and how many bytes of them the Flight holds.
+func (f *Flights) limitsOf(ctx context.Context, u *work.Unit, s stepOf) (artifactLimits, error) {
+	var lim artifactLimits
+	var err error
+	if lim.maxFiles, err = f.records.settings.Int(ctx, u, SettingArtifactMaxFiles); err != nil {
+		return lim, err
+	}
+	if lim.budget, err = f.records.settings.Int(ctx, u, SettingArtifactMaxFlightBytes); err != nil {
+		return lim, err
+	}
+	lim.used, err = pipelinesdb.New(u.Tx()).FlightArtifactBytes(ctx, pipelinesdb.FlightArtifactBytesParams{OrgID: u.Organization(), FlightID: s.flight.ID})
+	return lim, err
+}
+
+// reasonFor says why an artifact of a result is not kept, or "" and its size: the definition does not name it (or it was named twice), the
+// object is not there, its list of files or its size is over a limit, or the Flight's budget would be passed.
+func (f *Flights) reasonFor(ctx context.Context, u *work.Unit, a ArtifactResult, unknown bool, id uuid.UUID, lim artifactLimits) (string, int64, error) {
+	switch {
+	case unknown:
+		return dropUnknown, 0, nil
+	case id == uuid.Nil:
+		return dropMissing, 0, nil
+	}
+	reason, size, err := f.sizeOfArtifact(ctx, u, id, a, lim.maxFiles)
+	if err != nil || reason != "" {
+		return reason, size, err
+	}
+	if lim.used+size > lim.budget {
+		return dropOverFlow, size, nil
+	}
+	return "", size, nil
+}
+
+// keepArtifact makes the row of an artifact the module keeps.
+func keepArtifact(ctx context.Context, u *work.Unit, s stepOf, a ArtifactResult, id uuid.UUID, size int64) error {
+	manifest, err := json.Marshal(a.Manifest)
+	if err != nil {
+		return err
+	}
+	_, err = pipelinesdb.New(u.Tx()).InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
+		OrgID: u.Organization(), ID: uuid.New(), FlightID: s.flight.ID, AttemptID: s.attempt.ID,
+		Name: a.Name, ObjectID: id, Files: clampInt32(int64(len(a.Manifest))), Bytes: size, Manifest: manifest,
+	})
+	return err
 }
 
 // sizeOfArtifact checks the manifest and the stored object of an artifact, and says why it cannot be kept, or "" and its size: the size
@@ -378,7 +413,7 @@ func (f *Flights) sizeOfArtifact(ctx context.Context, u *work.Unit, id uuid.UUID
 }
 
 // dropArtifact records that an artifact was not kept.
-func (f *Flights) dropArtifact(ctx context.Context, u *work.Unit, s stepOf, name, why string, size int64) error {
+func dropArtifact(ctx context.Context, u *work.Unit, s stepOf, name, why string, size int64) error {
 	return u.Record(ctx, entry.Entry{Kind: KindArtifactDropped, Target: flightTarget(s.flight.ID), Facts: map[string]any{
 		"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "name": name, "reason": why, "bytes": size,
 	}})
@@ -423,7 +458,7 @@ func (f *Flights) logObjectOf(ctx context.Context, u *work.Unit, a pipelinesdb.P
 	return uuid.Nil, ErrNoLog
 }
 
-// ErrNoLog: the attempt has no log: none was written, or the attempt did not run.
+// ErrNoLog says the attempt has no log: none was written, or the attempt did not run.
 var ErrNoLog = errors.New("pipelines: the attempt has no log")
 
 // LogRead is what a read of a log asks for: the attempt (zero is the latest), where to start, how many bytes at most, the last bytes of it
@@ -645,7 +680,7 @@ func artifactOf(r pipelinesdb.PipelinesArtifact) (Artifact, error) {
 	return a, nil
 }
 
-// ErrNoArtifact: the Flight has no such artifact.
+// ErrNoArtifact says the Flight has no such artifact.
 var ErrNoArtifact = errors.New("pipelines: the Flight has no such artifact")
 
 func notFoundArtifact(err error) error {

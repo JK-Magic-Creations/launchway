@@ -164,34 +164,45 @@ func received(t *testing.T, body []byte) int64 {
 // written reads what the module finds written for the item under the fence it asks about: the names, and the bytes of each object.
 func (w *writerWorld) written(fence int64) map[string][]byte {
 	w.t.Helper()
-	scope := w.scopes["acme"]
-	out := map[string][]byte{}
+	return readObjectsOf(w.t, w.parts[0], w.scopes["acme"], w.item, fence)
+}
+
+// readObjectsOf lists the objects the Stations wrote for an item under a fence, as the kernel notes them, and reads the bytes of each.
+func readObjectsOf(t *testing.T, p *parts, scope tenancy.Scope, item uuid.UUID, fence int64) map[string][]byte {
+	t.Helper()
 	var found []stations.Written
-	if err := wall.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+	if err := wall.InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		found, err = w.parts[0].stations.objects.ObjectsOf(ctx, tx, scope, w.item, fence)
+		found, err = p.stations.objects.ObjectsOf(ctx, tx, scope, item, fence)
 		return err
 	}); err != nil {
-		w.t.Fatal(err)
+		t.Fatal(err)
 	}
-	ctx := actortest.User(w.t.Context(), uuid.New(), uuid.New())
+	return readObjects(t, p, scope, found)
+}
+
+// readObjects reads the bytes of the objects a Station wrote, by name, as the blob part holds them.
+func readObjects(t *testing.T, p *parts, scope tenancy.Scope, found []stations.Written) map[string][]byte {
+	t.Helper()
+	ctx := actortest.User(t.Context(), uuid.New(), uuid.New())
+	out := map[string][]byte{}
 	for _, o := range found {
 		var rd io.ReadCloser
 		var err error
 		if o.Growing {
-			rd, _, err = w.parts[0].blob.OpenGrowing(ctx, scope, o.ID, 0, -1)
+			rd, _, err = p.blob.OpenGrowing(ctx, scope, o.ID, 0, -1)
 		} else {
-			rd, err = w.parts[0].blob.Open(ctx, scope, o.ID, 0, -1)
+			rd, err = p.blob.Open(ctx, scope, o.ID, 0, -1)
 		}
 		if err != nil {
-			w.t.Fatal(err)
+			t.Fatal(err)
 		}
 		data, err := io.ReadAll(rd)
 		if err != nil {
-			w.t.Fatal(err)
+			t.Fatal(err)
 		}
 		if err = rd.Close(); err != nil {
-			w.t.Fatal(err)
+			t.Fatal(err)
 		}
 		out[o.Name] = data
 	}
@@ -275,13 +286,13 @@ func TestAPartAfterTheFenceMovedIsRefused(t *testing.T) {
 		t.Fatalf("the part of the request that had passed: %v", err)
 	}
 	// Asking after the fence moved is refused at once, and writes nothing.
-	if status, body := w.appendTo("log", old, int64(len(first)+len(stale)), stale); status != 409 {
-		t.Errorf("a part under the lost fence: %d %s, want 409", status, body)
+	if code, text := w.appendTo("log", old, int64(len(first)+len(stale)), stale); code != 409 {
+		t.Errorf("a part under the lost fence: %d %s, want 409", code, text)
 	}
 	// The holder of the new fence writes its own log and commits it.
 	second := []byte("written under the second fence\n")
-	if status, body := w.appendTo("log", next, 0, second); status != 200 {
-		t.Fatalf("a part under the new fence: %d %s", status, body)
+	if code, text := w.appendTo("log", next, 0, second); code != 200 {
+		t.Fatalf("a part under the new fence: %d %s", code, text)
 	}
 	status, body := w.st.do(w.r, "PUT", w.target+"log/commit", access.StationObjectCommit{Fence: next, Size: int64(len(second))})
 	check(t, status, body, 200, "commit under the new fence")
@@ -294,27 +305,34 @@ func TestAPartAfterTheFenceMovedIsRefused(t *testing.T) {
 	}
 }
 
-// uploadWhole sends an object whole: the start, each part, and the commit; it returns the answer of the commit.
-func (w *writerWorld) uploadWhole(fence int64, name string, data []byte, twice bool) (int, []byte) {
-	w.t.Helper()
-	status, body := w.st.do(w.r, "PUT", w.target+name+"/start", access.StationObjectStart{Fence: fence, Size: int64(len(data))})
+// sendWholeObject sends an object whole as a Station does: the start, each part (twice when asked, to see it kept once) and the commit; it
+// answers the answer of the commit, or of the first step that was refused.
+func sendWholeObject(t *testing.T, st *program, r *running, target string, fence int64, name string, data []byte, twice bool) (int, []byte) {
+	t.Helper()
+	status, body := st.do(r, "PUT", target+name+"/start", access.StationObjectStart{Fence: fence, Size: int64(len(data))})
 	if status != 200 {
 		return status, body
 	}
 	var session access.StationObjectSession
 	if err := json.Unmarshal(body, &session); err != nil || session.PartSize < 1 {
-		w.t.Fatalf("the start answered %s: %v", body, err)
+		t.Fatalf("the start answered %s: %v", body, err)
 	}
 	for n := 1; n <= session.Parts; n++ {
 		lo := int64(n-1) * session.PartSize
 		part := data[lo:min(int64(len(data)), lo+session.PartSize)]
 		for range map[bool]int{false: 1, true: 2}[twice] {
-			if status, body = w.st.bytesCall(w.r, "PUT", fmt.Sprintf("%s%s/parts/%d?fence=%d", w.target, name, n, fence), part, sumOf(part)); status != 200 {
+			if status, body = st.bytesCall(r, "PUT", fmt.Sprintf("%s%s/parts/%d?fence=%d", target, name, n, fence), part, sumOf(part)); status != 200 {
 				return status, body
 			}
 		}
 	}
-	return w.st.do(w.r, "PUT", w.target+name+"/commit", access.StationObjectCommit{Fence: fence, Size: int64(len(data))})
+	return st.do(r, "PUT", target+name+"/commit", access.StationObjectCommit{Fence: fence, Size: int64(len(data))})
+}
+
+// uploadWhole sends an object whole for the item the world holds.
+func (w *writerWorld) uploadWhole(fence int64, name string, data []byte, twice bool) (int, []byte) {
+	w.t.Helper()
+	return sendWholeObject(w.t, w.st, w.r, w.target, fence, name, data, twice)
 }
 
 // The same part sent twice is kept once, for a log that grows and for an object sent whole.

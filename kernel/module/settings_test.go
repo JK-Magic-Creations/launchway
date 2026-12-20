@@ -1,12 +1,15 @@
 package module_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // limit is a setting the tests change one field of.
@@ -90,5 +93,44 @@ func TestOnlyASettingOfOrganizationsTakesAnOrganizationsValue(t *testing.T) {
 	}
 	if _, err := set.CheckSetting("notes", "max", strings.Repeat("9", 30)); !errors.Is(err, module.ErrSetting) {
 		t.Errorf("a number past 64 bits: %v", err)
+	}
+}
+
+// A kernel part that works for a module's kind of item reads the module's own integer setting for an Organization: the Organization's own
+// value where the operator gave one, else the cell's, else the default; a setting of another type or that the module does not have is not one.
+func TestAKernelPartReadsAModulesIntegerSettingForAnOrganization(t *testing.T) {
+	set, err := module.Load(limit(func(*module.Setting) {}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cell, _ := wall.NewCellWith(t, wall.Pool{Settings: set})
+	acme := wall.NewOrganization(t, cell, "acme")
+	read := func(name string) (int64, error) {
+		var got int64
+		ierr := wall.InOrg(t.Context(), acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (rerr error) {
+			got, rerr = set.IntIn(ctx, tx, acme, "notes", name)
+			return rerr
+		})
+		return got, ierr
+	}
+	if got, rerr := read("max"); rerr != nil || got != 10 {
+		t.Errorf("the default: %d %v", got, rerr)
+	}
+	if err = set.Configure(map[string]string{"notes.max": "20"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, rerr := read("max"); rerr != nil || got != 20 {
+		t.Errorf("the cell's value: %d %v", got, rerr)
+	}
+	if err = cell.SetModuleSetting(t.Context(), acme.Organization(), "notes", "max", "30"); err != nil {
+		t.Fatal(err)
+	}
+	if got, rerr := read("max"); rerr != nil || got != 30 {
+		t.Errorf("the Organization's value: %d %v", got, rerr)
+	}
+	for _, name := range []string{"shared", "missing"} {
+		if _, rerr := read(name); !errors.Is(rerr, module.ErrSetting) {
+			t.Errorf("the setting %s: %v", name, rerr)
+		}
 	}
 }

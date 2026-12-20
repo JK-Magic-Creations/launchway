@@ -4,141 +4,28 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
-	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/objectblob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
-// fakeBlob is the part of the blob service a Station's objects use, with the answers the tests need: growing objects that hold what they were
-// given, sessions, and a record of what was unlinked.
-type fakeBlob struct {
-	mu       sync.Mutex
-	growing  map[uuid.UUID]*bytes.Buffer
-	sessions map[uuid.UUID]int64
-	unlinked []uuid.UUID
-	holders  map[uuid.UUID]blob.Holder
-	abandon  []uuid.UUID
-}
-
-func newFakeBlob() *fakeBlob {
-	return &fakeBlob{growing: map[uuid.UUID]*bytes.Buffer{}, sessions: map[uuid.UUID]int64{}, holders: map[uuid.UUID]blob.Holder{}}
-}
-
-func (f *fakeBlob) CreateGrowing(_ context.Context, _ tenancy.Scope, p blob.GrowParams) (blob.Growing, blob.Lease, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	id := uuid.New()
-	f.growing[id] = &bytes.Buffer{}
-	f.holders[id] = p.Holder
-	return blob.Growing{ID: id, Kind: p.Kind}, blob.Lease{Token: 1}, nil
-}
-
-func (f *fakeBlob) Append(_ context.Context, _ tenancy.Scope, id uuid.UUID, _, offset int64, body io.Reader, size int64, _ string) (blob.Appended, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	buf, ok := f.growing[id]
-	if !ok {
-		return blob.Appended{}, blob.ErrNotFound
-	}
-	if offset != int64(buf.Len()) {
-		return blob.Appended{}, &blob.OffsetError{Received: int64(buf.Len())}
-	}
-	if _, err := io.CopyN(buf, body, size); err != nil {
-		return blob.Appended{}, err
-	}
-	return blob.Appended{Received: int64(buf.Len())}, nil
-}
-
-func (f *fakeBlob) CommitGrowing(_ context.Context, _ tenancy.Scope, id uuid.UUID, _, size int64, _ []byte) (blob.Growing, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if buf := f.growing[id]; buf == nil || int64(buf.Len()) != size {
-		return blob.Growing{}, blob.ErrIncomplete
-	}
-	return blob.Growing{ID: id, Size: size, Final: true}, nil
-}
-
-func (f *fakeBlob) AbandonGrowing(_ context.Context, _ tenancy.Scope, id uuid.UUID, _ int64) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.abandon = append(f.abandon, id)
-	delete(f.growing, id)
-	return nil
-}
-
-func (f *fakeBlob) CreateSession(_ context.Context, _ tenancy.Scope, p blob.SessionParams) (blob.Session, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	id := uuid.New()
-	f.sessions[id] = p.PlainSize
-	f.holders[id] = p.Holder
-	return blob.Session{ID: id, PartSize: 8, Parts: int((p.PlainSize + 7) / 8)}, nil
-}
-
-func (f *fakeBlob) UploadPart(_ context.Context, _ tenancy.Scope, id uuid.UUID, n int, _ io.Reader, size int64, _ string) (blob.PartInfo, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if _, ok := f.sessions[id]; !ok {
-		return blob.PartInfo{}, blob.ErrNotFound
-	}
-	return blob.PartInfo{Size: size}, nil
-}
-
-func (f *fakeBlob) Commit(_ context.Context, _ tenancy.Scope, id uuid.UUID) (blob.Object, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	size, ok := f.sessions[id]
-	if !ok {
-		return blob.Object{}, blob.ErrNotFound
-	}
-	return blob.Object{ID: id, PlainSize: size}, nil
-}
-
-func (f *fakeBlob) GetSession(_ context.Context, _ tenancy.Scope, id uuid.UUID) (blob.Session, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	size, ok := f.sessions[id]
-	if !ok {
-		return blob.Session{}, blob.ErrNotFound
-	}
-	return blob.Session{ID: id, PartSize: 8, Parts: int((size + 7) / 8)}, nil
-}
-
-func (f *fakeBlob) Abort(_ context.Context, _ tenancy.Scope, id uuid.UUID) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.sessions, id)
-	return nil
-}
-
-func (f *fakeBlob) Unlink(_ context.Context, _ tenancy.Tx, _ tenancy.Scope, id uuid.UUID, h blob.Holder) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.holders[id] != h {
-		return errors.New("the object is not held by that record")
-	}
-	f.unlinked = append(f.unlinked, id)
-	return nil
-}
-
 // objectsFixture is the unit fixture with the objects of Stations over a fake blob service: ping's kind of item writes a log that grows
 // and an artifact that is sent whole, each bounded by 64 bytes.
 type objectsFixture struct {
 	*unitFixture
 	objects *stations.Objects
-	blob    *fakeBlob
+	blob    *objectblob.Blob
 }
 
 func newObjectsFixture(t *testing.T) *objectsFixture {
 	t.Helper()
-	f := &objectsFixture{unitFixture: newUnitFixture(t), blob: newFakeBlob()}
+	f := &objectsFixture{unitFixture: newUnitFixture(t), blob: objectblob.New()}
 	limit := func(context.Context, tenancy.Tx, tenancy.Scope) (int64, error) { return 64, nil }
 	var err error
 	f.objects, err = stations.NewObjects(stations.ObjectsConfig{Blob: f.blob, Clock: f.clk, ListLimit: 10, Writes: map[string]map[string]stations.Write{
@@ -154,7 +41,7 @@ func newObjectsFixture(t *testing.T) *objectsFixture {
 	return f
 }
 
-// plan is what the request of a Station finds, in the Organization's transaction.
+// plan is what the request of a Station finds, in the Organization's transaction: the plan, or why there is none.
 func (f *objectsFixture) plan(station, item uuid.UUID, fence int64, name string) (stations.Plan, error) {
 	f.t.Helper()
 	var plan stations.Plan
@@ -164,6 +51,24 @@ func (f *objectsFixture) plan(station, item uuid.UUID, fence int64, name string)
 		return nil
 	})
 	return plan, err
+}
+
+// mustPlan is plan for a hold that is there.
+func (f *objectsFixture) mustPlan(station, item uuid.UUID, fence int64, name string) stations.Plan {
+	f.t.Helper()
+	plan, err := f.plan(station, item, fence, name)
+	if err != nil {
+		f.t.Fatalf("the plan of %s: %v", name, err)
+	}
+	return plan
+}
+
+// held is an item of ping that a Station of acme holds, with the Station and the claim.
+func (f *objectsFixture) held() (station, item uuid.UUID, claim stations.Claim) {
+	f.t.Helper()
+	station = f.station(f.acme)
+	item = f.enqueueIn(f.acme, "ping.echo")
+	return station, item, f.claim(f.acme, station)
 }
 
 // A Station writes an object only of an item it holds under the fence it names, and only one the kind declares; every refusal of the
@@ -176,9 +81,7 @@ func TestAPlanNeedsTheItemHeldUnderTheFenceAndAnObjectTheKindDeclares(t *testing
 		t.Fatalf("an item that is not claimed: %v", err)
 	}
 	got := f.claim(f.acme, st)
-	if _, err := f.plan(st, item, got.Fence, "log"); err != nil {
-		t.Fatalf("the held item: %v", err)
-	}
+	f.mustPlan(st, item, got.Fence, "log")
 	for name, c := range map[string]struct {
 		station, item uuid.UUID
 		fence         int64
@@ -203,83 +106,77 @@ func TestAPlanNeedsTheItemHeldUnderTheFenceAndAnObjectTheKindDeclares(t *testing
 	}
 }
 
-// A log grows by parts at the offset it ends at, is bounded by the module's limit, is ended once, and what a Station wrote under one fence is
-// not what the module reads under another.
+// A log grows by parts at the offset it ends at, is bounded by the module's limit, and is ended once.
 func TestALogGrowsByPartsWithinItsLimitAndIsEndedOnce(t *testing.T) {
 	f := newObjectsFixture(t)
-	st := f.station(f.acme)
-	item := f.enqueueIn(f.acme, "ping.echo")
-	got := f.claim(f.acme, st)
+	st, item, got := f.held()
 	ctx := f.t.Context()
-	plan, err := f.plan(st, item, got.Fence, "log")
-	if err != nil {
+	plan := f.mustPlan(st, item, got.Fence, "log")
+	if _, err := f.objects.Append(ctx, plan, 0, bytes.NewReader([]byte("hello ")), 6, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.objects.Append(ctx, plan, 0, bytes.NewReader([]byte("hello ")), 6, ""); err != nil {
-		t.Fatal(err)
+	if plan = f.mustPlan(st, item, got.Fence, "log"); plan.Row == nil || !plan.Row.Growing {
+		t.Fatalf("the plan after the first part: %+v", plan)
 	}
-	if plan, err = f.plan(st, item, got.Fence, "log"); err != nil || plan.Row == nil || !plan.Row.Growing {
-		t.Fatalf("the plan after the first part: %+v %v", plan, err)
-	}
-	if _, err = f.objects.Append(ctx, plan, 6, bytes.NewReader([]byte("world")), 5, ""); err != nil {
+	if _, err := f.objects.Append(ctx, plan, 6, bytes.NewReader([]byte("world")), 5, ""); err != nil {
 		t.Fatal(err)
 	}
 	var offset *blob.OffsetError
-	if _, err = f.objects.Append(ctx, plan, 3, bytes.NewReader([]byte("xx")), 2, ""); !errors.As(err, &offset) || offset.Received != 11 {
+	if _, err := f.objects.Append(ctx, plan, 3, bytes.NewReader([]byte("xx")), 2, ""); !errors.As(err, &offset) || offset.Received != 11 {
 		t.Errorf("a part at another place: %v", err)
 	}
-	if _, err = f.objects.Append(ctx, plan, 11, bytes.NewReader(make([]byte, 60)), 60, ""); !errors.Is(err, stations.ErrTooBig) {
-		t.Errorf("a part past the limit: %v", err)
+	for name, c := range map[string]struct {
+		offset, size int64
+	}{"a part past the limit": {11, 60}, "a negative offset": {-1, 1}} {
+		if _, err := f.objects.Append(ctx, plan, c.offset, bytes.NewReader(make([]byte, c.size)), c.size, ""); !errors.Is(err, stations.ErrTooBig) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
-	if _, err = f.objects.Append(ctx, plan, -1, nil, 1, ""); !errors.Is(err, stations.ErrTooBig) {
-		t.Errorf("a negative offset: %v", err)
+	if g, err := f.objects.CommitGrowing(ctx, plan, 11, nil); err != nil || g.Size != 11 {
+		t.Fatalf("the end of the log: %+v %v", g, err)
 	}
-	if _, err = f.objects.Start(ctx, plan, 10); !errors.Is(err, stations.ErrObjectKind) {
-		t.Errorf("a start of an object that grows: %v", err)
-	}
-	if _, err = f.objects.UploadPart(ctx, plan, 1, nil, 0, ""); !errors.Is(err, stations.ErrObjectKind) {
-		t.Errorf("a part of an object that grows: %v", err)
-	}
-	if _, err = f.objects.CommitWhole(ctx, plan); !errors.Is(err, stations.ErrObjectKind) {
-		t.Errorf("a whole commit of an object that grows: %v", err)
-	}
-	if g, cerr := f.objects.CommitGrowing(ctx, plan, 11, nil); cerr != nil || g.Size != 11 {
-		t.Fatalf("the end of the log: %+v %v", g, cerr)
-	}
-	committed, _ := f.plan(st, item, got.Fence, "log")
-	if _, err = f.objects.Append(ctx, committed, 11, bytes.NewReader([]byte("more")), 4, ""); !errors.Is(err, blob.ErrNotGrowing) {
+	ended := f.mustPlan(st, item, got.Fence, "log")
+	if _, err := f.objects.Append(ctx, ended, 11, bytes.NewReader([]byte("more")), 4, ""); !errors.Is(err, blob.ErrNotGrowing) {
 		t.Errorf("a part of a log that was ended: %v", err)
 	}
-	empty, _ := f.plan(st, item, got.Fence, "artifact")
-	if _, err = f.objects.CommitGrowing(ctx, empty, 0, nil); !errors.Is(err, stations.ErrObjectKind) {
-		t.Errorf("a growing commit of an object sent whole: %v", err)
-	}
-	other, _ := f.plan(st, item, got.Fence, "log")
-	other.Row = nil
-	if _, err = f.objects.CommitGrowing(ctx, other, 0, nil); !errors.Is(err, stations.ErrNoObject) {
+	none := ended
+	none.Row = nil
+	if _, err := f.objects.CommitGrowing(ctx, none, 0, nil); !errors.Is(err, stations.ErrNoObject) {
 		t.Errorf("the end of an object nothing was sent to: %v", err)
 	}
-	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
-		written, werr := f.objects.Units().WrittenIn(ctx, u, item, 0)
-		if werr != nil || len(written) != 1 || written[0].Name != "log" || !written[0].Committed || !written[0].Growing || written[0].Fence != got.Fence {
-			t.Errorf("what the module reads under the item's fence: %+v %v", written, werr)
+}
+
+// What an object of the other form is asked is refused: an object that grows is not started or sent in parts, and one sent whole does not
+// take a part at an offset or an end of a growing one.
+func TestAnObjectIsWrittenOnlyInTheFormTheKindDeclares(t *testing.T) {
+	f := newObjectsFixture(t)
+	st, item, got := f.held()
+	ctx := f.t.Context()
+	growing := f.mustPlan(st, item, got.Fence, "log")
+	whole := f.mustPlan(st, item, got.Fence, "artifact")
+	for name, err := range map[string]error{
+		"a start of an object that grows": func() error { _, e := f.objects.Start(ctx, growing, 10); return e }(),
+		"a part of an object that grows":  func() error { _, e := f.objects.UploadPart(ctx, growing, 1, nil, 0, ""); return e }(),
+		"a whole end of one that grows":   func() error { _, e := f.objects.CommitWhole(ctx, growing); return e }(),
+		"a part at an offset of one sent whole": func() error {
+			_, e := f.objects.Append(ctx, whole, 0, nil, 0, "")
+			return e
+		}(),
+		"a growing end of one sent whole": func() error { _, e := f.objects.CommitGrowing(ctx, whole, 0, nil); return e }(),
+	} {
+		if !errors.Is(err, stations.ErrObjectKind) {
+			t.Errorf("%s: %v", name, err)
 		}
-		if written, werr = f.objects.Units().WrittenIn(ctx, u, item, got.Fence+1); werr != nil || len(written) != 0 {
-			t.Errorf("what the module reads under another fence: %+v %v", written, werr)
-		}
-		return nil
-	})
+	}
 }
 
 // An object sent whole is started once for a fence, sent in parts, and ended once; the start sent again answers the same, and a size
 // past the limit is refused.
 func TestAnObjectSentWholeIsStartedOnceAndEndedOnce(t *testing.T) {
 	f := newObjectsFixture(t)
-	st := f.station(f.acme)
-	item := f.enqueueIn(f.acme, "ping.echo")
-	got := f.claim(f.acme, st)
+	st, item, got := f.held()
 	ctx := f.t.Context()
-	plan, _ := f.plan(st, item, got.Fence, "artifact")
+	plan := f.mustPlan(st, item, got.Fence, "artifact")
 	if _, err := f.objects.Start(ctx, plan, 65); !errors.Is(err, stations.ErrTooBig) {
 		t.Errorf("a size past the limit: %v", err)
 	}
@@ -293,10 +190,9 @@ func TestAnObjectSentWholeIsStartedOnceAndEndedOnce(t *testing.T) {
 	if err != nil || first.Parts != 3 {
 		t.Fatalf("the start: %+v %v", first, err)
 	}
-	plan, _ = f.plan(st, item, got.Fence, "artifact")
-	again, err := f.objects.Start(ctx, plan, 20)
-	if err != nil || again.ID != first.ID {
-		t.Errorf("the start sent again: %+v %v, want the same upload", again, err)
+	plan = f.mustPlan(st, item, got.Fence, "artifact")
+	if again, serr := f.objects.Start(ctx, plan, 20); serr != nil || again.ID != first.ID {
+		t.Errorf("the start sent again: %+v %v, want the same upload", again, serr)
 	}
 	for n := 1; n <= 3; n++ {
 		if _, err = f.objects.UploadPart(ctx, plan, n, bytes.NewReader(make([]byte, 8)), 8, ""); err != nil {
@@ -306,51 +202,40 @@ func TestAnObjectSentWholeIsStartedOnceAndEndedOnce(t *testing.T) {
 	if obj, cerr := f.objects.CommitWhole(ctx, plan); cerr != nil || obj.PlainSize != 20 {
 		t.Errorf("the end: %+v %v", obj, cerr)
 	}
-	if _, err = f.objects.Append(ctx, plan, 0, nil, 0, ""); !errors.Is(err, stations.ErrObjectKind) {
-		t.Errorf("a part appended to an object sent whole: %v", err)
-	}
 }
 
-// The module reads the objects of its own items only, and lets go of the committed objects of every fence but the one it accepts, as the
-// holder of the item's record; a unit of another module, another Organization or an item that is not there are told the same.
-func TestTheModuleReadsItsOwnItemsAndLetsGoOfTheOtherFences(t *testing.T) {
+// The module reads what Stations wrote for its items under one fence and no other: the item's own fence when it is not told, a fence it
+// names, and nothing of another module's item, another Organization's or one that is not there.
+func TestTheModuleReadsWhatWasWrittenUnderTheFenceItAsksFor(t *testing.T) {
 	f := newObjectsFixture(t)
-	st := f.station(f.acme)
-	item := f.enqueueIn(f.acme, "ping.echo")
-	got := f.claim(f.acme, st)
+	st, item, got := f.held()
 	ctx := f.t.Context()
-	// An object under the fence that was committed, one under a fence that was lost, and one under it that was never ended.
-	plan, _ := f.plan(st, item, got.Fence, "log")
+	plan := f.mustPlan(st, item, got.Fence, "log")
 	if _, err := f.objects.Append(ctx, plan, 0, bytes.NewReader([]byte("abc")), 3, ""); err != nil {
 		t.Fatal(err)
 	}
-	plan, _ = f.plan(st, item, got.Fence, "log")
-	if _, err := f.objects.CommitGrowing(ctx, plan, 3, nil); err != nil {
+	if _, err := f.objects.CommitGrowing(ctx, f.mustPlan(st, item, got.Fence, "log"), 3, nil); err != nil {
 		t.Fatal(err)
 	}
-	staleID := uuid.New()
-	stale := stationsRow{item: item, name: "artifact", fence: got.Fence + 5, id: staleID}
-	f.insert(stale)
-	f.blob.holders[staleID] = blob.Holder{Name: "ping", ID: got.Subject}
+	foreign := f.enqueueOther(t)
 	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
-		n, err := f.objects.Units().DiscardOthersIn(ctx, u, item, got.Fence)
-		if err != nil || n != 1 || len(f.blob.unlinked) != 1 || f.blob.unlinked[0] != staleID {
-			t.Errorf("what was let go of: %d %v %v", n, f.blob.unlinked, err)
+		written, err := f.objects.Units().WrittenIn(ctx, u, item, 0)
+		if err != nil || len(written) != 1 || written[0].Name != "log" || !written[0].Committed || !written[0].Growing || written[0].Fence != got.Fence {
+			t.Errorf("what the module reads under the item's fence: %+v %v", written, err)
 		}
-		return nil
-	})
-	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
-		for name, id := range map[string]uuid.UUID{"an item that is not there": uuid.New(), "an item of another module": f.enqueueOther(t)} {
-			if _, err := f.objects.Units().WrittenIn(ctx, u, id, 0); !errors.Is(err, stations.ErrNotAnObject) {
+		if written, err = f.objects.Units().WrittenIn(ctx, u, item, got.Fence+1); err != nil || len(written) != 0 {
+			t.Errorf("what the module reads under another fence: %+v %v", written, err)
+		}
+		for name, id := range map[string]uuid.UUID{"an item that is not there": uuid.New(), "an item of another module": foreign} {
+			if _, err = f.objects.Units().WrittenIn(ctx, u, id, 0); !errors.Is(err, stations.ErrNotAnObject) {
 				t.Errorf("%s: %v", name, err)
 			}
-			if _, err := f.objects.Units().DiscardOthersIn(ctx, u, id, 0); !errors.Is(err, stations.ErrNotAnObject) {
+			if _, err = f.objects.Units().DiscardOthersIn(ctx, u, id, 0); !errors.Is(err, stations.ErrNotAnObject) {
 				t.Errorf("%s, to let go of: %v", name, err)
 			}
 		}
 		return nil
 	})
-	// The same item, asked in the other Organization, is not there.
 	if err := f.in(f.globex, func(ctx context.Context, u *work.Unit) error {
 		_, err := f.objects.Units().WrittenIn(ctx, u, item, 0)
 		return err
@@ -359,18 +244,41 @@ func TestTheModuleReadsItsOwnItemsAndLetsGoOfTheOtherFences(t *testing.T) {
 	}
 }
 
+// The module lets go of the committed objects of every fence but the one it accepts, as the holder of the item's record, and of nothing
+// that was not ended.
+func TestTheModuleLetsGoOfTheOtherFences(t *testing.T) {
+	f := newObjectsFixture(t)
+	_, item, got := f.held()
+	staleID, openID := uuid.New(), uuid.New()
+	f.insert(stationsRow{item: item, name: "artifact", fence: got.Fence + 5, id: staleID, ended: true})
+	f.insert(stationsRow{item: item, name: "log", fence: got.Fence + 6, id: openID})
+	f.blob.Holders[staleID] = blob.Holder{Name: "ping", ID: got.Subject}
+	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
+		n, err := f.objects.Units().DiscardOthersIn(ctx, u, item, got.Fence)
+		if err != nil || n != 1 || len(f.blob.Unlinked) != 1 || f.blob.Unlinked[0] != staleID {
+			t.Errorf("what was let go of: %d %v %v", n, f.blob.Unlinked, err)
+		}
+		return nil
+	})
+}
+
 // stationsRow is the note of an object under a fence, as the test writes it.
 type stationsRow struct {
 	item  uuid.UUID
 	name  string
 	id    uuid.UUID
 	fence int64
+	ended bool
 }
 
 func (f *objectsFixture) insert(r stationsRow) {
 	f.t.Helper()
+	committed := "NULL"
+	if r.ended {
+		committed = "now()"
+	}
 	f.inOrg(f.acme, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := tx.Exec(ctx, "INSERT INTO kernel.station_objects (org_id, id, item_id, name, fence, growing, lease_token, created_at, committed_at) VALUES ($1, $2, $3, $4, $5, false, 0, now(), now())",
+		_, err := tx.Exec(ctx, "INSERT INTO kernel.station_objects (org_id, id, item_id, name, fence, growing, lease_token, created_at, committed_at) VALUES ($1, $2, $3, $4, $5, false, 0, now(), "+committed+")",
 			f.acme.Organization().ID(), r.id, r.item, r.name, r.fence)
 		return err
 	})

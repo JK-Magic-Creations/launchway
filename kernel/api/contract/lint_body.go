@@ -54,6 +54,13 @@ func (l *linter) bytesBody(id string, op Operation) bool {
 	if !marked {
 		return false
 	}
+	l.bytesBodyShape(id, raw)
+	l.bytesBodyRules(id, op)
+	return true
+}
+
+// bytesBodyShape holds the body of an operation of bytes to its form: octet-stream and nothing else, a binary string, required.
+func (l *linter) bytesBodyShape(id string, raw node) {
 	media := getNode(l.doc.resolve(getNode(raw, "requestBody")), "content")
 	schema := getNode(getNode(media, "application/octet-stream"), "schema")
 	switch {
@@ -64,6 +71,10 @@ func (l *linter) bytesBody(id string, op Operation) bool {
 	case !getBool(l.doc.resolve(getNode(raw, "requestBody")), "required"):
 		l.add(id, "request-body", "the body of an operation of bytes is required")
 	}
+}
+
+// bytesBodyRules holds the operation of a body of bytes: a PUT or a POST, no idempotency key, and the required header of the digest.
+func (l *linter) bytesBodyRules(id string, op Operation) {
 	if op.Method != "PUT" && op.Method != "POST" {
 		l.add(id, "request-body", "an operation of bytes is a PUT or a POST")
 	}
@@ -79,7 +90,6 @@ func (l *linter) bytesBody(id string, op Operation) bool {
 	if !hasHeader {
 		l.add(id, "request-body", "an operation of bytes declares the required header %s, the SHA-256 of the bytes", BytesHeader)
 	}
-	return true
 }
 
 // bytesAnswer holds the operations that answer with a file (x-launchway-answer: bytes): a GET in the class bytes whose success is 200,
@@ -101,6 +111,11 @@ func (l *linter) bytesAnswer(id string, op Operation) {
 	if op.Method != "GET" {
 		l.add(id, "answer", "an operation that answers with a file is a GET")
 	}
+	l.bytesAnswerMedia(id, op)
+}
+
+// bytesAnswerMedia holds the answers of a file: a 200, a 206 only of the same type, each of a safe media type and no schema.
+func (l *linter) bytesAnswerMedia(id string, op Operation) {
 	for _, status := range []int{200, 206} {
 		r, ok := op.Responses[status]
 		switch {

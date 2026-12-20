@@ -29,9 +29,9 @@ type filesModule struct {
 	got    string
 }
 
-func (m *filesModule) Name() string { return "files" }
+func (*filesModule) Name() string { return "files" }
 
-func (m *filesModule) Contract() contract.Fragment {
+func (*filesModule) Contract() contract.Fragment {
 	data, err := fs.ReadFile(os.DirFS("."), "contract/testdata/bytes.yaml")
 	if err != nil {
 		return contract.Fragment{Name: "files"}
@@ -97,10 +97,9 @@ func startFiles(t *testing.T, files map[string]string, info api.FileInfo) (*worl
 
 const filePath = "/v1/organizations/acme/test-files/"
 
-// A file is given whole with its type, its length and the header that says ranges are taken, as an attachment when it has a name, and with the headers every answer
-// has; a part of it is a 206 with Content-Range and a range that starts past the end is a 416 with the length; anything that is not one
-// range of bytes is ignored.
-func TestAFileIsGivenWholeOrInARangeWithTheHeadersOfAFile(t *testing.T) {
+// A file is given whole with its type, its length and the header that says ranges are taken, as an attachment when it has a name, and with
+// the headers every answer has.
+func TestAFileIsGivenWholeWithTheHeadersOfAFile(t *testing.T) {
 	w, _ := startFiles(t, map[string]string{"notes": "0123456789"}, api.FileInfo{Name: "notes.tar"})
 	got := w.do("GET", filePath+"notes", "alice", "")
 	if got.status != 200 || string(got.body) != "0123456789" || got.header.Get("Content-Type") != "application/octet-stream" || got.header.Get("Content-Length") != "10" ||
@@ -108,6 +107,18 @@ func TestAFileIsGivenWholeOrInARangeWithTheHeadersOfAFile(t *testing.T) {
 		got.header.Get("X-Request-Id") == "" || got.header.Get("Content-Range") != "" {
 		t.Fatalf("the whole file: %d %q %v", got.status, got.body, got.header)
 	}
+	if got = w.do("GET", filePath+"missing", "alice", ""); got.status != 404 {
+		t.Errorf("a file that is not there: %d", got.status)
+	}
+	if got = w.do("GET", filePath+"notes", "", ""); got.status != 401 {
+		t.Errorf("a caller no one knows: %d", got.status)
+	}
+}
+
+// A part of a file is a 206 with Content-Range and a range that starts past the end is a 416 with the length; anything that is not one
+// range of bytes is ignored.
+func TestAPartOfAFileIsGivenForARangeAndOnlyForOne(t *testing.T) {
+	w, _ := startFiles(t, map[string]string{"notes": "0123456789"}, api.FileInfo{})
 	for name, c := range map[string]struct {
 		rng, body, cr string
 		status        int
@@ -121,19 +132,13 @@ func TestAFileIsGivenWholeOrInARangeWithTheHeadersOfAFile(t *testing.T) {
 		"a list of ranges":          {"bytes=0-1,4-5", "0123456789", "", 200},
 		"another unit":              {"items=0-1", "0123456789", "", 200},
 	} {
-		got = w.do("GET", filePath+"notes", "alice", "", "Range", c.rng)
+		got := w.do("GET", filePath+"notes", "alice", "", "Range", c.rng)
 		if got.status != c.status || (c.status < 400 && string(got.body) != c.body) || got.header.Get("Content-Range") != c.cr {
 			t.Errorf("%s: %d %q %q, want %d %q %q", name, got.status, got.body, got.header.Get("Content-Range"), c.status, c.body, c.cr)
 		}
 	}
-	if got = w.do("GET", filePath+"notes", "alice", "", "Range", "bytes=10-"); got.status != 416 || got.problem(t)["code"] != "range_not_satisfiable" {
+	if got := w.do("GET", filePath+"notes", "alice", "", "Range", "bytes=10-"); got.status != 416 || got.problem(t)["code"] != "range_not_satisfiable" {
 		t.Errorf("the problem of a range past the end: %d %s", got.status, got.body)
-	}
-	if got = w.do("GET", filePath+"missing", "alice", ""); got.status != 404 {
-		t.Errorf("a file that is not there: %d", got.status)
-	}
-	if got = w.do("GET", filePath+"notes", "", ""); got.status != 401 {
-		t.Errorf("a caller no one knows: %d", got.status)
 	}
 }
 

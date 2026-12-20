@@ -56,7 +56,7 @@ type logStream struct {
 	item  uuid.UUID
 	fence int64
 	path  string
-	max   int64
+	limit int64
 	retry func(ctx context.Context, what string, call func(context.Context) error) error
 	log   *slog.Logger
 
@@ -69,11 +69,11 @@ type logStream struct {
 	lost bool
 }
 
-func newLogStream(obj Objects, w agent.Work, path string, max int64, log *slog.Logger) *logStream {
-	if max <= 0 {
-		max = DefaultLogMax
+func newLogStream(obj Objects, w agent.Work, path string, limit int64, log *slog.Logger) *logStream {
+	if limit <= 0 {
+		limit = DefaultLogMax
 	}
-	return &logStream{obj: obj, item: w.Item, fence: w.Fence, path: path, max: max, retry: w.Retry, log: log, sum: sha256.New()}
+	return &logStream{obj: obj, item: w.Item, fence: w.Fence, path: path, limit: limit, retry: w.Retry, log: log, sum: sha256.New()}
 }
 
 // run sends what the step has written at every beat, until ctx ends.
@@ -109,7 +109,7 @@ func (l *logStream) pump(ctx context.Context, final bool) error {
 	}()
 	buf := make([]byte, LogChunk)
 	for {
-		room := l.max - l.sent
+		room := l.limit - l.sent
 		if room <= int64(len(logMarker)) {
 			return l.truncate(ctx, final)
 		}

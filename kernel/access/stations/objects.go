@@ -130,11 +130,11 @@ func (o *Objects) Plan(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 	if !ok {
 		return Plan{}, ErrNotAnObject
 	}
-	max, err := w.MaxBytes(ctx, tx, scope)
+	most, err := w.MaxBytes(ctx, tx, scope)
 	if err != nil {
 		return Plan{}, err
 	}
-	p := Plan{Org: scope, Item: item, Fence: fence, Write: w, Subject: row.Subject, Max: max}
+	p := Plan{Org: scope, Item: item, Fence: fence, Write: w, Subject: row.Subject, Max: most}
 	got, err := db.GetObject(ctx, itemdb.GetObjectParams{OrgID: org, ItemID: item, Name: name, Fence: fence})
 	switch {
 	case err == nil:

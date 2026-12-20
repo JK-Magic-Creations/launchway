@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
@@ -63,16 +64,29 @@ func (r *runner) upload(ctx context.Context, s *session, cmd faces.Command, req 
 	return r.print(cmd, res, format, g.columns)
 }
 
+// inRoot opens the directory of a path the person typed and gives the name of the file in it: the file is then reached through the
+// directory and nothing else.
+func inRoot(path string) (*os.Root, string, error) {
+	dir, name := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	root, err := os.OpenRoot(dir)
+	return root, name, err
+}
+
 // readFile reads a file of at most limit bytes: a longer one is refused without being read to the end.
 func readFile(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path)
+	root, name, err := inRoot(path)
 	if err != nil {
 		return nil, err
 	}
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if cerr := f.Close(); err == nil {
-		err = cerr
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
 	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	err = errors.Join(err, f.Close(), root.Close())
 	if err != nil {
 		return nil, err
 	}
@@ -86,22 +100,28 @@ func readFile(path string, limit int64) ([]byte, error) {
 // for "-". A file that was begun and not finished is removed, so a short file is never taken for the whole of one. The answer's
 // Content-Range, when it is a part, is said on standard error.
 func (r *runner) download(ctx context.Context, s *session, req faces.Request, g globals) int {
-	var out io.Writer = r.env.Stdout
+	out := r.env.Stdout
 	var file *os.File
+	var root *os.Root
+	var name string
 	if g.out != "-" {
-		f, err := os.OpenFile(g.out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		var err error
+		if root, name, err = inRoot(g.out); err == nil {
+			file, err = root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		}
 		if err != nil {
-			r.log.Error("the file cannot be made (it must not exist)", slog.Any("error", err))
+			r.log.Error("the file cannot be made (it must not exist)", slog.Any("error", errors.Join(err, closeRoot(root))))
 			return exitUsage
 		}
-		file, out = f, f
+		out = file
 	}
 	res, err := s.conn.download(ctx, req, out)
 	if file != nil {
 		err = errors.Join(err, file.Close())
 		if err != nil || res.status < 200 || res.status > 299 {
-			err = errors.Join(err, os.Remove(g.out))
+			err = errors.Join(err, root.Remove(name))
 		}
+		err = errors.Join(err, root.Close())
 	}
 	switch {
 	case err != nil && errors.Is(err, ErrUnreachable):
@@ -117,6 +137,14 @@ func (r *runner) download(ctx context.Context, s *session, req faces.Request, g 
 		r.log.Info("a part of the file was written", slog.String("range", cr))
 	}
 	return exitOK
+}
+
+// closeRoot closes a directory that may not have been opened.
+func closeRoot(root *os.Root) error {
+	if root == nil {
+		return nil
+	}
+	return root.Close()
 }
 
 // download makes the request and writes the body of a 2xx answer to w as it arrives, at most maxDownload bytes; any other answer is read

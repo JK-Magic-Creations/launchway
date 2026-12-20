@@ -389,9 +389,10 @@ func TestLoadHoldsTheObjectsAStationMayWriteToTheirShape(t *testing.T) {
 		m.Blobs = []blob.KindDecl{{Kind: m.Name + "-log", Class: blob.ClassOperational, LifetimeDays: 30}}
 		m.Settings = []module.Setting{
 			{Name: "max_log", Explain: "The most a log holds.", Class: blob.ClassOperational, Type: module.SettingInt, Default: "10", Min: 1, Max: 100, Organization: true},
-			{Name: "label", Explain: "A label.", Class: blob.ClassOperational, Type: module.SettingText, Default: "x"},
+			{Name: "label", Explain: "A label.", Class: blob.ClassOperational, Type: module.SettingText, Default: "x", Max: 10},
 		}
 		m.Items = []module.ItemKind{{Kind: m.Name + ".run", Explain: "x", Writes: writes}}
+		m.Participant = noErase{}
 	}
 	good := module.Write{Name: "log", BlobKind: "notes-log", Growing: true, MaxBytesSetting: "max_log"}
 	cases := map[string]module.Write{

@@ -232,21 +232,14 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if !s.heldBy(item, u.Actor().Ref) && (in.Outcome != stations.OutcomeFailed || !s.readable(item)) {
 		return false, ErrNotHeld
 	}
-	params := finishParams(u.Organization(), s.attempt.ID, in)
-	if _, err = pipelinesdb.New(u.Tx()).FinishStepAttempt(ctx, params); err != nil {
-		if tenancy.IsNoRows(err) && flight.StepStatus(s.attempt.Status).Final() {
-			// It had ended: a cancel reached it first. What the Station wrote for it is read by nothing.
-			return false, f.letGoOf(ctx, u, item)
-		}
-		if tenancy.IsNoRows(err) {
-			return false, refuse(ErrNotHeld, "a step that was never read cannot have succeeded")
-		}
+	status, ended, err := f.endAttempt(ctx, u, s, item, in)
+	if err != nil || !ended {
 		return false, err
 	}
 	if err = f.keepBytes(ctx, u, s, item, in); err != nil {
 		return false, err
 	}
-	facts, err := f.finishedFacts(ctx, u, s, in, params.Status)
+	facts, err := finishedFacts(ctx, u, s, in, status)
 	if err != nil {
 		return false, err
 	}
@@ -254,6 +247,22 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return false, err
 	}
 	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
+}
+
+// endAttempt ends the attempt as the Station reported it and says the status it has now. ended is false for an attempt that had ended
+// already (a cancel reached it first): nothing else changes, and what the Station wrote for it is let go of.
+func (f *Flights) endAttempt(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult) (status string, ended bool, err error) {
+	params := finishParams(u.Organization(), s.attempt.ID, in)
+	if _, err = pipelinesdb.New(u.Tx()).FinishStepAttempt(ctx, params); err == nil {
+		return params.Status, true, nil
+	}
+	switch {
+	case tenancy.IsNoRows(err) && flight.StepStatus(s.attempt.Status).Final():
+		return "", false, f.letGoOf(ctx, u, item)
+	case tenancy.IsNoRows(err):
+		return "", false, refuse(ErrNotHeld, "a step that was never read cannot have succeeded")
+	}
+	return "", false, err
 }
 
 // finishParams is how a Station's report ends the attempt: the status the outcome gives, the cause when it failed, the digest and the exit code.
@@ -274,7 +283,7 @@ func finishParams(org, attempt uuid.UUID, in StepResult) pipelinesdb.FinishStepA
 
 // finishedFacts are the facts of the entry of a step attempt that a Station finished: what stepFinishedFacts says, and how much it kept of
 // its log and how many artifacts. They are read from the row after the bytes were noted, so the entry holds what the module holds.
-func (f *Flights) finishedFacts(ctx context.Context, u *work.Unit, s stepOf, in StepResult, status string) (map[string]any, error) {
+func finishedFacts(ctx context.Context, u *work.Unit, s stepOf, in StepResult, status string) (map[string]any, error) {
 	facts := stepFinishedFacts(s, in, status)
 	row, err := pipelinesdb.New(u.Tx()).GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: s.attempt.ID})
 	if err != nil {

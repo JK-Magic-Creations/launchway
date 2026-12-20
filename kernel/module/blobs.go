@@ -14,13 +14,25 @@ import (
 // them and of any object of its own kinds. Every form takes the module's unit of work and works only on the module's own items and kinds;
 // none of them moves a byte while the unit is open: a read is decided in the unit and opened after it (Read).
 type Blobs struct {
-	units   *blob.Units
-	written *stations.ObjectUnits
+	units   BlobUnits
+	written WrittenUnits
+}
+
+// BlobUnits is the part of the blob store a module's Blobs uses: *blob.Units is one.
+type BlobUnits interface {
+	ReadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (blob.Read, error)
+	UnlinkIn(ctx context.Context, u *work.Unit, id uuid.UUID, h blob.Holder) error
+}
+
+// WrittenUnits is the part of the objects Stations write that a module's Blobs uses: *stations.ObjectUnits is one.
+type WrittenUnits interface {
+	WrittenIn(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) ([]stations.WrittenObject, error)
+	DiscardOthersIn(ctx context.Context, u *work.Unit, item uuid.UUID, keep int64) (int, error)
 }
 
 // NewBlobs makes the module's way to blobs from the two parts of the kernel it stands on. The server makes it once; a module is given it
 // by Kit.Blobs.
-func NewBlobs(units *blob.Units, written *stations.ObjectUnits) *Blobs {
+func NewBlobs(units BlobUnits, written WrittenUnits) *Blobs {
 	return &Blobs{units: units, written: written}
 }
 

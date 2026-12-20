@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -109,25 +108,10 @@ func (w *stepWorld) commitLog(fence, size int64) {
 	check(w.t, status, body, 200, "commit the log")
 }
 
-// sendWhole sends an object whole: the start, each part and the commit.
+// sendWhole sends an object whole for the step item the world holds.
 func (w *stepWorld) sendWhole(fence int64, name string, data []byte) (int, []byte) {
 	w.t.Helper()
-	status, body := w.st.do(w.r, "PUT", w.target+name+"/start", access.StationObjectStart{Fence: fence, Size: int64(len(data))})
-	if status != 200 {
-		return status, body
-	}
-	var session access.StationObjectSession
-	if err := json.Unmarshal(body, &session); err != nil {
-		w.t.Fatalf("the start answered %s: %v", body, err)
-	}
-	for n := 1; n <= session.Parts; n++ {
-		lo := int64(n-1) * session.PartSize
-		part := data[lo:min(int64(len(data)), lo+session.PartSize)]
-		if status, body = w.st.bytesCall(w.r, "PUT", fmt.Sprintf("%s%s/parts/%d?fence=%d", w.target, name, n, fence), part, sumOf(part)); status != 200 {
-			return status, body
-		}
-	}
-	return w.st.do(w.r, "PUT", w.target+name+"/commit", access.StationObjectCommit{Fence: fence, Size: int64(len(data))})
+	return sendWholeObject(w.t, w.st, w.r, w.target, fence, name, data, false)
 }
 
 // finish reports the step's result as the Station of the world holds it.
@@ -176,9 +160,9 @@ func tarOf(t *testing.T, files map[string]string, names ...string) ([]byte, []ma
 	return buf.Bytes(), manifest
 }
 
-// A step's log is read while the step runs and after it has ended, whole, from an offset, as its last bytes and as a range; an offset at
-// the end is an empty answer and one past it is refused with the length of the log; a read that waits is answered when the bytes come.
-func TestAStepsLogIsReadableWhileItRunsAndAfterItEnded(t *testing.T) {
+// A step's log is read while the step runs, from the object its Station is writing: what is durable when the read begins, as plain text that
+// is never an attachment, and a read that waits for bytes past the end of it is answered when they come.
+func TestAStepsLogIsReadableWhileItRuns(t *testing.T) {
 	w := startStepBytes(t)
 	first, second := []byte("line one of the log\n"), []byte("line two\n")
 	if status, body := w.appendLog(w.fence, 0, first); status != 200 {
@@ -188,35 +172,50 @@ func TestAStepsLogIsReadableWhileItRunsAndAfterItEnded(t *testing.T) {
 	if status != 200 || !bytes.Equal(body, first) || head.Get("X-Log-Size") != strconv.Itoa(len(first)) || head.Get("X-Log-Complete") != "false" {
 		t.Fatalf("the log while the step runs: %d %q %v", status, body, head)
 	}
-	if got := head.Get("Content-Type"); !strings.HasPrefix(got, "text/plain") || head.Get("X-Content-Type-Options") != "nosniff" || head.Get("Content-Disposition") != "" {
+	if got := head.Get("Content-Type"); got != "text/plain; charset=utf-8" || head.Get("X-Content-Type-Options") != "nosniff" || head.Get("Content-Disposition") != "" {
 		t.Errorf("the log is given as %q with nosniff %q and disposition %q", got, head.Get("X-Content-Type-Options"), head.Get("Content-Disposition"))
 	}
-	// A read that waits for bytes past the end of the log is answered when they come.
+	w.waitForBytes(len(first), second)
+}
+
+// waitForBytes reads the log past an offset with a wait, has the Station write more after a moment, and checks the answer holds it.
+func (w *stepWorld) waitForBytes(offset int, more []byte) {
+	t := w.t
+	t.Helper()
 	type read struct {
 		status int
 		body   []byte
 	}
 	got := make(chan read, 1)
 	go func() {
-		s, b, _ := w.getBytes(w.logPath() + "?offset=" + strconv.Itoa(len(first)) + "&wait_ms=15000")
+		s, b, _ := w.getBytes(w.logPath() + "?offset=" + strconv.Itoa(offset) + "&wait_ms=15000")
 		got <- read{s, b}
 	}()
 	time.Sleep(300 * time.Millisecond)
-	if status, body = w.appendLog(w.fence, int64(len(first)), second); status != 200 {
-		t.Fatalf("part two: %d %s", status, body)
+	if status, body := w.appendLog(w.fence, int64(offset), more); status != 200 {
+		t.Fatalf("the part that is waited for: %d %s", status, body)
 	}
 	select {
 	case r := <-got:
-		if r.status != 206 || !bytes.Equal(r.body, second) {
-			t.Errorf("the read that waited: %d %q, want the second part", r.status, r.body)
+		if r.status != 206 || !bytes.Equal(r.body, more) {
+			t.Errorf("the read that waited: %d %q, want the part that came", r.status, r.body)
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("a read that waits for bytes was not answered when they came")
 	}
-	size := len(first) + len(second)
+}
+
+// After the step has ended its log is read whole, from an offset, as its last bytes and as a range; an offset at the end is an empty answer
+// and one past it is refused with the length of the log; the step lists its log; the reads are recorded and walled.
+func TestAStepsLogIsReadInPartsAfterItEnded(t *testing.T) {
+	w := startStepBytes(t)
+	whole := "line one of the log\nline two\n"
+	size := len(whole)
+	if status, body := w.appendLog(w.fence, 0, []byte(whole)); status != 200 {
+		t.Fatalf("the log: %d %s", status, body)
+	}
 	w.commitLog(w.fence, int64(size))
 	w.finish(w.fence)
-	whole := string(first) + string(second)
 	for name, c := range map[string]struct {
 		query, rng string
 		status     int
@@ -235,13 +234,12 @@ func TestAStepsLogIsReadableWhileItRunsAndAfterItEnded(t *testing.T) {
 		if c.rng != "" {
 			headers = []string{"Range", c.rng}
 		}
-		status, body, head = w.getBytes(w.logPath()+c.query, headers...)
+		status, body, head := w.getBytes(w.logPath()+c.query, headers...)
 		if status != c.status || (status < 400 && string(body) != c.want) || head.Get("Content-Range") != c.from {
 			t.Errorf("%s: %d %q range %q, want %d %q range %q", name, status, body, head.Get("Content-Range"), c.status, c.want, c.from)
 		}
 	}
-	_, _, head = w.getBytes(w.logPath())
-	if head.Get("X-Log-Complete") != "true" || head.Get("X-Log-Size") != strconv.Itoa(size) {
+	if _, _, head := w.getBytes(w.logPath()); head.Get("X-Log-Complete") != "true" || head.Get("X-Log-Size") != strconv.Itoa(size) {
 		t.Errorf("the log after the step ended says %v", head)
 	}
 	w.stepIsListedWithItsLog(size)
@@ -343,8 +341,8 @@ func (w *stepWorld) artifacts() []keptArtifact {
 	return page.Items
 }
 
-// An artifact is kept as one stored object with its list of files, listed on the Flight and downloaded intact as an attachment that is
-// never shown, all or a range of it, and every download is recorded.
+// An artifact is kept as one stored object with its list of files, listed on the Flight, and downloaded intact as an attachment that is
+// never shown.
 func TestAnArtifactIsListedAndDownloadedIntactAsAnAttachment(t *testing.T) {
 	w := startStepBytes(t)
 	dist, reports, results := w.sendArtifacts(w.fence)
@@ -354,38 +352,66 @@ func TestAnArtifactIsListedAndDownloadedIntactAsAnAttachment(t *testing.T) {
 		list[0].Attempt != 1 || len(list[0].Manifest) != 2 || list[0].Manifest[0].Path != "dist/app.bin" || list[1].Bytes != int64(len(reports)) {
 		t.Fatalf("the artifacts: %+v", list)
 	}
-	path := "/v1/organizations/acme/flights/" + w.flight.ID + "/artifacts/"
 	before := w.entriesOf("acme", api.KindRead)
-	status, body, head := w.getBytes(path + list[0].ID)
+	status, body, head := w.getBytes(w.artifactPath(list[0].ID))
 	if status != 200 || !bytes.Equal(body, dist) {
 		t.Fatalf("the download: %d, %d bytes, want %d intact", status, len(body), len(dist))
 	}
-	if head.Get("Content-Type") != "application/octet-stream" || head.Get("X-Content-Type-Options") != "nosniff" || head.Get("Content-Disposition") != "attachment; filename=dist.tar" ||
-		head.Get("Content-Length") != strconv.Itoa(len(dist)) || head.Get("Accept-Ranges") != "bytes" {
-		t.Errorf("the download is given with %v", head)
-	}
-	status, body, head = w.getBytes(path+list[0].ID, "Range", "bytes=512-1023")
-	if status != 206 || !bytes.Equal(body, dist[512:1024]) || head.Get("Content-Range") != fmt.Sprintf("bytes 512-1023/%d", len(dist)) {
-		t.Errorf("a range of the download: %d %d bytes %q", status, len(body), head.Get("Content-Range"))
-	}
-	status, body, head = w.getBytes(path+list[0].ID, "Range", "bytes=-100")
-	if status != 206 || !bytes.Equal(body, dist[len(dist)-100:]) {
-		t.Errorf("the last bytes of the download: %d %d bytes", status, len(body))
-	}
-	if status, _, head = w.getBytes(path+list[0].ID, "Range", fmt.Sprintf("bytes=%d-", len(dist))); status != 416 || head.Get("Content-Range") != fmt.Sprintf("bytes */%d", len(dist)) {
-		t.Errorf("a range past the end: %d %q", status, head.Get("Content-Range"))
-	}
+	checkAttachment(t, head, len(dist))
+	w.rangesOfADownload(list[0].ID, dist)
 	if n := w.entriesOf("acme", api.KindRead) - before; n != 4 {
 		t.Errorf("four downloads were recorded as %d entries, one for each", n)
 	}
-	// Another Organization is told what it is told for an artifact that is not there, and so is a caller who may not read.
+}
+
+// checkAttachment says a download is given as a file to save and never to show, of the length it has, and that ranges are taken.
+func checkAttachment(t *testing.T, head http.Header, length int) {
+	t.Helper()
+	want := map[string]string{
+		"Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff", "Content-Disposition": "attachment; filename=dist.tar",
+		"Content-Length": strconv.Itoa(length), "Accept-Ranges": "bytes",
+	}
+	for name, value := range want {
+		if got := head.Get(name); got != value {
+			t.Errorf("the download is given with %s %q, want %q", name, got, value)
+		}
+	}
+}
+
+// artifactPath is the address of an artifact of the Flight.
+func (w *stepWorld) artifactPath(id string) string {
+	return "/v1/organizations/acme/flights/" + w.flight.ID + "/artifacts/" + id
+}
+
+// rangesOfADownload asks for parts of an artifact: a range inside, the last bytes, and one past the end.
+func (w *stepWorld) rangesOfADownload(id string, whole []byte) {
+	t := w.t
+	t.Helper()
+	status, body, head := w.getBytes(w.artifactPath(id), "Range", "bytes=512-1023")
+	if status != 206 || !bytes.Equal(body, whole[512:1024]) || head.Get("Content-Range") != fmt.Sprintf("bytes 512-1023/%d", len(whole)) {
+		t.Errorf("a range of the download: %d %d bytes %q", status, len(body), head.Get("Content-Range"))
+	}
+	if status, body, _ = w.getBytes(w.artifactPath(id), "Range", "bytes=-100"); status != 206 || !bytes.Equal(body, whole[len(whole)-100:]) {
+		t.Errorf("the last bytes of the download: %d %d bytes", status, len(body))
+	}
+	if status, _, head = w.getBytes(w.artifactPath(id), "Range", fmt.Sprintf("bytes=%d-", len(whole))); status != 416 || head.Get("Content-Range") != fmt.Sprintf("bytes */%d", len(whole)) {
+		t.Errorf("a range past the end: %d %q", status, head.Get("Content-Range"))
+	}
+}
+
+// Another Organization is told what it is told for an artifact that is not there, and so is a caller who may not read.
+func TestAnArtifactOfAnotherOrganizationOrForACallerWhoMayNotReadIsNotFound(t *testing.T) {
+	w := startStepBytes(t)
+	_, _, results := w.sendArtifacts(w.fence)
+	w.finish(w.fence, results...)
+	list := w.artifacts()
 	other, otherBody, _ := w.r.call("GET", "/v1/organizations/globex/flights/"+w.flight.ID+"/artifacts/"+list[0].ID, alice, "")
 	absent, absentBody, _ := w.r.call("GET", "/v1/organizations/globex/flights/"+uuid.NewString()+"/artifacts/"+uuid.NewString(), alice, "")
 	sameProblem(t, "an artifact of another Organization", other, []byte(otherBody), absent, []byte(absentBody))
-	if status, _, _ = w.r.call("GET", path+list[0].ID, outsider, ""); status != 404 {
+	if status, _, _ := w.r.call("GET", w.artifactPath(list[0].ID), outsider, ""); status != 404 {
 		t.Errorf("a caller who may not read downloaded: %d", status)
 	}
-	if status, _, _ = w.r.call("GET", path+uuid.NewString(), viewer, ""); status != 404 {
+	if status, _, _ := w.r.call("GET", w.artifactPath(uuid.NewString()), viewer, ""); status != 404 {
 		t.Errorf("an artifact that is not there: %d", status)
 	}
 }
@@ -408,38 +434,7 @@ func (w *stepWorld) another() *program {
 // objectsOf lists what the Stations wrote for the item under a fence, as the kernel notes it, with the bytes of each object.
 func (w *stepWorld) objectsOf(fence int64) map[string][]byte {
 	w.t.Helper()
-	scope := w.scopes["acme"]
-	var found []stations.Written
-	if err := wall.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		var err error
-		found, err = w.parts[0].stations.objects.ObjectsOf(ctx, tx, scope, w.item, fence)
-		return err
-	}); err != nil {
-		w.t.Fatal(err)
-	}
-	ctx := actortest.User(w.t.Context(), uuid.New(), uuid.New())
-	out := map[string][]byte{}
-	for _, o := range found {
-		var rd io.ReadCloser
-		var err error
-		if o.Growing {
-			rd, _, err = w.parts[0].blob.OpenGrowing(ctx, scope, o.ID, 0, -1)
-		} else {
-			rd, err = w.parts[0].blob.Open(ctx, scope, o.ID, 0, -1)
-		}
-		if err != nil {
-			w.t.Fatal(err)
-		}
-		data, err := io.ReadAll(rd)
-		if err != nil {
-			w.t.Fatal(err)
-		}
-		if err = rd.Close(); err != nil {
-			w.t.Fatal(err)
-		}
-		out[o.Name] = data
-	}
-	return out
+	return readObjectsOf(w.t, w.parts[0], w.scopes["acme"], w.item, fence)
 }
 
 // A Station that loses its hold of a step in the middle of an upload never gets a byte into the finished step. The Station holds the item

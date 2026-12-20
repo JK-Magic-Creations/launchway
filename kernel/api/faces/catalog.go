@@ -337,17 +337,7 @@ func makeCommand(doc *contract.Document, op contract.Operation, area string, tex
 			c.HasReader = true
 		}
 	}
-	for _, seg := range strings.Split(op.Path, "/") {
-		name, ok := strings.CutSuffix(strings.TrimPrefix(seg, "{"), "}")
-		if !ok || name == seg {
-			continue
-		}
-		if name == "organization" {
-			c.InOrganization = true
-			continue
-		}
-		c.Positionals = append(c.Positionals, Positional{Name: name, Description: texts[paramKey(op.ID, "path", name)]})
-	}
+	c.Positionals, c.InOrganization = positionalsOf(op, texts)
 	for _, p := range op.Params {
 		if f, ok := paramFlag(doc, p); ok {
 			if d := texts[paramKey(op.ID, p.In, p.Name)]; d != "" {
@@ -356,21 +346,43 @@ func makeCommand(doc *contract.Document, op contract.Operation, area string, tex
 			c.Flags = append(c.Flags, f)
 		}
 	}
+	c.takeBody(doc, op)
+	c.Flags = nameFlags(c.Flags)
+	c.cols = columnsOf(doc, op)
+	c.rivals = rivalsOf(doc, op)
+	c.List = c.cols.list && op.List != nil
+	return c
+}
+
+// positionalsOf are the path parameters of an operation, in order, but the Organization's, which the command takes from the profile.
+func positionalsOf(op contract.Operation, texts map[string]string) (out []Positional, inOrganization bool) {
+	for _, seg := range strings.Split(op.Path, "/") {
+		name, ok := strings.CutSuffix(strings.TrimPrefix(seg, "{"), "}")
+		if !ok || name == seg {
+			continue
+		}
+		if name == "organization" {
+			inOrganization = true
+			continue
+		}
+		out = append(out, Positional{Name: name, Description: texts[paramKey(op.ID, "path", name)]})
+	}
+	return out, inOrganization
+}
+
+// takeBody says what the command does with the operation's body and answer: a file in (--in) or out (--out), or a JSON body its flags make.
+func (c *Command) takeBody(doc *contract.Document, op contract.Operation) {
 	c.FileOut = op.BytesAnswer
-	if op.Body != nil && op.Body.Raw {
+	switch {
+	case op.Body != nil && op.Body.Raw:
 		c.FileIn = true
-	} else if op.Body != nil {
+	case op.Body != nil:
 		c.TakesBody, c.BodyRequired = true, op.Body.Required
 		if len(op.Body.Examples) > 0 {
 			c.BodyExample = op.Body.Examples[0]
 		}
 		c.Flags = append(c.Flags, bodyFlags(doc, op.Body.Schema)...)
 	}
-	c.Flags = nameFlags(c.Flags)
-	c.cols = columnsOf(doc, op)
-	c.rivals = rivalsOf(doc, op)
-	c.List = c.cols.list && op.List != nil
-	return c
 }
 
 // reserved are the names of the flags every command has, which an operation's own flag may not take.

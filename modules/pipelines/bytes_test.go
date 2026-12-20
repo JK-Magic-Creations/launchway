@@ -206,19 +206,33 @@ func (b *bytesWorld) entries(kind entry.Kind) int {
 	return n
 }
 
-// A result notes the log and the artifacts of the fence it is accepted under, by the size the store holds and not the one the Station
-// says, lets go of every other fence and of what was written and not reported, and the step lists what it kept.
-func TestAResultNotesTheLogAndTheArtifactsOfTheFenceItAcceptsAndNothingElse(t *testing.T) {
-	b := newBytesWorld(t, "payments")
+// noted is a result that kept a log and two artifacts under the fence it is accepted under, with objects of other fences and one that was
+// written and not listed beside them.
+type noted struct {
+	dist, reports, unreported uuid.UUID
+}
+
+func (b *bytesWorld) endWithBytes(t *testing.T) noted {
+	t.Helper()
 	b.store.put(b.held.item, b.held.fence, "log", newObject("line one\nline two\n", true))
-	dist := b.store.put(b.held.item, b.held.fence, "artifact-1", newObject(strings.Repeat("d", 700), true))
-	reports := b.store.put(b.held.item, b.held.fence, "artifact-2", newObject(strings.Repeat("r", 300), true))
-	unreported := b.store.put(b.held.item, b.held.fence, "artifact-3", newObject("never listed", true))
+	n := noted{
+		dist:       b.store.put(b.held.item, b.held.fence, "artifact-1", newObject(strings.Repeat("d", 700), true)),
+		reports:    b.store.put(b.held.item, b.held.fence, "artifact-2", newObject(strings.Repeat("r", 300), true)),
+		unreported: b.store.put(b.held.item, b.held.fence, "artifact-3", newObject("never listed", true)),
+	}
 	b.store.put(b.held.item, b.held.fence+7, "log", newObject("a Station that lost the item wrote this", true))
 	b.mustEnd(t, b.held, b.result(
 		pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("dist/a", "dist/b")},
 		pipelines.ArtifactResult{Name: "reports", Manifest: manifestOf("reports/x")},
 	))
+	return n
+}
+
+// A result notes the log and the artifacts of the fence it is accepted under, by the size the store holds and not the one the Station says,
+// and the step lists what it kept.
+func TestAResultNotesTheLogAndTheArtifactsOfTheFenceItAccepts(t *testing.T) {
+	b := newBytesWorld(t, "payments")
+	b.endWithBytes(t)
 	step := b.stepsOf(t, b.flight.ID)["build"]
 	if !step.HasLog || !step.LogComplete || step.LogBytes != int64(len("line one\nline two\n")) || step.Artifacts != 2 {
 		t.Errorf("the step lists %+v", step)
@@ -227,69 +241,73 @@ func TestAResultNotesTheLogAndTheArtifactsOfTheFenceItAcceptsAndNothingElse(t *t
 	if len(got) != 2 || got[0].Name != "dist" || got[0].Bytes != 700 || got[0].Files != 2 || got[1].Name != "reports" || got[1].Bytes != 300 || got[0].Step != "build" || got[0].Attempt != 1 {
 		t.Fatalf("the artifacts: %+v", got)
 	}
-	if !slices.Equal(b.store.discarded, []int64{b.held.fence}) {
-		t.Errorf("what the store let go of by fence: %v, want everything but %d", b.store.discarded, b.held.fence)
-	}
-	if !slices.Equal(b.store.released, []uuid.UUID{unreported}) {
-		t.Errorf("the objects let go of: %v, want only the one that was written and not listed (%v, %v are kept)", b.store.released, dist, reports)
-	}
 	if n := b.entries(pipelines.KindArtifactDropped); n != 0 {
 		t.Errorf("%d artifacts were recorded as dropped", n)
 	}
 }
 
-// An artifact the module cannot keep is dropped with its reason and recorded, its object is let go of, the step's outcome is what the Station
-// said, and the others are kept.
+// A result lets go of every other fence and of what was written and not reported, and of nothing it kept.
+func TestAResultLetsGoOfEveryOtherFenceAndOfWhatWasNotListed(t *testing.T) {
+	b := newBytesWorld(t, "payments")
+	n := b.endWithBytes(t)
+	if !slices.Equal(b.store.discarded, []int64{b.held.fence}) {
+		t.Errorf("what the store let go of by fence: %v, want everything but %d", b.store.discarded, b.held.fence)
+	}
+	if !slices.Equal(b.store.released, []uuid.UUID{n.unreported}) {
+		t.Errorf("the objects let go of: %v, want only the one that was written and not listed (%v and %v are kept)", b.store.released, n.dist, n.reports)
+	}
+}
+
+// A case of an artifact the module cannot keep: the object the Station wrote for the first slot (none when it never wrote it), a setting the
+// Organization has, and the artifact the result names.
+type dropCase struct {
+	dist     *fakeObject
+	setting  string
+	value    string
+	artifact pipelines.ArtifactResult
+}
+
+// An artifact the module cannot keep is dropped with its reason and recorded, the step's outcome is what the Station said, and the other
+// artifact is kept.
 func TestAnArtifactThatCannotBeKeptIsDroppedAndTheStepKeepsItsOutcome(t *testing.T) {
-	for name, c := range map[string]struct {
-		prepare  func(b *bytesWorld)
-		artifact pipelines.ArtifactResult
-		kept     int
-	}{
-		"a name the definition does not give": {func(b *bytesWorld) {}, pipelines.ArtifactResult{Name: "ghost", Manifest: manifestOf("a")}, 1},
-		"an object that was never written": {func(b *bytesWorld) {
-			delete(b.store.written[b.held.item], b.held.fence)
-			b.store.put(b.held.item, b.held.fence, "artifact-2", newObject("reports", true))
-		}, pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("a")}, 1},
-		"an object that was not ended": {func(b *bytesWorld) {
-			b.store.written[b.held.item][b.held.fence][0].Committed = false
-			for id := range b.store.objects {
-				if len(b.store.objects[id].data) == 700 {
-					b.store.objects[id].final = false
-				}
-			}
-		}, pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("a")}, 1},
-		"more files than the setting": {func(b *bytesWorld) {
-			if err := b.cell.SetModuleSetting(t.Context(), b.a.Organization(), pipelines.Name, pipelines.SettingArtifactMaxFiles, "2"); err != nil {
+	whole := newObject(strings.Repeat("d", 700), true)
+	i := 0
+	for name, c := range map[string]dropCase{
+		"a name the definition does not give": {whole, "", "", pipelines.ArtifactResult{Name: "ghost", Manifest: manifestOf("a")}},
+		"an object that was never written":    {nil, "", "", pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("a")}},
+		"an object that was not ended":        {newObject(strings.Repeat("d", 700), false), "", "", pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("a")}},
+		"more files than the setting":         {whole, pipelines.SettingArtifactMaxFiles, "2", pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("a", "b", "c")}},
+		"a list of files that is not plain":   {whole, "", "", pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("../outside")}},
+	} {
+		i++
+		b := newBytesWorld(t, fmt.Sprintf("drop%d", i))
+		if c.dist != nil {
+			b.store.put(b.held.item, b.held.fence, "artifact-1", c.dist)
+		}
+		b.store.put(b.held.item, b.held.fence, "artifact-2", newObject(strings.Repeat("r", 300), true))
+		if c.setting != "" {
+			if err := b.cell.SetModuleSetting(t.Context(), b.a.Organization(), pipelines.Name, c.setting, c.value); err != nil {
 				t.Fatal(err)
 			}
-		}, pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("a", "b", "c")}, 1},
-		"a list of files that is not plain": {func(b *bytesWorld) {}, pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("../outside")}, 1},
-		"a name sent twice":                 {func(b *bytesWorld) {}, pipelines.ArtifactResult{Name: "reports", Manifest: manifestOf("reports/x")}, 2},
-	} {
-		b := newBytesWorld(t, "pay"+strings.ReplaceAll(strings.ToLower(name[:6]), " ", ""))
-		b.store.put(b.held.item, b.held.fence, "artifact-1", newObject(strings.Repeat("d", 700), true))
-		b.store.put(b.held.item, b.held.fence, "artifact-2", newObject(strings.Repeat("r", 300), true))
-		c.prepare(b)
-		arts := []pipelines.ArtifactResult{{Name: "reports", Manifest: manifestOf("reports/x")}, c.artifact}
-		if name == "a name sent twice" {
-			arts = []pipelines.ArtifactResult{{Name: "reports", Manifest: manifestOf("reports/x")}, c.artifact}
 		}
-		b.mustEnd(t, b.held, b.result(arts...))
+		b.mustEnd(t, b.held, b.result(pipelines.ArtifactResult{Name: "reports", Manifest: manifestOf("reports/x")}, c.artifact))
 		if step := b.stepsOf(t, b.flight.ID)["build"]; step.Status != "succeeded" {
 			t.Errorf("%s: the step is %s", name, step.Status)
 		}
-		got := b.artifacts(t)
-		if name != "a name sent twice" {
-			if len(got) != c.kept {
-				t.Errorf("%s: the Flight kept %+v", name, got)
-			}
-			if b.entries(pipelines.KindArtifactDropped) != 1 {
-				t.Errorf("%s: %d artifacts recorded as dropped, want one", name, b.entries(pipelines.KindArtifactDropped))
-			}
-		} else if len(got) != 1 || b.entries(pipelines.KindArtifactDropped) != 1 {
+		if got := b.artifacts(t); len(got) != 1 || got[0].Name != "reports" || b.entries(pipelines.KindArtifactDropped) != 1 {
 			t.Errorf("%s: the Flight kept %+v and dropped %d", name, got, b.entries(pipelines.KindArtifactDropped))
 		}
+	}
+}
+
+// An artifact named twice in a result is kept once.
+func TestAnArtifactNamedTwiceInAResultIsKeptOnce(t *testing.T) {
+	b := newBytesWorld(t, "twice")
+	b.store.put(b.held.item, b.held.fence, "artifact-2", newObject(strings.Repeat("r", 300), true))
+	b.mustEnd(t, b.held, b.result(
+		pipelines.ArtifactResult{Name: "reports", Manifest: manifestOf("reports/x")}, pipelines.ArtifactResult{Name: "reports", Manifest: manifestOf("reports/y")}))
+	if got := b.artifacts(t); len(got) != 1 || b.entries(pipelines.KindArtifactDropped) != 1 {
+		t.Errorf("the Flight kept %+v and dropped %d", got, b.entries(pipelines.KindArtifactDropped))
 	}
 }
 
@@ -314,45 +332,51 @@ func TestAFlightPastItsArtifactBudgetKeepsTheFirstOnes(t *testing.T) {
 	}
 }
 
-// A log the Station did not end is not kept, and a store that cannot say what was written fails the report, which is then sent again.
-func TestALogThatWasNotEndedIsNotKeptAndAStoreThatFailsFailsTheReport(t *testing.T) {
+// A log the Station did not end is not kept.
+func TestALogThatWasNotEndedIsNotKept(t *testing.T) {
 	b := newBytesWorld(t, "notended")
 	b.store.put(b.held.item, b.held.fence, "log", newObject("never ended", false))
 	b.mustEnd(t, b.held, b.result())
 	if step := b.stepsOf(t, b.flight.ID)["build"]; step.HasLog || step.LogBytes != 0 {
 		t.Errorf("a log that was not ended is listed: %+v", step)
 	}
-	failing := newBytesWorld(t, "failing")
-	failing.store.failWrite = errors.New("the store is down")
-	if _, err := failing.endStep(t, failing.held, failing.result()); err == nil {
+}
+
+// A store that cannot say what was written fails the report, which the Station then sends again.
+func TestAStoreThatFailsFailsTheReport(t *testing.T) {
+	b := newBytesWorld(t, "failing")
+	b.store.failWrite = errors.New("the store is down")
+	if _, err := b.endStep(t, b.held, b.result()); err == nil {
 		t.Fatal("a report was accepted while the store could not say what was written")
 	}
-	if step := failing.stepsOf(t, failing.flight.ID)["build"]; step.Status == "succeeded" {
+	if step := b.stepsOf(t, b.flight.ID)["build"]; step.Status == "succeeded" {
 		t.Errorf("the step ended though its report failed: %+v", step)
 	}
 }
 
-// A log is read while the step runs, from the object its Station is writing, whole, from an offset, as its last bytes and as a range; a read
-// at the end is empty, one past it is refused with the length, and a read that waits is answered when bytes come or the time is up.
-func TestALogIsReadWhileTheStepRunsAndAfter(t *testing.T) {
-	b := newBytesWorld(t, "running")
-	live := newObject("0123456789", false)
-	b.store.put(b.held.item, b.held.fence, "log", live)
-	read := func(in pipelines.LogRead, want api.ByteRange) (string, api.FileInfo, error) {
-		var file api.File
-		if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-			file, err = b.flights.LogFile(ctx, u, b.flight.ID, "build", in)
-			return err
-		}); err != nil {
-			return "", api.FileInfo{}, err
-		}
-		rc, info, err := file.Open(t.Context(), want)
-		if err != nil {
-			return "", info, err
-		}
-		data, rerr := io.ReadAll(rc)
-		return string(data), info, errors.Join(rerr, rc.Close())
+// readLog reads the log of the step as a member does: the file decided in a unit, then opened after it.
+func (b *bytesWorld) readLog(t *testing.T, in pipelines.LogRead, want api.ByteRange) (string, api.FileInfo, error) {
+	t.Helper()
+	var file api.File
+	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		file, err = b.flights.LogFile(ctx, u, b.flight.ID, "build", in)
+		return err
+	}); err != nil {
+		return "", api.FileInfo{}, err
 	}
+	rc, info, err := file.Open(t.Context(), want)
+	if err != nil {
+		return "", info, err
+	}
+	data, rerr := io.ReadAll(rc)
+	return string(data), info, errors.Join(rerr, rc.Close())
+}
+
+// A log is read while the step runs, from the object its Station is writing: whole, from an offset, as its last bytes and as a range; a
+// read at the end is empty and one past it is refused.
+func TestALogIsReadWhileTheStepRunsInTheParts(t *testing.T) {
+	b := newBytesWorld(t, "running")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("0123456789", false))
 	for name, c := range map[string]struct {
 		in         pipelines.LogRead
 		want       api.ByteRange
@@ -365,19 +389,30 @@ func TestALogIsReadWhileTheStepRunsAndAfter(t *testing.T) {
 		"a range":            {pipelines.LogRead{}, api.ByteRange{Set: true, First: 2, Last: 3}, "23", 2, 10},
 		"the end of the log": {pipelines.LogRead{Offset: 10}, api.ByteRange{}, "", 10, 10},
 	} {
-		got, info, err := read(c.in, c.want)
+		got, info, err := b.readLog(t, c.in, c.want)
 		if err != nil || got != c.data || info.Start != c.start || info.Total != c.tot || info.Media != "text/plain" ||
 			info.Headers["X-Log-Size"] != "10" || info.Headers["X-Log-Complete"] != "false" {
 			t.Errorf("%s: %q %+v %v", name, got, info, err)
 		}
 	}
-	if _, _, err := read(pipelines.LogRead{Offset: 11}, api.ByteRange{}); err == nil {
-		t.Error("a read past the end was answered")
+	for name, in := range map[string]pipelines.LogRead{"a read past the end": {Offset: 11}, "another attempt": {Attempt: 2}} {
+		if _, _, err := b.readLog(t, in, api.ByteRange{}); err == nil {
+			t.Errorf("%s was answered", name)
+		}
 	}
-	// A read that waits is answered when bytes come.
+}
+
+// A read that waits is answered when bytes come, and one that gets none in the time is the empty answer at the end of the log, not an error.
+func TestAReadOfALogThatWaitsIsAnsweredWhenBytesCome(t *testing.T) {
+	b := newBytesWorld(t, "waiting")
+	live := newObject("0123456789", false)
+	b.store.put(b.held.item, b.held.fence, "log", live)
 	done := make(chan string, 1)
 	go func() {
-		got, _, _ := read(pipelines.LogRead{Offset: 10, Wait: 20 * time.Second}, api.ByteRange{})
+		got, _, err := b.readLog(t, pipelines.LogRead{Offset: 10, Wait: 20 * time.Second}, api.ByteRange{})
+		if err != nil {
+			t.Error(err)
+		}
 		done <- got
 	}()
 	time.Sleep(200 * time.Millisecond)
@@ -390,101 +425,102 @@ func TestALogIsReadWhileTheStepRunsAndAfter(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("a read that waits was not answered when bytes came")
 	}
-	// A read that waits and gets nothing is the empty answer at the end of the log, not an error.
-	if got, info, err := read(pipelines.LogRead{Offset: 13, Wait: 100 * time.Millisecond}, api.ByteRange{}); err != nil || got != "" || info.Total != 13 {
+	if got, info, err := b.readLog(t, pipelines.LogRead{Offset: 13, Wait: 100 * time.Millisecond}, api.ByteRange{}); err != nil || got != "" || info.Total != 13 {
 		t.Errorf("a wait that ran out: %q %+v %v", got, info, err)
-	}
-	// The step has no other attempt, no other step and no store.
-	for name, in := range map[string]pipelines.LogRead{"another attempt": {Attempt: 2}} {
-		if _, _, err := read(in, api.ByteRange{}); err == nil {
-			t.Errorf("%s was read", name)
-		}
 	}
 }
 
-// An agent's text of a log is cut to whole characters, bounded, and says where to go on; the last bytes and a start past the end are
-// asked for as the bytes' read is.
+// askText reads the log of the step as text, as an agent's tool does.
+func (b *bytesWorld) askText(t *testing.T, offset, limit int64, tail bool) (pipelines.LogText, error) {
+	t.Helper()
+	var read func(context.Context) (pipelines.LogText, error)
+	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		read, err = b.flights.LogTextOf(ctx, u, b.flight.ID, "build", 0, offset, limit, tail)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return read(t.Context())
+}
+
+// An agent's text of a log is cut to whole characters, bounded, and says where to go on.
 func TestTheTextOfALogIsBoundedAndCutToWholeCharacters(t *testing.T) {
 	b := newBytesWorld(t, "text")
-	text := strings.Repeat("\u00e9", 10) // twenty bytes of ten characters
-	b.store.put(b.held.item, b.held.fence, "log", newObject(text, true))
-	var read func(context.Context) (pipelines.LogText, error)
-	ask := func(offset, limit int64, tail bool) (pipelines.LogText, error) {
-		if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-			read, err = b.flights.LogTextOf(ctx, u, b.flight.ID, "build", 0, offset, limit, tail)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return read(t.Context())
-	}
-	got, err := ask(0, 5, false)
+	b.store.put(b.held.item, b.held.fence, "log", newObject(strings.Repeat("\u00e9", 10), true)) // twenty bytes of ten characters
+	got, err := b.askText(t, 0, 5, false)
 	if err != nil || got.Text != "\u00e9\u00e9" || got.NextOffset != 4 || got.Size != 20 || !got.Complete || got.Offset != 0 {
 		t.Errorf("five bytes: %+v %v", got, err)
 	}
-	if got, err = ask(4, 0, false); err != nil || got.Text != strings.Repeat("\u00e9", 8) || got.NextOffset != 20 {
+	if got, err = b.askText(t, 4, 0, false); err != nil || got.Text != strings.Repeat("\u00e9", 8) || got.NextOffset != 20 {
 		t.Errorf("the default limit: %+v %v", got, err)
 	}
-	if got, err = ask(0, 7, true); err != nil || got.Offset != 13 || got.Text == "" || got.NextOffset != 20 {
-		t.Errorf("the last bytes: %+v %v", got, err)
-	}
-	if _, err = ask(21, 5, false); err == nil {
-		t.Error("a start past the end was answered")
-	}
-	if got, err = ask(0, 1<<30, false); err != nil || got.NextOffset != 20 || len(got.Text) != 20 {
+	if got, err = b.askText(t, 0, 1<<30, false); err != nil || got.NextOffset != 20 || len(got.Text) != 20 {
 		t.Errorf("a limit past the bound: %+v %v", got, err)
 	}
 }
 
-// An artifact is downloaded whole or in a range as a tar file named for it; one that is not on the Flight, or whose object is gone, is
-// not found.
+// The last bytes of a log as text start where the bytes' read would, and a start past the end is refused.
+func TestTheTextOfALogCanBeItsEndAndRefusesAStartPastIt(t *testing.T) {
+	b := newBytesWorld(t, "texttail")
+	b.store.put(b.held.item, b.held.fence, "log", newObject(strings.Repeat("\u00e9", 10), true))
+	if got, err := b.askText(t, 0, 7, true); err != nil || got.Offset != 13 || got.Text == "" || got.NextOffset != 20 {
+		t.Errorf("the last bytes: %+v %v", got, err)
+	}
+	if _, err := b.askText(t, 21, 5, false); err == nil {
+		t.Error("a start past the end was answered")
+	}
+}
+
+// openArtifact opens the artifact of the Flight as a download does, a part of it when asked.
+func (b *bytesWorld) openArtifact(t *testing.T, id uuid.UUID, want api.ByteRange) (string, api.FileInfo, error) {
+	t.Helper()
+	var file api.File
+	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		file, _, err = b.flights.ArtifactFile(ctx, u, b.flight.ID, id)
+		return err
+	}); err != nil {
+		return "", api.FileInfo{}, err
+	}
+	rc, info, err := file.Open(t.Context(), want)
+	if err != nil {
+		return "", info, err
+	}
+	data, rerr := io.ReadAll(rc)
+	return string(data), info, errors.Join(rerr, rc.Close())
+}
+
+// An artifact is downloaded whole or in a range as a tar file named for it.
 func TestAnArtifactIsDownloadedWholeOrInARange(t *testing.T) {
 	b := newBytesWorld(t, "download")
 	body := strings.Repeat("0123456789", 30)
-	id := b.store.put(b.held.item, b.held.fence, "artifact-1", newObject(body, true))
+	b.store.put(b.held.item, b.held.fence, "artifact-1", newObject(body, true))
 	b.mustEnd(t, b.held, b.result(pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("dist/a")}))
 	art := b.artifacts(t)[0]
-	open := func(want api.ByteRange) (string, api.FileInfo, error) {
-		var file api.File
-		if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-			file, _, err = b.flights.ArtifactFile(ctx, u, b.flight.ID, art.ID)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		rc, info, err := file.Open(t.Context(), want)
-		if err != nil {
-			return "", info, err
-		}
-		data, rerr := io.ReadAll(rc)
-		return string(data), info, errors.Join(rerr, rc.Close())
-	}
-	if got, info, err := open(api.ByteRange{}); err != nil || got != body || info.Name != "dist.tar" || info.Media != "application/octet-stream" || info.Total != 300 {
+	if got, info, err := b.openArtifact(t, art.ID, api.ByteRange{}); err != nil || got != body || info.Name != "dist.tar" || info.Media != "application/octet-stream" || info.Total != 300 {
 		t.Errorf("the whole artifact: %d bytes %+v %v", len(got), info, err)
 	}
-	if got, info, err := open(api.ByteRange{Set: true, First: 10, Last: 19}); err != nil || got != body[10:20] || info.Start != 10 || info.Length != 10 {
+	if got, info, err := b.openArtifact(t, art.ID, api.ByteRange{Set: true, First: 10, Last: 19}); err != nil || got != body[10:20] || info.Start != 10 || info.Length != 10 {
 		t.Errorf("a range: %q %+v %v", got, info, err)
 	}
-	if _, _, err := open(api.ByteRange{Set: true, First: 300, Last: -1}); err == nil {
+	if _, _, err := b.openArtifact(t, art.ID, api.ByteRange{Set: true, First: 300, Last: -1}); err == nil {
 		t.Error("a range past the end was given")
 	}
+}
+
+// An artifact that is not on the Flight, whose object is gone, or that belongs to another Organization's Flight, is not found.
+func TestAnArtifactThatIsNotThereIsNotFound(t *testing.T) {
+	b := newBytesWorld(t, "gone")
+	id := b.store.put(b.held.item, b.held.fence, "artifact-1", newObject("some bytes", true))
+	b.mustEnd(t, b.held, b.result(pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("dist/a")}))
+	art := b.artifacts(t)[0]
 	delete(b.store.objects, id)
-	err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
-		_, _, e := b.flights.ArtifactFile(ctx, u, b.flight.ID, art.ID)
-		return e
-	})
-	if !errors.Is(err, pipelines.ErrNoArtifact) {
+	if _, _, err := b.openArtifact(t, art.ID, api.ByteRange{}); !errors.Is(err, pipelines.ErrNoArtifact) {
 		t.Errorf("an artifact whose object is gone: %v", err)
 	}
-	err = b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
-		_, _, e := b.flights.ArtifactFile(ctx, u, b.flight.ID, uuid.New())
-		return e
-	})
-	if !errors.Is(err, pipelines.ErrNoArtifact) {
+	if _, _, err := b.openArtifact(t, uuid.New(), api.ByteRange{}); !errors.Is(err, pipelines.ErrNoArtifact) {
 		t.Errorf("an artifact that is not there: %v", err)
 	}
-	// Another Organization's Flight is not found.
-	err = b.do(t, b.b, true, func(ctx context.Context, u *work.Unit) error {
+	err := b.do(t, b.b, true, func(ctx context.Context, u *work.Unit) error {
 		_, _, e := b.flights.ArtifactFile(ctx, u, b.flight.ID, art.ID)
 		return e
 	})
@@ -519,30 +555,15 @@ func TestTheArtifactsOfAFlightArePaged(t *testing.T) {
 // not satisfiable; a step that has not begun has none.
 func TestTheLogOfAStepThatHasWrittenNothingYetIsEmpty(t *testing.T) {
 	b := newBytesWorld(t, "quiet")
-	var file api.File
-	var text func(context.Context) (pipelines.LogText, error)
-	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-		if file, err = b.flights.LogFile(ctx, u, b.flight.ID, "build", pipelines.LogRead{}); err != nil {
-			return err
-		}
-		text, err = b.flights.LogTextOf(ctx, u, b.flight.ID, "build", 0, 0, 0, false)
-		return err
-	}); err != nil {
-		t.Fatal(err)
+	got, info, err := b.readLog(t, pipelines.LogRead{}, api.ByteRange{})
+	if err != nil || got != "" || info.Total != 0 || info.Headers["X-Log-Complete"] != "false" || info.Headers["X-Log-Size"] != "0" {
+		t.Errorf("the empty log: %q %+v %v", got, info, err)
 	}
-	rc, info, err := file.Open(t.Context(), api.ByteRange{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, rerr := io.ReadAll(rc)
-	if cerr := rc.Close(); rerr != nil || cerr != nil || len(data) != 0 || info.Total != 0 || info.Headers["X-Log-Complete"] != "false" || info.Headers["X-Log-Size"] != "0" {
-		t.Errorf("the empty log: %q %+v %v %v", data, info, rerr, cerr)
-	}
-	if _, _, err = file.Open(t.Context(), api.ByteRange{Set: true, First: 0, Last: 5}); err == nil {
+	if _, _, err = b.readLog(t, pipelines.LogRead{}, api.ByteRange{Set: true, First: 0, Last: 5}); err == nil {
 		t.Error("a range of an empty log was given")
 	}
-	if got, terr := text(t.Context()); terr != nil || got.Text != "" || got.Size != 0 || got.Attempt != 1 {
-		t.Errorf("the empty log as text: %+v %v", got, terr)
+	if text, terr := b.askText(t, 0, 0, false); terr != nil || text.Text != "" || text.Size != 0 || text.Attempt != 1 {
+		t.Errorf("the empty log as text: %+v %v", text, terr)
 	}
 }
 

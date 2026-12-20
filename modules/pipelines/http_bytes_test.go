@@ -45,27 +45,27 @@ func newBytesServer(t *testing.T) *bytesServer {
 	attempt, artifact := uuid.New(), uuid.New()
 	if err = s.units.Do(actortest.User(t.Context(), person, uuid.New()), s.scope, false, func(ctx context.Context, u *work.Unit) error {
 		q := pipelinesdb.New(u.Tx())
-		if _, err := q.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
+		if _, ierr := q.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
 			OrgID: u.Organization(), ID: attempt, FlightID: flightID, Step: "build", Attempt: 1, Status: "succeeded", Needs: []byte(`[]`),
-		}); err != nil {
-			return err
+		}); ierr != nil {
+			return ierr
 		}
-		if _, err := q.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
+		if _, ierr := q.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
 			OrgID: u.Organization(), ID: uuid.New(), FlightID: flightID, Step: "lint", Attempt: 1, Status: "failed", Needs: []byte(`[]`),
-		}); err != nil {
-			return err
+		}); ierr != nil {
+			return ierr
 		}
 		keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: attempt, LogObjectID: &logObject, ArtifactCount: 1}
 		keep.LogBytes.Int64, keep.LogBytes.Valid = int64(len(logText)), true
 		keep.LogComplete.Bool, keep.LogComplete.Valid = true, true
-		if _, err := q.KeepAttemptLog(ctx, keep); err != nil {
-			return err
+		if _, ierr := q.KeepAttemptLog(ctx, keep); ierr != nil {
+			return ierr
 		}
-		if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
+		if _, ierr := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
 			OrgID: u.Organization(), ID: artifact, FlightID: flightID, AttemptID: attempt, Name: "dist", ObjectID: artifactObject,
 			Files: 1, Bytes: 100, Manifest: []byte(`[{"path":"dist/a","size":3,"sha256":"` + strings.Repeat("ab", 32) + `","mode":420}]`),
-		}); err != nil {
-			return err
+		}); ierr != nil {
+			return ierr
 		}
 		return u.Record(ctx, entry.Entry{Kind: pipelines.KindStepFinished, Target: entry.Ref{Kind: pipelines.TargetFlight, ID: flightID},
 			Facts: map[string]any{"flight": flightID, "step": "build", "attempt": int64(1), "status": "succeeded", "cause": "", "image_digest": ""}})
@@ -136,14 +136,21 @@ func TestTheLogOfAStepIsReadOverTheWire(t *testing.T) {
 			t.Errorf("%s: Content-Range %q", name, head.Get("Content-Range"))
 		}
 	}
-	if status, _, _ = b.raw(t, "maintainer", "/flights/"+b.flight+"/steps/lint/log"); status != 404 {
-		t.Errorf("a step that kept no log: %d", status)
-	}
-	if status, _, _ = b.raw(t, "maintainer", "/flights/"+b.flight+"/steps/missing/log"); status != 404 {
-		t.Errorf("a step that is not there: %d", status)
-	}
-	if status, _, _ = b.raw(t, "maintainer", "/flights/"+uuid.NewString()+"/steps/build/log"); status != 404 {
-		t.Errorf("a Flight that is not there: %d", status)
+}
+
+// A step that kept no log, one that is not there and a Flight that is not there have no log to read.
+func TestALogThatIsNotThereIsNotFoundOverTheWire(t *testing.T) {
+	b := newBytesServer(t)
+	for name, path := range map[string]string{
+		"a step that kept no log":      "/flights/" + b.flight + "/steps/lint/log",
+		"a step that is not there":     "/flights/" + b.flight + "/steps/missing/log",
+		"a Flight that is not there":   "/flights/" + uuid.NewString() + "/steps/build/log",
+		"the text of a missing step":   "/flights/" + b.flight + "/steps/missing/log-text",
+		"the text of a step with none": "/flights/" + b.flight + "/steps/lint/log-text",
+	} {
+		if status, _, _ := b.raw(t, "maintainer", path); status != 404 {
+			t.Errorf("%s: %d", name, status)
+		}
 	}
 }
 
@@ -176,26 +183,45 @@ func TestTheTextOfALogIsReadOverTheWire(t *testing.T) {
 	}
 }
 
-// The artifacts of a Flight are listed with the files of each and downloaded as an attachment, whole or in a range, and the download of one
-// that is not there is not found.
-func TestTheArtifactsOfAFlightAreListedAndDownloadedOverTheWire(t *testing.T) {
-	b := newBytesServer(t)
+// listedArtifact is an artifact as the list shows it.
+type listedArtifact struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Bytes    int64  `json:"bytes"`
+	Files    int    `json:"files"`
+	Manifest []struct {
+		Path string `json:"path"`
+	} `json:"manifest"`
+}
+
+// listArtifacts reads the list of the artifacts of the Flight over the wire.
+func (b *bytesServer) listArtifacts(t *testing.T) []listedArtifact {
+	t.Helper()
 	status, body, _ := b.raw(t, "maintainer", "/flights/"+b.flight+"/artifacts")
 	var page struct {
-		Items []struct {
-			ID       string `json:"id"`
-			Name     string `json:"name"`
-			Bytes    int64  `json:"bytes"`
-			Files    int    `json:"files"`
-			Manifest []struct {
-				Path string `json:"path"`
-			} `json:"manifest"`
-		} `json:"items"`
+		Items []listedArtifact `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(body), &page); err != nil || status != 200 || len(page.Items) != 1 || page.Items[0].Name != "dist" || page.Items[0].Bytes != 100 ||
-		page.Items[0].ID != b.artifact.String() || len(page.Items[0].Manifest) != 1 {
+	if err := json.Unmarshal([]byte(body), &page); err != nil || status != 200 {
 		t.Fatalf("the list: %d %s %v", status, body, err)
 	}
+	return page.Items
+}
+
+// The artifacts of a Flight are listed with the files of each.
+func TestTheArtifactsOfAFlightAreListedOverTheWire(t *testing.T) {
+	b := newBytesServer(t)
+	items := b.listArtifacts(t)
+	if len(items) != 1 {
+		t.Fatalf("the list: %+v", items)
+	}
+	if got := items[0]; got.Name != "dist" || got.Bytes != 100 || got.ID != b.artifact.String() || len(got.Manifest) != 1 {
+		t.Errorf("the artifact: %+v", got)
+	}
+}
+
+// An artifact is downloaded as an attachment that is never shown, whole or in a range, and a range past the end is refused with the length.
+func TestAnArtifactIsDownloadedAsAnAttachmentOverTheWire(t *testing.T) {
+	b := newBytesServer(t)
 	path := "/flights/" + b.flight + "/artifacts/" + b.artifact.String()
 	status, body, head := b.raw(t, "maintainer", path)
 	if status != 200 || body != strings.Repeat("0123456789", 10) || head.Get("Content-Disposition") != "attachment; filename=dist.tar" || head.Get("Content-Type") != "application/octet-stream" {
@@ -207,16 +233,22 @@ func TestTheArtifactsOfAFlightAreListedAndDownloadedOverTheWire(t *testing.T) {
 	if status, _, head = b.raw(t, "maintainer", path, "Range", "bytes=100-"); status != 416 || head.Get("Content-Range") != "bytes */100" {
 		t.Errorf("a range past the end: %d %q", status, head.Get("Content-Range"))
 	}
+}
+
+// An artifact that is not on the Flight, an id that is not one and a Flight that is not there are not found, and a cursor that is not ours
+// is refused.
+func TestAnArtifactThatIsNotThereIsNotFoundOverTheWire(t *testing.T) {
+	b := newBytesServer(t)
 	for name, p := range map[string]string{
 		"an artifact that is not on the Flight": "/flights/" + b.flight + "/artifacts/" + uuid.NewString(),
 		"an id that is not one":                 "/flights/" + b.flight + "/artifacts/not-an-id",
 		"a Flight that is not there":            "/flights/" + uuid.NewString() + "/artifacts/" + b.artifact.String(),
 	} {
-		if status, _, _ = b.raw(t, "maintainer", p); status != 404 && status != 400 {
+		if status, _, _ := b.raw(t, "maintainer", p); status != 404 && status != 400 {
 			t.Errorf("%s: %d", name, status)
 		}
 	}
-	if status, _, _ = b.raw(t, "maintainer", "/flights/"+b.flight+"/artifacts?cursor=garbage"); status != 400 {
+	if status, _, _ := b.raw(t, "maintainer", "/flights/"+b.flight+"/artifacts?cursor=garbage"); status != 400 {
 		t.Errorf("a cursor that is not ours: %d", status)
 	}
 }

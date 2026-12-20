@@ -48,6 +48,12 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 	if code = r.ensureKey(cmd, req); code != exitOK {
 		return code
 	}
+	return r.exchange(ctx, s, cmd, req, format, g)
+}
+
+// exchange sends the request of a command and prints or writes what comes back: a file goes where --out says, a list may be followed to
+// its end, any other answer is printed.
+func (r *runner) exchange(ctx context.Context, s *session, cmd faces.Command, req faces.Request, format string, g globals) int {
 	switch {
 	case cmd.FileIn:
 		return r.upload(ctx, s, cmd, req, g, format)
