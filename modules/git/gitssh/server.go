@@ -299,8 +299,7 @@ func (s *Server) Ready() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	switch {
-	case s.ln == nil:
+	if s.ln == nil {
 		return ErrNotAccepting
 	}
 	return nil
