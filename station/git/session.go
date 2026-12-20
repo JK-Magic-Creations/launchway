@@ -65,17 +65,8 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	if err = s.checkAddress(u, c.cfg.AllowLocal); err != nil {
 		return nil, err
 	}
-	if s.pins, err = parsePins(src.Pin); err != nil {
+	if err = s.checkPins(u, src); err != nil {
 		return nil, err
-	}
-	// A pinned source pins its own origin too: a pin for some other host leaves the origin to be resolved by git.
-	if len(s.pins) > 0 && !isLocal(u) && !s.pinned(u) {
-		return nil, ErrOriginNotPinned
-	}
-	if !isLocal(u) {
-		if s.submoduleHosts, err = submoduleHostList(u, src.SubmoduleHosts); err != nil {
-			return nil, err
-		}
 	}
 	// A redirect could carry the header to another host, or leave a pinned address for one that was never checked, or lead from https
 	// to http or to a private address, so git follows none.
@@ -153,6 +144,21 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 	// The header is scoped to the entry's address, prefix included, so git itself sends it only under that prefix: a submodule on the
 	// same host outside the prefix gets none.
 	return "https", scope, []string{"http.https://" + u.Host + scope + "/.extraHeader", header}, masked, nil
+}
+
+// checkPins reads the pins of a source and the hosts its submodules may be on, and refuses a pin that leaves the origin to be resolved by git.
+func (s *session) checkPins(u *url.URL, src Source) (err error) {
+	if s.pins, err = parsePins(src.Pin); err != nil {
+		return err
+	}
+	// A pinned source pins its own origin too: a pin for some other host leaves the origin to be resolved by git.
+	if len(s.pins) > 0 && !isLocal(u) && !s.pinned(u) {
+		return ErrOriginNotPinned
+	}
+	if !isLocal(u) {
+		s.submoduleHosts, err = submoduleHostList(u, src.SubmoduleHosts)
+	}
+	return err
 }
 
 // authSettings is the settings of the credential of a source, whether it is a reference to the Station's stores or a token the caller holds.

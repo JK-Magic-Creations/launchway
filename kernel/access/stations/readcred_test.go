@@ -84,13 +84,7 @@ func TestAReadCredentialWorksOnlyWhileTheItemIsLeasedToItsStationUnderItsFence(t
 	if err != nil || !strings.HasPrefix(cred.Text, stations.ReadPrefix) || !stations.IsReadCredential(cred.Text) {
 		t.Fatalf("mint: %q %v", cred.Text, err)
 	}
-	grant, err := f.verify(f.acme, cred.Text)
-	if err != nil || grant.Item != item || grant.Station != st || grant.Repository != repo || grant.Fence != claim.Fence || grant.Organization != f.acme.Organization().ID() {
-		t.Fatalf("a live credential: %+v %v", grant, err)
-	}
-	if org, ok := stations.ReadOrganization(cred.Text); !ok || org != f.acme.Organization().ID() {
-		t.Errorf("the Organization the text names: %v %v", org, ok)
-	}
+	checkLive(t, f, cred.Text, st, item, claim.Fence, repo)
 	for name, text := range tamperings(cred.Text) {
 		if _, err := f.verify(f.acme, text); !errors.Is(err, stations.ErrReadRefused) {
 			t.Errorf("%s: %v, want ErrReadRefused", name, err)
@@ -103,6 +97,18 @@ func TestAReadCredentialWorksOnlyWhileTheItemIsLeasedToItsStationUnderItsFence(t
 	f.clk.Advance(time.Hour)
 	if _, err := f.verify(f.acme, cred.Text); !errors.Is(err, stations.ErrReadRefused) {
 		t.Errorf("after the lease ended: %v", err)
+	}
+}
+
+// checkLive checks that a credential is live and says what it should: the item, the Station, the repository, the fence and the Organization.
+func checkLive(t *testing.T, f *unitFixture, text string, st, item uuid.UUID, fence int64, repo uuid.UUID) {
+	t.Helper()
+	grant, err := f.verify(f.acme, text)
+	if err != nil || grant.Item != item || grant.Station != st || grant.Repository != repo || grant.Fence != fence || grant.Organization != f.acme.Organization().ID() {
+		t.Fatalf("a live credential: %+v %v", grant, err)
+	}
+	if org, ok := stations.ReadOrganization(text); !ok || org != f.acme.Organization().ID() {
+		t.Errorf("the Organization the text names: %v %v", org, ok)
 	}
 }
 

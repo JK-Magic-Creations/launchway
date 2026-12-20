@@ -23,34 +23,7 @@ import (
 // The read credential of an item at the Git door: it is a caller of kind item, bound to its Organization and limited to the one repository,
 // that may fetch and nothing else, until the item ends.
 func TestAnItemReadCredentialIsAReadOnlyCallerOfOneRepositoryUntilTheItemEnds(t *testing.T) {
-	f := newAPIWorld(t, wall.Pool{})
-	code := f.issue(f.owner, f.slug, f.pool.ID, nil, 1)
-	st := f.join(code.Code)
-	var item uuid.UUID
-	write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
-		var err error
-		item, err = f.s.queue.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool.ID, Kind: "test.read", Subject: uuid.New()}, func(func()) error { return nil })
-		return err
-	})
-	var claim stations.Claim
-	write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
-		got, err := f.s.queue.Claim(ctx, tx, f.scope, st.joined.Station, 1)
-		if err == nil && len(got) == 1 {
-			claim = got[0]
-		}
-		return err
-	})
-	repo := uuid.New()
-	units := worktest.Units{Module: "git", Recorder: f.w.rec, Checker: wall.Checker(t, f.w.cell)}
-	station := actortest.Station(t.Context(), st.joined.Station, access.StationKeyRefForTest(st.joined.Station, st.joined.KeyVersion).String(), uuid.New())
-	var cred stations.ReadCredential
-	if err := units.Do(station, f.scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		cred, err = f.s.queue.Units(access.HoldStation).MintReadIn(ctx, u, st.joined.Station, item, claim.Fence, repo)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-
+	f, st, item, claim, repo, units, station, cred := mintedCredential(t)
 	who, err := f.s.svc.AuthenticateTransport(t.Context(), "Bearer "+cred.Text)
 	if err != nil || who.Kind != entry.ActorItem || who.ID != item || who.OnBehalfOf != st.joined.Station || who.Organization != f.scope.Organization().ID().String() ||
 		who.Repositories == nil || !who.Repositories.Contains(repo) || who.Repositories.Contains(uuid.New()) {
@@ -106,4 +79,33 @@ func checkOnlyFetching(t *testing.T, svc *access.Service, who api.Principal, org
 			t.Errorf("%s: %v, want ErrDenied", name, err)
 		}
 	}
+}
+
+// mintedCredential is a world with a Station that holds an item of a module's kind, and the read credential that module made for it.
+func mintedCredential(t *testing.T) (f *apiWorld, st *station, item uuid.UUID, claim stations.Claim, repo uuid.UUID, units worktest.Units, station context.Context, cred stations.ReadCredential) {
+	t.Helper()
+	f = newAPIWorld(t, wall.Pool{})
+	st = f.join(f.issue(f.owner, f.slug, f.pool.ID, nil, 1).Code)
+	write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		item, err = f.s.queue.Enqueue(ctx, tx, f.scope, stations.Item{Pool: f.pool.ID, Kind: "test.read", Subject: uuid.New()}, func(func()) error { return nil })
+		return err
+	})
+	write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
+		got, err := f.s.queue.Claim(ctx, tx, f.scope, st.joined.Station, 1)
+		if err == nil && len(got) == 1 {
+			claim = got[0]
+		}
+		return err
+	})
+	repo = uuid.New()
+	units = worktest.Units{Module: "git", Recorder: f.w.rec, Checker: wall.Checker(t, f.w.cell)}
+	station = actortest.Station(t.Context(), st.joined.Station, access.StationKeyRefForTest(st.joined.Station, st.joined.KeyVersion).String(), uuid.New())
+	if err := units.Do(station, f.scope, false, func(ctx context.Context, u *work.Unit) (err error) {
+		cred, err = f.s.queue.Units(access.HoldStation).MintReadIn(ctx, u, st.joined.Station, item, claim.Fence, repo)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return f, st, item, claim, repo, units, station, cred
 }
