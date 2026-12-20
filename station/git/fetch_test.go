@@ -129,3 +129,17 @@ func TestFetchFileMasksWhatTheRepositoryHolds(t *testing.T) {
 		t.Fatalf("the value is hidden in the file's text: %q", buf.String())
 	}
 }
+
+func TestFetchFileRefSaysWhatKindOfRefItRead(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"service.yaml": "name: api\n"})
+	gitIn(t, origin, "tag", "v1")
+	head := strings.TrimSpace(gitIn(t, origin, "rev-parse", "main"))
+	c := newClient(t, execRunner{}, nil)
+	for ref, want := range map[string]RefKind{"main": RefBranch, "v1": RefTag, head: RefCommit, "": RefBranch} {
+		var buf bytes.Buffer
+		got, err := c.FetchFileRef(context.Background(), Source{URL: fileURL(origin), Ref: ref}, "service.yaml", &buf)
+		if err != nil || got.Commit != head || got.Kind != want {
+			t.Errorf("ref %q: %+v, %v, want %s at %s", ref, got, err, want, head)
+		}
+	}
+}

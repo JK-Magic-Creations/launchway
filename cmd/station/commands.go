@@ -283,20 +283,27 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	var maxItems int
 	var grace time.Duration
 	var storesFile, ceilingFile string
+	var noSecrets bool
+	var ff flightFlags
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	addCommon(fs, &c)
+	addFlightFlags(fs, &ff)
 	fs.IntVar(&maxItems, "max-items", 1, "how many items run at once, from 1 to 32")
 	fs.DurationVar(&grace, "grace", 30*time.Second, "how long running handlers may go on after the program is asked to stop")
 	fs.StringVar(&storesFile, "secret-stores", "", "a JSON file that names the stores this Station reads secrets from, readable only by its owner")
 	fs.StringVar(&ceilingFile, "ceiling", "", "a JSON file that limits which stores, keys and destinations this Station will ever read, whatever the server allows; needs --secret-stores")
+	fs.BoolVar(&noSecrets, "no-secrets", false, "say that this Station reads no secrets for its steps: without it, --secret-stores and --ceiling are required")
 	if code := parse("run", fs, args, stderr); code != exitOK {
 		return code
 	}
-	if fault := runFlagFault(maxItems, storesFile, ceilingFile); fault != "" {
-		return say(stderr, exitUsage, "station run: %s\n", fault)
-	}
 	if code := c.needState(stderr); code != exitOK {
 		return code
+	}
+	if fault := runFlagFault(maxItems, storesFile, ceilingFile, noSecrets); fault != "" {
+		return say(stderr, exitUsage, "station run: %s\n", fault)
+	}
+	if fault := ff.fault(); fault != "" {
+		return say(stderr, exitUsage, "station run: %s\n", fault)
 	}
 	log, err := c.logger(stderr)
 	if err != nil {
@@ -306,29 +313,16 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	dir, err := c.openState()
+	a, id, err := c.newAgent(layer, maxItems, grace, log, clk)
 	if err != nil {
 		return failed(stderr, err)
 	}
-	id, key, err := loadIdentity(dir)
-	if err != nil {
+	root, cancelRoot := context.WithCancel(context.Background())
+	defer cancelRoot()
+	if err = registerFlight(root, a, ff, id.Station.String(), log, clk, layer); err != nil {
 		return failed(stderr, err)
 	}
-	ca, err := c.caPEM()
-	if err != nil {
-		return failed(stderr, err)
-	}
-	cl, err := stationClient(id, key, ca, clk)
-	if err != nil {
-		return failed(stderr, err)
-	}
-	a, err := agent.New(agent.Config{
-		Server: cl, Client: cl, Secrets: layer, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
-	})
-	if err != nil {
-		return failed(stderr, err)
-	}
-	log.Info("running", "station", id.Station.String(), "max_items", maxItems)
+	log.Info("running", "station", id.Station.String(), "max_items", maxItems, "executor", ff.executor)
 	if err := runUntilStopped(a, log); err != nil {
 		if errors.Is(err, client.ErrRefused) {
 			return refused(stderr)
@@ -339,9 +333,37 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	return exitOK
 }
 
+// newAgent opens the Station's identity and makes the agent that runs under it.
+func (c common) newAgent(layer *secrets.Layer, maxItems int, grace time.Duration, log *slog.Logger, clk clock.Clock) (*agent.Agent, state.Identity, error) {
+	dir, err := c.openState()
+	if err != nil {
+		return nil, state.Identity{}, err
+	}
+	id, key, err := loadIdentity(dir)
+	if err != nil {
+		return nil, state.Identity{}, err
+	}
+	ca, err := c.caPEM()
+	if err != nil {
+		return nil, state.Identity{}, err
+	}
+	cl, err := stationClient(id, key, ca, clk)
+	if err != nil {
+		return nil, state.Identity{}, err
+	}
+	a, err := agent.New(agent.Config{
+		Server: cl, Client: cl, Secrets: layer, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
+	})
+	return a, id, err
+}
+
 // runFlagFault says what is wrong with the flags of run, or "" when nothing is.
-func runFlagFault(maxItems int, storesFile, ceilingFile string) string {
+func runFlagFault(maxItems int, storesFile, ceilingFile string, noSecrets bool) string {
 	switch {
+	case noSecrets && (storesFile != "" || ceilingFile != ""):
+		return "--no-secrets cannot be given with --secret-stores or --ceiling"
+	case !noSecrets && storesFile == "" && ceilingFile == "":
+		return "a Station that runs steps needs --secret-stores and --ceiling, or --no-secrets to say that its steps read no secrets"
 	case maxItems < 1 || maxItems > 32:
 		return "--max-items is from 1 to 32"
 	case ceilingFile != "" && storesFile == "":

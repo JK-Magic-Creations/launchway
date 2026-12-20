@@ -747,3 +747,96 @@ func TestAClaimUnderAHigherFenceCancelsTheFencedOutAttemptWhichWritesNothing(t *
 		t.Fatalf("%d finishes and %d hand-backs; the fenced-out attempt must write nothing and only the new claim is handed back", f, rel)
 	}
 }
+
+// Whether the agent sees the handler's end before it decides is a race by design: the item is left to its lease or finished as failed, never handed
+// back, so the scenario is run many times and no run may hand it back.
+func TestAnItemWhoseWorkBeganIsNotHandedBackWhenTheProgramStops(t *testing.T) {
+	for range 100 {
+		clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+		srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+		lines := &logLines{}
+		a := newAgent(t, srv, clk, Config{Log: slog.New(lines)})
+		ran := make(chan struct{})
+		a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
+			close(ran)
+			<-ctx.Done()
+			return Result{Started: true}, ctx.Err()
+		}))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := runAgent(ctx, a)
+		<-ran
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		until(t, "the decision on the item", func() bool {
+			return lines.has("left to its lease") || lines.has("item handed back")
+		})
+		if _, _, rel := srv.counts(); rel != 0 {
+			t.Fatalf("an item whose work began was handed back %d times", rel)
+		}
+	}
+}
+
+func TestAHandlerThatFailedBeforeTheServerBeganTheWorkAsksForTheItemToBeHandedBack(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+	a := newAgent(t, srv, clk, Config{})
+	a.Register("test.step", handle(func(context.Context, Work) (Result, error) { return Result{Release: true}, errors.New("no answer") }))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	until(t, "the hand-back", func() bool { _, _, rel := srv.counts(); return rel == 1 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, f, _ := srv.counts(); f != 0 {
+		t.Fatalf("the item was finished %d times", f)
+	}
+}
+
+// A handler's report goes through the Work's Retry: it is sent again after a 503 and a lost connection, and not after a final answer or
+// once the item's context has ended.
+func TestTheRetryOfAHandlersWorkSendsAgainOnlyWhatMayBeSentAgain(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+	a := newAgent(t, srv, clk, Config{Wait: func(ctx context.Context, _ string, _ time.Duration) error { return ctx.Err() }})
+	type outcome struct {
+		tries int
+		err   error
+	}
+	got := make(chan map[string]outcome, 1)
+	a.Register("test.step", handle(func(ctx context.Context, w Work) (Result, error) {
+		out := map[string]outcome{}
+		for name, answers := range map[string][]error{
+			"503 then reset then ok": {&client.Error{Status: 503}, errors.New("reset"), nil},
+			"429 then ok":            {&client.Error{Status: 429}, nil},
+			"409":                    {&client.Error{Status: 409}, nil},
+			"404":                    {&client.Error{Status: 404}, nil},
+		} {
+			tries := 0
+			err := w.Retry(ctx, name, func(context.Context) error { e := answers[tries]; tries++; return e })
+			out[name] = outcome{tries, err}
+		}
+		got <- out
+		return Result{Reported: true}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	out := <-got
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"503 then reset then ok": 3, "429 then ok": 2, "409": 1, "404": 1}
+	for name, tries := range want {
+		if out[name].tries != tries {
+			t.Errorf("%s: %d tries, want %d", name, out[name].tries, tries)
+		}
+	}
+	if out["409"].err == nil || out["503 then reset then ok"].err != nil {
+		t.Errorf("the answers were %+v", out)
+	}
+}

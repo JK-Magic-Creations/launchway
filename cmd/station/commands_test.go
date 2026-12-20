@@ -229,7 +229,7 @@ func TestACommandsFlagsAndArgumentsAreChecked(t *testing.T) {
 }
 
 func TestRunWithoutAnIdentityIsAFailure(t *testing.T) {
-	code, errs := runWith(t, "run", "--state-dir", filepath.Join(t.TempDir(), "state"))
+	code, errs := runWith(t, append([]string{"run", "--state-dir", filepath.Join(t.TempDir(), "state")}, flightArgs(t)...)...)
 	if code != exitFailed || !strings.Contains(errs, "not joined") {
 		t.Fatalf("run before a join: exit %d, %q", code, errs)
 	}
@@ -243,7 +243,7 @@ func TestRunEndsWithTheRefusalWhenTheServerRevokesTheStation(t *testing.T) {
 		t.Fatalf("join: exit %d, %q", code, errs)
 	}
 	revoked.Store(true)
-	code, errs := runWith(t, "run", "--state-dir", dir)
+	code, errs := runWith(t, append([]string{"run", "--state-dir", dir}, flightArgs(t)...)...)
 	if code != exitRefused || !strings.Contains(errs, "no longer accepts this Station") {
 		t.Fatalf("a revoked Station's run: exit %d, %q", code, errs)
 	}
@@ -286,7 +286,7 @@ func TestAJoinCodeFileThatIsMissingOrACAFileThatIsMissingFails(t *testing.T) {
 	if code, _ := runWith(t, "join", "--state-dir", dir, "--server", server, "--organization", "acme", "--join-code-file", joinCodeFile(t), "--ca-file", missing); code != exitFailed {
 		t.Errorf("a missing CA file: exit %d", code)
 	}
-	if code, _ := runWith(t, "run", "--state-dir", dir, "--log-format", "yaml"); code != exitFailed {
+	if code, _ := runWith(t, append([]string{"run", "--state-dir", dir, "--log-format", "yaml"}, flightArgs(t)...)...); code != exitFailed {
 		t.Errorf("a log format that is not known: exit %d", code)
 	}
 }
@@ -314,7 +314,7 @@ func secretFiles(t *testing.T, storeMode os.FileMode) (stores, ceiling string) {
 
 func TestRunRefusesAStoreFileOthersCanReadBeforeItReadsTheIdentity(t *testing.T) {
 	stores, ceiling := secretFiles(t, 0o644)
-	code, errs := runWith(t, "run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--secret-stores", stores, "--ceiling", ceiling)
+	code, errs := runWith(t, append([]string{"run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--secret-stores", stores, "--ceiling", ceiling}, executorArgs(t)...)...)
 	if code != exitFailed || strings.Contains(errs, "not joined") || strings.Contains(errs, "test-only-not-a-secret") {
 		t.Fatalf("a readable store file stops the start, and its content is not shown: exit %d, %q", code, errs)
 	}
@@ -322,7 +322,7 @@ func TestRunRefusesAStoreFileOthersCanReadBeforeItReadsTheIdentity(t *testing.T)
 
 func TestRunReadsAPrivateStoreFileAndCeilingThenNeedsTheIdentity(t *testing.T) {
 	stores, ceiling := secretFiles(t, 0o600)
-	code, errs := runWith(t, "run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--secret-stores", stores, "--ceiling", ceiling)
+	code, errs := runWith(t, append([]string{"run", "--state-dir", filepath.Join(t.TempDir(), "state"), "--secret-stores", stores, "--ceiling", ceiling}, executorArgs(t)...)...)
 	if code != exitFailed || !strings.Contains(errs, "not joined") {
 		t.Fatalf("both files are accepted and the run goes on to the identity: exit %d, %q", code, errs)
 	}
@@ -331,10 +331,10 @@ func TestRunReadsAPrivateStoreFileAndCeilingThenNeedsTheIdentity(t *testing.T) {
 func TestStoresWithNoCeilingAreAUsageError(t *testing.T) {
 	stores, ceiling := secretFiles(t, 0o600)
 	stateDir := filepath.Join(t.TempDir(), "state")
-	if code, errs := runWith(t, "run", "--state-dir", stateDir, "--secret-stores", stores); code != exitUsage || !strings.Contains(errs, "--ceiling") {
+	if code, errs := runWith(t, append([]string{"run", "--state-dir", stateDir, "--secret-stores", stores}, executorArgs(t)...)...); code != exitUsage || !strings.Contains(errs, "--ceiling") {
 		t.Fatalf("stores without a ceiling do not start: exit %d, %q", code, errs)
 	}
-	if code, errs := runWith(t, "run", "--state-dir", stateDir, "--ceiling", ceiling); code != exitUsage {
+	if code, errs := runWith(t, append([]string{"run", "--state-dir", stateDir, "--ceiling", ceiling}, executorArgs(t)...)...); code != exitUsage {
 		t.Fatalf("a ceiling alone is a usage error: exit %d, %q", code, errs)
 	}
 }
@@ -398,7 +398,10 @@ func TestRunWaitsForAJoinInProgress(t *testing.T) {
 		t.Fatalf("a shared lock beside an exclusive one: %v", err)
 	}
 	done := make(chan int, 1)
-	go func() { c, _ := runWith(t, "run", "--state-dir", dir); done <- c }()
+	go func() {
+		c, _ := runWith(t, append([]string{"run", "--state-dir", dir}, flightArgs(t)...)...)
+		done <- c
+	}()
 	quiet, stopQuiet := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer stopQuiet()
 	select {
@@ -411,5 +414,53 @@ func TestRunWaitsForAJoinInProgress(t *testing.T) {
 	}
 	if c := <-done; c != exitFailed { // the identity is not there: run fails after the lock, not before
 		t.Fatalf("run after the join ended: exit %d", c)
+	}
+}
+
+// flightArgs are the flags of pipeline work that a run needs, for the tests that are about something else: a container executor that is
+// never reached, and the git program of the machine.
+func flightArgs(t *testing.T) []string {
+	t.Helper()
+	return append(executorArgs(t), "--no-secrets")
+}
+
+// executorArgs are the flags of an executor and a Git, with nothing said about secrets.
+func executorArgs(t *testing.T) []string {
+	t.Helper()
+	return []string{"--executor", "container", "--runtime", "podman", "--socket", filepath.Join(t.TempDir(), "podman.sock"), "--work-dir", t.TempDir(), "--git", testGit}
+}
+
+// testGit is the git program the tests give a Station.
+const testGit = "/usr/bin/git"
+
+func TestRunNeedsItsExecutorAndWhatItNeeds(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	for name, args := range map[string][]string{
+		"no executor":                  {"--work-dir", t.TempDir(), "--git", testGit},
+		"an executor that is unknown":  {"--executor", "nomad", "--work-dir", t.TempDir(), "--git", testGit},
+		"a work dir that is relative":  {"--executor", "container", "--runtime", "podman", "--socket", "/x.sock", "--work-dir", "work", "--git", testGit},
+		"git that is not a path":       {"--executor", "container", "--runtime", "podman", "--socket", "/x.sock", "--work-dir", t.TempDir(), "--git", "git"},
+		"no runtime":                   {"--executor", "container", "--socket", "/x.sock", "--work-dir", t.TempDir(), "--git", testGit},
+		"kubernetes with no helper":    {"--executor", "kubernetes", "--namespace", "ci", "--work-dir", t.TempDir(), "--git", testGit},
+		"kubernetes with no namespace": {"--executor", "kubernetes", "--helper-image", "registry.example.invalid/h:1", "--work-dir", t.TempDir(), "--git", testGit},
+	} {
+		if code, errs := runWith(t, append([]string{"run", "--state-dir", dir}, args...)...); code != exitUsage {
+			t.Errorf("%s: exit %d, %q; want a usage error", name, code, errs)
+		}
+	}
+}
+
+func TestAStationThatRunsStepsNeedsItsSecretFilesOrSaysItReadsNone(t *testing.T) {
+	stores, ceiling := secretFiles(t, 0o600)
+	base := []string{"run", "--state-dir", filepath.Join(t.TempDir(), "state")}
+	for name, extra := range map[string][]string{
+		"neither":                   nil,
+		"no secrets with a ceiling": {"--no-secrets", "--ceiling", ceiling},
+		"no secrets with stores":    {"--no-secrets", "--secret-stores", stores},
+	} {
+		code, errs := runWith(t, append(append(base, extra...), executorArgs(t)...)...)
+		if code != exitUsage || !strings.Contains(errs, "secrets") {
+			t.Errorf("%s: exit %d, errors %q; want a usage error about secrets", name, code, errs)
+		}
 	}
 }

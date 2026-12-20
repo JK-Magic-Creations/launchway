@@ -1,0 +1,111 @@
+package flight
+
+// The shapes of the module's routes, as the contract says them (modules/pipelines/contract.yaml): the module's fields, named alike.
+
+// fenceBody asks for the work an item holds.
+type fenceBody struct {
+	Fence int64 `json:"fence"`
+}
+
+// credentialRef is a credential as a reference: the Station resolves it and sends the value to the repository's origin only.
+type credentialRef struct {
+	Store string `json:"store"`
+	Key   string `json:"key"`
+	Field string `json:"field,omitempty"`
+}
+
+// planWork is where to read the definition of a Flight from.
+type planWork struct {
+	RepositoryURL  string         `json:"repository_url"`
+	Credential     *credentialRef `json:"credential,omitempty"`
+	Ref            string         `json:"ref"`
+	DefinitionPath string         `json:"definition_path"`
+}
+
+// planResult is what the Station read.
+type planResult struct {
+	Fence      int64  `json:"fence"`
+	Outcome    string `json:"outcome"`
+	Code       string `json:"code"`
+	Commit     string `json:"commit,omitempty"`
+	RefKind    string `json:"ref_kind,omitempty"`
+	Definition string `json:"definition,omitempty"`
+}
+
+// The codes of a plan result.
+const (
+	planRead         = "read"
+	planNoRef        = "no_ref"
+	planNoFile       = "no_file"
+	planFileTooLarge = "file_too_large"
+	planDenied       = "credential_refused"
+	planGitFailed    = "git_failed"
+)
+
+type checkoutWork struct {
+	Enabled    bool     `json:"enabled"`
+	Depth      int      `json:"depth"`
+	Sparse     []string `json:"sparse"`
+	Submodules string   `json:"submodules"`
+	LargeFiles bool     `json:"large_files"`
+}
+
+type envWork struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type secretWork struct {
+	Name  string `json:"name"`
+	Store string `json:"store"`
+	Key   string `json:"key"`
+	Field string `json:"field,omitempty"`
+}
+
+// stepWork is everything needed to run one attempt of a step.
+type stepWork struct {
+	Flight        string         `json:"flight"`
+	Step          string         `json:"step"`
+	Attempt       int            `json:"attempt"`
+	RepositoryURL string         `json:"repository_url"`
+	Credential    *credentialRef `json:"credential,omitempty"`
+	Commit        string         `json:"commit"`
+	// Ref and RefKind say what the Flight was started for, and Event what started it, when the module says so. A rule of the Station's
+	// ceiling limited by branch or event matches only a branch and an event it was told of.
+	Ref      string       `json:"ref,omitempty"`
+	RefKind  string       `json:"ref_kind,omitempty"`
+	Event    string       `json:"event,omitempty"`
+	Checkout checkoutWork `json:"checkout"`
+	Image    struct {
+		Ref    string `json:"ref"`
+		Digest string `json:"digest,omitempty"`
+	} `json:"image"`
+	Run            string       `json:"run"`
+	Env            []envWork    `json:"env"`
+	Secrets        []secretWork `json:"secrets"`
+	TimeoutSeconds int          `json:"timeout_seconds"`
+}
+
+// stepResult is how an attempt ended.
+type stepResult struct {
+	Fence       int64  `json:"fence"`
+	Outcome     string `json:"outcome"`
+	Code        string `json:"code"`
+	ExitCode    *int   `json:"exit_code,omitempty"`
+	ImageDigest string `json:"image_digest,omitempty"`
+}
+
+// The codes of a step result.
+const (
+	stepOK                = "ok"
+	stepScriptExit        = "script_exit"
+	stepTimeout           = "timeout"
+	stepCouldNotRun       = "could_not_run"
+	stepSecretUnavailable = "secret_unavailable"
+	stepOther             = "other"
+)
+
+const (
+	outcomeSucceeded = "succeeded"
+	outcomeFailed    = "failed"
+)

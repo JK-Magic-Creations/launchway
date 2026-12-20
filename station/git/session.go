@@ -51,6 +51,7 @@ type pin struct {
 type target struct {
 	branch string
 	sha    string
+	kind   RefKind
 }
 
 // session builds the settings for a source. The credential is resolved here, and its value goes only into env, as the extraHeader of
@@ -135,6 +136,7 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 	// not allowed never causes a read.
 	grant, err := c.cfg.Secrets.Resolve(ctx, secrets.Request{
 		Ref: secrets.Ref{Store: store, Key: key}, Use: secrets.UseGit, Host: want.host, Port: want.port, Path: path, Hosts: auth.Hosts,
+		Repository: auth.Repository, Branch: auth.Branch, Event: auth.Event,
 	})
 	if err != nil {
 		return "", "", nil, nil, credentialError(err, auth.Credential)
@@ -564,7 +566,7 @@ type ref struct {
 // it is checked where it is fetched.
 func (s *session) resolve(ctx context.Context, want string) (target, error) {
 	if isSHA(want) {
-		return target{sha: want}, nil
+		return target{sha: want, kind: RefCommit}, nil
 	}
 	refs, err := s.listRefs(ctx)
 	if err != nil {
@@ -573,15 +575,19 @@ func (s *session) resolve(ctx context.Context, want string) (target, error) {
 	if want == "" {
 		for _, r := range refs {
 			if r.name == "HEAD" {
-				return target{sha: r.sha}, nil
+				return target{sha: r.sha, kind: RefBranch}, nil
 			}
 		}
 		return target{}, ErrNoRef
 	}
-	for _, name := range []string{"refs/heads/" + want, "refs/tags/" + want + "^{}", "refs/tags/" + want} {
+	for i, name := range []string{"refs/heads/" + want, "refs/tags/" + want + "^{}", "refs/tags/" + want} {
 		for _, r := range refs {
 			if r.name == name {
-				return target{branch: want, sha: r.sha}, nil
+				kind := RefTag
+				if i == 0 {
+					kind = RefBranch
+				}
+				return target{branch: want, sha: r.sha, kind: kind}, nil
 			}
 		}
 	}

@@ -10,7 +10,7 @@ question: "How do I join a Station program to a pool on my server, run it on my 
 A **Station** is the program you run on your own machines to take work from the server. You join it once to a pool with a join code, and then it asks the server for work, renews its lease while the work runs and reports the result. The program keeps its own key on your machine; the server keeps only the public half.
 
 ::: warning Limits of this version
-This version joins, claims, renews and finishes work, rotates its key, and has a container executor that runs a step's image. No pipeline item kind is registered with the program yet, and `station run` takes none of the executor's settings, so every item it claims is still handed back to the server. Follow the [roadmap](../roadmap.md) for when work runs.
+This version joins, claims, renews and finishes work, rotates its key, and runs the work of a pipeline: it reads a pipeline's file from the Git commit, runs each step in a container or a Kubernetes pod, reads the step's secrets on the Station and masks them in the step's output, and reports how each step ended. `station run` takes `--executor container` or `--executor kubernetes`, `--work-dir` (where workspaces and the step logs are made) and `--git` (the absolute path of the git program), and the settings of the executor it names. A Station that runs steps refuses to start without `--secret-stores` and `--ceiling`, unless it is given `--no-secrets` to say its steps read no secrets (the flag cannot be combined with the two files). Not built yet: the step's log and its artifacts stay on the Station, in the log directory under `--work-dir`, until the server takes them. Follow the [roadmap](../roadmap.md) for when they do.
 :::
 
 ## Before you start
@@ -141,7 +141,7 @@ A step may be given at most 256 secrets and 1 MiB of them in all, each at most 6
 
 A step runs a container image on the machine the Station runs on. The executor talks to the container runtime's API over a unix socket. Podman and Docker both answer that API, so the same client works with either: Podman's rootless socket, started with `podman system service`, or Docker's socket, `/var/run/docker.sock`.
 
-**Status**: built, as the container executor (`station/container`). Planned: the `station run` flags below. Until they exist, the settings are given to the executor in code.
+**Status**: built, as the container executor (`station/container`). The settings are the `station run` flags `--runtime`, `--socket`, `--step-memory-mib`, `--step-cpus` and `--max-step`.
 
 | Setting | Meaning |
 |---|---|
@@ -169,7 +169,7 @@ The one setting that is not a restriction is that SELinux labelling is turned of
 
 ## Running steps in Kubernetes
 
-**Status**: built, as the Kubernetes executor (`station/kubernetes`). Not yet wired into `station run`: the settings are given to the executor in code.
+**Status**: built, as the Kubernetes executor (`station/kubernetes`). Wired into `station run` as `--executor kubernetes` with `--namespace`, `--kubeconfig`, `--context`, `--helper-image` and `--max-step`.
 
 A step runs as a pod of its own in a namespace of a cluster, with a helper container that holds the workspace. The host's workspace is never mounted into the pod: it is copied in before the step runs and copied back when the step ends. The step's output comes from the exec stream, and its environment is written into the pod as a file, so no value reaches the API server. The pod is removed when its step ends, and a reaper removes the pods a stopped Station leaves behind.
 
