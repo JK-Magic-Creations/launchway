@@ -36,3 +36,14 @@ func (r *sshReadiness) check(context.Context) error {
 func sshReadyCheck(r *sshReadiness) api.ReadyCheck {
 	return api.ReadyCheck{Name: "git-ssh", Check: r.check}
 }
+
+// withSSHReadiness gives the Git role the place to tell the check of readiness about its SSH server, and adds the check when SSH is on. A
+// run that only checks (-check) starts no listener, so it gets no check.
+func withSSHReadiness(a *serveArgs, ready []api.ReadyCheck) []api.ReadyCheck {
+	r := &sshReadiness{}
+	a.more.git.ssh.ready = r
+	if a.more.git.ssh.listen == "" || a.more.check {
+		return ready
+	}
+	return append(ready, sshReadyCheck(r))
+}

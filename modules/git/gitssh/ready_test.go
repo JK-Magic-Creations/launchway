@@ -24,7 +24,7 @@ func TestReadyIsTheListenersOwnStateAndMakesNoConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer first.Close()
+	t.Cleanup(func() { closeLogged(t, first) })
 	if err = r.srv.Ready(); err != nil {
 		t.Errorf("a server with room: %v", err)
 	}
@@ -32,12 +32,20 @@ func TestReadyIsTheListenersOwnStateAndMakesNoConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer second.Close()
+	t.Cleanup(func() { closeLogged(t, second) })
 	if err = r.srv.Ready(); !errors.Is(err, ErrFull) {
 		t.Errorf("a server at its connections: %v, want ErrFull", err)
 	}
 	r.srv.Close()
 	if err = r.srv.Ready(); !errors.Is(err, ErrNotAccepting) {
 		t.Errorf("a server that was closed: %v, want ErrNotAccepting", err)
+	}
+}
+
+// closeLogged closes a client connection at the end of a test, and says what went wrong if anything did.
+func closeLogged(t *testing.T, c *ssh.Client) {
+	t.Helper()
+	if err := c.Close(); err != nil {
+		t.Log(err)
 	}
 }
