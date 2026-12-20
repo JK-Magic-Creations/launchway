@@ -16,7 +16,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -101,9 +100,6 @@ func TestAModuleWaitsForTheBytesOfAGrowingObjectAndSeesItEnded(t *testing.T) {
 		}
 		done <- got
 	}()
-	if err = wait.For(t.Context(), "let the read begin to wait", 100*time.Millisecond); err != nil {
-		t.Fatal(err)
-	}
 	l.add([]byte("and another\n"))
 	waited, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()

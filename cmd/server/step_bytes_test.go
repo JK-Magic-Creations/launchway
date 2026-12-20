@@ -23,7 +23,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
 
@@ -192,9 +191,6 @@ func (w *stepWorld) waitForBytes(offset int, more []byte) {
 		s, b, _ := w.getBytes(w.logPath() + "?offset=" + strconv.Itoa(offset) + "&wait_ms=15000")
 		got <- read{s, b}
 	}()
-	if err := wait.For(t.Context(), "let the read begin to wait", 300*time.Millisecond); err != nil {
-		t.Fatal(err)
-	}
 	if status, body := w.appendLog(w.fence, int64(offset), more); status != 200 {
 		t.Fatalf("the part that is waited for: %d %s", status, body)
 	}

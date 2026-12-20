@@ -133,6 +133,22 @@ func TestAStationSendsAnObjectWholeInTheParts(t *testing.T) {
 			t.Fatalf("part %d: %d %s", n, r.status, r.body)
 		}
 	}
+	o.refusedParts(fence)
+	end := o.as(o.st, "PUT", o.object("artifact", "commit"), access.StationObjectCommit{Fence: o.fence, Size: 20, SHA256: strings.Repeat("0", 64)})
+	var ended access.StationObjectCommitted
+	if err := json.Unmarshal(end.body, &ended); end.status != 200 || err != nil || ended.Size != 20 {
+		t.Errorf("the end of the object: %d %s", end.status, end.body)
+	}
+	if end = o.as(o.st, "PUT", o.object("artifact", "commit"), map[string]any{"fence": o.fence, "size": 20, "sha256": "zz"}); end.status == 200 {
+		t.Errorf("a digest that is not hexadecimal was taken: %d %s", end.status, end.body)
+	}
+}
+
+// refusedParts checks the parts the routes of a whole object refuse: a number that is not one, a part of an object that grows, and a digest
+// that is not SHA-256.
+func (o *objectsWorld) refusedParts(fence string) {
+	o.t.Helper()
+	t := o.t
 	for name, c := range map[string]struct {
 		target string
 		status int
@@ -147,13 +163,5 @@ func TestAStationSendsAnObjectWholeInTheParts(t *testing.T) {
 	}
 	if bad := o.as(o.st, "PUT", o.object("artifact", "commit"), map[string]any{"fence": o.fence, "size": 20, "sha256": "not hex"}); bad.status != 400 && bad.status != 422 {
 		t.Errorf("a digest that is not SHA-256: %d %s", bad.status, bad.body)
-	}
-	end := o.as(o.st, "PUT", o.object("artifact", "commit"), access.StationObjectCommit{Fence: o.fence, Size: 20, SHA256: strings.Repeat("0", 64)})
-	var ended access.StationObjectCommitted
-	if err := json.Unmarshal(end.body, &ended); end.status != 200 || err != nil || ended.Size != 20 {
-		t.Errorf("the end of the object: %d %s", end.status, end.body)
-	}
-	if end = o.as(o.st, "PUT", o.object("artifact", "commit"), map[string]any{"fence": o.fence, "size": 20, "sha256": "zz"}); end.status == 200 {
-		t.Errorf("a digest that is not hexadecimal was taken: %d %s", end.status, end.body)
 	}
 }

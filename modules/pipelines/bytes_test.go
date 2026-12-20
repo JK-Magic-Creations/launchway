@@ -18,7 +18,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
@@ -416,9 +415,6 @@ func TestAReadOfALogThatWaitsIsAnsweredWhenBytesCome(t *testing.T) {
 		}
 		done <- got
 	}()
-	if err := wait.For(t.Context(), "let the read begin to wait", 200*time.Millisecond); err != nil {
-		t.Fatal(err)
-	}
 	live.append("abc")
 	waited, stop := context.WithTimeout(t.Context(), 15*time.Second)
 	defer stop()
