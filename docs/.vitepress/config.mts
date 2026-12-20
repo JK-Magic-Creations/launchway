@@ -385,12 +385,18 @@ export default defineConfig({
             { text: "Images", link: '/architecture/machines/images' },
             { text: "Adopt and convert machines", link: '/architecture/machines/adopt' },
           ] },
+          { text: "Delivery (next)", collapsed: true, items: [
+            { text: "Environments", link: '/architecture/delivery/' },
+          ] },
           { text: "Feature toggles (next)", collapsed: true, items: [
             { text: "Toggle evaluation", link: '/architecture/toggles/' },
           ] },
           { text: "Device management (next)", collapsed: true, items: [
             { text: "Device management", link: '/architecture/devices/' },
             { text: "Setup profiles", link: '/architecture/devices/setup-profiles' },
+          ] },
+          { text: "Inventory (next)", collapsed: true, items: [
+            { text: "Inventory", link: '/architecture/inventory/' },
           ] },
         ],
       }],
