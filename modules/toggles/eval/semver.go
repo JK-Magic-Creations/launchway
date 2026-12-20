@@ -1,0 +1,131 @@
+package eval
+
+import "strings"
+
+// MaxVersionBytes is the longest text that is read as a version.
+const MaxVersionBytes = 128
+
+// CompareSemver orders two semantic versions (semver.org precedence): the numbers first, then a version with a pre-release before
+// the same without, and pre-release parts one by one (numbers before words, numbers by value, a shorter list before a longer one
+// that starts the same). A leading "v" is allowed and build metadata (after +) is ignored. ok is false when either is not a
+// version: major.minor.patch, each a whole number without leading zeros, at most MaxVersionBytes long. It does not allocate.
+func CompareSemver(a, b string) (cmp int, ok bool) {
+	x, ok1 := parseSemver(a)
+	y, ok2 := parseSemver(b)
+	if !ok1 || !ok2 {
+		return 0, false
+	}
+	for i := range x.n {
+		if x.n[i] != y.n[i] {
+			if x.n[i] < y.n[i] {
+				return -1, true
+			}
+			return 1, true
+		}
+	}
+	switch {
+	case x.pre == "" && y.pre == "":
+		return 0, true
+	case x.pre == "":
+		return 1, true
+	case y.pre == "":
+		return -1, true
+	}
+	p, q := x.pre, y.pre
+	for p != "" && q != "" {
+		var pi, qi string
+		pi, p = nextPart(p)
+		qi, q = nextPart(q)
+		pn, pnum := parseUint(pi)
+		qn, qnum := parseUint(qi)
+		switch {
+		case pnum && qnum:
+			if pn != qn {
+				if pn < qn {
+					return -1, true
+				}
+				return 1, true
+			}
+		case pnum:
+			return -1, true
+		case qnum:
+			return 1, true
+		case pi != qi:
+			if pi < qi {
+				return -1, true
+			}
+			return 1, true
+		}
+	}
+	switch {
+	case p == "" && q != "":
+		return -1, true
+	case p != "" && q == "":
+		return 1, true
+	}
+	return 0, true
+}
+
+// nextPart splits a pre-release at its first dot.
+func nextPart(s string) (part, rest string) {
+	if i := strings.IndexByte(s, '.'); i >= 0 {
+		return s[:i], s[i+1:]
+	}
+	return s, ""
+}
+
+type semver struct {
+	n   [3]uint64
+	pre string // the pre-release text, without the leading dash; "" when none
+}
+
+func parseSemver(s string) (semver, bool) {
+	var v semver
+	if len(s) > MaxVersionBytes {
+		return v, false
+	}
+	s = strings.TrimPrefix(s, "v")
+	if i := strings.IndexByte(s, '+'); i >= 0 {
+		s = s[:i]
+	}
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		v.pre = s[i+1:]
+		s = s[:i]
+		if v.pre == "" || strings.HasPrefix(v.pre, ".") || strings.HasSuffix(v.pre, ".") || strings.Contains(v.pre, "..") {
+			return v, false
+		}
+	}
+	for i := range v.n {
+		var part string
+		part, s = nextPart(s)
+		if i < 2 && s == "" {
+			return v, false
+		}
+		n, ok := parseUint(part)
+		if !ok || (len(part) > 1 && part[0] == '0') {
+			return v, false
+		}
+		v.n[i] = n
+	}
+	return v, s == ""
+}
+
+// parseUint reads a non-empty run of digits that fits in 64 bits.
+func parseUint(s string) (uint64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	var n uint64
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		d := uint64(c - '0')
+		if n > (1<<64-1-d)/10 {
+			return 0, false
+		}
+		n = n*10 + d
+	}
+	return n, true
+}

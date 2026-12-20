@@ -1,0 +1,275 @@
+package eval
+
+import "strings"
+
+// kind of a scalar attribute or clause value.
+type kind uint8
+
+const (
+	kNone kind = iota // not comparable: a map, a struct, nil, anything unknown
+	kString
+	kNumber
+	kBool
+)
+
+// scalar is a string, a number or a boolean, held without boxing.
+type scalar struct {
+	k kind
+	s string
+	f float64
+	b bool
+}
+
+func scalarOf(v any) scalar {
+	switch x := v.(type) {
+	case string:
+		return scalar{k: kString, s: x}
+	case bool:
+		return scalar{k: kBool, b: x}
+	}
+	if f, ok := number(v); ok {
+		return scalar{k: kNumber, f: f}
+	}
+	return scalar{}
+}
+
+// same compares two values of the same type; a string never equals a number.
+func same(a, b any) bool {
+	x, y := scalarOf(a), scalarOf(b)
+	if x.k == kNone || x.k != y.k {
+		return false
+	}
+	switch x.k {
+	case kString:
+		return x.s == y.s
+	case kNumber:
+		return x.f == y.f
+	}
+	return x.b == y.b
+}
+
+// matchClause reports whether a clause matches the context.
+func (r *run) matchClause(c *Clause, depth int) bool {
+	ok, known := r.clauseTrue(c, depth)
+	if !known {
+		return false
+	}
+	return ok != c.Negate
+}
+
+// clauseTrue returns whether the clause holds before negation. known is false when the attribute has a type that cannot be
+// compared: such a clause never matches, negated or not.
+func (r *run) clauseTrue(c *Clause, depth int) (ok, known bool) {
+	if len(c.Values) > MaxValues {
+		r.oversize = true
+		return false, false
+	}
+	if c.Op == OpInSegment {
+		for _, v := range c.Values {
+			name, _ := v.(string)
+			if seg, found := r.rs.Segments[name]; found && r.inSegment(&seg, depth) {
+				return true, true
+			}
+		}
+		return false, true
+	}
+	have, present := r.ctx[c.Attribute]
+	if !present || have == nil {
+		return false, true
+	}
+	// A list attribute matches when any element does.
+	switch list := have.(type) {
+	case []any:
+		if c.Op == OpExists {
+			return true, true
+		}
+		for i, el := range list {
+			if i >= maxListScan {
+				break
+			}
+			if matchOne(c.Op, scalarOf(el), c.Values) {
+				return true, true
+			}
+		}
+		return false, true
+	case []string:
+		if c.Op == OpExists {
+			return true, true
+		}
+		for i, el := range list {
+			if i >= maxListScan {
+				break
+			}
+			if matchOne(c.Op, scalar{k: kString, s: el}, c.Values) {
+				return true, true
+			}
+		}
+		return false, true
+	}
+	s := scalarOf(have)
+	if s.k == kNone {
+		return false, false
+	}
+	if c.Op == OpExists {
+		return true, true
+	}
+	return matchOne(c.Op, s, c.Values), true
+}
+
+func matchOne(op string, have scalar, values []any) bool {
+	switch op {
+	case OpEquals:
+		return len(values) > 0 && sameScalar(have, scalarOf(values[0]))
+	case OpIn:
+		for _, v := range values {
+			if sameScalar(have, scalarOf(v)) {
+				return true
+			}
+		}
+		return false
+	case OpPrefix, OpSuffix, OpContains:
+		return matchText(op, have, values)
+	case OpNumberEq, OpNumberLt, OpNumberLte, OpNumberGt, OpNumberGte:
+		return matchNumber(op, have, values)
+	case OpSemverEq, OpSemverLt, OpSemverLte, OpSemverGt, OpSemverGte:
+		return matchSemver(op, have, values)
+	}
+	return false
+}
+
+func sameScalar(x, y scalar) bool {
+	if x.k == kNone || x.k != y.k {
+		return false
+	}
+	switch x.k {
+	case kString:
+		return x.s == y.s
+	case kNumber:
+		return x.f == y.f
+	}
+	return x.b == y.b
+}
+
+func matchText(op string, have scalar, values []any) bool {
+	if have.k != kString {
+		return false
+	}
+	s := have.s
+	for _, v := range values {
+		t, ok := v.(string)
+		if !ok {
+			continue
+		}
+		switch {
+		case op == OpPrefix && strings.HasPrefix(s, t), op == OpSuffix && strings.HasSuffix(s, t), op == OpContains && strings.Contains(s, t):
+			return true
+		}
+	}
+	return false
+}
+
+func matchNumber(op string, have scalar, values []any) bool {
+	if have.k != kNumber || len(values) == 0 {
+		return false
+	}
+	want := scalarOf(values[0])
+	if want.k != kNumber {
+		return false
+	}
+	a, b := have.f, want.f
+	switch op {
+	case OpNumberEq:
+		return a == b
+	case OpNumberLt:
+		return a < b
+	case OpNumberLte:
+		return a <= b
+	case OpNumberGt:
+		return a > b
+	}
+	return a >= b
+}
+
+func matchSemver(op string, have scalar, values []any) bool {
+	if have.k != kString || len(values) == 0 {
+		return false
+	}
+	b, ok := values[0].(string)
+	if !ok {
+		return false
+	}
+	cmp, ok := CompareSemver(have.s, b)
+	if !ok {
+		return false
+	}
+	switch op {
+	case OpSemverEq:
+		return cmp == 0
+	case OpSemverLt:
+		return cmp < 0
+	case OpSemverLte:
+		return cmp <= 0
+	case OpSemverGt:
+		return cmp > 0
+	}
+	return cmp >= 0
+}
+
+func (r *run) inSegment(seg *Segment, depth int) bool {
+	if depth > maxSegmentDepth { // a segment that names another, no deeper than this
+		return false
+	}
+	if len(seg.Included)+len(seg.Excluded) > MaxSegmentKeys || len(seg.Rules) > MaxRules {
+		r.oversize = true
+		return false
+	}
+	if key := scalarOf(r.ctx["key"]); key.k != kNone {
+		var text [64]byte
+		k := keyText(text[:0], key)
+		if len(k) > 0 {
+			for _, e := range seg.Excluded {
+				if e == string(k) {
+					return false
+				}
+			}
+			for _, e := range seg.Included {
+				if e == string(k) {
+					return true
+				}
+			}
+		}
+	}
+	for i := range seg.Rules {
+		if r.allMatch(seg.Rules[i].Clauses, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// keyText renders a context key as the text that segments list.
+func keyText(b []byte, s scalar) []byte {
+	switch s.k {
+	case kString:
+		return append(b, s.s...)
+	case kBool:
+		if s.b {
+			return append(b, "true"...)
+		}
+		return append(b, "false"...)
+	}
+	return appendNumber(b, s.f)
+}
+
+func (r *run) allMatch(cs []Clause, depth int) bool {
+	if len(cs) > MaxClauses {
+		r.oversize = true
+		return false
+	}
+	for i := range cs {
+		if !r.matchClause(&cs[i], depth) {
+			return false
+		}
+	}
+	return true
+}
