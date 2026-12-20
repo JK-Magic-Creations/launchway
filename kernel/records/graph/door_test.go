@@ -442,7 +442,7 @@ func TestTheDoorRefusesOutsideAUnit(t *testing.T) {
 // The limits of the door, each held: the items of a write, the bytes of a key, the bytes and the names of the properties, the page of
 // a read, and the depth and the rows of a walk, whatever the module asks for.
 func TestTheLimitsOfTheDoorHold(t *testing.T) {
-	w := newDoorWorld(t, graph.Settings{MaxBatch: 5, MaxKeyBytes: 12, MaxPropsBytes: 40, MaxStringBytes: 30, Page: 2, MaxPage: 3, WalkDepth: 3, MaxWalkDepth: 4, WalkRows: 5, MaxWalkRows: 6})
+	w := newDoorWorld(t, graph.Settings{MaxBatch: 5, MaxKeyBytes: 12, MaxPropsBytes: 48, MaxStringBytes: 30, Page: 2, MaxPage: 3, WalkDepth: 3, MaxWalkDepth: 4, WalkRows: 5, MaxWalkRows: 6})
 	var many []graph.Node
 	for i := range 6 {
 		many = append(many, graph.Node{Ref: repo(fmt.Sprintf("r%d", i)), How: graph.Observed})
@@ -453,8 +453,17 @@ func TestTheLimitsOfTheDoorHold(t *testing.T) {
 	if _, err := w.write("notes", w.a, graph.Batch{Nodes: []graph.Node{{Ref: repo("a-key-of-thirteen"), How: graph.Observed}}}); !errors.Is(err, graph.ErrBadWrite) {
 		t.Errorf("a long key: %v", err)
 	}
-	if _, err := w.write("notes", w.a, graph.Batch{Nodes: []graph.Node{{Ref: repo("a"), How: graph.Observed, Props: map[string]any{"branch": strings.Repeat("x", 41)}}}}); !errors.Is(err, graph.ErrBadWrite) {
-		t.Errorf("a long string property: %v", err)
+	release := func(name string) graph.Batch {
+		return graph.Batch{Nodes: []graph.Node{{Ref: graph.Ref{Kind: "ship.release", Key: "v1"}, How: graph.Declared, Props: map[string]any{"name": name}}}}
+	}
+	if _, err := w.write("ship", w.a, release(strings.Repeat("x", 21))); !errors.Is(err, graph.ErrBadWrite) {
+		t.Errorf("a string longer than its property says: %v", err)
+	}
+	if _, err := w.write("ship", w.a, release(strings.Repeat("x", 20))); err != nil {
+		t.Errorf("a string as long as its property says: %v", err)
+	}
+	if _, err := w.write("notes", w.a, graph.Batch{Nodes: []graph.Node{{Ref: repo("a"), How: graph.Observed, Props: map[string]any{"branch": strings.Repeat("x", 40)}}}}); !errors.Is(err, graph.ErrBadWrite) {
+		t.Errorf("properties of more bytes than the setting: %v", err)
 	}
 	if _, err := w.write("notes", w.a, graph.Batch{Nodes: []graph.Node{{Ref: repo("a"), How: graph.Observed, Props: map[string]any{"colour": "red"}}}}); !errors.Is(err, graph.ErrBadWrite) {
 		t.Errorf("a property the kind does not declare: %v", err)
