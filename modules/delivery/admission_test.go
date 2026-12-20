@@ -98,10 +98,10 @@ func TestEffectiveSettingsFollowTheStageUnlessSet(t *testing.T) {
 		change    string
 		protected bool
 	}{
-		{"production-like follows: required and protected", delivery.Environment{}, true, delivery.ModeRequired, true},
+		{"production-like follows: record and protected", delivery.Environment{}, true, delivery.ModeRecord, true},
 		{"other tiers follow: none and open", delivery.Environment{}, false, delivery.ModeNone, false},
 		{"set record in production", delivery.Environment{ChangeMode: delivery.ModeRecord}, true, delivery.ModeRecord, true},
-		{"set open in production", delivery.Environment{Protected: &no}, true, delivery.ModeRequired, false},
+		{"set open in production", delivery.Environment{Protected: &no}, true, delivery.ModeRecord, false},
 		{"set protected in dev", delivery.Environment{Protected: &yes, ChangeMode: delivery.ModeRequired}, false, delivery.ModeRequired, true},
 	}
 	for _, c := range cases {

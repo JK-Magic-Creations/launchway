@@ -103,7 +103,7 @@ paths:
                     outside: wait
                   effective:
                     production_like: true
-                    change: required
+                    change: record
                     change_inherited: true
                     protected: true
                     protected_inherited: true
@@ -191,7 +191,7 @@ paths:
                   outside: wait
                 effective:
                   production_like: true
-                  change: required
+                  change: record
                   change_inherited: true
                   protected: true
                   protected_inherited: true
@@ -271,7 +271,7 @@ paths:
                   outside: wait
                 effective:
                   production_like: true
-                  change: required
+                  change: record
                   change_inherited: true
                   protected: true
                   protected_inherited: true
@@ -308,7 +308,7 @@ paths:
                   outside: wait
                 effective:
                   production_like: true
-                  change: required
+                  change: record
                   change_inherited: true
                   protected: true
                   protected_inherited: true
@@ -427,7 +427,7 @@ paths:
                   outside: wait
                 effective:
                   production_like: true
-                  change: required
+                  change: record
                   change_inherited: true
                   protected: true
                   protected_inherited: true
@@ -504,7 +504,7 @@ paths:
                   outside: wait
                 effective:
                   production_like: true
-                  change: required
+                  change: record
                   change_inherited: true
                   protected: true
                   protected_inherited: true
@@ -591,7 +591,7 @@ paths:
                   outside: wait
                 effective:
                   production_like: true
-                  change: required
+                  change: record
                   change_inherited: true
                   protected: true
                   protected_inherited: true
@@ -675,7 +675,7 @@ paths:
                   outside: wait
                 effective:
                   production_like: true
-                  change: required
+                  change: record
                   change_inherited: true
                   protected: true
                   protected_inherited: true
@@ -759,7 +759,7 @@ paths:
                   outside: wait
                 effective:
                   production_like: true
-                  change: required
+                  change: record
                   change_inherited: true
                   protected: true
                   protected_inherited: true
@@ -900,7 +900,7 @@ paths:
                     outside: wait
                   effective:
                     production_like: true
-                    change: required
+                    change: record
                     change_inherited: true
                     protected: true
                     protected_inherited: true

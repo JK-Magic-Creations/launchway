@@ -33,7 +33,7 @@ const (
 type Effective struct {
 	// ProductionLike is the meaning of the environment's tier: what the rules that guard production key on.
 	ProductionLike bool
-	// ChangeMode is none, record or required: the environment's own, else required in a production-like tier and none below it.
+	// ChangeMode is none, record or required: the environment's own, else record in a production-like tier and none below it: a change is recorded and nothing waits for a person until the Organization says required.
 	ChangeMode string
 	// ChangeInherited says the mode follows the tier.
 	ChangeInherited bool
@@ -50,7 +50,7 @@ func EffectiveOf(e Environment, productionLike bool) Effective {
 	case e.ChangeMode != "":
 		out.ChangeMode = e.ChangeMode
 	case productionLike:
-		out.ChangeMode = ModeRequired
+		out.ChangeMode = ModeRecord
 	default:
 		out.ChangeMode = ModeNone
 	}

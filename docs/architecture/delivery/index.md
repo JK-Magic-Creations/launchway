@@ -25,7 +25,7 @@ An **environment** has a name (unique in any case), a tier, a place in the order
 
 | Setting | Values | When left alone |
 |---|---|---|
-| Change | `none`, `record`, `required` | follows the tier: `required` where production-like, `none` elsewhere |
+| Change | `none`, `record`, `required` | follows the tier: `record` where production-like (a change record is made and nothing waits for a person), `none` elsewhere; an Organization sets `required` to hold launches for a Clearance |
 | Protection | `protected`, `open` | follows the tier: protected where production-like |
 | Approvals | 1 to 10 different people | 1 |
 | Self-approval | `inherit`, `allow`, `deny` | inherit from the Organization |

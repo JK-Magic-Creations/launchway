@@ -225,7 +225,7 @@ func TestTheCreateAndReadRoutesAnswerAsTheContractNames(t *testing.T) {
 	if created.etag == "" || !strings.HasSuffix(created.location, "/delivery/environments/production") || !is(created.body, "tier", "production") {
 		t.Errorf("create: %v %q", created.body, created.location)
 	}
-	if !is(eff, "production_like", true) || !is(eff, "change", "required") || !is(eff, "protected", true) {
+	if !is(eff, "production_like", true) || !is(eff, "change", "record") || !is(eff, "protected", true) {
 		t.Errorf("effective settings of production: %v", eff)
 	}
 	s.status(t, 409, "a second production in another case", "POST", "/environments", `{"name":"PRODUCTION"}`)
@@ -283,7 +283,7 @@ func TestProtectionNeedsTheOwnerAndMovesTheEffectiveSettings(t *testing.T) {
 	}
 	cleared := s.status(t, 200, "remove the window and follow the tier", "PUT", "/environments/prod/protection", `{"remove_window":true,"change":"tier","protection":"tier"}`, "If-Match", set.etag)
 	eff = nested(cleared.body, "effective")
-	if cleared.body["window"] != nil || !is(eff, "change", "required") || !is(eff, "protected", true) {
+	if cleared.body["window"] != nil || !is(eff, "change", "record") || !is(eff, "protected", true) {
 		t.Errorf("after following the tier: %v", cleared.body)
 	}
 }
