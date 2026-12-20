@@ -12,38 +12,102 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/inventory/inventorydb.
 func Calls() call.Table[inventorydb.Queries] {
 	return call.Table[inventorydb.Queries]{
-		Names: []string{"CountProductProjects", "CountProducts", "CountStars", "CreateProduct", "DeleteStar", "DeleteTags", "EraseFacts", "EraseProducts", "EraseStars", "EraseTags", "FactsByProjects", "GetFacts", "GetProduct", "GetProductBySlug", "InsertFacts", "InsertStar", "InsertTags", "ListProducts", "LockFacts", "LockProduct", "MatchFacts", "MatchStarred", "ProductsByIDs", "SearchFacts", "StarredAmong", "TagsByProjects", "UpdateFacts", "UpdateProduct"},
+		Names: []string{"ClearFieldValue", "ClearLevelName", "CountFieldDefinitions", "CountProductProjects", "CountProducts", "CountSchemes", "CountStars", "CreateProduct", "DeleteIdentifier", "DeleteStar", "DeleteTags", "EraseFacts", "EraseFieldDefinitions", "EraseFieldValues", "EraseIdentifiers", "EraseLevelNames", "EraseProducts", "EraseSchemes", "EraseStars", "EraseTags", "FactsByProjects", "FieldDefinitionsOf", "FieldValuesOf", "GetFacts", "GetFieldDefinition", "GetProduct", "GetProductBySlug", "GetSchemeByKey", "IdentifiersOf", "InsertFacts", "InsertFieldDefinition", "InsertIdentifier", "InsertScheme", "InsertStar", "InsertTags", "ListFieldDefinitions", "ListLevelNames", "ListProducts", "ListSchemes", "LockFacts", "LockFieldDefinition", "LockProduct", "LockSchemeByKey", "MatchFacts", "MatchFieldValue", "MatchIdentifier", "MatchStarred", "ProductsByIDs", "RequiredSchemes", "RetireFieldDefinition", "RetireScheme", "SchemesByIDs", "SearchFacts", "SetFieldValue", "SetLevelName", "StarredAmong", "TagsByProjects", "UpdateFacts", "UpdateProduct"},
 		Calls: []call.Call[inventorydb.Queries]{
+			{Name: "ClearFieldValue", Run: runClearFieldValue},
+			{Name: "ClearLevelName", Run: runClearLevelName},
+			{Name: "CountFieldDefinitions", Run: runCountFieldDefinitions},
 			{Name: "CountProductProjects", Run: runCountProductProjects},
 			{Name: "CountProducts", Run: runCountProducts},
+			{Name: "CountSchemes", Run: runCountSchemes},
 			{Name: "CountStars", Run: runCountStars},
 			{Name: "CreateProduct", Run: runCreateProduct},
+			{Name: "DeleteIdentifier", Run: runDeleteIdentifier},
 			{Name: "DeleteStar", Run: runDeleteStar},
 			{Name: "DeleteTags", Run: runDeleteTags},
 			{Name: "EraseFacts", Run: runEraseFacts},
+			{Name: "EraseFieldDefinitions", Run: runEraseFieldDefinitions},
+			{Name: "EraseFieldValues", Run: runEraseFieldValues},
+			{Name: "EraseIdentifiers", Run: runEraseIdentifiers},
+			{Name: "EraseLevelNames", Run: runEraseLevelNames},
 			{Name: "EraseProducts", Run: runEraseProducts},
+			{Name: "EraseSchemes", Run: runEraseSchemes},
 			{Name: "EraseStars", Run: runEraseStars},
 			{Name: "EraseTags", Run: runEraseTags},
 			{Name: "FactsByProjects", Run: runFactsByProjects},
+			{Name: "FieldDefinitionsOf", Run: runFieldDefinitionsOf},
+			{Name: "FieldValuesOf", Run: runFieldValuesOf},
 			{Name: "GetFacts", Run: runGetFacts},
+			{Name: "GetFieldDefinition", Run: runGetFieldDefinition},
 			{Name: "GetProduct", Run: runGetProduct},
 			{Name: "GetProductBySlug", Run: runGetProductBySlug},
+			{Name: "GetSchemeByKey", Run: runGetSchemeByKey},
+			{Name: "IdentifiersOf", Run: runIdentifiersOf},
 			{Name: "InsertFacts", Run: runInsertFacts},
+			{Name: "InsertFieldDefinition", Run: runInsertFieldDefinition},
+			{Name: "InsertIdentifier", Run: runInsertIdentifier},
+			{Name: "InsertScheme", Run: runInsertScheme},
 			{Name: "InsertStar", Run: runInsertStar},
 			{Name: "InsertTags", Run: runInsertTags},
+			{Name: "ListFieldDefinitions", Run: runListFieldDefinitions},
+			{Name: "ListLevelNames", Run: runListLevelNames},
 			{Name: "ListProducts", Run: runListProducts},
+			{Name: "ListSchemes", Run: runListSchemes},
 			{Name: "LockFacts", Run: runLockFacts},
+			{Name: "LockFieldDefinition", Run: runLockFieldDefinition},
 			{Name: "LockProduct", Run: runLockProduct},
+			{Name: "LockSchemeByKey", Run: runLockSchemeByKey},
 			{Name: "MatchFacts", Run: runMatchFacts},
+			{Name: "MatchFieldValue", Run: runMatchFieldValue},
+			{Name: "MatchIdentifier", Run: runMatchIdentifier},
 			{Name: "MatchStarred", Run: runMatchStarred},
 			{Name: "ProductsByIDs", Run: runProductsByIDs},
+			{Name: "RequiredSchemes", Run: runRequiredSchemes},
+			{Name: "RetireFieldDefinition", Run: runRetireFieldDefinition},
+			{Name: "RetireScheme", Run: runRetireScheme},
+			{Name: "SchemesByIDs", Run: runSchemesByIDs},
 			{Name: "SearchFacts", Run: runSearchFacts},
+			{Name: "SetFieldValue", Run: runSetFieldValue},
+			{Name: "SetLevelName", Run: runSetLevelName},
 			{Name: "StarredAmong", Run: runStarredAmong},
 			{Name: "TagsByProjects", Run: runTagsByProjects},
 			{Name: "UpdateFacts", Run: runUpdateFacts},
 			{Name: "UpdateProduct", Run: runUpdateProduct},
 		},
 	}
+}
+
+func runClearFieldValue(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbClearFieldValueParams(v)
+	call.Tune(tune, "ClearFieldValue", &a1)
+	collectinventorydbClearFieldValueParams(&out.Given, a1)
+	r0, err := qr.ClearFieldValue(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runClearLevelName(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbClearLevelNameParams(v)
+	call.Tune(tune, "ClearLevelName", &a1)
+	collectinventorydbClearLevelNameParams(&out.Given, a1)
+	r0, err := qr.ClearLevelName(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runCountFieldDefinitions(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbCountFieldDefinitionsParams(v)
+	call.Tune(tune, "CountFieldDefinitions", &a1)
+	collectinventorydbCountFieldDefinitionsParams(&out.Given, a1)
+	r0, err := qr.CountFieldDefinitions(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
 }
 
 func runCountProductProjects(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
@@ -68,6 +132,17 @@ func runCountProducts(ctx context.Context, qr *inventorydb.Queries, v call.Value
 	return out
 }
 
+func runCountSchemes(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbCountSchemesParams(v)
+	call.Tune(tune, "CountSchemes", &a1)
+	collectinventorydbCountSchemesParams(&out.Given, a1)
+	r0, err := qr.CountSchemes(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runCountStars(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbCountStarsParams(v)
@@ -87,6 +162,17 @@ func runCreateProduct(ctx context.Context, qr *inventorydb.Queries, v call.Value
 	r0, err := qr.CreateProduct(ctx, a1)
 	out.Err = err
 	collectinventorydbInventoryProduct(&out.Returned, r0)
+	return out
+}
+
+func runDeleteIdentifier(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbDeleteIdentifierParams(v)
+	call.Tune(tune, "DeleteIdentifier", &a1)
+	collectinventorydbDeleteIdentifierParams(&out.Given, a1)
+	r0, err := qr.DeleteIdentifier(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -123,12 +209,67 @@ func runEraseFacts(ctx context.Context, qr *inventorydb.Queries, v call.Values, 
 	return out
 }
 
+func runEraseFieldDefinitions(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbEraseFieldDefinitionsParams(v)
+	call.Tune(tune, "EraseFieldDefinitions", &a1)
+	collectinventorydbEraseFieldDefinitionsParams(&out.Given, a1)
+	r0, err := qr.EraseFieldDefinitions(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEraseFieldValues(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbEraseFieldValuesParams(v)
+	call.Tune(tune, "EraseFieldValues", &a1)
+	collectinventorydbEraseFieldValuesParams(&out.Given, a1)
+	r0, err := qr.EraseFieldValues(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEraseIdentifiers(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbEraseIdentifiersParams(v)
+	call.Tune(tune, "EraseIdentifiers", &a1)
+	collectinventorydbEraseIdentifiersParams(&out.Given, a1)
+	r0, err := qr.EraseIdentifiers(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEraseLevelNames(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbEraseLevelNamesParams(v)
+	call.Tune(tune, "EraseLevelNames", &a1)
+	collectinventorydbEraseLevelNamesParams(&out.Given, a1)
+	r0, err := qr.EraseLevelNames(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runEraseProducts(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbEraseProductsParams(v)
 	call.Tune(tune, "EraseProducts", &a1)
 	collectinventorydbEraseProductsParams(&out.Given, a1)
 	r0, err := qr.EraseProducts(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEraseSchemes(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbEraseSchemesParams(v)
+	call.Tune(tune, "EraseSchemes", &a1)
+	collectinventorydbEraseSchemesParams(&out.Given, a1)
+	r0, err := qr.EraseSchemes(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -167,6 +308,28 @@ func runFactsByProjects(ctx context.Context, qr *inventorydb.Queries, v call.Val
 	return out
 }
 
+func runFieldDefinitionsOf(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbFieldDefinitionsOfParams(v)
+	call.Tune(tune, "FieldDefinitionsOf", &a1)
+	collectinventorydbFieldDefinitionsOfParams(&out.Given, a1)
+	r0, err := qr.FieldDefinitionsOf(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectinventorydbInventoryFieldDefinition)
+	return out
+}
+
+func runFieldValuesOf(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbFieldValuesOfParams(v)
+	call.Tune(tune, "FieldValuesOf", &a1)
+	collectinventorydbFieldValuesOfParams(&out.Given, a1)
+	r0, err := qr.FieldValuesOf(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectinventorydbFieldValuesOfRow)
+	return out
+}
+
 func runGetFacts(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbGetFactsParams(v)
@@ -175,6 +338,17 @@ func runGetFacts(ctx context.Context, qr *inventorydb.Queries, v call.Values, tu
 	r0, err := qr.GetFacts(ctx, a1)
 	out.Err = err
 	collectinventorydbInventoryProjectFact(&out.Returned, r0)
+	return out
+}
+
+func runGetFieldDefinition(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbGetFieldDefinitionParams(v)
+	call.Tune(tune, "GetFieldDefinition", &a1)
+	collectinventorydbGetFieldDefinitionParams(&out.Given, a1)
+	r0, err := qr.GetFieldDefinition(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryFieldDefinition(&out.Returned, r0)
 	return out
 }
 
@@ -200,6 +374,28 @@ func runGetProductBySlug(ctx context.Context, qr *inventorydb.Queries, v call.Va
 	return out
 }
 
+func runGetSchemeByKey(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbGetSchemeByKeyParams(v)
+	call.Tune(tune, "GetSchemeByKey", &a1)
+	collectinventorydbGetSchemeByKeyParams(&out.Given, a1)
+	r0, err := qr.GetSchemeByKey(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryIdentifierScheme(&out.Returned, r0)
+	return out
+}
+
+func runIdentifiersOf(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbIdentifiersOfParams(v)
+	call.Tune(tune, "IdentifiersOf", &a1)
+	collectinventorydbIdentifiersOfParams(&out.Given, a1)
+	r0, err := qr.IdentifiersOf(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectinventorydbIdentifiersOfRow)
+	return out
+}
+
 func runInsertFacts(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbInsertFactsParams(v)
@@ -208,6 +404,37 @@ func runInsertFacts(ctx context.Context, qr *inventorydb.Queries, v call.Values,
 	r0, err := qr.InsertFacts(ctx, a1)
 	out.Err = err
 	collectinventorydbInventoryProjectFact(&out.Returned, r0)
+	return out
+}
+
+func runInsertFieldDefinition(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbInsertFieldDefinitionParams(v)
+	call.Tune(tune, "InsertFieldDefinition", &a1)
+	collectinventorydbInsertFieldDefinitionParams(&out.Given, a1)
+	r0, err := qr.InsertFieldDefinition(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryFieldDefinition(&out.Returned, r0)
+	return out
+}
+
+func runInsertIdentifier(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbInsertIdentifierParams(v)
+	call.Tune(tune, "InsertIdentifier", &a1)
+	collectinventorydbInsertIdentifierParams(&out.Given, a1)
+	out.Err = qr.InsertIdentifier(ctx, a1)
+	return out
+}
+
+func runInsertScheme(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbInsertSchemeParams(v)
+	call.Tune(tune, "InsertScheme", &a1)
+	collectinventorydbInsertSchemeParams(&out.Given, a1)
+	r0, err := qr.InsertScheme(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryIdentifierScheme(&out.Returned, r0)
 	return out
 }
 
@@ -231,6 +458,28 @@ func runInsertTags(ctx context.Context, qr *inventorydb.Queries, v call.Values, 
 	return out
 }
 
+func runListFieldDefinitions(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbListFieldDefinitionsParams(v)
+	call.Tune(tune, "ListFieldDefinitions", &a1)
+	collectinventorydbListFieldDefinitionsParams(&out.Given, a1)
+	r0, err := qr.ListFieldDefinitions(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectinventorydbInventoryFieldDefinition)
+	return out
+}
+
+func runListLevelNames(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "ListLevelNames", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.ListLevelNames(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectinventorydbInventoryLevelName)
+	return out
+}
+
 func runListProducts(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbListProductsParams(v)
@@ -239,6 +488,17 @@ func runListProducts(ctx context.Context, qr *inventorydb.Queries, v call.Values
 	r0, err := qr.ListProducts(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectinventorydbInventoryProduct)
+	return out
+}
+
+func runListSchemes(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbListSchemesParams(v)
+	call.Tune(tune, "ListSchemes", &a1)
+	collectinventorydbListSchemesParams(&out.Given, a1)
+	r0, err := qr.ListSchemes(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectinventorydbInventoryIdentifierScheme)
 	return out
 }
 
@@ -253,6 +513,17 @@ func runLockFacts(ctx context.Context, qr *inventorydb.Queries, v call.Values, t
 	return out
 }
 
+func runLockFieldDefinition(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbLockFieldDefinitionParams(v)
+	call.Tune(tune, "LockFieldDefinition", &a1)
+	collectinventorydbLockFieldDefinitionParams(&out.Given, a1)
+	r0, err := qr.LockFieldDefinition(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryFieldDefinition(&out.Returned, r0)
+	return out
+}
+
 func runLockProduct(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbLockProductParams(v)
@@ -264,12 +535,45 @@ func runLockProduct(ctx context.Context, qr *inventorydb.Queries, v call.Values,
 	return out
 }
 
+func runLockSchemeByKey(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbLockSchemeByKeyParams(v)
+	call.Tune(tune, "LockSchemeByKey", &a1)
+	collectinventorydbLockSchemeByKeyParams(&out.Given, a1)
+	r0, err := qr.LockSchemeByKey(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryIdentifierScheme(&out.Returned, r0)
+	return out
+}
+
 func runMatchFacts(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbMatchFactsParams(v)
 	call.Tune(tune, "MatchFacts", &a1)
 	collectinventorydbMatchFactsParams(&out.Given, a1)
 	r0, err := qr.MatchFacts(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
+	return out
+}
+
+func runMatchFieldValue(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbMatchFieldValueParams(v)
+	call.Tune(tune, "MatchFieldValue", &a1)
+	collectinventorydbMatchFieldValueParams(&out.Given, a1)
+	r0, err := qr.MatchFieldValue(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
+	return out
+}
+
+func runMatchIdentifier(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbMatchIdentifierParams(v)
+	call.Tune(tune, "MatchIdentifier", &a1)
+	collectinventorydbMatchIdentifierParams(&out.Given, a1)
+	r0, err := qr.MatchIdentifier(ctx, a1)
 	out.Err = err
 	call.IDs(&out.Returned, r0)
 	return out
@@ -297,6 +601,50 @@ func runProductsByIDs(ctx context.Context, qr *inventorydb.Queries, v call.Value
 	return out
 }
 
+func runRequiredSchemes(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbRequiredSchemesParams(v)
+	call.Tune(tune, "RequiredSchemes", &a1)
+	collectinventorydbRequiredSchemesParams(&out.Given, a1)
+	r0, err := qr.RequiredSchemes(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectinventorydbInventoryIdentifierScheme)
+	return out
+}
+
+func runRetireFieldDefinition(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbRetireFieldDefinitionParams(v)
+	call.Tune(tune, "RetireFieldDefinition", &a1)
+	collectinventorydbRetireFieldDefinitionParams(&out.Given, a1)
+	r0, err := qr.RetireFieldDefinition(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryFieldDefinition(&out.Returned, r0)
+	return out
+}
+
+func runRetireScheme(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbRetireSchemeParams(v)
+	call.Tune(tune, "RetireScheme", &a1)
+	collectinventorydbRetireSchemeParams(&out.Given, a1)
+	r0, err := qr.RetireScheme(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryIdentifierScheme(&out.Returned, r0)
+	return out
+}
+
+func runSchemesByIDs(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbSchemesByIDsParams(v)
+	call.Tune(tune, "SchemesByIDs", &a1)
+	collectinventorydbSchemesByIDsParams(&out.Given, a1)
+	r0, err := qr.SchemesByIDs(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectinventorydbInventoryIdentifierScheme)
+	return out
+}
+
 func runSearchFacts(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbSearchFactsParams(v)
@@ -305,6 +653,28 @@ func runSearchFacts(ctx context.Context, qr *inventorydb.Queries, v call.Values,
 	r0, err := qr.SearchFacts(ctx, a1)
 	out.Err = err
 	call.IDs(&out.Returned, r0)
+	return out
+}
+
+func runSetFieldValue(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbSetFieldValueParams(v)
+	call.Tune(tune, "SetFieldValue", &a1)
+	collectinventorydbSetFieldValueParams(&out.Given, a1)
+	r0, err := qr.SetFieldValue(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runSetLevelName(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbSetLevelNameParams(v)
+	call.Tune(tune, "SetLevelName", &a1)
+	collectinventorydbSetLevelNameParams(&out.Given, a1)
+	r0, err := qr.SetLevelName(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryLevelName(&out.Returned, r0)
 	return out
 }
 
@@ -352,6 +722,43 @@ func runUpdateProduct(ctx context.Context, qr *inventorydb.Queries, v call.Value
 	return out
 }
 
+func makeinventorydbClearFieldValueParams(v call.Values) inventorydb.ClearFieldValueParams {
+	var out inventorydb.ClearFieldValueParams
+	out.OrgID = v.OrgID()
+	out.SubjectID = v.ID()
+	out.DefinitionID = v.ID()
+	return out
+}
+
+func collectinventorydbClearFieldValueParams(dst *[]string, v inventorydb.ClearFieldValueParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.SubjectID)
+	call.ID(dst, v.DefinitionID)
+}
+
+func makeinventorydbClearLevelNameParams(v call.Values) inventorydb.ClearLevelNameParams {
+	var out inventorydb.ClearLevelNameParams
+	out.OrgID = v.OrgID()
+	out.Level = v.Text()
+	return out
+}
+
+func collectinventorydbClearLevelNameParams(dst *[]string, v inventorydb.ClearLevelNameParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Level)
+}
+
+func makeinventorydbCountFieldDefinitionsParams(v call.Values) inventorydb.CountFieldDefinitionsParams {
+	var out inventorydb.CountFieldDefinitionsParams
+	out.OrgID = v.OrgID()
+	out.Bound = int32(100)
+	return out
+}
+
+func collectinventorydbCountFieldDefinitionsParams(dst *[]string, v inventorydb.CountFieldDefinitionsParams) {
+	call.ID(dst, v.OrgID)
+}
+
 func makeinventorydbCountProductProjectsParams(v call.Values) inventorydb.CountProductProjectsParams {
 	var out inventorydb.CountProductProjectsParams
 	out.OrgID = v.OrgID()
@@ -373,6 +780,17 @@ func makeinventorydbCountProductsParams(v call.Values) inventorydb.CountProducts
 }
 
 func collectinventorydbCountProductsParams(dst *[]string, v inventorydb.CountProductsParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makeinventorydbCountSchemesParams(v call.Values) inventorydb.CountSchemesParams {
+	var out inventorydb.CountSchemesParams
+	out.OrgID = v.OrgID()
+	out.Bound = int32(100)
+	return out
+}
+
+func collectinventorydbCountSchemesParams(dst *[]string, v inventorydb.CountSchemesParams) {
 	call.ID(dst, v.OrgID)
 }
 
@@ -424,6 +842,22 @@ func collectinventorydbInventoryProduct(dst *[]string, v inventorydb.InventoryPr
 	call.Text(dst, v.Source)
 }
 
+func makeinventorydbDeleteIdentifierParams(v call.Values) inventorydb.DeleteIdentifierParams {
+	var out inventorydb.DeleteIdentifierParams
+	out.OrgID = v.OrgID()
+	out.SubjectID = v.ID()
+	out.SchemeID = v.ID()
+	out.Value = v.Text()
+	return out
+}
+
+func collectinventorydbDeleteIdentifierParams(dst *[]string, v inventorydb.DeleteIdentifierParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.SubjectID)
+	call.ID(dst, v.SchemeID)
+	call.Text(dst, v.Value)
+}
+
 func makeinventorydbDeleteStarParams(v call.Values) inventorydb.DeleteStarParams {
 	var out inventorydb.DeleteStarParams
 	out.OrgID = v.OrgID()
@@ -461,6 +895,50 @@ func collectinventorydbEraseFactsParams(dst *[]string, v inventorydb.EraseFactsP
 	call.ID(dst, v.OrgID)
 }
 
+func makeinventorydbEraseFieldDefinitionsParams(v call.Values) inventorydb.EraseFieldDefinitionsParams {
+	var out inventorydb.EraseFieldDefinitionsParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectinventorydbEraseFieldDefinitionsParams(dst *[]string, v inventorydb.EraseFieldDefinitionsParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makeinventorydbEraseFieldValuesParams(v call.Values) inventorydb.EraseFieldValuesParams {
+	var out inventorydb.EraseFieldValuesParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectinventorydbEraseFieldValuesParams(dst *[]string, v inventorydb.EraseFieldValuesParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makeinventorydbEraseIdentifiersParams(v call.Values) inventorydb.EraseIdentifiersParams {
+	var out inventorydb.EraseIdentifiersParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectinventorydbEraseIdentifiersParams(dst *[]string, v inventorydb.EraseIdentifiersParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makeinventorydbEraseLevelNamesParams(v call.Values) inventorydb.EraseLevelNamesParams {
+	var out inventorydb.EraseLevelNamesParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectinventorydbEraseLevelNamesParams(dst *[]string, v inventorydb.EraseLevelNamesParams) {
+	call.ID(dst, v.OrgID)
+}
+
 func makeinventorydbEraseProductsParams(v call.Values) inventorydb.EraseProductsParams {
 	var out inventorydb.EraseProductsParams
 	out.OrgID = v.OrgID()
@@ -469,6 +947,17 @@ func makeinventorydbEraseProductsParams(v call.Values) inventorydb.EraseProducts
 }
 
 func collectinventorydbEraseProductsParams(dst *[]string, v inventorydb.EraseProductsParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makeinventorydbEraseSchemesParams(v call.Values) inventorydb.EraseSchemesParams {
+	var out inventorydb.EraseSchemesParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectinventorydbEraseSchemesParams(dst *[]string, v inventorydb.EraseSchemesParams) {
 	call.ID(dst, v.OrgID)
 }
 
@@ -518,6 +1007,49 @@ func collectinventorydbInventoryProjectFact(dst *[]string, v inventorydb.Invento
 	call.Text(dst, v.Source)
 }
 
+func makeinventorydbFieldDefinitionsOfParams(v call.Values) inventorydb.FieldDefinitionsOfParams {
+	var out inventorydb.FieldDefinitionsOfParams
+	out.OrgID = v.OrgID()
+	out.Level = v.Text()
+	return out
+}
+
+func collectinventorydbFieldDefinitionsOfParams(dst *[]string, v inventorydb.FieldDefinitionsOfParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Level)
+}
+
+func collectinventorydbInventoryFieldDefinition(dst *[]string, v inventorydb.InventoryFieldDefinition) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Level)
+	call.Text(dst, v.Key)
+	call.Text(dst, v.Label)
+	call.Text(dst, v.Type)
+	call.Texts(dst, v.Choices)
+	call.Text(dst, v.EditableBy)
+}
+
+func makeinventorydbFieldValuesOfParams(v call.Values) inventorydb.FieldValuesOfParams {
+	var out inventorydb.FieldValuesOfParams
+	out.OrgID = v.OrgID()
+	out.Level = v.Text()
+	out.Ids = v.IDs()
+	return out
+}
+
+func collectinventorydbFieldValuesOfParams(dst *[]string, v inventorydb.FieldValuesOfParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Level)
+	call.IDs(dst, v.Ids)
+}
+
+func collectinventorydbFieldValuesOfRow(dst *[]string, v inventorydb.FieldValuesOfRow) {
+	call.ID(dst, v.SubjectID)
+	call.Text(dst, v.Key)
+	call.Text(dst, v.Value)
+}
+
 func makeinventorydbGetFactsParams(v call.Values) inventorydb.GetFactsParams {
 	var out inventorydb.GetFactsParams
 	out.OrgID = v.OrgID()
@@ -528,6 +1060,20 @@ func makeinventorydbGetFactsParams(v call.Values) inventorydb.GetFactsParams {
 func collectinventorydbGetFactsParams(dst *[]string, v inventorydb.GetFactsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makeinventorydbGetFieldDefinitionParams(v call.Values) inventorydb.GetFieldDefinitionParams {
+	var out inventorydb.GetFieldDefinitionParams
+	out.OrgID = v.OrgID()
+	out.Level = v.Text()
+	out.Key = v.Text()
+	return out
+}
+
+func collectinventorydbGetFieldDefinitionParams(dst *[]string, v inventorydb.GetFieldDefinitionParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Level)
+	call.Text(dst, v.Key)
 }
 
 func makeinventorydbGetProductParams(v call.Values) inventorydb.GetProductParams {
@@ -554,6 +1100,48 @@ func collectinventorydbGetProductBySlugParams(dst *[]string, v inventorydb.GetPr
 	call.Text(dst, v.Slug)
 }
 
+func makeinventorydbGetSchemeByKeyParams(v call.Values) inventorydb.GetSchemeByKeyParams {
+	var out inventorydb.GetSchemeByKeyParams
+	out.OrgID = v.OrgID()
+	out.Key = v.Text()
+	return out
+}
+
+func collectinventorydbGetSchemeByKeyParams(dst *[]string, v inventorydb.GetSchemeByKeyParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Key)
+}
+
+func collectinventorydbInventoryIdentifierScheme(dst *[]string, v inventorydb.InventoryIdentifierScheme) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Key)
+	call.Text(dst, v.Label)
+	call.TextPtr(dst, v.Pattern)
+	call.Texts(dst, v.Levels)
+	call.Texts(dst, v.RequiredLevels)
+}
+
+func makeinventorydbIdentifiersOfParams(v call.Values) inventorydb.IdentifiersOfParams {
+	var out inventorydb.IdentifiersOfParams
+	out.OrgID = v.OrgID()
+	out.Level = v.Text()
+	out.Ids = v.IDs()
+	return out
+}
+
+func collectinventorydbIdentifiersOfParams(dst *[]string, v inventorydb.IdentifiersOfParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Level)
+	call.IDs(dst, v.Ids)
+}
+
+func collectinventorydbIdentifiersOfRow(dst *[]string, v inventorydb.IdentifiersOfRow) {
+	call.ID(dst, v.SubjectID)
+	call.Text(dst, v.Scheme)
+	call.Text(dst, v.Value)
+}
+
 func makeinventorydbInsertFactsParams(v call.Values) inventorydb.InsertFactsParams {
 	var out inventorydb.InsertFactsParams
 	out.OrgID = v.OrgID()
@@ -578,6 +1166,72 @@ func collectinventorydbInsertFactsParams(dst *[]string, v inventorydb.InsertFact
 	call.IDPtr(dst, v.ProductID)
 	call.Bytes(dst, v.Links)
 	call.Text(dst, v.Source)
+}
+
+func makeinventorydbInsertFieldDefinitionParams(v call.Values) inventorydb.InsertFieldDefinitionParams {
+	var out inventorydb.InsertFieldDefinitionParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Level = v.Text()
+	out.Key = v.Text()
+	out.Label = v.Text()
+	out.Type = v.Text()
+	out.Choices = v.Texts()
+	out.EditableBy = v.Text()
+	return out
+}
+
+func collectinventorydbInsertFieldDefinitionParams(dst *[]string, v inventorydb.InsertFieldDefinitionParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Level)
+	call.Text(dst, v.Key)
+	call.Text(dst, v.Label)
+	call.Text(dst, v.Type)
+	call.Texts(dst, v.Choices)
+	call.Text(dst, v.EditableBy)
+}
+
+func makeinventorydbInsertIdentifierParams(v call.Values) inventorydb.InsertIdentifierParams {
+	var out inventorydb.InsertIdentifierParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Level = v.Text()
+	out.SubjectID = v.ID()
+	out.SchemeID = v.ID()
+	out.Value = v.Text()
+	return out
+}
+
+func collectinventorydbInsertIdentifierParams(dst *[]string, v inventorydb.InsertIdentifierParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Level)
+	call.ID(dst, v.SubjectID)
+	call.ID(dst, v.SchemeID)
+	call.Text(dst, v.Value)
+}
+
+func makeinventorydbInsertSchemeParams(v call.Values) inventorydb.InsertSchemeParams {
+	var out inventorydb.InsertSchemeParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Key = v.Text()
+	out.Label = v.Text()
+	out.Pattern = call.Ptr(v.Text())
+	out.Levels = v.Texts()
+	out.RequiredLevels = v.Texts()
+	return out
+}
+
+func collectinventorydbInsertSchemeParams(dst *[]string, v inventorydb.InsertSchemeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Key)
+	call.Text(dst, v.Label)
+	call.TextPtr(dst, v.Pattern)
+	call.Texts(dst, v.Levels)
+	call.Texts(dst, v.RequiredLevels)
 }
 
 func makeinventorydbInsertStarParams(v call.Values) inventorydb.InsertStarParams {
@@ -612,6 +1266,33 @@ func collectinventorydbInsertTagsParams(dst *[]string, v inventorydb.InsertTagsP
 	call.Texts(dst, v.Tags)
 }
 
+func makeinventorydbListFieldDefinitionsParams(v call.Values) inventorydb.ListFieldDefinitionsParams {
+	var out inventorydb.ListFieldDefinitionsParams
+	out.OrgID = v.OrgID()
+	out.AfterLevel = v.Text()
+	out.AfterKey = v.Text()
+	out.Level = v.Text()
+	out.State = v.Text()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectinventorydbListFieldDefinitionsParams(dst *[]string, v inventorydb.ListFieldDefinitionsParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.AfterLevel)
+	call.Text(dst, v.AfterKey)
+	call.Text(dst, v.Level)
+	call.Text(dst, v.State)
+}
+
+func collectinventorydbInventoryLevelName(dst *[]string, v inventorydb.InventoryLevelName) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Level)
+	call.Text(dst, v.Singular)
+	call.Text(dst, v.Plural)
+}
+
 func makeinventorydbListProductsParams(v call.Values) inventorydb.ListProductsParams {
 	var out inventorydb.ListProductsParams
 	out.OrgID = v.OrgID()
@@ -622,6 +1303,21 @@ func makeinventorydbListProductsParams(v call.Values) inventorydb.ListProductsPa
 }
 
 func collectinventorydbListProductsParams(dst *[]string, v inventorydb.ListProductsParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.After)
+	call.Text(dst, v.State)
+}
+
+func makeinventorydbListSchemesParams(v call.Values) inventorydb.ListSchemesParams {
+	var out inventorydb.ListSchemesParams
+	out.OrgID = v.OrgID()
+	out.After = v.Text()
+	out.State = v.Text()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectinventorydbListSchemesParams(dst *[]string, v inventorydb.ListSchemesParams) {
 	call.ID(dst, v.OrgID)
 	call.Text(dst, v.After)
 	call.Text(dst, v.State)
@@ -639,6 +1335,20 @@ func collectinventorydbLockFactsParams(dst *[]string, v inventorydb.LockFactsPar
 	call.ID(dst, v.ID)
 }
 
+func makeinventorydbLockFieldDefinitionParams(v call.Values) inventorydb.LockFieldDefinitionParams {
+	var out inventorydb.LockFieldDefinitionParams
+	out.OrgID = v.OrgID()
+	out.Level = v.Text()
+	out.Key = v.Text()
+	return out
+}
+
+func collectinventorydbLockFieldDefinitionParams(dst *[]string, v inventorydb.LockFieldDefinitionParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Level)
+	call.Text(dst, v.Key)
+}
+
 func makeinventorydbLockProductParams(v call.Values) inventorydb.LockProductParams {
 	var out inventorydb.LockProductParams
 	out.OrgID = v.OrgID()
@@ -649,6 +1359,18 @@ func makeinventorydbLockProductParams(v call.Values) inventorydb.LockProductPara
 func collectinventorydbLockProductParams(dst *[]string, v inventorydb.LockProductParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makeinventorydbLockSchemeByKeyParams(v call.Values) inventorydb.LockSchemeByKeyParams {
+	var out inventorydb.LockSchemeByKeyParams
+	out.OrgID = v.OrgID()
+	out.Key = v.Text()
+	return out
+}
+
+func collectinventorydbLockSchemeByKeyParams(dst *[]string, v inventorydb.LockSchemeByKeyParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Key)
 }
 
 func makeinventorydbMatchFactsParams(v call.Values) inventorydb.MatchFactsParams {
@@ -666,6 +1388,38 @@ func collectinventorydbMatchFactsParams(dst *[]string, v inventorydb.MatchFactsP
 	call.IDPtr(dst, v.ProductID)
 	call.IDPtr(dst, v.OwnerID)
 	call.Text(dst, v.Tag)
+}
+
+func makeinventorydbMatchFieldValueParams(v call.Values) inventorydb.MatchFieldValueParams {
+	var out inventorydb.MatchFieldValueParams
+	out.OrgID = v.OrgID()
+	out.DefinitionID = v.ID()
+	out.Value = v.Text()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectinventorydbMatchFieldValueParams(dst *[]string, v inventorydb.MatchFieldValueParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.DefinitionID)
+	call.Text(dst, v.Value)
+}
+
+func makeinventorydbMatchIdentifierParams(v call.Values) inventorydb.MatchIdentifierParams {
+	var out inventorydb.MatchIdentifierParams
+	out.OrgID = v.OrgID()
+	out.SchemeID = v.ID()
+	out.Value = v.Text()
+	out.Level = v.Text()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectinventorydbMatchIdentifierParams(dst *[]string, v inventorydb.MatchIdentifierParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.SchemeID)
+	call.Text(dst, v.Value)
+	call.Text(dst, v.Level)
 }
 
 func makeinventorydbMatchStarredParams(v call.Values) inventorydb.MatchStarredParams {
@@ -699,6 +1453,56 @@ func collectinventorydbProductsByIDsParams(dst *[]string, v inventorydb.Products
 	call.IDs(dst, v.Ids)
 }
 
+func makeinventorydbRequiredSchemesParams(v call.Values) inventorydb.RequiredSchemesParams {
+	var out inventorydb.RequiredSchemesParams
+	out.OrgID = v.OrgID()
+	out.Level = v.Text()
+	return out
+}
+
+func collectinventorydbRequiredSchemesParams(dst *[]string, v inventorydb.RequiredSchemesParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Level)
+}
+
+func makeinventorydbRetireFieldDefinitionParams(v call.Values) inventorydb.RetireFieldDefinitionParams {
+	var out inventorydb.RetireFieldDefinitionParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Version = int64(100)
+	return out
+}
+
+func collectinventorydbRetireFieldDefinitionParams(dst *[]string, v inventorydb.RetireFieldDefinitionParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makeinventorydbRetireSchemeParams(v call.Values) inventorydb.RetireSchemeParams {
+	var out inventorydb.RetireSchemeParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Version = int64(100)
+	return out
+}
+
+func collectinventorydbRetireSchemeParams(dst *[]string, v inventorydb.RetireSchemeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makeinventorydbSchemesByIDsParams(v call.Values) inventorydb.SchemesByIDsParams {
+	var out inventorydb.SchemesByIDsParams
+	out.OrgID = v.OrgID()
+	out.Ids = v.IDs()
+	return out
+}
+
+func collectinventorydbSchemesByIDsParams(dst *[]string, v inventorydb.SchemesByIDsParams) {
+	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.Ids)
+}
+
 func makeinventorydbSearchFactsParams(v call.Values) inventorydb.SearchFactsParams {
 	var out inventorydb.SearchFactsParams
 	out.OrgID = v.OrgID()
@@ -710,6 +1514,44 @@ func makeinventorydbSearchFactsParams(v call.Values) inventorydb.SearchFactsPara
 func collectinventorydbSearchFactsParams(dst *[]string, v inventorydb.SearchFactsParams) {
 	call.ID(dst, v.OrgID)
 	call.Text(dst, v.Q)
+}
+
+func makeinventorydbSetFieldValueParams(v call.Values) inventorydb.SetFieldValueParams {
+	var out inventorydb.SetFieldValueParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.DefinitionID = v.ID()
+	out.Level = v.Text()
+	out.SubjectID = v.ID()
+	out.Value = v.Text()
+	return out
+}
+
+func collectinventorydbSetFieldValueParams(dst *[]string, v inventorydb.SetFieldValueParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.ID(dst, v.DefinitionID)
+	call.Text(dst, v.Level)
+	call.ID(dst, v.SubjectID)
+	call.Text(dst, v.Value)
+}
+
+func makeinventorydbSetLevelNameParams(v call.Values) inventorydb.SetLevelNameParams {
+	var out inventorydb.SetLevelNameParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Level = v.Text()
+	out.Singular = v.Text()
+	out.Plural = v.Text()
+	return out
+}
+
+func collectinventorydbSetLevelNameParams(dst *[]string, v inventorydb.SetLevelNameParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Level)
+	call.Text(dst, v.Singular)
+	call.Text(dst, v.Plural)
 }
 
 func makeinventorydbStarredAmongParams(v call.Values) inventorydb.StarredAmongParams {

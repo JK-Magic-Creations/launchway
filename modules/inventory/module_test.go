@@ -32,8 +32,10 @@ func TestTheWallSuitePassesTheInventoryModule(t *testing.T) {
 			if err := q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: project, Ids: []uuid.UUID{uuid.New()}, Tags: []string{"seed"}}); err != nil {
 				return err
 			}
-			_, err := q.InsertStar(ctx, inventorydb.InsertStarParams{OrgID: org, ID: uuid.New(), MemberID: uuid.New(), ProjectID: project})
-			return err
+			if _, err := q.InsertStar(ctx, inventorydb.InsertStarParams{OrgID: org, ID: uuid.New(), MemberID: uuid.New(), ProjectID: project}); err != nil {
+				return err
+			}
+			return seedExtras(ctx, q, org, project, tag)
 		},
 		Tune: func(_ string, params any) {
 			// The values the tables' checks hold a row to; the suite's own values are not ones a row can have.
@@ -48,7 +50,49 @@ func TestTheWallSuitePassesTheInventoryModule(t *testing.T) {
 				p.Links, p.Source, p.Importance, p.ProductID = []byte("[]"), "manual", nil, nil
 			case *inventorydb.InsertTagsParams:
 				p.Tags, p.Ids = []string{"tuned"}, []uuid.UUID{p.ProjectID}
+			case *inventorydb.InsertSchemeParams:
+				p.Key, p.Levels, p.RequiredLevels, p.Pattern = "tuned", []string{"project"}, []string{}, nil
+			case *inventorydb.InsertIdentifierParams:
+				p.Level, p.SchemeID, p.Value = "project", schemeID(p.OrgID), "tuned"
+			case *inventorydb.InsertFieldDefinitionParams:
+				p.Level, p.Key, p.Type, p.Choices, p.EditableBy = "project", "tuned", "text", []string{}, "manager"
+			case *inventorydb.SetFieldValueParams:
+				p.Level, p.DefinitionID, p.Value = "project", definitionID(p.OrgID), "tuned"
+			case *inventorydb.SetLevelNameParams:
+				p.Level, p.Singular, p.Plural = "product", "Tuned", "Tuneds"
 			}
 		},
 	})
+}
+
+// schemeID and definitionID are the ids of the scheme and the field the seed writes for an Organization, so a statement that names
+// them has a row to point at.
+func schemeID(org uuid.UUID) uuid.UUID     { return uuid.NewSHA1(org, []byte("scheme")) }
+func definitionID(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("definition")) }
+
+// seedExtras writes, for an Organization, a scheme and a custom field if it has none yet, and an identifier and a value on a Project
+// that carry the tag, and the names of a level.
+func seedExtras(ctx context.Context, q *inventorydb.Queries, org, subject uuid.UUID, tag string) error {
+	if _, err := q.GetSchemeByKey(ctx, inventorydb.GetSchemeByKeyParams{OrgID: org, Key: "seed"}); tenancy.IsNoRows(err) {
+		if _, err = q.InsertScheme(ctx, inventorydb.InsertSchemeParams{OrgID: org, ID: schemeID(org), Key: "seed", Label: "Seed", IsUnique: true, Levels: []string{"project"}, RequiredLevels: []string{}}); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	if _, err := q.GetFieldDefinition(ctx, inventorydb.GetFieldDefinitionParams{OrgID: org, Level: "project", Key: "seed"}); tenancy.IsNoRows(err) {
+		if _, err = q.InsertFieldDefinition(ctx, inventorydb.InsertFieldDefinitionParams{OrgID: org, ID: definitionID(org), Level: "project", Key: "seed", Label: "Seed", Type: "text", Choices: []string{}, EditableBy: "manager"}); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	if err := q.InsertIdentifier(ctx, inventorydb.InsertIdentifierParams{OrgID: org, ID: uuid.New(), Level: "project", SubjectID: subject, SchemeID: schemeID(org), Value: "seed-" + tag, IsUnique: true}); err != nil {
+		return err
+	}
+	if _, err := q.SetFieldValue(ctx, inventorydb.SetFieldValueParams{OrgID: org, ID: uuid.New(), DefinitionID: definitionID(org), Level: "project", SubjectID: subject, Value: "seed"}); err != nil {
+		return err
+	}
+	_, err := q.SetLevelName(ctx, inventorydb.SetLevelNameParams{OrgID: org, ID: uuid.New(), Level: "product", Singular: "Seed", Plural: "Seeds"})
+	return err
 }

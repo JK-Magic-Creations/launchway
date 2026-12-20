@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-95 tables and 898 columns.
+100 tables and 945 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 859 |
+| operational | 906 |
 | public | 4 |
 
 ## Tables
@@ -40,6 +40,11 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
+| `inventory.field_definitions` | operational | the custom fields an Organization defines for the records of a level |
+| `inventory.field_values` | operational | the values of custom fields on Products and Projects, in the canonical text of their type |
+| `inventory.identifier_schemes` | operational | the kinds of external identifier an Organization defines, such as the number another system gives a Project |
+| `inventory.identifiers` | operational | the external identifiers of Products and Projects, one row each |
+| `inventory.level_names` | operational | the names an Organization gives the levels of its inventory, in place of the defaults |
 | `inventory.products` | operational | the Products of an Organization: the upper record of the inventory that Projects are grouped under |
 | `inventory.project_facts` | operational | what the inventory says of a Project of the kernel: description, owner, support group, importance, Product and links |
 | `inventory.project_tags` | operational | the tags of a Project, one row each |
@@ -239,6 +244,53 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.servers` | `is_default` | operational | clear | - | - | the Git server of a repository that names none |
 | `git.servers` | `created_at` | operational | clear | - | - | - |
 | `git.servers` | `updated_at` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `org_id` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `id` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `level` | operational | clear | - | - | product or project |
+| `inventory.field_definitions` | `key` | operational | clear | - | - | the stable lower-case key the API names the field by |
+| `inventory.field_definitions` | `label` | operational | clear | - | - | the name people read for the field |
+| `inventory.field_definitions` | `type` | operational | clear | - | - | text, choice, number, date, person, group, yes_no or link |
+| `inventory.field_definitions` | `choices` | operational | clear | - | - | the values a choice field takes |
+| `inventory.field_definitions` | `is_required` | operational | clear | - | - | whether a record must have a value |
+| `inventory.field_definitions` | `editable_by` | operational | clear | - | - | manager for anyone who may manage the inventory, owner for the owner of the record only |
+| `inventory.field_definitions` | `retired_at` | operational | clear | - | - | when the field was retired so no new value is given, null while in use |
+| `inventory.field_definitions` | `version` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `created_at` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `updated_at` | operational | clear | - | - | - |
+| `inventory.field_values` | `org_id` | operational | clear | - | - | - |
+| `inventory.field_values` | `id` | operational | clear | - | - | - |
+| `inventory.field_values` | `definition_id` | operational | clear | - | - | the id of the field definition |
+| `inventory.field_values` | `level` | operational | clear | - | - | product or project |
+| `inventory.field_values` | `subject_id` | operational | clear | - | - | the id of the Product or Project |
+| `inventory.field_values` | `value` | operational | clear | - | - | the value as canonical text, no secret |
+| `inventory.field_values` | `updated_at` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `org_id` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `id` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `key` | operational | clear | - | - | the stable lower-case key the API names the scheme by |
+| `inventory.identifier_schemes` | `label` | operational | clear | - | - | the name people read for the scheme |
+| `inventory.identifier_schemes` | `pattern` | operational | clear | - | - | a regular expression a whole value must match, when set |
+| `inventory.identifier_schemes` | `is_unique` | operational | clear | - | - | whether a value is held by one record only in the scheme, held by the database |
+| `inventory.identifier_schemes` | `levels` | operational | clear | - | - | the levels whose records may carry the scheme |
+| `inventory.identifier_schemes` | `required_levels` | operational | clear | - | - | the levels whose records must carry the scheme |
+| `inventory.identifier_schemes` | `retired_at` | operational | clear | - | - | when the scheme was retired so no new value is given, null while in use |
+| `inventory.identifier_schemes` | `version` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `created_at` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `updated_at` | operational | clear | - | - | - |
+| `inventory.identifiers` | `org_id` | operational | clear | - | - | - |
+| `inventory.identifiers` | `id` | operational | clear | - | - | - |
+| `inventory.identifiers` | `level` | operational | clear | - | - | product or project |
+| `inventory.identifiers` | `subject_id` | operational | clear | - | - | the id of the Product or Project |
+| `inventory.identifiers` | `scheme_id` | operational | clear | - | - | the id of the scheme |
+| `inventory.identifiers` | `value` | operational | clear | - | - | the identifier as the other system gives it, no secret |
+| `inventory.identifiers` | `is_unique` | operational | clear | - | - | a copy of the scheme flag, so the database holds a value unique within its scheme |
+| `inventory.identifiers` | `created_at` | operational | clear | - | - | - |
+| `inventory.level_names` | `org_id` | operational | clear | - | - | - |
+| `inventory.level_names` | `id` | operational | clear | - | - | - |
+| `inventory.level_names` | `level` | operational | clear | - | - | product, project or component |
+| `inventory.level_names` | `singular` | operational | clear | - | - | the name of one record of the level |
+| `inventory.level_names` | `plural` | operational | clear | - | - | the name of many records of the level |
+| `inventory.level_names` | `version` | operational | clear | - | - | - |
+| `inventory.level_names` | `updated_at` | operational | clear | - | - | - |
 | `inventory.products` | `org_id` | operational | clear | - | - | - |
 | `inventory.products` | `id` | operational | clear | - | - | - |
 | `inventory.products` | `name` | operational | clear | - | - | a label for people to read, no secret |

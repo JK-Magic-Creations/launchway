@@ -36,6 +36,8 @@ func (callers) Authenticate(_ context.Context, r *http.Request) (api.Principal, 
 	switch token {
 	case "reader":
 		return api.Principal{ID: bob, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
+	case "maintainer":
+		return api.Principal{ID: carol, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
 	case "service":
 		return api.Principal{ID: uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62"), Kind: entry.ActorService, Via: entry.ViaToken}, nil
 	}
@@ -51,8 +53,11 @@ func (h roles) Authorize(_ context.Context, req api.AuthzRequest) error {
 	return api.ErrDenied
 }
 
+var carol = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a63")
+
 var held = roles{held: map[uuid.UUID][]string{
-	alice: {"inventory.read", "inventory.manage"},
+	alice: {"inventory.read", "inventory.manage", "inventory.configure"},
+	carol: {"inventory.read", "inventory.manage"},
 	bob:   {"inventory.read"},
 	uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62"): {"inventory.read", "inventory.manage"},
 }}

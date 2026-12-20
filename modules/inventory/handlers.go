@@ -29,13 +29,19 @@ type ProductBody struct {
 	Archived    bool      `json:"archived"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// Identifiers are the external identifiers of the Product, and Fields the values of its custom fields.
+	Identifiers []Identifier `json:"identifiers"`
+	Fields      []FieldValue `json:"fields"`
+}
+
+// Page is a page of items of any kind, with the cursor of the next page when there is one.
+type Page[B any] struct {
+	Items      []B     `json:"items"`
+	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
 // ProductPage is a page of Products.
-type ProductPage struct {
-	Items      []ProductBody `json:"items"`
-	NextCursor *string       `json:"next_cursor,omitempty"`
-}
+type ProductPage = Page[ProductBody]
 
 // NewProductBody is the body of inventoryCreateProduct.
 type NewProductBody struct {
@@ -44,6 +50,9 @@ type NewProductBody struct {
 	Description string `json:"description,omitempty"`
 	Owner       string `json:"owner,omitempty"`
 	Importance  string `json:"importance,omitempty"`
+	// Identifiers are the external identifiers the Product carries from the start, and Fields the values of its custom fields.
+	Identifiers []Identifier `json:"identifiers,omitempty"`
+	Fields      []FieldValue `json:"fields,omitempty"`
 }
 
 // ProductChangeBody is the body of inventoryUpdateProduct. An empty owner or importance clears it.
@@ -52,6 +61,9 @@ type ProductChangeBody struct {
 	Description *string `json:"description,omitempty"`
 	Owner       *string `json:"owner,omitempty"`
 	Importance  *string `json:"importance,omitempty"`
+	// Identifiers replaces the whole list; Fields sets the custom fields it names, and a field given an empty value is cleared.
+	Identifiers *[]Identifier `json:"identifiers,omitempty"`
+	Fields      []FieldValue  `json:"fields,omitempty"`
 }
 
 // ProductRef is the Product a Project is part of, as a Project shows it.
@@ -82,13 +94,13 @@ type ProjectBody struct {
 	Source       string      `json:"source"`
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
+	// Identifiers are the external identifiers of the Project, and Fields the values of its custom fields.
+	Identifiers []Identifier `json:"identifiers"`
+	Fields      []FieldValue `json:"fields"`
 }
 
 // ProjectPage is a page of Projects.
-type ProjectPage struct {
-	Items      []ProjectBody `json:"items"`
-	NextCursor *string       `json:"next_cursor,omitempty"`
-}
+type ProjectPage = Page[ProjectBody]
 
 // ProjectChangeBody is the body of inventoryUpdateProject. An empty owner, Product, support group or importance clears it; tags and
 // links replace the whole list.
@@ -100,6 +112,9 @@ type ProjectChangeBody struct {
 	Product      *string   `json:"product,omitempty"`
 	Tags         *[]string `json:"tags,omitempty"`
 	Links        *[]Link   `json:"links,omitempty"`
+	// Identifiers replaces the whole list; Fields sets the custom fields it names, and a field given an empty value is cleared.
+	Identifiers *[]Identifier `json:"identifiers,omitempty"`
+	Fields      []FieldValue  `json:"fields,omitempty"`
 }
 
 func idText(id uuid.UUID) string {
@@ -111,14 +126,14 @@ func idText(id uuid.UUID) string {
 
 func productBody(p Product) ProductBody {
 	return ProductBody{ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description, Owner: idText(p.Owner), Importance: p.Importance, Source: p.Source,
-		Archived: p.Archived, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+		Archived: p.Archived, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Identifiers: p.Identifiers, Fields: fieldsBody(p.Fields)}
 }
 
 func projectBody(v ProjectView) ProjectBody {
 	p, f := v.Project, v.Facts
 	out := ProjectBody{ID: p.ID.String(), Name: p.Name, DisplayName: p.Name, Path: p.Path, Default: p.Default, State: p.State, Frozen: p.Frozen,
 		Description: f.Description, Owner: idText(f.Owner), SupportGroup: f.SupportGroup, Importance: f.Importance, Tags: f.Tags, Links: f.Links,
-		Starred: v.Starred, Source: f.Source, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+		Starred: v.Starred, Source: f.Source, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Identifiers: v.Identifiers, Fields: fieldsBody(v.Fields)}
 	if p.Default {
 		out.DisplayName = DefaultProjectTitle
 	}
@@ -193,26 +208,34 @@ func optionalID(what string, s *string) (*uuid.UUID, error) {
 	return &id, nil
 }
 
-func (h *handlers) listProducts(ctx context.Context, call *api.OrgCall, _ api.None) (ProductPage, error) {
+// listPage reads and shows a page: it asks read for the rows after the position of the cursor, at most one more than a page, cuts them
+// to the page and returns the items shown and the cursor of the next page.
+func listPage[T, B any](call *api.OrgCall, read func(after []string, size int32) ([]T, error), position func(T) []string, show func(T) B) (Page[B], error) {
 	page, err := call.Page()
 	if err != nil {
-		return ProductPage{}, err
+		return Page[B]{}, err
 	}
-	after := ""
-	if len(page.After) > 0 {
-		after = page.After[0]
-	}
-	state, _ := call.Query("state")
-	rows, err := h.ListProducts(ctx, call.Unit, state, after, page.Fetch())
+	rows, err := read(page.After, page.Fetch())
 	if err != nil {
-		return ProductPage{}, problem(err)
+		return Page[B]{}, problem(err)
 	}
-	rows, next, err := api.Paginate(page, rows, func(p Product) []string { return []string{p.Slug} })
-	out := ProductPage{Items: make([]ProductBody, 0, len(rows)), NextCursor: next}
-	for _, p := range rows {
-		out.Items = append(out.Items, productBody(p))
+	rows, next, err := api.Paginate(page, rows, position)
+	return Page[B]{Items: mapRows(rows, show), NextCursor: next}, err
+}
+
+// first is the first of the values of a position, empty for the first page.
+func first(after []string) string {
+	if len(after) > 0 {
+		return after[0]
 	}
-	return out, err
+	return ""
+}
+
+func (h *handlers) listProducts(ctx context.Context, call *api.OrgCall, _ api.None) (ProductPage, error) {
+	state, _ := call.Query("state")
+	return listPage(call, func(after []string, size int32) ([]Product, error) {
+		return h.ListProducts(ctx, call.Unit, state, first(after), size)
+	}, func(p Product) []string { return []string{p.Slug} }, productBody)
 }
 
 func (h *handlers) createProduct(ctx context.Context, call *api.OrgCall, in NewProductBody) (ProductBody, error) {
@@ -220,7 +243,7 @@ func (h *handlers) createProduct(ctx context.Context, call *api.OrgCall, in NewP
 	if err != nil {
 		return ProductBody{}, err
 	}
-	p, err := h.CreateProduct(ctx, call.Unit, NewProduct{Name: in.Name, Slug: in.Slug, Description: in.Description, Owner: owner, Importance: in.Importance})
+	p, err := h.CreateProduct(ctx, call.Unit, NewProduct{Name: in.Name, Slug: in.Slug, Description: in.Description, Owner: owner, Importance: in.Importance, Identifiers: in.Identifiers, Fields: in.Fields})
 	if err != nil {
 		return ProductBody{}, problem(err)
 	}
@@ -266,7 +289,7 @@ func (h *handlers) updateProduct(ctx context.Context, call *api.OrgCall, in Prod
 	if err != nil {
 		return ProductBody{}, err
 	}
-	return h.changeProduct(ctx, call, ProductChange{Name: in.Name, Description: in.Description, Owner: owner, Importance: in.Importance})
+	return h.changeProduct(ctx, call, ProductChange{Name: in.Name, Description: in.Description, Owner: owner, Importance: in.Importance, Identifiers: in.Identifiers, Fields: in.Fields})
 }
 
 func (h *handlers) archiveProduct(ctx context.Context, call *api.OrgCall, _ api.None) (ProductBody, error) {
@@ -279,15 +302,9 @@ func (h *handlers) unarchiveProduct(ctx context.Context, call *api.OrgCall, _ ap
 	return h.changeProduct(ctx, call, ProductChange{Archived: &no})
 }
 
-func (h *handlers) listProjects(ctx context.Context, call *api.OrgCall, _ api.None) (ProjectPage, error) {
-	page, err := call.Page()
-	if err != nil {
-		return ProjectPage{}, err
-	}
-	q := ProjectQuery{Limit: int(page.Fetch())}
-	if len(page.After) > 0 {
-		q.After = page.After[0]
-	}
+// projectQueryOf reads the filters of a list of Projects from the query of the call.
+func projectQueryOf(call *api.OrgCall, page api.PageRequest) (ProjectQuery, error) {
+	q := ProjectQuery{Limit: int(page.Fetch()), After: first(page.After), Mine: flag(call, "mine"), Starred: flag(call, "starred")}
 	for name, dst := range map[string]*string{"tag": &q.Tag, "state": &q.State, "q": &q.Q} {
 		if v, ok := call.Query(name); ok {
 			*dst = v
@@ -295,22 +312,45 @@ func (h *handlers) listProjects(ctx context.Context, call *api.OrgCall, _ api.No
 	}
 	for name, dst := range map[string]*uuid.UUID{"product": &q.Product, "owner": &q.Owner} {
 		if v, ok := call.Query(name); ok {
-			if *dst, err = memberOf(name, v); err != nil {
-				return ProjectPage{}, err
+			id, err := memberOf(name, v)
+			if err != nil {
+				return q, err
 			}
+			*dst = id
 		}
 	}
-	q.Mine, q.Starred = flag(call, "mine"), flag(call, "starred")
+	if v, ok := call.Query("identifier"); ok {
+		scheme, value, found := strings.Cut(v, ":")
+		if !found || scheme == "" || value == "" {
+			return q, problem(refuse(ErrInvalid, "the identifier is a scheme key, a colon and the value"))
+		}
+		q.Identifier = &Identifier{Scheme: scheme, Value: value}
+	}
+	if v, ok := call.Query("field"); ok {
+		key, value, found := strings.Cut(v, ":")
+		if !found || key == "" || value == "" {
+			return q, problem(refuse(ErrInvalid, "the field is a field key, a colon and the value"))
+		}
+		q.FieldKey, q.FieldValue = key, value
+	}
+	return q, nil
+}
+
+func (h *handlers) listProjects(ctx context.Context, call *api.OrgCall, _ api.None) (ProjectPage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return ProjectPage{}, err
+	}
+	q, err := projectQueryOf(call, page)
+	if err != nil {
+		return ProjectPage{}, err
+	}
 	views, err := h.ListProjects(ctx, call.Unit, q)
 	if err != nil {
 		return ProjectPage{}, problem(err)
 	}
 	views, next, err := api.Paginate(page, views, func(v ProjectView) []string { return []string{v.Project.Path} })
-	out := ProjectPage{Items: make([]ProjectBody, 0, len(views)), NextCursor: next}
-	for _, v := range views {
-		out.Items = append(out.Items, projectBody(v))
-	}
-	return out, err
+	return ProjectPage{Items: mapRows(views, projectBody), NextCursor: next}, err
 }
 
 func (h *handlers) getProject(ctx context.Context, call *api.OrgCall, _ api.None) (ProjectBody, error) {
@@ -347,7 +387,7 @@ func (h *handlers) updateProject(ctx context.Context, call *api.OrgCall, in Proj
 	if err = call.CheckIfMatch(projectETag(cur)); err != nil {
 		return ProjectBody{}, err
 	}
-	c := FactsChange{Description: in.Description, SupportGroup: in.SupportGroup, Importance: in.Importance, Tags: in.Tags, Links: in.Links}
+	c := FactsChange{Description: in.Description, SupportGroup: in.SupportGroup, Importance: in.Importance, Tags: in.Tags, Links: in.Links, Identifiers: in.Identifiers, Fields: in.Fields}
 	if c.Owner, err = optionalID("owner", in.Owner); err != nil {
 		return ProjectBody{}, err
 	}

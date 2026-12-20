@@ -46,6 +46,9 @@ type ProjectView struct {
 	Product *Product
 	// Starred says whether the caller starred it.
 	Starred bool
+	// Identifiers are the external identifiers the Project carries, and Fields the values of its custom fields.
+	Identifiers []Identifier
+	Fields      []FieldValue
 }
 
 // FactsChange is a change of the facts of a Project: each field that is not nil is the new value. An empty owner, Product,
@@ -58,6 +61,9 @@ type FactsChange struct {
 	Product      *uuid.UUID
 	Tags         *[]string
 	Links        *[]Link
+	// Identifiers replaces the whole list of identifiers; Fields sets the custom fields it names and clears those given an empty value.
+	Identifiers *[]Identifier
+	Fields      []FieldValue
 }
 
 func factsOf(row inventorydb.InventoryProjectFact, tags []string) (Facts, error) {
@@ -124,9 +130,23 @@ func view(ctx context.Context, u *work.Unit, ps []projects.Project) ([]ProjectVi
 			starred[id] = true
 		}
 	}
+	idents, err := identifiersOf(ctx, q, org, LevelProject, ids)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := fieldsOf(ctx, q, org, LevelProject, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ProjectView, 0, len(ps))
 	for _, p := range ps {
-		v := ProjectView{Project: p, Facts: emptyFacts(), Starred: starred[p.ID]}
+		v := ProjectView{Project: p, Facts: emptyFacts(), Starred: starred[p.ID], Identifiers: []Identifier{}, Fields: []FieldValue{}}
+		if list := idents[p.ID]; list != nil {
+			v.Identifiers = list
+		}
+		if m := fields[p.ID]; m != nil {
+			v.Fields = m
+		}
 		if f, ok := facts[p.ID]; ok {
 			v.Facts = f
 		}
@@ -241,6 +261,15 @@ func (r *Records) UpdateProject(ctx context.Context, u *work.Unit, id uuid.UUID,
 	if err != nil {
 		return ProjectView{}, err
 	}
+	owner := cur.Owner
+	if !exists {
+		owner = next.Owner
+	}
+	extra, keys, err := r.setExtras(ctx, u, LevelProject, id, owner, c.Identifiers, c.Fields, false)
+	if err != nil {
+		return ProjectView{}, err
+	}
+	changed = append(changed, extra...)
 	if len(changed) == 0 {
 		return r.ProjectOf(ctx, u, id)
 	}
@@ -252,7 +281,7 @@ func (r *Records) UpdateProject(ctx context.Context, u *work.Unit, id uuid.UUID,
 			return ProjectView{}, err
 		}
 	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindProjectUpdated, Target: projectTarget(id), Facts: map[string]any{"fields": strings.Join(changed, ",")}}); err != nil {
+	if err = u.Record(ctx, entry.Entry{Kind: KindProjectUpdated, Target: projectTarget(id), Facts: changeFacts(changed, keys)}); err != nil {
 		return ProjectView{}, err
 	}
 	return r.ProjectOf(ctx, u, id)

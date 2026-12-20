@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -73,6 +75,13 @@ const (
 	linkURLBound     = 500
 	slugBound        = 60
 	factsBound       = 200
+	keysBound        = 250
+	levelWordBound   = 40
+	patternBound     = 200
+	identifierBound  = 200
+	choiceCount      = 50
+	choiceBound      = 60
+	fieldTextBound   = 500
 )
 
 var (
@@ -158,4 +167,22 @@ func checkImportanceOrNone(v string) error {
 		return nil
 	}
 	return checkImportance(v)
+}
+
+// mapRows turns the rows a query returned into the module's values.
+func mapRows[R, T any](rows []R, fn func(R) T) []T {
+	out := make([]T, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, fn(r))
+	}
+	return out
+}
+
+// bySubject groups the rows of a read of many records by the record they are of, in the order the rows came.
+func bySubject[R, V any](rows []R, subject func(R) uuid.UUID, value func(R) V) map[uuid.UUID][]V {
+	out := map[uuid.UUID][]V{}
+	for _, r := range rows {
+		out[subject(r)] = append(out[subject(r)], value(r))
+	}
+	return out
 }

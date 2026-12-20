@@ -10,6 +10,120 @@ import (
 	"github.com/google/uuid"
 )
 
+// class=operational; about=the custom fields an Organization defines for the records of a level
+type InventoryFieldDefinition struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=product or project
+	Level string
+	// class=operational; note=the stable lower-case key the API names the field by
+	Key string
+	// class=operational; note=the name people read for the field
+	Label string
+	// class=operational; note=text, choice, number, date, person, group, yes_no or link
+	Type string
+	// class=operational; note=the values a choice field takes
+	Choices []string
+	// class=operational; note=whether a record must have a value
+	IsRequired bool
+	// class=operational; note=manager for anyone who may manage the inventory, owner for the owner of the record only
+	EditableBy string
+	// class=operational; note=when the field was retired so no new value is given, null while in use
+	RetiredAt *time.Time
+	// class=operational
+	Version int64
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
+}
+
+// class=operational; about=the values of custom fields on Products and Projects, in the canonical text of their type
+type InventoryFieldValue struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the id of the field definition
+	DefinitionID uuid.UUID
+	// class=operational; note=product or project
+	Level string
+	// class=operational; note=the id of the Product or Project
+	SubjectID uuid.UUID
+	// class=operational; note=the value as canonical text, no secret
+	Value string
+	// class=operational
+	UpdatedAt time.Time
+}
+
+// class=operational; about=the external identifiers of Products and Projects, one row each
+type InventoryIdentifier struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=product or project
+	Level string
+	// class=operational; note=the id of the Product or Project
+	SubjectID uuid.UUID
+	// class=operational; note=the id of the scheme
+	SchemeID uuid.UUID
+	// class=operational; note=the identifier as the other system gives it, no secret
+	Value string
+	// class=operational; note=a copy of the scheme flag, so the database holds a value unique within its scheme
+	IsUnique bool
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=the kinds of external identifier an Organization defines, such as the number another system gives a Project
+type InventoryIdentifierScheme struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the stable lower-case key the API names the scheme by
+	Key string
+	// class=operational; note=the name people read for the scheme
+	Label string
+	// class=operational; note=a regular expression a whole value must match, when set
+	Pattern *string
+	// class=operational; note=whether a value is held by one record only in the scheme, held by the database
+	IsUnique bool
+	// class=operational; note=the levels whose records may carry the scheme
+	Levels []string
+	// class=operational; note=the levels whose records must carry the scheme
+	RequiredLevels []string
+	// class=operational; note=when the scheme was retired so no new value is given, null while in use
+	RetiredAt *time.Time
+	// class=operational
+	Version int64
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
+}
+
+// class=operational; about=the names an Organization gives the levels of its inventory, in place of the defaults
+type InventoryLevelName struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=product, project or component
+	Level string
+	// class=operational; note=the name of one record of the level
+	Singular string
+	// class=operational; note=the name of many records of the level
+	Plural string
+	// class=operational
+	Version int64
+	// class=operational
+	UpdatedAt time.Time
+}
+
 // class=operational; about=the Products of an Organization: the upper record of the inventory that Projects are grouped under
 type InventoryProduct struct {
 	// class=operational

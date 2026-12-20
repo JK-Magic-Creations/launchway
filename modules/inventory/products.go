@@ -27,6 +27,9 @@ type Product struct {
 	Version    int64
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// Identifiers are the external identifiers the Product carries, and Fields the values of its custom fields.
+	Identifiers []Identifier
+	Fields      []FieldValue
 }
 
 // NewProduct is what a Product is made with. An empty Slug is made from the name; an empty Owner is the person who makes it.
@@ -36,6 +39,9 @@ type NewProduct struct {
 	Description string
 	Owner       uuid.UUID
 	Importance  string
+	// Identifiers are the external identifiers the Product carries from the start, and Fields the values of its custom fields.
+	Identifiers []Identifier
+	Fields      []FieldValue
 }
 
 // ProductChange is a change of a Product: each field that is not nil is the new value; an empty owner or importance clears it.
@@ -45,10 +51,13 @@ type ProductChange struct {
 	Owner       *uuid.UUID
 	Importance  *string
 	Archived    *bool
+	// Identifiers replaces the whole list of identifiers; Fields sets the custom fields it names and clears those given an empty value.
+	Identifiers *[]Identifier
+	Fields      []FieldValue
 }
 
 func productOf(r inventorydb.InventoryProduct) Product {
-	return Product{ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, Owner: idOf(r.OwnerID), Importance: text(r.Importance), Source: r.Source,
+	return Product{Identifiers: []Identifier{}, Fields: []FieldValue{}, ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, Owner: idOf(r.OwnerID), Importance: text(r.Importance), Source: r.Source,
 		Archived: r.IsArchived, Version: r.Version, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
 }
 
@@ -68,22 +77,9 @@ func (r *Records) CreateProduct(ctx context.Context, u *work.Unit, in NewProduct
 			in.Owner = who
 		}
 	}
-	most, err := r.settings.Int(ctx, u, SettingMaxProducts)
-	if err != nil {
-		return Product{}, err
-	}
 	q, org := inventorydb.New(u.Tx()), u.Organization()
-	if _, err = q.GetProductBySlug(ctx, inventorydb.GetProductBySlugParams{OrgID: org, Slug: in.Slug}); err == nil {
-		return Product{}, refuse(ErrTaken, "another Product has the short name %q", in.Slug)
-	} else if !tenancy.IsNoRows(err) {
+	if err := r.roomForProduct(ctx, u, q, in.Slug); err != nil {
 		return Product{}, err
-	}
-	held, err := q.CountProducts(ctx, inventorydb.CountProductsParams{OrgID: org, Bound: bound32(most)})
-	if err != nil {
-		return Product{}, err
-	}
-	if held >= most {
-		return Product{}, refuse(ErrLimit, "this Organization holds its limit of %d Products", most)
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -97,8 +93,35 @@ func (r *Records) CreateProduct(ctx context.Context, u *work.Unit, in NewProduct
 		}
 		return Product{}, err
 	}
-	err = u.Record(ctx, entry.Entry{Kind: KindProductCreated, Target: productTarget(id), Facts: map[string]any{"name": in.Name, "slug": in.Slug}})
-	return productOf(row), err
+	if _, _, err = r.setExtras(ctx, u, LevelProduct, id, in.Owner, &in.Identifiers, in.Fields, true); err != nil {
+		return Product{}, err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindProductCreated, Target: productTarget(id), Facts: map[string]any{"name": in.Name, "slug": in.Slug}}); err != nil {
+		return Product{}, err
+	}
+	return r.one(ctx, u, productOf(row))
+}
+
+// roomForProduct refuses a new Product whose short name is taken, or past the Organization's limit of Products.
+func (r *Records) roomForProduct(ctx context.Context, u *work.Unit, q *inventorydb.Queries, slug string) error {
+	most, err := r.settings.Int(ctx, u, SettingMaxProducts)
+	if err != nil {
+		return err
+	}
+	org := u.Organization()
+	if _, err = q.GetProductBySlug(ctx, inventorydb.GetProductBySlugParams{OrgID: org, Slug: slug}); err == nil {
+		return refuse(ErrTaken, "another Product has the short name %q", slug)
+	} else if !tenancy.IsNoRows(err) {
+		return err
+	}
+	held, err := q.CountProducts(ctx, inventorydb.CountProductsParams{OrgID: org, Bound: bound32(most)})
+	if err != nil {
+		return err
+	}
+	if held >= most {
+		return refuse(ErrLimit, "this Organization holds its limit of %d Products", most)
+	}
+	return nil
 }
 
 func checkProduct(name, description, importance string) error {
@@ -115,7 +138,7 @@ func checkProduct(name, description, importance string) error {
 }
 
 // Product finds a Product of the unit's Organization by its short name.
-func (*Records) Product(ctx context.Context, u *work.Unit, slug string) (Product, error) {
+func (r *Records) Product(ctx context.Context, u *work.Unit, slug string) (Product, error) {
 	if checkSlug(slug) != nil {
 		return Product{}, ErrNotFound
 	}
@@ -123,26 +146,26 @@ func (*Records) Product(ctx context.Context, u *work.Unit, slug string) (Product
 	if err != nil {
 		return Product{}, notFound(err)
 	}
-	return productOf(row), nil
+	return r.one(ctx, u, productOf(row))
 }
 
 // ListProducts reads a page of the Products of the unit's Organization in the order of their short names, after the short name
 // given (empty for the first page), at most size of them. State is empty for every Product, "active" or "archived" for those.
-func (*Records) ListProducts(ctx context.Context, u *work.Unit, state, after string, size int32) ([]Product, error) {
+func (r *Records) ListProducts(ctx context.Context, u *work.Unit, state, after string, size int32) ([]Product, error) {
 	if state != "" && state != "active" && state != "archived" {
 		return nil, refuse(ErrInvalid, "the state is active or archived")
 	}
 	rows, err := inventorydb.New(u.Tx()).ListProducts(ctx, inventorydb.ListProductsParams{OrgID: u.Organization(), After: after, State: state, PageSize: size})
-	out := make([]Product, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, productOf(row))
+	out := mapRows(rows, productOf)
+	if err != nil {
+		return out, err
 	}
-	return out, err
+	return out, r.decorate(ctx, u, out)
 }
 
 // UpdateProduct changes a Product at the version that was read and records the fields it changed. A change that changes nothing
 // writes nothing.
-func (*Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c ProductChange) (Product, error) {
+func (r *Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c ProductChange) (Product, error) {
 	q, org := inventorydb.New(u.Tx()), u.Organization()
 	cur, err := q.LockProduct(ctx, inventorydb.LockProductParams{OrgID: org, ID: id})
 	if err != nil {
@@ -160,8 +183,13 @@ func (*Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID, v
 	if archive {
 		next.Archived = *c.Archived
 	}
+	extra, keys, err := r.setExtras(ctx, u, LevelProduct, id, next.Owner, c.Identifiers, c.Fields, false)
+	if err != nil {
+		return Product{}, err
+	}
+	changed = append(changed, extra...)
 	if len(changed) == 0 && !archive {
-		return productOf(cur), nil
+		return r.one(ctx, u, productOf(cur))
 	}
 	if len(changed) > 0 {
 		next.Source = SourceManual
@@ -171,10 +199,10 @@ func (*Records) UpdateProduct(ctx context.Context, u *work.Unit, id uuid.UUID, v
 	if err != nil {
 		return Product{}, notFoundAsVersion(err)
 	}
-	if err = recordProductChange(ctx, u, id, changed, archive, next.Archived); err != nil {
+	if err = recordProductChange(ctx, u, id, changed, keys, archive, next.Archived); err != nil {
 		return Product{}, err
 	}
-	return productOf(row), nil
+	return r.one(ctx, u, productOf(row))
 }
 
 // applyTo makes the change to the Product and returns the names of the fields that changed. The archive mark is not among them.
@@ -196,9 +224,9 @@ func (c ProductChange) applyTo(p *Product) (changed []string) {
 }
 
 // recordProductChange writes the entries of a change: the fields changed, and the archive or the return from it.
-func recordProductChange(ctx context.Context, u *work.Unit, id uuid.UUID, changed []string, archive, archived bool) error {
+func recordProductChange(ctx context.Context, u *work.Unit, id uuid.UUID, changed, keys []string, archive, archived bool) error {
 	if len(changed) > 0 {
-		if err := u.Record(ctx, entry.Entry{Kind: KindProductChanged, Target: productTarget(id), Facts: map[string]any{"fields": strings.Join(changed, ",")}}); err != nil {
+		if err := u.Record(ctx, entry.Entry{Kind: KindProductChanged, Target: productTarget(id), Facts: changeFacts(changed, keys)}); err != nil {
 			return err
 		}
 	}
@@ -218,4 +246,72 @@ func notFoundAsVersion(err error) error {
 		return ErrVersion
 	}
 	return err
+}
+
+// changeFacts are the facts of an entry of a change: the fields that changed and the keys of the custom fields among them.
+func changeFacts(changed, keys []string) map[string]any {
+	facts := map[string]any{"fields": strings.Join(changed, ",")}
+	if len(keys) > 0 {
+		facts["keys"] = joinKeys(keys)
+	}
+	return facts
+}
+
+// setExtras sets the identifiers and the custom fields of a record, when the call names them, and returns the names of what changed
+// and the keys of the custom fields that did.
+func (r *Records) setExtras(ctx context.Context, u *work.Unit, level string, subject, owner uuid.UUID, ids *[]Identifier, fields []FieldValue, isNew bool) (changed, keys []string, err error) {
+	if ids != nil {
+		moved, ierr := r.setIdentifiers(ctx, u, level, subject, *ids, isNew)
+		if ierr != nil {
+			return nil, nil, ierr
+		}
+		if moved {
+			changed = append(changed, "identifiers")
+		}
+	}
+	if fields != nil || isNew {
+		if keys, err = r.setFields(ctx, u, level, subject, owner, fields, isNew); err != nil {
+			return nil, nil, err
+		}
+		if len(keys) > 0 {
+			changed = append(changed, "fields")
+		}
+	}
+	return changed, keys, nil
+}
+
+// one adds the identifiers and the custom values to a Product.
+func (r *Records) one(ctx context.Context, u *work.Unit, p Product) (Product, error) {
+	list := []Product{p}
+	err := r.decorate(ctx, u, list)
+	return list[0], err
+}
+
+// decorate adds the identifiers and the custom values to Products, with one read of each.
+func (*Records) decorate(ctx context.Context, u *work.Unit, ps []Product) error {
+	if len(ps) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(ps))
+	for _, p := range ps {
+		ids = append(ids, p.ID)
+	}
+	q, org := inventorydb.New(u.Tx()), u.Organization()
+	idents, err := identifiersOf(ctx, q, org, LevelProduct, ids)
+	if err != nil {
+		return err
+	}
+	fields, err := fieldsOf(ctx, q, org, LevelProduct, ids)
+	if err != nil {
+		return err
+	}
+	for i := range ps {
+		if v := idents[ps[i].ID]; v != nil {
+			ps[i].Identifiers = v
+		}
+		if v := fields[ps[i].ID]; v != nil {
+			ps[i].Fields = v
+		}
+	}
+	return nil
 }

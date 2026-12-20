@@ -54,6 +54,9 @@ func (Module) Manifest() module.Manifest {
 			limit(SettingMatchLimit, "The most Projects a filter or a search of the list may select before the list is cut to a page; a search that finds more is refused so it can be narrowed.", "10000", 100000),
 			limit(SettingMaxTags, "How many tags a Project may have.", "20", 100),
 			limit(SettingMaxLinks, "How many links a Project may have.", "10", 100),
+			limit(SettingMaxSchemes, "How many identifier schemes an Organization may define, retired ones included.", "50", 1000),
+			limit(SettingMaxIdentifiers, "How many identifiers one Product or Project may carry.", "20", 100),
+			limit(SettingMaxFields, "How many custom fields an Organization may define, retired ones included.", "100", 1000),
 		},
 		Participant: participant{},
 	}
@@ -79,6 +82,14 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "inventoryUpdateProject", h.updateProject),
 		api.HandleOrg(r, "inventoryStarProject", h.starProject),
 		api.HandleOrg(r, "inventoryUnstarProject", h.unstarProject),
+		api.HandleOrg(r, "inventoryGetLevelNames", h.getLevelNames),
+		api.HandleOrg(r, "inventorySetLevelNames", h.setLevelNames),
+		api.HandleOrg(r, "inventoryListIdentifierSchemes", h.listSchemes),
+		api.HandleOrg(r, "inventoryDefineIdentifierScheme", h.defineScheme),
+		api.HandleOrg(r, "inventoryRetireIdentifierScheme", h.retireScheme),
+		api.HandleOrg(r, "inventoryListFieldDefinitions", h.listFields),
+		api.HandleOrg(r, "inventoryDefineFieldDefinition", h.defineField),
+		api.HandleOrg(r, "inventoryRetireFieldDefinition", h.retireField),
 	)
 }
 

@@ -64,8 +64,8 @@ func TestThePersonWhoFirstDescribesAProjectIsItsOwner(t *testing.T) {
 	if err != nil || got.Facts.Owner != alice || got.Facts.Version != 1 || got.Facts.Description != "The checkout." {
 		t.Fatalf("the first description: %+v %v", got, err)
 	}
-	if got.Facts.Source != inventory.SourceManual {
-		t.Errorf("what a person wrote is marked %q, not %q", inventory.SourceManual, got.Facts.Source)
+	if got.Facts.Source != "manual" {
+		t.Errorf("what a person wrote is marked %q, not manual", got.Facts.Source)
 	}
 	// A second person describing it does not take it over.
 	again, err := w.updateProjectAs(t, bob, w.a, p.ID, 1, inventory.FactsChange{SupportGroup: ptr("payments-support")})
@@ -123,16 +123,17 @@ func TestTheFactsOfAProjectRefuseWhatTheyCannotHold(t *testing.T) {
 		many[i] = "t" + strings.Repeat("a", i)
 	}
 	for name, c := range map[string]inventory.FactsChange{
-		"a long description":      {Description: &long},
-		"a long group":            {SupportGroup: ptr(strings.Repeat("g", 101))},
-		"an importance":           {Importance: ptr("vital")},
-		"a bad tag":               {Tags: &[]string{"Not A Tag"}},
-		"too many tags":           {Tags: &many},
-		"a script link":           {Links: &[]inventory.Link{{Label: "x", URL: "javascript:alert(1)"}}},
-		"a link with a user name": {Links: &[]inventory.Link{{Label: "x", URL: "https://user@example.com/"}}},
-		"a link with no label":    {Links: &[]inventory.Link{{Label: "", URL: "https://example.com/"}}},
-		"too many links":          {Links: &[]inventory.Link{{Label: "a", URL: "https://a.example.com"}, {Label: "b", URL: "https://b.example.com"}, {Label: "c", URL: "https://c.example.com"}, {Label: "d", URL: "https://d.example.com"}, {Label: "e", URL: "https://e.example.com"}, {Label: "f", URL: "https://f.example.com"}, {Label: "g", URL: "https://g.example.com"}, {Label: "h", URL: "https://h.example.com"}, {Label: "i", URL: "https://i.example.com"}, {Label: "j", URL: "https://j.example.com"}, {Label: "k", URL: "https://k.example.com"}}},
-		"no such Product":         {Product: ptr(uuid.New())},
+		"a long description":       {Description: &long},
+		"a long group":             {SupportGroup: ptr(strings.Repeat("g", 101))},
+		"an importance":            {Importance: ptr("vital")},
+		"a bad tag":                {Tags: &[]string{"Not A Tag"}},
+		"too many tags":            {Tags: &many},
+		"a link of another scheme": {Links: &[]inventory.Link{{Label: "x", URL: "ftp://files.example.com/x"}}},
+		"a script link":            {Links: &[]inventory.Link{{Label: "x", URL: "javascript:alert(1)"}}},
+		"a link with a user name":  {Links: &[]inventory.Link{{Label: "x", URL: "https://user@example.com/"}}},
+		"a link with no label":     {Links: &[]inventory.Link{{Label: "", URL: "https://example.com/"}}},
+		"too many links":           {Links: &[]inventory.Link{{Label: "a", URL: "https://a.example.com"}, {Label: "b", URL: "https://b.example.com"}, {Label: "c", URL: "https://c.example.com"}, {Label: "d", URL: "https://d.example.com"}, {Label: "e", URL: "https://e.example.com"}, {Label: "f", URL: "https://f.example.com"}, {Label: "g", URL: "https://g.example.com"}, {Label: "h", URL: "https://h.example.com"}, {Label: "i", URL: "https://i.example.com"}, {Label: "j", URL: "https://j.example.com"}, {Label: "k", URL: "https://k.example.com"}}},
+		"no such Product":          {Product: ptr(uuid.New())},
 	} {
 		if _, err := w.updateProject(t, w.a, p.ID, 0, c); !errors.Is(err, inventory.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)

@@ -18,8 +18,16 @@ const (
 	KindProjectUpdated    entry.Kind = "inventory.project_updated"
 	KindProjectStarred    entry.Kind = "inventory.project_starred"
 	KindProjectUnstarred  entry.Kind = "inventory.project_unstarred"
+	KindSchemeDefined                = "inventory.scheme_defined"
+	KindSchemeRetired                = "inventory.scheme_retired"
+	KindFieldDefined                 = "inventory.field_defined"
+	KindFieldRetired                 = "inventory.field_retired"
+	KindLevelNamesChanged            = "inventory.level_names_changed"
 	TargetProduct                    = "inventory.product"
 	TargetProject                    = "inventory.project"
+	TargetScheme                     = "inventory.scheme"
+	TargetField                      = "inventory.field"
+	TargetLevels                     = "inventory.levels"
 )
 
 // The settings of the module.
@@ -34,6 +42,12 @@ const (
 	SettingMaxTags = "max_tags_per_project"
 	// SettingMaxLinks is how many links a Project may have.
 	SettingMaxLinks = "max_links_per_project"
+	// SettingMaxSchemes is how many identifier schemes an Organization may define, retired ones included.
+	SettingMaxSchemes = "max_identifier_schemes"
+	// SettingMaxIdentifiers is how many identifiers one Product or Project may carry.
+	SettingMaxIdentifiers = "max_identifiers_per_record"
+	// SettingMaxFields is how many custom fields an Organization may define, retired ones included.
+	SettingMaxFields = "max_custom_fields"
 )
 
 // The sources of a fact.
@@ -53,12 +67,17 @@ func kinds() []entry.Spec {
 	}
 	return []entry.Spec{
 		{Kind: KindProductCreated, Explain: "A Product was made.", Fields: []entry.Field{str("name", nameBound), str("slug", slugBound)}},
-		{Kind: KindProductChanged, Explain: "Fields of a Product were changed; the entry names the fields, never their values.", Fields: []entry.Field{str("fields", factsBound)}},
+		{Kind: KindProductChanged, Explain: "Fields of a Product were changed; the entry names the fields and the keys of its custom fields, never their values.", Fields: []entry.Field{str("fields", factsBound), str("keys", keysBound)}},
 		{Kind: KindProductArchived, Explain: "A Product was archived: it keeps its record and its Projects, and takes no more."},
 		{Kind: KindProductUnarchived, Explain: "A Product was taken out of the archive."},
-		{Kind: KindProjectUpdated, Explain: "Facts of a Project were changed; the entry names the fields, never their values.", Fields: []entry.Field{str("fields", factsBound)}},
+		{Kind: KindProjectUpdated, Explain: "Facts of a Project were changed; the entry names the fields and the keys of its custom fields, never their values.", Fields: []entry.Field{str("fields", factsBound), str("keys", keysBound)}},
 		{Kind: KindProjectStarred, Explain: "A member starred a Project."},
 		{Kind: KindProjectUnstarred, Explain: "A member took a star off a Project."},
+		{Kind: KindSchemeDefined, Explain: "An identifier scheme was defined.", Fields: []entry.Field{str("key", 40), {Name: "unique", Type: entry.FieldBool}}},
+		{Kind: KindSchemeRetired, Explain: "An identifier scheme was retired: its identifiers stay and no new value is given.", Fields: []entry.Field{str("key", 40)}},
+		{Kind: KindFieldDefined, Explain: "A custom field was defined.", Fields: []entry.Field{str("level", 20), str("key", 40), str("type", 20)}},
+		{Kind: KindFieldRetired, Explain: "A custom field was retired: its values stay and no new value is given.", Fields: []entry.Field{str("level", 20), str("key", 40)}},
+		{Kind: KindLevelNamesChanged, Explain: "The names an Organization gives its levels were changed; the entry names the levels, never the words.", Fields: []entry.Field{str("levels", 100)}},
 	}
 }
 
@@ -75,6 +94,9 @@ func New(s *module.Settings, places *projects.Units) *Records {
 
 func productTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetProduct, ID: id} }
 func projectTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetProject, ID: id} }
+func schemeTarget(id uuid.UUID) entry.Ref  { return entry.Ref{Kind: TargetScheme, ID: id} }
+func fieldTarget(id uuid.UUID) entry.Ref   { return entry.Ref{Kind: TargetField, ID: id} }
+func levelTarget(org uuid.UUID) entry.Ref  { return entry.Ref{Kind: TargetLevels, ID: org} }
 
 // person is the member who acts, or ErrPerson when the actor is not a person.
 func person(u *work.Unit) (uuid.UUID, error) {

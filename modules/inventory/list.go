@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/inventory/inventorydb"
 )
@@ -35,6 +36,10 @@ type ProjectQuery struct {
 	Tag string
 	// Starred selects the Projects the acting member starred.
 	Starred bool
+	// Identifier selects the Projects that carry an identifier of a scheme.
+	Identifier *Identifier
+	// FieldKey and FieldValue select the Projects whose custom field holds a value, with both given.
+	FieldKey, FieldValue string
 	// State is StateActive (when empty), StateArchived or StateAll.
 	State string
 	// Q is a text to find in the path of a Project, its description, its support group, its tags and the name of its Product.
@@ -63,7 +68,7 @@ func (r *Records) ListProjects(ctx context.Context, u *work.Unit, query ProjectQ
 	if err != nil {
 		return nil, err
 	}
-	ids, narrowed, err := matches(ctx, q, org, who, query, limit)
+	ids, narrowed, err := r.matches(ctx, q, org, who, query, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -140,11 +145,48 @@ func search(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, text str
 	return nil
 }
 
-// matches selects the ids the filters of the facts and of the stars allow; narrowed says there was such a filter.
-func matches(ctx context.Context, q *inventorydb.Queries, org, who uuid.UUID, query ProjectQuery, limit int) (ids []uuid.UUID, narrowed bool, err error) {
-	if query.Product == uuid.Nil && query.Owner == uuid.Nil && query.Tag == "" && !query.Starred {
+// matches selects the ids the filters of the facts, the stars, the identifiers and the custom fields allow, the Projects that fit all
+// of them; narrowed says there was such a filter.
+func (*Records) matches(ctx context.Context, q *inventorydb.Queries, org, who uuid.UUID, query ProjectQuery, limit int) (ids []uuid.UUID, narrowed bool, err error) {
+	var sets [][]uuid.UUID
+	if query.Product != uuid.Nil || query.Owner != uuid.Nil || query.Tag != "" || query.Starred {
+		set, serr := factMatches(ctx, q, org, who, query, limit)
+		if serr != nil {
+			return nil, true, serr
+		}
+		sets = append(sets, set)
+	}
+	if query.Identifier != nil {
+		set, serr := identifierMatches(ctx, q, org, *query.Identifier, limit)
+		if serr != nil {
+			return nil, true, serr
+		}
+		sets = append(sets, set)
+	}
+	if query.FieldKey != "" || query.FieldValue != "" {
+		set, serr := fieldMatches(ctx, q, org, query.FieldKey, query.FieldValue, limit)
+		if serr != nil {
+			return nil, true, serr
+		}
+		sets = append(sets, set)
+	}
+	if len(sets) == 0 {
 		return nil, false, nil
 	}
+	return intersect(sets), true, nil
+}
+
+// tooMany refuses a filter that selects more than the Organization's limit.
+func tooMany(ids []uuid.UUID, limit int) error {
+	if len(ids) > limit {
+		return refuse(ErrLimit, "the filters select more than %d Projects: narrow them", limit)
+	}
+	return nil
+}
+
+func factMatches(ctx context.Context, q *inventorydb.Queries, org, who uuid.UUID, query ProjectQuery, limit int) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	var err error
 	if query.Starred {
 		ids, err = q.MatchStarred(ctx, inventorydb.MatchStarredParams{OrgID: org, MemberID: who, HasProduct: query.Product != uuid.Nil, ProductID: ref(query.Product),
 			HasOwner: query.Owner != uuid.Nil, OwnerID: ref(query.Owner), Tag: query.Tag, RowLimit: bound32(int64(limit) + 1)})
@@ -153,10 +195,58 @@ func matches(ctx context.Context, q *inventorydb.Queries, org, who uuid.UUID, qu
 			HasOwner: query.Owner != uuid.Nil, OwnerID: ref(query.Owner), Tag: query.Tag, RowLimit: bound32(int64(limit) + 1)})
 	}
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
-	if len(ids) > limit {
-		return nil, true, refuse(ErrLimit, "the filters select more than %d Projects: narrow them", limit)
+	return ids, tooMany(ids, limit)
+}
+
+func identifierMatches(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, id Identifier, limit int) ([]uuid.UUID, error) {
+	s, err := q.GetSchemeByKey(ctx, inventorydb.GetSchemeByKeyParams{OrgID: org, Key: id.Scheme})
+	if tenancy.IsNoRows(err) {
+		return nil, refuse(ErrInvalid, "there is no identifier scheme %q", id.Scheme)
 	}
-	return ids, true, nil
+	if err != nil {
+		return nil, err
+	}
+	ids, err := q.MatchIdentifier(ctx, inventorydb.MatchIdentifierParams{OrgID: org, SchemeID: s.ID, Value: id.Value, Level: LevelProject, RowLimit: bound32(int64(limit) + 1)})
+	if err != nil {
+		return nil, err
+	}
+	return ids, tooMany(ids, limit)
+}
+
+func fieldMatches(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, key, value string, limit int) ([]uuid.UUID, error) {
+	if key == "" || value == "" {
+		return nil, refuse(ErrInvalid, "name the custom field and the value to find")
+	}
+	row, err := q.GetFieldDefinition(ctx, inventorydb.GetFieldDefinitionParams{OrgID: org, Level: LevelProject, Key: key})
+	if tenancy.IsNoRows(err) {
+		return nil, refuse(ErrInvalid, "there is no custom field %q for Projects", key)
+	}
+	if err != nil {
+		return nil, err
+	}
+	d := fieldOf(row)
+	canon, err := canonical(d, value)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := q.MatchFieldValue(ctx, inventorydb.MatchFieldValueParams{OrgID: org, DefinitionID: d.ID, Value: canon, RowLimit: bound32(int64(limit) + 1)})
+	if err != nil {
+		return nil, err
+	}
+	return ids, tooMany(ids, limit)
+}
+
+// intersect is the ids that every set holds.
+func intersect(sets [][]uuid.UUID) []uuid.UUID {
+	out := slices.Clone(sets[0])
+	for _, s := range sets[1:] {
+		held := make(map[uuid.UUID]bool, len(s))
+		for _, id := range s {
+			held[id] = true
+		}
+		out = slices.DeleteFunc(out, func(id uuid.UUID) bool { return !held[id] })
+	}
+	return out
 }
