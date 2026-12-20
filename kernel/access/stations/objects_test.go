@@ -254,10 +254,12 @@ func TestTheModuleReadsWhatWasWrittenUnderTheFenceItAsksFor(t *testing.T) {
 func TestTheModuleLetsGoOfTheOtherFences(t *testing.T) {
 	f := newObjectsFixture(t)
 	_, item, got := f.held()
-	staleID, openID := uuid.New(), uuid.New()
+	staleID, openID, keptID := uuid.New(), uuid.New(), uuid.New()
+	f.insert(stationsRow{item: item, name: "artifact", fence: got.Fence, id: keptID})
 	f.insert(stationsRow{item: item, name: "artifact", fence: got.Fence + 5, id: staleID})
 	f.insert(stationsRow{item: item, name: "log", fence: got.Fence + 6, id: openID})
 	f.blob.Holders[staleID] = blob.Holder{Name: "ping", ID: got.Subject}
+	f.blob.Holders[keptID] = f.blob.Holders[staleID]
 	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
 		n, err := f.objects.Units().DiscardOthersIn(ctx, u, item, got.Fence)
 		if err != nil || n != 2 || len(f.blob.Unlinked) != 1 || f.blob.Unlinked[0] != staleID {
