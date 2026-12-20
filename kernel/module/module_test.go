@@ -395,11 +395,11 @@ func TestLoadHoldsTheObjectsAStationMayWriteToTheirShape(t *testing.T) {
 	}
 	good := module.Write{Name: "log", BlobKind: "notes-log", Growing: true, MaxBytesSetting: "max_log"}
 	cases := map[string]module.Write{
-		"a name that is not a code":      {Name: "Log", BlobKind: "notes-log", MaxBytesSetting: "max_log"},
-		"a name that is empty":           {Name: "", BlobKind: "notes-log", MaxBytesSetting: "max_log"},
+		"a name that is not a code":          {Name: "Log", BlobKind: "notes-log", MaxBytesSetting: "max_log"},
+		"a name that is empty":               {Name: "", BlobKind: "notes-log", MaxBytesSetting: "max_log"},
 		"a kind the module does not declare": {Name: "log", BlobKind: "notes-other", MaxBytesSetting: "max_log"},
-		"a setting that is not there":    {Name: "log", BlobKind: "notes-log", MaxBytesSetting: "missing"},
-		"a setting that is not a number": {Name: "log", BlobKind: "notes-log", MaxBytesSetting: "label"},
+		"a setting that is not there":        {Name: "log", BlobKind: "notes-log", MaxBytesSetting: "missing"},
+		"a setting that is not a number":     {Name: "log", BlobKind: "notes-log", MaxBytesSetting: "label"},
 	}
 	for name, w := range cases {
 		if _, err := module.Load(with("notes", func(m *module.Manifest) { declared(m, w) })); !errors.Is(err, module.ErrManifest) {

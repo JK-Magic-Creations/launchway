@@ -283,6 +283,18 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	return nil
 }
 
+// letGoOf lets go of every object the Stations wrote for an item whose result is not taken (its attempt was lost or ended before the
+// report): the objects they ended are collected by the blob part, and the ones they did not end expire.
+func (f *Flights) letGoOf(ctx context.Context, u *work.Unit, item uuid.UUID) error {
+	if f.blobs == nil {
+		return nil
+	}
+	if _, err := f.blobs.Discard(ctx, u, item, 0); err != nil && !errors.Is(err, stations.ErrNotAnObject) {
+		return err
+	}
+	return nil
+}
+
 // keepArtifacts keeps the artifacts of the result that are there and within the settings, and says which objects it kept.
 func (f *Flights) keepArtifacts(ctx context.Context, u *work.Unit, s stepOf, byName map[string]uuid.UUID, in StepResult) (map[uuid.UUID]bool, error) {
 	kept := map[uuid.UUID]bool{}

@@ -235,7 +235,8 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	params := finishParams(u.Organization(), s.attempt.ID, in)
 	if _, err = pipelinesdb.New(u.Tx()).FinishStepAttempt(ctx, params); err != nil {
 		if tenancy.IsNoRows(err) && flight.StepStatus(s.attempt.Status).Final() {
-			return false, nil // it had ended: a cancel reached it first
+			// It had ended: a cancel reached it first. What the Station wrote for it is read by nothing.
+			return false, f.letGoOf(ctx, u, item)
 		}
 		if tenancy.IsNoRows(err) {
 			return false, refuse(ErrNotHeld, "a step that was never read cannot have succeeded")

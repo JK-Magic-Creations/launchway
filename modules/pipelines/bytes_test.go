@@ -561,3 +561,22 @@ func TestALostAttemptLetsGoOfWhatItsStationWrote(t *testing.T) {
 		t.Errorf("the lost attempt: %+v", step)
 	}
 }
+
+// A report for an attempt that ended before it (the queue lost it) changes nothing of the attempt and keeps nothing of what the Station
+// wrote: it is let go of.
+func TestAReportForAnAttemptThatEndedKeepsNothingOfWhatTheStationWrote(t *testing.T) {
+	b := newBytesWorld(t, "ended")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("written too late", true))
+	raw := b.lostRaw(t, b.stepsOf(t, b.flight.ID)["build"].ID, "")
+	if err := b.lose(t, raw); err != nil {
+		t.Fatal(err)
+	}
+	b.store.discarded = nil
+	b.mustEnd(t, b.held, b.result())
+	if !slices.Equal(b.store.discarded, []int64{0}) {
+		t.Errorf("what the store let go of after the late report: %v", b.store.discarded)
+	}
+	if step := b.stepsOf(t, b.flight.ID)["build"]; step.HasLog || step.Status != "failed" {
+		t.Errorf("the attempt after the late report: %+v", step)
+	}
+}

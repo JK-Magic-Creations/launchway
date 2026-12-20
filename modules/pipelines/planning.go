@@ -413,11 +413,9 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 		}
 		return err
 	}
-	if f.blobs != nil {
-		// What the Station wrote for an attempt that was lost is read by nothing: the objects it ended are let go of, and the rest expire.
-		if _, err = f.blobs.Discard(ctx, u, *att.ItemID, 0); err != nil && !errors.Is(err, stations.ErrNotAnObject) {
-			return err
-		}
+	// What the Station wrote for an attempt that was lost is read by nothing.
+	if err = f.letGoOf(ctx, u, *att.ItemID); err != nil {
+		return err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepLost, Target: flightTarget(fl.ID), Facts: map[string]any{
 		"flight": fl.ID, "step": att.Step, "attempt": int64(att.Attempt), "fence": in.Fence,

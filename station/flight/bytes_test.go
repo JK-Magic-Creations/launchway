@@ -263,9 +263,14 @@ func TestALogTheServerWillNotTakeIsNotTheStepsFailure(t *testing.T) {
 		objs := newFakeObjects()
 		objs.failFor = func(sent) error { return &client.Error{Status: status} }
 		r.withObjects(objs)
+		var logged bytes.Buffer
+		r.h.Log = slog.New(slog.NewTextHandler(&logged, nil))
 		res, report, err := r.handle(work(t, 1))
 		if err != nil || !res.Reported || report.Outcome != "succeeded" {
 			t.Errorf("%s: %+v, %+v, %v", name, res, report, err)
+		}
+		if !strings.Contains(logged.String(), "no longer holds it") || strings.Contains(logged.String(), "was not kept") {
+			t.Errorf("%s: the Station's log says %s, want the loss of the hold named once and no failure to end the log", name, logged.String())
 		}
 		if c := objs.callsOf("commit"); len(c) != 0 {
 			t.Errorf("%s: the Station ended a log it no longer held: %+v", name, c)
