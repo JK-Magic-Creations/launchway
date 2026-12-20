@@ -124,7 +124,7 @@ func newServerWorld(t *testing.T) *serverWorld { return newServerWorldTuned(t) }
 // newServerWorldTuned is newServerWorld with changes to the server's configuration.
 func newServerWorldTuned(t *testing.T, tune ...func(*api.Config)) *serverWorld {
 	t.Helper()
-	return newServerWorldWith(t, git.RecordsOnly(git.Module{}))
+	return newServerWorldWith(t, git.RecordsOnly(git.Module{}), tune...)
 }
 
 // newServerWorldWith is newServerWorld with the module given, for the tests that start it another way.
