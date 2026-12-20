@@ -40,6 +40,7 @@ const (
 	KindPullDrafted  entry.Kind = "git.pull_drafted"
 	KindPullClosed   entry.Kind = "git.pull_closed"
 	KindPullReopened entry.Kind = "git.pull_reopened"
+	KindPullRevised  entry.Kind = "git.pull_revised"
 )
 
 func pullKinds() []entry.Spec {
@@ -57,6 +58,10 @@ func pullKinds() []entry.Spec {
 		{Kind: KindPullDrafted, Explain: "A pull request was put back to draft.", Fields: []entry.Field{number}},
 		{Kind: KindPullClosed, Explain: "A pull request was closed without merging.", Fields: []entry.Field{number}},
 		{Kind: KindPullReopened, Explain: "A closed pull request was reopened.", Fields: []entry.Field{number}},
+		{Kind: KindPullRevised, Explain: "A push moved the source or the target branch of a pull request, which gained a revision at the commits given.", Fields: []entry.Field{
+			number, {Name: "seq", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64}, {Name: "base", Type: entry.FieldString, Max: 64},
+			{Name: "forced", Type: entry.FieldBool},
+		}},
 	}
 }
 

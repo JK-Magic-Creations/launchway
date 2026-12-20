@@ -14,6 +14,33 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
+const advancePullRequest = `-- name: AdvancePullRequest :exec
+UPDATE git.pull_requests SET head = $1, base = $2, merge_base = $3, revision_count = revision_count + 1, version = version + 1, updated_at = $4
+WHERE org_id = $5 AND id = $6
+`
+
+type AdvancePullRequestParams struct {
+	Head      string
+	Base      string
+	MergeBase string
+	Now       time.Time
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+}
+
+// A pull request moved to the head, base and merge base a push left, with one revision more.
+func (q *Queries) AdvancePullRequest(ctx context.Context, arg AdvancePullRequestParams) error {
+	_, err := q.db.Exec(ctx, advancePullRequest,
+		arg.Head,
+		arg.Base,
+		arg.MergeBase,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+	)
+	return err
+}
+
 const getPullRequest = `-- name: GetPullRequest :one
 SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests WHERE org_id = $1 AND repository_id = $2 AND number = $3
 `
@@ -292,6 +319,69 @@ func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsPa
 			&i.ActorKind,
 			&i.Actor,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockLiveRepositoryPullsOnBranch = `-- name: LockLiveRepositoryPullsOnBranch :many
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+WHERE org_id = $1 AND repository_id = $2 AND state IN ('open', 'queued') AND (source_branch = $3 OR target_branch = $3)
+ORDER BY number
+FOR UPDATE
+`
+
+type LockLiveRepositoryPullsOnBranchParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Branch       string
+}
+
+// The pull requests of a repository that are open or queued and have the branch as their source or their target, locked: a push moves
+// their head or base, one change after another.
+func (q *Queries) LockLiveRepositoryPullsOnBranch(ctx context.Context, arg LockLiveRepositoryPullsOnBranchParams) ([]GitPullRequest, error) {
+	rows, err := q.db.Query(ctx, lockLiveRepositoryPullsOnBranch, arg.OrgID, arg.RepositoryID, arg.Branch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GitPullRequest{}
+	for rows.Next() {
+		var i GitPullRequest
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.RepositoryID,
+			&i.Number,
+			&i.State,
+			&i.IsDraft,
+			&i.Title,
+			&i.BodySealed,
+			&i.SourceBranch,
+			&i.TargetBranch,
+			&i.Head,
+			&i.Base,
+			&i.MergeBase,
+			&i.MergeCommit,
+			&i.MergeMethod,
+			&i.MergedBy,
+			&i.ClosedBy,
+			&i.AuthorActorKind,
+			&i.AuthorPrincipal,
+			&i.AuthorOnBehalfOf,
+			&i.RevertsNumber,
+			&i.RevisionCount,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MergedAt,
+			&i.ClosedAt,
 		); err != nil {
 			return nil, err
 		}

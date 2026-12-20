@@ -108,6 +108,9 @@ func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository 
 		if err := h.sendRefUpdated(ctx, u, repository, name, ids); err != nil {
 			return err
 		}
+		if err := h.advancePulls(ctx, u, repository, name, ids); err != nil {
+			return err
+		}
 	}
 	// The repository changed, so its push mirrors are out of date, in this same unit: a push that is recorded is heard by every mirror.
 	return h.markMirrorsDue(ctx, u, repository)

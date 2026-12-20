@@ -61,3 +61,16 @@ RETURNING *;
 -- name: ListPullRevisions :many
 -- The revisions of a pull request, oldest first.
 SELECT * FROM git.pull_revisions WHERE org_id = @org_id AND pull_request_id = @pull_request_id ORDER BY seq;
+
+-- name: LockLiveRepositoryPullsOnBranch :many
+-- The pull requests of a repository that are open or queued and have the branch as their source or their target, locked: a push moves
+-- their head or base, one change after another.
+SELECT * FROM git.pull_requests
+WHERE org_id = @org_id AND repository_id = @repository_id AND state IN ('open', 'queued') AND (source_branch = @branch OR target_branch = @branch)
+ORDER BY number
+FOR UPDATE;
+
+-- name: AdvancePullRequest :exec
+-- A pull request moved to the head, base and merge base a push left, with one revision more.
+UPDATE git.pull_requests SET head = @head, base = @base, merge_base = @merge_base, revision_count = revision_count + 1, version = version + 1, updated_at = @now
+WHERE org_id = @org_id AND id = @id;

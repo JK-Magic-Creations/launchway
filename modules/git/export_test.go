@@ -109,3 +109,6 @@ func (m browsingModule) Start(_ context.Context, kit *module.Kit) error {
 
 // WithBrowser is the module started with no disk and the Browser given, for the tests of the read operations.
 func WithBrowser(m Module, b Browser) module.Module { return browsingModule{m, b} }
+
+// SetBrowserForTest gives the module the Browser a pull request reads the history with.
+func (h *Hosting) SetBrowserForTest(b Browser) { h.browse = b }

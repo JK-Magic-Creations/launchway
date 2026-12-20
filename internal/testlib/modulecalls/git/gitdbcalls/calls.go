@@ -12,9 +12,10 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DisableMirror", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "GetPullRequest", "InsertPullRequest", "InsertPullRevision", "ListLive", "ListMirrors", "ListPullRequests", "ListPullRevisions", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockPullRequest", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "OpenPullBetween", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "SetPullRequestState", "TakePullNumber", "TrashRepository", "UpdateMirror", "UpdatePullRequestText", "UpdateRepository"},
+		Names: []string{"AddAlias", "AdvancePullRequest", "AliasByKey", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DisableMirror", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "GetPullRequest", "InsertPullRequest", "InsertPullRevision", "ListLive", "ListMirrors", "ListPullRequests", "ListPullRevisions", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockLiveRepositoryPullsOnBranch", "LockMirror", "LockPullRequest", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "OpenPullBetween", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "SetPullRequestState", "TakePullNumber", "TrashRepository", "UpdateMirror", "UpdatePullRequestText", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
+			{Name: "AdvancePullRequest", Run: runAdvancePullRequest},
 			{Name: "AliasByKey", Run: runAliasByKey},
 			{Name: "CountMirrors", Run: runCountMirrors},
 			{Name: "CreateDefaultServer", Run: runCreateDefaultServer},
@@ -43,6 +44,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "LiveByID", Run: runLiveByID},
 			{Name: "LiveByKey", Run: runLiveByKey},
 			{Name: "LockLive", Run: runLockLive},
+			{Name: "LockLiveRepositoryPullsOnBranch", Run: runLockLiveRepositoryPullsOnBranch},
 			{Name: "LockMirror", Run: runLockMirror},
 			{Name: "LockPullRequest", Run: runLockPullRequest},
 			{Name: "LockRepositoryMirrors", Run: runLockRepositoryMirrors},
@@ -87,6 +89,15 @@ func runAddAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune cal
 	call.Tune(tune, "AddAlias", &a1)
 	collectgitdbAddAliasParams(&out.Given, a1)
 	out.Err = qr.AddAlias(ctx, a1)
+	return out
+}
+
+func runAdvancePullRequest(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbAdvancePullRequestParams(v)
+	call.Tune(tune, "AdvancePullRequest", &a1)
+	collectgitdbAdvancePullRequestParams(&out.Given, a1)
+	out.Err = qr.AdvancePullRequest(ctx, a1)
 	return out
 }
 
@@ -393,6 +404,17 @@ func runLockLive(ctx context.Context, qr *gitdb.Queries, v call.Values, tune cal
 	r0, err := qr.LockLive(ctx, a1)
 	out.Err = err
 	collectgitdbGitRepository(&out.Returned, r0)
+	return out
+}
+
+func runLockLiveRepositoryPullsOnBranch(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbLockLiveRepositoryPullsOnBranchParams(v)
+	call.Tune(tune, "LockLiveRepositoryPullsOnBranch", &a1)
+	collectgitdbLockLiveRepositoryPullsOnBranchParams(&out.Given, a1)
+	r0, err := qr.LockLiveRepositoryPullsOnBranch(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbGitPullRequest)
 	return out
 }
 
@@ -784,6 +806,24 @@ func collectgitdbAddAliasParams(dst *[]string, v gitdb.AddAliasParams) {
 	call.Bytes(dst, v.NameKey)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.RepositoryID)
+}
+
+func makegitdbAdvancePullRequestParams(v call.Values) gitdb.AdvancePullRequestParams {
+	var out gitdb.AdvancePullRequestParams
+	out.Head = v.Text()
+	out.Base = v.Text()
+	out.MergeBase = v.Text()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectgitdbAdvancePullRequestParams(dst *[]string, v gitdb.AdvancePullRequestParams) {
+	call.Text(dst, v.Head)
+	call.Text(dst, v.Base)
+	call.Text(dst, v.MergeBase)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makegitdbAliasByKeyParams(v call.Values) gitdb.AliasByKeyParams {
@@ -1261,6 +1301,20 @@ func makegitdbLockLiveParams(v call.Values) gitdb.LockLiveParams {
 func collectgitdbLockLiveParams(dst *[]string, v gitdb.LockLiveParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbLockLiveRepositoryPullsOnBranchParams(v call.Values) gitdb.LockLiveRepositoryPullsOnBranchParams {
+	var out gitdb.LockLiveRepositoryPullsOnBranchParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Branch = v.Text()
+	return out
+}
+
+func collectgitdbLockLiveRepositoryPullsOnBranchParams(dst *[]string, v gitdb.LockLiveRepositoryPullsOnBranchParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+	call.Text(dst, v.Branch)
 }
 
 func makegitdbLockMirrorParams(v call.Values) gitdb.LockMirrorParams {
