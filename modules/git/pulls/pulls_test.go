@@ -301,3 +301,55 @@ func TestReplaceLines(t *testing.T) {
 		t.Error("an empty file has no lines")
 	}
 }
+
+// A step repeated by for_each is a group of checks: requiring the step requires every member, and a member can be required alone.
+func TestARequiredCheckTreatsAMatrixAsOne(t *testing.T) {
+	checks := []Check{
+		{Name: "ci", State: CheckFailed},
+		{Name: "ci/test[go=1.26]", State: CheckPassed},
+		{Name: "ci/test[go=1.27]", State: CheckFailed},
+		{Name: "ci/lint", State: CheckPassed},
+	}
+	for _, tc := range []struct{ required, want string }{
+		{"ci/test", CheckFailed},          // the group: its worst member
+		{"test", CheckFailed},             // a bare name matches the step of that name
+		{"ci/test[go=1.26]", CheckPassed}, // a member named on its own
+		{"ci/test[go=1.27]", CheckFailed},
+		{"lint", CheckPassed},
+	} {
+		if got := Required(checks, tc.required); got.State != tc.want {
+			t.Errorf("%s: %+v, want %s", tc.required, got, tc.want)
+		}
+		if !IsRequired([]string{tc.required}, "ci/test[go=1.26]") && tc.required != "ci/test[go=1.27]" && tc.required != "ci/lint" && tc.required != "lint" {
+			t.Errorf("%s should require ci/test[go=1.26]", tc.required)
+		}
+	}
+	if IsRequired([]string{"ci/test[go=1.26]"}, "ci/test[go=1.27]") {
+		t.Error("a member named on its own must not require its siblings")
+	}
+	if IsRequired(nil, "ci") || Matches("a", "b/c") || Matches("x/y", "z") {
+		t.Error("nothing required, nothing matched")
+	}
+	if _, ok := memberBase("[x]"); ok {
+		t.Error("a name that is only a bracket has no base")
+	}
+}
+
+func TestAMissingCheckIsPendingAndOnlyAPassOrNotApplicableSatisfies(t *testing.T) {
+	if got := Required(nil, "ci/test"); got.State != CheckPending || got.Name != "ci/test" || Satisfied(got.State) {
+		t.Errorf("a pipeline that never ran: %+v", got)
+	}
+	for state, want := range map[string]bool{CheckPassed: true, CheckNotApplicable: true, CheckPending: false, CheckFailed: false, "skipped": false, "": false} {
+		if Satisfied(state) != want {
+			t.Errorf("%q: %v", state, !want)
+		}
+	}
+	mixed := []Check{{Name: "ci/a[1]", State: CheckNotApplicable}, {Name: "ci/a[2]", State: CheckPassed}}
+	if got := Required(mixed, "ci/a"); got.State != CheckNotApplicable || !Satisfied(got.State) {
+		t.Errorf("%+v", got)
+	}
+	mixed = append(mixed, Check{Name: "ci/a[3]", State: CheckPending}, Check{Name: "ci/a[4]", State: "odd"})
+	if got := Required(mixed, "ci/a"); got.State != "odd" || Satisfied(got.State) {
+		t.Errorf("an unknown word is as bad as a failure: %+v", got)
+	}
+}
