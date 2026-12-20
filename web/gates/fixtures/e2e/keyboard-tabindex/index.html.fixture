@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Fixture</h1>
+      <button type="button">First</button>
+      <button type="button" tabindex="3">Out of order</button>
+    </main>
+  </body>
+</html>

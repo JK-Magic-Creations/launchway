@@ -7,7 +7,7 @@ import { useCeremony } from "../access/useCeremony.ts";
 import { Button } from "../kit/Button.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
-import { PageHeader } from "../kit/PageHeader.tsx";
+import { Page } from "../kit/layout.tsx";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
 import { acceptWording, invitationIn } from "./invitation.ts";
 
@@ -59,12 +59,12 @@ export function Join() {
   const header = (
     <div className="auth-head">
       <Icon name="logo" large={true} />
-      <PageHeader title="Join an Organization" lead="Accept your invitation with a passkey on this device." />
+      <Page title="Join an Organization" lead="Accept your invitation with a passkey on this device." />
     </div>
   );
   if (invitation === null) {
     return (
-      <div className="auth">
+      <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
         {header}
         <div className="state empty">
           <h2>This address holds no invitation</h2>
@@ -81,7 +81,7 @@ export function Join() {
   }
   const at = ceremony.stopped?.at;
   return (
-    <div className="auth">
+    <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
       {header}
       <p>
         You are invited to be a member of an Organization of this installation. Accepting registers a passkey for you

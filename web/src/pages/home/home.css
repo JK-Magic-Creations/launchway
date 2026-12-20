@@ -1,0 +1,82 @@
+/* Home: the parts that only Home has. */
+.start-count {
+  margin: 0 0 var(--sp-2);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--ink-2);
+}
+
+.steps li.done {
+  color: var(--ink);
+}
+
+.step-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--control-line);
+  border-radius: 50%;
+}
+
+.steps li.done .step-mark {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--on-signal);
+}
+
+.step-mark svg.icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+}
+
+.lesson-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-lead);
+}
+
+.downloads > h2 {
+  margin-bottom: var(--sp-1);
+}
+
+.downloads .lead {
+  margin-bottom: var(--sp-3);
+}
+
+.dl-label {
+  margin: var(--sp-3) 0 var(--sp-1);
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dl-code {
+  margin: 0;
+  padding: var(--sp-3);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border-radius: var(--r1);
+  background: var(--sheet-2);
+  font: var(--fs-small) / 1.5 var(--mono);
+}

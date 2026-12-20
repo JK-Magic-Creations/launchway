@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Fixture</h1>
+      <div id="one" data-kit="focal" data-focal="" data-weight="focal">The focal element.</div>
+      <div id="two" data-kit="card" data-weight="focal">Another element that has the weight of the focal one.</div>
+    </main>
+  </body>
+</html>

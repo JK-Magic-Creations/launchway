@@ -1,0 +1,32 @@
+{
+  "comment": "allowedVendorNames: a path (from web/) of a file that may name a vendor's product because it is a connector's own page (a page that connects or imports from that product), with the reason as the value; each entry is reviewed, and an empty reason is refused. The words the application does not use (WD-50, WD-52). banned: names of other vendors' products, kept encoded (base64) so that no such name is written in this repository. spelling: a British spelling and the U.S. one to use instead.",
+  "banned": [
+    "Z2l0bGFi",
+    "Z2l0aHVi",
+    "Yml0YnVja2V0",
+    "aGFybmVzcw==",
+    "Y2lyY2xlY2k=",
+    "amVua2lucw==",
+    "dHJhdmlz",
+    "c2VydmljZW5vdw==",
+    "YXp1cmUgZGV2b3Bz",
+    "YXJnbyBjZA==",
+    "YXJnb2Nk"
+  ],
+  "allowedVendorNames": {},
+  "spelling": {
+    "colour": "color",
+    "behaviour": "behavior",
+    "organisation": "organization",
+    "favourite": "favorite",
+    "cancelled": "canceled",
+    "centre": "center",
+    "licence": "license",
+    "analyse": "analyze",
+    "grey": "gray",
+    "initialise": "initialize",
+    "serialise": "serialize",
+    "authorise": "authorize",
+    "catalogue": "catalog"
+  }
+}

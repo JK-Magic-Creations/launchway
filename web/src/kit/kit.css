@@ -394,7 +394,7 @@ tbody tr:last-child td {
   display: inline-block;
   padding: 0 var(--sp-2);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   color: var(--ink-2);
   font-size: var(--fs-small);
   font-weight: 600;
@@ -507,7 +507,7 @@ tbody tr:last-child td {
 }
 
 .dialog::backdrop {
-  background: rgb(0 0 0 / 50%);
+  background: var(--scrim);
 }
 
 @media (max-width: 30rem) {
@@ -675,4 +675,618 @@ a.button {
 .field textarea[aria-invalid="true"],
 .field select[aria-invalid="true"] {
   border-color: var(--bad);
+}
+
+/* Card: one block of a page, with a small heading and the link to the whole. */
+.card {
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+}
+
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.card-title {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+a.card-go {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* StatTile: a number, its name and a line under it. */
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+a.tile:hover {
+  border-color: var(--signal);
+}
+
+.tile-label {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.tile-value {
+  font-size: 2.125rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.tile-unit {
+  color: var(--ink-3);
+  font-size: var(--fs-lead);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.tile-sub {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+/* RowList: plain lines, one per thing. */
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-3) 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.list-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card.span-4 .list-title {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+a.list-row:hover .list-title {
+  color: var(--signal-ink);
+}
+
+.list-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r1);
+  background: var(--sheet-2);
+  color: var(--ink-2);
+}
+
+.list-icon.info {
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+}
+
+.list-icon.ok {
+  background: var(--ok-wash);
+  color: var(--ok-ink);
+}
+
+.list-icon.warn {
+  background: var(--warn-wash);
+  color: var(--warn-ink);
+}
+
+.list-icon.bad {
+  background: var(--bad-wash);
+  color: var(--bad-ink);
+}
+
+.list-lead {
+  flex: none;
+  width: 5.25rem;
+}
+
+.list-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.list-detail {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-detail.code {
+  overflow: visible;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.list-end {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+/* Tabs: the parts of one page, each at its own address. */
+.tabs {
+  margin-bottom: var(--sp-5);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.tabs ul {
+  display: flex;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tabs a {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 40px;
+  padding: 0 var(--sp-3);
+  border-bottom: 2px solid transparent;
+  color: var(--ink-2);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs a:hover {
+  color: var(--ink);
+}
+
+.tabs a[aria-current="page"] {
+  border-bottom-color: var(--signal);
+  color: var(--signal-ink);
+}
+
+.tab-count {
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--sheet-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+/* FilterTabs: choose a part of the list on this page. */
+.filter-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: var(--sp-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--sheet);
+}
+
+.filter-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 30px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter-tabs button:hover {
+  background: var(--sheet-2);
+  color: var(--ink);
+}
+
+.filter-tabs button.on {
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+}
+
+/* Bar: how much of a whole. */
+progress.bar {
+  display: block;
+  width: 100%;
+  height: 8px;
+  appearance: none;
+  border: 0;
+  border-radius: var(--sp-1);
+  background: var(--line);
+  overflow: hidden;
+}
+
+progress.bar::-webkit-progress-bar {
+  background: var(--line);
+}
+
+progress.bar::-webkit-progress-value {
+  background: var(--signal);
+}
+
+progress.bar::-moz-progress-bar {
+  background: var(--signal);
+}
+
+/* Facts: what is known about one thing. */
+.fact-list {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+}
+
+.fact-list > div {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  gap: var(--sp-3);
+}
+
+.fact-list dt {
+  color: var(--ink-3);
+}
+
+.fact-list dd {
+  margin: 0;
+  min-width: 0;
+}
+
+/* Graph: things and the links between them. */
+.graph-box {
+  margin: 0;
+}
+
+svg.graph {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  font-family: var(--font);
+}
+
+.graph-edge {
+  fill: none;
+  stroke: var(--control-line);
+  stroke-width: 1.5;
+}
+
+.graph-edge.dashed {
+  stroke-dasharray: 4 3;
+}
+
+.graph-arrow {
+  fill: var(--control-line);
+  stroke: none;
+}
+
+.graph-edge-label {
+  fill: var(--ink-3);
+  font-size: 11px;
+}
+
+.graph-node rect {
+  fill: var(--sheet-2);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.graph-node.finding rect {
+  stroke: var(--bad);
+  stroke-width: 2;
+}
+
+.graph-node.runs rect {
+  fill: var(--signal-wash);
+  stroke: var(--signal);
+}
+
+.graph-title {
+  fill: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.graph-sub {
+  fill: var(--ink-3);
+  font-size: 11px;
+}
+
+/* Palette: the Ctrl K box. */
+.dialog.palette {
+  width: min(40rem, calc(100vw - 2 * var(--sp-4)));
+  max-width: none;
+  margin-top: 12vh;
+  padding: 0;
+}
+
+.palette-input {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 var(--sp-5);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--r2) var(--r2) 0 0;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-lead);
+}
+
+.palette-input:focus-visible {
+  outline-offset: -2px;
+}
+
+.palette-list {
+  max-height: 50vh;
+  margin: 0;
+  padding: var(--sp-2);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.palette-group {
+  display: block;
+  padding: var(--sp-3) var(--sp-3) var(--sp-1);
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.palette-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.palette-item[aria-selected="true"] {
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+}
+
+.palette-label {
+  font-weight: 600;
+}
+
+.palette-detail {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-note {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-5);
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+/* A grid of cards and tiles: twelve columns that stack on a narrow screen. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+.grid > .span-3 {
+  grid-column: span 3;
+}
+
+.grid > .span-4 {
+  grid-column: span 4;
+}
+
+.grid > .span-6 {
+  grid-column: span 6;
+}
+
+.grid > .span-9 {
+  grid-column: span 9;
+}
+
+.grid > .span-8 {
+  grid-column: span 8;
+}
+
+.grid > .span-12 {
+  grid-column: span 12;
+}
+
+@media (max-width: 70rem) {
+  .grid > .span-3 {
+    grid-column: span 6;
+  }
+
+  .grid > .span-4,
+  .grid > .span-8,
+  .grid > .span-9 {
+    grid-column: span 12;
+  }
+}
+
+@media (max-width: 40rem) {
+  .grid > .span-3 {
+    grid-column: span 6;
+  }
+
+  .grid > .span-6 {
+    grid-column: span 12;
+  }
+
+  .fact-list > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+.page-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* Breadcrumb: where the page sits above. */
+.crumbs {
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-small);
+}
+
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crumbs li + li::before {
+  margin-right: var(--sp-2);
+  color: var(--ink-3);
+  content: "/";
+}
+
+.crumbs li[aria-current="page"] {
+  color: var(--ink-2);
+}
+
+/* The tiles of a grid stand as tall as their row; a card is as tall as what it holds, so that the focal card is never a box of empty
+   space beside a longer neighbor. */
+.grid {
+  align-items: start;
+}
+
+.grid > .tile {
+  height: 100%;
+}
+
+/* BranchBar: what is true of one branch, as a bar or as the cells of a row. */
+.branch-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+}
+
+.branch-caption {
+  margin: 0 0 var(--sp-2);
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.branch-line {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.branch-checks {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* In a third of the page a list row has room for words, not for a line: the title wraps and the time goes under it. */
+.card.span-4 .list-row {
+  flex-wrap: wrap;
+}
+
+.card.span-4 .list-main {
+  flex: 1 1 100%;
+  order: 3;
+}
+
+.card.span-4 .list-end {
+  order: 2;
+  margin-inline-start: auto;
+}
+
+.card.span-4 .list-detail {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }

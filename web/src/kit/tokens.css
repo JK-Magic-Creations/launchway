@@ -91,6 +91,16 @@
   --sp-6: 32px;
   --r1: 6px;
   --r2: 10px;
+  --r0: 3px;
+  --r-pill: 999px;
+  --sp-half: 2px;
+  --ring: 0 0 0 6px var(--signal-wash);
+  --changed-mark: inset 3px 0 0 var(--ok);
+  --shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  --scrim: rgb(0 0 0 / 50%);
+  --lift: 0 1px 3px rgb(0 0 0 / 12%);
+  --strip: 11rem;
+  --popover: min(34rem, 90vw);
 }
 
 * {

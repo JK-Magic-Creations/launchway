@@ -4,7 +4,7 @@ import { EmptyState } from "../../kit/EmptyState.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
-import { PageHeader } from "../../kit/PageHeader.tsx";
+import { Focal, Page } from "../../kit/layout.tsx";
 import { type Column, Table } from "../../kit/Table.tsx";
 import { OperationPills } from "./Explorer.tsx";
 import type { Example, Media, Operation, Param, Reference } from "./reference.ts";
@@ -175,15 +175,16 @@ function Answers({ op, reference }: { readonly op: Operation; readonly reference
 
 function Shown({ op, reference }: { readonly op: Operation; readonly reference: Reference }) {
   return (
-    <>
-      <PageHeader
-        title={op.summary}
-        lead={`${op.method} ${op.path}`}
-        actions={<Link to={explorerAddress()}>All operations</Link>}
-      />
+    <Page
+      title={op.summary}
+      lead={`${op.method} ${op.path}`}
+      actions={<Link to={explorerAddress()}>All operations</Link>}
+    >
       <OperationPills op={op} />
       {op.description === null ? null : <p>{op.description}</p>}
-      <Facts op={op} />
+      <Focal>
+        <Facts op={op} />
+      </Focal>
       <Parameters op={op} reference={reference} />
       {op.body === null ? null : (
         <Section title="Request body">
@@ -193,7 +194,7 @@ function Shown({ op, reference }: { readonly op: Operation; readonly reference: 
       )}
       <Answers op={op} reference={reference} />
       <TryIt key={op.id} op={op} reference={reference} />
-    </>
+    </Page>
   );
 }
 
@@ -204,27 +205,24 @@ export function OperationPage() {
   const read = useReference();
   if (read.state === "loading") {
     return (
-      <>
-        <PageHeader title="API operation" />
+      <Page title="API operation">
         <Loading what="the contract" />
-      </>
+      </Page>
     );
   }
   if (read.state === "failed") {
     return (
-      <>
-        <PageHeader title="API operation" />
+      <Page title="API operation">
         <ErrorState error={read.error} />
-      </>
+      </Page>
     );
   }
   const op = read.value.operations.find((o) => o.id === id);
   if (op === undefined) {
     return (
-      <>
-        <PageHeader title="No such operation" actions={<Link to={explorerAddress()}>All operations</Link>} />
+      <Page title="No such operation" actions={<Link to={explorerAddress()}>All operations</Link>}>
         <EmptyState title="Not in this contract">{`The contract this server serves has no operation ${id}.`}</EmptyState>
-      </>
+      </Page>
     );
   }
   return <Shown op={op} reference={read.value} />;

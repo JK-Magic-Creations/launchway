@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Fixture</h1>
+      <div id="focal" data-kit="focal" data-focal="" data-weight="focal">The focal element.</div>
+      <div data-kit="card" data-weight="supporting" class="c">Block 1</div>
+      <div data-kit="card" data-weight="supporting" class="c">Block 2</div>
+      <div data-kit="card" data-weight="supporting" class="c">Block 3</div>
+      <div data-kit="card" data-weight="supporting" class="c">Block 4</div>
+      <div data-kit="card" data-weight="supporting" class="c">Block 5</div>
+      <div data-kit="card" data-weight="supporting" class="c">Block 6</div>
+      <div data-kit="card" data-weight="supporting" class="c">Block 7</div>
+      <div data-kit="card" data-weight="supporting" class="c">Block 8</div>
+
+    </main>
+  </body>
+</html>

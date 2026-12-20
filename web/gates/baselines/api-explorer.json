@@ -1,0 +1,242 @@
+{
+  "light-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 14516],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "main:API explorer",
+        "kind": "main",
+        "box": [248, 60, 1192, 14516],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "page:API explorer",
+        "kind": "page",
+        "box": [284, 92, 1120, 14420],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 208, 1120, 14304],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [284, 276, 1120, 14236],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      }
+    ]
+  },
+  "light-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 844],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "main:API explorer",
+        "kind": "main",
+        "box": [0, 60, 392, 26424],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "page:API explorer",
+        "kind": "page",
+        "box": [16, 76, 360, 26392],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 240, 360, 26224],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [16, 308, 360, 26160],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      }
+    ]
+  },
+  "dark-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 14516],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "main:API explorer",
+        "kind": "main",
+        "box": [248, 60, 1192, 14516],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "page:API explorer",
+        "kind": "page",
+        "box": [284, 92, 1120, 14420],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 208, 1120, 14304],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [284, 276, 1120, 14236],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      }
+    ]
+  },
+  "dark-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 844],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "main:API explorer",
+        "kind": "main",
+        "box": [0, 60, 392, 26424],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "page:API explorer",
+        "kind": "page",
+        "box": [16, 76, 360, 26392],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 240, 360, 26224],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [16, 308, 360, 26160],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      }
+    ]
+  }
+}

@@ -1,14 +1,14 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { setUpOperator } from "../access/ceremony.ts";
 import { Failure, type Wording } from "../access/Failure.tsx";
-import { CeremonyProgress } from "../access/progress.tsx";
 import { operatorCall } from "../access/operatorCall.ts";
+import { CeremonyProgress } from "../access/progress.tsx";
 import { readSession, useSession } from "../access/session.ts";
 import type { Schemas } from "../api/contract.gen.ts";
 import { Button } from "../kit/Button.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
-import { PageHeader } from "../kit/PageHeader.tsx";
+import { Page } from "../kit/layout.tsx";
 import { type Secret, SecretField } from "../kit/SecretField.tsx";
 import type { Step } from "../webauthn/ceremony.ts";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
@@ -105,7 +105,7 @@ function FirstOrganization() {
     <div className="auth guided">
       <div className="auth-head">
         <Icon name="logo" large={true} />
-        <PageHeader
+        <Page
           title="Create the first Organization"
           lead="Your operator passkey is registered and you are signed in. Next, the first Organization: where a team's work lives."
         />
@@ -190,7 +190,7 @@ export function Setup() {
   const header = (
     <div className="auth-head">
       <Icon name="logo" large={true} />
-      <PageHeader
+      <Page
         title="Set up with a host code"
         lead="Paste the one-time code printed on the server's host to register your passkey."
       />
@@ -201,7 +201,7 @@ export function Setup() {
   }
   if (session.state === "signed-in" && step === null) {
     return (
-      <div className="auth">
+      <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
         {header}
         <p>
           You are signed in as the operator. A host code is needed only for the first passkey, or after losing every
@@ -212,7 +212,7 @@ export function Setup() {
   }
   const wording = failure !== null && failure.at !== "waiting" ? wordingAt[failure.at] : undefined;
   return (
-    <div className="auth">
+    <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
       {header}
       {passkeysAvailable() ? (
         <form onSubmit={submit} noValidate={true}>

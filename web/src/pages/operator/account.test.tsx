@@ -31,7 +31,7 @@ describe("the account page", () => {
   it("leads with the passkeys and sessions as rows, and keeps the details and the way back in a step away", async () => {
     open(account);
     expect(await screen.findByRole("heading", { level: 1, name: "Your account" })).toBeTruthy();
-    const keys = await within(section("Passkeys")).findAllByRole("listitem");
+    const keys = await within(await waitFor(() => section("Passkeys"))).findAllByRole("listitem");
     expect(keys).toHaveLength(2);
     expect(within(keys[0] as HTMLElement).getByRole("heading", { level: 3 }).textContent).toMatch(
       /^Passkey added .+ago$/,
@@ -53,8 +53,7 @@ describe("the account page", () => {
     expect(lost?.textContent).toContain(`server recovery-code -operator ${me.operator}`);
     expect(document.body.textContent).not.toMatch(/cell-1|ES256|EdDSA|ceremony|relying party/);
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("list", { name: "Operator" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Your operator account" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("urges a second passkey, and never offers to remove the only one", async () => {
@@ -324,7 +323,7 @@ describe("the operator's pages and the session", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(window.location.pathname).toBe("/sign-in"));
     expect(await screen.findByText("You signed out.")).toBeTruthy();
-    expect(screen.queryByRole("list", { name: "Operator" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
     expect(sent.find((s) => s.route === "POST /v1/access/sign-out")?.headers.get("X-Launchway-CSRF")).toBe("1");
   });
 

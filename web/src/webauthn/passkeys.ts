@@ -16,7 +16,7 @@ export type Assertion = Schemas["AssertionCredential"];
 /** Why a passkey ceremony did not complete. */
 type PasskeyFailure =
   | "unsupported"
-  | "cancelled"
+  | "canceled"
   | "not_allowed"
   | "timed_out"
   | "no_authenticator"
@@ -44,7 +44,7 @@ const words: Readonly<Record<PasskeyFailure, { readonly title: string; readonly 
     advice:
       "Passkeys need a browser that supports them and a secure address (https). Open this page in a current browser at the installation's https address.",
   },
-  cancelled: {
+  canceled: {
     title: "The passkey request was stopped",
     advice: "Nothing was changed. Start again when you are ready.",
   },
@@ -149,7 +149,7 @@ function failure(err: unknown, creating: boolean, startedAt: number, timeout: nu
   const name = err instanceof DOMException ? err.name : "";
   switch (name) {
     case "AbortError":
-      return new PasskeyError("cancelled");
+      return new PasskeyError("canceled");
     case "NotAllowedError":
       return new PasskeyError(Date.now() - startedAt >= timeout ? "timed_out" : "not_allowed");
     case "NotSupportedError":
@@ -180,7 +180,7 @@ function begin(signal: AbortSignal | undefined): void {
     throw new PasskeyError("unsupported");
   }
   if (signal?.aborted === true) {
-    throw new PasskeyError("cancelled");
+    throw new PasskeyError("canceled");
   }
 }
 

@@ -1,14 +1,14 @@
 import { useCallback, useId } from "react";
 import { operatorCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
+import { useQuery } from "../../app/router.ts";
 import { useKeyset } from "../../app/useKeyset.ts";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
 import { Icon } from "../../kit/Icon.tsx";
 import { Link, navigate } from "../../kit/Link.tsx";
-import { useQuery } from "../../app/router.ts";
 import { Loading } from "../../kit/Loading.tsx";
-import { PageHeader } from "../../kit/PageHeader.tsx";
+import { Focal, Page } from "../../kit/layout.tsx";
 import { Pill } from "../../kit/Pill.tsx";
 import { type Choice, SelectField } from "../../kit/SelectField.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
@@ -137,25 +137,26 @@ export function Organizations() {
     navigate(next === "all" ? "/operator/organizations" : `/operator/organizations?state=${next}`);
   const headingId = useId();
   return (
-    <>
-      <PageHeader
-        title="Organizations"
-        lead="The Organizations of this installation, in the order they were made."
-        help="You create Organizations, suspend and resume them, and delete them. You see each one's slug, state and times, never its name, its members or its content: those belong to its people. Every change you make is recorded in the installation's trail, and the Organization's own ledger says what changed it."
-        actions={
-          <Link to="/operator/organizations/new" className="button primary">
-            <Icon name="plus" />
-            <span>Create an Organization</span>
-          </Link>
-        }
-      />
-      <section className="section" aria-labelledby={headingId}>
-        <h2 id={headingId} className="visually-hidden">
-          The Organizations
-        </h2>
-        <SelectField label="Show" value={filter} choices={filters} onChange={setFilter} />
-        <List filter={filter} />
-      </section>
-    </>
+    <Page
+      title="Organizations"
+      lead="The Organizations of this installation, in the order they were made."
+      help="You create Organizations, suspend and resume them, and delete them. You see each one's slug, state and times, never its name, its members or its content: those belong to its people. Every change you make is recorded in the installation's trail, and the Organization's own ledger says what changed it."
+      actions={
+        <Link to="/operator/organizations/new" className="button primary">
+          <Icon name="plus" />
+          <span>Create an Organization</span>
+        </Link>
+      }
+    >
+      <Focal>
+        <section className="section" aria-labelledby={headingId}>
+          <h2 id={headingId} className="visually-hidden">
+            The Organizations
+          </h2>
+          <SelectField label="Show" value={filter} choices={filters} onChange={setFilter} />
+          <List filter={filter} />
+        </section>
+      </Focal>
+    </Page>
   );
 }
