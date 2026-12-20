@@ -339,7 +339,7 @@ fuzz-crypt: tools
 # test gate runs their checks on their seeds and on a fixed set of mutations.
 # test-runtime runs the tests that need a container runtime (tag runtime): they fail, never skip, when no runtime socket answers.
 test-runtime: tools
-	$(PG) go test -tags runtime -timeout $(GO_TEST_TIMEOUT) -count=1 -race ./station/container ./cmd/server -run '^TestReal|^TestAStationRuns'
+	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -tags runtime -count=1 -race ./station/container ./cmd/server -run '^TestReal|^TestAStationRuns'
 
 fuzz-webauthn: tools
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzCBOR$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn
