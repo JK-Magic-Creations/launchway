@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
@@ -21,6 +22,7 @@ import (
 
 const (
 	planRows  = 3000 // per busy Organization, per table: more than an Organization has of anything that is read in a page
+	quotaOrgs = 3000 // Organizations' worth of quota, placement and totals rows: the tables a cell has, not the few pages of the test's own Organizations
 	noiseOrgs = 40   // other Organizations with a few rows each, so the table has the spread of Organizations a cell has
 	queryDir  = "kernel/blob/internal/blobdb"
 	planBatch = 100
@@ -75,10 +77,43 @@ func seedForPlans(t *testing.T, w *testWorld) (object, session, growing uuid.UUI
 			t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"blob_objects", "blob_refs", "blob_candidates", "blob_quota_changes", "blob_holds", "blob_sessions", "blob_parts", "blob_growing", "blob_growing_parts"} {
+	fillPerOrganizationTables(t, w.AppURL)
+	for _, table := range []string{"blob_objects", "blob_refs", "blob_candidates", "blob_quota_changes", "blob_holds", "blob_sessions", "blob_parts", "blob_growing", "blob_growing_parts",
+		"blob_quota_slices", "blob_quota_totals", "blob_placements"} {
 		testlib.Analyze(t, w.AppURL, "kernel."+table)
 	}
 	return object, session, growing
+}
+
+// fillPerOrganizationTables gives the tables that hold a few rows for each Organization (the slices and totals of its quota, its
+// placements) the rows of quotaOrgs other Organizations, written as the owner, so they are planned at the size a cell has them. A
+// table of three pages is read in full by the planner's own choice once it is analyzed, and read by index while it is not: the
+// plan of the test then depended on whether autovacuum had analyzed the table by the time it was planned.
+func fillPerOrganizationTables(t *testing.T, appURL string) {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), testlib.OwnerURL(t, appURL))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	defer pool.Close()
+	// The wall holds the owner to one Organization at a time, so each Organization's rows are written with its id set, in one transaction.
+	fill := `DO $fill$
+		DECLARE org uuid;
+		BEGIN
+			FOR n IN 1..$1 LOOP
+				org := gen_random_uuid();
+				PERFORM set_config('launchway.org', org::text, true);
+				INSERT INTO kernel.blob_quota_slices (org_id, id, slice, free_bytes, free_objects)
+					SELECT org, gen_random_uuid(), s, 1 << 30, 1 << 20 FROM generate_series(0, $2) s;
+				INSERT INTO kernel.blob_quota_totals (org_id, id, used_bytes, used_objects, held_bytes, held_objects) VALUES (org, gen_random_uuid(), 0, 0, 0, 0);
+				INSERT INTO kernel.blob_placements (org_id, id, kind_name, store, allowed_stores, allowed_regions, retention_days, seal_mode, generation)
+					VALUES (org, gen_random_uuid(), 'plan', 'fs', ARRAY['fs'], ARRAY[]::text[], 0, 'hosted', 1);
+			END LOOP;
+		END $fill$`
+	fill = strings.NewReplacer("$1", strconv.Itoa(quotaOrgs), "$2", strconv.Itoa(blob.SliceCount-1)).Replace(fill)
+	if _, err := pool.Exec(t.Context(), fill); err != nil {
+		t.Fatalf("fill the per-Organization tables: %v", err)
+	}
 }
 
 // growingSegments is how many segments the long-growing object of the plan data has: a day at a flush of a minute.
