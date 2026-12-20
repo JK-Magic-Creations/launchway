@@ -710,6 +710,9 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return err
 	}
 	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
+	if a.more.git.ssh.listen != "" && !a.more.check {
+		ready = append(ready, sshReadyCheck(a.more.git.ssh.listen))
+	}
 	authn, authz := w.hooks(p.access)
 	if err = p.authz.Set(authz); err != nil { // the modules ask what the door would answer
 		return err
